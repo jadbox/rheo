@@ -13,8 +13,34 @@ mod common;
 use common::gold::atom;
 use rheo_reason::syntax::Term;
 use rheo_reason::{Answer, Tier, evaluate, parse_program};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+#[derive(Debug)]
+struct ScopeRow {
+    slice: String,
+    claim: String,
+    class: String,
+    scope: String,
+}
+
+fn load_scope_coverage(root: &Path) -> Vec<ScopeRow> {
+    let text = std::fs::read_to_string(root.join("tests/gold/scope-coverage.tsv"))
+        .expect("scope-coverage manifest reads");
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(fields.len(), 6, "bad scope-coverage row: {line}");
+            ScopeRow {
+                slice: fields[0].to_string(),
+                claim: fields[1].to_string(),
+                class: fields[3].to_string(),
+                scope: fields[4].to_string(),
+            }
+        })
+        .collect()
+}
 
 const SLICES: &[(&str, &str)] = &[
     ("argument", "tests/gold/argument.rhl"),
@@ -107,7 +133,8 @@ fn dzogchen_slices_compose_without_scope_leaks() {
     }
     let asserted: BTreeSet<String> = asserts.iter().map(|(_, claim)| claim.clone()).collect();
     let held: BTreeSet<String> = holds.iter().map(|(_, claim)| claim.clone()).collect();
-    let unscoped = asserted.difference(&held).count();
+    let unscoped_claims: BTreeSet<String> = asserted.difference(&held).cloned().collect();
+    let unscoped = unscoped_claims.len();
     assert_eq!(asserted.len(), 80, "asserted-claim ledger");
     assert_eq!(
         unscoped, 41,
@@ -137,6 +164,65 @@ fn dzogchen_slices_compose_without_scope_leaks() {
         projected, held,
         "every held claim is projected and every projected claim is held"
     );
+
+    let rows = load_scope_coverage(root);
+    assert_eq!(rows.len(), 41, "scope-coverage classification size");
+    let manifest_claims: BTreeSet<String> = rows.iter().map(|row| row.claim.clone()).collect();
+    assert_eq!(
+        manifest_claims, unscoped_claims,
+        "every unscoped claim is classified and every classified claim is unscoped"
+    );
+    let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for row in &rows {
+        assert!(
+            asserted.contains(&row.claim),
+            "classified claim is asserted"
+        );
+        assert!(
+            !held.contains(&row.claim),
+            "classified claim has no holds fact"
+        );
+        assert!(
+            !projected.contains(&row.claim),
+            "classified claim is not projected"
+        );
+        let entry = counts.entry(row.slice.as_str()).or_default();
+        match row.class.as_str() {
+            "framing" => {
+                assert_eq!(row.scope, "-", "framing row has no scope");
+                entry.0 += 1;
+            }
+            "missing" => {
+                let argument = format!("a_{}", row.slice);
+                assert!(
+                    scopes.contains(&(argument, row.scope.clone())),
+                    "{}: intended scope {} is not declared",
+                    row.claim,
+                    row.scope
+                );
+                entry.1 += 1;
+            }
+            other => panic!("unknown scope class `{other}` for {}", row.claim),
+        }
+    }
+    for (slice, expected) in [
+        ("argument", (2, 0)),
+        ("intro", (0, 7)),
+        ("continuum", (0, 8)),
+        ("outer_inner", (0, 4)),
+        ("inner", (0, 6)),
+        ("mengagde", (0, 6)),
+        ("paths", (0, 8)),
+    ] {
+        assert_eq!(
+            counts.get(slice).copied().unwrap_or((0, 0)),
+            expected,
+            "{slice} framing/missing partition"
+        );
+    }
+    let framing = rows.iter().filter(|row| row.class == "framing").count();
+    let missing = rows.len() - framing;
+    assert_eq!((framing, missing), (2, 39));
     let stats = &knowledge.stats;
     assert_eq!(stats.rules, 3, "three canonical projection rules");
     assert_eq!(stats.raw_rules, 21, "seven copies of three rules");
@@ -182,7 +268,8 @@ fn dzogchen_slices_compose_without_scope_leaks() {
     println!(
         "composition: declared_facts={} facts={} observed={} inferred={} \
          raw_rules={} canonical_rules={} contradictions=0 scope_leaks=0 \
-         orphaned_holds={orphaned} unscoped={unscoped}/{}",
+         orphaned_holds={orphaned} unscoped={unscoped}/{} \
+         framing={framing} missing={missing}",
         program.facts.len(),
         stats.facts,
         stats.observed,

@@ -95,7 +95,7 @@ merges sorts, predicates, facts, and rules, and checks:
 ```text
 composition: declared_facts=261 facts=343 observed=261 inferred=82
   raw_rules=21 canonical_rules=3 contradictions=0 scope_leaks=0
-  orphaned_holds=0 unscoped=41/80
+  orphaned_holds=0 unscoped=41/80 framing=2 missing=39
 ```
 
 ## Open gap
@@ -104,9 +104,15 @@ composition: declared_facts=261 facts=343 observed=261 inferred=82
 projecting every asserted claim into every declared scope.
 
 Partial scoping is legitimate and, for framing claims, required: forcing a
-`holds` fact would fabricate a scope with no source span. The 41 split into
-genuinely unscoped claims and missing scope declarations. The next gate is a
-classification, not a blanket fill:
+`holds` fact would fabricate a scope with no source span. The 41 are classified
+in `tests/gold/scope-coverage.tsv`:
+
+- **2 framing**: the argument seed's support-region requirement and the
+  fluency-hides-a-missing-premise diagnosis. Deliberately unscoped.
+- **39 missing**: doctrinal claims whose slice already declares the scope.
+  Per slice: intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8.
+
+The next gate is not a blanket fill:
 
 - **zero orphaned holds** — every held claim is projected by an argument that
   declares the scope (now measured: `orphaned_holds=0`);
@@ -131,4 +137,5 @@ scope is not the same as holding in no scope.
 - The projection rule is strict in all seven fixtures.
 - The union is a real composition gate: 109 false projections removed, zero
   contradictions, zero scope leaks, zero orphaned holds.
-- Scope coverage is now a measured gap, not a hidden one.
+- Scope coverage is classified: 2 deliberately unscoped, 39 missing a `holds`
+  fact, with the per-slice partition pinned.

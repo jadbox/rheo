@@ -119,7 +119,11 @@ The scaffold is a vertical slice, not the R1 gate.
   paths, PDF pages 50–51; page split; end-to-end 22/22.
 - `tests/dzogchen_composition.rs`: namespaced union of the argument seed and six
   Dzogchen slices; 261 declared facts, 343 total, 3 canonical rules, zero
-  contradictions, zero scope leaks, zero orphaned holds.
+  contradictions, zero scope leaks, zero orphaned holds; 41 unscoped claims
+  classified as 2 framing and 39 missing.
+- `tests/dzogchen_death.rs`: P1 gold oracle for death and attainment, PDF pages
+  53–54; 63 facts, 3 rules, 20 queries; 9 observed, 6 inferred, 5 unknown,
+  66/66 spans.
 - `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
   schema, scoring, basis/page checks, and query-answer checker. Used by the
   argument and Dzogchen translator tests and the ablation gate.
@@ -129,7 +133,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
   the source-attested gate; **4/4** unattested probes refuse; no-gate control
   refuses **5/5**; zero false accepts.
-- 66 unit tests + 115 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 116 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -952,7 +956,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 115 integration = 181 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 116 integration = 182 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1106,7 +1110,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 181 tests.
+  BaseView fact, alias component), not user-input paths. 182 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1326,7 +1330,7 @@ slices into one complex:
 ```text
 composition: declared_facts=261 facts=343 observed=261 inferred=82
   raw_rules=21 canonical_rules=3 contradictions=0 scope_leaks=0
-  orphaned_holds=0 unscoped=41/80
+  orphaned_holds=0 unscoped=41/80 framing=2 missing=39
 ```
 
 The old `asserts ∧ scopes` projection produced **452** facts (191 inferred);
@@ -1336,10 +1340,17 @@ one false expectation; the introduction had a wrong `s_absolute` span and two
 orphaned holds. All are corrected. Record:
 `docs/decisions/0041-scope-composition.md`.
 
-**Open gap.** **41 of 80** asserted claims still lack a `holds` fact. The old
-leak hid this by projecting every claim into every declared scope. The next
-correctness gate is to hold every asserted claim in at least one scope, or mark
-it explicitly unscoped.
+**Scope classification.** **41 of 80** asserted claims lack a `holds` fact.
+`tests/gold/scope-coverage.tsv` classifies every one:
+
+- **2 framing**: the argument seed's support-region requirement and the
+  fluency-hides-a-missing-premise diagnosis; deliberately unscoped.
+- **39 missing**: doctrinal claims whose slice already declares the scope.
+  Per slice: intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8.
+
+The composition test pins the per-slice partition. The 39 are a recorded corpus
+debt, not hidden projections: each is one `holds` fact and one translator record
+away from coverage.
 
 ## Next course (brainstorm 2026-11-21)
 
@@ -1349,23 +1360,37 @@ homogeneous slice. A deterministic realizer over a closed proof would be
 grounded by construction; it proves formatting, not grounding. The existential
 risk is where evidence comes from.
 
-**P0 — Classify scope coverage (completes 0041).** Do not blanket-fill the 41
-unscoped claims: forcing a `holds` fact would fabricate a scope with no source
-span. Split them into genuinely unscoped framing claims and missing scope
-declarations. Keep the four-check composition invariant: zero leaks, zero
-orphaned holds, exact scoped/unscoped partition, per-slice coverage floor.
-Gate: every asserted claim is either scoped or recorded as deliberately
-unscoped; the partition counts are pinned.
+**P0 — Classify scope coverage (done).** The 41 unscoped claims are classified
+in `tests/gold/scope-coverage.tsv`: **2 framing** (deliberately unscoped) and
+**39 missing** a `holds` fact, pinned per slice. Do not blanket-fill: a framing
+claim has no scope to fabricate. Keep the composition invariant: zero leaks,
+zero orphaned holds, exact partition, per-slice counts. The 39 missing facts are
+P0.1, a corpus debt, not a blocker for P1.
+
+**P0.1 — Fill the 39 missing `holds` facts.** Add one `holds(scope, claim)` and
+one translator `Holds:` record per row, reusing the existing claim surface. This
+is mechanical coverage, not new reasoning. Gate: `unscoped` falls from 41 to 2,
+the composition stays clean, and the translator gold stays exact.
 
 **P1 — Model-proposed clause admission on unseen raw OCR.** This is the next
-major gate. Select one contiguous OCR slice not in the six existing corpora
-(Atiyoga pp. 51–53 or the death process pp. 53–55), author an independent gold
-oracle, then run the deterministic control and the frozen local proposer on the
-**raw OCR text** through the same mechanical source-attested gate. No
-hand-authored per-page constant TSV. Add adversarial probes: unattested claims,
-wrong-page citations, scope swaps, and polarity-flipped prasaṅga refutations.
-Measure proposal recall, gate false accepts (**must be 0**), exact clauses,
-end-to-end answers, and certificate check. The model proposes; it never admits.
+major gate; the protocol is fixed in
+[`docs/brainstorming/2026-11-21-p1-model-admission.md`](./docs/brainstorming/2026-11-21-p1-model-admission.md).
+Selected slice: Atiyoga pp. 53–55, the signs of attainment and the death
+process (basis/result refutation, Thregchod/Thodgal scope, four dissolutions).
+
+- [x] Select an unseen contiguous slice and fix the protocol.
+- [x] Author the independent gold oracle and expected answers (pp. 53–54).
+  `tests/gold/dzogchen-death.rhl`, `tests/dzogchen_death.rs`: **63 facts + 3
+  rules + 20 queries**, **9 observed / 6 inferred / 5 unknown**, **66/66**
+  spans; `docs/decisions/0042-dzogchen-death.md`.
+- [ ] Build the deterministic control; record recall.
+- [ ] Run the frozen proposer on raw OCR; freeze the proposal TSV.
+- [ ] Run both arms through the gate with unattested, wrong-page, scope-swap,
+  and polarity-flip probes.
+- [ ] Measure proposal recall, exact clauses, zero false accepts, end-to-end
+  answers, and `rheom check`.
+
+No hand-authored per-page constant TSV. The model proposes; it never admits.
 Falsifiers: no recall gain over control; any probe admitted as `Observed`; a
 passing run that needs a hidden per-page TSV or fails `rheom check`.
 
@@ -1381,7 +1406,8 @@ substitute for the grounding test.
 Gate: state change is not contradiction; the as-of answer flips at the boundary;
 the certificate interval checks.
 
-**Order.** P0 (correctness), P1 (grounding), P2 (voice), P3 (time). Do not add a
+**Order.** P0 done, P0.1 parallel corpus debt, P1 (grounding), P2 (voice), P3
+(time). Do not add a
 retrieval path, a second algebra, or a free-form generator. The model is a
 proposer; the proof is the authority.
 
@@ -1477,6 +1503,8 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P1 gold oracle (death and attainment): **63 facts + 3 rules + 20 queries**, **9 observed / 6 inferred / 5 unknown / 0 contradictions**, **66/66** page spans; scope split `s_thregchod`/`s_thodgal`, refuted basis/result identity, polarity probe; `tests/gold/dzogchen-death.rhl`, `tests/dzogchen_death.rs`; **182 tests** (66 unit + 116 integration). `docs/decisions/0042-dzogchen-death.md`. |
+| 2026-11-21 | Scope-coverage classification: **2 framing / 39 missing** out of **41** unscoped claims, pinned per slice (intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8); `tests/gold/scope-coverage.tsv`, `tests/dzogchen_composition.rs`; composition stays **261 declared facts, 343 total, 0 contradictions, 0 leaks, 0 orphaned holds**. **181 tests** (66 unit + 115 integration). |
 | 2026-11-21 | Scope composition: the seven fixtures merge into **261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; the strict `asserts ∧ scopes ∧ holds` projection yields **343** facts (**261 observed, 82 inferred**) versus **452** (191 inferred) under `asserts ∧ scopes`, removing **109** false projections. `tests/dzogchen_composition.rs`; argument seed corrected to **32 facts** / **37 translator records**, introduction to **39 facts** / **44 records**, and continuum to **39 facts** / **44 records**; **181 tests** (66 unit + 115 integration). `docs/decisions/0041-scope-composition.md`. |
 | 2026-11-21 | Dzogchen five paths: engine **39 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **42/42** page spans; translator gold **44 records** (39 positive, 5 refusals), P=R=F1=**1.0000**, exact **39/39**, refusals **5/5**, false accepts **0**, spans **39/39**, basis **39/39**; page split dev **31/31** + 3/3, held-out **8/8** + 2/2, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_paths.rs`, `tests/dzogchen_paths_translator.rs`; **180 tests** (66 unit + 114 integration). |
 | 2026-11-21 | Dzogchen Mengagde trainings: engine **33 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **36/36** page spans; translator gold **38 records** (33 positive, 5 refusals), P=R=F1=**1.0000**, exact **33/33**, refusals **5/5**, false accepts **0**, spans **33/33**, basis **33/33**; page split dev **22/22** + 4/4, held-out **11/11** + 1/1, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_mengagde.rs`, `tests/dzogchen_mengagde_translator.rs`; **178 tests** (66 unit + 112 integration). |

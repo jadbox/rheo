@@ -130,6 +130,9 @@ cargo test --test dzogchen_paths_translator -- --nocapture
 # Composition: one complex, no cross-scope leaks.
 cargo test --test dzogchen_composition -- --nocapture
 
+# P1 gold: death and attainment, 63 facts, 20 queries.
+cargo test --test dzogchen_death -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

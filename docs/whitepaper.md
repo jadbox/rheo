@@ -55,7 +55,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen three inner tantras | **39 facts + 3 rules + 22 queries** over PDF pp. 23–26; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 36/36 and 3/3; end-to-end 22/22 |
 | Dzogchen Mengagde trainings | **33 facts + 3 rules + 22 queries** over PDF pp. 45–46; **38-record** translator gold, P=R=F1=1.0000, 33/33 spans and basis; page split 22/22 and 11/11; end-to-end 22/22 |
 | Dzogchen five paths | **39 facts + 3 rules + 22 queries** over PDF pp. 50–51; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 31/31 and 8/8; end-to-end 22/22 |
-| Scope composition | **261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **109** false projections (452 → 343 facts); 41/80 asserted claims still lack a `holds` fact |
+| Scope composition | **261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **109** false projections (452 → 343 facts); 41/80 asserted claims classified: **2 framing, 39 missing a `holds` fact** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -452,10 +452,21 @@ when `holds(scope, claim)` is present, including across slices. Composition also
 requires argument identity: a fixture-local `a` is not a global argument, so the
 union namespaces it per slice. **Zero orphaned holds** remain: every held claim
 is projected by an argument that declares its scope. **41 of 80** asserted
-claims are unscoped; partial scoping is legitimate, but each must be classified
-as framing or as a missing scope declaration rather than forced into a fabricated
-scope.
+claims are unscoped and classified in `tests/gold/scope-coverage.tsv`: **2
+framing** claims are deliberately unscoped, and **39** are doctrinal claims
+missing a `holds` fact (intro 7, continuum 8, outer/inner 4, inner 6, Mengagde
+6, paths 8). Partial scoping is legitimate, but a missing fact is recorded, not
+forced into a fabricated scope.
 See [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+The **P1 gold** for model admission covers the signs of attainment and the death
+process, PDF pages 53–54: **63 facts + 3 rules + 20 queries**, **9 observed, 6
+inferred, 5 unknown, 0 contradictions, 66/66 page spans**. It is authored from
+the page, not from model output, and carries the two probes a quote-only gate
+misses: a Thregchod/Thodgal scope swap and the refuted basis/result identity.
+The deterministic control and frozen proposer have not run; the gold is the
+target, not the evidence. See
+[`decisions/0042-dzogchen-death.md`](./decisions/0042-dzogchen-death.md).
 
 The **Dzogchen Introduction** slice applies the same model to a real doctrinal
 argument, *The Practice of Dzogchen*, Introduction, PDF pages 14–17 (printed

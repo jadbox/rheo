@@ -82,7 +82,8 @@ Minimum set:
 | `tests/dzogchen_mengagde_translator.rs` | Dzogchen Mengagde translator gold: 38 records (33 positive, 5 refusals), exact 33/33, P=R=F1=1.0000, spans 33/33, basis 33/33; page split dev 22/22 and held-out 11/11; end-to-end engine 22/22 from 33 admitted clauses. |
 | `tests/dzogchen_paths.rs` | Dzogchen five-paths engine oracle: 39 facts, 3 rules, 22 queries over the five paths, instant perfection, refutation of despising virtue, scope, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
 | `tests/dzogchen_paths_translator.rs` | Dzogchen five-paths translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 31/31 and held-out 8/8; end-to-end engine 22/22 from 39 admitted clauses. |
-| `tests/dzogchen_composition.rs` | Composition gate: namespaced union of the argument seed and six Dzogchen slices, 261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions, 0 scope leaks, 0 orphaned holds; every held claim is projected; a claim proves only in a scope that holds it. |
+| `tests/dzogchen_composition.rs` | Composition gate: namespaced union of the argument seed and six Dzogchen slices, 261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions, 0 scope leaks, 0 orphaned holds; every held claim is projected; the 41 unscoped claims are classified as 2 framing and 39 missing, with per-slice counts pinned. |
+| `tests/dzogchen_death.rs` | P1 gold oracle for death and attainment, PDF pp. 53–54: 63 facts, 3 rules, 20 queries over the two deaths, five signs, basis/result refutation, Rainbow Body/Light Body, and the four dissolutions; 9 observed, 6 inferred, 5 unknown, 0 contradictions, 66/66 page spans. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -619,7 +620,7 @@ is projected into a scope only when `holds(scope, claim)` is a fact.
 $ cargo test --test dzogchen_composition -- --nocapture
 composition: declared_facts=261 facts=343 observed=261 inferred=82
   raw_rules=21 canonical_rules=3 contradictions=0 scope_leaks=0
-  orphaned_holds=0 unscoped=41/80
+  orphaned_holds=0 unscoped=41/80 framing=2 missing=39
 ```
 
 The old `asserts ∧ scopes` projection produced **452** facts (191 inferred), 109
@@ -628,6 +629,25 @@ of them false. The strict `asserts ∧ scopes ∧ holds` projection produces
 `scoped_claim(a_outer_inner, c_outer_stages_separate, s_inner)`: proven before,
 `Unknown` now. See
 [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+## Dzogchen death and attainment (P1 gold)
+
+`tests/gold/dzogchen-death.rhl` is the independent P1 gold for the signs of
+attainment and the death process. It is authored from the pages, not from model
+output, and is never shown to the proposer or gate. Source: PDF pages 53–54
+(printed 82–83).
+
+```text
+$ cargo test --test dzogchen_death -- --nocapture
+dzogchen death: facts=63 rules=3 queries=20 observed=9 inferred=6
+  unknown=5 contradictions=0 spans=66/66
+```
+
+The slice carries the P1 probes directly: Thregchod holds its dissolution and
+does not inherit Thodgal's; the basis/result identity is refuted, neither
+asserted nor negated as a fact. See
+[`decisions/0042-dzogchen-death.md`](./decisions/0042-dzogchen-death.md) and
+[`brainstorming/2026-11-21-p1-model-admission.md`](./brainstorming/2026-11-21-p1-model-admission.md).
 
 ## Dzogchen lexicon ablation (R6.7)
 

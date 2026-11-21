@@ -8,7 +8,7 @@ engine with a philosophy wrapper?
 
 ## Context
 
-- The engine has **181 tests** (66 unit + 115 integration), R0–R7 gates met.
+- The engine has **182 tests** (66 unit + 116 integration), R0–R7 gates met.
 - R3.2b shared assumption pages: 100 affected branches on 20k facts cost
   **0–16 KB** live and **49.3 MB** peak instead of **1.946 GB / 1.99 GB**;
   creation **90.41 ms → 0.109 µs**, first affected query **5.632 µs**.

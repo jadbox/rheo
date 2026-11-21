@@ -1,0 +1,46 @@
+# Scope-coverage classification for the argument seed and the six Dzogchen slices.
+# One row per asserted claim with no holds(scope, claim) fact.
+# Columns: slice	claim	span	class	scope	note
+# class=missing: the claim belongs to a scope the slice already declares; add a holds fact.
+# class=framing: the claim is methodological or meta and is deliberately unscoped.
+argument	c_support_regions	arg:s1	framing	-	Method: a reconstruction must name the regions it supports.
+argument	c_fluent_hides	arg:s2	framing	-	Method: fluent completion can hide a missing premise.
+intro	c_same_path	dz:p14	missing	s_sutra_tantra	Both traditions train on the same path.
+intro	c_meditation_skillful	dz:p15	missing	s_sutra_tantra	Tantra has many skillful means.
+intro	c_activity_easy	dz:p15	missing	s_sutra_tantra	Tantric activity is without hardship.
+intro	c_sharp_intellect	dz:p15	missing	s_sutra_tantra	Tantra suits people of sharp intellect.
+intro	c_cause_result_indivisible	dz:p15	missing	s_sutra_tantra	Cause and result are indivisible.
+intro	c_transformation_not_iron_gold	dz:p15	missing	s_sutra_tantra	Not a transformation of one thing into another.
+intro	c_buddha_essence_natural	dz:p16	missing	s_sutra_tantra	The buddha essence is naturally present.
+continuum	c_basis_buddha_essence	dz:p17	missing	s_tantra	The buddha-essence is the tantra of basis.
+continuum	c_path_view_meditation	dz:p17	missing	s_tantra	The union of view and meditation is the tantra of path.
+continuum	c_result_bodies_wisdom	dz:p17	missing	s_tantra	The bodies and primordial wisdoms are the tantra of result.
+continuum	c_union_skillful_wisdom	dz:p17	missing	s_tantra	Tantric teaching is the union of means and wisdom.
+continuum	c_no_hardship	dz:p17	missing	s_tantra	Without the hardship of asceticism.
+continuum	c_swift_result	dz:p17	missing	s_tantra	It produces its result extremely swiftly.
+continuum	c_development_purifies	dz:p18	missing	s_tantra	The development stage purifies ordinary apprehension.
+continuum	c_perfection_purifies	dz:p18	missing	s_tantra	The perfection stage purifies the obscurations of the ultimate body.
+outer_inner	c_three_outer	dz:p19	missing	s_outer	There are three outer tantras.
+outer_inner	c_kriya_view	dz:p19	missing	s_outer	Kriyayoga views the deities as lords.
+outer_inner	c_carya_view	dz:p21	missing	s_outer	Caryayoga views the deities as friends.
+outer_inner	c_yoga_view	dz:p21	missing	s_outer	Yogatantra realizes oneself and the deities as equal.
+inner	c_maha_practice	dz:p23	missing	s_inner	Mahayoga emphasizes practice.
+inner	c_anu_contemplation	dz:p23	missing	s_inner	Anuyoga emphasizes contemplation.
+inner	c_ati_view	dz:p23	missing	s_inner	Atiyoga emphasizes view.
+inner	c_maha_gradual	dz:p23	missing	s_inner	Mahayoga visualizes the deities gradually.
+inner	c_anu_instant	dz:p23	missing	s_inner	Anuyoga relies on instant contemplation.
+inner	c_ati_no_visualization	dz:p23	missing	s_inner	Atiyoga has no visualization.
+mengagde	c_thregchod_path	dz:p45	missing	s_mengagde	Thregchod trains on naked intrinsic awareness.
+mengagde	c_thregchod_no_appearances	dz:p45	missing	s_mengagde	Thregchod does not rely on appearances.
+mengagde	c_thregchod_effortless	dz:p45	missing	s_mengagde	Thregchod liberates without effort.
+mengagde	c_thodgal_appearances	dz:p45	missing	s_mengagde	Thodgal relies on appearances of clarity.
+mengagde	c_thodgal_effort	dz:p45	missing	s_mengagde	Thodgal liberates with effort.
+mengagde	c_root_naked	dz:p46	missing	s_mengagde	Both root in naked realization of intrinsic awareness.
+paths	c_path_accumulation	dz:p50	missing	s_dzogchen	The path of accumulation.
+paths	c_path_application	dz:p50	missing	s_dzogchen	The path of application.
+paths	c_path_seeing	dz:p50	missing	s_dzogchen	The path of seeing.
+paths	c_path_meditation	dz:p50	missing	s_dzogchen	The path of meditation.
+paths	c_path_no_more_training	dz:p50	missing	s_dzogchen	The path of no more training.
+paths	c_slander	dz:p50	missing	s_dzogchen	Those who say Dzogpa Chenpo despises virtue slander the doctrine.
+paths	c_texts_teach	dz:p50	missing	s_dzogchen	Canonical and commentarial texts teach the paths and stages.
+paths	c_direct_realization	dz:p50	missing	s_dzogchen	Direct realization frees attachment and anger.
