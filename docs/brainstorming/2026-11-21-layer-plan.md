@@ -140,7 +140,7 @@ a measured win.
 The encoding layer is complete. The fact map, indexes, proof nodes/roots, and
 seeds share canonical atoms; `evaluate_owned` moves the consumed `Program`
 strings; span sources are `Arc<str>`; roots use a one-or-many entry. 10k peak
-RSS is **46.9–47.2 MB** memory-only and **47.8 MB** with the broad query/truth
+RSS is **46.9–47.4 MB** memory-only and **47.7–48.1 MB** with the broad query/truth
 harness (from 87.6–89.9 MB), with identical state/proof hashes, byte-identical
 `.rheom` round-trips, selective p95 **0.36–1.15 µs**, and broad p95
 **8.7–10.0 ms**. The 50 MB gate is met. This is an encoding change, not a

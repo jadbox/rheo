@@ -105,10 +105,10 @@ The scaffold is a vertical slice, not the R1 gate.
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.8 MB** peak |
+| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.7–48.1 MB** peak |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — alpha/subsumption/entity merge met; unit propagation is **conditional** until a rule-heavy corpus exists |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; **R3.2 conditional** on a branch-memory benchmark |
-| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.8 MB** |
+| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. **R6.1 held-out translator is next** |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
@@ -124,7 +124,7 @@ The order follows measured need, not architectural taste.
 
 | Order | Layer | Work | Gate |
 |---|---|---|---|
-| **1** | Encoding | **R4.2 compact relational encoding** | **Done** — 10k RSS **47.8 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95/recall unchanged; no entity registry |
+| **1** | Encoding | **R4.2 compact relational encoding** | **Done** — 10k RSS **47.7–48.1 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95/recall unchanged; no entity registry |
 | **2** | Evidence | **R6.1 held-out translator** | **Next** — held-out P/R/F1, refusal precision/recall, span accuracy; no similarity fallback; engine oracle separate |
 | **3** | Form | **R2 unit propagation** (conditional) | Rule-heavy corpus; ≥2× node reduction; pointwise hash unchanged; proof step per propagation; no tier upgrade |
 | **4** | Order | **R3.2 persistent branches** (conditional) | Branch benchmark shows a win; branch hash equals rebuild; base/proof hashes unchanged |
@@ -287,7 +287,7 @@ or upgrades a tier.
 - [x] BM25 and term-graph BFS controls measured on 10k; both are dominated.
 - [x] Lazy demand-driven slice measured; **deleted** (6–8× slower queries, ~3%
   lower RSS, no proofs).
-- [x] Peak RSS below 50 MB: **47.8 MB** after R4.2.
+- [x] Peak RSS below 50 MB: **47.7–48.1 MB** after R4.2.
 - [ ] A dense-join hash index if the argument index stops scaling.
 
 **Gate.** 1k/10k join latency measured and improved; open-query results match a
@@ -552,7 +552,7 @@ Table hashes: `state_hash d0b5182dc2fb997a`,
 and uses ~3–5% less RSS, but is 6–8× slower per query and has no proof path; a 3–5%
 memory win does not justify a second execution model. BM25/BFS are slower,
 lower-recall controls with no reliable memory win; they never enter the default
-path. The 50 MB RSS target was later met by R4.2 (**47.8 MB**).
+path. The 50 MB RSS target was later met by R4.2 (**47.7–48.1 MB**).
 
 **Evidence.** `scripts/retrieval-bench.sh 10000 50 256`;
 `tests/retrieval.rs`; `src/retrieval.rs` unit tests. Historical lazy parity
@@ -567,8 +567,8 @@ a retrieval candidate treated as truth without unification.
 
 ## Completed — R4.2 compact relational encoding
 
-**Result.** The 10k gate is met: memory-only peak **46.9–47.2 MB**, and the
-table-with-broad-query/truth benchmark peaks at **47.8 MB** (was 87.6–89.9 MB).
+**Result.** The 10k gate is met: memory-only peak **46.9–47.4 MB**, and the
+table-with-broad-query/truth benchmark peaks at **47.7–48.1 MB** (was 87.6–89.9 MB).
 State/proof hashes are unchanged; `.rheom` round-trips are byte-identical and
 old snapshots still check; query p95/recall did not regress.
 
@@ -585,8 +585,8 @@ old snapshots still check; query p95/recall did not regress.
 
 | Measurement | Before | After |
 |---|---:|---:|
-| 10k memory-only peak RSS | 87.6–89.9 MB | **46.9–47.2 MB** |
-| 10k table + broad query/truth peak | 87.6–89.9 MB | **47.8 MB** |
+| 10k memory-only peak RSS | 87.6–89.9 MB | **46.9–47.4 MB** |
+| 10k table + broad query/truth peak | 87.6–89.9 MB | **47.7–48.1 MB** |
 | State hash | `d0b5182dc2fb997a` | same |
 | Proof hash | `2421a08a6d488c0a` | same |
 | Table build | 103–114 ms | **82–96 ms** |
@@ -743,7 +743,7 @@ version:
 | 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.3–12.0 ms**, recall **1.000**, peak RSS **87.6–89.9 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
-| 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.2 MB**, table+broad-query **47.8 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

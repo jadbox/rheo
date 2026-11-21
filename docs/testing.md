@@ -233,7 +233,7 @@ is comparable.
 `peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
 The table is the only engine path. Lazy was deleted; BM25/BFS are lab controls.
-R4.2 reduces 10k peak RSS to **46.9–47.2 MB** memory-only and **47.8 MB** with
+R4.2 reduces 10k peak RSS to **46.9–47.4 MB** memory-only and **47.7–48.1 MB** with
 the broad query and truth set (from 87.6–89.9 MB); the 50 MB gate is met. It
 shares index/proof/root/seed atoms, moves the consumed `Program` via
 `evaluate_owned`, and interns span sources with `Arc<str>`. See

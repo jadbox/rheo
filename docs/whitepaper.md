@@ -38,11 +38,11 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
-| 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.8 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
+| 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
 
 **Layer order (2026-11-21).** The exact symbol and ledger foundation is complete
-through R7. The **encoding** layer is complete: R4.2 reaches **46.9–47.2 MB**
-memory-only and **47.8 MB** with the broad query/truth harness at 10k, with
+through R7. The **encoding** layer is complete: R4.2 reaches **46.9–47.4 MB**
+memory-only and **47.7–48.1 MB** with the broad query/truth harness at 10k, with
 state/pointwise/proof hashes, `.rheom` bytes, and query p95 unchanged. It is an
 encoding of the same complex, not an entity registry. The next layer is
 **evidence**: R6.1 held-out translator metrics, with the closed 300-record
@@ -406,7 +406,7 @@ selective p95 **2.0–3.5 ms**. See
 `SeedFact` share the canonical `Arc<GroundAtom>`; `evaluate_owned` moves the
 consumed `Program` strings into seeds; span sources are `Arc<str>` interned by
 the parser; `RootEntry` avoids a Vec for the common single interval. The 10k
-table peaks at **46.9–47.2 MB** memory-only and **47.8 MB** with the broad query
+table peaks at **46.9–47.4 MB** memory-only and **47.7–48.1 MB** with the broad query
 and truth set (from 87.6–89.9 MB), with the same state/proof hashes,
 byte-identical `.rheom` round-trips, selective p95 **0.36–1.15 µs**, and broad
 **8.7–10.0 ms**. The 50 MB gate is met.

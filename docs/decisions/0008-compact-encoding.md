@@ -17,7 +17,7 @@ the encoding, not the query path, was the problem.
 3. **Owned evaluation and span interning.** `evaluate_owned` moves fact/valid/
    assumption strings from the consumed `Program` into seeds. `Span::source` is
    `Arc<str>` and the parser's span table shares one allocation per source.
-   Root entries are one-or-many. Peak: **46.9–47.8 MB**.
+   Root entries are one-or-many. Peak: **46.9–48.1 MB**.
 
 The encoding stays an encoding: predicates, terms, and spans are interned or
 shared; no entity registry, object id, or per-game type was added. `GroundAtom`
@@ -27,8 +27,8 @@ identity, display keys, tiers, intervals, and the proof DAG are unchanged.
 
 | Measurement | Before | After |
 |---|---:|---:|
-| 10k memory-only peak RSS | 87.6–89.9 MB | **46.9–47.2 MB** |
-| 10k table + broad query/truth peak RSS | 87.6–89.9 MB | **47.8 MB** |
+| 10k memory-only peak RSS | 87.6–89.9 MB | **46.9–47.4 MB** |
+| 10k table + broad query/truth peak RSS | 87.6–89.9 MB | **47.7–48.1 MB** |
 | 10k state hash | `d0b5182dc2fb997a` | same |
 | 10k proof hash | `2421a08a6d488c0a` | same |
 | Table build | 103–114 ms | **82–96 ms** |
@@ -43,13 +43,17 @@ cargo run --release --quiet --bin rheo-retrieval -- --mode memory --facts 10000
 scripts/retrieval-bench.sh 10000 50 256
 ```
 
+One contended broad-query run measured **31.1 ms** p95; isolated runs were
+**8.7–9.9 ms**. The outlier is recorded, not hidden; it is a harness/system
+contention effect, not a memory or correctness result.
+
 `scripts/retrieval-bench.sh` now runs `memory`, `table`, `bm25`, and `bfs`; each
 is a separate process so `VmHWM` is comparable. BM25/BFS remain lab-only
 controls and never enter the engine path.
 
 ## Gate
 
-- 10k peak RSS **<50 MB**: met (47.8 MB with the broad query and truth set).
+- 10k peak RSS **<50 MB**: met (47.7–48.1 MB with the broad query and truth set).
 - State, pointwise, and proof hashes unchanged.
 - `.rheom` byte-identical round-trips and old snapshots still check.
 - Query p95 and recall no regression; table remains the only query path.
