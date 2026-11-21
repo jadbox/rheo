@@ -1,0 +1,3 @@
+# query	status	value
+loop(a)	proven	inferred
+loop(b)	unknown	loop(b)

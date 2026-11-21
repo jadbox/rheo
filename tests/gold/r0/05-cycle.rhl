@@ -1,0 +1,8 @@
+sort node.
+pred p(node).
+pred q(node).
+fact @src("a") p(a).
+rule @src("rq") q(?x) :- p(?x).
+rule @src("rp") p(?x) :- q(?x).
+query q(a).
+query p(a).

@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, and source-line schema errors met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, and the 20-program R0 gold corpus met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -20,6 +20,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Declared-sort validation | Implemented; closed sort vocabulary when declared; constant/variable consistency |
 | Quoted constants | Implemented; `\\`, `\"`, `\n`, `\r`, `\t` escapes; canonical quoted keys |
 | Schema errors | Source-line tracked for undeclared predicate/sort, arity, and unsafe negation |
+| R0 gold corpus | 20 programs, **28 queries**: 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction |
 | Stratified negation-as-failure | Implemented; negative cycles refused; lower-stratum absence; `.rheom` checker |
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
@@ -544,6 +545,14 @@ ordering, negative-cycle rejection, unsafe-variable rejection, retraction,
 branching, and a `.rheom` certificate that checks the absence. The parser
 requires at least one positive body literal and a positive binding for every
 negative variable.
+
+**R0 gold corpus.** Twenty hand-authored programs in `tests/gold/r0/` cover
+observed facts, joins, recursion, cycles, intervals, contradictions, unknown
+premises, negative facts, aliases, quoted constants, stratified negation,
+assumptions, multi-sort programs, repeated variables, constant heads, and
+two-support rules. Every program has a companion `.expected` file; the runner
+checks query order, **28** answers, and every tier — **7 observed, 9 inferred,
+2 predicted, 9 unknown, 1 contradiction**.
 
 **Query.** v0.1 answers a ground query by closure lookup and returns the stored
 proof. Open atoms use `Knowledge::query`, an indexed scan of the **materialized

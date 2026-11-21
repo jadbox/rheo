@@ -1,0 +1,6 @@
+sort agent.
+pred p(agent).
+fact @src("a") p(bob).
+fact @src("b") p(robert).
+alias @src("x") bob robert.
+query p(robert).

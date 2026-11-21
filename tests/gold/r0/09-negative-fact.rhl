@@ -1,0 +1,5 @@
+sort agent.
+pred p(agent).
+fact @src("a") !p(a).
+query !p(a).
+query p(a).

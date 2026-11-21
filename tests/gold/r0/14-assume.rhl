@@ -1,0 +1,7 @@
+sort agent.
+pred q(agent).
+pred h(agent).
+assume @src("branch") q(bob).
+rule @src("r") h(?x) :- q(?x).
+query q(bob).
+query h(bob).

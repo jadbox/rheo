@@ -1,0 +1,6 @@
+sort person.
+pred p(person).
+fact @src("a") p("Ada Lovelace").
+fact @src("b") p("Ada L.").
+alias @src("x") "Ada Lovelace" "Ada L.".
+query p("Ada L.").

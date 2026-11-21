@@ -60,5 +60,5 @@ The test asserts both `ParseError::line` and the rendered `line N:` prefix.
 ## Consequences
 
 - R0 schema-error line numbers are met.
-- Remaining small R0 items: the gold fixture set and parser-refusal coverage.
+- The remaining small R0 item is parser-refusal coverage.
 - R3.2b remains measured and deferred; the Dzogchen corpus remains parked.

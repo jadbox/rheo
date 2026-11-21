@@ -1,0 +1,4 @@
+sort person.
+pred p(person).
+fact @src("a") p("Ada Lovelace").
+query p("Ada Lovelace").

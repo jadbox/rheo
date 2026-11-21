@@ -1,0 +1,3 @@
+# query	status	value
+reach(a,d)	proven	inferred
+reach(d,a)	unknown	reach(d,a)

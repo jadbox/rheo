@@ -1,0 +1,3 @@
+# query	status	value
+allowed(alice)	proven	inferred
+allowed(bob)	unknown	allowed(bob)

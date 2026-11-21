@@ -1,0 +1,3 @@
+# query	status	value
+!p(a)	proven	observed
+p(a)	unknown	p(a)

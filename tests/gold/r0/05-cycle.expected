@@ -1,0 +1,3 @@
+# query	status	value
+q(a)	proven	inferred
+p(a)	proven	observed

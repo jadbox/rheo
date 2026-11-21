@@ -1,0 +1,8 @@
+sort node.
+pred edge(node, node).
+pred loop(node).
+fact @src("a") edge(a, a).
+fact @src("b") edge(a, b).
+rule @src("r") loop(?x) :- edge(?x, ?x).
+query loop(a).
+query loop(b).

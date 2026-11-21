@@ -1,0 +1,9 @@
+sort agent.
+pred p(agent).
+pred q(agent).
+pred r(agent).
+fact @src("a") p(a).
+fact @src("b") !q(a).
+rule @src("r") r(?x) :- p(?x), !q(?x).
+query r(a).
+query q(a).

@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 72 integration**
+A gate is a test with a recorded number. Current: **64 unit + 73 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -70,6 +70,7 @@ Minimum set:
 | `tests/sorts.rs` | Declared-sort validation: undeclared predicate sort, cross-sort constant, cross-sort variable; implicit-sort mode; valid fixture. |
 | `tests/quoted.rs` | Quoted constants with escapes: valid facts/rule/query, canonical keys, quoted alias, `.rheom` round-trip, and unterminated/escape/empty refusals. |
 | `tests/schema_lines.rs` | Source-line schema errors: undeclared predicate/sort, arity, unsafe negation; physical lines through comments. |
+| `tests/r0_gold.rs` | 20-program R0 gold corpus; query order, every answer/tier, aggregate closure counts. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
@@ -363,6 +364,23 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## R0 gold corpus
+
+`tests/gold/r0/` holds 20 programs with a companion `.expected` file;
+`tests/r0_gold.rs` checks every query and tier in order.
+
+```text
+R0 gold: 20 programs, 28 queries; observed=7, inferred=9, predicted=2,
+unknown=9, contradiction=1
+```
+
+The corpus covers observed/inferred/join, recursion/cycle, intervals,
+contradiction/unknown, negative facts, aliases, quoted constants, stratified
+negation, assumptions, multi-sort, repeated variables, constant heads, and
+two-support rules. See
+[`decisions/0022-r0-gold.md`](./decisions/0022-r0-gold.md) and
+[`gold/README.md`](./gold/README.md).
 
 ## Schema line numbers (R0)
 

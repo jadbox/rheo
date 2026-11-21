@@ -1,0 +1,5 @@
+sort person.
+sort place.
+pred lives(person, place).
+fact @src("a") lives("Ada Lovelace", "New York").
+query lives("Ada Lovelace", "New York").

@@ -1,0 +1,10 @@
+sort node.
+pred edge(node, node).
+pred reach(node, node).
+fact @src("a") edge(a, b).
+fact @src("b") edge(b, c).
+fact @src("c") edge(c, d).
+rule @src("base") reach(?x, ?y) :- edge(?x, ?y).
+rule @src("step") reach(?x, ?z) :- edge(?x, ?y), reach(?y, ?z).
+query reach(a, d).
+query reach(d, a).

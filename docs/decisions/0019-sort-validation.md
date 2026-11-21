@@ -73,5 +73,5 @@ positions is refused by the constant check.
 ## Consequences
 
 - R0 declared-sort validation is met.
-- Remaining small R0 items: the gold fixture set and parser-refusal coverage.
+- The remaining small R0 item is parser-refusal coverage.
 - R3.2b remains measured and deferred; the Dzogchen corpus remains parked.

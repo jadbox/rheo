@@ -1,0 +1,10 @@
+sort agent.
+pred blocked(agent).
+pred user(agent).
+pred allowed(agent).
+fact @src("b") blocked(bob).
+fact @src("u") user(alice).
+fact @src("u") user(bob).
+rule @src("r") allowed(?x) :- user(?x), !blocked(?x).
+query allowed(alice).
+query allowed(bob).

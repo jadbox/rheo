@@ -31,7 +31,8 @@ negation-as-failure is implemented; negative dependency cycles are rejected and
 the `.rheom` checker re-checks absence. Declared-sort validation refuses
 undeclared predicate sorts and cross-sort constants/variables. Quoted constants
 with escapes round-trip through canonical keys and `.rheom`. Schema errors cite
-their physical source lines. The counterfactual audit demo is end-to-end:
+their physical source lines. The 20-program R0 gold corpus checks 28 query
+answers and tiers. The counterfactual audit demo is end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
 
 ## Quick start

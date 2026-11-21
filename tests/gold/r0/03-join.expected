@@ -1,0 +1,3 @@
+# query	status	value
+r(a)	proven	inferred
+r(b)	unknown	r(b)

@@ -10,16 +10,29 @@ against its own gold.
   14–16. Queries cover observed facts, inferred rules, and an unknown entity.
   The content-model sentence is on **page 15**; the entry begins on page 14.
 
-The current harness encodes expectations in `tests/gold.rs`. A companion
-`.expected` format (`proven:<tier>:<span> | unknown:<missing> |
-contradiction`) lands in R0.1.
+The HTML5 oracle expectations are encoded in `tests/gold.rs`. The general R0
+corpus lives in `tests/gold/r0/`: 20 `.rhl` programs with a companion
+`.expected` file. Each expected row is tab-separated:
+
+```text
+query	status	value
+p(a)	proven	observed
+q(a)	proven	inferred
+r(b)	unknown	r(b)
+p(a)	contradiction	-
+```
+
+`tests/r0_gold.rs` checks all 20 programs, the query order, and every answer and
+tier. Aggregate: **28 queries — 7 observed, 9 inferred, 2 predicted, 9 unknown,
+1 contradiction**.
 
 Rules for adding a fixture:
 
 1. Every fact and rule cites a real span.
 2. Include at least one observed query, one inferred query, and one `Unknown`.
 3. Keep the fragment small enough to audit by hand.
-4. Add the fixture to `tests/gold.rs` with the expected tier per query.
+4. Add the fixture to `tests/gold.rs` (HTML5 oracle) or the R0 corpus with the
+   expected tier per query.
 
 ## Translator gold (R6)
 

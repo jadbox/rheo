@@ -1,0 +1,4 @@
+sort node.
+pred p(node).
+valid p(a) @src("s") .. @src("e").
+query p(a).

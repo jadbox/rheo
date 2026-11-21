@@ -1,0 +1,6 @@
+sort node.
+pred p(node).
+pred q(node).
+valid p(a) @src("s") .. @src("e").
+rule @src("r") q(?x) :- p(?x).
+query q(a).
