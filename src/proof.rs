@@ -225,8 +225,15 @@ impl ProofGraph {
                     bytes.extend_from_slice(span.source.as_bytes());
                 }
             }
-            bytes.extend_from_slice(&(node.interval.start_order() as u64).to_le_bytes());
-            bytes.extend_from_slice(&(node.interval.end_order() as u64).to_le_bytes());
+            bytes.extend_from_slice(node.interval.start.source.as_bytes());
+            bytes.push(0);
+            match &node.interval.end {
+                Some(end) => {
+                    bytes.extend_from_slice(end.source.as_bytes());
+                    bytes.push(0);
+                }
+                None => bytes.push(1),
+            }
             bytes.push(0);
         }
         fnv1a64(&bytes)

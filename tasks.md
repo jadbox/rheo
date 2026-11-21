@@ -53,8 +53,11 @@ The scaffold is a vertical slice, not the R1 gate.
   constant substitution, alias provenance.
 - `src/compaction.rs` `subsume_rules`: one-way head/body matching with a proven
   substitution; drops only subsumed rules and retains their spans.
-- `src/complex.rs`: order-independent `state_hash` and boundary-collapsed
-  `pointwise_hash`.
+- `src/complex.rs`: order-independent, source-label-based `state_hash` and
+  boundary-collapsed `pointwise_hash`.
+- `src/reason.rs`: `retract_atom` / `retract_span`, affected-predicate BFS,
+  over-delete, rederive, and `Retraction` reporting.
+- `src/bin/rheo-llm.rs`: `retract <file> --span <src>`.
 - `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`,
   `examples/aliases.rhl`, `examples/subsumption.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
@@ -66,11 +69,16 @@ The scaffold is a vertical slice, not the R1 gate.
   merge-order independence, rule constants, audit provenance.
 - `tests/subsumption.rs`: pointwise closure equality, exact interval divergence,
   span retention, and an incomparable-rule control.
-- 45 unit tests + 17 integration tests pass; the CLI demo prints a proof tree
+- `tests/retraction.rs`: from-scratch hash equality, only-support removal, CLI
+  span retraction, and 100 retractions on 10k.
+- 46 unit tests + 21 integration tests pass; the CLI demo prints a proof tree
   with the interval that bounds it.
 
 **Not implemented yet**
 
+- Counterfactual branches (R3.1).
+- Predicate-local rederive; the first retraction slice rederives the full
+  inferred closure after the slice over-delete.
 - Unit propagation (needs a sound interval-aware formulation).
 - Sort-aware alias rejection (needs sort validation).
 - Stratified negation-as-failure in bodies; the parser refuses it.
@@ -87,7 +95,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
 | **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k met; tabling R4; serialized check R7; retraction R3 |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
-| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Temporal **done**; retraction/branches planned |
+| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Temporal and retraction **done**; branches R3.1 |
 | **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; refusal rate on out-of-fragment; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span | Planned |
@@ -196,6 +204,38 @@ worse than R1.
 **Falsifier.** Any answer change; any fused opposite predicate; merge order
 changes the result; a source span disappears from the support set.
 
+## R3 details
+
+**Done — temporal and retraction**
+
+- [x] `valid ... .. ...`, span orders, `--as-of`, interval intersection, proof
+  interval containment.
+- [x] `retract_atom` / `retract_span`: remove observed support, BFS the affected
+  predicates through the proof DAG, over-delete inferred facts in the slice,
+  rederive from the remaining observed facts.
+- [x] Source-label-based `state_hash`, `pointwise_hash`, and `proof_hash`;
+  retraction and a fresh rebuild with renumbered spans compare equal.
+- [x] CLI `retract <file> --span <src>`.
+- [x] `tests/retraction.rs`: from-scratch equality, only-support removal, CLI,
+  100 retractions on 10k.
+- [x] **100 retractions on 10k: p95 36.41 ms** in the strict serial gate
+  (`RHEO_LLM_STRICT_TIMING=1`), state hash equals rebuild.
+
+**Open — R3.1**
+
+- [ ] Counterfactual branches: copy-on-write delta, `Predicted` tier, branch
+  hash equals `rebuild(base+delta)`, `Observed` unchanged.
+- [ ] Predicate-local rederive after the slice over-delete; the first slice
+  rederives the full inferred closure.
+
+**Gate.** `--as-of` correct; lawful update is not a contradiction; 100
+retractions on 10k equal a rebuild with p95 <50 ms; branch hash equals
+`rebuild(base+delta)`; `Observed` unchanged.
+
+**Falsifier.** A dependent fact survives; the state hash differs from the
+rebuild; a retraction changes an unrelated predicate; a branch mutates the base
+or upgrades a tier.
+
 ## Completed — R0.1/R3 temporal intervals
 
 **Result.** `valid ... @src("start") .. @src("end")`, span orders, interval-aware
@@ -281,25 +321,45 @@ pointwise hashes equal; exact state hashes differ by design
 **Falsifier.** Any answer change; a rule dropped without a valid substitution;
 a source span disappears; a derived interval narrows incorrectly.
 
-## Next experiment — R3 retraction
+## Completed — R3 retraction
 
-**Goal.** Remove a premise and rederive the affected predicate slice so the
-result equals a from-scratch rebuild, with no surviving dependents.
+**Result.** `retract_atom` and `retract_span` remove observed support, compute
+the affected predicates by forward BFS over the proof DAG, over-delete inferred
+facts in the slice, and rederive from the remaining observed facts. Source-label
+hashing makes a retraction and a fresh rebuild with renumbered spans compare
+equal. The CLI exposes `retract <file> --span <src>`.
 
-**Steps**
-
-1. Add a retraction delta (`retract @src(...)` or a library API) that removes a
-   fact/valid declaration and its support.
-2. Over-delete the affected predicate slice, rederive from the remaining facts
-   and rules, and compare `state_hash` to a from-scratch rebuild.
-3. Preserve provenance spans and report retracted/rederived counts.
-4. Test 100 retractions on a 10k model; target p95 <50 ms.
-
-**Gate.** State hash equals the rebuild; no unsupported fact survives; the
-retraction count and timing are reported.
+**Evidence.** `tests/retraction.rs`: from-scratch `state_hash` equality, only-
+support removal, CLI span retraction, and **100 retractions on 10k: p95
+36.41 ms** with `RHEO_LLM_STRICT_TIMING=1` and `--test-threads=1`. 46 unit + 21
+integration tests pass.
 
 **Falsifier.** A dependent fact survives; the hash differs from the rebuild; a
 retraction changes an unrelated predicate.
+
+## Next experiment — R3.1 counterfactual branches
+
+**Goal.** Copy-on-write branches: apply a delta of assumed/retracted facts, tag
+the branch `Predicted`, and leave the base `Observed` state untouched. A branch
+must equal a from-scratch rebuild of `base + delta`.
+
+**Steps**
+
+1. Add a `Branch`/`Knowledge::branch` API with add/retract deltas; no mutation
+   of the base `Complex` or `ProofGraph`.
+2. Canonicalize alias terms and run the same derive path with the branch delta.
+3. Tag every branch-derived/extended support as `Predicted`; never upgrade an
+   `Observed` fact.
+4. Test branch hash equals `rebuild(base+delta)`, base state hash unchanged,
+   and `Observed` answers unaffected.
+5. CLI `/whatif` later; library first.
+
+**Gate.** Branch state/pointwise hashes equal a from-scratch rebuild; base hash
+unchanged; no `Observed` tier upgrade; branch retraction uses the same
+over-delete/rederive path.
+
+**Falsifier.** The base mutates; a branch answer is labelled `Observed`; the
+branch hash differs from the rebuild.
 
 ## Tooling decisions
 
@@ -353,6 +413,7 @@ version:
 | 2026-11-20 | R2 safe compaction landed: alpha rules, body order, exact duplicate body literals, exact rule dedup, all spans retained; `state_hash` order-independent. Paraphrase closure equal; **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. `cargo test`: **32 unit + 10 integration** pass. |
 | 2026-11-20 | R2.1 entity merge landed: term aliases, lexicographic union-find, constant substitution in facts/valids/rules/queries, alias provenance in audit. No-alias/self-alias state hashes unchanged; alias programs match the direct canonical program; merge order independent. `cargo test`: **40 unit + 15 integration** pass. |
 | 2026-11-20 | R2.2 general rule subsumption landed: one-way `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)` matching; only proven subsumed rules dropped; all spans retained. `examples/subsumption.rhl`: raw 2 → canonical 1; pointwise hash equal; exact state hashes differ by design. `cargo test`: **45 unit + 17 integration** pass. |
+| 2026-11-20 | R3 retraction landed: observed-support removal, affected-predicate BFS, over-delete, full inferred rederive, source-label hashes, CLI `retract --span`. **100 retractions on 10k: p95 36.41 ms** strict serial; state hash equals rebuild. `cargo test`: **46 unit + 21 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

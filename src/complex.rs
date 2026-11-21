@@ -191,6 +191,30 @@ impl Complex {
         out
     }
 
+    /// Over-delete every inferred atom in the given predicates. Observed atoms
+    /// survive even when their predicate is in the slice; the rederive restores
+    /// anything still supported.
+    pub fn remove_inferred_predicates(&mut self, predicates: &BTreeSet<String>) -> usize {
+        let before = self.facts.len();
+        self.facts.retain(|atom, support| {
+            !(support.tier == Tier::Inferred && predicates.contains(&atom.pred))
+        });
+        self.rebuild_index();
+        before - self.facts.len()
+    }
+
+    fn rebuild_index(&mut self) {
+        self.by_pred.clear();
+        for atom in self.facts.keys() {
+            self.by_pred
+                .entry(atom.pred.clone())
+                .or_default()
+                .entry(atom.args.len())
+                .or_default()
+                .push(atom.clone());
+        }
+    }
+
     pub fn observed_count(&self) -> usize {
         self.facts
             .values()
@@ -228,16 +252,21 @@ impl Complex {
     }
 
     /// Pointwise truth closure: the set of valid atoms at every interval
-    /// boundary. This is the correct gate for rule subsumption, which may widen
-    /// an interval (a superset) while changing the exact interval set.
+    /// boundary. Regions are identified by their source span label, not the
+    /// runtime ordinal, so a retraction and a fresh rebuild with renumbered
+    /// spans compare equal. This is the correct gate for rule subsumption,
+    /// which may widen an interval (a superset) while changing the exact
+    /// interval set.
     pub fn pointwise_hash(&self) -> u64 {
         let mut points = BTreeSet::new();
-        points.insert(0usize);
+        let mut labels: BTreeMap<usize, String> = BTreeMap::new();
         for support in self.facts.values() {
             for interval in &support.intervals {
                 points.insert(interval.start_order());
+                labels.insert(interval.start.order, interval.start.source.clone());
                 if let Some(end) = &interval.end {
                     points.insert(end.order);
+                    labels.insert(end.order, end.source.clone());
                 }
             }
         }
@@ -261,7 +290,9 @@ impl Complex {
             if previous.as_ref() == Some(&atoms) {
                 continue;
             }
-            bytes.extend_from_slice(&(point as u64).to_le_bytes());
+            let label = labels.get(&point).map(String::as_str).unwrap_or("<start>");
+            bytes.extend_from_slice(label.as_bytes());
+            bytes.push(0);
             for atom in &atoms {
                 bytes.extend_from_slice(atom.as_bytes());
                 bytes.push(0);
@@ -288,15 +319,27 @@ impl Complex {
                 bytes.extend_from_slice(span.as_bytes());
                 bytes.push(0);
             }
-            let mut intervals: Vec<(usize, usize)> = support
+            let mut intervals: Vec<(&str, Option<&str>)> = support
                 .intervals
                 .iter()
-                .map(|interval| (interval.start_order(), interval.end_order()))
+                .map(|interval| {
+                    (
+                        interval.start.source.as_str(),
+                        interval.end.as_ref().map(|end| end.source.as_str()),
+                    )
+                })
                 .collect();
             intervals.sort_unstable();
             for (start, end) in intervals {
-                bytes.extend_from_slice(&(start as u64).to_le_bytes());
-                bytes.extend_from_slice(&(end as u64).to_le_bytes());
+                bytes.extend_from_slice(start.as_bytes());
+                bytes.push(0);
+                match end {
+                    Some(end) => {
+                        bytes.extend_from_slice(end.as_bytes());
+                        bytes.push(0);
+                    }
+                    None => bytes.push(1),
+                }
             }
         }
         fnv1a64(&bytes)
@@ -397,6 +440,32 @@ mod tests {
             Interval::new(Span::at("e", 2), Span::at("f", 3)),
         );
         assert_eq!(complex.contradictions().len(), 1);
+    }
+
+    #[test]
+    fn over_delete_removes_inferred_predicates_and_rebuilds_the_index() {
+        let mut complex = Complex::new();
+        let inferred = GroundAtom::new("p", vec!["bob".to_string()]);
+        let observed = GroundAtom::new("q", vec!["bob".to_string()]);
+        complex.insert(
+            inferred.clone(),
+            Tier::Inferred,
+            Span::new("a"),
+            Interval::open(Span::new("a")),
+        );
+        complex.insert(
+            observed.clone(),
+            Tier::Observed,
+            Span::new("a"),
+            Interval::open(Span::new("a")),
+        );
+        let mut predicates = BTreeSet::new();
+        predicates.insert("p".to_string());
+        assert_eq!(complex.remove_inferred_predicates(&predicates), 1);
+        assert!(!complex.contains(&inferred));
+        assert!(complex.contains(&observed));
+        assert!(complex.candidates("p", 1).is_empty());
+        assert_eq!(complex.candidates("q", 1).len(), 1);
     }
 
     #[test]

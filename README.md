@@ -35,6 +35,9 @@ cargo run -- examples/aliases.rhl --stats
 
 # Rule subsumption: the specific rule is dropped; pointwise truth is unchanged.
 cargo run -- examples/subsumption.rhl --stats
+
+# Retract the sentence at span "a"; rederive and report the affected slice.
+cargo run -- retract examples/subsumption.rhl --span a
 ```
 
 Example output:

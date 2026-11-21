@@ -27,6 +27,9 @@ fn run() -> Result<ExitCode, String> {
     if args.first().map(String::as_str) == Some("audit") {
         return audit_command(&args[1..]);
     }
+    if args.first().map(String::as_str) == Some("retract") {
+        return retract_command(&args[1..]);
+    }
     if args.is_empty() {
         print_help();
         return Ok(ExitCode::SUCCESS);
@@ -211,6 +214,59 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+fn retract_command(args: &[String]) -> Result<ExitCode, String> {
+    if args.iter().any(|value| value == "-h" || value == "--help") {
+        println!("usage: rheo-llm retract <file.rhl> --span <src>");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut path: Option<String> = None;
+    let mut span: Option<String> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--span" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--span` requires a source label".to_string())?;
+                span = Some(value.clone());
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`retract` accepts one file".to_string());
+                }
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`retract` requires a file".to_string())?;
+    let span = span.ok_or_else(|| "`retract` requires `--span`".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
+    let mut knowledge = evaluate(&program)?;
+    let retraction = knowledge.retract_span(&span)?;
+
+    println!("retract: {path} @src(\"{span}\")");
+    println!("retracted: {}", retraction.retracted);
+    println!(
+        "affected predicates: {}",
+        retraction.affected_predicates.join(", ")
+    );
+    println!("deleted inferred: {}", retraction.deleted_inferred);
+    println!(
+        "facts: {} (observed {}, inferred {})",
+        knowledge.stats.facts, knowledge.stats.observed, knowledge.stats.inferred
+    );
+    println!("state hash: {:016x}", knowledge.state_hash());
+    println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
+    println!("retraction: {:.2} ms", retraction.elapsed_ms);
+    Ok(ExitCode::SUCCESS)
+}
+
 fn ground_query(input: &str) -> Result<GroundAtom, String> {
     let atom = parse_atom(input).map_err(|error| error.to_string())?;
     if atom.args.iter().any(Term::is_var) {
@@ -265,6 +321,7 @@ fn print_help() {
            rheo-llm <file.rhl> --stats\n\
            rheo-llm <file.rhl>\n\
            rheo-llm audit <file.rhl>\n\
+           rheo-llm retract <file.rhl> --span <src>\n\
          \n\
          Options:\n\
            -p <query>     answer one ground query\n\

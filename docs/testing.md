@@ -29,7 +29,7 @@ Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, and `audit`.
 
-A gate is a test with a recorded number. Current: **45 unit + 17 integration**
+A gate is a test with a recorded number. Current: **46 unit + 21 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -52,6 +52,7 @@ Minimum set:
 | `tests/compaction.rs` | Paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
 | `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance. |
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
+| `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
 | `spans.rhl` | Every fact/rule cites a source span. |

@@ -9,9 +9,9 @@ use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
 use crate::complex::{Complex, Tier};
-use crate::proof::{NodeId, ProofGraph};
-use crate::syntax::{Atom, Interval, Program, Term};
-use std::collections::BTreeMap;
+use crate::proof::{NodeId, ProofGraph, Support};
+use crate::syntax::{Atom, Interval, Program, Span, Term};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -80,6 +80,23 @@ pub struct Knowledge {
     pub proofs: ProofGraph,
     pub aliases: TermAliases,
     pub stats: Stats,
+    observed: Vec<ObservedFact>,
+    rules: Vec<CanonicalRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ObservedFact {
+    atom: GroundAtom,
+    span: Span,
+    interval: Interval,
+}
+
+#[derive(Debug, Clone)]
+pub struct Retraction {
+    pub retracted: usize,
+    pub affected_predicates: Vec<String>,
+    pub deleted_inferred: usize,
+    pub elapsed_ms: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +170,99 @@ impl Knowledge {
     pub fn proof_hash(&self) -> u64 {
         self.proofs.proof_hash()
     }
+
+    /// Retract every observed support for `atom`, over-delete the affected
+    /// predicate slice, and rederive from the remaining observed facts.
+    pub fn retract_atom(&mut self, atom: &GroundAtom) -> Result<Retraction, String> {
+        let atom = self.aliases.canonical_ground_atom(atom);
+        let roots: Vec<NodeId> = self
+            .observed
+            .iter()
+            .filter(|fact| fact.atom == atom)
+            .filter_map(|fact| self.proofs.root(&fact.atom, &fact.interval))
+            .collect();
+        if roots.is_empty() {
+            return Err(format!("`{}` has no observed support", atom.key()));
+        }
+        let affected = self.affected_predicates(&roots);
+        let before = self.observed.len();
+        self.observed.retain(|fact| fact.atom != atom);
+        let retracted = before - self.observed.len();
+        self.rebuild(retracted, affected)
+    }
+
+    /// Retract every observed fact/valid that cites `source`.
+    pub fn retract_span(&mut self, source: &str) -> Result<Retraction, String> {
+        let roots: Vec<NodeId> = self
+            .observed
+            .iter()
+            .filter(|fact| fact.span.source == source)
+            .filter_map(|fact| self.proofs.root(&fact.atom, &fact.interval))
+            .collect();
+        if roots.is_empty() {
+            return Err(format!("no observed fact at `@src(\"{source}\")`"));
+        }
+        let affected = self.affected_predicates(&roots);
+        let before = self.observed.len();
+        self.observed.retain(|fact| fact.span.source != source);
+        let retracted = before - self.observed.len();
+        self.rebuild(retracted, affected)
+    }
+
+    /// Forward dependency BFS over the proof DAG. The roots are the proof nodes
+    /// of the retracted observed facts; every dependent head predicate is in the
+    /// over-delete slice.
+    fn affected_predicates(&self, roots: &[NodeId]) -> Vec<String> {
+        let mut reverse: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+        for (id, node) in self.proofs.nodes.iter().enumerate() {
+            if let Support::Rule { premises, .. } = &node.support {
+                for &premise in premises {
+                    reverse.entry(premise).or_default().push(id);
+                }
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut queue: VecDeque<NodeId> = roots.iter().copied().collect();
+        let mut predicates = BTreeSet::new();
+        while let Some(id) = queue.pop_front() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(node) = self.proofs.get(id) {
+                predicates.insert(node.atom.pred.clone());
+            }
+            if let Some(dependents) = reverse.get(&id) {
+                queue.extend(dependents.iter().copied());
+            }
+        }
+        predicates.into_iter().collect()
+    }
+
+    fn rebuild(&mut self, retracted: usize, affected: Vec<String>) -> Result<Retraction, String> {
+        let started = Instant::now();
+        let affected_set: BTreeSet<String> = affected.iter().cloned().collect();
+        let deleted_inferred = self.complex.remove_inferred_predicates(&affected_set);
+        let (complex, proofs, iterations) = derive(&self.observed, &self.rules)?;
+        self.complex = complex;
+        self.proofs = proofs;
+        let observed = self.complex.observed_count();
+        let inferred = self.complex.inferred_count();
+        self.stats.facts = self.complex.len();
+        self.stats.observed = observed;
+        self.stats.inferred = inferred;
+        self.stats.observed_atoms = observed;
+        self.stats.declared_facts = self.observed.len();
+        self.stats.iterations = iterations;
+        self.stats.term_components = self.complex.term_graph()?.component_count();
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        self.stats.elapsed_ms = elapsed_ms;
+        Ok(Retraction {
+            retracted,
+            affected_predicates: affected,
+            deleted_inferred,
+            elapsed_ms,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -187,38 +297,80 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         }
         Compaction::Off => (raw_rules(&canonical_rules), 0),
     };
-    let mut complex = Complex::new();
-    let mut proofs = ProofGraph::new();
-    let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
+    let mut observed = Vec::new();
 
     for fact in &program.facts {
         let atom = ground(&aliases.canonical_atom(&fact.atom), &BTreeMap::new())
             .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
-        let interval = Interval::open(fact.span.clone());
-        if complex.insert(
-            atom.clone(),
-            Tier::Observed,
-            fact.span.clone(),
-            interval.clone(),
-        ) {
-            delta.push((atom.clone(), interval.clone()));
-        }
-        proofs.add_fact(atom, fact.span.clone(), interval);
+        observed.push(ObservedFact {
+            atom,
+            span: fact.span.clone(),
+            interval: Interval::open(fact.span.clone()),
+        });
     }
 
     for valid in &program.valids {
         let atom = ground(&aliases.canonical_atom(&valid.atom), &BTreeMap::new())
             .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
-        let interval = Interval::new(valid.start.clone(), valid.end.clone());
+        observed.push(ObservedFact {
+            atom,
+            span: valid.start.clone(),
+            interval: Interval::new(valid.start.clone(), valid.end.clone()),
+        });
+    }
+
+    let (complex, proofs, iterations) = derive(&observed, &rules)?;
+    let term_components = complex.term_graph()?.component_count();
+    let observed_count = complex.observed_count();
+    let inferred = complex.inferred_count();
+    let raw_body_literals = program.rules.iter().map(|rule| rule.body.len()).sum();
+    let canonical_body_literals = rules.iter().map(|rule| rule.body.len()).sum();
+    let merged_terms = aliases.merged_terms();
+    let stats = Stats {
+        facts: complex.len(),
+        observed: observed_count,
+        inferred,
+        rules: rules.len(),
+        raw_rules: program.rules.len(),
+        subsumed_rules,
+        declared_facts: observed.len(),
+        observed_atoms: observed_count,
+        raw_body_literals,
+        canonical_body_literals,
+        alias_edges: program.aliases.len(),
+        merged_terms,
+        iterations,
+        term_components,
+        elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+    };
+    Ok(Knowledge {
+        complex,
+        proofs,
+        aliases,
+        stats,
+        observed,
+        rules,
+    })
+}
+
+fn derive(
+    observed: &[ObservedFact],
+    rules: &[CanonicalRule],
+) -> Result<(Complex, ProofGraph, usize), String> {
+    let mut complex = Complex::new();
+    let mut proofs = ProofGraph::new();
+    let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
+
+    for fact in observed {
         if complex.insert(
-            atom.clone(),
+            fact.atom.clone(),
             Tier::Observed,
-            valid.start.clone(),
-            interval.clone(),
+            fact.span.clone(),
+            fact.interval.clone(),
         ) {
-            delta.push((atom.clone(), interval.clone()));
+            delta.push((fact.atom.clone(), fact.interval.clone()));
         }
-        proofs.add_fact(atom, valid.start.clone(), interval);
+        proofs.add_fact(fact.atom.clone(), fact.span.clone(), fact.interval.clone());
     }
 
     let mut iterations = 0usize;
@@ -276,35 +428,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
     }
 
     proofs.verify()?;
-    let term_components = complex.term_graph()?.component_count();
-    let observed = complex.observed_count();
-    let inferred = complex.inferred_count();
-    let raw_body_literals = program.rules.iter().map(|rule| rule.body.len()).sum();
-    let canonical_body_literals = rules.iter().map(|rule| rule.body.len()).sum();
-    let merged_terms = aliases.merged_terms();
-    let stats = Stats {
-        facts: complex.len(),
-        observed,
-        inferred,
-        rules: rules.len(),
-        raw_rules: program.rules.len(),
-        subsumed_rules,
-        declared_facts: program.facts.len() + program.valids.len(),
-        observed_atoms: observed,
-        raw_body_literals,
-        canonical_body_literals,
-        alias_edges: program.aliases.len(),
-        merged_terms,
-        iterations,
-        term_components,
-        elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
-    };
-    Ok(Knowledge {
-        complex,
-        proofs,
-        aliases,
-        stats,
-    })
+    Ok((complex, proofs, iterations))
 }
 
 fn match_body(

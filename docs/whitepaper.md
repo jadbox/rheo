@@ -27,7 +27,8 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Unit propagation | Open (needs a sound interval-aware formulation) |
 | Tabled queries | Deferred (R4; ground lookup is fast) |
 | `check`/`--json` serialized certificates | Planned (R7) |
-| Retraction | Planned (R3) |
+| Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
+| Counterfactual branches | Planned (R3.1) |
 | Canonical compaction and entity merge | Planned (R2) |
 | Translator contract and gold corpus | Planned (R0.1 / R6) |
 | Geometric feature | Planned (R5) |
@@ -350,15 +351,20 @@ orientations are valid at the query span. The same atom at different intervals
 is a state change, not a contradiction. An interval-overlap audit (does any
 positive interval overlap a negative one?) is the next R1/R3 slice.
 
-**Retraction.** The scaffold has no retract command. R3 implements over-delete
-of the affected predicate slice, rederive, and compare the canonical hash to a
-from-scratch rebuild. If the gate fails on 10k clauses, add DRed or support
-counting; do not start there.
+**Retraction.** `retract_atom` and `retract_span` remove observed support,
+compute the affected predicates by forward dependency BFS over the proof DAG,
+over-delete inferred facts in that slice, and rederive from the remaining
+observed facts. The first slice rederives the full inferred closure after the
+slice deletion; a predicate-local rederive is R3.1. The gate is exact
+`state_hash` equality with a from-scratch rebuild. **100 retractions on 10k**
+measure **p95 36.41 ms** in the strict serial gate (target < 50 ms).
 
 **Determinism.** Atoms and rules are content-addressed. Certificate roots are
 chosen in canonical order. Two runs on the same input produce byte-identical
-output and the same `state_hash` and `proof_hash`. FNV-1a is the current hash;
-BLAKE3 is the R7 format decision.
+output and the same `state_hash` and `proof_hash`. Span ordinals are a runtime
+query index; state, pointwise, and proof hashes use the stable **source labels**,
+so a retraction and a fresh rebuild with renumbered spans compare equal. FNV-1a
+is the current hash; BLAKE3 is the R7 format decision.
 
 The term co-occurrence graph (`Adjacency`) is a retrieval index over terms. It
 is not a second knowledge graph and it carries no truth; the complex is the
@@ -473,6 +479,7 @@ cargo run -- examples/sign.rhl --stats
 cargo run -- examples/contradiction.rhl
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
 cargo run -- audit examples/temporal.rhl
+cargo run -- retract examples/subsumption.rhl --span a
 ```
 
 Output is a proof tree with spans:
@@ -487,9 +494,10 @@ Exit codes: `0` proven, `1` unknown, `2` contradiction, `3` error.
 
 Implemented: `--as-of <span>` resolves a span label to its discourse order and
 answers at that boundary; `audit <file>` verifies every proof node and scans
-interval-overlap contradictions. Planned: `ingest`, `--json`, `--proof`,
-`check`, and a REPL. The REPL is cheap once the engine is exact; it is not the
-risk.
+interval-overlap contradictions; `retract <file> --span <src>` removes every
+observed fact/valid at that span, over-deletes the affected predicate slice,
+and rederives. Planned: `ingest`, `--json`, `--proof`, `check`, and a REPL. The
+REPL is cheap once the engine is exact; it is not the risk.
 
 ---
 
@@ -511,7 +519,7 @@ The project is revised or rejected if any of these fails:
 7. **Proof failure.** An answer's certificate does not verify, or a tampered
    certificate passes.
 8. **Retraction mismatch.** After 100 retractions on 10k clauses, the state hash
-   differs from a from-scratch rebuild.
+   differs from a from-scratch rebuild, or an unrelated predicate changes.
 9. **Determinism failure.** Two runs produce different output or hashes.
 10. **Empty metaphor.** The geometric feature does not beat the numeric baseline
     on its parity/speed gate.
