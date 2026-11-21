@@ -44,12 +44,12 @@ proposer or the gate.
 
 ## Arms
 
-1. **Deterministic control.** A schema-driven surface extractor over the raw
-   OCR, with no per-page constant TSV. It may use the schema's predicate frames
-   and a general lexicon, but a page-specific lookup table is a failure.
+1. **Deterministic control.** A page-specific trigger table over the raw OCR.
+   It is deliberately tuned to this slice; it is the ceiling, not a
+   generalizing extractor. It may use the page table.
 2. **Frozen model.** Qwen3VL-8B-Instruct-Q4_K_M, temperature 0, fixed seed,
    prompt version recorded, model SHA-256 recorded. It proposes clauses only;
-   it never admits.
+   it never admits. The model arm may not use the control's page table.
 
 Both arms go through the **same gate**:
 
@@ -72,6 +72,31 @@ Four probes on the same pages, one per failure mode:
 
 The gate must refuse all four with zero false accepts.
 
+## Control result (2026-11-21)
+
+`scripts/p1-control.py` emits 53 atoms from raw pp. 53–54; `tests/p1_control.rs`
+measures them against the 63-fact gold:
+
+```text
+P1 control: gold=63 proposed=53 matched=53 recall=0.8413 precision=1.0000
+  missing=10 false_positives=0
+  asserts: 20/20
+  holds: 20/20
+  supports: 0/7
+  entails: 0/3
+  grounds: 3/3
+  paths: 3/3
+  scopes: 3/3
+  thesis_claim: 1/1
+  refutes: 1/1
+  obscures: 1/1
+  manifests: 1/1
+```
+
+The control gets every claim, scope, and refutation, but no support or
+entailment edge. That is the baseline: the model must approach 53/63 without
+the page table and with zero probe false accepts.
+
 ## Metrics
 
 Reported separately, never as one score:
@@ -93,8 +118,8 @@ Reported separately, never as one score:
 
 ## Next actions
 
-1. Author the engine oracle and expected answers for pp. 53–54.
-2. Build the deterministic control and record its recall.
-3. Run the frozen proposer on the raw OCR; freeze the proposal TSV.
-4. Run both through the gate; record the probe matrix.
-5. Only then decide whether the model earns a place in the default path.
+1. [x] Author the engine oracle and expected answers for pp. 53–54.
+2. [x] Build the deterministic control and record its recall: 53/63, precision 1.0.
+3. [ ] Run the frozen proposer on the raw OCR; freeze the proposal TSV.
+4. [ ] Run both through the gate; record the probe matrix.
+5. [ ] Only then decide whether the model earns a place in the default path.

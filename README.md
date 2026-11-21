@@ -133,6 +133,9 @@ cargo test --test dzogchen_composition -- --nocapture
 # P1 gold: death and attainment, 63 facts, 20 queries.
 cargo test --test dzogchen_death -- --nocapture
 
+# P1 deterministic control: 53/63 atoms, recall 0.8413.
+cargo test --test p1_control -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

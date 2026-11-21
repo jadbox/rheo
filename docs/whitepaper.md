@@ -464,8 +464,10 @@ process, PDF pages 53–54: **63 facts + 3 rules + 20 queries**, **9 observed, 6
 inferred, 5 unknown, 0 contradictions, 66/66 page spans**. It is authored from
 the page, not from model output, and carries the two probes a quote-only gate
 misses: a Thregchod/Thodgal scope swap and the refuted basis/result identity.
-The deterministic control and frozen proposer have not run; the gold is the
-target, not the evidence. See
+The deterministic control is measured at **53/63** atoms (**recall 0.8413**,
+precision 1.0000, zero false positives); it gets every claim, hold, scope, and
+refutation but **0/7 support** and **0/3 entailment** edges. The frozen proposer
+has not run; the gold is the target, not the evidence. See
 [`decisions/0042-dzogchen-death.md`](./decisions/0042-dzogchen-death.md).
 
 The **Dzogchen Introduction** slice applies the same model to a real doctrinal

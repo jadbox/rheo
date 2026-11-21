@@ -124,6 +124,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_death.rs`: P1 gold oracle for death and attainment, PDF pages
   53–54; 63 facts, 3 rules, 20 queries; 9 observed, 6 inferred, 5 unknown,
   66/66 spans.
+- `tests/p1_control.rs`: deterministic page-specific control over raw pp. 53–54;
+  53/63 atoms, recall 0.8413, precision 1.0000, zero false positives; the 10
+  misses are support and entailment edges.
 - `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
   schema, scoring, basis/page checks, and query-answer checker. Used by the
   argument and Dzogchen translator tests and the ablation gate.
@@ -133,7 +136,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
   the source-attested gate; **4/4** unattested probes refuse; no-gate control
   refuses **5/5**; zero false accepts.
-- 66 unit tests + 116 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 117 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -956,7 +959,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 116 integration = 182 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 117 integration = 183 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1110,7 +1113,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 182 tests.
+  BaseView fact, alias component), not user-input paths. 183 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1383,7 +1386,9 @@ process (basis/result refutation, Thregchod/Thodgal scope, four dissolutions).
   `tests/gold/dzogchen-death.rhl`, `tests/dzogchen_death.rs`: **63 facts + 3
   rules + 20 queries**, **9 observed / 6 inferred / 5 unknown**, **66/66**
   spans; `docs/decisions/0042-dzogchen-death.md`.
-- [ ] Build the deterministic control; record recall.
+- [x] Build the deterministic control; record recall. `scripts/p1-control.py`
+  and `tests/p1_control.rs`: **53/63 atoms**, recall **0.8413**, precision
+  **1.0000**, zero false positives; missing **7 supports + 3 entails**.
 - [ ] Run the frozen proposer on raw OCR; freeze the proposal TSV.
 - [ ] Run both arms through the gate with unattested, wrong-page, scope-swap,
   and polarity-flip probes.
@@ -1503,6 +1508,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P1 deterministic control (raw pp. 53–54): **53/63 atoms**, recall **0.8413**, precision **1.0000**, zero false positives; every claim, hold, scope, ground, path, refutation, and manifestation matched; **0/7 supports** and **0/3 entails** remain. `scripts/p1-control.py`, `tests/gold/dzogchen-death-control.tsv`, `tests/p1_control.rs`; **183 tests** (66 unit + 117 integration). |
 | 2026-11-21 | P1 gold oracle (death and attainment): **63 facts + 3 rules + 20 queries**, **9 observed / 6 inferred / 5 unknown / 0 contradictions**, **66/66** page spans; scope split `s_thregchod`/`s_thodgal`, refuted basis/result identity, polarity probe; `tests/gold/dzogchen-death.rhl`, `tests/dzogchen_death.rs`; **182 tests** (66 unit + 116 integration). `docs/decisions/0042-dzogchen-death.md`. |
 | 2026-11-21 | Scope-coverage classification: **2 framing / 39 missing** out of **41** unscoped claims, pinned per slice (intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8); `tests/gold/scope-coverage.tsv`, `tests/dzogchen_composition.rs`; composition stays **261 declared facts, 343 total, 0 contradictions, 0 leaks, 0 orphaned holds**. **181 tests** (66 unit + 115 integration). |
 | 2026-11-21 | Scope composition: the seven fixtures merge into **261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; the strict `asserts ∧ scopes ∧ holds` projection yields **343** facts (**261 observed, 82 inferred**) versus **452** (191 inferred) under `asserts ∧ scopes`, removing **109** false projections. `tests/dzogchen_composition.rs`; argument seed corrected to **32 facts** / **37 translator records**, introduction to **39 facts** / **44 records**, and continuum to **39 facts** / **44 records**; **181 tests** (66 unit + 115 integration). `docs/decisions/0041-scope-composition.md`. |

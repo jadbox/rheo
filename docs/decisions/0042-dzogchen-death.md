@@ -50,6 +50,22 @@ asserts(a, c_basis_result_same)        unknown
 The last three are the polarity probe: a refuted thesis is neither asserted nor
 a negative fact.
 
+## Deterministic control
+
+`scripts/p1-control.py` is the page-specific baseline over raw pp. 53–54;
+`tests/p1_control.rs` measures it against the gold.
+
+```text
+P1 control: gold=63 proposed=53 matched=53 recall=0.8413 precision=1.0000
+  missing=10 false_positives=0
+  asserts 20/20, holds 20/20, supports 0/7, entails 0/3,
+  grounds 3/3, paths 3/3, scopes 3/3, refutation 3/3, manifests 1/1
+```
+
+It gets every claim, scope, and refutation, but no support or entailment edge.
+This is the ceiling the general proposer must approach without the page table.
+The model arm has not run.
+
 ## Boundary
 
 - The gold covers pp. 53–54 only. The fourth dissolution is cut off in the OCR
@@ -58,7 +74,8 @@ a negative fact.
   surfaces.
 - The page split for the model gate is p53 dev, p54 held-out; the engine oracle
   covers both.
-- The deterministic control and frozen proposer have not run. See
+- The deterministic control is measured at **53/63** atoms; the frozen proposer
+  has not run. See
   [`brainstorming/2026-11-21-p1-model-admission.md`](../brainstorming/2026-11-21-p1-model-admission.md)
   for the arms, probes, metrics, and falsifiers.
 

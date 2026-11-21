@@ -84,6 +84,7 @@ Minimum set:
 | `tests/dzogchen_paths_translator.rs` | Dzogchen five-paths translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 31/31 and held-out 8/8; end-to-end engine 22/22 from 39 admitted clauses. |
 | `tests/dzogchen_composition.rs` | Composition gate: namespaced union of the argument seed and six Dzogchen slices, 261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions, 0 scope leaks, 0 orphaned holds; every held claim is projected; the 41 unscoped claims are classified as 2 framing and 39 missing, with per-slice counts pinned. |
 | `tests/dzogchen_death.rs` | P1 gold oracle for death and attainment, PDF pp. 53–54: 63 facts, 3 rules, 20 queries over the two deaths, five signs, basis/result refutation, Rainbow Body/Light Body, and the four dissolutions; 9 observed, 6 inferred, 5 unknown, 0 contradictions, 66/66 page spans. |
+| `tests/p1_control.rs` | P1 deterministic control over raw pp. 53–54: page-specific extraction, 53/63 atoms, recall 0.8413, precision 1.0000, zero false positives; every claim/scope/refutation matched, 0/7 supports and 0/3 entails. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -629,6 +630,32 @@ of them false. The strict `asserts ∧ scopes ∧ holds` projection produces
 `scoped_claim(a_outer_inner, c_outer_stages_separate, s_inner)`: proven before,
 `Unknown` now. See
 [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+## P1 deterministic control (raw OCR)
+
+`scripts/p1-control.py` is the page-specific baseline over raw pp. 53–54. It is
+deliberately tuned to this slice; it is the ceiling the general proposer must
+approach without a page table.
+
+```text
+$ cargo test --test p1_control -- --nocapture
+P1 control: gold=63 proposed=53 matched=53 recall=0.8413 precision=1.0000
+  missing=10 false_positives=0
+  asserts: 20/20
+  holds: 20/20
+  supports: 0/7
+  entails: 0/3
+  grounds: 3/3
+  paths: 3/3
+  scopes: 3/3
+  thesis_claim: 1/1
+  refutes: 1/1
+  obscures: 1/1
+  manifests: 1/1
+```
+
+The ten misses are the seven support edges and three entailments. The model arm
+is open.
 
 ## Dzogchen death and attainment (P1 gold)
 
