@@ -223,10 +223,21 @@ pub struct PredDecl {
     pub line: usize,
 }
 
+/// `closed predicate/arity.` marks a predicate whose absence is meaningful.
+/// Only a negative literal in a rule body requires closure; a strong negative
+/// fact (`!p(...)`) is explicit evidence and does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedDecl {
+    pub name: String,
+    pub arity: usize,
+    pub line: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Program {
     pub sorts: Vec<String>,
     pub preds: Vec<PredDecl>,
+    pub closed: Vec<ClosedDecl>,
     pub facts: Vec<Fact>,
     pub assumptions: Vec<Fact>,
     pub valids: Vec<ValidFact>,
@@ -241,6 +252,12 @@ pub struct Program {
 impl Program {
     pub fn pred(&self, name: &str) -> Option<&PredDecl> {
         self.preds.iter().find(|decl| decl.name == name)
+    }
+
+    pub fn is_closed(&self, name: &str, arity: usize) -> bool {
+        self.closed
+            .iter()
+            .any(|decl| decl.name == name && decl.arity == arity)
     }
 
     pub fn span_order(&self, source: &str) -> Option<usize> {
@@ -291,6 +308,7 @@ pub fn parse_program(input: &str) -> Result<Program, ParseError> {
         match keyword {
             "sort" => program.sorts.push(parse_name_dot(rest, line_no)?),
             "pred" => program.preds.push(parse_pred_decl(rest, line_no)?),
+            "closed" => program.closed.push(parse_closed_decl(rest, line_no)?),
             "fact" => program.facts.push(parse_fact(rest, line_no, &mut spans)?),
             "assume" => program
                 .assumptions
@@ -344,6 +362,24 @@ fn parse_pred_decl(rest: &str, line: usize) -> Result<PredDecl, ParseError> {
     Ok(PredDecl {
         name: name.to_string(),
         args: args.iter().map(|arg| arg.trim().to_string()).collect(),
+        line,
+    })
+}
+
+fn parse_closed_decl(rest: &str, line: usize) -> Result<ClosedDecl, ParseError> {
+    let value = expect_dot(rest, line)?;
+    let Some((name, arity)) = value.split_once('/') else {
+        return Err(ParseError::new(line, "expected `closed predicate/arity.`"));
+    };
+    let name = name.trim();
+    validate_ident(name, line)?;
+    let arity = arity
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| ParseError::new(line, "closed arity must be a non-negative integer"))?;
+    Ok(ClosedDecl {
+        name: name.to_string(),
+        arity,
         line,
     })
 }
@@ -692,6 +728,35 @@ fn split_top_level(value: &str, separator: char) -> Vec<&str> {
 }
 
 fn validate_program(program: &Program) -> Result<(), ParseError> {
+    let mut declared_closed: BTreeSet<(String, usize)> = BTreeSet::new();
+    for decl in &program.closed {
+        let Some(pred) = program.pred(&decl.name) else {
+            return Err(ParseError::new(
+                decl.line,
+                format!("closed predicate `{}` is undeclared", decl.name),
+            ));
+        };
+        if pred.args.len() != decl.arity {
+            return Err(ParseError::new(
+                decl.line,
+                format!(
+                    "closed `{}/{}` does not match predicate arity {}",
+                    decl.name,
+                    decl.arity,
+                    pred.args.len()
+                ),
+            ));
+        }
+        if !declared_closed.insert((decl.name.clone(), decl.arity)) {
+            return Err(ParseError::new(
+                decl.line,
+                format!(
+                    "duplicate closed declaration `{}/{}`",
+                    decl.name, decl.arity
+                ),
+            ));
+        }
+    }
     for fact in &program.facts {
         validate_atom(program, &fact.atom, "fact", fact.line)?;
         if fact.atom.args.iter().any(Term::is_var) {
@@ -738,6 +803,18 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
             ));
         }
         for atom in rule.body.iter().filter(|atom| atom.negated) {
+            if !program.is_closed(&atom.pred, atom.args.len()) {
+                return Err(ParseError::new(
+                    rule.line,
+                    format!(
+                        "negative literal `!{}/{}` requires `closed {}/{}.`",
+                        atom.pred,
+                        atom.args.len(),
+                        atom.pred,
+                        atom.args.len()
+                    ),
+                ));
+            }
             for var in atom.args.iter().filter_map(Term::as_var) {
                 if !positive_vars.contains(var) {
                     return Err(ParseError::new(

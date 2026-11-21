@@ -46,7 +46,7 @@ templates, **0** templates without a matching case message.
 - The gate covers parser and schema refusals returning `ParseError`. Evaluation
   refusals such as a negative cycle return `Err(String)` and are covered by
   `tests/negation.rs`, not this gate.
-- Some sites share one message template; 51 cases cover 47 sites because a
+- Some sites share one message template; 57 cases cover 53 sites because a
   message can arise from more than one clause context.
 - Passing does not prove the message is maximally helpful, only that the clause
   is refused with a line and a diagnostic.
@@ -58,6 +58,13 @@ templates, **0** templates without a matching case message.
 - An invalid clause silently accepted.
 - A refusal with line 0 or the wrong physical line.
 - A refusal whose message does not name the fault.
+
+## Follow-up (2026-11-21)
+
+Explicit closure (`0027`) adds six refusal paths: malformed, non-numeric,
+undeclared, wrong-arity, and duplicate closure declarations, plus a negative
+rule body without closure. Coverage is now **57 cases / 53 sites / 51
+templates**.
 
 ## Consequences
 

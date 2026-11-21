@@ -2,6 +2,7 @@ sort agent.
 pred p(agent).
 pred q(agent).
 pred r(agent).
+closed q/1.
 fact @src("a") p(a).
 fact @src("b") !q(a).
 rule @src("r") r(?x) :- p(?x), !q(?x).

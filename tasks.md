@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met; counterfactual audit demo implemented).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met; counterfactual audit demo implemented).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -90,7 +90,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 64 unit tests + 83 integration tests pass; the CLI demo prints a proof tree
+- 64 unit tests + 87 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -102,7 +102,7 @@ The scaffold is a vertical slice, not the R1 gate.
 
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
-| **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Done** — 20-program gold corpus, **28** answers/tiers; **51** refusal cases over **47** error sites; schema lines tracked |
+| **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Done** — 20-program gold corpus, **28** answers/tiers; **57** refusal cases over **53** error sites; schema lines tracked |
 | **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.7–48.1 MB** peak |
 | **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, sort-aware aliases, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.11×** join-node reduction (19,283 → 2,117) on a 35-rule fixture; 67/67 proof steps; no tier upgrade; sort-aware aliases reject disjoint sorts; real-text HTML5 compaction state/pointwise equal |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **91.97 ms → 0.149 µs** creation, hashes equal; retraction stays snapshot |
@@ -155,7 +155,7 @@ The table remains the query path; the proof remains the ledger.
 - [x] R0 gold corpus: 20 programs in `tests/gold/r0/` with `.expected` rows;
   `tests/r0_gold.rs` checks query order, every answer/tier, and the aggregate
   **28 queries — 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction**.
-- [x] Parser-refusal coverage: 51 cases over 47 `ParseError` sites, asserting
+- [x] Parser-refusal coverage: 57 cases over 53 `ParseError` sites, asserting
   the physical line and message for malformed clauses, spans, aliases, rules,
   groundness, range restriction, sorts, arity, and quoted constants.
   `tests/parse_refusals.rs`; a count tripwire fails when a new error site lacks
@@ -172,7 +172,7 @@ None; R0 is met.
 
 **Gate.** 100% round-trip on the 20-program gold corpus with every expected
 answer/tier; every invalid clause rejected with a diagnostic; every fact/rule
-has a span. **Met**: 28/28 answers/tiers; 51/51 refusal cases; every fact, rule,
+has a span. **Met**: 28/28 answers/tiers; 57/57 refusal cases; every fact, rule,
 valid, and alias carries a span.
 
 **Falsifier.** Any silently accepted invalid clause; any clause without a span;
@@ -193,8 +193,12 @@ any non-terminating program accepted by the fragment.
 - [x] Semi-naive delta closure with a predicate/arity index.
 - [x] Stratified negation-as-failure in rule bodies: negative dependency-cycle
   rejection, safe-variable validation, lower-stratum evaluation, and `.rheom`
-  absence checks. `tests/negation.rs` covers closure, strata, retraction,
-  branch, and certificate.
+  absence checks. `tests/negation.rs` covers strata, retraction, branch, and
+  certificate.
+- [x] Explicit closure: `closed predicate/arity.` is required for every negative
+  rule body; strong negative facts and negative queries are exempt; `.rheom` v2
+  carries the closure set. `tests/closure.rs`; parser refusals cover malformed,
+  undeclared, wrong-arity, and duplicate declarations.
 - [x] 10k shallow gate: parse 8 ms, closure 26 ms, query p95 0.6 µs (test profile).
 - [x] Integration tests for the CLI and the examples.
 
@@ -481,7 +485,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 64 unit + 83 integration tests pass.
+closure hash unchanged; 64 unit + 87 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -546,7 +550,7 @@ fallback.
 
 ## Completed — R7 certificate format and checker
 
-**Result.** `.rheom` v1 is a deterministic line snapshot of spans, aliases,
+**Result.** `.rheom` v2 is a deterministic line snapshot of spans, aliases,
 seeds, canonical rules, facts, proof nodes, roots, tiers, and intervals. It does
 not re-emit the source. `rheo-llm rheom` writes it; `rheo-llm check` verifies it
 without re-running the closure. `--json` and `--proof` cover query, audit,
@@ -761,7 +765,7 @@ present by construction.
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
 downstream predicate affected. `tests/branch_shared.rs` adds **7** shared-page
-tests; `tests/branch_random.rs` adds a randomized differential gate. `cargo test`: **64 unit + 83 integration**.
+tests; `tests/branch_random.rs` adds a randomized differential gate. `cargo test`: **64 unit + 87 integration**.
 
 **Boundary.** Positive assumption branches share pages; retraction, negative
 assumptions, and negative rules take the full snapshot. See
@@ -881,8 +885,9 @@ that disappears when the gate is removed.
 The review [`docs/brainstorming/2026-11-21-logic-llm-review.md`](./docs/brainstorming/2026-11-21-logic-llm-review.md)
 names three collapsed distinctions that the current gates do not expose.
 
-- [ ] **Explicit closure.** Add `closed predicate/arity.`; NAF on an undeclared
-  predicate refuses or returns `Unknown`. Existing NAF examples declare closure.
+- [x] **Explicit closure.** `closed predicate/arity.` is required for NAF;
+  undeclared absence refuses at the rule line. Strong negative facts are exempt;
+  `.rheom` v2 carries the closure set and rejects a negative rule without it.
 - [ ] **Hypothesis is not prediction.** Branch assumptions become
   `Hypothesized`/`Hypothetical`; `Predicted` is reserved for a forecast of the
   actual world. Keep the three-value query projection.
@@ -897,7 +902,7 @@ names three collapsed distinctions that the current gates do not expose.
 **Gate.** An open predicate with a missing fact cannot produce a
 negative-derived `Inferred` answer; a branch assertion is never labelled
 `Predicted`; reversing clause order leaves state, pointwise, proof hash, and
-answer root equal.
+answer root equal. **Closure met**; hypothesis and canonical-root gates remain.
 
 **Falsifier.** `allowed(?x) :- user(?x), !blocked(?x)` with no `blocked` fact
 returns `allowed(alice)` as `Inferred` without a `closed blocked/1` declaration;
@@ -1053,11 +1058,12 @@ version:
 | 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–130 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
 | 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
 | 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity: `violates(a,a)` is `Unknown` under `direct`, `Inferred` under `transitive`. `cargo test`: **54 unit + 34 integration** pass. |
-| 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
+| 2026-11-21 | R7 certificate format landed: `.rheom` v2 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
 | 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.3–12.0 ms**, recall **1.000**, peak RSS **87.6–89.9 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | Explicit closure: NAF requires `closed predicate/arity.`; strong negative facts/queries exempt; `.rheom` v2 carries closures and rejects a negative rule without one. Parser refusals **57 cases / 53 sites / 51 templates**; `tests/closure.rs`; **151 tests** (64 unit + 87 integration). |
 | 2026-11-21 | Randomized branch differential gate: 60 generated programs, **1,732** ground answers; 24 shared, 36 fallback. Found and fixed non-topological proof upgrades and root corruption; alternate roots + rule-tier normalization; `.rheom` reachability check. **147 tests** (64 unit + 83 integration). Design review: explicit closure, hypothesis/prediction split, canonical roots. |
 | 2026-11-21 | R3.2b shared branch pages: positive assumption branches store delta facts/proofs over the base. 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.5 MB (40.3×)**, creation **91.97 ms → 0.149 µs**, first affected query **6.316 µs**; state/pointwise/proof equal. `tests/branch_shared.rs`; retraction/negation stay snapshot. `cargo test`: **64 unit + 83 integration**. |
 | 2026-11-21 | Parser-refusal coverage: 51 cases over 47 `ParseError` sites, line and message asserted; count tripwire; R0 met. `cargo test`: **64 unit + 75 integration**. |
@@ -1093,7 +1099,7 @@ version:
    until the next evidence window. OCR any other scanned book only when a task needs it.
 4. **ZIM.** Download the full 2.75 GB top_nopic, or start with a small topical
    ZIM? Recommended: no download until the synthetic and book gates are green.
-5. **Format.** `.rheom` v1 is a deterministic line protocol, not `serde` JSON;
+5. **Format.** `.rheom` v2 is a deterministic line protocol, not `serde` JSON;
    mmap and BLAKE3 wait for a measured need.
 
 ## Do not

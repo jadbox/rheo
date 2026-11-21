@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -22,8 +22,8 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Quoted constants | Implemented; `\\`, `\"`, `\n`, `\r`, `\t` escapes; canonical quoted keys |
 | Schema errors | Source-line tracked for undeclared predicate/sort, arity, and unsafe negation |
 | R0 gold corpus | 20 programs, **28 queries**: 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction |
-| Parser refusals | **51** cases over **47** `ParseError` sites; line and message asserted; count tripwire |
-| Stratified negation-as-failure | Implemented; negative cycles refused; lower-stratum absence; `.rheom` checker |
+| Parser refusals | **57** cases over **53** `ParseError` sites; line and message asserted; count tripwire |
+| Stratified negation-as-failure | Implemented; **explicit `closed pred/arity.`**; negative cycles refused; lower-stratum absence; `.rheom` v2 checker |
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
@@ -40,7 +40,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **147 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **151 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -241,7 +241,7 @@ Rules:
   undeclared sorts, arity mismatches, unsafe negation, and range errors report
   the owning clause. `.rheom` is a proof snapshot and has no source lines.
 - **Refusals are gated.** Every `ParseError` site has a case in
-  `tests/parse_refusals.rs` — **51** cases over **47** sites, each asserting the
+  `tests/parse_refusals.rs` — **57** cases over **53** sites, each asserting the
   physical line and a message substring. A count tripwire fails when a new
   error site lacks a case. Evaluation refusals such as a negative cycle are
   separate and live in `tests/negation.rs`.
@@ -253,8 +253,9 @@ Rules:
   are labels, not a disjoint runtime type lattice.
 - **Strong negation in facts** (`!p(...)`) for explicit contradiction. **No
   negative heads.** Stratified negation-as-failure is allowed in bodies when the
-  predicate dependency graph has no negative cycle; a negative literal reads
-  only completed lower strata.
+  predicate dependency graph has no negative cycle **and** the predicate/arity
+  is declared `closed`; a negative literal reads only completed lower strata.
+  A strong negative fact (`!p(...)`) is explicit evidence and needs no closure.
 - **No equality, no aggregates, no defaults** in v0.1. Aliases are a union-find
   over terms, not equality axioms.
 - **Aliases are term-level.** `alias @src("...") a b.` merges ground constants;
@@ -558,11 +559,20 @@ The derived interval is the positive premises' intersection; absence is global
 to the processed complex, not a per-interval complement. This is sound and
 conservative; interval-local NAF is future work.
 
+**Explicit closure.** A negative body literal additionally requires
+`closed predicate/arity.`. The declaration must name a declared predicate with
+the same arity; duplicates are refused. An undeclared closure is a parse error
+at the rule line. Strong negative facts and negative queries are explicit
+evidence, not NAF, and need no closure. `.rheom` v2 carries the closure set and
+the checker refuses a negative rule without it. This prevents an open corpus
+from inferring a negative conclusion merely because a fact is missing.
+
 **Gate (NAF).** `tests/negation.rs` covers fail-closed negation, lower-stratum
 ordering, negative-cycle rejection, unsafe-variable rejection, retraction,
-branching, and a `.rheom` certificate that checks the absence. The parser
-requires at least one positive body literal and a positive binding for every
-negative variable.
+branching, and a `.rheom` certificate that checks the absence. `tests/closure.rs`
+covers the closure declaration, refusal without it, strong negative facts, and a
+tampered certificate. The parser requires at least one positive body literal and
+a positive binding for every negative variable.
 
 **R0 gold corpus.** Twenty hand-authored programs in `tests/gold/r0/` cover
 observed facts, joins, recursion, cycles, intervals, contradictions, unknown
@@ -689,15 +699,14 @@ accuracy is the product of the two and both are reported.
 
 ### Semantic residues in v0.1
 
-Three distinctions are currently collapsed. They are named here so a passing
-gate cannot hide them:
+One of three collapsed distinctions is resolved; two remain. They are named
+here so a passing gate cannot hide them:
 
-1. **Absence is not denial.** Stratified negation-as-failure treats a missing
-   lower-stratum atom as false. Strong negation in a fact (`!p(...)`) is
-   explicit negative evidence. The two share a sign but not an epistemic act.
-   v0.1 accepts NAF only in safe, stratified programs; it does not yet require a
-   predicate to be declared closed. Proposed gate: `closed predicate/arity.` and
-   `Unknown`/refusal for undeclared absence.
+1. **Absence is not denial — resolved.** Stratified negation-as-failure treats a
+   missing lower-stratum atom as false only when the predicate/arity is declared
+   `closed`. Strong negation in a fact (`!p(...)`) is explicit negative evidence
+   and needs no closure. Undeclared NAF is refused. See
+   [`decisions/0027-explicit-closure.md`](./decisions/0027-explicit-closure.md).
 2. **Hypothesis is not prediction.** A branch assumption is a counterfactual
    hypothesis, but it is labelled `Predicted`, the same label a forecast of the
    actual world would use. Proposed gate: `Hypothesized`/`Hypothetical` for a

@@ -4,6 +4,7 @@ sort agent.
 pred blocked(agent).
 pred user(agent).
 pred allowed(agent).
+closed blocked/1.
 
 fact @src("blocked") blocked(bob).
 fact @src("users") user(alice).

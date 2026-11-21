@@ -32,6 +32,7 @@ const NEGATIVE: &str = r#"
     pred p(agent).
     pred q(agent).
     pred allowed(agent).
+    closed q/1.
     fact @src("p") p(bob).
     rule @src("r") allowed(?x) :- p(?x), !q(?x).
 "#;

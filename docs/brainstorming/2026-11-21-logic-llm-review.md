@@ -1,14 +1,14 @@
 # Logic LLM review: the proof ledger and its Cartesian residues
 
 **Date:** 2026-11-21
-**Status:** Advisory review; semantic changes proposed, naming accepted.
+**Status:** Advisory review; naming accepted; explicit closure implemented (0027).
 **Naming:** The engine crate is `rheo-reason`; `rheo-llm` is the interface.
 **Question:** Is the engine becoming an elegant logic LLM, or a fast Datalog
 engine with a philosophy wrapper?
 
 ## Context
 
-- The engine has **147 tests** (64 unit + 83 integration), R0–R7 gates met.
+- The engine has **151 tests** (64 unit + 87 integration), R0–R7 gates met.
 - R3.2b shared assumption pages: 100 affected branches on 20k facts cost
   **0–16 KB** live and **49.5 MB** peak instead of **1.946 GB / 1.99 GB**;
   creation **91.97 ms → 0.149 µs**, first affected query **6.316 µs**.
@@ -183,10 +183,11 @@ cannot show why it refused is only half a ledger.
 
 ## What changes
 
-1. **Explicit closure (next semantic gate).** Add `closed predicate/arity.` NAF
-   on an undeclared predicate refuses or yields `Unknown`. Existing NAF examples
-   declare closure. Gate: an open predicate with a missing fact cannot produce a
-   negative-derived `Inferred` answer.
+1. **Explicit closure (implemented 2026-11-21).** `closed predicate/arity.` is
+   required for every negative rule body; strong negative facts and queries are
+   exempt. `.rheom` v2 carries the closure set and rejects a negative rule
+   without it. Gate: an open predicate with a missing fact cannot produce a
+   negative-derived `Inferred` answer. Met in `0027`.
 2. **Hypothesis is not prediction.** Add `Hypothesized` for branch assumptions
    and `Hypothetical` for their consequences; keep `Predicted` for an actual
    forecast. Preserve the three-value query projection for compatibility.
@@ -214,10 +215,9 @@ blocked(bob).
 rule allowed(?x) :- user(?x), !blocked(?x).
 ```
 
-With `blocked` not declared closed, `allowed(alice)` must be `Unknown` or a
-refusal. Today it is `Inferred`. If the product requires `allowed(alice)` from
-silence, the corpus must declare `closed blocked/1`; the engine must not infer it
-silently.
+With `blocked` not declared closed, `allowed(alice)` must be a refusal. **Met**
+in `0027`: the rule is refused at the rule line unless `closed blocked/1.` is
+declared.
 
 For canonical roots: two rules support the same atom at the same interval.
 Reverse the rule order. The proof hash must stay equal, and the answer root must
@@ -231,9 +231,9 @@ Cartesian residues are elsewhere: absence is treated as denial, hypothesis is
 called prediction, and a proof root is chosen by insertion history. These are
 small, general semantic leaks, and each has a cheap falsifier.
 
-The most important next move is **explicit closure**, because it changes whether
-an answer is honest. The second is **canonical root selection**, because it makes
-the proof a relation rather than a race. The translator should then admit
+Explicit closure is now met; absence is an explicit schema decision. The next
+move is **canonical root selection**, because it makes the proof a relation
+rather than a race, followed by the hypothesis/prediction split. The translator should then admit
 hypotheses through the same ledger, and a small argument corpus should test
 scope, omission, and refutation before the Dzogchen OCR window. Branch page
 sharing is already a measured win on its narrow pattern; it should not expand

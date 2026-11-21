@@ -29,7 +29,7 @@ measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/poin
 hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
 at parse time. The real-text HTML5 paraphrase corpus preserves state/pointwise
 under compaction (rule 2.67×, body 2.75×, clause 2.16×). Stratified
-negation-as-failure is implemented; negative dependency cycles are rejected and
+negation-as-failure is implemented with an explicit `closed predicate/arity.` declaration; negative dependency cycles are rejected and
 the `.rheom` checker re-checks absence. Declared-sort validation refuses
 undeclared predicate sorts and cross-sort constants/variables. Quoted constants
 with escapes round-trip through canonical keys and `.rheom`. Schema errors cite

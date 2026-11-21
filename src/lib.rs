@@ -37,8 +37,8 @@ pub use reason::{
     evaluate_with_plan, strata,
 };
 pub use syntax::{
-    Alias, Atom, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term, ValidFact,
-    parse_atom, parse_program,
+    Alias, Atom, ClosedDecl, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term,
+    ValidFact, parse_atom, parse_program,
 };
 
 /// The shared algebra tolerance. Kept as a compile-time link check: the

@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 83 integration**
+A gate is a test with a recorded number. Current: **64 unit + 87 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -69,13 +69,14 @@ Minimum set:
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
+| `tests/closure.rs` | Explicit closure: `closed p/n.` required for NAF, strong negative facts exempt, malformed/undeclared/wrong-arity/duplicate closure refused, `.rheom` v2 carries closures and rejects a tampered negative rule. |
 | `tests/sorts.rs` | Declared-sort validation: undeclared predicate sort, cross-sort constant, cross-sort variable; implicit-sort mode; valid fixture. |
 | `tests/quoted.rs` | Quoted constants with escapes: valid facts/rule/query, canonical keys, quoted alias, `.rheom` round-trip, and unterminated/escape/empty refusals. |
 | `tests/schema_lines.rs` | Source-line schema errors: undeclared predicate/sort, arity, unsafe negation; physical lines through comments. |
 | `tests/r0_gold.rs` | 20-program R0 gold corpus; query order, every answer/tier, aggregate closure counts. |
-| `tests/parse_refusals.rs` | 51 refusal cases over 47 `ParseError` sites; physical line and message; count tripwire. |
+| `tests/parse_refusals.rs` | 57 refusal cases over 53 `ParseError` sites; physical line and message; count tripwire; closure declarations included. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
-| `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
+| `tests/rheom.rs` | `.rheom` v2 byte-identical round-trips for base/branch/retraction, closures, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
@@ -382,11 +383,11 @@ and [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md)
 
 ```text
 $ cargo test --test parse_refusals -- --nocapture
-parse refusals: 51 cases
+parse refusals: 57 cases
 test result: ok. 2 passed
 ```
 
-Coverage: **51** cases, **47** `ParseError::new(` sites, **45** distinct message
+Coverage: **57** cases, **53** `ParseError::new(` sites, **51** distinct message
 templates, **0** templates without a matching case. A count tripwire fails when
 a new error site lacks a case. Evaluation refusals such as a negative cycle are
 covered by `tests/negation.rs`, not this gate. See
@@ -422,7 +423,7 @@ $ rheo-llm tests/gold/schema-line-sort.rhl
 $ rheo-llm tests/gold/schema-line-arity.rhl
 ... line 4: fact `p` has arity 2, expected 1
 $ rheo-llm tests/gold/schema-line-negation.rhl
-... line 7: negative body variable `?y` is not bound by a positive literal
+... line 8: negative body variable `?y` is not bound by a positive literal
 ```
 
 See [`decisions/0021-schema-lines.md`](./decisions/0021-schema-lines.md).
@@ -466,16 +467,19 @@ overlap uses a shared `value` sort. See
 
 `tests/negation.rs` covers the rule body `!p(...)`:
 
-- fail-closed negation (`allowed(alice)` proves; `allowed(bob)` is `Unknown`
-  because `blocked(bob)` is observed);
+- fail-closed negation with `closed blocked/1.` (`allowed(alice)` proves;
+  `allowed(bob)` is `Unknown` because `blocked(bob)` is observed);
 - lower-stratum ordering (`q` waits for the completed `p` stratum);
 - negative dependency cycles (`p -> !r -> p` and `p -> !p`) are rejected;
 - unsafe negative variables and bodies without a positive literal are rejected;
-- retraction, branching, and a `.rheom` certificate that re-checks the absence.
+- undeclared closure and wrong-arity/duplicate closure declarations are rejected;
+- retraction, branching, and a `.rheom` certificate that re-checks the absence
+  and closure declaration.
 
 The derived interval is the positive premises' intersection; absence is global
 to the completed lower complex, not an interval complement. See
-[`decisions/0018-stratified-negation.md`](./decisions/0018-stratified-negation.md).
+[`decisions/0018-stratified-negation.md`](./decisions/0018-stratified-negation.md)
+and [`decisions/0027-explicit-closure.md`](./decisions/0027-explicit-closure.md).
 
 ## Real-text paraphrase compaction (R2)
 
@@ -546,7 +550,7 @@ facts. See [`demo.md`](./demo.md).
 
 ## Certificates and benchmark (R7)
 
-`.rheom` v1 is a deterministic line snapshot of the closed model, not the source.
+`.rheom` v2 is a deterministic line snapshot of the closed model, not the source.
 `rheo-llm check` verifies:
 
 - the topological proof DAG and interval containment;

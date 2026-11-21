@@ -13,7 +13,7 @@ fn schema_errors_carry_source_lines() {
         (PREDICATE, 4, "undeclared predicate `nope`"),
         (SORT, 3, "undeclared sort `ghost`"),
         (ARITY, 4, "has arity 2, expected 1"),
-        (NEGATION, 7, "negative body variable `?y`"),
+        (NEGATION, 8, "negative body variable `?y`"),
     ] {
         let error = parse_program(fixture).unwrap_err();
         assert_eq!(error.line, line, "{}", error.message);

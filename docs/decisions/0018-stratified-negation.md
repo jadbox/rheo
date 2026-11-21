@@ -89,6 +89,8 @@ exit=1
 ## Consequences
 
 - Stratified negation-as-failure is met; the parser no longer refuses it.
+- `0027` later requires an explicit `closed predicate/arity.` for every negative
+  rule body; absence is no longer inferred by default.
 - Negative heads remain refused; aggregates and defaults remain out of scope.
 - R3.2b was measured here; `0024` later implements it for monotone assumptions.
 - The Dzogchen corpus remains parked.

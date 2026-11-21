@@ -9,7 +9,7 @@ line protocol rather than a `serde` schema.
 ## Format
 
 ```text
-rheom 1
+rheom 2
 state_hash <16 hex>
 pointwise_hash <16 hex>
 proof_hash <16 hex>
@@ -17,6 +17,8 @@ spans <n>
 s <order> "<span source>"
 aliases <n>
 alias <left> <right> <span order>
+closures <n>
+closed <predicate>/<arity>
 seeds <n>
 seed <tier> <span order> <start> <end|-> <ground atom>
 rules <n>
@@ -49,7 +51,8 @@ order because proof nodes reference rule indices and premise ids.
 5. Rule-node tiers are `Predicted` when any premise's support is `Predicted`,
    otherwise `Inferred`.
 6. Every complex interval has a proof root; every proof atom is alias-canonical;
-   the alias mapping equals its edge list.
+   the alias mapping equals its edge list; every negative rule body predicate is
+   in the closure set.
 7. The declared `state_hash`, `pointwise_hash`, and `proof_hash` equal the
    recomputed values.
 
@@ -75,7 +78,7 @@ header tampering; the rule/support checks detect semantic tampering.
 - No timing or machine data is in the snapshot, so two evaluations of the same
   source produce the same bytes.
 - `write(parse(write(k))) == write(k)`; the round-trip test covers sign, aliases,
-  temporal, subsumption, contradiction, branches, and retractions.
+  temporal, subsumption, contradiction, branches, retractions, and closures.
 - The reader rebuilds predicate/argument indexes in canonical fact order. Answer
   sets are identical; open-query result ordering after a reload is canonical
   rather than the original insertion order.

@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::Arc;
 
-const MAGIC: &str = "rheom 1";
+const MAGIC: &str = "rheom 2";
 
 /// A parsed snapshot plus the hashes declared in its header.
 #[derive(Debug, Clone)]
@@ -81,6 +81,11 @@ pub fn write_rheom(knowledge: &Knowledge) -> Result<String, String> {
             constant_key(&alias.right),
             spans.order(&alias.span)?
         );
+    }
+
+    let _ = writeln!(out, "closures {}", knowledge.closed().len());
+    for (name, arity) in knowledge.closed() {
+        let _ = writeln!(out, "closed {name}/{arity}");
     }
 
     let mut seeds = knowledge.seeds().to_vec();
@@ -256,6 +261,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
     let mut spans: BTreeMap<usize, String> = BTreeMap::new();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut aliases: Vec<Alias> = Vec::new();
+    let mut closed: BTreeSet<(String, usize)> = BTreeSet::new();
     let mut seeds: Vec<SeedFact> = Vec::new();
     let mut rules: Vec<CanonicalRule> = Vec::new();
     let mut facts: Vec<(GroundAtom, FactSupport)> = Vec::new();
@@ -304,6 +310,15 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
                     span,
                     line: 0,
                 });
+            }
+            "closures" => set_count(&mut counts, "closures", rest, line_no)?,
+            "closed" => {
+                let (name, arity) = parse_closed_item(rest, line_no)?;
+                if !closed.insert((name.clone(), arity)) {
+                    return Err(format!(
+                        "line {line_no}: duplicate closed declaration `{name}/{arity}`"
+                    ));
+                }
             }
             "seeds" => set_count(&mut counts, "seeds", rest, line_no)?,
             "seed" => {
@@ -406,7 +421,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
     let pointwise_hash = pointwise_hash.ok_or("missing pointwise_hash")?;
     let proof_hash = proof_hash.ok_or("missing proof_hash")?;
     for label in [
-        "spans", "aliases", "seeds", "rules", "facts", "nodes", "roots",
+        "spans", "aliases", "closures", "seeds", "rules", "facts", "nodes", "roots",
     ] {
         let expected = counts
             .get(label)
@@ -414,6 +429,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
         let actual = match label {
             "spans" => spans.len(),
             "aliases" => aliases.len(),
+            "closures" => closed.len(),
             "seeds" => seeds.len(),
             "rules" => rules.len(),
             "facts" => facts.len(),
@@ -448,7 +464,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
         }
     }
     let stats = stats_for(&complex, &aliases, &seeds, &rules)?;
-    let knowledge = Knowledge::from_snapshot(complex, proofs, aliases, stats, seeds, rules);
+    let knowledge = Knowledge::from_snapshot(complex, proofs, aliases, stats, seeds, rules, closed);
     Ok(Rheom {
         knowledge,
         state_hash,
@@ -580,6 +596,13 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
             }
         }
         for atom in rule.body.iter().filter(|atom| atom.negated) {
+            if !knowledge.is_closed(&atom.pred, atom.args.len()) {
+                return Err(format!(
+                    "rule #{index} negative literal `!{}/{}` has no closed declaration",
+                    atom.pred,
+                    atom.args.len()
+                ));
+            }
             for term in &atom.args {
                 if let Term::Var(name) = term
                     && !positive_vars.contains(name.as_str())
@@ -1074,6 +1097,22 @@ fn parse_positive_atom(text: &str, line: usize) -> Result<Atom, String> {
 
 fn parse_body_atom(text: &str, line: usize) -> Result<Atom, String> {
     parse_atom(text).map_err(|error| format!("line {line}: {error}"))
+}
+
+fn parse_closed_item(text: &str, line: usize) -> Result<(String, usize), String> {
+    let value = text.trim();
+    let Some((name, arity)) = value.split_once('/') else {
+        return Err(format!("line {line}: expected `closed predicate/arity`"));
+    };
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!("line {line}: closed predicate name is empty"));
+    }
+    let arity = arity
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| format!("line {line}: closed arity must be a non-negative integer"))?;
+    Ok((name.to_string(), arity))
 }
 
 fn parse_ground(text: &str, line: usize) -> Result<GroundAtom, String> {

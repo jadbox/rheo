@@ -12,6 +12,7 @@ const CLOSED: &str = r#"
     pred blocked(agent).
     pred user(agent).
     pred allowed(agent).
+    closed blocked/1.
     fact @src("b") blocked(bob).
     fact @src("u") user(alice).
     fact @src("u") user(bob).
@@ -25,6 +26,7 @@ const CLOSED_WITHOUT_BLOCKED: &str = r#"
     pred blocked(agent).
     pred user(agent).
     pred allowed(agent).
+    closed blocked/1.
     fact @src("u") user(alice).
     fact @src("u") user(bob).
     rule @src("r") allowed(?x) :- user(?x), !blocked(?x).
@@ -72,6 +74,7 @@ fn negative_dependency_cycles_are_rejected() {
         sort agent.
         pred q(agent).
         pred p(agent).
+        closed p/1.
         fact @src("q") q(a).
         rule @src("rp") p(?x) :- q(?x), !p(?x).
     "#;
@@ -86,6 +89,7 @@ fn negative_variables_must_be_bound_by_a_positive_literal() {
         pred q(agent).
         pred r(agent).
         pred p(agent).
+        closed r/1.
         fact @src("q") q(a).
         rule @src("rp") p(?x) :- q(?x), !r(?y).
     "#;
@@ -99,6 +103,7 @@ fn negative_variables_must_be_bound_by_a_positive_literal() {
         sort agent.
         pred r(agent).
         pred p(agent).
+        closed r/1.
         rule @src("rp") p(?x) :- !r(?x).
     "#;
     let error = parse_program(no_positive).unwrap_err();
@@ -116,6 +121,7 @@ fn negation_waits_for_the_completed_lower_stratum() {
         pred flag(agent).
         pred p(agent).
         pred q(agent).
+        closed p/1.
         fact @src("s1") seed(a).
         fact @src("s2") seed(b).
         fact @src("f") flag(a).
@@ -187,6 +193,7 @@ fn negative_variable_bound_only_in_a_positive_body_round_trips() {
         pred q(agent, agent).
         pred r(agent, agent).
         pred p(agent).
+        closed r/2.
         fact @src("q") q(a, b).
         rule @src("rp") p(?x) :- q(?x, ?y), !r(?x, ?y).
     "#;

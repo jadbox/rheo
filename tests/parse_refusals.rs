@@ -245,14 +245,14 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "rule needs positive body",
-        source: "sort agent.\npred p(agent).\npred q(agent).\nrule @src(\"r\") p(?x) :- !q(?x).\n",
-        line: 4,
+        source: "sort agent.\npred p(agent).\npred q(agent).\nclosed q/1.\nrule @src(\"r\") p(?x) :- !q(?x).\n",
+        line: 5,
         needle: "rule body needs at least one positive literal",
     },
     Case {
         name: "negative variable unbound",
-        source: "sort agent.\npred p(agent).\npred q(agent).\npred r(agent).\nrule @src(\"r\") p(?x) :- q(?x), !r(?y).\n",
-        line: 5,
+        source: "sort agent.\npred p(agent).\npred q(agent).\npred r(agent).\nclosed r/1.\nrule @src(\"r\") p(?x) :- q(?x), !r(?y).\n",
+        line: 6,
         needle: "negative body variable `?y`",
     },
     Case {
@@ -260,6 +260,42 @@ const CASES: &[Case] = &[
         source: "sort agent.\npred p(agent).\npred q(agent).\nrule @src(\"r\") p(?x) :- q(?y).\n",
         line: 4,
         needle: "head variable `?x`",
+    },
+    Case {
+        name: "closed malformed",
+        source: "pred p(agent).\nclosed p.\n",
+        line: 2,
+        needle: "expected `closed predicate/arity.`",
+    },
+    Case {
+        name: "closed arity is not a number",
+        source: "sort agent.\npred p(agent).\nclosed p/x.\n",
+        line: 3,
+        needle: "closed arity must be a non-negative integer",
+    },
+    Case {
+        name: "closed undeclared predicate",
+        source: "sort agent.\npred p(agent).\nclosed q/1.\n",
+        line: 3,
+        needle: "closed predicate `q` is undeclared",
+    },
+    Case {
+        name: "closed arity mismatch",
+        source: "sort agent.\npred p(agent, agent).\nclosed p/1.\n",
+        line: 3,
+        needle: "does not match predicate arity 2",
+    },
+    Case {
+        name: "duplicate closed",
+        source: "sort agent.\npred p(agent).\nclosed p/1.\nclosed p/1.\n",
+        line: 4,
+        needle: "duplicate closed declaration `p/1`",
+    },
+    Case {
+        name: "negative literal needs closure",
+        source: "sort agent.\npred p(agent).\npred q(agent).\nrule @src(\"r\") p(?x) :- q(?x), !q(?x).\n",
+        line: 4,
+        needle: "negative literal `!q/1` requires `closed q/1.`",
     },
     Case {
         name: "query not ground",
@@ -288,7 +324,7 @@ const CASES: &[Case] = &[
     Case {
         name: "unsafe negation line",
         source: SCHEMA_NEG,
-        line: 7,
+        line: 8,
         needle: "negative body variable `?y`",
     },
     Case {
@@ -354,10 +390,10 @@ fn refusal_case_count_tracks_error_sites() {
     let source = include_str!("../src/syntax.rs");
     assert_eq!(
         source.matches("ParseError::new(").count(),
-        47,
+        53,
         "add a refusal case for every new ParseError site, then update this count"
     );
-    assert_eq!(CASES.len(), 51, "refusal case count");
+    assert_eq!(CASES.len(), 57, "refusal case count");
     let mut names: Vec<&str> = CASES.iter().map(|case| case.name).collect();
     names.sort_unstable();
     names.dedup();

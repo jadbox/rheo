@@ -102,6 +102,7 @@ pub struct Knowledge {
     pub stats: Stats,
     seeds: Vec<SeedFact>,
     rules: Vec<CanonicalRule>,
+    closed: BTreeSet<(String, usize)>,
     propagation: Propagation,
 }
 
@@ -185,6 +186,14 @@ impl Knowledge {
         &self.rules
     }
 
+    pub(crate) fn closed(&self) -> &BTreeSet<(String, usize)> {
+        &self.closed
+    }
+
+    pub(crate) fn is_closed(&self, name: &str, arity: usize) -> bool {
+        self.closed.contains(&(name.to_string(), arity))
+    }
+
     /// Rebuild a knowledge snapshot from serialized parts. Used by `.rheom`;
     /// the caller has already verified structure and hashes.
     pub(crate) fn from_snapshot(
@@ -194,6 +203,7 @@ impl Knowledge {
         stats: Stats,
         seeds: Vec<SeedFact>,
         rules: Vec<CanonicalRule>,
+        closed: BTreeSet<(String, usize)>,
     ) -> Self {
         Self {
             complex,
@@ -202,6 +212,7 @@ impl Knowledge {
             stats,
             seeds,
             rules,
+            closed,
             propagation: Propagation::On,
         }
     }
@@ -383,6 +394,7 @@ impl Knowledge {
             stats,
             seeds,
             rules: self.rules.clone(),
+            closed: self.closed.clone(),
             propagation: self.propagation,
         })
     }
@@ -1019,6 +1031,11 @@ pub fn evaluate_with_plan(
             seeds,
             rules,
             aliases,
+            closed: program
+                .closed
+                .iter()
+                .map(|decl| (decl.name.clone(), decl.arity))
+                .collect(),
             subsumed_rules,
             raw_rules: raw_rule_count,
             raw_body_literals,
@@ -1046,6 +1063,7 @@ pub fn evaluate_owned_with_plan(
         valids,
         aliases: alias_decls,
         rules: raw_rule_vec,
+        closed,
         ..
     } = program;
     let aliases = TermAliases::from_aliases(&alias_decls);
@@ -1109,6 +1127,10 @@ pub fn evaluate_owned_with_plan(
             seeds,
             rules,
             aliases,
+            closed: closed
+                .into_iter()
+                .map(|decl| (decl.name, decl.arity))
+                .collect(),
             subsumed_rules,
             raw_rules: raw_rule_count,
             raw_body_literals,
@@ -1140,6 +1162,7 @@ struct Build {
     seeds: Vec<SeedFact>,
     rules: Vec<CanonicalRule>,
     aliases: TermAliases,
+    closed: BTreeSet<(String, usize)>,
     subsumed_rules: usize,
     raw_rules: usize,
     raw_body_literals: usize,
@@ -1151,6 +1174,7 @@ fn finish(build: Build, started: Instant) -> Result<Knowledge, String> {
         seeds,
         rules,
         aliases,
+        closed,
         subsumed_rules,
         raw_rules,
         raw_body_literals,
@@ -1197,6 +1221,7 @@ fn finish(build: Build, started: Instant) -> Result<Knowledge, String> {
         stats,
         seeds,
         rules,
+        closed,
         propagation,
     })
 }

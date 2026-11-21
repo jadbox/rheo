@@ -37,7 +37,7 @@ rheo-llm: ... line 3: predicate `p` uses undeclared sort `ghost`
 $ rheo-llm tests/gold/schema-line-arity.rhl
 rheo-llm: ... line 4: fact `p` has arity 2, expected 1
 $ rheo-llm tests/gold/schema-line-negation.rhl
-rheo-llm: ... line 7: negative body variable `?y` is not bound by a positive literal
+rheo-llm: ... line 8: negative body variable `?y` is not bound by a positive literal
 ```
 
 The test asserts both `ParseError::line` and the rendered `line N:` prefix.

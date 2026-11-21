@@ -1,7 +1,8 @@
-% Invalid: ?y is not bound by a positive literal; cite line 6.
+% Invalid: ?y is not bound by a positive literal; cite line 8.
 sort thing.
 pred p(thing).
 pred q(thing).
 pred r(thing).
+closed r/1.
 fact @src("a") q(a).
 rule @src("r") p(?x) :- q(?x), !r(?y).

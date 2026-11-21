@@ -3,6 +3,7 @@ sort agent.
 pred q(agent).
 pred p(agent).
 pred r(agent).
+closed r/1.
 fact @src("q") q(a).
 rule @src("rp") p(?x) :- q(?x), !r(?x).
 rule @src("rr") r(?x) :- p(?x).
