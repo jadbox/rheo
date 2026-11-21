@@ -501,7 +501,7 @@ proof with matching hashes is accepted as an alternate certificate.
 - `tests/audit.rs`: clean and contradictory JSON audits.
 - `tests/benchmark.rs`: machine/commit/hash/percentile fields; deterministic
   hashes across runs.
-- Release 10k two-hop: **parse 8.2–9.1 ms, closure 100.6–119.0 ms, open p95
+- Release 10k two-hop: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95
   359–474 ns, point p95 554–702 ns**; `state_hash d0b5182dc2fb997a`,
   `pointwise_hash d6cdff912df58a03`, `proof_hash 2421a08a6d488c0a`.
 - `cargo test`: **58 unit + 50 integration** pass.
@@ -621,7 +621,7 @@ version:
 | 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–130 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
 | 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
 | 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity: `violates(a,a)` is `Unknown` under `direct`, `Inferred` under `transitive`. `cargo test`: **54 unit + 34 integration** pass. |
-| 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 8.2–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
+| 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

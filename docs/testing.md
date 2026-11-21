@@ -241,7 +241,7 @@ scripts/bench.sh --facts 10000 --samples 1000
 It emits one JSON object with `machine`, `command`, `commit`, `state_hash`,
 `pointwise_hash`, `proof_hash`, `parse_ms`, `closure_ms`, and
 `open_*`/`point_*` p50/p95/p99 nanoseconds. Release 10k two-hop:
-**parse 8.2–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**.
+**parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**.
 
 ## Geometric bridge (R5, falsified)
 
