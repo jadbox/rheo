@@ -283,6 +283,26 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | FizzBuzz | 91 facts, 19 rules, 16 queries; naive dead 15 branch; checks naive 41, flat 47, nested 30; 15/15 equivalence |
 | Table optimizer | FizzBuzz **30** checks (8 candidates); access **30** (282 candidates); proof verifies every class and branch; incomplete and bounded inputs refuse |
 
+## Candidate next phases (not started)
+
+Two book proposals are ready for selection; neither is active.
+
+- **Proposal A — bash quoting and expansion.** *Learning the bash Shell*, 3rd
+  ed., 823 pp.; 12 cases across command argument, assignment, `[[ ]]`, `case`,
+  here-document, and `for`. Bash itself is the oracle; low cost; reuses the
+  decision-table and realizer layers. User value: “do I need quotes here?” and
+  “why did this split on spaces?”
+- **Proposal B — HTML5 Cookbook recipe planner.** *HTML5 Cookbook*, 252 pp.;
+  six recipes from one chapter; new plan/effect schema; browser support is
+  cited, not universally verified. User value: cited how-to plans for web
+  developers; higher cost, weaker oracle.
+
+**Recommendation:** Proposal A first. The oracle is exact and the slice is small;
+the planning layer in B is a larger build.
+
+Full argument and gates:
+`docs/brainstorming/2026-11-21-next-book-proposals.md`.
+
 ## Do not
 
 - Train the default model on more books.
