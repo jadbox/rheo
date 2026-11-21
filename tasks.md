@@ -7,10 +7,10 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–J done. **Phase K planned, not started** (fuzzy reader):
-a high-recall candidate stage in front of the exact admission gate. Folded
-`.rheom`, model-proposed recipes, `--replace` admission, and symlink
-observations remain deferred.
+**Plan state:** Phases A–J done. **Phases K and L planned, not started** (fuzzy
+reader; end-user ask). K is the high-recall candidate stage; L is the one-command
+`rheo ask <document> "<question>"` surface. Folded `.rheom`, model-proposed
+recipes, `--replace` admission, and symlink observations remain deferred.
 
 **Thesis.**
 
@@ -483,6 +483,45 @@ slice is Hiley pages 1–10, dev 1–5, held-out 6–10.
 WordNet/VerbNet/pattern candidate admitted without book attestation; gold
 authored by the same reader; a model enabled by default; a reader that works on
 only one book.
+
+## Phase L — end-user ask (planned, not started)
+
+The user points at a document and asks a question. The command compiles the
+question into a typed plan, reads the document into admitted facts, reasons, and
+returns cited rows plus explicit unknown. It is not a free-form RAG answer. Plan:
+`docs/brainstorming/2026-11-21-end-user-ask.md`.
+
+- [ ] **L0 — ask contract.** `rheo ask <document> "<question>"` with `--explain`,
+      `--json`, `--cite`, `--review`, `--cache`; `QuestionPlan`; supported
+      intents; refusal messages; no model-written answer.
+- [ ] **L1 — manual/book claims pilot.** Hiley pages 1–10; definitions, claims,
+      relations, lists; Phase K candidates + exact gate; source-attested gold;
+      measure rows, citations, refusal, coverage.
+- [ ] **L2 — narrative pilot.** *Children of Dune*; narrative schema
+      (`character`, `alias`, `scene`, `chapter`, `appears`, `dies`,
+      `death_event`, `order`); fixed question set including “main characters and
+      who died by the end”; open-world death list.
+- [ ] **L3 — salience view.** POV/scene/mention proxy as a declared view, not a
+      fact; report method and counts; refuse “main” without a definition or
+      accepted proxy.
+- [ ] **L4 — temporal/coverage.** Chapter/scene order; “by the end”; extract
+      coverage; unknown roster; no closed-world roster without an explicit
+      source.
+- [ ] **L5 — renderer.** Cited table plus short prose; `--json`; “I found X; I
+      did not find Y; the book does not define Z”; no free-form model paragraph.
+- [ ] **L6 — evaluation.** Fixed question sets; citation accuracy; row
+      precision/recall; false-completeness rate; refusal quality; review cost;
+      independent gold.
+
+**Gate:** one command works end to end on a real PDF; every answer row has a
+span; unsupported questions refuse; “main” is text-attested or a declared proxy;
+“died by the end” is an explicit event list with open-world unknown; the answer
+text adds no claim absent from the rows.
+
+**Falsifier:** an unsupported question gets a fluent answer; a death row lacks a
+citation; a “main” list lacks a method; a complete-sounding list hides missing
+coverage; a closed-world narrative answer is produced without a complete roster;
+the reader grades its own gold.
 
 ## Definition of done
 
