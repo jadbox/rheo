@@ -30,7 +30,7 @@ identity, display keys, tiers, intervals, and the proof DAG are unchanged.
 | 10k memory-only peak RSS | 87.6–89.9 MB | **46.9–47.4 MB** |
 | 10k table + broad query/truth peak RSS | 87.6–89.9 MB | **47.7–48.1 MB** |
 | 10k state hash | `d0b5182dc2fb997a` | same |
-| 10k proof hash | `2421a08a6d488c0a` | same |
+| 10k proof hash (pre-R3.1; canonical now `387c52e8efbe18a6`) | `2421a08a6d488c0a` | same |
 | Table build | 103–114 ms | **82–96 ms** |
 | Selective p95 | 0.61–1.09 µs | **0.36–1.15 µs** |
 | Broad p95 | 9.3–12.0 ms | **8.7–10.0 ms** |
@@ -68,3 +68,10 @@ controls and never enter the engine path.
   budget; it is not a prerequisite for the translator gate.
 - The `memory` mode is the reference for engine RSS; the table-with-query mode
   is the reference for end-to-end query load.
+
+## R3.1 follow-up
+
+`proof_hash` is now a canonical structural hash (`0015-predicate-local-rederive.md`).
+The R4.2 gate — the same proof hash across encoding variants — is unchanged, but
+the literal pre-R3.1 proof-hash values are superseded. The state hash and the
+memory measurements are unaffected.

@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -31,7 +31,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Geometric PGA bridge | **Falsified and deleted (R5)** |
 | `.rheom` certificate round-trip | Implemented (R7); byte-identical, tamper-tested |
 | `check` / `--json` / `--proof` | Implemented (R7) |
-| Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
+| Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView`) |
 | Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **122 tests** |
 | Persistent branch page sharing | First slice: lazy view; full sharing **measured and deferred** (R3.2b) |
@@ -409,8 +409,9 @@ facts, 67 derived facts: join body literals **165 → 33**; join nodes **19,283 
 2,117 (9.11×)**; pointwise and state hashes equal; 67/67 derived facts carry a
 rule proof step citing their guards; no derived fact is `Observed`. The
 reference path (`Propagation::Off`) is retained for the gate. A partially
-guarded rule can choose a different premise order than the reference, so the
-proof hash may differ while the certificate stays valid. See
+guarded rule can choose a different premise order than the reference; the
+canonical structural proof hash sorts premise hashes, so the proof hash stays
+equal while the certificate remains valid. See
 [`../tests/unit_propagation.rs`](../tests/unit_propagation.rs) and
 [`decisions/0010-unit-propagation.md`](./decisions/0010-unit-propagation.md).
 
@@ -540,19 +541,24 @@ positive interval overlap a negative one?) is the next R1/R3 slice.
 
 **Retraction.** `retract_atom` and `retract_span` remove observed support,
 compute the affected predicates by forward dependency BFS over the proof DAG,
-over-delete inferred facts in that slice, and rederive from the remaining
-observed facts. The first slice rederives the full inferred closure after the
-slice deletion; a predicate-local rederive is R3.1. The gate is exact
-`state_hash` equality with a from-scratch rebuild. **100 retractions on 10k**
-measure **p95 36–41 ms across strict runs (latest 41.16 ms)** in the strict serial gate (target < 50 ms).
+and retain every unaffected fact and proof node. Only rules whose head is in the
+affected set run, to a local fixpoint; unaffected heads cannot depend on an
+affected predicate, so their proofs remain valid. **100 retractions on 10k**
+measure **p95 23–27 ms across runs** (from 36–41 ms), with state, pointwise, and proof
+hashes equal to a from-scratch rebuild. The local path copies unaffected facts;
+it does not share pages.
 
 **Determinism.** Atoms and rules are content-addressed. Certificate roots are
 chosen in canonical order. Two runs on the same input produce byte-identical
 output and the same `state_hash` and `proof_hash`. Span ordinals are a runtime
 query index; state, pointwise, and proof hashes use the stable **source labels**,
-so a retraction and a fresh rebuild with renumbered spans compare equal. FNV-1a
-is the current hash and the `.rheom` snapshot hash. BLAKE3 is a later hardening
-decision, not an R7 requirement.
+so a retraction and a fresh rebuild with renumbered spans compare equal. The
+proof hash is **structural**: each node is hashed from its atom, tier, interval
+labels, span, rule, and the sorted hashes of its premises; the node hashes are
+sorted before the final hash. Insertion order and node ids do not affect it, so a
+predicate-local rederive and a full rebuild compare equal. FNV-1a is the current
+hash and the `.rheom` snapshot hash. BLAKE3 is a later hardening decision, not an
+R7 requirement.
 
 The term co-occurrence graph (`Adjacency`) is a retrieval index over terms. It
 is not a second knowledge graph and it carries no truth; the complex is the

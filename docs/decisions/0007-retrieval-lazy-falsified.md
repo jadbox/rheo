@@ -37,7 +37,7 @@ selective edge), 50 samples, top-k 256. Commands:
 `peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
 Table state/proof hashes are stable across modes:
-`state_hash d0b5182dc2fb997a`, `proof_hash 2421a08a6d488c0a`.
+`state_hash d0b5182dc2fb997a`, `proof_hash 2421a08a6d488c0a` (pre-R3.1; see `0015`).
 
 ## Decision
 

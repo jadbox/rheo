@@ -22,8 +22,10 @@ The measured failures and open layers are:
 | Form / closure | exact semi-naive closure | unit propagation (R2) |
 | Order / branches | functional snapshot | persistent sharing (R3.2) |
 
-Everything else — sort-aware aliases, predicate-local rederive, stratified
-negation — is smaller and not on the critical path.
+Predicate-local rederive is measured: 100 retractions on 10k **p95 23–27 ms across runs**,
+with state/pointwise/proof hashes equal to a full rebuild. The remaining small
+items — sort-aware aliases and stratified negation — are not on the critical
+path.
 
 ## The decision
 

@@ -7,7 +7,7 @@ use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
 use crate::complex::{Complex, Tier};
-use crate::proof::{NodeId, ProofGraph, Support};
+use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
 use crate::syntax::{Atom, Interval, Program, Span, Term};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -110,6 +110,14 @@ pub(crate) struct SeedFact {
     pub(crate) span: Span,
     pub(crate) interval: Interval,
     pub(crate) tier: Tier,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RebuildMode {
+    /// Reference path used by the local/full equality tests.
+    #[allow(dead_code)]
+    Full,
+    Local,
 }
 
 #[derive(Debug, Clone)]
@@ -360,8 +368,16 @@ impl Knowledge {
     }
 
     /// Retract every observed support for `atom`, over-delete the affected
-    /// predicate slice, and rederive from the remaining observed facts.
+    /// predicate slice, and rederive the slice.
     pub fn retract_atom(&mut self, atom: &GroundAtom) -> Result<Retraction, String> {
+        self.retract_atom_mode(atom, RebuildMode::Local)
+    }
+
+    fn retract_atom_mode(
+        &mut self,
+        atom: &GroundAtom,
+        mode: RebuildMode,
+    ) -> Result<Retraction, String> {
         let atom = self.aliases.canonical_ground_atom(atom);
         let roots: Vec<NodeId> = self
             .seeds
@@ -376,11 +392,18 @@ impl Knowledge {
         let before = self.seeds.len();
         self.seeds.retain(|fact| fact.atom.as_ref() != &atom);
         let retracted = before - self.seeds.len();
-        self.rebuild(retracted, affected)
+        match mode {
+            RebuildMode::Full => self.rebuild(retracted, affected),
+            RebuildMode::Local => self.rebuild_local(retracted, affected),
+        }
     }
 
     /// Retract every observed fact/valid that cites `source`.
     pub fn retract_span(&mut self, source: &str) -> Result<Retraction, String> {
+        self.retract_span_mode(source, RebuildMode::Local)
+    }
+
+    fn retract_span_mode(&mut self, source: &str, mode: RebuildMode) -> Result<Retraction, String> {
         let roots: Vec<NodeId> = self
             .seeds
             .iter()
@@ -395,7 +418,10 @@ impl Knowledge {
         self.seeds
             .retain(|fact| fact.span.source.as_ref() != source);
         let retracted = before - self.seeds.len();
-        self.rebuild(retracted, affected)
+        match mode {
+            RebuildMode::Full => self.rebuild(retracted, affected),
+            RebuildMode::Local => self.rebuild_local(retracted, affected),
+        }
     }
 
     /// Forward dependency BFS over the proof DAG. The roots are the proof nodes
@@ -424,7 +450,20 @@ impl Knowledge {
                 queue.extend(dependents.iter().copied());
             }
         }
-        predicates.into_iter().collect()
+        // The proof DAG is instance-specific; the over-delete slice is
+        // predicate-level. Close the set over rule bodies so an unaffected head
+        // that reads a rederived predicate is rederived too.
+        loop {
+            let before = predicates.len();
+            for rule in &self.rules {
+                if rule.body.iter().any(|atom| predicates.contains(&atom.pred)) {
+                    predicates.insert(rule.head.pred.clone());
+                }
+            }
+            if predicates.len() == before {
+                return predicates.into_iter().collect();
+            }
+        }
     }
 
     fn rebuild(&mut self, retracted: usize, affected: Vec<String>) -> Result<Retraction, String> {
@@ -452,6 +491,193 @@ impl Knowledge {
         self.stats.iterations = iterations;
         self.stats.propagated_guards = propagated_guards;
         self.stats.join_body_literals = join_body_literals;
+        self.stats.join_nodes = join_nodes;
+        self.stats.term_components = self.complex.term_graph()?.component_count();
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        self.stats.elapsed_ms = elapsed_ms;
+        Ok(Retraction {
+            retracted,
+            affected_predicates: affected,
+            deleted_inferred,
+            elapsed_ms,
+        })
+    }
+
+    /// Predicate-local rederive: retain every unaffected fact and proof node,
+    /// then run only the rules whose head is in the affected set. The proof
+    /// structure is compared with `rebuild` by `structural_proof_hash`.
+    fn rebuild_local(
+        &mut self,
+        retracted: usize,
+        affected: Vec<String>,
+    ) -> Result<Retraction, String> {
+        let started = Instant::now();
+        let affected_set: BTreeSet<String> = affected.iter().cloned().collect();
+        let deleted_inferred = self
+            .complex
+            .iter()
+            .filter(|(atom, support)| {
+                affected_set.contains(&atom.pred) && support.tier != Tier::Observed
+            })
+            .count();
+
+        // Remaining observed seeds.
+        let mut complex = Complex::new();
+        let mut proofs = ProofGraph::new();
+        for fact in &self.seeds {
+            let (_, atom) = complex.insert_shared(
+                Arc::clone(&fact.atom),
+                fact.tier,
+                fact.span.clone(),
+                fact.interval.clone(),
+            );
+            proofs.add_fact(atom, fact.span.clone(), fact.interval.clone(), fact.tier);
+        }
+        let mut remap: BTreeMap<NodeId, NodeId> = BTreeMap::new();
+        for fact in &self.seeds {
+            if let Some(old) = self.proofs.root(fact.atom.as_ref(), &fact.interval) {
+                let new = proofs
+                    .root(fact.atom.as_ref(), &fact.interval)
+                    .expect("remaining seed has a fresh proof root");
+                remap.insert(old, new);
+            }
+        }
+
+        // Copy every unaffected derived fact and its proof in the old node
+        // order. An unaffected head cannot depend on an affected predicate,
+        // so all premises must already be remapped.
+        for (old_id, node) in self.proofs.nodes.iter().enumerate() {
+            if matches!(node.support, Support::Fact(_)) {
+                continue;
+            }
+            if affected_set.contains(&node.atom.pred) {
+                continue;
+            }
+            if let Some(existing) = proofs.root(&node.atom, &node.interval) {
+                remap.insert(old_id, existing);
+                continue;
+            }
+            let support = match &node.support {
+                Support::Fact(span) => Support::Fact(span.clone()),
+                Support::Rule {
+                    rule,
+                    premises,
+                    span,
+                } => {
+                    let mut mapped = Vec::with_capacity(premises.len());
+                    for premise in premises {
+                        let Some(new) = remap.get(premise) else {
+                            return Err(format!(
+                                "unaffected proof node {} has an affected premise {}",
+                                node.atom.key(),
+                                premise
+                            ));
+                        };
+                        mapped.push(*new);
+                    }
+                    Support::Rule {
+                        rule: *rule,
+                        premises: mapped,
+                        span: span.clone(),
+                    }
+                }
+            };
+            let new_id = proofs.nodes.len();
+            proofs.nodes.push(ProofNode {
+                atom: Arc::clone(&node.atom),
+                support,
+                interval: node.interval.clone(),
+                tier: node.tier,
+            });
+            match proofs.roots.entry(Arc::clone(&node.atom)) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(RootEntry::One(node.interval.clone(), new_id));
+                }
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    entry.get_mut().push(node.interval.clone(), new_id);
+                }
+            }
+            remap.insert(old_id, new_id);
+            if let Some(old_support) = self.complex.get(&node.atom) {
+                for span in &old_support.spans {
+                    for interval in &old_support.intervals {
+                        complex.insert_shared(
+                            Arc::clone(&node.atom),
+                            old_support.tier,
+                            span.clone(),
+                            interval.clone(),
+                        );
+                    }
+                }
+            }
+        }
+
+        // Local fixpoint over affected heads. The unaffected facts are already
+        // present, so this is a naive closure over the smaller rule set.
+        let mut propagated_guards = 0usize;
+        let mut join_body_literals = 0usize;
+        for rule in &self.rules {
+            if !affected_set.contains(&rule.head.pred) {
+                continue;
+            }
+            let guards = match self.propagation {
+                Propagation::On => ground_guards(rule, &complex, &proofs)?,
+                Propagation::Off => Vec::new(),
+            };
+            propagated_guards += guards.len();
+            join_body_literals += rule.body.len() - guards.len();
+        }
+        let mut join_nodes = 0usize;
+        let mut iterations = 0usize;
+        loop {
+            let mut changed = false;
+            for (rule_index, rule) in self.rules.iter().enumerate() {
+                if !affected_set.contains(&rule.head.pred) {
+                    continue;
+                }
+                let guards = match self.propagation {
+                    Propagation::On => ground_guards(rule, &complex, &proofs)?,
+                    Propagation::Off => Vec::new(),
+                };
+                let matches = match_body(
+                    &rule.body,
+                    &complex,
+                    &proofs,
+                    None,
+                    &guards,
+                    &mut join_nodes,
+                )?;
+                for matched in matches {
+                    if apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
+                        .is_some()
+                    {
+                        changed = true;
+                    }
+                }
+            }
+            iterations += 1;
+            if !changed {
+                break;
+            }
+            if iterations > 10_000 {
+                return Err("local closure did not converge after 10000 iterations".to_string());
+            }
+        }
+        proofs.verify()?;
+
+        self.complex = complex;
+        self.proofs = proofs;
+        let observed = self.complex.observed_count();
+        let inferred = self.complex.inferred_count();
+        self.stats.facts = self.complex.len();
+        self.stats.observed = observed;
+        self.stats.inferred = inferred;
+        self.stats.predicted = self.complex.predicted_count();
+        self.stats.observed_atoms = observed;
+        self.stats.declared_facts = self.seeds.len();
+        self.stats.iterations = iterations;
+        self.stats.join_body_literals = join_body_literals;
+        self.stats.propagated_guards = propagated_guards;
         self.stats.join_nodes = join_nodes;
         self.stats.term_components = self.complex.term_graph()?.component_count();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -1453,5 +1679,109 @@ mod tests {
         let interval = knowledge.complex.interval_at(&sign, start).unwrap();
         assert_eq!(interval.start_order(), start);
         assert_eq!(interval.end_order(), boundary);
+    }
+
+    fn test_atom(pred: &str, arg: &str) -> GroundAtom {
+        GroundAtom::new(pred, vec![arg.to_string()])
+    }
+
+    #[test]
+    fn local_retraction_matches_a_full_rebuild() {
+        let input = r#"
+            sort agent.
+            pred p(agent).
+            pred q(agent).
+            pred h(agent).
+            fact @src("a") p(bob).
+            fact @src("b") q(bob).
+            rule @src("r-p") h(?x) :- p(?x).
+            rule @src("r-q") h(?x) :- q(?x).
+        "#;
+        let query = test_atom("p", "bob");
+        let mut local = evaluate(&parse_program(input).unwrap()).unwrap();
+        let local_retraction = local.retract_atom(&query).unwrap();
+        let mut full = evaluate(&parse_program(input).unwrap()).unwrap();
+        let full_retraction = full.retract_atom_mode(&query, RebuildMode::Full).unwrap();
+
+        assert_eq!(local.state_hash(), full.state_hash());
+        assert_eq!(local.pointwise_hash(), full.pointwise_hash());
+        assert_eq!(local.proof_hash(), full.proof_hash());
+        assert_eq!(local.proof_hash(), full.proof_hash());
+        assert_eq!(local_retraction.retracted, full_retraction.retracted);
+        assert_eq!(
+            local_retraction.deleted_inferred,
+            full_retraction.deleted_inferred
+        );
+    }
+
+    #[test]
+    fn local_retraction_matches_the_proof_structure_when_rules_interleave() {
+        let input = r#"
+            sort agent.
+            pred p(agent).
+            pred q(agent).
+            pred r(agent).
+            pred s(agent).
+            fact @src("a") p(bob).
+            fact @src("b") q(bob).
+            rule @src("r0") r(?x) :- p(?x).
+            rule @src("r1") r(?x) :- q(?x).
+            rule @src("r2") s(?x) :- q(?x).
+        "#;
+        let query = test_atom("p", "bob");
+        let mut local = evaluate(&parse_program(input).unwrap()).unwrap();
+        local.retract_atom(&query).unwrap();
+        let mut full = evaluate(&parse_program(input).unwrap()).unwrap();
+        full.retract_atom_mode(&query, RebuildMode::Full).unwrap();
+
+        assert_eq!(local.state_hash(), full.state_hash());
+        assert_eq!(local.pointwise_hash(), full.pointwise_hash());
+        assert_eq!(local.proof_hash(), full.proof_hash());
+        assert!(
+            local.stats.join_nodes < full.stats.join_nodes,
+            "local join nodes {} should be below full {}",
+            local.stats.join_nodes,
+            full.stats.join_nodes
+        );
+        assert!(matches!(
+            local.answer(&test_atom("r", "bob")),
+            Answer::Proven { .. }
+        ));
+        assert!(matches!(
+            local.answer(&test_atom("s", "bob")),
+            Answer::Proven { .. }
+        ));
+    }
+
+    #[test]
+    fn local_retraction_closes_the_affected_set_over_rule_bodies() {
+        let input = r#"
+            sort agent.
+            pred p(agent).
+            pred q(agent).
+            pred u(agent).
+            fact @src("a") p(alice).
+            fact @src("b") q(bob).
+            rule @src("rp") p(?x) :- q(?x).
+            rule @src("ru") u(?x) :- p(?x).
+        "#;
+        let query = test_atom("p", "alice");
+        let mut local = evaluate(&parse_program(input).unwrap()).unwrap();
+        let retraction = local.retract_atom(&query).unwrap();
+        let mut full = evaluate(&parse_program(input).unwrap()).unwrap();
+        full.retract_atom_mode(&query, RebuildMode::Full).unwrap();
+
+        assert!(retraction.affected_predicates.contains(&"u".to_string()));
+        assert_eq!(local.state_hash(), full.state_hash());
+        assert_eq!(local.pointwise_hash(), full.pointwise_hash());
+        assert_eq!(local.proof_hash(), full.proof_hash());
+        assert!(matches!(
+            local.answer(&test_atom("p", "bob")),
+            Answer::Proven { .. }
+        ));
+        assert!(matches!(
+            local.answer(&test_atom("u", "bob")),
+            Answer::Proven { .. }
+        ));
     }
 }

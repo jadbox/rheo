@@ -40,6 +40,7 @@ fn retraction_matches_a_from_scratch_rebuild() {
     assert!(retraction.deleted_inferred >= 1);
     assert_eq!(knowledge.state_hash(), rebuilt.state_hash());
     assert_eq!(knowledge.pointwise_hash(), rebuilt.pointwise_hash());
+    assert_eq!(knowledge.proof_hash(), rebuilt.proof_hash());
     assert_eq!(knowledge.stats.facts, 2);
     assert_eq!(knowledge.stats.observed, 1);
     assert_eq!(knowledge.stats.inferred, 1);
@@ -78,6 +79,7 @@ fn retracting_the_only_support_removes_the_conclusion() {
     assert_eq!(retraction.retracted, 1);
     assert_eq!(knowledge.stats.facts, 0);
     assert_eq!(knowledge.state_hash(), rebuilt.state_hash());
+    assert_eq!(knowledge.proof_hash(), rebuilt.proof_hash());
     assert!(matches!(
         knowledge.answer(&atom("h", &["bob"])),
         Answer::Unknown { .. }
@@ -155,6 +157,8 @@ fn hundred_retractions_on_10k_match_a_rebuild() {
     let p95 = samples[94];
     let rebuilt = evaluate(&parse_program(&scale_program(&skip)).unwrap()).unwrap();
     assert_eq!(knowledge.state_hash(), rebuilt.state_hash());
+    assert_eq!(knowledge.pointwise_hash(), rebuilt.pointwise_hash());
+    assert_eq!(knowledge.proof_hash(), rebuilt.proof_hash());
     assert_eq!(knowledge.stats.facts, 9_902);
     if std::env::var("RHEO_LLM_STRICT_TIMING").is_ok() {
         assert!(
@@ -163,7 +167,7 @@ fn hundred_retractions_on_10k_match_a_rebuild() {
         );
     }
     println!(
-        "100 retractions on 10k: p95 {:?}, state hash matches rebuild, facts {}",
+        "100 retractions on 10k: p95 {:?}, state/pointwise/proof hashes match rebuild, facts {}",
         p95, knowledge.stats.facts
     );
 }

@@ -22,8 +22,10 @@ at **20.5 MB / 90.9 ms**. R6.2's deterministic gate and local Qwen3VL-8B
 proposer each cover the **12/12** previously uncovered records with **5/5**
 undefined refusals and gate P/R **1.0000**. R3.2b full page sharing is measured
 and deferred: 100 affected branches cost **1.925 GB** at **84 ms/query**, while
-the one-at-a-time audit does not need it. The counterfactual audit demo is
-end-to-end: `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
+the one-at-a-time audit does not need it. Predicate-local retraction is
+measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/pointwise/proof
+hashes equal to a full rebuild. The counterfactual audit demo is end-to-end:
+`scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
 [`tasks.md`](./tasks.md).
 
 ## Quick start
@@ -38,6 +40,9 @@ cargo run -- check /tmp/sign.rheom --json
 
 # Counterfactual audit: base proofs, branch, retraction, certificate.
 scripts/demo-audit.sh
+
+# Predicate-local retraction: 100 retractions on 10k, proof hash equality.
+cargo test --test retraction -- --nocapture
 
 # R6 translator: 300-record gold, P/R/F1 plus refusals and spans.
 cargo test --test translator -- --nocapture

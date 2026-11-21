@@ -38,7 +38,7 @@ Command: `cargo test --test unit_propagation -- --nocapture`.
 
 ```text
 R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
-         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=false
+         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=true
 R2 proof steps: 67/67 derived facts checked
 R2 certificate: 42379 bytes, independent check ok
 ```
@@ -68,9 +68,10 @@ derived facts.
 The closure is unchanged. For a **partially** guarded rule, the reference path
 puts the delta literal first; the unit path joins the residual literals first
 and appends guards in body order. The proof node cites the same body literals
-and remains valid, but the premise order can differ, so `proof_hash` can differ.
-For the fully ground rules in the fixture the hash is also equal; the reported
-`proof_equal=false` is caused by the probe rule. `.rheom` certificates validate
+and remains valid. The premise order can differ, but the canonical structural
+`proof_hash` (R3.1, `0015`) sorts premise hashes, so the hash is equal. The
+reported `proof_equal=true` holds for the probe rule as well. `.rheom`
+certificates validate
 premises order-independently: the fixture's 42,379-byte certificate round-trips
 byte-identically, passes the independent checker, and preserves state, pointwise,
 and proof hashes.

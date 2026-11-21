@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 61 integration**
+A gate is a test with a recorded number. Current: **64 unit + 61 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -57,7 +57,7 @@ Minimum set:
 | `tests/compaction.rs` | Paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
 | `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance. |
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
-| `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
+| `tests/retraction.rs` | Predicate-local rederive: from-scratch state/pointwise/proof equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction, and the lazy `BranchView`: affected-predicate closure, unaffected fast path, one-shot materialization, transitive downstream predicates. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
@@ -322,7 +322,7 @@ literal stays in the join.
 
 ```text
 R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
-         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=false
+         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=true
 R2 proof steps: 67/67 derived facts checked
 R2 certificate: 42379 bytes, independent check ok
 ```
@@ -358,6 +358,21 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Predicate-local retraction (R3.1)
+
+`retract_atom`/`retract_span` retain every unaffected fact and proof node and
+run only rules whose head is in the affected predicate set. The canonical
+structural `proof_hash` ignores insertion order and node ids, so the local graph
+compares equal to a full rebuild. Unit tests cover a simple fixture and an
+interleaved fixture where the local join-node count is below the full rebuild.
+
+```text
+100 retractions on 10k: p95 23.920323ms,
+state/pointwise/proof hashes match rebuild, facts 9902
+```
+
+See [`decisions/0015-predicate-local-rederive.md`](./decisions/0015-predicate-local-rederive.md).
 
 ## Demo audit
 
