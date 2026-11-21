@@ -132,7 +132,7 @@ fn a_rule_step_that_does_not_match_its_rule_fails() {
         pred q(agent).
         pred r(agent).
         fact @src("p") p(bob).
-        rule @src("q") q(?x) :- p(?x).
+        rule @src("r") q(?x) :- p(?x).
         rule @src("r") r(?x) :- p(?x).
         "#,
     )
