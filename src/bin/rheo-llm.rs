@@ -13,9 +13,9 @@
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
-use rheo_llm::json::Json;
-use rheo_llm::rheom::{parse_rheom, write_rheom};
-use rheo_llm::{
+use rheo_reason::json::Json;
+use rheo_reason::rheom::{parse_rheom, write_rheom};
+use rheo_reason::{
     Answer, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
 };
 use std::collections::BTreeMap;

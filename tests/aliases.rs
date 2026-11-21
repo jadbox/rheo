@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, GroundAtom, evaluate, parse_program};
+use rheo_reason::{Answer, GroundAtom, evaluate, parse_program};
 use std::process::Command;
 
 const BASE: &str = r#"

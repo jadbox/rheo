@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
+use rheo_reason::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
 
 #[test]
 fn paraphrase_compaction_preserves_closure_and_reduces_nodes() {

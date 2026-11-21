@@ -8,9 +8,9 @@
 //!
 //! Usage: rheo-bench [--facts N] [--samples N]
 
-use rheo_llm::json::Json;
-use rheo_llm::measure::{git_commit, machine_json, percentile};
-use rheo_llm::{evaluate_owned, parse_atom, parse_program};
+use rheo_reason::json::Json;
+use rheo_reason::measure::{git_commit, machine_json, percentile};
+use rheo_reason::{evaluate_owned, parse_atom, parse_program};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -72,7 +72,7 @@ fn run() -> Result<(), String> {
     let closure_ms = knowledge.stats.elapsed_ms;
 
     let open = parse_atom("two_hop(n0, ?z)").map_err(|error| error.to_string())?;
-    let point = rheo_llm::GroundAtom::new("two_hop", vec!["n0".to_string(), "n2".to_string()]);
+    let point = rheo_reason::GroundAtom::new("two_hop", vec!["n0".to_string(), "n2".to_string()]);
 
     let mut open_samples = Vec::with_capacity(samples);
     for _ in 0..samples {
@@ -88,7 +88,7 @@ fn run() -> Result<(), String> {
         let started = Instant::now();
         let answer = knowledge.answer(&point);
         point_samples.push(started.elapsed());
-        if !matches!(answer, rheo_llm::Answer::Proven { .. }) {
+        if !matches!(answer, rheo_reason::Answer::Proven { .. }) {
             return Err("point query did not prove".to_string());
         }
     }

@@ -14,7 +14,8 @@ Planning targets are labelled as targets.
   graphics engine has active work.
 - The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.
 - Corpora (PDFs, ZIM, extracted text, `.rheom`) are local and git-ignored.
-- `rheo-llm` is the working name; `rheo-reason` is an open rename.
+- Engine crate: `rheo-reason`. Interface/CLI: `rheo-llm`. The repository
+directory remains `rheo-llm`.
 - Every gate runs in CI; a gate that needs a human eye is advisory.
 
 ## Current state
@@ -89,7 +90,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 64 unit tests + 81 integration tests pass; the CLI demo prints a proof tree
+- 64 unit tests + 83 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -104,7 +105,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Done** — 20-program gold corpus, **28** answers/tiers; **51** refusal cases over **47** error sites; schema lines tracked |
 | **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.7–48.1 MB** peak |
 | **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, sort-aware aliases, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.11×** join-node reduction (19,283 → 2,117) on a 35-rule fixture; 67/67 proof steps; no tier upgrade; sort-aware aliases reject disjoint sorts; real-text HTML5 compaction state/pointwise equal |
-| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **82.13 ms → 0.122 µs** creation, hashes equal; retraction stays snapshot |
+| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **91.97 ms → 0.149 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12 |
@@ -125,7 +126,7 @@ The order follows measured need, not architectural taste.
 | **2** | Evidence | **R6.1 held-out translator** | **Done** — dev/held-out element split; P=R=F1=1.0000; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55 |
 | **2b** | Evidence | **R6.2 definitional gate + model proposer** | **Done** — 16 definitional constants; 12/12 uncovered records exact; 5/5 undefined refusals; gate P/R 1.0000. Model proposer **12/12** under the same gate |
 | **3** | Form | **R2 unit propagation** | **Done** — 132 guards lifted; join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
-| **4** | Order | **R3.2 lazy branch view + shared pages** | **Done** — 100 held branches **1.84 GiB → 4 KB**; 0.18 µs/view; 100/100 unaffected queries. **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.2 MB (40.5×)**, creation **82.13 ms → 0.122 µs**, first affected query **4.562 µs**; state/pointwise/proof equal. **Predicate-local rederive** p95 **23–27 ms across runs**. Retraction and negation stay on the snapshot |
+| **4** | Order | **R3.2 lazy branch view + shared pages** | **Done** — 100 held branches **1.84 GiB → 4 KB**; 0.18 µs/view; 100/100 unaffected queries. **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.5 MB (40.3×)**, creation **91.97 ms → 0.149 µs**, first affected query **6.316 µs**; state/pointwise/proof equal. **Predicate-local rederive** p95 **23–27 ms across runs**. Retraction and negation stay on the snapshot |
 
 No new projection or retrieval path enters the default without a measured win.
 The table remains the query path; the proof remains the ledger.
@@ -294,8 +295,8 @@ fact without a proof step; a tier upgrade.
   unaffected queries; state/proof hashes equal the snapshot.
 - [x] **R3.2b shared pages**: positive assumption branches store only delta facts
   and proof nodes over the base. 100 affected branches **1.946 GB → 0–16 KB**
-  live, peak **1.99 GB → 49.2 MB (40.5×)**, creation **82.13 ms → 0.122 µs**,
-  first affected query **4.562 µs**; state/pointwise/proof equal a full rebuild.
+  live, peak **1.99 GB → 49.5 MB (40.3×)**, creation **91.97 ms → 0.149 µs**,
+  first affected query **6.316 µs**; state/pointwise/proof equal a full rebuild.
   `tests/branch_shared.rs`; `docs/decisions/0024-shared-branch-pages.md`.
 - [x] Shared branch boundary: retractions, negative assumptions, and stratified
   negation stay on the full snapshot path; the measured retract run remains
@@ -311,10 +312,10 @@ fact without a proof step; a tier upgrade.
 **Measured — R3.2b (2026-11-21)**
 
 - [x] Affected-all benchmark, 100 branches, three runs, release build:
-  `snapshot-affected` **1,946,032 KB** overhead, peak **1,991,800 KB**,
-  creation p50 **82.13 ms**; shared `view-affected` **0–16 KB** overhead, peak
-  **49,192 KB**, creation p50 **0.122 µs**, first affected query p50
-  **4.562 µs**, **100/100** shared. Same state `458f7a2f2149fdd4`, proof
+  `snapshot-affected` **1,946,032 KB** overhead, peak **1,992,028 KB**,
+  creation p50 **91.97 ms**; shared `view-affected` **0–16 KB** overhead, peak
+  **49,464 KB**, creation p50 **0.149 µs**, first affected query p50
+  **6.316 µs**, **100/100** shared. Same state `458f7a2f2149fdd4`, proof
   `54895b4eb2571b04`, 20,002 facts/nodes.
 
 **Gate.** `--as-of` correct; lawful update is not a contradiction; 100
@@ -480,7 +481,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 64 unit + 81 integration tests pass.
+closure hash unchanged; 64 unit + 83 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -759,8 +760,8 @@ present by construction.
 `tests/branch.rs` has **7** tests: assume/retract hash equality, an unaffected
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
-downstream predicate affected. `tests/branch_shared.rs` adds **6** shared-page
-tests. `cargo test`: **64 unit + 81 integration**.
+downstream predicate affected. `tests/branch_shared.rs` adds **7** shared-page
+tests; `tests/branch_random.rs` adds a randomized differential gate. `cargo test`: **64 unit + 83 integration**.
 
 **Boundary.** Positive assumption branches share pages; retraction, negative
 assumptions, and negative rules take the full snapshot. See
@@ -780,14 +781,14 @@ full snapshot path.
 
 | Mode | Live overhead | Peak RSS | Creation p50 | First affected query p50 | Shared |
 |---|---:|---:|---:|---:|---:|
-| `snapshot-affected` | 1,946,032 KB | 1,991,800 KB | 82.13 ms | 3.593 µs | 0 |
-| `view-affected` | **0–16 KB** | **49,192 KB** | **0.122 µs** | **4.562 µs** | **100/100** |
+| `snapshot-affected` | 1,946,032 KB | 1,992,028 KB | 91.97 ms | 4.567 µs | 0 |
+| `view-affected` | **0–16 KB** | **49,464 KB** | **0.149 µs** | **6.316 µs** | **100/100** |
 
 All runs end on state `458f7a2f2149fdd4`, proof `54895b4eb2571b04`,
-**20,002** facts and proof nodes. Peak RSS falls **40.5×**; creation falls
-**~673,000×**; time to an affected answer falls **~17,500×**. The warm affected
-lookup is 27% slower (3.593 → 4.562 µs) because it resolves the delta first; it
-removes the 82 ms materialization that dominated the pattern.
+**20,002** facts and proof nodes. Peak RSS falls **40.3×**; creation falls
+**~617,000×**; time to an affected answer falls **~14,200×**. The warm affected
+lookup is 38% slower (4.567 → 6.316 µs) because it resolves the delta first; it
+removes the 92 ms materialization that dominated the pattern.
 
 **Boundary.** Shared only for positive assumptions over positive rules. The
 measured retract run remains **1,922,928 KB / 79.2 ms** per branch. A root from a
@@ -874,6 +875,33 @@ without a `(predicate, constant)` row in the gate; a gain from the dev split,
 the expected clauses, the full lexicon, or the model's prompt rather than the
 definitional text; a content value accepted from structural prose; a model gain
 that disappears when the gate is removed.
+
+## Next semantic gates (proposed 2026-11-21)
+
+The review [`docs/brainstorming/2026-11-21-logic-llm-review.md`](./docs/brainstorming/2026-11-21-logic-llm-review.md)
+names three collapsed distinctions that the current gates do not expose.
+
+- [ ] **Explicit closure.** Add `closed predicate/arity.`; NAF on an undeclared
+  predicate refuses or returns `Unknown`. Existing NAF examples declare closure.
+- [ ] **Hypothesis is not prediction.** Branch assumptions become
+  `Hypothesized`/`Hypothetical`; `Predicted` is reserved for a forecast of the
+  actual world. Keep the three-value query projection.
+- [ ] **Canonical root.** Keep all supports; choose the answer root by highest
+  tier, then lowest structural node hash. Clause order must not change the root.
+- [ ] **Translator admission.** A candidate clause is `Hypothesized` with its
+  span and basis; the definitional gate is its proof obligation; only accepted
+  clauses enter as `Observed`.
+- [ ] **Small argument corpus.** 30–50 records with claim, reason, scope,
+  omission, and refutation before the full Dzogchen OCR window.
+
+**Gate.** An open predicate with a missing fact cannot produce a
+negative-derived `Inferred` answer; a branch assertion is never labelled
+`Predicted`; reversing clause order leaves state, pointwise, proof hash, and
+answer root equal.
+
+**Falsifier.** `allowed(?x) :- user(?x), !blocked(?x)` with no `blocked` fact
+returns `allowed(alice)` as `Inferred` without a `closed blocked/1` declaration;
+or a two-support atom changes its answer root when rule order changes.
 
 ## Future corpus — Dzogchen argument reconstruction (parked)
 
@@ -1030,7 +1058,8 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
-| 2026-11-21 | R3.2b shared branch pages: positive assumption branches store delta facts/proofs over the base. 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.2 MB (40.5×)**, creation **82.13 ms → 0.122 µs**, first affected query **4.562 µs**; state/pointwise/proof equal. `tests/branch_shared.rs`; retraction/negation stay snapshot. `cargo test`: **64 unit + 81 integration**. |
+| 2026-11-21 | Randomized branch differential gate: 60 generated programs, **1,732** ground answers; 24 shared, 36 fallback. Found and fixed non-topological proof upgrades and root corruption; alternate roots + rule-tier normalization; `.rheom` reachability check. **147 tests** (64 unit + 83 integration). Design review: explicit closure, hypothesis/prediction split, canonical roots. |
+| 2026-11-21 | R3.2b shared branch pages: positive assumption branches store delta facts/proofs over the base. 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.5 MB (40.3×)**, creation **91.97 ms → 0.149 µs**, first affected query **6.316 µs**; state/pointwise/proof equal. `tests/branch_shared.rs`; retraction/negation stay snapshot. `cargo test`: **64 unit + 83 integration**. |
 | 2026-11-21 | Parser-refusal coverage: 51 cases over 47 `ParseError` sites, line and message asserted; count tripwire; R0 met. `cargo test`: **64 unit + 75 integration**. |
 | 2026-11-21 | R0 gold corpus: 20 programs, 28 queries; 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction; `.expected` format and `tests/r0_gold.rs` query-order/tier runner. `cargo test`: **64 unit + 73 integration**. |
 | 2026-11-21 | Source-line schema errors: `PredDecl`/`Fact`/`ValidFact`/`Alias`/`Rule` and query lines; undeclared predicate/sort, arity, unsafe negation now report physical lines. Fixtures `schema-line-predicate/sort/arity/negation`; `tests/schema_lines.rs`; 136 tests. |
@@ -1053,8 +1082,10 @@ version:
 
 ## Open decisions
 
-1. **Name.** Keep `rheo-llm` or rename to `rheo-reason`? Decide before the first
-   public commit.
+1. **Name (resolved).** Engine `rheo-reason`; interface `rheo-llm`. The Cargo
+   package is `rheo-reason`; the `rheo-llm` CLI and translator remain the
+   interface. The translator shares the crate until a measured dependency
+   boundary justifies a split. See `docs/decisions/0026-naming.md`.
 2. **`Origin`.** Move `Origin`/provenance into `rheo-algebra`? This requires a
    coordinated change in `dzog3d`; do it only with the graphics gates green.
 3. **Corpora.** The HTML5 reference remains the first gold corpus. The

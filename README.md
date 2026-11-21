@@ -1,11 +1,12 @@
-# rheo-llm
+# rheo-llm — interface to the rheo-reason engine
 
 Exact, provenance-native reasoning over a discourse complex.
 
-`rheo-llm` turns a book or manual into a canonical set of facts and rules,
-answers multi-hop queries with a checkable proof and source spans, and returns
-`Unknown` when the premises are missing. It is not a neural language model: it
-has no learned weights and no next-token distribution.
+`rheo-reason` is the engine crate: facts, rules, closure, intervals,
+retraction, branches, and proof certificates. `rheo-llm` is the interface
+binary and translator layer: it turns a book or manual into clauses, admits
+only gated candidates, and answers queries against the engine. The engine has
+no learned weights; the translator is measured separately.
 
 **Status:** v0.1 baseline. The flat reasoner, intervals, retraction, branches,
 scale join, `.rheom` certificates, `check`, JSON/proof output, retrieval controls,
@@ -18,8 +19,8 @@ with the broad query/truth harness. R6.1 held-out translation is measured:
 join nodes **19,283 → 2,117 (9.11×)**, pointwise/state equal, **67/67** proof
 steps. R3.2's lazy `BranchView` drops 100 held branches from **1.84 GiB to 4 KB** at
 identical state/proof hashes. R3.2b shared assumption pages cut 100 affected
-branches from **1.946 GB / 82.13 ms** per branch to **0–16 KB / 0.122 µs**
-creation, with peak RSS **40.5×** lower and state/pointwise/proof hashes equal
+branches from **1.946 GB / 91.97 ms** per branch to **0–16 KB / 0.149 µs**
+creation, with peak RSS **40.3×** lower and state/pointwise/proof hashes equal
 to a full rebuild; retraction and negation stay on the snapshot. R6.2's
 deterministic gate and local Qwen3VL-8B proposer each cover the **12/12**
 previously uncovered records with **5/5** undefined refusals and gate P/R

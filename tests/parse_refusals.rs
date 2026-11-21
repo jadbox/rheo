@@ -1,6 +1,6 @@
 //! One fixture for every parser/schema refusal path.
 
-use rheo_llm::parse_program;
+use rheo_reason::parse_program;
 
 const SCHEMA_PRED: &str = include_str!("gold/schema-line-predicate.rhl");
 const SCHEMA_SORT: &str = include_str!("gold/schema-line-sort.rhl");

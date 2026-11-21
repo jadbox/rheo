@@ -1,9 +1,12 @@
-//! Rheo-LLM: exact, provenance-native reasoning over a discourse complex.
+//! Rheo-Reason: exact, provenance-native reasoning over a discourse complex.
+//!
+//! This is the engine crate. The `rheo-llm` binary is the translator and
+//! interface over the same ledger.
 //!
 //! The core is a function-free Datalog engine with a proof DAG, discourse
 //! spans, and a three-level provenance tier. The geometric Clifford bridge was
 //! measured and deleted (R5); the symbolic path is the engine. The translator
-//! (`translator`) is a separate, lexicon-driven stage; it never changes the
+//! (`translator`) is a separate, lexicon-driven interface; it never changes the
 //! reasoner's semantics.
 //!
 //! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).

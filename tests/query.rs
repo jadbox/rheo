@@ -1,4 +1,4 @@
-use rheo_llm::{
+use rheo_reason::{
     Answer, Atom, GroundAtom, Knowledge, Term, Tier, evaluate, parse_atom, parse_program,
 };
 use std::collections::{BTreeMap, BTreeSet};

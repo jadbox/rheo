@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, GroundAtom, evaluate, parse_program};
+use rheo_reason::{Answer, GroundAtom, evaluate, parse_program};
 use std::time::Instant;
 
 #[test]
@@ -75,7 +75,7 @@ fn ten_thousand_two_body_join() {
         Answer::Unknown { .. }
     ));
 
-    let query = rheo_llm::parse_atom("two_hop(n5000, ?z)").unwrap();
+    let query = rheo_reason::parse_atom("two_hop(n5000, ?z)").unwrap();
     let mut samples = Vec::with_capacity(1_000);
     for _ in 0..1_000 {
         let started = Instant::now();

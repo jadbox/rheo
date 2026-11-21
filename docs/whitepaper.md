@@ -1,8 +1,9 @@
-# Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
+# Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
 **Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
-design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
-the gates and open items live in [`tasks.md`](../tasks.md).
+design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
+interface; both share this ledger. The current code implements the measured
+R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -39,7 +40,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **145 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **147 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -48,7 +49,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
-| Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **82.13 ms**/branch; shared **0–16 KB**, peak **49.2 MB**, creation **0.122 µs**, first query **4.562 µs**; state/pointwise/proof equal |
+| Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **91.97 ms**/branch; shared **0–16 KB**, peak **49.5 MB**, creation **0.149 µs**, first query **6.316 µs**; state/pointwise/proof equal |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 | 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
@@ -66,8 +67,8 @@ proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). 
 corpus preserves state/pointwise under compaction. **Order** is met. `BranchView` holds 100
 branches for **4 KB** instead of **1.84 GiB**, at identical state and proof
 hashes. R3.2b adds shared assumption pages: 100 affected branches cost
-**0–16 KB** live and **49.2 MB** peak instead of **1.946 GB / 1.99 GB**, with
-creation **82.13 ms → 0.122 µs** and the first affected query at **4.562 µs**;
+**0–16 KB** live and **49.5 MB** peak instead of **1.946 GB / 1.99 GB**, with
+creation **91.97 ms → 0.149 µs** and the first affected query at **6.316 µs**;
 state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The next evidence
 step is a harder translator corpus, where the model must beat the deterministic
@@ -79,10 +80,10 @@ path enters the default without a measured win. The argument is in
 
 ## 1. Purpose and boundary
 
-`rheo-llm` is an exact, provenance-native reasoner over discourse. It turns a
-book, manual, or notes into a canonical complex of facts and rules, answers
-multi-hop queries with a checkable proof and source spans, and returns `Unknown`
-when the premises are missing.
+`rheo-reason` is an exact, provenance-native engine over discourse. `rheo-llm`
+is its interface: it turns a book, manual, or notes into a canonical complex of
+facts and rules, answers multi-hop queries with a checkable proof and source
+spans, and returns `Unknown` when the premises are missing.
 
 It is **not** a neural language model. It has no learned weights and no
 next-token distribution. A separate translator may convert surface text into
@@ -94,7 +95,7 @@ exact reasoner whose value is the proof and the provenance, not the fluency.
 
 The project is separate from the graphics engine:
 
-- it lives at `implicate_order/rheo-llm`;
+- it lives at `implicate_order/rheo-llm` (the package is `rheo-reason`);
 - it consumes `../dzog3d/crates/rheo-algebra` **by path**, read-only;
 - it does not depend on `rheo-dzog`, `rheo-dzog-render`, `wgpu`, or `bevy`;
 - no change here may require a change in `dzog3d`. If the shared algebra must
@@ -128,7 +129,7 @@ are:
    prose;
 4. **an honest abstention** — a missing premise is named, not filled in.
 
-`rheo-llm` is built around those four, not around a new syntax for its own
+`rheo-reason` is built around those four, not around a new syntax for its own
 sake.
 
 ---
@@ -494,12 +495,12 @@ materializing, and must never answer an affected predicate from the base.
 
 | Mode | Live overhead | Peak RSS | Creation p50 | First affected query p50 |
 |---|---:|---:|---:|---:|
-| snapshot-affected | 1,946,032 KB | 1,991,800 KB | 82.13 ms | 3.593 µs |
-| shared view-affected | **0–16 KB** | **49,192 KB** | **0.122 µs** | **4.562 µs** |
+| snapshot-affected | 1,946,032 KB | 1,992,028 KB | 91.97 ms | 4.567 µs |
+| shared view-affected | **0–16 KB** | **49,464 KB** | **0.149 µs** | **6.316 µs** |
 
-Peak RSS falls **40.5×**, creation **~673,000×**, and time to an affected answer
-**~17,500×**. A warm affected lookup is 27% slower because it resolves the delta
-first; it removes the 82 ms materialization that dominated the pattern. Every
+Peak RSS falls **40.3×**, creation **~617,000×**, and time to an affected answer
+**~14,200×**. A warm affected lookup is 38% slower because it resolves the delta
+first; it removes the 92 ms materialization that dominated the pattern. Every
 run ends on state `458f7a2f2149fdd4`, proof `54895b4eb2571b04`, **20,002** facts
 and proof nodes. See
 [`decisions/0024-shared-branch-pages.md`](./decisions/0024-shared-branch-pages.md)
@@ -627,9 +628,13 @@ measure **p95 23–27 ms across runs** (from 36–41 ms), with state, pointwise,
 hashes equal to a from-scratch rebuild. The local path copies unaffected facts;
 it does not share pages.
 
-**Determinism.** Atoms and rules are content-addressed. Certificate roots are
-chosen in canonical order. Two runs on the same input produce byte-identical
-output and the same `state_hash` and `proof_hash`. Span ordinals are a runtime
+**Determinism.** Atoms and rules are content-addressed. Two runs on the same
+input produce byte-identical output and the same `state_hash` and `proof_hash`.
+Certificate roots are deterministic but **not yet canonical**: when an atom has
+several valid supports, the current projection chooses the upgraded/newest
+support. The proof hash is structural, so it is insertion-order independent; the
+displayed root is not. Canonical root selection is a proposed next gate (see
+[`brainstorming/2026-11-21-logic-llm-review.md`](./brainstorming/2026-11-21-logic-llm-review.md)). Span ordinals are a runtime
 query index; state, pointwise, and proof hashes use the stable **source labels**,
 so a retraction and a fresh rebuild with renumbered spans compare equal. The
 proof hash is **structural**: each node is hashed from its atom, tier, interval
@@ -661,7 +666,9 @@ Tier = Observed | Inferred | Predicted
 
 `Tier` is a projection of the engine's richer `Origin` (which also has
 `Mirrored`, `Relit`, `Hybrid`, `Imported`, `NewInstance`, `Unsupported`, and
-`Unknown`). The mapping is:
+`Unknown`). **`Origin` is not implemented in this crate today**; it is the
+shared graphics-engine vocabulary that `Tier` will map onto when it moves into
+`rheo-algebra`. The v0.1 ledger stores only `Tier`. The mapping is:
 
 ```text
 Observed | Mirrored              -> Observed
@@ -679,6 +686,29 @@ observed, but the clause may not mean what the text means. The guarantee is
 that every assertion is attributed and every inference is checkable. The
 translator's precision and recall are measured separately; the end-to-end
 accuracy is the product of the two and both are reported.
+
+### Semantic residues in v0.1
+
+Three distinctions are currently collapsed. They are named here so a passing
+gate cannot hide them:
+
+1. **Absence is not denial.** Stratified negation-as-failure treats a missing
+   lower-stratum atom as false. Strong negation in a fact (`!p(...)`) is
+   explicit negative evidence. The two share a sign but not an epistemic act.
+   v0.1 accepts NAF only in safe, stratified programs; it does not yet require a
+   predicate to be declared closed. Proposed gate: `closed predicate/arity.` and
+   `Unknown`/refusal for undeclared absence.
+2. **Hypothesis is not prediction.** A branch assumption is a counterfactual
+   hypothesis, but it is labelled `Predicted`, the same label a forecast of the
+   actual world would use. Proposed gate: `Hypothesized`/`Hypothetical` for a
+   branch, `Predicted` reserved for a forecast.
+3. **A proof is a relation, not one chosen root.** Alternate supports are kept,
+   but the displayed root follows upgrade/insertion order. Proposed gate:
+   choose the root by highest tier, then lowest structural node hash, so clause
+   order cannot change the projection.
+
+These are semantic gates, not field rewrites. The review is
+[`brainstorming/2026-11-21-logic-llm-review.md`](./brainstorming/2026-11-21-logic-llm-review.md).
 
 **Form, not magnitude.** Repeating a claim five hundred times is one atom with
 five hundred spans. The tier does not rise; the proof does not change; the

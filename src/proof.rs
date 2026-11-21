@@ -44,6 +44,7 @@ impl RootEntry {
             Self::One(_, _) => None,
             Self::Many(roots) => roots
                 .iter()
+                .rev()
                 .find(|(candidate, _)| candidate == interval)
                 .map(|(_, id)| *id),
         }
@@ -62,6 +63,7 @@ impl RootEntry {
             Self::Many(roots) => {
                 if let Some((_, existing)) = roots
                     .iter_mut()
+                    .rev()
                     .find(|(candidate, _)| candidate == &interval)
                 {
                     *existing = id;
@@ -69,6 +71,18 @@ impl RootEntry {
                     roots.push((interval, id));
                 }
             }
+        }
+    }
+
+    /// Add an upgraded support. The previous root for the same interval stays
+    /// present as an alternate; [`Self::find`] returns the newest one.
+    pub(crate) fn push_alt(&mut self, interval: Interval, id: NodeId) {
+        match self {
+            Self::One(existing, existing_id) => {
+                let first = (existing.clone(), *existing_id);
+                *self = Self::Many(vec![first, (interval, id)]);
+            }
+            Self::Many(roots) => roots.push((interval, id)),
         }
     }
 
@@ -171,17 +185,28 @@ impl ProofGraph {
         if let Some(entry) = self.roots.get(atom.as_ref())
             && let Some(id) = entry.find(&interval)
         {
-            let node = &mut self.nodes[id];
-            if tier > node.tier {
-                node.support = Support::Rule {
+            if tier <= self.nodes[id].tier {
+                return id;
+            }
+            // A higher-tier derivation replaces the root. Append a fresh node
+            // and keep the old root as an alternate support, so every node stays
+            // rooted and the proof DAG remains topological.
+            let new_id = self.nodes.len();
+            self.nodes.push(ProofNode {
+                atom: Arc::clone(&atom),
+                support: Support::Rule {
                     rule,
                     premises,
                     span,
-                };
-                node.interval = interval;
-                node.tier = tier;
-            }
-            return id;
+                },
+                interval: interval.clone(),
+                tier,
+            });
+            self.roots
+                .get_mut(atom.as_ref())
+                .expect("upgraded root exists")
+                .push_alt(interval, new_id);
+            return new_id;
         }
         let id = self.nodes.len();
         self.nodes.push(ProofNode {
@@ -276,8 +301,11 @@ impl ProofGraph {
                     let premise_node = &self.nodes[premise];
                     if !premise_node.interval.contains_interval(&node.interval) {
                         return Err(format!(
-                            "node {id} interval {} escapes premise {premise} interval {}",
-                            node.interval, premise_node.interval
+                            "node {id} interval {} escapes premise {premise} interval {} (node {:?}, premise `{}`)",
+                            node.interval,
+                            premise_node.interval,
+                            node.support,
+                            premise_node.atom.key()
                         ));
                     }
                 }
@@ -309,6 +337,37 @@ impl ProofGraph {
             }
         }
         Ok(())
+    }
+
+    /// Recompute rule-node tiers from the final support tiers. An alternate
+    /// proof kept from before a premise upgrade must not claim a weaker tier
+    /// than the same rule match would have now.
+    pub(crate) fn normalize_tiers(&mut self, complex: &crate::complex::Complex) {
+        let tiers: Vec<Tier> = self
+            .nodes
+            .iter()
+            .map(|node| match &node.support {
+                Support::Fact(_) => node.tier,
+                Support::Rule { premises, .. } => {
+                    let predicted = premises.iter().any(|&premise| {
+                        self.nodes
+                            .get(premise)
+                            .and_then(|premise| complex.get(&premise.atom))
+                            .is_some_and(|support| support.tier == Tier::Predicted)
+                    });
+                    if predicted {
+                        Tier::Predicted
+                    } else {
+                        Tier::Inferred
+                    }
+                }
+            })
+            .collect();
+        for (node, tier) in self.nodes.iter_mut().zip(tiers) {
+            if matches!(node.support, Support::Rule { .. }) {
+                node.tier = tier;
+            }
+        }
     }
 
     /// Stable proof hash independent of insertion order and node ids.

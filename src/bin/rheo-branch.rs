@@ -12,9 +12,9 @@
 //! branch; `view-affected` uses the shared assumption overlay. The pair
 //! measures the R3.2b page-sharing win and checks exact hashes.
 
-use rheo_llm::json::Json;
-use rheo_llm::measure::{current_rss_kb, git_commit, machine_json, peak_rss_kb, percentile};
-use rheo_llm::{
+use rheo_reason::json::Json;
+use rheo_reason::measure::{current_rss_kb, git_commit, machine_json, peak_rss_kb, percentile};
+use rheo_reason::{
     Answer, BranchDelta, BranchView, GroundAtom, Knowledge, Span, Tier, evaluate_owned,
     parse_program,
 };

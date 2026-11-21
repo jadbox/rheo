@@ -10,12 +10,14 @@ was a product path that holds many affected branches at once.
 
 `BranchView` now separates two branch shapes:
 
-- **Monotone assumptions over positive rules:** a shared overlay. The base
-  `Knowledge` keeps the fact and proof pages; the branch stores only the facts
-  and proof nodes its assumptions add.
-- **Retractions, negative assumptions, or stratified negation:** the full
-  snapshot path, unchanged. Removal and absence repair need tombstones and
-  rederivation, which this slice does not attempt.
+- **Monotone assumptions that introduce new atoms, over positive rules:** a
+  shared overlay. The base `Knowledge` keeps the fact and proof pages; the
+  branch stores only the facts and proof nodes its assumptions add.
+- **Retractions, negative assumptions, stratified negation, assumptions on an
+  existing atom, or any derivation that would touch an existing atom:** the
+  full snapshot path, unchanged. Those cases can change an existing proof's
+  chosen support, so an overlay would not have the same proof hash. Removal and
+  absence repair also need tombstones, which this slice does not attempt.
 
 The overlay has three parts:
 
@@ -40,18 +42,18 @@ Three runs, `--facts 10000 --branches 100`, release build; medians shown.
 
 | Mode | Live overhead | Peak RSS | Creation p50 | First affected query p50 | Shared |
 |---|---:|---:|---:|---:|---:|
-| `snapshot-affected` | 1,946,032 KB | 1,991,800 KB | 82.13 ms | 3.593 µs | 0 |
-| `view-affected` | **0–16 KB** | **49,192 KB** | **0.122 µs** | **4.562 µs** | **100/100** |
+| `snapshot-affected` | 1,946,032 KB | 1,992,028 KB | 91.97 ms | 4.567 µs | 0 |
+| `view-affected` | **0–16 KB** | **49,464 KB** | **0.149 µs** | **6.316 µs** | **100/100** |
 
 All runs end on state `458f7a2f2149fdd4`, proof `54895b4eb2571b04`,
 **20,002** facts, and **20,002** proof nodes. The two modes agree exactly.
 
-- Peak RSS: **1.99 GB → 49.2 MB (40.5×)**.
+- Peak RSS: **1.99 GB → 49.5 MB (40.3×)**.
 - Per-branch live overhead: **19,460 KB → below 1 KB** (RSS granularity).
-- Creation: **82.13 ms → 0.122 µs**.
-- Time to an affected answer per branch: **~82.13 ms → ~4.68 µs (17,500×)**.
-- A warm affected lookup is 27% slower (3.593 → 4.562 µs) because it resolves
-  the delta first; the 82 ms materialization it removes dominates the pattern.
+- Creation: **91.97 ms → 0.149 µs**.
+- Time to an affected answer per branch: **~91.97 ms → ~6.47 µs (14,200×)**.
+- A warm affected lookup is 38% slower (4.567 → 6.316 µs) because it resolves
+  the delta first; the 92 ms materialization it removes dominates the pattern.
 
 The first `view-affected` query builds the overlay for that branch. The last
 branch adds two facts and two proof nodes: `edge(x99,n0)` and
@@ -61,11 +63,15 @@ branch adds two facts and two proof nodes: `edge(x99,n0)` and
 state, pointwise, and proof hash equals `Knowledge::branch`; counts match; the
 shared certificate verifies and renders; a base proof is reused unchanged;
 duplicate assumptions, open queries, contradictions, and the retraction/negation
-fallbacks pass.
+fallbacks pass. `tests/branch_random.rs` adds 60 generated programs and **1,732**
+ground answers; 24 branches took the shared path and 36 fell back. The
+proof-upgrade rule is `0025-proof-upgrade-roots.md`.
 
 ## Boundary
 
-- Shared only for positive assumptions over positive rules. The measured
+- Shared only for positive assumptions that introduce new atoms over positive
+  rules. If an assumption atom already exists, or a derivation would add support
+  to an existing atom, the view materializes the snapshot. The measured
   `view-affected --kind retract` run remains **1,922,928 KB** and **79.2 ms**
   per branch; it is the full snapshot, not a shared overlay.
 - `OverlayProofs` stores virtual ids, so a root returned by `BranchView` must be
@@ -83,7 +89,8 @@ fallbacks pass.
 - A shared proof root that fails `verify_shared`.
 - A shared answer that ignores base support, a delta interval, or a base
   contradiction.
-- A retraction or negative rule taking the shared path.
+- A retraction, negative rule, or existing-atom derivation taking the shared
+  path.
 - A peak RSS or time win below 2× on the affected-all pattern.
 
 ## Consequences

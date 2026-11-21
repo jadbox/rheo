@@ -4,7 +4,7 @@
 //! retraction, audit, certificate, and citation checks. The retraction is also
 //! compared with a from-scratch rebuild at the library level.
 
-use rheo_llm::{evaluate, parse_program};
+use rheo_reason::{evaluate, parse_program};
 use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_rheo-llm");

@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
+use rheo_reason::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
 
 const SUBSUMED: &str = include_str!("../examples/subsumption.rhl");
 

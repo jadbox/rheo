@@ -305,6 +305,17 @@ impl Knowledge {
         self.proofs.proof_hash()
     }
 
+    /// The first seed interval for `atom` that contains `as_of`. Seeds are
+    /// inserted before branch assumptions and derived intervals, so this is
+    /// the order a full rebuild uses for point answers.
+    pub(crate) fn seed_interval_at(&self, atom: &GroundAtom, as_of: usize) -> Option<&Interval> {
+        self.seeds
+            .iter()
+            .filter(|seed| seed.atom.as_ref() == atom)
+            .map(|seed| &seed.interval)
+            .find(|interval| interval.contains(as_of))
+    }
+
     /// Allocate a branch span after every existing seed/rule span.
     pub fn fresh_span(&self, source: impl Into<Arc<str>>) -> Span {
         let mut max = 0usize;
@@ -756,6 +767,17 @@ impl<'a> BranchView<'a> {
     /// True when the branch is a shared delta over the base rather than a copy.
     pub fn is_shared(&self) -> bool {
         self.shared.get().is_some_and(|overlay| overlay.is_ok())
+    }
+
+    /// Why a branch could not take the shared path, if it tried.
+    pub fn shared_error(&self) -> Option<String> {
+        match self
+            .shared
+            .get_or_init(|| Overlay::build(self.base, &self.delta))
+        {
+            Ok(_) => None,
+            Err(error) => Some(error.clone()),
+        }
     }
 
     fn shared(&self) -> Result<&Overlay, String> {
@@ -1379,6 +1401,7 @@ fn derive(
         }
     }
 
+    proofs.normalize_tiers(&complex);
     proofs.verify()?;
     Ok(Derivation {
         complex,

@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, BranchDelta, BranchView, GroundAtom, Tier, evaluate, parse_atom};
+use rheo_reason::{Answer, BranchDelta, BranchView, GroundAtom, Tier, evaluate, parse_atom};
 
 const BASE: &str = r#"
     sort agent.
@@ -42,7 +42,7 @@ fn view_tier(view: &BranchView<'_>, query: &GroundAtom) -> Tier {
     }
 }
 
-fn tier(knowledge: &rheo_llm::Knowledge, query: &GroundAtom) -> Tier {
+fn tier(knowledge: &rheo_reason::Knowledge, query: &GroundAtom) -> Tier {
     match knowledge.answer(query) {
         Answer::Proven { tier, .. } => tier,
         other => panic!("expected `{}` to be proven, got {other:?}", query.key()),
@@ -51,7 +51,7 @@ fn tier(knowledge: &rheo_llm::Knowledge, query: &GroundAtom) -> Tier {
 
 #[test]
 fn branch_matches_rebuild_and_leaves_the_base_alone() {
-    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(BASE).unwrap()).unwrap();
     let base_hash = base.state_hash();
     let branch_span = base.fresh_span("branch");
     let branch = base
@@ -61,7 +61,7 @@ fn branch_matches_rebuild_and_leaves_the_base_alone() {
                 .retract(atom("p", "bob")),
         )
         .unwrap();
-    let rebuilt = evaluate(&rheo_llm::parse_program(BRANCH_REBUILD).unwrap()).unwrap();
+    let rebuilt = evaluate(&rheo_reason::parse_program(BRANCH_REBUILD).unwrap()).unwrap();
 
     assert_eq!(base.state_hash(), base_hash);
     assert_eq!(tier(&base, &atom("p", "bob")), Tier::Observed);
@@ -82,7 +82,7 @@ fn branch_matches_rebuild_and_leaves_the_base_alone() {
 
 #[test]
 fn branch_assumption_cannot_downgrade_observed() {
-    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(BASE).unwrap()).unwrap();
     let base_hash = base.state_hash();
     let branch_span = base.fresh_span("branch");
     let branch = base
@@ -97,7 +97,7 @@ fn branch_assumption_cannot_downgrade_observed() {
 
 #[test]
 fn html5_anchor_cannot_contain_itself() {
-    let base = evaluate(&rheo_llm::parse_program(HTML5_A).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(HTML5_A).unwrap()).unwrap();
     let base_hash = base.state_hash();
     let contains = GroundAtom::new("contains", vec!["a".to_string(), "a".to_string()]);
     let violation = GroundAtom::new("violates", vec!["a".to_string(), "a".to_string()]);
@@ -108,7 +108,7 @@ fn html5_anchor_cannot_contain_itself() {
         .branch(&BranchDelta::new().assume(contains, branch_span))
         .unwrap();
     let rebuild_input = format!("{HTML5_A}\nassume @src(\"branch\") contains(a, a).\n");
-    let rebuilt = evaluate(&rheo_llm::parse_program(&rebuild_input).unwrap()).unwrap();
+    let rebuilt = evaluate(&rheo_reason::parse_program(&rebuild_input).unwrap()).unwrap();
 
     assert_eq!(base.state_hash(), base_hash);
     assert_eq!(branch.state_hash(), rebuilt.state_hash());
@@ -123,12 +123,12 @@ fn html5_anchor_cannot_contain_itself() {
 
 #[test]
 fn branch_retraction_matches_rebuild() {
-    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(BASE).unwrap()).unwrap();
     let base_hash = base.state_hash();
     let branch = base
         .branch(&BranchDelta::new().retract(atom("p", "bob")))
         .unwrap();
-    let rebuilt = evaluate(&rheo_llm::parse_program(RETRACT_REBUILD).unwrap()).unwrap();
+    let rebuilt = evaluate(&rheo_reason::parse_program(RETRACT_REBUILD).unwrap()).unwrap();
 
     assert_eq!(base.state_hash(), base_hash);
     assert_eq!(branch.state_hash(), rebuilt.state_hash());
@@ -144,7 +144,7 @@ fn branch_retraction_matches_rebuild() {
 
 #[test]
 fn branch_view_defers_unaffected_queries_and_matches_the_snapshot() {
-    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(BASE).unwrap()).unwrap();
     let base_hash = base.state_hash();
     let delta = BranchDelta::new().assume(atom("q", "bob"), base.fresh_span("branch"));
     let view = BranchView::new(&base, delta.clone());
@@ -176,7 +176,7 @@ fn branch_view_defers_unaffected_queries_and_matches_the_snapshot() {
 
 #[test]
 fn branch_view_retraction_masks_and_matches_the_snapshot() {
-    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(BASE).unwrap()).unwrap();
     let delta = BranchDelta::new().retract(atom("p", "bob"));
     let view = BranchView::new(&base, delta.clone());
 
@@ -219,7 +219,7 @@ const CHAIN: &str = r#"
 
 #[test]
 fn branch_view_marks_transitive_consequences() {
-    let base = evaluate(&rheo_llm::parse_program(CHAIN).unwrap()).unwrap();
+    let base = evaluate(&rheo_reason::parse_program(CHAIN).unwrap()).unwrap();
     let delta = BranchDelta::new().assume(atom("q", "bob"), base.fresh_span("branch"));
     let view = BranchView::new(&base, delta);
 

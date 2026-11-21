@@ -24,6 +24,8 @@ use std::sync::Arc;
 pub(crate) struct Overlay {
     facts: Complex,
     proofs: OverlayProofs,
+    /// Intervals introduced by the branch assumptions, in insertion order.
+    assumptions: BTreeMap<Arc<GroundAtom>, Vec<Interval>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,13 +40,24 @@ impl Overlay {
     pub(crate) fn build(base: &Knowledge, delta: &BranchDelta) -> Result<Self, String> {
         let mut facts = Complex::new();
         let mut proofs = OverlayProofs::new(base.proofs.len());
+        let mut assumptions: BTreeMap<Arc<GroundAtom>, Vec<Interval>> = BTreeMap::new();
         let mut work: Vec<(GroundAtom, Interval)> = Vec::new();
         for (atom, span) in delta.assumptions() {
             let atom = base.aliases.canonical_ground_atom(atom);
             if atom.negated {
                 return Err("a shared branch requires positive assumptions".to_string());
             }
+            if base.complex.get(&atom).is_some() {
+                return Err(
+                    "a shared branch requires assumption atoms that are new to the base"
+                        .to_string(),
+                );
+            }
             let interval = Interval::open(span.clone());
+            assumptions
+                .entry(Arc::new(atom.clone()))
+                .or_default()
+                .push(interval.clone());
             facts.insert(
                 atom.clone(),
                 Tier::Predicted,
@@ -89,7 +102,12 @@ impl Overlay {
             }
             work = next;
         }
-        Ok(Self { facts, proofs })
+        proofs.normalize_tiers(base, &facts);
+        Ok(Self {
+            facts,
+            proofs,
+            assumptions,
+        })
     }
 
     pub(crate) fn fact_count(&self, base: &Knowledge) -> usize {
@@ -114,8 +132,8 @@ impl Overlay {
             query.clone()
         };
         let negative = positive.negated();
-        let positive_interval = merged_interval_at(base, &self.facts, &positive, as_of);
-        let negative_interval = merged_interval_at(base, &self.facts, &negative, as_of);
+        let positive_interval = merged_interval_at(base, self, &positive, as_of);
+        let negative_interval = merged_interval_at(base, self, &negative, as_of);
         if let (Some(positive_interval), Some(negative_interval)) =
             (positive_interval, negative_interval)
         {
@@ -128,7 +146,7 @@ impl Overlay {
                 negative: negative_root,
             };
         }
-        if let Some(interval) = merged_interval_at(base, &self.facts, &query, as_of) {
+        if let Some(interval) = merged_interval_at(base, self, &query, as_of) {
             let root = merged_root(base, &self.proofs, &query, interval)
                 .expect("present fact has a proof");
             return Answer::Proven {
@@ -151,7 +169,7 @@ impl Overlay {
             let Some(binding) = unify(atom, &fact, &empty) else {
                 continue;
             };
-            let Some(interval) = merged_interval_at(base, &self.facts, &fact, as_of) else {
+            let Some(interval) = merged_interval_at(base, self, &fact, as_of) else {
                 continue;
             };
             let root = merged_root(base, &self.proofs, &fact, interval)
@@ -272,13 +290,30 @@ impl Overlay {
 
 fn merged_interval_at<'a>(
     base: &'a Knowledge,
-    facts: &'a Complex,
+    overlay: &'a Overlay,
     atom: &GroundAtom,
     as_of: usize,
 ) -> Option<&'a Interval> {
-    base.complex
-        .interval_at(atom, as_of)
-        .or_else(|| facts.interval_at(atom, as_of))
+    if base.complex.get(atom).is_none() {
+        // A new atom has no base seed order to preserve; the delta is the
+        // whole support and the common shared-branch path.
+        return overlay
+            .assumption_interval_at(atom, as_of)
+            .or_else(|| overlay.facts.interval_at(atom, as_of));
+    }
+    base.seed_interval_at(atom, as_of)
+        .or_else(|| overlay.assumption_interval_at(atom, as_of))
+        .or_else(|| base.complex.interval_at(atom, as_of))
+        .or_else(|| overlay.facts.interval_at(atom, as_of))
+}
+
+impl Overlay {
+    fn assumption_interval_at(&self, atom: &GroundAtom, as_of: usize) -> Option<&Interval> {
+        self.assumptions
+            .get(atom)?
+            .iter()
+            .find(|interval| interval.contains(as_of))
+    }
 }
 
 fn merged_root(
@@ -493,16 +528,20 @@ fn apply_match(
     } else {
         Tier::Inferred
     };
-    if let Some(support) = base.complex.get(&head)
-        && support.intervals.contains(&interval)
+    if base.complex.get(&head).is_some() {
+        return Err(format!(
+            "a shared branch would add support to existing atom `{}`",
+            head.key()
+        ));
+    }
+    if facts
+        .get(&head)
+        .is_some_and(|support| support.intervals.contains(&interval))
     {
-        if tier > support.tier {
-            return Err(format!(
-                "shared branch would upgrade `{}` at {interval}",
-                head.key()
-            ));
-        }
-        return Ok(None);
+        return Err(format!(
+            "a shared branch has two derivations for `{}` at {interval}",
+            head.key()
+        ));
     }
     let Some(display_span) = rule.spans.first().cloned() else {
         return Ok(None);
@@ -602,17 +641,25 @@ impl OverlayProofs {
         tier: Tier,
     ) -> NodeId {
         if let Some(id) = self.root(&atom, &interval) {
-            let node = &mut self.nodes[id - self.offset];
-            if tier > node.tier {
-                node.support = Support::Rule {
+            if tier <= self.nodes[id - self.offset].tier {
+                return id;
+            }
+            let new_id = self.offset + self.nodes.len();
+            self.nodes.push(ProofNode {
+                atom: Arc::clone(&atom),
+                support: Support::Rule {
                     rule,
                     premises,
                     span,
-                };
-                node.interval = interval;
-                node.tier = tier;
-            }
-            return id;
+                },
+                interval: interval.clone(),
+                tier,
+            });
+            self.roots
+                .get_mut(atom.as_ref())
+                .expect("upgraded local root exists")
+                .push_alt(interval, new_id);
+            return new_id;
         }
         let id = self.offset + self.nodes.len();
         self.nodes.push(ProofNode {
@@ -634,6 +681,38 @@ impl OverlayProofs {
             }
         }
         id
+    }
+
+    fn normalize_tiers(&mut self, base: &Knowledge, facts: &Complex) {
+        let tiers: Vec<Tier> = self
+            .nodes
+            .iter()
+            .map(|node| match &node.support {
+                Support::Fact(_) => node.tier,
+                Support::Rule { premises, .. } => {
+                    let predicted = premises.iter().any(|&premise| {
+                        let atom = if premise < self.offset {
+                            base.proofs.get(premise).map(|node| node.atom.as_ref())
+                        } else {
+                            self.nodes
+                                .get(premise - self.offset)
+                                .map(|node| node.atom.as_ref())
+                        };
+                        atom.is_some_and(|atom| merged_tier(base, facts, atom) == Tier::Predicted)
+                    });
+                    if predicted {
+                        Tier::Predicted
+                    } else {
+                        Tier::Inferred
+                    }
+                }
+            })
+            .collect();
+        for (node, tier) in self.nodes.iter_mut().zip(tiers) {
+            if matches!(node.support, Support::Rule { .. }) {
+                node.tier = tier;
+            }
+        }
     }
 
     fn proof_hash(&self, base_hashes: &[u64]) -> Option<u64> {

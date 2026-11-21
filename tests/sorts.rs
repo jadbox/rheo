@@ -1,6 +1,6 @@
 //! Declared-sort validation for predicate positions and constant/variable uses.
 
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, parse_program};
+use rheo_reason::{Answer, GroundAtom, Tier, evaluate, parse_program};
 
 const UNDECLARED: &str = include_str!("gold/sort-undeclared.rhl");
 const CONSTANT: &str = include_str!("gold/sort-constant.rhl");

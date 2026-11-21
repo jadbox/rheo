@@ -1,6 +1,6 @@
 //! Schema errors carry the source line of the offending clause.
 
-use rheo_llm::parse_program;
+use rheo_reason::parse_program;
 
 const PREDICATE: &str = include_str!("gold/schema-line-predicate.rhl");
 const SORT: &str = include_str!("gold/schema-line-sort.rhl");

@@ -6,10 +6,10 @@
 //! the `(predicate, constant)` pair. The 5 undefined sentences must still
 //! refuse.
 
-use rheo_llm::translator::{
+use rheo_reason::translator::{
     Clause, DefinitionalGate, Lexicon, Schema, propose_constant, translate_open,
 };
-use rheo_llm::{ground, parse_atom};
+use rheo_reason::{ground, parse_atom};
 use std::collections::{BTreeMap, BTreeSet};
 
 const GOLD: &str = include_str!("gold/html5-heldout.gold");

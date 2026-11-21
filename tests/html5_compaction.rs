@@ -4,7 +4,7 @@
 //! variants, alpha-renaming, duplicate literals/facts, and specific rules that
 //! the general rule subsumes. Every clause cites pages 14–16.
 
-use rheo_llm::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
+use rheo_reason::{Answer, Compaction, GroundAtom, evaluate_with, parse_program};
 
 const BASE: &str = include_str!("gold/html5-a.rhl");
 const PARAPHRASE: &str = include_str!("gold/html5-paraphrase.rhl");

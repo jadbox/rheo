@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 81 integration**
+A gate is a test with a recorded number. Current: **64 unit + 83 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -60,7 +60,8 @@ Minimum set:
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
 | `tests/retraction.rs` | Predicate-local rederive: from-scratch state/pointwise/proof equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction, and the lazy `BranchView`: affected-predicate closure, unaffected fast path, one-shot materialization, transitive downstream predicates. |
-| `tests/branch_shared.rs` | R3.2b shared pages: 60 assumption branches vs full rebuild (state/pointwise/proof/count), certificate verify/render, base proof reuse, duplicate assumption, open query, contradiction, and retraction/negation fallbacks. |
+| `tests/branch_shared.rs` | R3.2b shared pages (7 tests): 60 fresh-atom branches vs full rebuild, certificate verify/render, base proof reuse, fallback for duplicate assumptions, open query, contradiction, nested branch, upgrade/alternate roots with `.rheom`, and retraction/negation fallbacks. |
+| `tests/branch_random.rs` | Randomized differential gate: 60 generated programs, 1,732 ground answers, four discourse points, open queries, shared/fallback hashes and certificates. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
@@ -355,15 +356,15 @@ affected fact on every held branch. Three release runs, medians:
 | 100 branches | Snapshot | Shared view |
 |---|---:|---:|
 | live RSS overhead | **1,946,032 KB** | **0–16 KB** |
-| peak RSS | **1,991,800 KB** | **49,192 KB** |
-| creation p50 | 82.13 ms | **0.122 µs** |
-| affected query p50 | 3.593 µs | 4.562 µs |
-| time to first affected answer | 82.13 ms | **4.68 µs** |
+| peak RSS | **1,992,028 KB** | **49,464 KB** |
+| creation p50 | 91.97 ms | **0.149 µs** |
+| affected query p50 | 4.567 µs | 6.316 µs |
+| time to first affected answer | 91.97 ms | **6.47 µs** |
 | shared / materialized | 0 / 100 | **100 / 0** |
 | last state / proof hash | exact | exact |
 
-Peak RSS falls **40.5×**, creation **~673,000×**, and time to a first affected
-answer **~17,500×**. The warm affected lookup is 27% slower because it resolves
+Peak RSS falls **40.3×**, creation **~617,000×**, and time to a first affected
+answer **~14,200×**. The warm affected lookup is 38% slower because it resolves
 the delta first. Every run ends on state `458f7a2f2149fdd4`, proof
 `54895b4eb2571b04`, **20,002** facts and proof nodes. The unaffected `view` run
 still holds 100 branches for **0–16 KB**, answers **100/100** from the base, and

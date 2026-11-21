@@ -1,5 +1,5 @@
-use rheo_llm::translator::{Clause, Lexicon, Schema, Translation, translate};
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
+use rheo_reason::translator::{Clause, Lexicon, Schema, Translation, translate};
+use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::{BTreeMap, BTreeSet};
 
 const GOLD: &str = include_str!("gold/html5-heldout.gold");

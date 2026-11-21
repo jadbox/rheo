@@ -1,4 +1,4 @@
-use rheo_llm::{
+use rheo_reason::{
     Answer, Compaction, GroundAtom, Tier, evaluate, evaluate_with, ground, parse_atom,
     parse_program,
 };

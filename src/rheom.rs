@@ -443,10 +443,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
                 entry.insert(RootEntry::One(interval, id));
             }
             std::collections::btree_map::Entry::Occupied(mut entry) => {
-                if entry.get().find(&interval).is_some() {
-                    return Err(format!("duplicate proof root for `{}`", atom.key()));
-                }
-                entry.get_mut().push(interval, id);
+                entry.get_mut().push_alt(interval, id);
             }
         }
     }
@@ -524,14 +521,29 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         check_canonical_ground(&knowledge.aliases, atom)?;
     }
 
-    let rooted = knowledge
+    let roots = knowledge
         .proofs
         .roots
         .values()
         .flat_map(|entry| entry.pairs().into_iter().map(|(_, id)| id))
         .collect::<BTreeSet<_>>();
-    if rooted.len() != knowledge.proofs.nodes.len() {
-        return Err("proof graph has an unrooted node".to_string());
+    let mut reachable = BTreeSet::new();
+    let mut stack: Vec<NodeId> = roots.iter().copied().collect();
+    while let Some(id) = stack.pop() {
+        if !reachable.insert(id) {
+            continue;
+        }
+        let node = knowledge
+            .proofs
+            .nodes
+            .get(id)
+            .ok_or_else(|| format!("root or premise references missing node {id}"))?;
+        if let Support::Rule { premises, .. } = &node.support {
+            stack.extend(premises);
+        }
+    }
+    if reachable.len() != knowledge.proofs.nodes.len() {
+        return Err("proof graph has an unreachable node".to_string());
     }
 
     crate::reason::strata(knowledge.rules()).map_err(|error| format!("stratification: {error}"))?;

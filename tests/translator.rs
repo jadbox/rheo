@@ -5,10 +5,10 @@
 //! Every emitted clause must cite the record span; complex or undefined
 //! surfaces must refuse.
 
-use rheo_llm::translator::{
+use rheo_reason::translator::{
     Clause, Lexicon, RefusalReason, Schema, Translation, normalize, translate,
 };
-use rheo_llm::{Answer, Tier, evaluate, ground, parse_atom, parse_program};
+use rheo_reason::{Answer, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -302,7 +302,7 @@ fn undefined_terms_and_ambiguity_refuse() {
     }
 
     let mut ambiguous = lexicon.clone();
-    ambiguous.constants.push(rheo_llm::translator::Constant {
+    ambiguous.constants.push(rheo_reason::translator::Constant {
         pred: "category".to_string(),
         surface: "flow content".to_string(),
         value: "other_flow".to_string(),
@@ -479,7 +479,7 @@ fn oracle_counts(records: &[Record]) -> (usize, usize) {
         .iter()
         .filter(|(pred, args, _span)| {
             matches!(
-                knowledge.answer(&rheo_llm::GroundAtom::new(pred.clone(), args.clone())),
+                knowledge.answer(&rheo_reason::GroundAtom::new(pred.clone(), args.clone())),
                 Answer::Proven {
                     tier: Tier::Observed,
                     ..
@@ -498,7 +498,7 @@ fn the_engine_proves_every_oracle_clause_and_derives_the_rule() {
     let knowledge = evaluate(&parse_program(&program).expect("oracle program parses")).unwrap();
     let mut proven = 0usize;
     for (pred, args, _span) in &facts {
-        let query = rheo_llm::GroundAtom::new(pred.clone(), args.clone());
+        let query = rheo_reason::GroundAtom::new(pred.clone(), args.clone());
         match knowledge.answer(&query) {
             Answer::Proven {
                 tier: Tier::Observed,

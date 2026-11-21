@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, evaluate_owned, parse_program};
+use rheo_reason::{Answer, GroundAtom, Tier, evaluate, evaluate_owned, parse_program};
 use std::process::Command;
 
 const SIGN: &str = include_str!("../examples/sign.rhl");

@@ -1,6 +1,6 @@
 //! R0 gold corpus: 20 programs with known closures and expected tiers.
 
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
+use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

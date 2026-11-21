@@ -1,7 +1,7 @@
 //! Quoted constants with escapes: parsing, canonical keys, aliases, and `.rheom`.
 
-use rheo_llm::rheom::verify_certificate;
-use rheo_llm::{Answer, GroundAtom, Knowledge, evaluate, parse_program};
+use rheo_reason::rheom::verify_certificate;
+use rheo_reason::{Answer, GroundAtom, Knowledge, evaluate, parse_program};
 
 const VALID: &str = include_str!("gold/quoted-valid.rhl");
 const UNTERMINATED: &str = include_str!("gold/quoted-unterminated.rhl");

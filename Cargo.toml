@@ -1,5 +1,5 @@
 [package]
-name = "rheo-llm"
+name = "rheo-reason"
 default-run = "rheo-llm"
 version = "0.1.0"
 edition = "2024"

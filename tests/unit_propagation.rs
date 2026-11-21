@@ -7,8 +7,8 @@
 //! - no tier upgrade: a ground *inferred* literal is not lifted;
 //! - at least a 2x reduction in materialized join nodes.
 
-use rheo_llm::rheom::verify_certificate;
-use rheo_llm::{
+use rheo_reason::rheom::verify_certificate;
+use rheo_reason::{
     Answer, Compaction, Knowledge, Propagation, Support, Tier, evaluate_with_plan, ground,
     parse_atom, parse_program,
 };
@@ -18,7 +18,7 @@ const SEEDS: usize = 64;
 const GATES: usize = 8;
 const OPEN_RULES: usize = 32;
 
-fn atom(query: &str) -> rheo_llm::GroundAtom {
+fn atom(query: &str) -> rheo_reason::GroundAtom {
     ground(&parse_atom(query).expect("query parses"), &BTreeMap::new()).expect("query is ground")
 }
 

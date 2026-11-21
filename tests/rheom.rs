@@ -1,5 +1,5 @@
-use rheo_llm::rheom::{parse_rheom, read_rheom, verify_certificate, write_rheom};
-use rheo_llm::{
+use rheo_reason::rheom::{parse_rheom, read_rheom, verify_certificate, write_rheom};
+use rheo_reason::{
     Answer, BranchDelta, GroundAtom, Knowledge, Tier, evaluate, parse_atom, parse_program,
 };
 use std::process::Command;
@@ -112,9 +112,9 @@ fn a_tampered_rule_step_fails_even_with_a_recomputed_header() {
         .proofs
         .nodes
         .iter_mut()
-        .find(|node| matches!(node.support, rheo_llm::Support::Rule { .. }))
+        .find(|node| matches!(node.support, rheo_reason::Support::Rule { .. }))
         .expect("a rule proof node");
-    if let rheo_llm::Support::Rule { rule, .. } = &mut node.support {
+    if let rheo_reason::Support::Rule { rule, .. } = &mut node.support {
         *rule = 99;
     }
     let encoded = write_rheom(&tampered).expect("tampered snapshot serializes");
@@ -173,9 +173,9 @@ fn a_tampered_fact_span_fails_even_with_a_recomputed_header() {
         .proofs
         .nodes
         .iter_mut()
-        .find(|node| matches!(node.support, rheo_llm::Support::Fact(_)))
+        .find(|node| matches!(node.support, rheo_reason::Support::Fact(_)))
         .expect("a fact proof node");
-    if let rheo_llm::Support::Fact(span) = &mut node.support {
+    if let rheo_reason::Support::Fact(span) = &mut node.support {
         span.order = 99;
         span.source = "tampered:99".into();
     }
@@ -196,9 +196,9 @@ fn a_tampered_tier_fails_even_with_a_recomputed_header() {
         .proofs
         .nodes
         .iter_mut()
-        .find(|node| matches!(node.support, rheo_llm::Support::Rule { .. }))
+        .find(|node| matches!(node.support, rheo_reason::Support::Rule { .. }))
         .expect("a rule proof node");
-    node.tier = rheo_llm::Tier::Observed;
+    node.tier = rheo_reason::Tier::Observed;
     let encoded = write_rheom(&tampered).expect("tampered snapshot serializes");
     let parsed = parse_rheom(&encoded).expect("tampered snapshot parses");
     let error = parsed.verify().expect_err("tampered tier must fail");

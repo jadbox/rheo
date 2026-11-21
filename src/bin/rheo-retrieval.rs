@@ -11,10 +11,10 @@
 //! The lazy slice was measured in R4.1 and deleted; its numbers are in
 //! `docs/decisions/0007-retrieval-lazy-falsified.md`.
 
-use rheo_llm::json::Json;
-use rheo_llm::measure::{current_rss_kb, git_commit, machine_json, peak_rss_kb, percentile};
-use rheo_llm::retrieval::{BfsIndex, Bm25Index};
-use rheo_llm::{
+use rheo_reason::json::Json;
+use rheo_reason::measure::{current_rss_kb, git_commit, machine_json, peak_rss_kb, percentile};
+use rheo_reason::retrieval::{BfsIndex, Bm25Index};
+use rheo_reason::{
     Answer, Atom, GroundAtom, Knowledge, Term, evaluate_owned, ground, parse_atom, parse_program,
 };
 use std::collections::{BTreeMap, BTreeSet};

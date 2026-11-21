@@ -34,7 +34,9 @@ not "the relevant sections".**
 - [`docs/decisions/0021-schema-lines.md`](./docs/decisions/0021-schema-lines.md) — physical source lines for undeclared predicate/sort, arity, and unsafe negation.
 - [`docs/decisions/0022-r0-gold.md`](./docs/decisions/0022-r0-gold.md) — the 20-program R0 gold corpus, `.expected` format, and 28-query runner.
 - [`docs/decisions/0023-parser-refusals.md`](./docs/decisions/0023-parser-refusals.md) — 51 refusal cases over 47 `ParseError` sites, with a count tripwire.
-- [`docs/decisions/0024-shared-branch-pages.md`](./docs/decisions/0024-shared-branch-pages.md) — R3.2b shared assumption pages: 1.946 GB → 0–4 KB, 40.2× peak, exact hashes.
+- [`docs/decisions/0024-shared-branch-pages.md`](./docs/decisions/0024-shared-branch-pages.md) — R3.2b shared assumption pages: 1.946 GB → 0–16 KB, 40.5× peak, exact hashes.
+- [`docs/decisions/0025-proof-upgrade-roots.md`](./docs/decisions/0025-proof-upgrade-roots.md) — alternate proof roots, tier normalization, and reachability after a proof upgrade.
+- [`docs/decisions/0026-naming.md`](./docs/decisions/0026-naming.md) — `rheo-reason` engine, `rheo-llm` interface; package rename and CLI boundary.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -5,10 +5,10 @@
 //! load the model. The gate decides every candidate, and the deterministic
 //! proposer remains the control.
 
-use rheo_llm::translator::{
+use rheo_reason::translator::{
     Clause, DefinitionalGate, Lexicon, Schema, normalize, translate_with_proposer,
 };
-use rheo_llm::{ground, parse_atom};
+use rheo_reason::{ground, parse_atom};
 use std::collections::{BTreeMap, BTreeSet};
 
 const GOLD: &str = include_str!("gold/html5-heldout.gold");

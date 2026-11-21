@@ -4,8 +4,8 @@
 //! completed lower stratum. Negative dependency cycles are rejected. The same
 //! rules drive evaluation, retraction, branches, and `.rheom` verification.
 
-use rheo_llm::rheom::verify_certificate;
-use rheo_llm::{Answer, BranchDelta, GroundAtom, Knowledge, Tier, evaluate, parse_program};
+use rheo_reason::rheom::verify_certificate;
+use rheo_reason::{Answer, BranchDelta, GroundAtom, Knowledge, Tier, evaluate, parse_program};
 
 const CLOSED: &str = r#"
     sort agent.

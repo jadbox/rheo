@@ -1,7 +1,8 @@
 //! Shared branch pages: a positive assumption is a small delta over the base.
 
-use rheo_llm::{
-    Answer, BranchDelta, BranchView, GroundAtom, Tier, evaluate, parse_atom, parse_program,
+use rheo_reason::{
+    Answer, BranchDelta, BranchView, GroundAtom, Knowledge, Tier, evaluate, parse_atom,
+    parse_program,
 };
 
 fn atom(pred: &str, args: &[&str]) -> GroundAtom {
@@ -98,7 +99,7 @@ fn shared_view_reuses_a_base_proof_for_an_unchanged_fact() {
 }
 
 #[test]
-fn shared_duplicate_assumption_matches_the_full_branch() {
+fn duplicate_assumption_falls_back_to_the_full_branch() {
     let input = r#"
         sort agent.
         pred p(agent).
@@ -118,7 +119,8 @@ fn shared_duplicate_assumption_matches_the_full_branch() {
             ..
         }
     ));
-    assert!(view.is_shared());
+    assert!(view.shared_error().is_some());
+    assert!(!view.is_shared());
     let full = base.branch(&delta).unwrap();
     assert_eq!(view.state_hash().unwrap(), full.state_hash());
     assert_eq!(view.pointwise_hash().unwrap(), full.pointwise_hash());
@@ -205,4 +207,72 @@ fn a_shared_view_over_a_branch_matches_the_nested_rebuild() {
     assert_eq!(view.state_hash().unwrap(), full.state_hash());
     assert_eq!(view.pointwise_hash().unwrap(), full.pointwise_hash());
     assert_eq!(view.proof_hash().unwrap(), full.proof_hash());
+}
+
+const UPGRADE: &str = r#"
+sort agent.
+pred p0(agent).
+pred p1(agent).
+pred p2(agent).
+pred p3(agent).
+pred e0(agent, agent).
+pred e1(agent, agent).
+fact @src("f0p0") p0(a).
+fact @src("f0p2") p2(a).
+fact @src("f0p3") p3(a).
+fact @src("e1") e0(b, e).
+fact @src("q1") e1(b, b).
+fact @src("f2p2") p2(c).
+fact @src("q2") e1(c, a).
+fact @src("n2") !p3(c).
+fact @src("f3p0") p0(d).
+fact @src("f3p2") p2(d).
+fact @src("e3") e0(d, e).
+fact @src("f4p1") p1(e).
+fact @src("e4") e0(e, e).
+fact @src("f5p1") p1(f).
+fact @src("f5p3") p3(f).
+fact @src("e5") e0(f, e).
+rule @src("r0") p1(?x) :- p0(?x).
+rule @src("r1") p2(?x) :- p1(?x).
+rule @src("r2") p3(?x) :- p2(?x), e0(?x, ?y).
+rule @src("r3") p0(?x) :- p1(?y), e0(?y, ?x).
+rule @src("r4") p2(?x) :- p1(?x), p1(?x).
+rule @src("r5") p3(?x) :- p0(?x), e1(?x, ?y).
+rule @src("r6") p0(?x) :- p2(?x).
+rule @src("r7") p3(a) :- p0(?x).
+"#;
+
+#[test]
+fn upgraded_roots_keep_alternate_supports_and_round_trip() {
+    let base = evaluate(&parse_program(UPGRADE).unwrap()).unwrap();
+    let fresh = base.fresh_span("b25");
+    let assumptions = [
+        atom("e1", &["f", "a"]),
+        atom("e1", &["a", "b"]),
+        atom("p0", &["f"]),
+    ];
+    let mut delta = BranchDelta::new();
+    for (index, atom) in assumptions.into_iter().enumerate() {
+        delta = delta.assume(
+            atom,
+            rheo_reason::Span::at(format!("b25_{index}"), fresh.order + index),
+        );
+    }
+    let full = base.branch(&delta).unwrap();
+    full.proofs.verify().unwrap();
+
+    let view = BranchView::new(&base, delta);
+    let _ = view.shared_error();
+    assert_eq!(view.state_hash().unwrap(), full.state_hash());
+    assert_eq!(view.pointwise_hash().unwrap(), full.pointwise_hash());
+    assert_eq!(view.proof_hash().unwrap(), full.proof_hash());
+    view.verify_shared().unwrap();
+
+    let encoded = full.to_rheom().unwrap();
+    let parsed = Knowledge::from_rheom(&encoded).unwrap();
+    assert_eq!(full.state_hash(), parsed.state_hash());
+    assert_eq!(full.pointwise_hash(), parsed.pointwise_hash());
+    assert_eq!(full.proof_hash(), parsed.proof_hash());
+    assert_eq!(full.proofs.len(), parsed.proofs.len());
 }
