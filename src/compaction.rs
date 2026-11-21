@@ -60,6 +60,118 @@ pub fn canonicalize_rules(rules: &[Rule]) -> Vec<CanonicalRule> {
     by_key.into_values().collect()
 }
 
+/// Drop rules that are subsumed by an earlier, more general rule.
+///
+/// `rules` must be in canonical-key order (as returned by
+/// [`canonicalize_rules`]). A rule `S` is dropped only when an earlier rule `R`
+/// has a proven substitution `θ` with `head(R)θ = head(S)` and
+/// `body(R)θ ⊆ body(S)`. The subsumer's interval contains the subsumed rule's
+/// interval, so pointwise truth is preserved even when the exact interval set
+/// loses the narrower derivation. All subsumed spans move to the subsumer.
+pub fn subsume_rules(rules: &mut Vec<CanonicalRule>) -> usize {
+    let mut keep = vec![true; rules.len()];
+    for specific in 0..rules.len() {
+        if !keep[specific] {
+            continue;
+        }
+        for general in 0..rules.len() {
+            if general == specific || !keep[general] {
+                continue;
+            }
+            if !subsumes(&rules[general], &rules[specific]) {
+                continue;
+            }
+            // Mutual subsumption is equivalence; keep the smaller canonical key.
+            let drop_specific = if subsumes(&rules[specific], &rules[general]) {
+                rule_key(&rules[general].head, &rules[general].body)
+                    < rule_key(&rules[specific].head, &rules[specific].body)
+            } else {
+                true
+            };
+            if drop_specific {
+                keep[specific] = false;
+                let spans = rules[specific].spans.clone();
+                let raw_body_literals = rules[specific].raw_body_literals;
+                rules[general].spans.extend(spans);
+                rules[general].raw_body_literals += raw_body_literals;
+                break;
+            }
+        }
+    }
+    let before = rules.len();
+    let mut index = 0;
+    rules.retain(|_| {
+        let keep_this = keep[index];
+        index += 1;
+        keep_this
+    });
+    before - rules.len()
+}
+
+fn subsumes(general: &CanonicalRule, specific: &CanonicalRule) -> bool {
+    let mut theta = BTreeMap::new();
+    if !match_atom(&general.head, &specific.head, &mut theta) {
+        return false;
+    }
+    let mut used = vec![false; specific.body.len()];
+    match_body(&general.body, &specific.body, &mut used, &mut theta)
+}
+
+/// One-way matching: bind variables in `pattern` to terms in `target`; never
+/// substitute the target's variables. A constant pattern matches only the same
+/// constant, so a more specific rule never subsumes a more general one.
+fn match_atom(pattern: &Atom, target: &Atom, theta: &mut BTreeMap<String, Term>) -> bool {
+    if pattern.pred != target.pred
+        || pattern.args.len() != target.args.len()
+        || pattern.negated != target.negated
+    {
+        return false;
+    }
+    for (pattern_term, target_term) in pattern.args.iter().zip(&target.args) {
+        match pattern_term {
+            Term::Const(name) => {
+                if !matches!(target_term, Term::Const(other) if other == name) {
+                    return false;
+                }
+            }
+            Term::Var(name) => match theta.get(name) {
+                Some(bound) if bound != target_term => return false,
+                Some(_) => {}
+                None => {
+                    theta.insert(name.clone(), target_term.clone());
+                }
+            },
+        }
+    }
+    true
+}
+
+fn match_body(
+    general: &[Atom],
+    specific: &[Atom],
+    used: &mut [bool],
+    theta: &mut BTreeMap<String, Term>,
+) -> bool {
+    let Some(pattern) = general.first() else {
+        return true;
+    };
+    for (index, target) in specific.iter().enumerate() {
+        if used[index] {
+            continue;
+        }
+        let mut trial = theta.clone();
+        if match_atom(pattern, target, &mut trial) {
+            used[index] = true;
+            if match_body(&general[1..], specific, used, &mut trial) {
+                *theta = trial;
+                return true;
+            }
+            used[index] = false;
+        }
+    }
+    false
+}
+
 fn canonicalize_rule(rule: &Rule) -> (Atom, Vec<Atom>) {
     let mut vars = BTreeMap::new();
     let head = normalize_atom(&rule.head, &mut vars);
@@ -173,6 +285,71 @@ mod tests {
             "#,
         );
         let canonical = canonicalize_rules(&rules);
+        assert_eq!(canonical.len(), 2);
+    }
+
+    #[test]
+    fn general_rule_subsumes_specific() {
+        let rules = rules(
+            r#"
+            pred p(agent).
+            pred q(agent).
+            pred h(agent).
+            rule @src("general") h(?x) :- p(?x).
+            rule @src("specific") h(?x) :- p(?x), q(?x).
+            "#,
+        );
+        let mut canonical = canonicalize_rules(&rules);
+        assert_eq!(canonical.len(), 2);
+        assert_eq!(subsume_rules(&mut canonical), 1);
+        assert_eq!(canonical.len(), 1);
+        assert_eq!(canonical[0].body.len(), 1);
+        assert_eq!(canonical[0].spans.len(), 2);
+    }
+
+    #[test]
+    fn non_subsuming_rules_are_kept() {
+        let rules = rules(
+            r#"
+            pred p(agent).
+            pred q(agent).
+            pred h(agent).
+            rule @src("a") h(?x) :- p(?x).
+            rule @src("b") h(?x) :- q(?x).
+            "#,
+        );
+        let mut canonical = canonicalize_rules(&rules);
+        assert_eq!(subsume_rules(&mut canonical), 0);
+        assert_eq!(canonical.len(), 2);
+    }
+
+    #[test]
+    fn body_variable_can_extend_the_head_substitution() {
+        let rules = rules(
+            r#"
+            pred p(agent, agent).
+            pred h(agent).
+            rule @src("a") h(?x) :- p(?x, ?y).
+            rule @src("b") h(?a) :- p(?a, ?a).
+            "#,
+        );
+        let mut canonical = canonicalize_rules(&rules);
+        assert_eq!(subsume_rules(&mut canonical), 1);
+        assert_eq!(canonical.len(), 1);
+    }
+
+    #[test]
+    fn a_specific_head_does_not_subsumes_a_general_head() {
+        let rules = rules(
+            r#"
+            pred p(agent).
+            pred h(agent).
+            rule @src("a") h(bob) :- p(?x).
+            rule @src("b") h(?y) :- p(?y).
+            "#,
+        );
+        let mut canonical = canonicalize_rules(&rules);
+        assert_eq!(subsume_rules(&mut canonical), 0);
         assert_eq!(canonical.len(), 2);
     }
 

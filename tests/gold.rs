@@ -1,4 +1,7 @@
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_program};
+use rheo_llm::{
+    Answer, Compaction, GroundAtom, Tier, evaluate, evaluate_with, ground, parse_atom,
+    parse_program,
+};
 use std::collections::BTreeMap;
 
 const HTML5_A: &str = include_str!("gold/html5-a.rhl");
@@ -12,6 +15,9 @@ fn query(input: &str) -> GroundAtom {
 fn html5_anchor_fragment() {
     let program = parse_program(HTML5_A).unwrap();
     let knowledge = evaluate(&program).unwrap();
+    let raw = evaluate_with(&program, Compaction::Off).unwrap();
+    assert_eq!(knowledge.state_hash(), raw.state_hash());
+    assert_eq!(knowledge.pointwise_hash(), raw.pointwise_hash());
     assert_eq!(knowledge.stats.observed, 8);
     assert_eq!(knowledge.stats.inferred, 2);
 

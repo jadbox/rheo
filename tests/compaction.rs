@@ -37,6 +37,8 @@ fn paraphrase_compaction_preserves_closure_and_reduces_nodes() {
 
     // The closure is the gate; the proof may choose a different certificate.
     assert_eq!(compact.state_hash(), raw.state_hash());
+    assert_eq!(compact.pointwise_hash(), raw.pointwise_hash());
+    assert_eq!(compact.stats.subsumed_rules, 0);
     assert_eq!(compact.stats.facts, 498);
     assert_eq!(compact.stats.observed, 200);
     assert_eq!(compact.stats.inferred, 298);

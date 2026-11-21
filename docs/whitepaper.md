@@ -23,7 +23,8 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Semi-naive closure + predicate/arity index | Implemented |
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
 | Entity merge: term aliases, union-find, deterministic representative | Implemented |
-| General rule subsumption and unit propagation | Planned (R2.2) |
+| General rule subsumption with a proven substitution | Implemented |
+| Unit propagation | Open (needs a sound interval-aware formulation) |
 | Tabled queries | Deferred (R4; ground lookup is fast) |
 | `check`/`--json` serialized certificates | Planned (R7) |
 | Retraction | Planned (R3) |
@@ -109,6 +110,7 @@ R : rule applications 2-cells   premises -> conclusion; rule id, bindings, spans
 | `GroundAtom` | Canonical content id: `pred(arg,arg)` or `!pred(...)`. | `canonical::GroundAtom` |
 | `FactSupport` | Tier, source spans, and validity intervals. | `complex::FactSupport` |
 | `ProofNode` | Atom, support (fact or rule application), interval. | `proof::ProofNode` |
+| `Pointwise closure` | Valid-atom set at every interval boundary. | `Complex::pointwise_hash` |
 | `Answer` | `Proven`, `Unknown`, or `Contradiction`. | `reason::Answer` |
 
 A **fact** is an oriented distinction between terms. Its **negation** is the
@@ -254,7 +256,7 @@ expires with it; the later `signed` fact does not conflict.
 This is the reasoner's "one clock": reading order. Diegetic time (`before`,
 `after`) is a predicate in the geometric stratum, not a second clock.
 
-### Compaction (safe slice)
+### Compaction
 
 Fact hash-consing is already the `Complex`: one atom/interval with a support
 set, no duplicate rows. Rule compaction does only what is true by construction:
@@ -262,17 +264,28 @@ set, no duplicate rows. Rule compaction does only what is true by construction:
 - alpha-renaming (variables are rule-local);
 - body-order normalization (positive conjunction is commutative);
 - exact duplicate body-literal removal (conjunction is idempotent);
-- exact canonical-rule deduplication; **all** contributing spans are retained
-  in the fact support set.
+- exact canonical-rule deduplication;
+- **subsumption:** drop rule `S` when another rule `R` has a proven substitution
+  `θ` with `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)`. The subsumer keeps
+  every source span of the dropped rule.
 
-It does **not** do general rule subsumption, unit propagation, or entity merge.
-Those change which facts are derived or which terms are equal; they need their
-own soundness proof and closure-hash gate.
+It does **not** do unit propagation. That needs a sound interval-aware
+formulation and remains open.
 
-**Gate (paraphrase corpus).** Closure hash identical with compaction on and off:
-**fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. The measured numbers and
-the test fixture live in [`tasks.md`](../tasks.md) and
-[`../tests/compaction.rs`](../tests/compaction.rs).
+**Interval nuance.** The subsumer's body is a subset, so its interval is a
+**superset** of the subsumed rule's interval. Dropping `S` removes a narrower
+derivation, so the exact interval-set `state_hash` can change. The **pointwise
+truth closure** (`pointwise_hash`, the valid-atom set at every interval
+boundary) is unchanged, and that is the subsumption gate. `state_hash` remains
+the exact interval-state hash.
+
+**Gate (paraphrase corpus).** Pointwise closure identical with compaction on and
+off: **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. The subsumption
+fixture drops 1 of 2 rules, retains both spans, and has equal pointwise hashes
+but different exact state hashes by design. The measured numbers and fixtures
+live in [`tasks.md`](../tasks.md),
+[`../tests/compaction.rs`](../tests/compaction.rs), and
+[`../tests/subsumption.rs`](../tests/subsumption.rs).
 
 ### Entity merge (term aliases)
 
@@ -486,8 +499,8 @@ The project is revised or rejected if any of these fails:
 
 1. **Closure exactness.** On the gold corpus, the engine's closure differs from
    the gold closure by one atom.
-2. **Unsound compaction.** A compaction step changes the closure hash or drops
-   a source span from the support set.
+2. **Unsound compaction.** A compaction step changes the pointwise closure
+   hash, drops a source span, or drops a rule without a proven substitution.
 3. **Unsound merge.** An entity merge changes a gold answer, depends on merge
    order, or merges a predicate, arity, variable, or negated atom.
 4. **Unattributed assertion.** A fact or rule exists without a span.

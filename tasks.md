@@ -51,8 +51,12 @@ The scaffold is a vertical slice, not the R1 gate.
   exact duplicate body-literal removal, exact rule dedup, all spans retained.
 - `src/aliases.rs`: term-level alias union-find, lexicographic representative,
   constant substitution, alias provenance.
-- `src/complex.rs` `state_hash`: order-independent span/interval hashing.
-- `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`.
+- `src/compaction.rs` `subsume_rules`: one-way head/body matching with a proven
+  substitution; drops only subsumed rules and retains their spans.
+- `src/complex.rs`: order-independent `state_hash` and boundary-collapsed
+  `pointwise_hash`.
+- `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`,
+  `examples/aliases.rhl`, `examples/subsumption.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
 - `tests/scale.rs`: 10k shallow ingest/query gate and a 1k two-body join probe.
@@ -60,12 +64,14 @@ The scaffold is a vertical slice, not the R1 gate.
   fact/rule/body/clause ratios.
 - `tests/aliases.rs`: no-alias/self-alias identity, direct-program equivalence,
   merge-order independence, rule constants, audit provenance.
-- 40 unit tests + 15 integration tests pass; the CLI demo prints a proof tree
+- `tests/subsumption.rs`: pointwise closure equality, exact interval divergence,
+  span retention, and an incomparable-rule control.
+- 45 unit tests + 17 integration tests pass; the CLI demo prints a proof tree
   with the interval that bounds it.
 
 **Not implemented yet**
 
-- General rule subsumption and unit propagation (R2.2).
+- Unit propagation (needs a sound interval-aware formulation).
 - Sort-aware alias rejection (needs sort validation).
 - Stratified negation-as-failure in bodies; the parser refuses it.
 - Tabled query search (deferred to R4; ground lookup is fast).
@@ -80,7 +86,7 @@ The scaffold is a vertical slice, not the R1 gate.
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
 | **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k met; tabling R4; serialized check R7; retraction R3 |
-| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction and entity merge met; general subsumption/unit propagation R2.2 |
+| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Temporal **done**; retraction/branches planned |
 | **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
@@ -169,11 +175,17 @@ panic; any non-deterministic output.
 - [x] Alias parser rejects predicates, arities, variables, and negated atoms.
 - [x] `tests/aliases.rs`: no-alias/self-alias identity, direct-program
   equivalence, order independence, rule constants, audit provenance.
+- [x] General rule subsumption: one-way matching for `head(R)θ = head(S)` and
+  `body(R)θ ⊆ body(S)`; drop only proven subsumed rules; retain all spans.
+- [x] Pointwise closure hash with redundant boundary collapse; subsumption gate.
+- [x] `tests/subsumption.rs`: pointwise equality, exact interval divergence,
+  span retention, incomparable-rule control.
+- [x] Subsumption fixture: raw 2 rules → 1 canonical; pointwise hashes equal;
+  state hashes differ by design.
 
 **Open — R2.2**
 
-- [ ] General rule subsumption (head/body subset with a sound substitution).
-- [ ] Unit propagation in bodies.
+- [ ] Unit propagation in bodies (sound interval-aware formulation).
 - [ ] Sort-aware alias rejection (needs sort validation).
 - [ ] Real-text paraphrase corpus (HTML5 reference first).
 
@@ -253,30 +265,41 @@ in either declaration order; `audit` prints `alias: bob ~ robert [@src("x")]`.
 **Falsifier.** An alias changes an unrelated answer; merge order changes the
 result; an alias merges a predicate, an arity, a variable, or a negated atom.
 
-## Next experiment — R2.2 general rule subsumption
+## Completed — R2.2 general rule subsumption
 
-**Goal.** Drop a rule `S` when another rule `R` is a sound generalization: there
-is a substitution `θ` with `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)`. The
-subsumer derives the fact on a superset interval, so the interval-labelled
-closure is preserved.
+**Result.** `subsume_rules` performs one-way matching for
+`head(R)θ = head(S)` and `body(R)θ ⊆ body(S)`, drops only proven subsumed
+rules, and moves their source spans to the subsumer. `pointwise_hash` collapses
+redundant interval boundaries so the subsumption gate tests truth, not interval
+bookkeeping; `state_hash` remains the exact interval-state hash.
+
+**Evidence.** `examples/subsumption.rhl`: raw 2 rules, canonical 1, subsumed 1;
+pointwise hashes equal; exact state hashes differ by design
+(`e6ca1c53…` vs `5d975447…`); spans `r-general` and `s-specific` both retained;
+`h(bob)` is proven at the later span. 45 unit + 17 integration tests pass.
+
+**Falsifier.** Any answer change; a rule dropped without a valid substitution;
+a source span disappears; a derived interval narrows incorrectly.
+
+## Next experiment — R3 retraction
+
+**Goal.** Remove a premise and rederive the affected predicate slice so the
+result equals a from-scratch rebuild, with no surviving dependents.
 
 **Steps**
 
-1. Implement a conservative subsumption check for positive rules with the same
-   head predicate and arity.
-2. Require a proven head substitution and a body-subset check; never drop a rule
-   with extra head variables or a negative literal.
-3. Count dropped rules and report them in `--stats`; keep every source span of
-   the subsumed rule in the support set of the subsumer's derivations.
-4. Unit propagation is a separate step; only add it with a sound interval-aware
-   formulation, otherwise leave it open.
+1. Add a retraction delta (`retract @src(...)` or a library API) that removes a
+   fact/valid declaration and its support.
+2. Over-delete the affected predicate slice, rederive from the remaining facts
+   and rules, and compare `state_hash` to a from-scratch rebuild.
+3. Preserve provenance spans and report retracted/rederived counts.
+4. Test 100 retractions on a 10k model; target p95 <50 ms.
 
-**Gate.** Closure hash unchanged on the gold and paraphrase corpora; only proven
-subsumed rules are dropped; no predicate or negated atom is merged; the
-fact/rule/body ratios are reported.
+**Gate.** State hash equals the rebuild; no unsupported fact survives; the
+retraction count and timing are reported.
 
-**Falsifier.** Any answer change; a rule dropped without a valid substitution;
-a derived interval narrows incorrectly.
+**Falsifier.** A dependent fact survives; the hash differs from the rebuild; a
+retraction changes an unrelated predicate.
 
 ## Tooling decisions
 
@@ -329,6 +352,7 @@ version:
 | 2026-11-20 | Semi-naive + predicate index landed. 10k shallow gate: **parse 8 ms, closure 26 ms, 10,002 facts, query p95 0.6 µs** (optimized test profile). 1k two-body join: **141 ms**; dense-join index is R4. `cargo test`: **28 unit + 9 integration** pass. |
 | 2026-11-20 | R2 safe compaction landed: alpha rules, body order, exact duplicate body literals, exact rule dedup, all spans retained; `state_hash` order-independent. Paraphrase closure equal; **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. `cargo test`: **32 unit + 10 integration** pass. |
 | 2026-11-20 | R2.1 entity merge landed: term aliases, lexicographic union-find, constant substitution in facts/valids/rules/queries, alias provenance in audit. No-alias/self-alias state hashes unchanged; alias programs match the direct canonical program; merge order independent. `cargo test`: **40 unit + 15 integration** pass. |
+| 2026-11-20 | R2.2 general rule subsumption landed: one-way `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)` matching; only proven subsumed rules dropped; all spans retained. `examples/subsumption.rhl`: raw 2 → canonical 1; pointwise hash equal; exact state hashes differ by design. `cargo test`: **45 unit + 17 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

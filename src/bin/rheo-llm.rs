@@ -225,7 +225,10 @@ fn print_stats(knowledge: &Knowledge) {
         "facts: {} (observed {}, inferred {})",
         stats.facts, stats.observed, stats.inferred
     );
-    println!("rules: {} (raw {})", stats.rules, stats.raw_rules);
+    println!(
+        "rules: {} (raw {}, subsumed {})",
+        stats.rules, stats.raw_rules, stats.subsumed_rules
+    );
     println!(
         "body literals: {} (raw {})",
         stats.canonical_body_literals, stats.raw_body_literals
@@ -249,6 +252,7 @@ fn print_stats(knowledge: &Knowledge) {
     println!("term components: {}", stats.term_components);
     println!("elapsed: {:.2} ms", stats.elapsed_ms);
     println!("state hash: {:016x}", knowledge.state_hash());
+    println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
     println!("proof hash: {:016x}", knowledge.proof_hash());
 }
 

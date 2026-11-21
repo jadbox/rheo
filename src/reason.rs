@@ -7,7 +7,7 @@
 
 use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
-use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules};
+use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
 use crate::complex::{Complex, Tier};
 use crate::proof::{NodeId, ProofGraph};
 use crate::syntax::{Atom, Interval, Program, Term};
@@ -22,6 +22,7 @@ pub struct Stats {
     /// Canonical rules used by the closure (raw count in `raw_rules`).
     pub rules: usize,
     pub raw_rules: usize,
+    pub subsumed_rules: usize,
     pub declared_facts: usize,
     pub observed_atoms: usize,
     pub raw_body_literals: usize,
@@ -143,6 +144,12 @@ impl Knowledge {
         self.complex.state_hash()
     }
 
+    /// The pointwise truth closure. Use this for subsumption, which may widen
+    /// an interval while preserving truth at every discourse point.
+    pub fn pointwise_hash(&self) -> u64 {
+        self.complex.pointwise_hash()
+    }
+
     pub fn proof_hash(&self) -> u64 {
         self.proofs.proof_hash()
     }
@@ -172,9 +179,13 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         .iter()
         .map(|rule| aliases.canonical_rule(rule))
         .collect();
-    let rules: Vec<CanonicalRule> = match compaction {
-        Compaction::On => canonicalize_rules(&canonical_rules),
-        Compaction::Off => raw_rules(&canonical_rules),
+    let (rules, subsumed_rules): (Vec<CanonicalRule>, usize) = match compaction {
+        Compaction::On => {
+            let mut rules = canonicalize_rules(&canonical_rules);
+            let dropped = subsume_rules(&mut rules);
+            (rules, dropped)
+        }
+        Compaction::Off => (raw_rules(&canonical_rules), 0),
     };
     let mut complex = Complex::new();
     let mut proofs = ProofGraph::new();
@@ -277,6 +288,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         inferred,
         rules: rules.len(),
         raw_rules: program.rules.len(),
+        subsumed_rules,
         declared_facts: program.facts.len() + program.valids.len(),
         observed_atoms: observed,
         raw_body_literals,

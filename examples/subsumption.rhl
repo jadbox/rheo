@@ -1,0 +1,17 @@
+% The second rule is subsumed by the first and is dropped on the compact path.
+% The general rule derives h(bob) on a superset interval; pointwise truth is
+% unchanged, while the exact interval set loses the narrower derivation.
+
+sort agent.
+
+pred p(agent).
+pred q(agent).
+pred h(agent).
+
+fact @src("a") p(bob).
+fact @src("b") q(bob).
+
+rule @src("r-general") h(?x) :- p(?x).
+rule @src("s-specific") h(?x) :- p(?x), q(?x).
+
+query h(bob).

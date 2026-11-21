@@ -7,7 +7,7 @@
 use crate::canonical::{GroundAtom, fnv1a64};
 use crate::syntax::{Interval, Span};
 use rheo_algebra::Adjacency;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
@@ -227,6 +227,50 @@ impl Complex {
         Ok(graph)
     }
 
+    /// Pointwise truth closure: the set of valid atoms at every interval
+    /// boundary. This is the correct gate for rule subsumption, which may widen
+    /// an interval (a superset) while changing the exact interval set.
+    pub fn pointwise_hash(&self) -> u64 {
+        let mut points = BTreeSet::new();
+        points.insert(0usize);
+        for support in self.facts.values() {
+            for interval in &support.intervals {
+                points.insert(interval.start_order());
+                if let Some(end) = &interval.end {
+                    points.insert(end.order);
+                }
+            }
+        }
+        let mut bytes = Vec::new();
+        let mut previous: Option<Vec<String>> = None;
+        for point in points {
+            let mut atoms: Vec<String> = self
+                .facts
+                .iter()
+                .filter(|(_, support)| {
+                    support
+                        .intervals
+                        .iter()
+                        .any(|interval| interval.contains(point))
+                })
+                .map(|(atom, _)| atom.key())
+                .collect();
+            atoms.sort_unstable();
+            // Redundant interval boundaries do not change truth. Emit a region
+            // only when the valid-atom set actually changes.
+            if previous.as_ref() == Some(&atoms) {
+                continue;
+            }
+            bytes.extend_from_slice(&(point as u64).to_le_bytes());
+            for atom in &atoms {
+                bytes.extend_from_slice(atom.as_bytes());
+                bytes.push(0);
+            }
+            previous = Some(atoms);
+        }
+        fnv1a64(&bytes)
+    }
+
     /// Stable hash over canonical atoms, tiers, spans, and intervals. Spans and
     /// intervals are sorted so the hash is independent of insertion order.
     pub fn state_hash(&self) -> u64 {
@@ -353,6 +397,33 @@ mod tests {
             Interval::new(Span::at("e", 2), Span::at("f", 3)),
         );
         assert_eq!(complex.contradictions().len(), 1);
+    }
+
+    #[test]
+    fn pointwise_hash_ignores_redundant_interval_refinement() {
+        let atom = GroundAtom::new("p", vec!["bob".to_string()]);
+        let mut coarse = Complex::new();
+        coarse.insert(
+            atom.clone(),
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("c", 2)),
+        );
+        let mut refined = Complex::new();
+        refined.insert(
+            atom.clone(),
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("c", 2)),
+        );
+        refined.insert(
+            atom,
+            Tier::Observed,
+            Span::at("b", 1),
+            Interval::new(Span::at("b", 1), Span::at("c", 2)),
+        );
+        assert_ne!(coarse.state_hash(), refined.state_hash());
+        assert_eq!(coarse.pointwise_hash(), refined.pointwise_hash());
     }
 
     #[test]

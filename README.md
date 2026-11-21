@@ -32,6 +32,9 @@ cargo run -- audit examples/temporal.rhl
 
 # Term aliases: bob and robert are one term; bob is the representative.
 cargo run -- examples/aliases.rhl --stats
+
+# Rule subsumption: the specific rule is dropped; pointwise truth is unchanged.
+cargo run -- examples/subsumption.rhl --stats
 ```
 
 Example output:
