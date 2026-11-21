@@ -22,6 +22,10 @@ cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
 cargo run -- examples/sign.rhl -p "sign(alice, treaty)"   # exit 1
 cargo run -- examples/contradiction.rhl                   # exit 2
 cargo run -- examples/sign.rhl --stats
+
+# State change is an interval boundary, not a contradiction.
+cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
+cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch4:p21
 ```
 
 Example output:
@@ -45,7 +49,7 @@ pred possess(agent, artifact).
 pred unsigned(document).
 pred sign(agent, document).
 
-fact @src("ch1:p14") unsigned(treaty).
+valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").
 fact @src("ch2:p03") possess(bob, seal).
 fact @src("ch4:p19") !possess(alice, seal).
 

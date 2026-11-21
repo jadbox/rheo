@@ -2,6 +2,7 @@
 //!
 //! v0.1:
 //!   rheo-llm <file.rhl> -p "sign(bob, treaty)"
+//!   rheo-llm <file.rhl> -p "unsigned(treaty)" --as-of ch1:p14
 //!   rheo-llm <file.rhl> --stats
 //!   rheo-llm <file.rhl>            # answers the `query` lines
 //!
@@ -30,6 +31,7 @@ fn run() -> Result<ExitCode, String> {
 
     let mut path: Option<String> = None;
     let mut query: Option<String> = None;
+    let mut as_of_source: Option<String> = None;
     let mut stats = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -49,6 +51,13 @@ fn run() -> Result<ExitCode, String> {
                 query = Some(value.clone());
                 index += 2;
             }
+            "--as-of" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--as-of` requires a span".to_string())?;
+                as_of_source = Some(value.clone());
+                index += 2;
+            }
             value if value.starts_with('-') => {
                 return Err(format!("unknown option `{value}`"));
             }
@@ -66,9 +75,26 @@ fn run() -> Result<ExitCode, String> {
     let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
     let knowledge = evaluate(&program)?;
+    let as_of = if let Some(source) = &as_of_source {
+        program.span_order(source).ok_or_else(|| {
+            let known = program
+                .spans
+                .iter()
+                .take(8)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("unknown span `{source}`; known spans: {known}")
+        })?
+    } else {
+        usize::MAX
+    };
 
     if stats {
         print_stats(&knowledge);
+    }
+    if let Some(source) = &as_of_source {
+        println!("as of @src(\"{source}\")");
     }
 
     let queries: Vec<GroundAtom> = if let Some(query) = query {
@@ -95,7 +121,7 @@ fn run() -> Result<ExitCode, String> {
 
     let mut exit = 0u8;
     for query in &queries {
-        match knowledge.answer(query) {
+        match knowledge.answer_at(query, as_of) {
             Answer::Proven { tier: _, root } => {
                 // The proof root already carries the atom, tier, and span.
                 print!("{}", knowledge.proofs.render(root));
@@ -149,9 +175,10 @@ fn print_help() {
            rheo-llm <file.rhl>\n\
          \n\
          Options:\n\
-           -p <query>   answer one ground query\n\
-           --stats      print fact, rule, timing, and hash counts\n\
-           -h, --help   show this help\n\
+           -p <query>     answer one ground query\n\
+           --as-of <span> answer at a discourse span\n\
+           --stats        print fact, rule, timing, and hash counts\n\
+           -h, --help     show this help\n\
          \n\
          Exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error."
     );

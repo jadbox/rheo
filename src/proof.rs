@@ -5,7 +5,7 @@
 //! verification is a single pass. The renderer is a tree view of the DAG.
 
 use crate::canonical::{GroundAtom, fnv1a64};
-use crate::syntax::Span;
+use crate::syntax::{Interval, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -25,12 +25,13 @@ pub enum Support {
 pub struct ProofNode {
     pub atom: GroundAtom,
     pub support: Support,
+    pub interval: Interval,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct ProofGraph {
     pub nodes: Vec<ProofNode>,
-    pub roots: BTreeMap<GroundAtom, NodeId>,
+    pub roots: BTreeMap<(GroundAtom, Interval), NodeId>,
 }
 
 impl ProofGraph {
@@ -50,46 +51,52 @@ impl ProofGraph {
         self.nodes.get(id)
     }
 
-    pub fn root(&self, atom: &GroundAtom) -> Option<NodeId> {
-        self.roots.get(atom).copied()
+    pub fn root(&self, atom: &GroundAtom, interval: &Interval) -> Option<NodeId> {
+        self.roots.get(&(atom.clone(), interval.clone())).copied()
     }
 
-    /// Add an observed fact. If the atom already has a root, return it.
-    pub fn add_fact(&mut self, atom: GroundAtom, span: Span) -> NodeId {
-        if let Some(&id) = self.roots.get(&atom) {
+    /// Add an observed fact. If the `(atom, interval)` pair already has a root,
+    /// return it.
+    pub fn add_fact(&mut self, atom: GroundAtom, span: Span, interval: Interval) -> NodeId {
+        let key = (atom.clone(), interval.clone());
+        if let Some(&id) = self.roots.get(&key) {
             return id;
         }
         let id = self.nodes.len();
         self.nodes.push(ProofNode {
-            atom: atom.clone(),
+            atom,
             support: Support::Fact(span),
+            interval,
         });
-        self.roots.insert(atom, id);
+        self.roots.insert(key, id);
         id
     }
 
-    /// Add a rule application. If the atom already has a root, return it.
-    /// Premises must already exist and have smaller ids.
+    /// Add a rule application. If the `(atom, interval)` pair already has a
+    /// root, return it. Premises must already exist and have smaller ids.
     pub fn add_rule(
         &mut self,
         atom: GroundAtom,
         rule: usize,
         premises: Vec<NodeId>,
         span: Span,
+        interval: Interval,
     ) -> NodeId {
-        if let Some(&id) = self.roots.get(&atom) {
+        let key = (atom.clone(), interval.clone());
+        if let Some(&id) = self.roots.get(&key) {
             return id;
         }
         let id = self.nodes.len();
         self.nodes.push(ProofNode {
-            atom: atom.clone(),
+            atom,
             support: Support::Rule {
                 rule,
                 premises,
                 span,
             },
+            interval,
         });
-        self.roots.insert(atom, id);
+        self.roots.insert(key, id);
         id
     }
 
@@ -107,9 +114,22 @@ impl ProofGraph {
             return;
         };
         let indent = "  ".repeat(depth);
+        let span = match &node.support {
+            Support::Fact(span) => span,
+            Support::Rule { span, .. } => span,
+        };
+        let interval_note = if node.interval.is_open_from(span) {
+            String::new()
+        } else {
+            format!(" valid {}", node.interval)
+        };
         match &node.support {
             Support::Fact(span) => {
-                let _ = writeln!(out, "{indent}{}  [observed {span}]", node.atom.key());
+                let _ = writeln!(
+                    out,
+                    "{indent}{}  [observed {span}{interval_note}]",
+                    node.atom.key()
+                );
             }
             Support::Rule {
                 rule,
@@ -118,7 +138,7 @@ impl ProofGraph {
             } => {
                 let _ = writeln!(
                     out,
-                    "{indent}{}  [inferred by rule #{rule} {span}]",
+                    "{indent}{}  [inferred by rule #{rule} {span}{interval_note}]",
                     node.atom.key()
                 );
                 if path.contains(&id) {
@@ -146,10 +166,17 @@ impl ProofGraph {
                     if premise >= id {
                         return Err(format!("node {id} has a non-topological premise {premise}"));
                     }
+                    let premise_node = &self.nodes[premise];
+                    if !premise_node.interval.contains_interval(&node.interval) {
+                        return Err(format!(
+                            "node {id} interval {} escapes premise {premise} interval {}",
+                            node.interval, premise_node.interval
+                        ));
+                    }
                 }
             }
         }
-        for (atom, &id) in &self.roots {
+        for ((atom, interval), &id) in &self.roots {
             let Some(node) = self.nodes.get(id) else {
                 return Err(format!(
                     "root `{}` references missing node {id}",
@@ -161,6 +188,14 @@ impl ProofGraph {
                     "root `{}` points at `{}`",
                     atom.key(),
                     node.atom.key()
+                ));
+            }
+            if &node.interval != interval {
+                return Err(format!(
+                    "root `{}` interval {} points at {}",
+                    atom.key(),
+                    interval,
+                    node.interval
                 ));
             }
         }
@@ -190,6 +225,8 @@ impl ProofGraph {
                     bytes.extend_from_slice(span.source.as_bytes());
                 }
             }
+            bytes.extend_from_slice(&(node.interval.start_order() as u64).to_le_bytes());
+            bytes.extend_from_slice(&(node.interval.end_order() as u64).to_le_bytes());
             bytes.push(0);
         }
         fnv1a64(&bytes)
@@ -207,8 +244,14 @@ mod tests {
     #[test]
     fn proof_dag_renders_and_verifies() {
         let mut graph = ProofGraph::new();
-        let fact = graph.add_fact(atom("p"), Span::new("a"));
-        let derived = graph.add_rule(atom("q"), 0, vec![fact], Span::new("r"));
+        let fact = graph.add_fact(atom("p"), Span::new("a"), Interval::open(Span::new("a")));
+        let derived = graph.add_rule(
+            atom("q"),
+            0,
+            vec![fact],
+            Span::new("r"),
+            Interval::open(Span::new("r")),
+        );
         assert!(graph.verify().is_ok());
         let text = graph.render(derived);
         assert!(text.contains("q(bob)"));
@@ -219,7 +262,31 @@ mod tests {
     #[test]
     fn missing_premise_is_refused() {
         let mut graph = ProofGraph::new();
-        graph.add_rule(atom("q"), 0, vec![99], Span::new("r"));
+        graph.add_rule(
+            atom("q"),
+            0,
+            vec![99],
+            Span::new("r"),
+            Interval::open(Span::new("r")),
+        );
+        assert!(graph.verify().is_err());
+    }
+
+    #[test]
+    fn interval_containment_is_verified() {
+        let mut graph = ProofGraph::new();
+        let fact = graph.add_fact(
+            atom("p"),
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("b", 1)),
+        );
+        graph.add_rule(
+            atom("q"),
+            0,
+            vec![fact],
+            Span::at("r", 2),
+            Interval::new(Span::at("a", 0), Span::at("c", 3)),
+        );
         assert!(graph.verify().is_err());
     }
 }

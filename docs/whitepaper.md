@@ -10,6 +10,20 @@ measured gates live in [`tasks.md`](../tasks.md).
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
+**Status at a glance.**
+
+| Area | Status |
+|---|---|
+| Path dependency on `rheo-algebra` | Implemented |
+| `.rhl` parser: sorts, predicates, facts, rules, queries | Implemented (R0 scaffold) |
+| Mandatory spans, strong negation in facts, range restriction | Implemented |
+| Naive closure, proof DAG, tiers, CLI | Implemented (R1 scaffold) |
+| `valid ... .. ...` intervals and `--as-of` | Implemented |
+| Semi-naive closure, tabling, `check`, `audit`, retraction | Planned (R1) |
+| Canonical compaction and entity merge | Planned (R2) |
+| Translator contract and gold corpus | Planned (R0.1 / R6) |
+| Geometric feature | Planned (R5) |
+
 ---
 
 ## 1. Purpose and boundary
@@ -22,6 +36,10 @@ when the premises are missing.
 It is **not** a neural language model. It has no learned weights and no
 next-token distribution. A separate translator may convert surface text into
 the `.rhl` fragment; that translator is measured independently.
+
+It is also not a chatbot, a prose generator, a Prolog replacement, a physics
+simulation, a second renderer, or a second geometric algebra. It is a small
+exact reasoner whose value is the proof and the provenance, not the fluency.
 
 The project is separate from the graphics engine:
 
@@ -74,6 +92,17 @@ F : facts             1-cells   oriented, signed, interval-labelled
 R : rule applications 2-cells   premises -> conclusion; rule id, bindings, spans
 ∂ : boundary          proof DAG premises and conclusion of each application
 ```
+
+| Element | Meaning | Code |
+|---|---|---|
+| `Term` | A typed constant or a `?variable`. | `syntax::Term` |
+| `Span` | A source label plus its first-appearance order. | `syntax::Span` |
+| `Interval` | `[start, end)` over the span order; open end for "onward". | `syntax::Interval` |
+| `Atom` | Predicate, argument terms, and sign. | `syntax::Atom` |
+| `GroundAtom` | Canonical content id: `pred(arg,arg)` or `!pred(...)`. | `canonical::GroundAtom` |
+| `FactSupport` | Tier, source spans, and validity intervals. | `complex::FactSupport` |
+| `ProofNode` | Atom, support (fact or rule application), interval. | `proof::ProofNode` |
+| `Answer` | `Proven`, `Unknown`, or `Contradiction`. | `reason::Answer` |
 
 A **fact** is an oriented distinction between terms. Its **negation** is the
 same distinction with reversed orientation. A **rule application** is a proof
@@ -129,15 +158,16 @@ sort artifact.
 
 pred possess(agent, artifact).
 pred unsigned(document).
+pred signed(document).
 pred sign(agent, document).
 
-fact @src("ch1:p14") unsigned(treaty).
 fact @src("ch2:p03") possess(bob, seal).
 fact @src("ch4:p19") !possess(alice, seal).
-
-rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
+fact @src("ch4:p21") signed(treaty).
 
 valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").
+
+rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
 ```
 
 Rules:
@@ -169,13 +199,48 @@ central. The comparison, the lab experiments, and the tooling gates are in
 The one GA layer is `rheo-algebra`. Do not add a second `clifford` or `nalgebra`
 stack; a missing operation is proposed upstream in `dzog3d` first.
 
+### Translator contract
+
+The translator is a separate, measured stage. Its interface is:
+
+```text
+translate(text, span, schema) -> Clause | Ambiguous(options) | Refusal(span, reason)
+```
+
+It never asserts a clause without a span and never guesses. The validator
+rejects undeclared predicates, arity mismatches, unbound head variables, nested
+terms, negated bodies, and non-ground facts/queries. The translator's precision
+and recall are measured on a sentence-level gold set; the engine's closure and
+answer accuracy are measured on oracle clauses. End-to-end accuracy is the
+product of the two, and both are reported. A refusal is a result, not a
+failure.
+
 ### Why intervals
 
 A narrative changes state. `unsigned(treaty)` and a later signing are not a
-contradiction; they are two intervals. Every fact carries a validity interval
-over the discourse span order `(doc, chapter, block, sentence, char)`. A query is
-evaluated at a span (`--as-of`). A contradiction is the same atom, on the same
-interval, with both signs.
+contradiction; they are two intervals. The clock is the discourse span order;
+there is no wall time and no per-fact timer.
+
+```text
+fact  @src("ch2:p03") possess(bob, seal).                    % [ch2:p03, ∞)
+valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").   % [ch1:p14, ch4:p21)
+fact  @src("ch4:p21") signed(treaty).                        % [ch4:p21, ∞)
+```
+
+- A plain `fact` is valid from its span onward.
+- A `valid` clause is valid on `[start, end)`. The start is inclusive; the end
+  is the boundary where the next state begins.
+- A query is evaluated at a span (`--as-of`). The default is after the
+  discourse, so expired intervals are not visible.
+- A derived fact's interval is the intersection of its premises' intervals. If
+  the intersection is empty, nothing is derived.
+- A contradiction is the same atom, on the same interval, with both signs. A
+  point query checks both orientations at the query span.
+
+For example, `sign(?a, ?d) :- possess(?a, seal), unsigned(?d)` derives
+`sign(bob, treaty)` only on the intersection of `possess(bob, seal)` and
+`unsigned(treaty)`. When `unsigned` expires at `ch4:p21`, the derived signing
+expires with it; the later `signed` fact does not conflict.
 
 This is the reasoner's "one clock": reading order. Diegetic time (`before`,
 `after`) is a predicate in the geometric stratum, not a second clock.
@@ -186,11 +251,14 @@ This is the reasoner's "one clock": reading order. Diegetic time (`before`,
 
 **Closure.** The fragment is function-free, so the least fixpoint is finite.
 R1 uses semi-naive evaluation with a delta worklist; the scaffold uses a naive
-join and is labelled as such. Stratification is checked before evaluation.
+join and is labelled as such. R1 checks stratification before evaluation; the
+scaffold rejects negated body literals, so there is nothing to stratify yet.
 
-**Query.** Backward chaining with tabling returns the first certificate in
-canonical order, or `Unknown` with the missing atom and the rules that would
-have used it. A ground query is required in v0.1.
+**Query (target).** Backward chaining with tabling returns the first
+certificate in canonical order, or `Unknown` with the missing atom and the rules
+that would have used it. A ground query is required in v0.1. The scaffold
+answers a ground query by closure lookup and returns the stored proof; tabling
+is R1.
 
 **Answer.**
 
@@ -203,13 +271,29 @@ Answer = Proven { tier, certificate, spans }
 `Unknown` is an outcome, not a fact label. A stale observed fact is still
 observed.
 
-**Retraction.** Over-delete the affected predicate slice, rederive it, and
-compare the canonical hash to a from-scratch rebuild. If the gate fails on 10k
-clauses, add DRed or support counting; do not start there.
+The scaffold implements `Proven`, `Unknown`, `Contradiction`, intervals,
+`--as-of`, and a structural proof DAG. It does **not** yet implement `check`,
+`audit`, retraction, or semi-naive/tabled evaluation. The scaffold's `Unknown`
+names the missing atom; naming the rules that would have used it is R1.
+
+**Contradiction.** A point query returns `Contradiction` only when both
+orientations are valid at the query span. The same atom at different intervals
+is a state change, not a contradiction. An interval-overlap audit (does any
+positive interval overlap a negative one?) is the next R1/R3 slice.
+
+**Retraction.** The scaffold has no retract command. R3 implements over-delete
+of the affected predicate slice, rederive, and compare the canonical hash to a
+from-scratch rebuild. If the gate fails on 10k clauses, add DRed or support
+counting; do not start there.
 
 **Determinism.** Atoms and rules are content-addressed. Certificate roots are
 chosen in canonical order. Two runs on the same input produce byte-identical
-output and the same `state_hash` and `proof_hash`.
+output and the same `state_hash` and `proof_hash`. FNV-1a is the current hash;
+BLAKE3 is the R7 format decision.
+
+The term co-occurrence graph (`Adjacency`) is a retrieval index over terms. It
+is not a second knowledge graph and it carries no truth; the complex is the
+authority.
 
 ---
 
@@ -262,15 +346,26 @@ Certificate {
   rule: RuleId,
   bindings: [(VarId, TermId)],
   premises: [CertificateId],
+  interval: Interval,
   spans: [Span],
   hash: u64,          // BLAKE3 when the format lands (R7)
 }
 ```
 
-`rheo-llm check <certificate>` re-runs every step against the rule schema and
-the premise set. A tampered certificate fails. An answer without a certificate
-is not an answer. The proof DAG is acyclic by construction: a premise is always
-added before the conclusion, so verification is one pass.
+The R1 verifier `rheo-llm check <certificate>` re-runs every step against the
+rule schema and the premise set. A tampered certificate fails. An answer without
+a certificate is not an answer. The proof DAG is acyclic by construction: a
+premise is always added before the conclusion, so verification is one pass.
+
+**Interval containment.** A rule's conclusion interval must be a subset of
+every premise's interval. If a premise is valid only on `[a, b)` and the
+conclusion claims validity outside it, the certificate is invalid. This is the
+temporal analogue of the acyclic check, and it is a standing gate for R3.
+
+The scaffold's `ProofGraph` is a structural DAG with a tree renderer, a
+topological verifier, and the interval-containment check. It does not yet
+serialize a certificate or expose a `check` command; R1 adds the independent
+verifier and the certificate format.
 
 ---
 
@@ -307,6 +402,7 @@ v0.1:
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
 cargo run -- examples/sign.rhl --stats
 cargo run -- examples/contradiction.rhl
+cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
 ```
 
 Output is a proof tree with spans:
@@ -319,8 +415,10 @@ sign(bob,treaty)  [inferred by rule #0 @src("ch2:p08")]
 
 Exit codes: `0` proven, `1` unknown, `2` contradiction, `3` error.
 
-Planned: `ingest`, `audit`, `--json`, `--proof`, `check`, `--as-of`, and a REPL.
-The REPL is cheap once the engine is exact; it is not the risk.
+Implemented: `--as-of <span>` resolves a span label to its discourse order and
+answers at that boundary. Planned: `ingest`, `audit`, `--json`, `--proof`,
+`check`, and a REPL. The REPL is cheap once the engine is exact; it is not the
+risk.
 
 ---
 
@@ -349,6 +447,15 @@ The project is revised or rejected if any of these fails:
     answer, or its proof shape.
 12. **Unmeasured claim.** A performance claim in the docs lacks a machine,
     corpus size, percentile, and gate.
+13. **Interval containment failure.** A derived fact is valid outside one of
+    its premise intervals, or a lawful update is reported as a contradiction.
+14. **Translator budget collapse.** An end-to-end accuracy number is reported
+    without separating translator precision/recall from engine accuracy.
+15. **Refusal coercion.** A clause outside the fragment is coerced into a guess
+    instead of being refused with a span and a reason.
+
+The corpus and the R-ladder are in [`testing.md`](./testing.md) and
+[`tasks.md`](../tasks.md).
 
 ---
 
@@ -357,8 +464,11 @@ The project is revised or rejected if any of these fails:
 Full natural-language understanding; defaults and "usually"; aggregates;
 function symbols; equality axioms; negative heads; distributed evaluation; GPU;
 mmap/zero-copy; a REPL; ZX diagrams; Hodge/spectral retrieval; persistent
-homology; multi-user; prose generation; a generic `Complex` trait. Each is a
-later feature with a measured consumer.
+homology; multi-user; prose generation; a generic `Complex` trait. Also out of
+scope for v0.1: full temporal logic or bitemporality (one discourse clock is
+enough), a presheaf/sheaf layer, a second GA stack, Prolog/Scryer or `egg` as
+the runtime, and an LLM verbalizer in the core. Each is a later feature with a
+measured consumer.
 
 ---
 
@@ -381,7 +491,26 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
 
 ---
 
-## 14. References
+## 14. Tooling decisions
+
+The full evaluation is
+[`decisions/0001-logic-and-tooling.md`](./decisions/0001-logic-and-tooling.md).
+
+- The fragment is Datalog-shaped; the engine is ours. No Prolog runtime and no
+  e-graph in the default path.
+- `rheo-algebra` is the one GA layer. A missing operation is proposed upstream
+  in `dzog3d` first; no second `clifford`/`nalgebra` stack.
+- `egg` is a lab experiment for term canonicalization and geometric identities.
+  Equality saturation preserves equality, not truth; it carries no provenance,
+  negation, interval, or certificate.
+- Scryer Prolog is a differential oracle for small function-free programs, not
+  a dependency.
+- ASP (clingo) is deferred until a real defaults corpus exists.
+- A presheaf/sheaf layer is deferred; Hiley's 2012 paper does not formalize one.
+
+---
+
+## 15. References
 
 1. **Datalog and stratification:** Abiteboul, Hull, Vianu, *Foundations of
    Databases* (1995).
@@ -401,3 +530,6 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
    *Geometric Algebra for Computational Sciences and Engineering* (2016).
 8. **Hodge / spectral retrieval (optional):** Lim, *Hodge Laplacians on Graphs*
    (2020). Gate it against BM25 and BFS before it enters the default path.
+9. **Tooling decision:** [`decisions/0001-logic-and-tooling.md`](./decisions/0001-logic-and-tooling.md).
+   Includes the `egg` (POPL 2021) and Scryer Prolog evaluation and the E1–E4
+   experiment gates.

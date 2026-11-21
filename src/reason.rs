@@ -8,7 +8,7 @@
 use crate::canonical::{GroundAtom, ground};
 use crate::complex::{Complex, Tier};
 use crate::proof::{NodeId, ProofGraph};
-use crate::syntax::{Atom, Program, Term};
+use crate::syntax::{Atom, Interval, Program, Term};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -36,38 +36,52 @@ pub enum Answer {
 }
 
 impl Knowledge {
-    /// Answer a ground query. The contradiction check is symmetric: a query for
-    /// `p` or `!p` returns both proofs when both orientations exist.
+    /// Answer after the discourse, where open facts still hold and bounded
+    /// intervals have expired.
     pub fn answer(&self, query: &GroundAtom) -> Answer {
-        let positive = if query.negated {
-            query.negated()
-        } else {
-            query.clone()
-        };
-        let negative = positive.negated();
-        let positive_root = if self.complex.contains(&positive) {
-            self.proofs.root(&positive)
-        } else {
-            None
-        };
-        let negative_root = if self.complex.contains(&negative) {
-            self.proofs.root(&negative)
-        } else {
-            None
-        };
-        match (positive_root, negative_root) {
-            (Some(positive), Some(negative)) => Answer::Contradiction { positive, negative },
-            (Some(root), None) => Answer::Proven {
-                tier: self.complex.get(&positive).expect("positive exists").tier,
+        self.answer_at(query, usize::MAX)
+    }
+
+    /// Answer a ground query at a discourse point. The contradiction check is
+    /// symmetric: a query for `p` or `!p` returns both proofs when both
+    /// orientations are valid at the point.
+    pub fn answer_at(&self, query: &GroundAtom, as_of: usize) -> Answer {
+        let queried = query.clone();
+        if let Some((positive_interval, negative_interval)) =
+            self.complex.contradiction_at(query, as_of)
+        {
+            let positive_atom = if query.negated {
+                query.negated()
+            } else {
+                query.clone()
+            };
+            let negative_atom = positive_atom.negated();
+            let positive = self
+                .proofs
+                .root(&positive_atom, positive_interval)
+                .expect("contradiction has a positive proof");
+            let negative = self
+                .proofs
+                .root(&negative_atom, negative_interval)
+                .expect("contradiction has a negative proof");
+            return Answer::Contradiction { positive, negative };
+        }
+        if let Some(interval) = self.complex.interval_at(&queried, as_of) {
+            let root = self
+                .proofs
+                .root(&queried, interval)
+                .expect("present fact has a proof");
+            return Answer::Proven {
+                tier: self
+                    .complex
+                    .get(&queried)
+                    .expect("queried fact exists")
+                    .tier,
                 root,
-            },
-            (None, Some(root)) => Answer::Proven {
-                tier: self.complex.get(&negative).expect("negative exists").tier,
-                root,
-            },
-            (None, None) => Answer::Unknown {
-                missing: query.clone(),
-            },
+            };
+        }
+        Answer::Unknown {
+            missing: query.clone(),
         }
     }
 
@@ -84,6 +98,7 @@ impl Knowledge {
 struct Match {
     binding: BTreeMap<String, String>,
     premises: Vec<NodeId>,
+    interval: Option<Interval>,
 }
 
 /// Evaluate the program to a fixpoint. The closure is finite because the
@@ -96,8 +111,27 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
     for fact in &program.facts {
         let atom = ground(&fact.atom, &BTreeMap::new())
             .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
-        complex.insert(atom.clone(), Tier::Observed, fact.span.clone());
-        proofs.add_fact(atom, fact.span.clone());
+        let interval = Interval::open(fact.span.clone());
+        complex.insert(
+            atom.clone(),
+            Tier::Observed,
+            fact.span.clone(),
+            interval.clone(),
+        );
+        proofs.add_fact(atom, fact.span.clone(), interval);
+    }
+
+    for valid in &program.valids {
+        let atom = ground(&valid.atom, &BTreeMap::new())
+            .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
+        let interval = Interval::new(valid.start.clone(), valid.end.clone());
+        complex.insert(
+            atom.clone(),
+            Tier::Observed,
+            valid.start.clone(),
+            interval.clone(),
+        );
+        proofs.add_fact(atom, valid.start.clone(), interval);
     }
 
     let mut iterations = 0usize;
@@ -108,12 +142,24 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
             for matched in matches {
                 let head = ground(&rule.head, &matched.binding)
                     .ok_or_else(|| format!("rule #{} head is not ground", rule_index))?;
-                if complex.contains(&head) {
+                let Some(interval) = matched.interval else {
                     continue;
+                };
+                if complex.insert(
+                    head.clone(),
+                    Tier::Inferred,
+                    rule.span.clone(),
+                    interval.clone(),
+                ) {
+                    added += 1;
                 }
-                complex.insert(head.clone(), Tier::Inferred, rule.span.clone());
-                proofs.add_rule(head, rule_index, matched.premises, rule.span.clone());
-                added += 1;
+                proofs.add_rule(
+                    head,
+                    rule_index,
+                    matched.premises,
+                    rule.span.clone(),
+                    interval,
+                );
             }
         }
         iterations += 1;
@@ -148,6 +194,7 @@ fn match_body(body: &[Atom], complex: &Complex, proofs: &ProofGraph) -> Result<V
     let mut matches = vec![Match {
         binding: BTreeMap::new(),
         premises: Vec::new(),
+        interval: None,
     }];
     for atom in body {
         if atom.negated {
@@ -155,19 +202,32 @@ fn match_body(body: &[Atom], complex: &Complex, proofs: &ProofGraph) -> Result<V
         }
         let mut next = Vec::new();
         for current in &matches {
-            for (fact, _) in complex.iter() {
+            for (fact, support) in complex.iter() {
                 if fact.negated {
                     continue;
                 }
                 let Some(binding) = unify(atom, fact, &current.binding) else {
                     continue;
                 };
-                let node = proofs
-                    .root(fact)
-                    .ok_or_else(|| format!("no proof root for `{}`", fact.key()))?;
-                let mut premises = current.premises.clone();
-                premises.push(node);
-                next.push(Match { binding, premises });
+                for interval in &support.intervals {
+                    let candidate = match &current.interval {
+                        None => interval.clone(),
+                        Some(existing) => match existing.intersect(interval) {
+                            Some(intersection) => intersection,
+                            None => continue,
+                        },
+                    };
+                    let node = proofs.root(fact, interval).ok_or_else(|| {
+                        format!("no proof root for `{}` at {interval}", fact.key())
+                    })?;
+                    let mut premises = current.premises.clone();
+                    premises.push(node);
+                    next.push(Match {
+                        binding: binding.clone(),
+                        premises,
+                        interval: Some(candidate),
+                    });
+                }
             }
         }
         matches = next;
@@ -290,5 +350,86 @@ mod tests {
         let second = evaluate(&program).unwrap();
         assert_eq!(first.state_hash(), second.state_hash());
         assert_eq!(first.proof_hash(), second.proof_hash());
+    }
+
+    #[test]
+    fn a_negative_query_does_not_prove_the_positive() {
+        let input = r#"
+            pred p(agent).
+            fact @src("a") p(bob).
+        "#;
+        let program = parse_program(input).unwrap();
+        let knowledge = evaluate(&program).unwrap();
+        let positive = crate::canonical::GroundAtom::new("p", vec!["bob".to_string()]);
+        assert!(matches!(
+            knowledge.answer(&positive.negated()),
+            Answer::Unknown { .. }
+        ));
+    }
+
+    #[test]
+    fn state_change_is_an_interval_boundary() {
+        let input = r#"
+            sort agent.
+            sort artifact.
+            sort document.
+            pred possess(agent, artifact).
+            pred unsigned(document).
+            pred signed(document).
+            pred sign(agent, document).
+
+            fact @src("ch2:p03") possess(bob, seal).
+            valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").
+            fact @src("ch4:p21") signed(treaty).
+            rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
+        "#;
+        let program = parse_program(input).unwrap();
+        let knowledge = evaluate(&program).unwrap();
+        let unsigned = crate::canonical::GroundAtom::new("unsigned", vec!["treaty".to_string()]);
+        let signed = crate::canonical::GroundAtom::new("signed", vec!["treaty".to_string()]);
+        let sign = crate::canonical::GroundAtom::new(
+            "sign",
+            vec!["bob".to_string(), "treaty".to_string()],
+        );
+        let start = program.span_order("ch1:p14").unwrap();
+        let boundary = program.span_order("ch4:p21").unwrap();
+
+        assert!(matches!(
+            knowledge.answer_at(&unsigned, start),
+            Answer::Proven {
+                tier: Tier::Observed,
+                ..
+            }
+        ));
+        assert!(matches!(
+            knowledge.answer_at(&signed, start),
+            Answer::Unknown { .. }
+        ));
+        assert!(matches!(
+            knowledge.answer_at(&unsigned, boundary),
+            Answer::Unknown { .. }
+        ));
+        assert!(matches!(
+            knowledge.answer_at(&signed, boundary),
+            Answer::Proven {
+                tier: Tier::Observed,
+                ..
+            }
+        ));
+        assert!(matches!(
+            knowledge.answer_at(&sign, start),
+            Answer::Proven {
+                tier: Tier::Inferred,
+                ..
+            }
+        ));
+        assert!(matches!(
+            knowledge.answer_at(&sign, boundary),
+            Answer::Unknown { .. }
+        ));
+
+        let interval = knowledge.complex.interval_at(&sign, start).unwrap();
+        assert_eq!(interval.start_order(), start);
+        assert_eq!(interval.end_order(), boundary);
     }
 }

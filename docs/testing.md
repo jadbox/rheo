@@ -28,7 +28,7 @@ cargo test
 Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 term graph, proof render/verify, closure, determinism, CLI exit codes.
 
-A gate is a test with a recorded number. Current: **20 unit + 4 integration**
+A gate is a test with a recorded number. Current: **27 unit + 6 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -46,7 +46,7 @@ Minimum set:
 | `recursive.rhl` | A transitive closure terminates and is exact. |
 | `cycle.rhl` | A cyclic rule set reaches a fixpoint. |
 | `alias.rhl` | Entity merge is idempotent and order-independent (R2). |
-| `temporal.rhl` | `unsigned` → `signed` is an interval boundary, not a contradiction (R3). |
+| `temporal.rhl` (`examples/temporal.rhl`, `tests/temporal.rs`) | `unsigned` → `signed` is an interval boundary, not a contradiction; derived facts inherit the intersection (R3). |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
 | `spans.rhl` | Every fact/rule cites a source span. |

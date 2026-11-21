@@ -18,7 +18,8 @@ pub use complex::{Complex, FactSupport, Tier};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use reason::{Answer, Knowledge, Stats, evaluate};
 pub use syntax::{
-    Atom, Fact, ParseError, PredDecl, Program, Rule, Span, Term, parse_atom, parse_program,
+    Atom, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term, ValidFact, parse_atom,
+    parse_program,
 };
 
 /// The shared algebra tolerance. Kept as a compile-time link check: the

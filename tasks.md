@@ -21,27 +21,38 @@ Planning targets are labelled as targets.
 
 The scaffold is a vertical slice, not the R1 gate.
 
+**Design docs**
+
+- `docs/whitepaper.md` revised: status table, data model, translator contract,
+  exact interval semantics, proof interval containment, tooling decisions, and
+  a clearer current-vs-target split.
+- `docs/decisions/0001-logic-and-tooling.md`: Datalog accepted; `egg` and
+  Scryer are lab/oracle only; `rheo-algebra` is the one GA layer.
+
 **Implemented**
 
-- `src/syntax.rs`: line parser for `sort`, `pred`, `fact`, `rule`, `query`;
-  mandatory `@src("...")` on facts and rules; strong negation in facts; positive
-  bodies; range restriction; arity/schema validation; comment stripping.
+- `src/syntax.rs`: line parser for `sort`, `pred`, `fact`, `valid`, `rule`,
+  `query`; span orders assigned on first appearance; mandatory `@src("...")` on
+  facts, valid clauses, and rules; strong negation in facts; positive bodies;
+  range restriction; arity/schema validation; comment stripping.
 - `src/canonical.rs`: ground atoms, canonical keys, FNV-1a content hash.
-- `src/complex.rs`: canonical fact set, tier join, support spans, contradiction
-  primitive, term co-occurrence graph via `rheo_algebra::Adjacency`, state hash.
-- `src/proof.rs`: proof DAG, tree renderer, structural verification, proof hash.
-- `src/reason.rs`: naive fixpoint closure, proof recording, `Proven` / `Unknown`
-  / `Contradiction`.
-- `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--stats`, exit
-  codes 0/1/2/3.
-- `examples/sign.rhl`, `examples/contradiction.rhl`.
+- `src/complex.rs`: canonical fact set, tier join, support spans, interval list,
+  `contains_at` / `contradiction_at`, term co-occurrence graph via
+  `rheo_algebra::Adjacency`, state hash.
+- `src/proof.rs`: proof DAG keyed by `(atom, interval)`, tree renderer,
+  topological and interval-containment verification, proof hash.
+- `src/reason.rs`: naive fixpoint closure, interval intersection on rule bodies,
+  proof recording, `Proven` / `Unknown` / `Contradiction`, `answer_at`.
+- `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--as-of <span>`,
+  `--stats`, exit codes 0/1/2/3.
+- `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
-- 20 unit tests + 4 integration tests pass; the CLI demo prints a proof tree.
+- 27 unit tests + 6 integration tests pass; the CLI demo prints a proof tree
+  with the interval that bounds it.
 
 **Not implemented yet**
 
-- Discourse intervals (`valid ... @src(...) .. @src(...)`) and `--as-of`.
 - Stratified negation-as-failure in bodies; the parser refuses it.
 - Semi-naive evaluation; tabling; certificate `check` command; retraction;
   `audit`; `--json`; `--proof`.
@@ -56,7 +67,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
 | **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Scaffold** |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | Planned |
-| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Planned |
+| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Temporal **done**; retraction/branches planned |
 | **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; refusal rate on out-of-fragment; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span | Planned |
@@ -75,11 +86,13 @@ stop; the algebraic superstructure will not save it.
 - [x] Positive rule bodies; range restriction.
 - [x] Predicate declarations and arity checks.
 - [x] Deterministic parsing order.
-- [x] Unit tests for parse, span, unbound head, undeclared predicate, ground query.
+- [x] `valid ... @src(...) .. @src(...)` syntax with span orders and interval
+  representation.
+- [x] Unit tests for parse, span, unbound head, undeclared predicate, ground
+  query, valid interval, inverted interval, half-open intersection.
 
 **Open**
 
-- [ ] `valid ... @src(...) .. @src(...)` syntax and interval representation.
 - [ ] Stratified negation-as-failure; reject non-stratified programs.
 - [ ] Canonical variable renaming for rule identity.
 - [ ] Quoted constants with escapes; sort validation.
@@ -102,7 +115,8 @@ any non-terminating program accepted by the fragment.
 - [x] Three-tier provenance (`Observed`, `Inferred`, `Predicted`), support spans.
 - [x] Term co-occurrence graph via `rheo_algebra::Adjacency`.
 - [x] Deterministic `state_hash` and `proof_hash`.
-- [x] CLI `-p`, `--stats`, exit codes.
+- [x] CLI `-p`, `--as-of`, `--stats`, exit codes.
+- [x] Interval-aware answers and proof interval containment.
 - [x] Integration tests for the CLI and the examples.
 
 **Open**
@@ -122,6 +136,42 @@ RAM <50 MB; two runs byte-identical.
 
 **Falsifier.** Any unsound answer; any `Unknown` on an answerable query; any
 panic; any non-deterministic output.
+
+## Completed — R0.1/R3 temporal intervals
+
+**Result.** `valid ... @src("start") .. @src("end")`, span orders, interval-aware
+answers, `--as-of`, derived interval intersection, and proof interval
+containment are implemented. `examples/temporal.rhl` and `tests/temporal.rs`.
+
+**Evidence.** Before `ch4:p21`, `unsigned(treaty)` is observed and `signed` is
+unknown; at/after `ch4:p21`, `unsigned` is unknown and `signed` is observed;
+`sign(bob, treaty)` is inferred only on `[ch1:p14, ch4:p21)`. The CLI exits 0
+before the boundary and 1 after it. No contradiction is reported. 27 unit + 6
+integration tests pass.
+
+**Falsifier.** A lawful update produces a contradiction; a derived fact claims
+validity outside a premise interval; `--as-of` resolves to the wrong span.
+
+## Next experiment — R1 audit
+
+**Goal.** `rheo-llm audit <file.rhl>`: re-verify every proof node, scan for
+overlapping positive/negative intervals, and report counts and contradictions.
+
+**Steps**
+
+1. `Complex::contradictions()` over interval pairs.
+2. CLI `audit` subcommand; exit 0 clean, 2 contradictions, 3 proof/parse
+   failure.
+3. Tests: temporal fixture 0 contradictions; contradiction fixture 2; the
+   tampered-proof unit test already covers the verifier.
+4. Docs: whitepaper CLI/audit; testing plan.
+
+**Gate.** `audit examples/temporal.rhl` reports `contradictions: 0` and exits 0;
+`audit examples/contradiction.rhl` reports the two intervals and exits 2; a
+broken proof node fails with exit 3.
+
+**Falsifier.** Audit reports clean on a contradictory interval; audit misses a
+broken proof edge; the exit code does not distinguish clean from contradiction.
 
 ## Tooling decisions
 
@@ -167,8 +217,9 @@ version:
 | Date | Evidence |
 |---|---|
 | 2026-11-20 | Path dependency compiles `rheo-algebra v0.2.0` from `../dzog3d/crates/rheo-algebra`. |
-| 2026-11-20 | `cargo test`: **20 unit + 4 integration** pass. |
+| 2026-11-20 | `cargo test`: **20 unit + 4 integration** pass (pre-temporal). |
 | 2026-11-20 | CLI demo: `sign(bob,treaty)` inferred with a two-premise proof; unknown exits 1; contradiction exits 2. |
+| 2026-11-20 | Temporal intervals landed: `valid`, span orders, `--as-of`, derived interval intersection, proof containment. `cargo test`: **27 unit + 6 integration** pass. CLI: `unsigned` observed before `ch4:p21`, unknown after; `sign` inferred before, unknown after; `signed` observed after; no contradiction. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

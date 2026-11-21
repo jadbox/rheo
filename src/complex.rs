@@ -5,7 +5,7 @@
 //! renderer share the same adjacency primitive without sharing a runtime.
 
 use crate::canonical::{GroundAtom, fnv1a64};
-use crate::syntax::Span;
+use crate::syntax::{Interval, Span};
 use rheo_algebra::Adjacency;
 use std::collections::BTreeMap;
 
@@ -38,6 +38,7 @@ impl Tier {
 pub struct FactSupport {
     pub tier: Tier,
     pub spans: Vec<Span>,
+    pub intervals: Vec<Interval>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -70,14 +71,20 @@ impl Complex {
         self.facts.iter()
     }
 
-    /// Insert a fact. Returns true when the atom is new. An existing atom
-    /// joins its tier and appends the span; it never creates a duplicate.
-    pub fn insert(&mut self, atom: GroundAtom, tier: Tier, span: Span) -> bool {
+    /// Insert a fact with a validity interval. Returns true when the complex
+    /// changed: a new atom or a new interval on an existing atom. An existing
+    /// atom joins its tier and appends the span/interval; it never creates a
+    /// duplicate.
+    pub fn insert(&mut self, atom: GroundAtom, tier: Tier, span: Span, interval: Interval) -> bool {
         match self.facts.get_mut(&atom) {
             Some(support) => {
                 support.tier = support.tier.join(tier);
                 if !support.spans.contains(&span) {
                     support.spans.push(span);
+                }
+                if !support.intervals.contains(&interval) {
+                    support.intervals.push(interval);
+                    return true;
                 }
                 false
             }
@@ -87,6 +94,7 @@ impl Complex {
                     FactSupport {
                         tier,
                         spans: vec![span],
+                        intervals: vec![interval],
                     },
                 );
                 true
@@ -94,18 +102,36 @@ impl Complex {
         }
     }
 
-    /// The atom and its negation, if both are present. This is the engine's
-    /// only contradiction primitive: same interval, both orientations.
-    pub fn contradiction(&self, atom: &GroundAtom) -> Option<(&FactSupport, &FactSupport)> {
+    /// The interval on which `atom` is valid at `as_of`, if any.
+    pub fn interval_at(&self, atom: &GroundAtom, as_of: usize) -> Option<&Interval> {
+        self.facts
+            .get(atom)?
+            .intervals
+            .iter()
+            .find(|interval| interval.contains(as_of))
+    }
+
+    pub fn contains_at(&self, atom: &GroundAtom, as_of: usize) -> bool {
+        self.interval_at(atom, as_of).is_some()
+    }
+
+    /// The positive and negative intervals that overlap at `as_of`. This is the
+    /// engine's only contradiction primitive: same atom, same point, both
+    /// orientations.
+    pub fn contradiction_at(
+        &self,
+        atom: &GroundAtom,
+        as_of: usize,
+    ) -> Option<(&Interval, &Interval)> {
         let positive = if atom.negated {
             atom.negated()
         } else {
             atom.clone()
         };
         let negative = positive.negated();
-        let positive_support = self.facts.get(&positive)?;
-        let negative_support = self.facts.get(&negative)?;
-        Some((positive_support, negative_support))
+        let positive_interval = self.interval_at(&positive, as_of)?;
+        let negative_interval = self.interval_at(&negative, as_of)?;
+        Some((positive_interval, negative_interval))
     }
 
     pub fn observed_count(&self) -> usize {
@@ -144,7 +170,7 @@ impl Complex {
         Ok(graph)
     }
 
-    /// Stable hash over canonical atoms, tiers, and spans.
+    /// Stable hash over canonical atoms, tiers, spans, and intervals.
     pub fn state_hash(&self) -> u64 {
         let mut bytes = Vec::new();
         for (atom, support) in &self.facts {
@@ -153,6 +179,10 @@ impl Complex {
             for span in &support.spans {
                 bytes.extend_from_slice(span.source.as_bytes());
                 bytes.push(0);
+            }
+            for interval in &support.intervals {
+                bytes.extend_from_slice(&(interval.start_order() as u64).to_le_bytes());
+                bytes.extend_from_slice(&(interval.end_order() as u64).to_le_bytes());
             }
         }
         fnv1a64(&bytes)
@@ -173,9 +203,15 @@ mod tests {
     #[test]
     fn duplicate_facts_join_spans() {
         let atom = GroundAtom::new("p", vec!["bob".to_string()]);
+        let interval = Interval::open(Span::new("a"));
         let mut complex = Complex::new();
-        assert!(complex.insert(atom.clone(), Tier::Inferred, Span::new("a")));
-        assert!(!complex.insert(atom.clone(), Tier::Observed, Span::new("b")));
+        assert!(complex.insert(
+            atom.clone(),
+            Tier::Inferred,
+            Span::new("a"),
+            interval.clone()
+        ));
+        assert!(!complex.insert(atom.clone(), Tier::Observed, Span::new("b"), interval));
         let support = complex.get(&atom).unwrap();
         assert_eq!(support.tier, Tier::Observed);
         assert_eq!(support.spans.len(), 2);
@@ -185,10 +221,42 @@ mod tests {
     fn contradiction_needs_both_orientations() {
         let atom = GroundAtom::new("p", vec!["bob".to_string()]);
         let mut complex = Complex::new();
-        complex.insert(atom.clone(), Tier::Observed, Span::new("a"));
-        assert!(complex.contradiction(&atom).is_none());
-        complex.insert(atom.negated(), Tier::Observed, Span::new("b"));
-        assert!(complex.contradiction(&atom).is_some());
+        complex.insert(
+            atom.clone(),
+            Tier::Observed,
+            Span::new("a"),
+            Interval::open(Span::new("a")),
+        );
+        assert!(complex.contradiction_at(&atom, usize::MAX).is_none());
+        complex.insert(
+            atom.negated(),
+            Tier::Observed,
+            Span::new("b"),
+            Interval::open(Span::new("b")),
+        );
+        assert!(complex.contradiction_at(&atom, usize::MAX).is_some());
+    }
+
+    #[test]
+    fn intervals_are_checked_at_the_query_point() {
+        let atom = GroundAtom::new("p", vec!["bob".to_string()]);
+        let mut complex = Complex::new();
+        complex.insert(
+            atom.clone(),
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("b", 1)),
+        );
+        complex.insert(
+            atom.clone(),
+            Tier::Observed,
+            Span::at("c", 2),
+            Interval::new(Span::at("c", 2), Span::at("d", 3)),
+        );
+        assert!(complex.contains_at(&atom, 0));
+        assert!(!complex.contains_at(&atom, 1));
+        assert!(complex.contains_at(&atom, 2));
+        assert!(!complex.contains_at(&atom, 3));
     }
 
     #[test]
@@ -198,11 +266,13 @@ mod tests {
             GroundAtom::new("p", vec!["bob".to_string(), "seal".to_string()]),
             Tier::Observed,
             Span::new("a"),
+            Interval::open(Span::new("a")),
         );
         complex.insert(
             GroundAtom::new("q", vec!["seal".to_string(), "treaty".to_string()]),
             Tier::Observed,
             Span::new("b"),
+            Interval::open(Span::new("b")),
         );
         let graph = complex.term_graph().unwrap();
         assert_eq!(graph.len(), 3);

@@ -9,7 +9,7 @@
 //! The parser is line-oriented on purpose. The fragment is small, and a hand
 //! parser keeps the core dependency-free and the diagnostics readable.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -53,12 +53,23 @@ impl Atom {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
     pub source: String,
+    /// Position in the discourse order. Assigned by the parser on first
+    /// appearance; the source string is the stable label.
+    pub order: usize,
 }
 
 impl Span {
     pub fn new(source: impl Into<String>) -> Self {
         Self {
             source: source.into(),
+            order: 0,
+        }
+    }
+
+    pub fn at(source: impl Into<String>, order: usize) -> Self {
+        Self {
+            source: source.into(),
+            order,
         }
     }
 }
@@ -69,10 +80,114 @@ impl fmt::Display for Span {
     }
 }
 
+/// Interns span labels in first-appearance order. The order is the discourse
+/// clock; no wall time and no per-fact timer.
+#[derive(Default)]
+struct SpanTable {
+    sources: Vec<String>,
+    index: BTreeMap<String, usize>,
+}
+
+impl SpanTable {
+    fn intern(&mut self, source: String) -> Span {
+        if let Some(&order) = self.index.get(&source) {
+            return Span { source, order };
+        }
+        let order = self.sources.len();
+        self.sources.push(source.clone());
+        self.index.insert(source.clone(), order);
+        Span { source, order }
+    }
+}
+
+/// Half-open validity interval `[start, end)` over the discourse span order.
+/// `end = None` means "from `start` onward".
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Interval {
+    pub start: Span,
+    pub end: Option<Span>,
+}
+
+impl Interval {
+    pub fn open(start: Span) -> Self {
+        Self { start, end: None }
+    }
+
+    pub fn new(start: Span, end: Span) -> Self {
+        Self {
+            start,
+            end: Some(end),
+        }
+    }
+
+    pub fn start_order(&self) -> usize {
+        self.start.order
+    }
+
+    pub fn end_order(&self) -> usize {
+        self.end.as_ref().map_or(usize::MAX, |span| span.order)
+    }
+
+    pub fn contains(&self, as_of: usize) -> bool {
+        match &self.end {
+            Some(end) => self.start.order <= as_of && as_of < end.order,
+            None => self.start.order <= as_of,
+        }
+    }
+
+    pub fn contains_interval(&self, other: &Self) -> bool {
+        self.start_order() <= other.start_order() && other.end_order() <= self.end_order()
+    }
+
+    pub fn intersect(&self, other: &Self) -> Option<Self> {
+        let start = if self.start.order >= other.start.order {
+            self.start.clone()
+        } else {
+            other.start.clone()
+        };
+        let end_order = self.end_order().min(other.end_order());
+        if start.order >= end_order {
+            return None;
+        }
+        let end = match (&self.end, &other.end) {
+            (Some(left), Some(right)) => Some(if left.order <= right.order {
+                left.clone()
+            } else {
+                right.clone()
+            }),
+            (Some(left), None) => Some(left.clone()),
+            (None, Some(right)) => Some(right.clone()),
+            (None, None) => None,
+        };
+        Some(Self { start, end })
+    }
+
+    pub fn is_open_from(&self, span: &Span) -> bool {
+        self.end.is_none() && self.start.order == span.order
+    }
+}
+
+impl fmt::Display for Interval {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.end {
+            Some(end) => write!(f, "{}..{}", self.start, end),
+            None => write!(f, "{}..", self.start),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fact {
     pub atom: Atom,
     pub span: Span,
+}
+
+/// An explicitly bounded fact: `valid atom @src("start") .. @src("end").`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidFact {
+    pub atom: Atom,
+    pub start: Span,
+    pub end: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,13 +208,20 @@ pub struct Program {
     pub sorts: Vec<String>,
     pub preds: Vec<PredDecl>,
     pub facts: Vec<Fact>,
+    pub valids: Vec<ValidFact>,
     pub rules: Vec<Rule>,
     pub queries: Vec<Atom>,
+    /// Span labels in first-appearance order. The discourse clock.
+    pub spans: Vec<String>,
 }
 
 impl Program {
     pub fn pred(&self, name: &str) -> Option<&PredDecl> {
         self.preds.iter().find(|decl| decl.name == name)
+    }
+
+    pub fn span_order(&self, source: &str) -> Option<usize> {
+        self.spans.iter().position(|candidate| candidate == source)
     }
 }
 
@@ -133,6 +255,7 @@ impl std::error::Error for ParseError {}
 /// Parse a whole `.rhl` program.
 pub fn parse_program(input: &str) -> Result<Program, ParseError> {
     let mut program = Program::default();
+    let mut spans = SpanTable::default();
     for (index, raw) in input.lines().enumerate() {
         let line_no = index + 1;
         let line = strip_comment(raw).trim();
@@ -143,8 +266,9 @@ pub fn parse_program(input: &str) -> Result<Program, ParseError> {
         match keyword {
             "sort" => program.sorts.push(parse_name_dot(rest, line_no)?),
             "pred" => program.preds.push(parse_pred_decl(rest, line_no)?),
-            "fact" => program.facts.push(parse_fact(rest, line_no)?),
-            "rule" => program.rules.push(parse_rule(rest, line_no)?),
+            "fact" => program.facts.push(parse_fact(rest, line_no, &mut spans)?),
+            "valid" => program.valids.push(parse_valid(rest, line_no, &mut spans)?),
+            "rule" => program.rules.push(parse_rule(rest, line_no, &mut spans)?),
             "query" => {
                 let atom = parse_atom_at(expect_dot(rest, line_no)?, line_no)?;
                 program.queries.push(atom);
@@ -157,6 +281,7 @@ pub fn parse_program(input: &str) -> Result<Program, ParseError> {
             }
         }
     }
+    program.spans = spans.sources;
     validate_program(&program)?;
     Ok(program)
 }
@@ -190,14 +315,50 @@ fn parse_pred_decl(rest: &str, line: usize) -> Result<PredDecl, ParseError> {
     })
 }
 
-fn parse_fact(rest: &str, line: usize) -> Result<Fact, ParseError> {
-    let (span, rest) = parse_src(rest, line)?;
+fn parse_fact(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Fact, ParseError> {
+    let (source, rest) = parse_src_str(rest, line)?;
+    let span = spans.intern(source);
     let atom = parse_atom_at(expect_dot(rest, line)?, line)?;
     Ok(Fact { atom, span })
 }
 
-fn parse_rule(rest: &str, line: usize) -> Result<Rule, ParseError> {
-    let (span, rest) = parse_src(rest, line)?;
+fn parse_valid(rest: &str, line: usize, spans: &mut SpanTable) -> Result<ValidFact, ParseError> {
+    let rest = rest.trim();
+    let boundary = rest
+        .find("@src")
+        .ok_or_else(|| ParseError::new(line, "expected `@src(...)` after the atom"))?;
+    let atom_str = rest[..boundary].trim();
+    if atom_str.is_empty() {
+        return Err(ParseError::new(line, "expected an atom before `@src`"));
+    }
+    let atom = parse_atom_at(atom_str, line)?;
+    let (start_source, rest) = parse_src_str(&rest[boundary..], line)?;
+    let start = spans.intern(start_source);
+    let rest = rest
+        .trim_start()
+        .strip_prefix("..")
+        .ok_or_else(|| ParseError::new(line, "expected `..` between the two spans"))?;
+    let (end_source, rest) = parse_src_str(rest, line)?;
+    let end = spans.intern(end_source);
+    let rest = expect_dot(rest, line)?;
+    if !rest.trim().is_empty() {
+        return Err(ParseError::new(
+            line,
+            "trailing text after the `valid` clause",
+        ));
+    }
+    if end.order <= start.order {
+        return Err(ParseError::new(
+            line,
+            "valid interval end must follow its start in discourse order",
+        ));
+    }
+    Ok(ValidFact { atom, start, end })
+}
+
+fn parse_rule(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Rule, ParseError> {
+    let (source, rest) = parse_src_str(rest, line)?;
+    let span = spans.intern(source);
     let rest = expect_dot(rest, line)?;
     let (head_str, body_str) = rest
         .split_once(":-")
@@ -269,7 +430,7 @@ fn parse_term(value: &str, line: usize) -> Result<Term, ParseError> {
     }
 }
 
-fn parse_src(rest: &str, line: usize) -> Result<(Span, &str), ParseError> {
+fn parse_src_str(rest: &str, line: usize) -> Result<(String, &str), ParseError> {
     let rest = rest.trim_start();
     let rest = rest
         .strip_prefix("@src")
@@ -290,7 +451,7 @@ fn parse_src(rest: &str, line: usize) -> Result<(Span, &str), ParseError> {
     let rest = rest
         .strip_prefix(')')
         .ok_or_else(|| ParseError::new(line, "expected `)` after the span"))?;
-    Ok((Span::new(source), rest.trim_start()))
+    Ok((source, rest.trim_start()))
 }
 
 fn parse_call(value: &str, line: usize) -> Result<(&str, &str), ParseError> {
@@ -382,6 +543,18 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
         validate_atom(program, &fact.atom, "fact")?;
         if fact.atom.args.iter().any(Term::is_var) {
             return Err(ParseError::new(0, "facts must be ground"));
+        }
+    }
+    for valid in &program.valids {
+        validate_atom(program, &valid.atom, "valid fact")?;
+        if valid.atom.args.iter().any(Term::is_var) {
+            return Err(ParseError::new(0, "valid facts must be ground"));
+        }
+        if valid.end.order <= valid.start.order {
+            return Err(ParseError::new(
+                0,
+                "valid interval end must follow its start in discourse order",
+            ));
         }
     }
     for rule in &program.rules {
@@ -489,5 +662,43 @@ mod tests {
         assert_eq!(atom.pred, "sign");
         assert_eq!(atom.args.len(), 2);
         assert!(!atom.negated);
+    }
+
+    #[test]
+    fn parses_a_valid_interval() {
+        let input = r#"
+            pred p(agent).
+            valid p(bob) @src("a") .. @src("b").
+        "#;
+        let program = parse_program(input).unwrap();
+        assert_eq!(program.valids.len(), 1);
+        let valid = &program.valids[0];
+        assert_eq!(valid.start.source, "a");
+        assert_eq!(valid.end.source, "b");
+        assert!(valid.start.order < valid.end.order);
+        assert_eq!(program.span_order("b"), Some(1));
+    }
+
+    #[test]
+    fn rejects_an_inverted_valid_interval() {
+        let input = r#"
+            pred p(agent).
+            fact @src("a") p(bob).
+            valid p(bob) @src("b") .. @src("a").
+        "#;
+        let error = parse_program(input).unwrap_err();
+        assert!(error.to_string().contains("valid interval end"));
+    }
+
+    #[test]
+    fn interval_intersection_is_half_open() {
+        let outer = Interval::new(Span::at("a", 0), Span::at("c", 2));
+        let inner = Interval::new(Span::at("b", 1), Span::at("d", 3));
+        let intersection = outer.intersect(&inner).unwrap();
+        assert_eq!(intersection.start_order(), 1);
+        assert_eq!(intersection.end_order(), 2);
+        assert!(intersection.contains(1));
+        assert!(!intersection.contains(2));
+        assert!(outer.contains_interval(&intersection));
     }
 }

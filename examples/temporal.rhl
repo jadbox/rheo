@@ -1,0 +1,22 @@
+% State change is an interval boundary, not a contradiction.
+%
+%   cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
+%   cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch4:p21
+%   cargo run -- examples/temporal.rhl -p "sign(bob, treaty)" --as-of ch1:p14
+%   cargo run -- examples/temporal.rhl -p "sign(bob, treaty)" --as-of ch4:p21
+%   cargo run -- examples/temporal.rhl -p "signed(treaty)"
+
+sort agent.
+sort artifact.
+sort document.
+
+pred possess(agent, artifact).
+pred unsigned(document).
+pred signed(document).
+pred sign(agent, document).
+
+fact @src("ch2:p03") possess(bob, seal).
+valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").
+fact @src("ch4:p21") signed(treaty).
+
+rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
