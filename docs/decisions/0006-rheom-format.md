@@ -106,7 +106,7 @@ p50/p95/p99 nanosecond timings as one JSON object.
 - `tests/benchmark.rs`: machine/hash/percentile fields and deterministic hashes.
 
 The reference release benchmark at 10k facts reports
-**parse 8.2–8.5 ms, closure 100.6–105.9 ms, open p95 359–474 ns, point p95 554–702 ns** with
+**parse 8.2–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns** with
 stable `state_hash`, `pointwise_hash`, and `proof_hash`.
 
 ## Consequences

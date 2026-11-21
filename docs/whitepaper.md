@@ -37,7 +37,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator contract and gold corpus | Implemented baseline (R6) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
-| Release benchmark, 10k two-hop | parse **8.2–8.5 ms**, closure **100.6–105.9 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
+| Release benchmark, 10k two-hop | parse **8.2–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 
 ---
 
