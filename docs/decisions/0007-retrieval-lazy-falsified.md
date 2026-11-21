@@ -29,10 +29,10 @@ selective edge), 50 samples, top-k 256. Commands:
 
 | Mode | Build | Peak RSS | Selective p95 | Broad p95 | Mean recall |
 |---|---:|---:|---:|---:|---:|
-| Table | **106–114 ms** | **87.6–89.9 MB** | **0.61–1.09 µs** | **9.6–12.0 ms** | **1.000** |
+| Table | **103–114 ms** | **87.6–89.9 MB** | **0.61–1.09 µs** | **9.3–12.0 ms** | **1.000** |
 | Lazy (deleted) | **21.3 ms** | **85.0 MB** | 5.8–7.1 µs | 81.4 ms | 1.000 |
-| BM25 | 131–150 ms | 87.4–89.7 MB | 2.4–3.5 ms | 2.6 ms (top-k) | 0.805 |
-| BFS | 121–143 ms | 87.3–89.6 MB | 1.8–2.1 ms | 44 ns (empty) | 0.800 |
+| BM25 | 130–150 ms | 87.4–89.7 MB | 2.0–3.5 ms | 2.1–2.6 ms (top-k) | 0.805 |
+| BFS | 121–143 ms | 87.3–89.6 MB | 1.7–2.1 ms | 44 ns (empty) | 0.800 |
 
 `peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
