@@ -107,10 +107,11 @@ engine or a documented fragment difference.
 
 ### 4. "Presheaf logic (which Hiley uses)"
 
-This attribution is not accurate. Hiley's 2012 paper *Process, Distinction,
-Groupoids and Clifford Algebras* uses Clifford algebras, groupoids, and
-process; it does not formalize a presheaf logic. Presheaf/sheaf semantics is a
-separate categorical-logic tradition (topos theory, categorical logic).
+I do not find a presheaf formalization in Hiley's 2012 paper *Process,
+Distinction, Groupoids and Clifford Algebras*. It uses Clifford algebras,
+groupoids, and process. Presheaf/sheaf semantics is a separate categorical-logic
+tradition (topos theory, categorical logic), and the attribution should be
+treated as unsupported until a specific passage is cited.
 
 If the project later needs contextual reasoning, a **sheaf over discourse
 spans** is a legitimate design: contexts are intervals, local sections are fact
