@@ -22,7 +22,8 @@ rule allowed(?x) :- user(?x), !blocked(?x).
   require closure.
 - A negative **query** (`query !p(a)`) asks for explicit negative evidence; it
   is not NAF and does not require closure.
-- `.rheom` format **v2** carries the closure set (`closures N`, `closed p/n`).
+- `.rheom` format carries the closure set (`closures N`, `closed p/n`); it is v3
+  after the hypothesis labels in `0029`.
   The certificate checker refuses a negative rule whose predicate is not in the
   set.
 
@@ -73,5 +74,5 @@ declarations.
 - The first proposed semantic gate in
   `docs/brainstorming/2026-11-21-logic-llm-review.md` is met.
 - Absence is now an explicit schema decision, not an accidental default.
-- Canonical proof roots followed in `0028`. The remaining proposed gate is
-  hypothesis versus prediction.
+- Canonical proof roots followed in `0028`; hypothesis versus prediction in
+  `0029`. Remaining proposed work: translator admission and the argument corpus.

@@ -71,9 +71,11 @@ fn branch_matches_rebuild_and_leaves_the_base_alone() {
     assert_eq!(branch.pointwise_hash(), rebuilt.pointwise_hash());
     assert_eq!(branch.stats.observed, 0);
     assert_eq!(branch.stats.inferred, 0);
-    assert_eq!(branch.stats.predicted, 2);
-    assert_eq!(tier(&branch, &atom("q", "bob")), Tier::Predicted);
-    assert_eq!(tier(&branch, &atom("h", "bob")), Tier::Predicted);
+    assert_eq!(branch.stats.predicted, 0);
+    assert_eq!(branch.stats.hypothesized, 1);
+    assert_eq!(branch.stats.hypothetical, 1);
+    assert_eq!(tier(&branch, &atom("q", "bob")), Tier::Hypothesized);
+    assert_eq!(tier(&branch, &atom("h", "bob")), Tier::Hypothetical);
     assert!(matches!(
         branch.answer(&atom("p", "bob")),
         Answer::Unknown { .. }
@@ -93,6 +95,8 @@ fn branch_assumption_cannot_downgrade_observed() {
     assert_eq!(tier(&branch, &atom("p", "bob")), Tier::Observed);
     assert_eq!(tier(&branch, &atom("h", "bob")), Tier::Inferred);
     assert_eq!(branch.stats.predicted, 0);
+    assert_eq!(branch.stats.hypothesized, 0);
+    assert_eq!(branch.stats.hypothetical, 0);
 }
 
 #[test]
@@ -113,7 +117,7 @@ fn html5_anchor_cannot_contain_itself() {
     assert_eq!(base.state_hash(), base_hash);
     assert_eq!(branch.state_hash(), rebuilt.state_hash());
     assert_eq!(branch.pointwise_hash(), rebuilt.pointwise_hash());
-    assert_eq!(tier(&branch, &violation), Tier::Predicted);
+    assert_eq!(tier(&branch, &violation), Tier::Hypothetical);
     assert_eq!(
         tier(&branch, &atom("interactive_element", "a")),
         Tier::Inferred
@@ -161,9 +165,9 @@ fn branch_view_defers_unaffected_queries_and_matches_the_snapshot() {
     assert!(!view.is_materialized());
 
     // `q` and `h` are affected; the first such query materializes.
-    assert_eq!(view_tier(&view, &atom("q", "bob")), Tier::Predicted);
+    assert_eq!(view_tier(&view, &atom("q", "bob")), Tier::Hypothesized);
     assert!(view.is_materialized());
-    // `h` already has an inferred root from `p`; the predicted assumption adds
+    // `h` already has an inferred root from `p`; the hypothetical assumption adds
     // support but does not lower the tier.
     assert_eq!(view_tier(&view, &atom("h", "bob")), Tier::Inferred);
 

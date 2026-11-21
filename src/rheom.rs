@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::Arc;
 
-const MAGIC: &str = "rheom 2";
+const MAGIC: &str = "rheom 3";
 
 /// A parsed snapshot plus the hashes declared in its header.
 #[derive(Debug, Clone)]
@@ -767,17 +767,13 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                     ));
                 }
                 let mut premise_atoms = Vec::with_capacity(premises.len());
-                let mut predicted = false;
+                let mut premise_tiers = Vec::with_capacity(premises.len());
                 for &premise in premises {
                     let premise_node = knowledge.proofs.get(premise).ok_or_else(|| {
                         format!("proof node {id} references missing premise {premise}")
                     })?;
-                    if knowledge
-                        .complex
-                        .get(&premise_node.atom)
-                        .is_some_and(|support| support.tier == Tier::Predicted)
-                    {
-                        predicted = true;
+                    if let Some(support) = knowledge.complex.get(&premise_node.atom) {
+                        premise_tiers.push(support.tier);
                     }
                     premise_atoms.push(premise_node.atom.as_ref().clone());
                 }
@@ -788,11 +784,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                     &knowledge.complex,
                 )
                 .map_err(|error| format!("proof node {id}: {error}"))?;
-                let expected = if predicted {
-                    Tier::Predicted
-                } else {
-                    Tier::Inferred
-                };
+                let expected = Tier::consequence(premise_tiers);
                 if node.tier != expected {
                     return Err(format!(
                         "proof node {id} tier is {}, expected {}",
@@ -927,6 +919,8 @@ fn stats_for(
         observed: complex.observed_count(),
         inferred: complex.inferred_count(),
         predicted: complex.predicted_count(),
+        hypothesized: complex.hypothesized_count(),
+        hypothetical: complex.hypothetical_count(),
         rules: rules.len(),
         raw_rules: rules.len(),
         subsumed_rules: 0,

@@ -88,7 +88,7 @@ fn a_thousand_fact_snapshot_round_trips() {
 }
 
 #[test]
-fn a_branch_with_a_predicted_seed_and_an_inferred_rule_round_trips() {
+fn a_branch_with_a_hypothesized_seed_and_an_inferred_rule_round_trips() {
     let base = knowledge(
         r#"
         sort agent.

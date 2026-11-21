@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 90 integration**
+A gate is a test with a recorded number. Current: **64 unit + 94 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -69,15 +69,16 @@ Minimum set:
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
-| `tests/closure.rs` | Explicit closure: `closed p/n.` required for NAF, strong negative facts exempt, malformed/undeclared/wrong-arity/duplicate closure refused, `.rheom` v2 carries closures and rejects a tampered negative rule. |
+| `tests/closure.rs` | Explicit closure: `closed p/n.` required for NAF, strong negative facts exempt, malformed/undeclared/wrong-arity/duplicate closure refused, `.rheom` v3 carries closures and rejects a tampered negative rule. |
 | `tests/canonical_roots.rs` | Canonical proof roots: all rule supports retained, rule-order reversal keeps state/pointwise/proof and root signature, higher tier wins, `.rheom` round-trip. |
+| `tests/hypothesis.rs` | Hypothesis labels: branch assumptions `Hypothesized`, consequences `Hypothetical`, `Predicted` distinct, inferred facts not downgraded, `.rheom` round-trip. |
 | `tests/sorts.rs` | Declared-sort validation: undeclared predicate sort, cross-sort constant, cross-sort variable; implicit-sort mode; valid fixture. |
 | `tests/quoted.rs` | Quoted constants with escapes: valid facts/rule/query, canonical keys, quoted alias, `.rheom` round-trip, and unterminated/escape/empty refusals. |
 | `tests/schema_lines.rs` | Source-line schema errors: undeclared predicate/sort, arity, unsafe negation; physical lines through comments. |
 | `tests/r0_gold.rs` | 20-program R0 gold corpus; query order, every answer/tier, aggregate closure counts. |
 | `tests/parse_refusals.rs` | 57 refusal cases over 53 `ParseError` sites; physical line and message; count tripwire; closure declarations included. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
-| `tests/rheom.rs` | `.rheom` v2 byte-identical round-trips for base/branch/retraction, closures, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
+| `tests/rheom.rs` | `.rheom` v3 byte-identical round-trips for base/branch/retraction, closures, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
@@ -357,18 +358,18 @@ affected fact on every held branch. Three release runs, medians:
 
 | 100 branches | Snapshot | Shared view |
 |---|---:|---:|
-| live RSS overhead | **1,946,032 KB** | **0–16 KB** |
-| peak RSS | **1,992,028 KB** | **49,464 KB** |
-| creation p50 | 91.97 ms | **0.149 µs** |
-| affected query p50 | 4.567 µs | 6.316 µs |
-| time to first affected answer | 91.97 ms | **6.47 µs** |
+| live RSS overhead | **1,946,080 KB** | **0–16 KB** |
+| peak RSS | **1,992,108 KB** | **49,332 KB** |
+| creation p50 | 90.41 ms | **0.109 µs** |
+| affected query p50 | 4.821 µs | 5.632 µs |
+| time to first affected answer | 90.41 ms | **5.74 µs** |
 | shared / materialized | 0 / 100 | **100 / 0** |
 | last state / proof hash | exact | exact |
 
-Peak RSS falls **40.3×**, creation **~617,000×**, and time to a first affected
-answer **~14,200×**. The warm affected lookup is 38% slower because it resolves
-the delta first. Every run ends on state `458f7a2f2149fdd4`, proof
-`54895b4eb2571b04`, **20,002** facts and proof nodes. The unaffected `view` run
+Peak RSS falls **40.4×**, creation **~829,000×**, and time to a first affected
+answer **~15,700×**. The warm affected lookup is 17% slower because it resolves
+the delta first. Every run ends on state `cda4fa4be2fbf1b5`, proof
+`4b3fce4918b0e295`, **20,002** facts and proof nodes. The unaffected `view` run
 still holds 100 branches for **0–16 KB**, answers **100/100** from the base, and
 pays one full materialization **20,908 KB / 72.8 ms**.
 
@@ -400,8 +401,8 @@ covered by `tests/negation.rs`, not this gate. See
 `tests/r0_gold.rs` checks every query and tier in order.
 
 ```text
-R0 gold: 20 programs, 28 queries; observed=7, inferred=9, predicted=2,
-unknown=9, contradiction=1
+R0 gold: 20 programs, 28 queries; observed=7, inferred=9, predicted=0,
+hypothesized=1, hypothetical=1, unknown=9, contradiction=1
 ```
 
 The corpus covers observed/inferred/join, recursion/cycle, intervals,
@@ -455,7 +456,7 @@ $ rheo-llm tests/gold/sort-variable.rhl
 rheo-llm: ... variable `?x` is used as sorts: agent, document
 exit=3
 $ rheo-llm tests/gold/sort-valid.rhl --stats
-facts: 2 (observed 2, inferred 0, predicted 0)
+facts: 2 (observed 2, inferred 0, predicted 0, hypothesized 0, hypothetical 0)
 p(bob)  [observed @src("a")]
 ```
 
@@ -507,7 +508,7 @@ model sorts cannot be aliased; same-sort aliases merge. Fixtures:
 $ rheo-llm tests/gold/alias-cross-sort.rhl
 rheo-llm: ... alias @src("bad") a ~ b crosses sorts: element vs category
 $ rheo-llm tests/gold/alias-same-sort.rhl --stats
-facts: 1 (observed 1, inferred 0, predicted 0)
+facts: 1 (observed 1, inferred 0, predicted 0, hypothesized 0, hypothetical 0)
 aliases: 1 (merged terms 1)
 element(a)  [observed @src("a")]
 ```
@@ -540,7 +541,7 @@ through the CLI: base `link_element`/`interactive_element` proofs, the unknown
 link_element(a)         inferred, html5:p15
 interactive_element(a)  inferred, html5:p15
 violates(a,a)           unknown
-branch violates(a,a)    predicted, @src("branch") + html5:p15
+branch violates(a,a)    hypothetical, @src("branch") + html5:p15
 retract p15             retracted 7, proof verify ok, contradictions 0
 audit                   proof verify ok, contradictions 0
 check                   certificate ok; tampered state hash exits 3
@@ -551,7 +552,7 @@ facts. See [`demo.md`](./demo.md).
 
 ## Certificates and benchmark (R7)
 
-`.rheom` v2 is a deterministic line snapshot of the closed model, not the source.
+`.rheom` v3 is a deterministic line snapshot of the closed model, not the source.
 `rheo-llm check` verifies:
 
 - the topological proof DAG and interval containment;

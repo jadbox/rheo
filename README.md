@@ -19,8 +19,8 @@ with the broad query/truth harness. R6.1 held-out translation is measured:
 join nodes **19,283 → 2,117 (9.11×)**, pointwise/state equal, **67/67** proof
 steps. R3.2's lazy `BranchView` drops 100 held branches from **1.84 GiB to 4 KB** at
 identical state/proof hashes. R3.2b shared assumption pages cut 100 affected
-branches from **1.946 GB / 91.97 ms** per branch to **0–16 KB / 0.149 µs**
-creation, with peak RSS **40.3×** lower and state/pointwise/proof hashes equal
+branches from **1.946 GB / 90.41 ms** per branch to **0–16 KB / 0.109 µs**
+creation, with peak RSS **40.4×** lower and state/pointwise/proof hashes equal
 to a full rebuild; retraction and negation stay on the snapshot. Proof roots are canonical: all rule supports are kept, and rule order does not change the root signature. R6.2's
 deterministic gate and local Qwen3VL-8B proposer each cover the **12/12**
 previously uncovered records with **5/5** undefined refusals and gate P/R
@@ -29,7 +29,7 @@ measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/poin
 hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
 at parse time. The real-text HTML5 paraphrase corpus preserves state/pointwise
 under compaction (rule 2.67×, body 2.75×, clause 2.16×). Stratified
-negation-as-failure is implemented with an explicit `closed predicate/arity.` declaration; negative dependency cycles are rejected and
+negation-as-failure is implemented with an explicit `closed predicate/arity.` declaration; negative dependency cycles are rejected and branch assumptions are labelled `Hypothesized` with `Hypothetical` consequences, leaving `Predicted` for actual forecasts;
 the `.rheom` checker re-checks absence. Declared-sort validation refuses
 undeclared predicate sorts and cross-sort constants/variables. Quoted constants
 with escapes round-trip through canonical keys and `.rheom`. Schema errors cite
@@ -85,7 +85,7 @@ cargo run -- examples/subsumption.rhl --stats
 # Retract the sentence at span "a"; rederive and report the affected slice.
 cargo run -- retract examples/subsumption.rhl --span a
 
-# Predicted seeds: assume q(bob); the rule-derived h(bob) is Predicted.
+# Hypothesized seeds: assume q(bob); the rule-derived h(bob) is Hypothetical.
 cargo run -- examples/branch.rhl --stats
 ```
 

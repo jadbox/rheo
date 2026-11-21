@@ -42,18 +42,18 @@ Three runs, `--facts 10000 --branches 100`, release build; medians shown.
 
 | Mode | Live overhead | Peak RSS | Creation p50 | First affected query p50 | Shared |
 |---|---:|---:|---:|---:|---:|
-| `snapshot-affected` | 1,946,032 KB | 1,992,028 KB | 91.97 ms | 4.567 µs | 0 |
-| `view-affected` | **0–16 KB** | **49,464 KB** | **0.149 µs** | **6.316 µs** | **100/100** |
+| `snapshot-affected` | 1,946,080 KB | 1,992,108 KB | 90.41 ms | 4.821 µs | 0 |
+| `view-affected` | **0–16 KB** | **49,332 KB** | **0.109 µs** | **5.632 µs** | **100/100** |
 
-All runs end on state `458f7a2f2149fdd4`, proof `54895b4eb2571b04`,
+All runs end on state `cda4fa4be2fbf1b5`, proof `4b3fce4918b0e295`,
 **20,002** facts, and **20,002** proof nodes. The two modes agree exactly.
 
-- Peak RSS: **1.99 GB → 49.5 MB (40.3×)**.
+- Peak RSS: **1.99 GB → 49.3 MB (40.4×)**.
 - Per-branch live overhead: **19,460 KB → below 1 KB** (RSS granularity).
-- Creation: **91.97 ms → 0.149 µs**.
-- Time to an affected answer per branch: **~91.97 ms → ~6.47 µs (14,200×)**.
-- A warm affected lookup is 38% slower (4.567 → 6.316 µs) because it resolves
-  the delta first; the 92 ms materialization it removes dominates the pattern.
+- Creation: **90.41 ms → 0.109 µs**.
+- Time to an affected answer per branch: **~90.41 ms → ~5.74 µs (15,700×)**.
+- A warm affected lookup is 17% slower (4.821 → 5.632 µs) because it resolves
+  the delta first; the 90 ms materialization it removes dominates the pattern.
 
 The first `view-affected` query builds the overlay for that branch. The last
 branch adds two facts and two proof nodes: `edge(x99,n0)` and

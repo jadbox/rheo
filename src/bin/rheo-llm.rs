@@ -252,6 +252,8 @@ fn stats_json(knowledge: &Knowledge) -> Json {
         ("observed", Json::number(stats.observed)),
         ("inferred", Json::number(stats.inferred)),
         ("predicted", Json::number(stats.predicted)),
+        ("hypothesized", Json::number(stats.hypothesized)),
+        ("hypothetical", Json::number(stats.hypothetical)),
         ("rules", Json::number(stats.rules)),
         ("raw_rules", Json::number(stats.raw_rules)),
         ("subsumed_rules", Json::number(stats.subsumed_rules)),
@@ -450,6 +452,8 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
                 ("observed", Json::number(knowledge.stats.observed)),
                 ("inferred", Json::number(knowledge.stats.inferred)),
                 ("predicted", Json::number(knowledge.stats.predicted)),
+                ("hypothesized", Json::number(knowledge.stats.hypothesized)),
+                ("hypothetical", Json::number(knowledge.stats.hypothetical)),
                 ("rules", Json::number(knowledge.stats.rules)),
                 ("proof_nodes", Json::number(knowledge.proofs.len())),
                 ("aliases", Json::number(knowledge.stats.alias_edges)),
@@ -467,11 +471,13 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
 
     println!("audit: {path}");
     println!(
-        "facts: {} (observed {}, inferred {}, predicted {})",
+        "facts: {} (observed {}, inferred {}, predicted {}, hypothesized {}, hypothetical {})",
         knowledge.stats.facts,
         knowledge.stats.observed,
         knowledge.stats.inferred,
-        knowledge.stats.predicted
+        knowledge.stats.predicted,
+        knowledge.stats.hypothesized,
+        knowledge.stats.hypothetical
     );
     println!("rules: {}", knowledge.stats.rules);
     println!("proof nodes: {}", knowledge.proofs.len());
@@ -609,6 +615,8 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
             ("observed", Json::number(knowledge.stats.observed)),
             ("inferred", Json::number(knowledge.stats.inferred)),
             ("predicted", Json::number(knowledge.stats.predicted)),
+            ("hypothesized", Json::number(knowledge.stats.hypothesized)),
+            ("hypothetical", Json::number(knowledge.stats.hypothetical)),
             (
                 "state_hash",
                 Json::string(format!("{:016x}", knowledge.state_hash())),
@@ -641,11 +649,13 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     );
     println!("deleted inferred: {}", retraction.deleted_inferred);
     println!(
-        "facts: {} (observed {}, inferred {}, predicted {})",
+        "facts: {} (observed {}, inferred {}, predicted {}, hypothesized {}, hypothetical {})",
         knowledge.stats.facts,
         knowledge.stats.observed,
         knowledge.stats.inferred,
-        knowledge.stats.predicted
+        knowledge.stats.predicted,
+        knowledge.stats.hypothesized,
+        knowledge.stats.hypothetical
     );
     println!("state hash: {:016x}", knowledge.state_hash());
     println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
@@ -849,8 +859,13 @@ fn ground_query(input: &str) -> Result<GroundAtom, String> {
 fn print_stats(knowledge: &Knowledge) {
     let stats = &knowledge.stats;
     println!(
-        "facts: {} (observed {}, inferred {}, predicted {})",
-        stats.facts, stats.observed, stats.inferred, stats.predicted
+        "facts: {} (observed {}, inferred {}, predicted {}, hypothesized {}, hypothetical {})",
+        stats.facts,
+        stats.observed,
+        stats.inferred,
+        stats.predicted,
+        stats.hypothesized,
+        stats.hypothetical
     );
     println!(
         "rules: {} (raw {}, subsumed {})",

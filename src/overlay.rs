@@ -34,6 +34,7 @@ struct OverlayMatch {
     premises: Vec<NodeId>,
     interval: Option<Interval>,
     predicted: bool,
+    hypothetical: bool,
 }
 
 impl Overlay {
@@ -60,7 +61,7 @@ impl Overlay {
                 .push(interval.clone());
             facts.insert(
                 atom.clone(),
-                Tier::Predicted,
+                Tier::Hypothesized,
                 span.clone(),
                 interval.clone(),
             );
@@ -69,7 +70,7 @@ impl Overlay {
                     Arc::new(atom.clone()),
                     span.clone(),
                     interval.clone(),
-                    Tier::Predicted,
+                    Tier::Hypothesized,
                 );
             }
             work.push((atom, interval));
@@ -329,7 +330,7 @@ fn merged_root(
 }
 
 fn merged_tier(base: &Knowledge, facts: &Complex, atom: &GroundAtom) -> Tier {
-    let mut tier = Tier::Predicted;
+    let mut tier = Tier::Hypothesized;
     if let Some(support) = base.complex.get(atom) {
         tier = tier.join(support.tier);
     }
@@ -339,8 +340,8 @@ fn merged_tier(base: &Knowledge, facts: &Complex, atom: &GroundAtom) -> Tier {
     tier
 }
 
-fn predicted_atom(base: &Knowledge, facts: &Complex, atom: &GroundAtom) -> bool {
-    merged_tier(base, facts, atom) == Tier::Predicted
+fn premise_tier(base: &Knowledge, facts: &Complex, atom: &GroundAtom) -> Tier {
+    merged_tier(base, facts, atom)
 }
 
 fn candidates(
@@ -399,13 +400,13 @@ fn entries(
     facts: &Complex,
     proofs: &OverlayProofs,
     atom: &GroundAtom,
-) -> Vec<(Interval, NodeId, bool)> {
+) -> Vec<(Interval, NodeId, Tier)> {
     let mut out = Vec::new();
     let base_support = base.complex.get(atom);
     if let Some(support) = base_support {
         for interval in &support.intervals {
             if let Some(root) = base.proofs.root(atom, interval) {
-                out.push((interval.clone(), root, support.tier == Tier::Predicted));
+                out.push((interval.clone(), root, support.tier));
             }
         }
     }
@@ -415,8 +416,7 @@ fn entries(
                 continue;
             }
             if let Some(root) = proofs.root(atom, interval) {
-                let predicted = merged_tier(base, facts, atom) == Tier::Predicted;
-                out.push((interval.clone(), root, predicted));
+                out.push((interval.clone(), root, merged_tier(base, facts, atom)));
             }
         }
     }
@@ -459,7 +459,7 @@ fn match_rule(
                         binding,
                         interval,
                         root,
-                        predicted_atom(base, facts, fact),
+                        premise_tier(base, facts, fact),
                     ) {
                         next.push(matched);
                     }
@@ -472,9 +472,9 @@ fn match_rule(
                     let Some(binding) = unify(atom, &fact, &current.binding) else {
                         continue;
                     };
-                    for (interval, root, predicted) in entries(base, facts, proofs, &fact) {
+                    for (interval, root, tier) in entries(base, facts, proofs, &fact) {
                         if let Some(matched) =
-                            extend(current, binding.clone(), &interval, root, predicted)
+                            extend(current, binding.clone(), &interval, root, tier)
                         {
                             next.push(matched);
                         }
@@ -495,7 +495,7 @@ fn extend(
     binding: BTreeMap<String, String>,
     interval: &Interval,
     node: NodeId,
-    premise_predicted: bool,
+    premise_tier: Tier,
 ) -> Option<OverlayMatch> {
     let candidate = match &current.interval {
         None => interval.clone(),
@@ -507,7 +507,8 @@ fn extend(
         binding,
         premises,
         interval: Some(candidate),
-        predicted: current.predicted || premise_predicted,
+        predicted: current.predicted || premise_tier == Tier::Predicted,
+        hypothetical: current.hypothetical || premise_tier.is_hypothesis(),
     })
 }
 
@@ -524,7 +525,9 @@ fn apply_match(
     let Some(interval) = matched.interval else {
         return Ok(None);
     };
-    let tier = if matched.predicted {
+    let tier = if matched.hypothetical {
+        Tier::Hypothetical
+    } else if matched.predicted {
         Tier::Predicted
     } else {
         Tier::Inferred
@@ -691,7 +694,7 @@ impl OverlayProofs {
             .map(|node| match &node.support {
                 Support::Fact(_) => node.tier,
                 Support::Rule { premises, .. } => {
-                    let predicted = premises.iter().any(|&premise| {
+                    let premise_tiers = premises.iter().filter_map(|&premise| {
                         let atom = if premise < self.offset {
                             base.proofs.get(premise).map(|node| node.atom.as_ref())
                         } else {
@@ -699,13 +702,9 @@ impl OverlayProofs {
                                 .get(premise - self.offset)
                                 .map(|node| node.atom.as_ref())
                         };
-                        atom.is_some_and(|atom| merged_tier(base, facts, atom) == Tier::Predicted)
+                        atom.map(|atom| merged_tier(base, facts, atom))
                     });
-                    if predicted {
-                        Tier::Predicted
-                    } else {
-                        Tier::Inferred
-                    }
+                    Tier::consequence(premise_tiers)
                 }
             })
             .collect();

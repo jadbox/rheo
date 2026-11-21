@@ -2,7 +2,7 @@
 
 **Status:** Accepted (proof DAG, 2026-11-21).
 **Context:** A randomized differential gate found that a full branch could fail
-its own proof check: an assumption seed at `Predicted` was later rederived at
+its own proof check: an assumption seed (now `Hypothesized`) was later rederived at
 `Inferred`, and replacing the seed node's support with a later rule pointed at
 premises that came after it. A subsequent attempt to delete the old node and
 remap ids corrupted root lookups.
@@ -16,7 +16,8 @@ A higher-tier derivation never mutates an existing proof node:
 3. `RootEntry::find` returns the newest root; `push_alt` appends an alternate.
 4. After closure, normalize every rule node's tier from the final support tiers
    of its premises. An alternate proof that used a since-upgraded premise is
-   relabelled `Inferred`, not left stale at `Predicted`.
+   relabelled `Inferred`, not left stale at a weaker label. `0029` later split
+   hypothesis from prediction.
 5. `.rheom` accepts alternate roots and checks that every node is reachable
    from a root, not that every node is itself a root.
 

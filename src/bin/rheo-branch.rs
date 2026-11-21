@@ -390,7 +390,7 @@ fn verify_affected(kind: Kind, answer: Answer) -> Result<(), String> {
         (
             Kind::Assume,
             Answer::Proven {
-                tier: Tier::Predicted,
+                tier: Tier::Hypothetical,
                 ..
             },
         ) => Ok(()),
@@ -426,8 +426,11 @@ fn check_assume(knowledge: &Knowledge, branches: usize) -> Result<Outcome, Strin
         Answer::Proven { tier, .. } => tier,
         other => return Err(format!("{} is not proven: {other:?}", query.key())),
     };
-    if tier != Tier::Predicted {
-        return Err(format!("{} is {tier:?}, expected Predicted", query.key()));
+    if tier != Tier::Hypothetical {
+        return Err(format!(
+            "{} is {tier:?}, expected Hypothetical",
+            query.key()
+        ));
     }
     let mut outcome = base_outcome(knowledge);
     outcome.check = query.key();
@@ -441,8 +444,11 @@ fn check_view_assume(view: &BranchView<'_>, branches: usize) -> Result<Outcome, 
         Answer::Proven { tier, .. } => tier,
         other => return Err(format!("{} is not proven: {other:?}", query.key())),
     };
-    if tier != Tier::Predicted {
-        return Err(format!("{} is {tier:?}, expected Predicted", query.key()));
+    if tier != Tier::Hypothetical {
+        return Err(format!(
+            "{} is {tier:?}, expected Hypothetical",
+            query.key()
+        ));
     }
     view.verify_shared()?;
     let mut outcome = base_outcome_view(view)?;

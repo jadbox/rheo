@@ -9,7 +9,8 @@ queried on an **affected** fact? If not, is persistent fact/proof page sharing
 
 `scripts/branch-bench.sh 10000 assume "snapshot snapshot-affected view view-affected"`.
 Base: 10,000 edges, 20,000 facts. Branch `i` assumes `edge(x_i, n0)`; the
-affected query is `two_hop(x_i, n1)`, which is `Predicted` only in the branch.
+affected query is `two_hop(x_i, n1)`, which is `Predicted` only in the branch
+(now `Hypothetical` after `0029`).
 Each mode runs in its own process; RSS is `VmRSS`, peak is `VmHWM`.
 
 - `snapshot`: materialize all branches; check the last.

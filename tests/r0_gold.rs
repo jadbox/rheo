@@ -58,6 +58,8 @@ fn r0_gold_corpus_matches_every_closure_and_tier() {
     let mut observed = 0usize;
     let mut inferred = 0usize;
     let mut predicted = 0usize;
+    let mut hypothesized = 0usize;
+    let mut hypothetical = 0usize;
     let mut unknown = 0usize;
     let mut contradiction = 0usize;
 
@@ -96,6 +98,8 @@ fn r0_gold_corpus_matches_every_closure_and_tier() {
                         Tier::Observed => observed += 1,
                         Tier::Inferred => inferred += 1,
                         Tier::Predicted => predicted += 1,
+                        Tier::Hypothesized => hypothesized += 1,
+                        Tier::Hypothetical => hypothetical += 1,
                     }
                 }
                 (Expect::Unknown(missing), Answer::Unknown { missing: actual }) => {
@@ -122,13 +126,15 @@ fn r0_gold_corpus_matches_every_closure_and_tier() {
 
     println!(
         "R0 gold: {} programs, {queries} queries; observed={observed}, \
-         inferred={inferred}, predicted={predicted}, unknown={unknown}, \
-         contradiction={contradiction}",
+         inferred={inferred}, predicted={predicted}, hypothesized={hypothesized}, \
+         hypothetical={hypothetical}, unknown={unknown}, contradiction={contradiction}",
         programs.len()
     );
     assert_eq!(observed, 7);
     assert_eq!(inferred, 9);
-    assert_eq!(predicted, 2);
+    assert_eq!(predicted, 0);
+    assert_eq!(hypothesized, 1);
+    assert_eq!(hypothetical, 1);
     assert_eq!(unknown, 9);
     assert_eq!(contradiction, 1);
     assert_eq!(queries, 28);

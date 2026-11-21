@@ -41,7 +41,7 @@ fn counterfactual_audit_runs_end_to_end() {
     assert!(violation.contains("[unknown]"));
     assert!(violation.contains("missing: violates(a,a)"));
 
-    // Branch: the hypothetical nesting is Predicted, cites the branch span and
+    // Branch: the hypothetical nesting is hypothesized, cites the branch span and
     // the book rule, and does not touch the base.
     let (code, branch, err) = run(&[
         "branch",
@@ -55,10 +55,10 @@ fn counterfactual_audit_runs_end_to_end() {
         "--proof",
     ]);
     assert_eq!(code, 0, "branch: {err}");
-    assert!(branch.contains("predicted"));
+    assert!(branch.contains("hypothetical"));
     assert!(branch.contains("@src(\"branch\")"));
     assert!(branch.contains("html5:p15"));
-    assert!(branch.contains("contains(a,a)  [predicted @src(\"branch\")]"));
+    assert!(branch.contains("contains(a,a)  [hypothesized @src(\"branch\")]"));
 
     let (code, branch_interactive, err) = run(&[
         "branch",

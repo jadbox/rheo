@@ -392,17 +392,13 @@ impl ProofGraph {
             .map(|node| match &node.support {
                 Support::Fact(_) => node.tier,
                 Support::Rule { premises, .. } => {
-                    let predicted = premises.iter().any(|&premise| {
+                    let premise_tiers = premises.iter().filter_map(|&premise| {
                         self.nodes
                             .get(premise)
                             .and_then(|premise| complex.get(&premise.atom))
-                            .is_some_and(|support| support.tier == Tier::Predicted)
+                            .map(|support| support.tier)
                     });
-                    if predicted {
-                        Tier::Predicted
-                    } else {
-                        Tier::Inferred
-                    }
+                    Tier::consequence(premise_tiers)
                 }
             })
             .collect();

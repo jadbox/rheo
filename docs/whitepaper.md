@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -21,9 +21,9 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Declared-sort validation | Implemented; closed sort vocabulary when declared; constant/variable consistency |
 | Quoted constants | Implemented; `\\`, `\"`, `\n`, `\r`, `\t` escapes; canonical quoted keys |
 | Schema errors | Source-line tracked for undeclared predicate/sort, arity, and unsafe negation |
-| R0 gold corpus | 20 programs, **28 queries**: 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction |
+| R0 gold corpus | 20 programs, **28 queries**: 7 observed, 9 inferred, 1 hypothesized, 1 hypothetical, 9 unknown, 1 contradiction |
 | Parser refusals | **57** cases over **53** `ParseError` sites; line and message asserted; count tripwire |
-| Stratified negation-as-failure | Implemented; **explicit `closed pred/arity.`**; negative cycles refused; lower-stratum absence; `.rheom` v2 checker |
+| Stratified negation-as-failure | Implemented; **explicit `closed pred/arity.`**; negative cycles refused; lower-stratum absence; `.rheom` v3 checker |
 | Proof DAG, tiers, canonical roots, CLI | Implemented (R1 scaffold); all distinct rule supports retained; root selected by tier then structural hash |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
@@ -39,8 +39,8 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `.rheom` certificate round-trip | Implemented (R7); byte-identical, tamper-tested |
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
-| Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **154 tests** |
+| Counterfactual branches: Hypothesized seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **158 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -49,7 +49,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
-| Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **91.97 ms**/branch; shared **0–16 KB**, peak **49.5 MB**, creation **0.149 µs**, first query **6.316 µs**; state/pointwise/proof equal |
+| Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 | 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
@@ -67,8 +67,8 @@ proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). 
 corpus preserves state/pointwise under compaction. **Order** is met. `BranchView` holds 100
 branches for **4 KB** instead of **1.84 GiB**, at identical state and proof
 hashes. R3.2b adds shared assumption pages: 100 affected branches cost
-**0–16 KB** live and **49.5 MB** peak instead of **1.946 GB / 1.99 GB**, with
-creation **91.97 ms → 0.149 µs** and the first affected query at **6.316 µs**;
+**0–16 KB** live and **49.3 MB** peak instead of **1.946 GB / 1.99 GB**, with
+creation **90.41 ms → 0.109 µs** and the first affected query at **5.632 µs**;
 state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The next evidence
 step is a harder translator corpus, where the model must beat the deterministic
@@ -458,12 +458,14 @@ equal while the certificate remains valid. See
 
 ### Counterfactual branches
 
-`assume @src("branch") ...` creates a **Predicted** seed. The library call
+`assume @src("branch") ...` creates a **Hypothesized** seed. The library call
 `Knowledge::branch(&BranchDelta)` clones the seeds and rules, applies branch
 assumptions and retractions, and derives a new `Knowledge`; the base is never
-mutated. A rule-derived fact is **Predicted** when any premise was matched on a
-Predicted support, **Inferred** when all premises are observed/inferred, and
-**Observed** wins the join if the fact already has observed support.
+mutated. A rule-derived fact is **Hypothetical** when any premise is a
+hypothesis, **Predicted** when it depends on a forecast, **Inferred** when all
+premises are observed/inferred, and **Observed** wins the join if the fact
+already has observed support. A forecast is a claim about the actual world; a
+branch assumption is not one.
 
 The first slice is a functional snapshot: clone, apply the delta, rebuild. It is
 copy-on-write in semantics, not persistent page sharing.
@@ -496,13 +498,13 @@ materializing, and must never answer an affected predicate from the base.
 
 | Mode | Live overhead | Peak RSS | Creation p50 | First affected query p50 |
 |---|---:|---:|---:|---:|
-| snapshot-affected | 1,946,032 KB | 1,992,028 KB | 91.97 ms | 4.567 µs |
-| shared view-affected | **0–16 KB** | **49,464 KB** | **0.149 µs** | **6.316 µs** |
+| snapshot-affected | 1,946,080 KB | 1,992,108 KB | 90.41 ms | 4.821 µs |
+| shared view-affected | **0–16 KB** | **49,332 KB** | **0.109 µs** | **5.632 µs** |
 
-Peak RSS falls **40.3×**, creation **~617,000×**, and time to an affected answer
-**~14,200×**. A warm affected lookup is 38% slower because it resolves the delta
-first; it removes the 92 ms materialization that dominated the pattern. Every
-run ends on state `458f7a2f2149fdd4`, proof `54895b4eb2571b04`, **20,002** facts
+Peak RSS falls **40.4×**, creation **~829,000×**, and time to an affected answer
+**~15,700×**. A warm affected lookup is 17% slower because it resolves the delta
+first; it removes the 90 ms materialization that dominated the pattern. Every
+run ends on state `cda4fa4be2fbf1b5`, proof `4b3fce4918b0e295`, **20,002** facts
 and proof nodes. See
 [`decisions/0024-shared-branch-pages.md`](./decisions/0024-shared-branch-pages.md)
 and [`../tests/branch_shared.rs`](../tests/branch_shared.rs).
@@ -563,7 +565,7 @@ conservative; interval-local NAF is future work.
 `closed predicate/arity.`. The declaration must name a declared predicate with
 the same arity; duplicates are refused. An undeclared closure is a parse error
 at the rule line. Strong negative facts and negative queries are explicit
-evidence, not NAF, and need no closure. `.rheom` v2 carries the closure set and
+evidence, not NAF, and need no closure. `.rheom` v3 carries the closure set and
 the checker refuses a negative rule without it. This prevents an open corpus
 from inferring a negative conclusion merely because a fact is missing.
 
@@ -580,7 +582,7 @@ premises, negative facts, aliases, quoted constants, stratified negation,
 assumptions, multi-sort programs, repeated variables, constant heads, and
 two-support rules. Every program has a companion `.expected` file; the runner
 checks query order, **28** answers, and every tier — **7 observed, 9 inferred,
-2 predicted, 9 unknown, 1 contradiction**.
+1 hypothesized, 1 hypothetical, 9 unknown, 1 contradiction**.
 
 **Query.** v0.1 answers a ground query by closure lookup and returns the stored
 proof. Open atoms use `Knowledge::query`, an indexed scan of the **materialized
@@ -666,15 +668,21 @@ fully open query.
 
 ## 7. Provenance
 
-The reasoner has three tiers:
+The reasoner has five provenance labels:
 
 ```text
-Tier = Observed | Inferred | Predicted
+Tier = Observed | Inferred | Predicted | Hypothesized | Hypothetical
 ```
 
 - `Observed`: stated in the source, with a span.
 - `Inferred`: derived by a rule, with a certificate.
-- `Predicted`: introduced by a counterfactual branch.
+- `Predicted`: a forecast about the actual world.
+- `Hypothesized`: a branch assumption.
+- `Hypothetical`: a rule consequence under a hypothesis.
+
+The join order is `Hypothesized < Hypothetical < Predicted < Inferred <
+Observed`. A fact that is both hypothesized and inferred remains `Inferred`; a
+branch does not downgrade base evidence.
 
 `Tier` is a projection of the engine's richer `Origin` (which also has
 `Mirrored`, `Relit`, `Hybrid`, `Imported`, `NewInstance`, `Unsupported`, and
@@ -685,7 +693,9 @@ shared graphics-engine vocabulary that `Tier` will map onto when it moves into
 ```text
 Observed | Mirrored              -> Observed
 Inferred | Relit | Hybrid        -> Inferred
-NewInstance | Hypothesized       -> Predicted
+Predicted                        -> Predicted
+NewInstance | Hypothesized       -> Hypothesized
+Hypothetical                     -> Hypothetical
 Imported                         -> Observed (with the detailed label kept)
 Unsupported | Unknown            -> no fact; the query abstains
 ```
@@ -701,18 +711,18 @@ accuracy is the product of the two and both are reported.
 
 ### Semantic residues in v0.1
 
-Two of three collapsed distinctions are resolved; one remains. They are named
-here so a passing gate cannot hide them:
+All three collapsed distinctions are resolved. They remain named here so a
+passing gate cannot hide them:
 
 1. **Absence is not denial — resolved.** Stratified negation-as-failure treats a
    missing lower-stratum atom as false only when the predicate/arity is declared
    `closed`. Strong negation in a fact (`!p(...)`) is explicit negative evidence
    and needs no closure. Undeclared NAF is refused. See
    [`decisions/0027-explicit-closure.md`](./decisions/0027-explicit-closure.md).
-2. **Hypothesis is not prediction.** A branch assumption is a counterfactual
-   hypothesis, but it is labelled `Predicted`, the same label a forecast of the
-   actual world would use. Proposed gate: `Hypothesized`/`Hypothetical` for a
-   branch, `Predicted` reserved for a forecast.
+2. **Hypothesis is not prediction — resolved.** A branch assumption is
+   `Hypothesized`; a rule consequence under it is `Hypothetical`; `Predicted` is
+   reserved for a forecast about the actual world. See
+   [`decisions/0029-hypothesis-labels.md`](./decisions/0029-hypothesis-labels.md).
 3. **A proof is a relation, not one chosen root — resolved.** Every distinct
    rule support is kept. The displayed root is chosen by highest tier, then
    lowest structural node hash; rule order cannot change the projection. See
@@ -740,7 +750,7 @@ ProofNode {
   atom: GroundAtom,
   support: Fact(span) | Rule { rule, premises, span },
   interval: Interval,
-  tier: Observed | Inferred | Predicted,
+  tier: Observed | Inferred | Predicted | Hypothesized | Hypothetical,
 }
 ```
 
@@ -751,8 +761,9 @@ The R7 verifier `rheo-llm check <snapshot>` checks:
 2. each rule step matches the rule head and body under one consistent
    substitution, with a bijection between body literals and premises;
 3. each fact node matches a seed, and its tier is the join of those seeds;
-4. each rule-node tier is `Predicted` iff a premise support is `Predicted`,
-   otherwise `Inferred`;
+4. each rule-node tier is the proven consequence of its premise tiers:
+   `Hypothetical` if any premise is a hypothesis, else `Predicted` if any is a
+   forecast, else `Inferred`;
 5. every complex interval has a root, and every atom is alias-canonical;
 6. the declared state, pointwise, and proof hashes match the recomputed values.
 
@@ -820,7 +831,7 @@ cargo run -- audit examples/temporal.rhl --json
 cargo run -- retract examples/subsumption.rhl --span a
 cargo run -- branch tests/gold/html5-a.rhl --assume "contains(a, a)" --span branch -p "violates(a, a)" --proof
 cargo run -- retract tests/gold/html5-a.rhl --span html5:p15 --audit -p "link_element(a)"
-cargo run -- examples/branch.rhl --stats   # Predicted seeds and derivations
+cargo run -- examples/branch.rhl --stats   # Hypothesized seeds and hypothetical derivations
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)" --json --proof
 cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
 cargo run -- check /tmp/sign.rheom --json
@@ -842,7 +853,7 @@ answers at that boundary; `audit <file>` verifies every proof node and scans
 interval-overlap contradictions; `retract <file> --span <src>` removes every
 observed fact/valid at that span, over-deletes the affected predicate slice,
 and rederives; `--audit` verifies the rederived proof. `branch <file>
---assume <atom>` creates a Predicted seed and answers a query against the
+--assume <atom>` creates a Hypothesized seed and answers a query against the
 branch without mutating the base. `rheom` writes a certificate; `check`
 verifies one independently; `--json` is machine-readable and `--proof` adds
 rendered trees. `scripts/demo-audit.sh` runs the full `<a>` counterfactual

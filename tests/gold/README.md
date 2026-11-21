@@ -23,8 +23,8 @@ p(a)	contradiction	-
 ```
 
 `tests/r0_gold.rs` checks all 20 programs, the query order, and every answer and
-tier. Aggregate: **28 queries — 7 observed, 9 inferred, 2 predicted, 9 unknown,
-1 contradiction**.
+tier. Aggregate: **28 queries — 7 observed, 9 inferred, 1 hypothesized,
+1 hypothetical, 9 unknown, 1 contradiction**.
 
 Rules for adding a fixture:
 

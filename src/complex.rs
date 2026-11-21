@@ -10,20 +10,57 @@ use rheo_algebra::Adjacency;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Tier {
-    /// A counterfactual branch.
+    /// A forecast about the actual world.
     Predicted = 0,
     /// Derived by a rule.
     Inferred = 1,
     /// Stated in the source.
     Observed = 2,
+    /// A branch assumption.
+    Hypothesized = 3,
+    /// A consequence derived under a hypothesis.
+    Hypothetical = 4,
 }
 
 impl Tier {
+    /// Strength order for provenance joins. Hypothesis labels are below
+    /// predictions, which are below inference and observation.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Hypothesized => 0,
+            Self::Hypothetical => 1,
+            Self::Predicted => 2,
+            Self::Inferred => 3,
+            Self::Observed => 4,
+        }
+    }
+
     pub fn join(self, other: Self) -> Self {
         self.max(other)
+    }
+
+    /// The label a rule consequence receives from its premise tiers.
+    pub fn consequence(premises: impl IntoIterator<Item = Tier>) -> Self {
+        let mut predicted = false;
+        for premise in premises {
+            match premise {
+                Self::Hypothesized | Self::Hypothetical => return Self::Hypothetical,
+                Self::Predicted => predicted = true,
+                Self::Inferred | Self::Observed => {}
+            }
+        }
+        if predicted {
+            Self::Predicted
+        } else {
+            Self::Inferred
+        }
+    }
+
+    pub fn is_hypothesis(self) -> bool {
+        matches!(self, Self::Hypothesized | Self::Hypothetical)
     }
 
     pub fn from_label(label: &str) -> Option<Self> {
@@ -31,6 +68,8 @@ impl Tier {
             "predicted" => Some(Self::Predicted),
             "inferred" => Some(Self::Inferred),
             "observed" => Some(Self::Observed),
+            "hypothesized" => Some(Self::Hypothesized),
+            "hypothetical" => Some(Self::Hypothetical),
             _ => None,
         }
     }
@@ -40,7 +79,21 @@ impl Tier {
             Self::Predicted => "predicted",
             Self::Inferred => "inferred",
             Self::Observed => "observed",
+            Self::Hypothesized => "hypothesized",
+            Self::Hypothetical => "hypothetical",
         }
+    }
+}
+
+impl PartialOrd for Tier {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Tier {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.rank().cmp(&other.rank())
     }
 }
 
@@ -315,6 +368,20 @@ impl Complex {
             .count()
     }
 
+    pub fn hypothesized_count(&self) -> usize {
+        self.facts
+            .values()
+            .filter(|support| support.tier == Tier::Hypothesized)
+            .count()
+    }
+
+    pub fn hypothetical_count(&self) -> usize {
+        self.facts
+            .values()
+            .filter(|support| support.tier == Tier::Hypothetical)
+            .count()
+    }
+
     /// Build the term-co-occurrence graph with the shared algebra primitive.
     pub fn term_graph(&self) -> Result<Adjacency, String> {
         let mut index: BTreeMap<&str, usize> = BTreeMap::new();
@@ -444,6 +511,20 @@ mod tests {
         assert_eq!(Tier::Predicted.join(Tier::Inferred), Tier::Inferred);
         assert_eq!(Tier::Inferred.join(Tier::Observed), Tier::Observed);
         assert_eq!(Tier::Observed.join(Tier::Predicted), Tier::Observed);
+        assert_eq!(
+            Tier::Hypothesized.join(Tier::Hypothetical),
+            Tier::Hypothetical
+        );
+        assert_eq!(Tier::Hypothetical.join(Tier::Predicted), Tier::Predicted);
+        assert_eq!(
+            Tier::consequence([Tier::Observed, Tier::Hypothesized]),
+            Tier::Hypothetical
+        );
+        assert_eq!(
+            Tier::consequence([Tier::Observed, Tier::Predicted]),
+            Tier::Predicted
+        );
+        assert_eq!(Tier::consequence([Tier::Observed]), Tier::Inferred);
     }
 
     #[test]

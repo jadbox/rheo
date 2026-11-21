@@ -54,9 +54,9 @@ A branch asserts the hypothetical nesting:
 assume @src("branch") contains(a, a).
 ```
 
-Then `violates(a, a)` is **Predicted** with the branch proof, while the base
+Then `violates(a, a)` is **Hypothetical** with the branch proof, while the base
 model remains `Unknown` for `violates(a, a)`. `interactive_element(a)` stays `Inferred`
-in the base and `Predicted`/`Inferred` in the branch according to its support.
+in the base and `Hypothetical`/`Inferred` in the branch according to its support.
 
 **Executable check:** `tests/branch.rs::html5_anchor_cannot_contain_itself`,
 using `tests/gold/html5-a.rhl`.
@@ -71,7 +71,7 @@ without the p15 facts.
 link_element(a)         inferred, html5:p15
 interactive_element(a)  inferred, html5:p15
 violates(a,a)           unknown
-branch violates(a,a)    predicted, @src("branch") + html5:p15
+branch violates(a,a)    hypothetical, @src("branch") + html5:p15
 retract p15             retracted 7, proof verify ok, contradictions 0
 audit                   proof verify ok, contradictions 0
 check                   certificate ok; tampered state hash exits 3
@@ -155,7 +155,7 @@ contract, not open-domain English. See
 ## Gate
 
 - Base answers unchanged after the branch.
-- Branch `violates(a, a)` is `Predicted`, never `Observed`.
+- Branch `violates(a, a)` is `Hypothetical`, never `Observed`.
 - Retraction by span rederives and matches a from-scratch rebuild.
 - `audit` reports zero unresolved spans and explicit contradictions only.
 - `check` accepts the saved `.rheom`; a tampered step or hash fails.

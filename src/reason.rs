@@ -20,6 +20,8 @@ pub struct Stats {
     pub observed: usize,
     pub inferred: usize,
     pub predicted: usize,
+    pub hypothesized: usize,
+    pub hypothetical: usize,
     /// Canonical rules used by the closure (raw count in `raw_rules`).
     pub rules: usize,
     pub raw_rules: usize,
@@ -347,8 +349,8 @@ impl Knowledge {
     }
 
     /// Build a counterfactual branch. The base state is not mutated; assumptions
-    /// enter as `Predicted` seeds and derived facts inherit `Predicted` when any
-    /// premise is predicted. Observed facts never downgrade.
+    /// enter as `Hypothesized` seeds and rule consequences under them are
+    /// `Hypothetical`. Observed facts never downgrade.
     pub fn branch(&self, delta: &BranchDelta) -> Result<Knowledge, String> {
         let started = Instant::now();
         let mut seeds = self.seeds.clone();
@@ -362,7 +364,7 @@ impl Knowledge {
                 atom: Arc::new(atom),
                 span: span.clone(),
                 interval: Interval::open(span.clone()),
-                tier: Tier::Predicted,
+                tier: Tier::Hypothesized,
             });
         }
         let Derivation {
@@ -376,11 +378,15 @@ impl Knowledge {
         let observed = complex.observed_count();
         let inferred = complex.inferred_count();
         let predicted = complex.predicted_count();
+        let hypothesized = complex.hypothesized_count();
+        let hypothetical = complex.hypothetical_count();
         let mut stats = self.stats.clone();
         stats.facts = complex.len();
         stats.observed = observed;
         stats.inferred = inferred;
         stats.predicted = predicted;
+        stats.hypothesized = hypothesized;
+        stats.hypothetical = hypothetical;
         stats.observed_atoms = observed;
         stats.declared_facts = seeds.len();
         stats.iterations = iterations;
@@ -520,6 +526,8 @@ impl Knowledge {
         self.stats.observed = observed;
         self.stats.inferred = inferred;
         self.stats.predicted = self.complex.predicted_count();
+        self.stats.hypothesized = self.complex.hypothesized_count();
+        self.stats.hypothetical = self.complex.hypothetical_count();
         self.stats.observed_atoms = observed;
         self.stats.declared_facts = self.seeds.len();
         self.stats.iterations = iterations;
@@ -713,6 +721,8 @@ impl Knowledge {
         self.stats.observed = observed;
         self.stats.inferred = inferred;
         self.stats.predicted = self.complex.predicted_count();
+        self.stats.hypothesized = self.complex.hypothesized_count();
+        self.stats.hypothetical = self.complex.hypothetical_count();
         self.stats.observed_atoms = observed;
         self.stats.declared_facts = self.seeds.len();
         self.stats.iterations = iterations;
@@ -948,6 +958,7 @@ struct Match {
     premises: Vec<NodeId>,
     interval: Option<Interval>,
     predicted: bool,
+    hypothetical: bool,
 }
 
 /// Evaluate the program to a fixpoint. The closure is finite because the
@@ -1024,7 +1035,7 @@ pub fn evaluate_with_plan(
             atom: Arc::new(atom),
             span: assumed.span.clone(),
             interval: Interval::open(assumed.span.clone()),
-            tier: Tier::Predicted,
+            tier: Tier::Hypothesized,
         });
     }
 
@@ -1120,7 +1131,7 @@ pub fn evaluate_owned_with_plan(
             atom: Arc::new(atom),
             span,
             interval,
-            tier: Tier::Predicted,
+            tier: Tier::Hypothesized,
         });
     }
 
@@ -1200,6 +1211,8 @@ fn finish(build: Build, started: Instant) -> Result<Knowledge, String> {
         observed: observed_count,
         inferred,
         predicted: complex.predicted_count(),
+        hypothesized: complex.hypothesized_count(),
+        hypothetical: complex.hypothetical_count(),
         rules: rules.len(),
         raw_rules,
         subsumed_rules,
@@ -1494,7 +1507,9 @@ fn apply_rule_match(
     let Some(interval) = matched.interval.clone() else {
         return Ok(None);
     };
-    let tier = if matched.predicted {
+    let tier = if matched.hypothetical {
+        Tier::Hypothetical
+    } else if matched.predicted {
         Tier::Predicted
     } else {
         Tier::Inferred
@@ -1572,6 +1587,7 @@ fn expand_guards(mut matches: Vec<Match>, guards: &[Guard], nodes: &mut usize) -
                     premises,
                     interval: Some(merged),
                     predicted: state.predicted,
+                    hypothetical: state.hypothetical,
                 });
                 *nodes += 1;
             }
@@ -1652,10 +1668,12 @@ fn match_body(
                     let node = proofs.root(fact, interval).ok_or_else(|| {
                         format!("no proof root for `{}` at {interval}", fact.key())
                     })?;
-                    let predicted = complex
+                    let premise_tier = complex
                         .get(fact)
-                        .is_some_and(|support| support.tier == Tier::Predicted);
-                    if let Some(matched) = extend_match(current, binding, interval, node, predicted)
+                        .map(|support| support.tier)
+                        .unwrap_or(Tier::Hypothetical);
+                    if let Some(matched) =
+                        extend_match(current, binding, interval, node, premise_tier)
                     {
                         next.push(matched);
                         *nodes += 1;
@@ -1670,13 +1688,13 @@ fn match_body(
                         continue;
                     };
                     let support = complex.get(fact).expect("indexed fact exists");
-                    let predicted = support.tier == Tier::Predicted;
+                    let premise_tier = support.tier;
                     for interval in &support.intervals {
                         let node = proofs.root(fact, interval).ok_or_else(|| {
                             format!("no proof root for `{}` at {interval}", fact.key())
                         })?;
                         if let Some(matched) =
-                            extend_match(current, binding.clone(), interval, node, predicted)
+                            extend_match(current, binding.clone(), interval, node, premise_tier)
                         {
                             next.push(matched);
                             *nodes += 1;
@@ -1731,7 +1749,7 @@ fn extend_match(
     binding: BTreeMap<String, String>,
     interval: &Interval,
     node: NodeId,
-    premise_predicted: bool,
+    premise_tier: Tier,
 ) -> Option<Match> {
     let candidate = match &current.interval {
         None => interval.clone(),
@@ -1743,7 +1761,8 @@ fn extend_match(
         binding,
         premises,
         interval: Some(candidate),
-        predicted: current.predicted || premise_predicted,
+        predicted: current.predicted || premise_tier == Tier::Predicted,
+        hypothetical: current.hypothetical || premise_tier.is_hypothesis(),
     })
 }
 

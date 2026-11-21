@@ -52,7 +52,7 @@ fn shared_assumption_matches_the_full_branch_for_many_branches() {
         let query = atom("two_hop", &[&format!("x{index}"), "n1"]);
         let root = match view.answer(&query).unwrap() {
             Answer::Proven {
-                tier: Tier::Predicted,
+                tier: Tier::Hypothetical,
                 root,
             } => root,
             other => panic!("{}: {other:?}", query.key()),
@@ -199,7 +199,7 @@ fn a_shared_view_over_a_branch_matches_the_nested_rebuild() {
     assert!(matches!(
         view.answer(&query).unwrap(),
         Answer::Proven {
-            tier: Tier::Predicted,
+            tier: Tier::Hypothetical,
             ..
         }
     ));

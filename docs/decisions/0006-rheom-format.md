@@ -9,7 +9,7 @@ line protocol rather than a `serde` schema.
 ## Format
 
 ```text
-rheom 2
+rheom 3
 state_hash <16 hex>
 pointwise_hash <16 hex>
 proof_hash <16 hex>
@@ -48,8 +48,9 @@ order because proof nodes reference rule indices and premise ids.
    substitution, with a bijection between body literals and premises.
 4. Fact nodes match a seed at the same atom/interval; their support span is a
    seed span; their tier is the join of those seeds.
-5. Rule-node tiers are `Predicted` when any premise's support is `Predicted`,
-   otherwise `Inferred`.
+5. Rule-node tiers are the consequence of their premise supports:
+   `Hypothetical` if any premise is a hypothesis, else `Predicted` if any is a
+   forecast, else `Inferred`.
 6. Every complex interval has a proof root; every proof atom is alias-canonical;
    the alias mapping equals its edge list; every negative rule body predicate is
    in the closure set.
