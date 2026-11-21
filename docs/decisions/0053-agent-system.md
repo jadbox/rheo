@@ -66,12 +66,13 @@ name, unknown task, and unsafe names refuse.
 ## Boundary
 
 - The planner is bounded and catalog-driven; it does not parse Rust or shell.
-- Execution is bash in a user-provided root; no network sandbox or container yet.
+- Execution is bash in a read-only host with a writable workspace, private
+  `/dev` and `/proc`, and no network; it is not a general container.
 - `ask` supports ten project-setup phrasings, not general language.
 - The optional model phrasing and folded `.rheom` section are deferred.
-- The learned laws are printed candidates; integration into `FoldView` is
-  deferred until a real use needs it.
-- A failed command or unobserved effect yields `plan invalid`; no retry loop.
+- Learned laws are admitted into catalogs and `FoldView`; see 0054.
+- A failed command triggers one bounded replan; a second failure yields
+  `plan invalid`.
 
 ## Falsifier
 

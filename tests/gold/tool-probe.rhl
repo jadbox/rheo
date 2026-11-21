@@ -1,0 +1,24 @@
+% Execution-boundary gate: a tool probe is a name, not a shell fragment.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+
+fact @src("test:probe") action(use_tool).
+fact @src("test:probe") command(use_tool, "true").
+fact @src("test:probe") requires(use_tool, c_tool).
+fact @src("test:probe") creates(use_tool, c_done).
+fact @src("test:probe") observe(c_done, exit, "0").
+fact @src("test:probe") probe(c_tool, tool, "cargo; touch /tmp/rheo-agent-probe-injection").
+fact @src("test:probe") goal(tool_goal, c_done).

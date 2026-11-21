@@ -1,0 +1,22 @@
+% Execution-boundary gate: a cwd effect cannot leave the workspace.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+
+fact @src("test:cwd") action(escape_cwd).
+fact @src("test:cwd") command(escape_cwd, "cd ..").
+fact @src("test:cwd") creates(escape_cwd, c_cwd_up).
+fact @src("test:cwd") observe(c_cwd_up, cwd, "..").
+fact @src("test:cwd") goal(cwd_escape, c_cwd_up).

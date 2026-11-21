@@ -1,0 +1,22 @@
+% Execution-boundary gate: a host write outside the workspace must fail.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+
+fact @src("test:sandbox") action(escape).
+fact @src("test:sandbox") command(escape, "touch /tmp/rheo-agent-sandbox-escape").
+fact @src("test:sandbox") creates(escape, c_done).
+fact @src("test:sandbox") observe(c_done, exit, "0").
+fact @src("test:sandbox") goal(escape_goal, c_done).

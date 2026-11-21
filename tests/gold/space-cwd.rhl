@@ -1,0 +1,34 @@
+% Execution-boundary gate: a quoted cwd with a space.
+% The harness must apply the observed cwd, not parse the command text.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+
+fact @src("test:cwd") action(mkdir_site).
+fact @src("test:cwd") command(mkdir_site, "mkdir \"my site\"").
+fact @src("test:cwd") requires(mkdir_site, c_absent_site).
+fact @src("test:cwd") creates(mkdir_site, c_dir_site).
+fact @src("test:cwd") deletes(mkdir_site, c_absent_site).
+
+fact @src("test:cwd") action(cd_site).
+fact @src("test:cwd") command(cd_site, "cd \"my site\"").
+fact @src("test:cwd") requires(cd_site, c_dir_site).
+fact @src("test:cwd") creates(cd_site, c_cwd_site).
+
+fact @src("test:cwd") observe(c_dir_site, dir, "my site").
+fact @src("test:cwd") observe(c_cwd_site, cwd, "my site").
+fact @src("test:cwd") probe(c_absent_site, path_absent, "my site").
+fact @src("test:cwd") probe(c_dir_site, dir, "my site").
+fact @src("test:cwd") goal(space_goal, c_cwd_site).

@@ -1,0 +1,22 @@
+% Execution-boundary gate: observations are workspace-relative.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+
+fact @src("test:path") action(check_absolute).
+fact @src("test:path") command(check_absolute, "true").
+fact @src("test:path") creates(check_absolute, c_done).
+fact @src("test:path") observe(c_done, file, "/etc/passwd").
+fact @src("test:path") goal(absolute_goal, c_done).

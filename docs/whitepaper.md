@@ -1430,9 +1430,39 @@ selects the instance. Unknown probe kinds refuse; an absent tool probes `no`
 and planning refuses. A failed command triggers one bounded re-probe and
 replan; there is no retry loop. `tests/gold/replan.rhl` injects a partial
 failure (`touch flag; exit 7`); the harness re-probes, plans `check_flag`, and
-records `initial c_flag` in the trace. The failed step executes once. Unknown probe kinds refuse. Probe evaluation
-belongs to the harness, not `rheo-reason`: the core stays pure and executes
-nothing.
+records `initial c_flag` in the trace. The failed step executes once. Probe
+evaluation belongs to the harness, not `rheo-reason`: the core stays pure and
+executes nothing.
+
+### Execution boundary
+
+Every step runs in one boundary:
+
+```text
+bwrap --ro-bind / / --dev /dev --proc /proc --bind <root> <root>
+      --unshare-net --clearenv --setenv HOME <root> --chdir <cwd>
+```
+
+The host is read-only context; the workspace is the only writable region; there
+is no network; the environment is defined. `CARGO_HOME` and `RUSTUP_HOME` stay
+readable so cargo works. This is write containment, not secrecy: the host is
+readable.
+
+`cwd` is an action effect, not a command prefix. The command runs normally; a
+`creates` condition observed as `cwd` updates the harness after canonicalization
+and must stay inside the workspace. A quoted path therefore works:
+
+```text
+2. cd "my site"  [test:cwd]
+   exit: 0
+   cwd: /tmp/.../my site
+   observe c_cwd_site (cwd my site): yes
+plan valid: all predicted effects observed
+```
+
+All `dir`, `file`, `cwd`, `path_absent`, and probe paths are
+workspace-relative; absolute paths and `..` refuse. The tool probe passes the
+name as `$1`, never as a shell fragment.
 
 ### Conversation state machine
 
@@ -1445,8 +1475,8 @@ Clarify → ProposePlan → Confirm → Execute → Validate → Explain
 - **ProposePlan:** a typed plan with citations and predicted effects.
 - **Confirm:** destructive or filesystem-changing plans require explicit user
   approval.
-- **Execute:** sandbox or temp directory; timeouts; no network by default;
-  allowlisted tools.
+- **Execute:** read-only host, writable workspace, private `/dev` and `/proc`,
+  no network, 120 s timeout, defined environment.
 - **Validate:** compare predicted and observed effects.
 - **Explain:** render the plan/proof; refuse on mismatch.
 - **Refuse:** missing recipe, tool, or observation.
@@ -1531,18 +1561,19 @@ from a single trace; universal browser or shell support.
 
 ### Falsifiers
 
-A plan that fails in the temp directory; a predicted effect that is not observed;
+A plan that fails in the workspace; a predicted effect that is not observed;
 an invented step or flag; a bridge without a citation; a candidate law that does
 not predict held-out traces; or a sentence that adds a claim absent from the
 plan/proof.
 
 ### Status
 
-Implemented for one vertical slice: project setup.
+Implemented for the project-setup, git, Python venv, and HTML5 Cookbook slices.
 
 - `src/plan.rs` reads an action catalog and plans with a proof.
 - `rheo-agent` runs `plan`, `run`, `ask`, and `learn`.
-- `run` executes only with `--yes`, in a user-provided sandbox root.
+- `run` executes only with `--yes`, in a user-provided workspace with a
+  read-only host.
 - `ask` maps ten known phrasings to a typed request; unknown phrases refuse.
 - `learn` folds two named traces into three laws and predicts a held-out trace
   **3/3**.
@@ -1555,12 +1586,13 @@ law cargo_run_hello: cargo run -> exit:0  support=2 spans=rust:p14
 learn: laws=3 heldout=3/3
 ```
 
-The git slice reuses the same `requires`/`creates`/`before` schema with
+The git slice reuses the same `requires`/`creates`/`deletes` schema with
 `mkdir`, `cd`, and `git init`; the project slice validates `cargo new`,
 `cd`, `cargo run` and observes `Hello, world!`. The Python venv slice learns
 `venv_py` from traces, admits it into a base catalog, and validates `.venv`.
 
-Boundary: one bounded planner, one catalog-driven slice, no Rust/shell parser,
-no network sandbox, no model authority. The optional model phrasing and folded
-`.rheom` section are deferred. See
+Boundary: one bounded planner, catalog-driven action laws, no Rust/shell
+parser, no model authority. Execution is a read-only host with a writable
+workspace and no network. The optional model phrasing and folded `.rheom`
+section are deferred. See
 [`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md).

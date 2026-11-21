@@ -10,7 +10,8 @@ use rheo_reason::plan::{Catalog, Observation, Plan};
 use rheo_reason::trace::{ObservedEffect, Trace, TraceStep};
 use rheo_reason::{evaluate, parse_program};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const CATALOG: &str = include_str!("../../tests/gold/project-setup.rhl");
@@ -39,16 +40,84 @@ fn load_catalog(path: &str) -> Result<Catalog, String> {
     catalog_from_source(&input, path)
 }
 
-fn observe(
-    root: &Path,
-    observed: &Observation,
-    cwd: &Path,
-    last_exit: Option<i32>,
-) -> Result<bool, String> {
+/// Resolve a workspace-relative value. Absolute paths and `..` refuse: the
+/// harness reasons only about the root it was given.
+fn workspace_path(root: &Path, value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    if path.is_absolute() {
+        return Err(format!(
+            "path `{value}` is absolute; expected workspace-relative"
+        ));
+    }
+    let mut relative = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => relative.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                return Err(format!("path `{value}` escapes the workspace"));
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("path `{value}` escapes the workspace"));
+            }
+        }
+    }
+    Ok(root.join(relative))
+}
+
+fn host_home(name: &str, fallback: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(fallback)))
+}
+
+/// The one execution boundary: read-only host, writable workspace, private
+/// devices and proc, no network, and a defined environment.
+fn sandbox_command(root: &Path, cwd: &Path, command: &str) -> Command {
+    let path =
+        std::env::var_os("PATH").unwrap_or_else(|| OsString::from("/usr/local/bin:/usr/bin:/bin"));
+    let mut sandbox = Command::new("timeout");
+    sandbox
+        .arg("120")
+        .arg("bwrap")
+        .arg("--die-with-parent")
+        .arg("--ro-bind")
+        .arg("/")
+        .arg("/")
+        .arg("--dev")
+        .arg("/dev")
+        .arg("--proc")
+        .arg("/proc")
+        .arg("--bind")
+        .arg(root)
+        .arg(root)
+        .arg("--unshare-net")
+        .arg("--clearenv")
+        .arg("--setenv")
+        .arg("PATH")
+        .arg(path)
+        .arg("--setenv")
+        .arg("HOME")
+        .arg(root)
+        .arg("--setenv")
+        .arg("LANG")
+        .arg("C.UTF-8")
+        .arg("--chdir")
+        .arg(cwd);
+    if let Some(cargo_home) = host_home("CARGO_HOME", ".cargo") {
+        sandbox.arg("--setenv").arg("CARGO_HOME").arg(cargo_home);
+    }
+    if let Some(rustup_home) = host_home("RUSTUP_HOME", ".rustup") {
+        sandbox.arg("--setenv").arg("RUSTUP_HOME").arg(rustup_home);
+    }
+    sandbox.arg("bash").arg("-c").arg(command);
+    sandbox
+}
+
+fn observe(root: &Path, observed: &Observation, last_exit: Option<i32>) -> Result<bool, String> {
     match observed.kind.as_str() {
-        "dir" => Ok(root.join(&observed.value).is_dir()),
-        "file" => Ok(root.join(&observed.value).is_file()),
-        "cwd" => Ok(cwd == root.join(&observed.value)),
+        "dir" => Ok(workspace_path(root, &observed.value)?.is_dir()),
+        "file" => Ok(workspace_path(root, &observed.value)?.is_file()),
         "exit" => Ok(last_exit == observed.value.parse::<i32>().ok()),
         other => Err(format!("unknown observation kind `{other}`")),
     }
@@ -58,16 +127,22 @@ fn probe_initial(root: &Path, catalog: &Catalog) -> Result<BTreeSet<String>, Str
     let mut initial = BTreeSet::new();
     for (condition, probe) in &catalog.probes {
         let seen = match probe.kind.as_str() {
-            "path_absent" => !root.join(&probe.value).exists(),
-            "dir" => root.join(&probe.value).is_dir(),
-            "file" => root.join(&probe.value).is_file(),
-            "cwd" => probe.value == ".",
+            "path_absent" => !workspace_path(root, &probe.value)?.exists(),
+            "dir" => workspace_path(root, &probe.value)?.is_dir(),
+            "file" => workspace_path(root, &probe.value)?.is_file(),
+            "cwd" => {
+                workspace_path(root, &probe.value)?;
+                probe.value == "."
+            }
             "tool" => Command::new("bash")
                 .arg("-c")
-                .arg(format!("command -v -- {}", probe.value))
-                .status()
-                .map(|status| status.success())
-                .unwrap_or(false),
+                .arg("command -v -- \"$1\"")
+                .arg("bash")
+                .arg(&probe.value)
+                .output()
+                .map_err(|error| format!("tool probe `{}`: {error}", probe.value))?
+                .status
+                .success(),
             other => return Err(format!("unknown probe kind `{other}`")),
         };
         println!(
@@ -92,56 +167,30 @@ fn execute(
     initial: &BTreeSet<String>,
 ) -> Result<(bool, Trace), String> {
     std::fs::create_dir_all(root).map_err(|error| format!("{}: {error}", root.display()))?;
-    let mut cwd = root.to_path_buf();
-    let mut last_exit: Option<i32> = Some(0);
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let mut cwd = root.clone();
     let mut valid = true;
     let mut trace_steps = Vec::new();
     for (index, step) in plan.steps.iter().enumerate() {
         println!("{}. {}  [{}]", index + 1, step.command, step.span);
-        if let Some(target) = step.command.strip_prefix("cd ") {
-            cwd = cwd.join(target.trim());
-            if !cwd.is_dir() {
-                println!("   cd target does not exist: {}", cwd.display());
-                valid = false;
-                trace_steps.push(TraceStep {
-                    action: step.action.clone(),
-                    command: step.command.clone(),
-                    requires: step.requires.clone(),
-                    effects: Vec::new(),
-                    span: step.span.clone(),
-                });
-                break;
-            }
-            println!("   cwd: {}", cwd.display());
-        } else {
-            let output = Command::new("timeout")
-                .arg("120")
-                .arg("bwrap")
-                .arg("--unshare-net")
-                .arg("--dev-bind")
-                .arg("/")
-                .arg("/")
-                .arg("--chdir")
-                .arg(&cwd)
-                .arg("bash")
-                .arg("-c")
-                .arg(&step.command)
-                .output()
-                .map_err(|error| format!("{}: {error}", step.command))?;
-            let code = output.status.code().unwrap_or(1);
-            last_exit = Some(code);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if !stdout.trim().is_empty() {
-                println!("   stdout: {}", stdout.trim());
-            }
-            if !stderr.trim().is_empty() {
-                println!("   stderr: {}", stderr.trim());
-            }
-            println!("   exit: {code}");
-            if code != 0 {
-                valid = false;
-            }
+        let output = sandbox_command(&root, &cwd, &step.command)
+            .output()
+            .map_err(|error| format!("{}: {error}", step.command))?;
+        let code = output.status.code().unwrap_or(1);
+        let last_exit = Some(code);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !stdout.trim().is_empty() {
+            println!("   stdout: {}", stdout.trim());
+        }
+        if !stderr.trim().is_empty() {
+            println!("   stderr: {}", stderr.trim());
+        }
+        println!("   exit: {code}");
+        if code != 0 {
+            valid = false;
         }
         let mut effects = Vec::new();
         for condition in &step.creates {
@@ -150,7 +199,21 @@ fn execute(
                 valid = false;
                 continue;
             };
-            let seen = observe(root, observed, &cwd, last_exit)?;
+            let seen = if observed.kind == "cwd" {
+                let target = workspace_path(&root, &observed.value)?;
+                match target.canonicalize() {
+                    Ok(resolved) if resolved.starts_with(&root) && resolved.is_dir() => {
+                        cwd = resolved;
+                        true
+                    }
+                    _ => false,
+                }
+            } else {
+                observe(&root, observed, last_exit)?
+            };
+            if observed.kind == "cwd" && seen {
+                println!("   cwd: {}", cwd.display());
+            }
             println!(
                 "   observe {condition} ({} {}): {}",
                 observed.kind,

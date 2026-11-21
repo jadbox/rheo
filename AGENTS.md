@@ -68,6 +68,7 @@ not "the relevant sections".**
 - [`docs/decisions/0053-agent-system.md`](./docs/decisions/0053-agent-system.md) — first working agent loop: cited plan, sandbox execution, observed effects, trace fold, held-out 3/3; git and Rust slices.
 - [`docs/decisions/0054-learned-action.md`](./docs/decisions/0054-learned-action.md) — learned `venv_py` and HTML5 `write_video` laws admitted into catalogs and FoldView; held-out 1/1 and 4/4; plans validate.
 - [`docs/decisions/0055-environment-grounding.md`](./docs/decisions/0055-environment-grounding.md) — probes ground the initial state; empty root plans `cargo new`, occupied root plans `cargo init`; trace records probes; one bounded replan after failure; unknown kinds and absent tools refuse.
+- [`docs/decisions/0056-execution-boundary.md`](./docs/decisions/0056-execution-boundary.md) — read-only host, writable workspace, private `/dev`/`/proc`, no network; `cwd` is an observed effect; workspace-relative paths and safe tool probes.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -5,6 +5,10 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/gold/project-setup.rhl")
 }
 
+fn gold(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/gold/{name}.rhl"))
+}
+
 fn sandbox(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("rheo-agent-test-{name}-{}", std::process::id()))
 }
@@ -472,5 +476,137 @@ fn missing_tool_probe_refuses_plan() {
         stderr.contains("no plan within the search bound"),
         "{stderr}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn sandbox_blocks_writes_outside_the_root() {
+    let root = sandbox("sandbox");
+    let _ = std::fs::remove_dir_all(&root);
+    let outside = Path::new("/tmp/rheo-agent-sandbox-escape");
+    let _ = std::fs::remove_file(outside);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(gold("sandbox-escape"))
+        .arg("--goal")
+        .arg("escape_goal")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("sandbox run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
+    assert!(stdout.contains("exit: 1"), "{stdout}");
+    assert!(stdout.contains("plan invalid"), "{stdout}");
+    assert!(
+        !outside.exists(),
+        "host write escaped: {}",
+        outside.display()
+    );
+    let _ = std::fs::remove_file(outside);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn quoted_cwd_is_an_observed_effect() {
+    let root = sandbox("space-cwd");
+    let _ = std::fs::remove_dir_all(&root);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(gold("space-cwd"))
+        .arg("--goal")
+        .arg("space_goal")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("space cwd run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("cwd: "), "{stdout}");
+    assert!(stdout.contains("my site"), "{stdout}");
+    assert!(
+        stdout.contains("observe c_cwd_site (cwd my site): yes"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("plan valid"), "{stdout}");
+    assert!(root.join("my site").is_dir());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cwd_effect_cannot_escape_the_workspace() {
+    let root = sandbox("cwd-escape");
+    let _ = std::fs::remove_dir_all(&root);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(gold("cwd-escape"))
+        .arg("--goal")
+        .arg("cwd_escape")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("cwd escape run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("escapes the workspace"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn absolute_observation_refuses() {
+    let root = sandbox("absolute");
+    let _ = std::fs::remove_dir_all(&root);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(gold("absolute-observe"))
+        .arg("--goal")
+        .arg("absolute_goal")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("absolute observation run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("is absolute"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn tool_probe_does_not_run_shell_fragments() {
+    let root = sandbox("probe-injection");
+    let _ = std::fs::remove_dir_all(&root);
+    let injection = Path::new("/tmp/rheo-agent-probe-injection");
+    let _ = std::fs::remove_file(injection);
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(gold("tool-probe"))
+        .arg("--goal")
+        .arg("tool_goal")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("tool probe run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("probe c_tool (tool cargo; touch /tmp/rheo-agent-probe-injection): no"),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains("no plan within the search bound"),
+        "{stderr}"
+    );
+    assert!(
+        !injection.exists(),
+        "tool probe ran a shell fragment: {}",
+        injection.display()
+    );
+    let _ = std::fs::remove_file(injection);
     let _ = std::fs::remove_dir_all(&root);
 }

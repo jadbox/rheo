@@ -99,7 +99,7 @@ Minimum set:
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 Cookbook `write_video` admission/plan/validation, probe-grounded `cargo init` on an occupied root, one bounded replan after failure, and unknown-kind/absent-tool refusals. |
+| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, and tool-probe inertness. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -822,6 +822,44 @@ revised initial `c_flag` and the new step.
 
 Probe evaluation is in the harness; `rheo-reason` executes nothing. See
 [`decisions/0055-environment-grounding.md`](./decisions/0055-environment-grounding.md).
+
+### Execution boundary (Phase H)
+
+Every step runs with a read-only host, a writable workspace, private `/dev` and
+`/proc`, no network, and a cleared environment with a defined `PATH`, `HOME`,
+`CARGO_HOME`, and `RUSTUP_HOME`.
+
+An outside write is refused:
+
+```text
+1. touch /tmp/rheo-agent-sandbox-escape  [test:sandbox]
+   stderr: touch: cannot touch '/tmp/rheo-agent-sandbox-escape': Read-only file system
+   exit: 1
+   observe c_done (exit 0): no
+plan invalid: predicted effects were not observed
+```
+
+`cwd` is an observed effect, not a command prefix, so a quoted path works:
+
+```text
+2. cd "my site"  [test:cwd]
+   exit: 0
+   cwd: /tmp/.../my site
+   observe c_cwd_site (cwd my site): yes
+plan valid: all predicted effects observed
+```
+
+`..` and absolute paths refuse; a tool probe is passed as `$1`, so a value
+containing `;` executes nothing:
+
+```text
+rheo-agent: path `..` escapes the workspace
+rheo-agent: path `/etc/passwd` is absolute; expected workspace-relative
+probe c_tool (tool cargo; touch /tmp/rheo-agent-probe-injection): no
+```
+
+See
+[`decisions/0056-execution-boundary.md`](./decisions/0056-execution-boundary.md).
 
 ## Fold/unfold view (Phase 9)
 

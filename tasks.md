@@ -7,8 +7,9 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–G done; folded `.rheom` and model-proposed recipes
-remain deferred. No open checkboxes.
+**Plan state:** Phases A–H done; folded `.rheom`, model-proposed recipes,
+checked admission, and duplicate-catalog detection remain deferred. No open
+checkboxes.
 
 **Thesis.**
 
@@ -21,7 +22,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **226 tests** (workspace), fmt/clippy/test green.
+- **231 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -231,6 +232,76 @@ rheo-agent: no plan within the search bound
 Record: `docs/decisions/0055-environment-grounding.md`. Design:
 `docs/brainstorming/2026-11-21-environment-grounding.md`.
 
+## Phase H — execution boundary (done)
+
+The harness said "sandbox" while `--dev-bind / /` gave commands the whole host
+read-write, and `cwd` was parsed from command text. The boundary is now real and
+observed.
+
+- [x] bwrap: read-only host, private `/dev` and `/proc`, writable workspace,
+      no network, clean environment, host cargo/rustup read-only.
+- [x] Remove `cd ` string parsing; apply `cwd` observations to the harness
+      state.
+- [x] Workspace-relative path helper; reject absolute and `..` paths in
+      `dir`, `file`, `cwd`, and probes.
+- [x] Safe tool probe: pass the name as `$1`, never interpolate it into a shell
+      string.
+- [x] Tests: outside write blocked; quoted cwd works; `..` cwd refused;
+      absolute observation refused; tool-probe injection inert; existing tasks
+      green.
+- [x] Docs: whitepaper §16, decision 0056, testing, tasks.
+
+**Evidence.**
+
+Before the change, the host write escaped and the plan was declared valid:
+
+```text
+1. touch /tmp/opencode/rheo-sandbox-escape  [audit:escape]
+   exit: 0
+   observe c_done (exit 0): yes
+plan valid: all predicted effects observed
+```
+
+After the change:
+
+```text
+1. touch /tmp/rheo-agent-sandbox-escape  [test:sandbox]
+   stderr: touch: cannot touch '/tmp/rheo-agent-sandbox-escape': Read-only file system
+   exit: 1
+   observe c_done (exit 0): no
+plan invalid: predicted effects were not observed
+```
+
+Quoted cwd is now a declared effect:
+
+```text
+2. cd "my site"  [test:cwd]
+   exit: 0
+   cwd: /tmp/.../my site
+   observe c_cwd_site (cwd my site): yes
+plan valid: all predicted effects observed
+```
+
+`cwd` and absolute observations refuse:
+
+```text
+rheo-agent: path `..` escapes the workspace
+rheo-agent: path `/etc/passwd` is absolute; expected workspace-relative
+```
+
+A tool probe value `cargo; touch /tmp/rheo-agent-probe-injection` probes `no`
+and executes nothing.
+
+**Gate:** all current tasks validate under the new sandbox; an outside write is
+refused and the host file is absent; a quoted cwd plans and validates; `..` and
+absolute paths refuse; a tool probe containing shell syntax executes nothing.
+
+**Falsifier:** a command writes outside the workspace; a quoted cwd fails; a
+`..` cwd is accepted; an absolute observation reads outside; a tool probe
+executes a shell fragment; an existing task fails. Record:
+`docs/decisions/0056-execution-boundary.md`. Design:
+`docs/brainstorming/2026-11-21-execution-boundary.md`.
+
 ## Definition of done
 
 A user can ask for a hello-world Rust project; the agent clarifies the name if
@@ -240,8 +311,9 @@ specific failure. A successful trace can be folded into a general action law
 that predicts held-out tasks.
 
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
-slices, with environment probes. The ask → probe → plan → confirm → execute →
-validate → learn → admit → plan loop is working; 226 workspace tests pass.
+slices, with environment probes and an observed execution boundary. The ask →
+probe → plan → confirm → execute → validate → learn → admit → plan loop is
+working; 231 workspace tests pass.
 
 ## Do not
 
