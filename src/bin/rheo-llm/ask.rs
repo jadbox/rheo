@@ -20,9 +20,16 @@ use std::process::{Command, ExitCode, Stdio};
 const DEFAULT_LIMIT: usize = 8;
 
 #[derive(Clone, PartialEq, Eq)]
+struct RelationQuery {
+    relation: String,
+    role: String,
+    filter: Option<(String, String)>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 enum Query {
     Entities,
-    Events(String),
+    Relation(RelationQuery),
 }
 
 struct Options {
@@ -55,12 +62,12 @@ struct EntityRow {
 struct EventRow {
     id: String,
     event: String,
-    display: String,
     page: usize,
     quote: String,
     sentence: String,
     scene: String,
     order: usize,
+    roles: BTreeMap<String, String>,
 }
 
 struct VerifiedEvent {
@@ -85,6 +92,15 @@ struct Page {
     text: String,
 }
 
+type EventData = (
+    String,
+    usize,
+    String,
+    usize,
+    String,
+    BTreeMap<String, String>,
+);
+
 struct Scope {
     end_page: usize,
     end_scope: Option<String>,
@@ -93,36 +109,36 @@ struct Scope {
     out_of_scope: usize,
 }
 
-struct ProfileIntent {
+struct Relation {
     id: String,
-    phrases: Vec<String>,
-    target: String,
+    label: String,
+    cues: BTreeSet<String>,
+    roles: Vec<String>,
 }
 
 struct Profile {
-    dir: PathBuf,
     title: String,
     match_text: String,
     entities: PathBuf,
     events: Option<PathBuf>,
+    roles: Option<PathBuf>,
     scopes: Option<PathBuf>,
     narrative: Option<PathBuf>,
     salience: String,
     limit: usize,
     entity_label: String,
-    event_label: String,
     intersection_label: String,
-    intents: Vec<ProfileIntent>,
-    event_cues: BTreeMap<String, BTreeSet<String>>,
+    salience_phrases: Vec<String>,
+    relations: Vec<Relation>,
 }
 
 struct Answer<'a> {
     options: &'a Options,
     queries: &'a [Query],
     profile: &'a Profile,
+    entities: &'a [Entity],
     entity_rows: &'a [EntityRow],
     event_rows: &'a [EventRow],
-    intersection: &'a [&'a EventRow],
     candidates: &'a [Candidate],
     scope: &'a Scope,
     validation: Option<&'a str>,
@@ -183,7 +199,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         .and_then(|scenes| scene_for_page(scenes, end_page))
         .map(|scene| scene.id.clone());
 
-    let queries = match parse_plan(&profile, &options.question) {
+    let queries = match parse_plan(&profile, &options.question, &alias_index) {
         Ok(queries) => queries,
         Err(message) => {
             println!("{message}");
@@ -194,7 +210,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     let event_types: Vec<String> = queries
         .iter()
         .filter_map(|query| match query {
-            Query::Events(event) => Some(event.clone()),
+            Query::Relation(query) => Some(query.relation.clone()),
             Query::Entities => None,
         })
         .collect();
@@ -207,7 +223,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             .events
             .as_ref()
             .ok_or_else(|| format!("profile `{}` has no event table", profile.title))?;
-        let attestations = load_events(events_path, &entity_map)?;
+        let attestations = load_events(events_path, profile.roles.as_ref(), &entity_map)?;
         for event in &event_types {
             if !attestations
                 .iter()
@@ -219,7 +235,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 ));
             }
         }
-        let verified = verify_events(&pages, &attestations, &entity_map)?;
+        let verified = verify_events(&pages, &attestations, &entity_map, &profile.relations)?;
         let mut candidates = Vec::new();
         for event in &verified {
             candidates.push(Candidate {
@@ -236,7 +252,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             &pages,
             &alias_index,
             &entity_map,
-            &profile.event_cues,
+            &profile.relations,
             &event_types,
         ));
         let (admitted, refused_candidates, scope_refused) = gate_events(
@@ -280,15 +296,6 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         &[]
     };
 
-    let intersection: Vec<&EventRow> = if wants_entities {
-        event_rows
-            .iter()
-            .filter(|event| entity_rows.iter().any(|entity| entity.id == event.id))
-            .collect()
-    } else {
-        Vec::new()
-    };
-
     let scope = Scope {
         end_page,
         end_scope,
@@ -306,10 +313,13 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
             &path,
             &all_entity_rows,
             &entities,
+            &entity_map,
+            profile.events.as_deref(),
+            profile.roles.as_ref(),
             &event_rows,
             scenes.as_deref(),
             &scope,
-            &event_types,
+            &queries,
         )?;
         Some("ok".to_string())
     } else {
@@ -319,9 +329,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         options: &options,
         queries: &queries,
         profile: &profile,
+        entities: &entities,
         entity_rows,
         event_rows: &event_rows,
-        intersection: &intersection,
         candidates: &refused,
         scope: &scope,
         validation: validation.as_deref(),
@@ -480,48 +490,96 @@ fn push_positional(
     Ok(())
 }
 
-fn parse_plan(profile: &Profile, question: &str) -> Result<Vec<Query>, String> {
+fn parse_plan(
+    profile: &Profile,
+    question: &str,
+    aliases: &[(String, Vec<String>)],
+) -> Result<Vec<Query>, String> {
     let lower = question.to_lowercase();
+    let q_tokens = tokens(question);
     let mut queries = Vec::new();
-    for intent in &profile.intents {
-        if !intent
-            .phrases
+    if profile
+        .salience_phrases
+        .iter()
+        .any(|phrase| lower.contains(phrase))
+    {
+        queries.push(Query::Entities);
+    }
+    let entity_match = find_entity(&q_tokens, aliases);
+    let by_position = q_tokens.iter().position(|token| token == "by");
+    for relation in &profile.relations {
+        let Some(cue_position) = q_tokens
             .iter()
-            .any(|phrase| lower.contains(&phrase.to_lowercase()))
-        {
+            .position(|token| relation.cues.contains(token))
+        else {
             continue;
-        }
-        let query = match intent.target.as_str() {
-            "entities:salience" => Query::Entities,
-            target if target.starts_with("events:") => {
-                let event = target.trim_start_matches("events:").to_string();
-                if !profile.event_cues.contains_key(&event) {
-                    return Err(format!(
-                        "profile `{}` intent `{}` names unknown event `{event}`",
-                        profile.title, intent.id
-                    ));
-                }
-                Query::Events(event)
-            }
-            target => {
-                return Err(format!(
-                    "profile `{}` intent `{}` has unknown target `{target}`",
-                    profile.title, intent.id
-                ));
-            }
         };
-        if !queries.contains(&query) {
-            queries.push(query);
+        let primary = relation.roles[0].clone();
+        let secondary = relation.roles.get(1).cloned();
+        let mut role = primary.clone();
+        let mut filter = None;
+        if let (Some(secondary), Some((entity, position))) = (&secondary, &entity_match) {
+            if by_position.is_some_and(|by| by < *position) {
+                filter = Some((secondary.clone(), entity.clone()));
+            } else if *position > cue_position {
+                role = secondary.clone();
+                filter = Some((primary.clone(), entity.clone()));
+            }
+        } else if let Some((_, position)) = &entity_match
+            && secondary.is_none()
+            && *position > cue_position
+        {
+            return Err(format!(
+                "relation `{}` has no agent role; I can answer who was {}",
+                relation.id, relation.label
+            ));
         }
+        queries.push(Query::Relation(RelationQuery {
+            relation: relation.id.clone(),
+            role,
+            filter,
+        }));
     }
     if queries.is_empty() {
         let mut message = format!("profile `{}` can answer:", profile.title);
-        for intent in &profile.intents {
-            message.push_str(&format!("\n  {}: {}", intent.id, intent.phrases.join(", ")));
+        if !profile.salience_phrases.is_empty() {
+            message.push_str(&format!(
+                "\n  entities: {}",
+                profile.salience_phrases.join(", ")
+            ));
+        }
+        for relation in &profile.relations {
+            message.push_str(&format!(
+                "\n  {}: {} (roles: {})",
+                relation.label,
+                relation.cues.iter().cloned().collect::<Vec<_>>().join(", "),
+                relation.roles.join(", ")
+            ));
         }
         return Err(message);
     }
+    let roles: BTreeSet<&str> = queries
+        .iter()
+        .filter_map(|query| match query {
+            Query::Relation(query) => Some(query.role.as_str()),
+            Query::Entities => None,
+        })
+        .collect();
+    if roles.len() > 1 {
+        return Err("combined questions must select the same role".to_string());
+    }
     Ok(queries)
+}
+
+fn find_entity(tokens: &[String], aliases: &[(String, Vec<String>)]) -> Option<(String, usize)> {
+    for index in 0..tokens.len() {
+        for (id, alias) in aliases {
+            if tokens[index..].starts_with(alias) {
+                return Some((id.clone(), index));
+            }
+        }
+    }
+    None
 }
 
 fn load_profile(explicit: Option<&str>, title: &str) -> Result<Profile, String> {
@@ -564,15 +622,16 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
     let mut match_text = None;
     let mut entities = None;
     let mut events = None;
+    let mut roles = None;
     let mut scopes = None;
     let mut narrative = None;
     let mut salience = "mentions".to_string();
     let mut limit = DEFAULT_LIMIT;
     let mut entity_label = "entities".to_string();
-    let mut event_label = "events".to_string();
     let mut intersection_label = "in both".to_string();
-    let mut intents = Vec::new();
-    let mut event_cues: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut salience_phrases = Vec::new();
+    let mut relations = Vec::new();
+    let mut relation_cues = BTreeMap::<String, String>::new();
     for (index, raw) in input.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -582,18 +641,11 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
         let line_no = index + 1;
         match fields.first().copied() {
             Some("title") if fields.len() == 2 => title = Some(fields[1].to_string()),
-            Some("match") if fields.len() == 2 => {
-                match_text = Some(fields[1].to_lowercase());
-            }
-            Some("entities") if fields.len() == 2 => {
-                entities = Some(resolve_path(dir, fields[1]));
-            }
-            Some("events") if fields.len() == 2 => {
-                events = Some(resolve_path(dir, fields[1]));
-            }
-            Some("scopes") if fields.len() == 2 => {
-                scopes = Some(resolve_path(dir, fields[1]));
-            }
+            Some("match") if fields.len() == 2 => match_text = Some(fields[1].to_lowercase()),
+            Some("entities") if fields.len() == 2 => entities = Some(resolve_path(dir, fields[1])),
+            Some("events") if fields.len() == 2 => events = Some(resolve_path(dir, fields[1])),
+            Some("roles") if fields.len() == 2 => roles = Some(resolve_path(dir, fields[1])),
+            Some("scopes") if fields.len() == 2 => scopes = Some(resolve_path(dir, fields[1])),
             Some("narrative") if fields.len() == 2 => {
                 narrative = Some(resolve_path(dir, fields[1]));
             }
@@ -610,34 +662,54 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                 }
             }
             Some("entity_label") if fields.len() == 2 => entity_label = fields[1].to_string(),
-            Some("event_label") if fields.len() == 2 => event_label = fields[1].to_string(),
             Some("intersection_label") if fields.len() == 2 => {
                 intersection_label = fields[1].to_string();
             }
-            Some("intent") if fields.len() == 4 => {
-                let phrases = fields[2]
+            Some("entity_query") if fields.len() == 2 => {
+                salience_phrases = fields[1]
                     .split('|')
-                    .map(|phrase| phrase.trim().to_string())
+                    .map(|phrase| phrase.trim().to_lowercase())
                     .filter(|phrase| !phrase.is_empty())
-                    .collect::<Vec<_>>();
-                if fields[1].is_empty() || phrases.is_empty() || fields[3].is_empty() {
-                    return Err(format!("{}:{line_no}: invalid intent", path.display()));
-                }
-                intents.push(ProfileIntent {
-                    id: fields[1].to_string(),
-                    phrases,
-                    target: fields[3].to_string(),
-                });
+                    .collect();
             }
-            Some("event") if fields.len() == 3 => {
-                let cues = fields[2]
+            Some("relation") if fields.len() == 5 => {
+                let id = fields[1].trim();
+                let label = fields[2].trim();
+                let roles = fields[4]
+                    .split('|')
+                    .map(|role| role.trim().to_string())
+                    .filter(|role| !role.is_empty())
+                    .collect::<Vec<_>>();
+                let cues = fields[3]
                     .split('|')
                     .flat_map(tokens)
                     .collect::<BTreeSet<_>>();
-                if fields[1].is_empty() || cues.is_empty() {
-                    return Err(format!("{}:{line_no}: invalid event cues", path.display()));
+                if id.is_empty() || label.is_empty() || cues.is_empty() || roles.is_empty() {
+                    return Err(format!("{}:{line_no}: invalid relation", path.display()));
                 }
-                event_cues.insert(fields[1].to_string(), cues);
+                if relations
+                    .iter()
+                    .any(|relation: &Relation| relation.id == id)
+                {
+                    return Err(format!(
+                        "{}:{line_no}: duplicate relation `{id}`",
+                        path.display()
+                    ));
+                }
+                for cue in &cues {
+                    if let Some(other) = relation_cues.insert(cue.clone(), id.to_string()) {
+                        return Err(format!(
+                            "{}:{line_no}: cue `{cue}` is shared with relation `{other}`",
+                            path.display()
+                        ));
+                    }
+                }
+                relations.push(Relation {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    cues,
+                    roles,
+                });
             }
             Some(key) => {
                 return Err(format!(
@@ -662,39 +734,28 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
             path.display()
         ));
     }
-    for intent in &intents {
-        if let Some(event) = intent.target.strip_prefix("events:") {
-            if !event_cues.contains_key(event) {
-                return Err(format!(
-                    "{}: intent `{}` names unknown event `{event}`",
-                    path.display(),
-                    intent.id
-                ));
-            }
-        } else if intent.target != "entities:salience" {
-            return Err(format!(
-                "{}: intent `{}` has unknown target `{}`",
-                path.display(),
-                intent.id,
-                intent.target
-            ));
+    if !relations.is_empty() {
+        if events.is_none() {
+            return Err(format!("{}: relations require `events`", path.display()));
+        }
+        if roles.is_none() {
+            return Err(format!("{}: relations require `roles`", path.display()));
         }
     }
     Ok(Profile {
-        dir: dir.to_path_buf(),
         title,
         match_text,
         entities,
         events,
+        roles,
         scopes,
         narrative,
         salience,
         limit,
         entity_label,
-        event_label,
         intersection_label,
-        intents,
-        event_cues,
+        salience_phrases,
+        relations,
     })
 }
 
@@ -711,9 +772,9 @@ fn print_help() {
     print!(
         r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [options]
 
-The document profile defines the supported questions, entities, events,
-salience method, scope table, and labels. The CLI does not hard-code "main" or
-"death".
+The document profile defines the supported relations, cues, roles, entities,
+salience method, scope table, and labels. The CLI does not hard-code "main",
+"death", or a relation name.
 
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)
@@ -730,12 +791,12 @@ Options:
 
 Profiles:
   corpora/profiles/<name>/profile.tsv
-  A profile names its entities, events, scopes, labels, intents, and event cues.
+  A profile names its entities, events, relations, roles, scopes, and labels.
   Children of Dune is auto-detected; other documents need --profile.
 
 The answer is a cited table plus caveats. Entity rankings use the profile's
-declared salience proxy. Events are admitted only by source attestation;
-absence is not evidence of absence.
+declared salience proxy. Relation rows are admitted only by source
+attestation and carry their role bindings; absence is not evidence of absence.
 "#
     );
 }
@@ -1086,6 +1147,7 @@ fn mention_counts(tokens: &[String], aliases: &[(String, Vec<String>)]) -> BTree
 
 fn load_events(
     path: &Path,
+    roles_path: Option<&PathBuf>,
     entities: &BTreeMap<String, &Entity>,
 ) -> Result<Vec<Attestation>, String> {
     let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -1105,9 +1167,12 @@ fn load_events(
         }
         let id = fields[0].trim();
         let event = fields[1].trim();
-        if !entities.contains_key(id) {
+        if id.is_empty() {
+            return Err(format!("{}:{}: empty event id", path.display(), index + 1));
+        }
+        if events.iter().any(|event: &Attestation| event.id == id) {
             return Err(format!(
-                "{}:{}: unknown entity `{id}`",
+                "{}:{}: duplicate event id `{id}`",
                 path.display(),
                 index + 1
             ));
@@ -1136,7 +1201,64 @@ fn load_events(
             event: event.to_string(),
             page,
             quote: quote.to_string(),
+            roles: BTreeMap::new(),
         });
+    }
+    if let Some(roles_path) = roles_path {
+        let roles = fs::read_to_string(roles_path)
+            .map_err(|error| format!("{}: {error}", roles_path.display()))?;
+        for (index, raw) in roles.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() != 3 {
+                return Err(format!(
+                    "{}:{}: expected event, role, entity",
+                    roles_path.display(),
+                    index + 1
+                ));
+            }
+            let event_id = fields[0].trim();
+            let role = fields[1].trim();
+            let entity = fields[2].trim();
+            if event_id.is_empty() || role.is_empty() {
+                return Err(format!(
+                    "{}:{}: empty event or role",
+                    roles_path.display(),
+                    index + 1
+                ));
+            }
+            if !entities.contains_key(entity) {
+                return Err(format!(
+                    "{}:{}: unknown entity `{entity}`",
+                    roles_path.display(),
+                    index + 1
+                ));
+            }
+            let attestation = events
+                .iter_mut()
+                .find(|event| event.id == event_id)
+                .ok_or_else(|| {
+                    format!(
+                        "{}:{}: unknown event `{event_id}`",
+                        roles_path.display(),
+                        index + 1
+                    )
+                })?;
+            if attestation
+                .roles
+                .insert(role.to_string(), entity.to_string())
+                .is_some()
+            {
+                return Err(format!(
+                    "{}:{}: duplicate role `{role}` for event `{event_id}`",
+                    roles_path.display(),
+                    index + 1
+                ));
+            }
+        }
     }
     Ok(events)
 }
@@ -1233,22 +1355,28 @@ fn validate_narrative(
     path: &Path,
     entities: &[EntityRow],
     characters: &[Entity],
+    characters_by_id: &BTreeMap<String, &Entity>,
+    events_path: Option<&Path>,
+    roles_path: Option<&PathBuf>,
     event_rows: &[EventRow],
     scenes: Option<&[Scene]>,
     scope: &Scope,
-    event_types: &[String],
+    queries: &[Query],
 ) -> Result<(), String> {
     let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let program = parse_program(&input).map_err(|error| format!("{}: {error}", path.display()))?;
     let knowledge = evaluate(&program)?;
+    let attestations = match events_path {
+        Some(events_path) => Some(load_events(events_path, roles_path, characters_by_id)?),
+        None => None,
+    };
     let mut roster = BTreeSet::new();
     let mut displays = BTreeMap::new();
     let mut mentions = BTreeMap::new();
     let mut scene_order = BTreeMap::new();
     let mut scene_pages = BTreeMap::new();
     let mut coverage = BTreeMap::new();
-    let mut events: BTreeMap<String, (String, String, usize, String, usize, String)> =
-        BTreeMap::new();
+    let mut events: BTreeMap<String, EventData> = BTreeMap::new();
     for (atom, _) in knowledge.complex.iter() {
         match atom.pred.as_str() {
             "entity" if atom.args.len() == 1 => {
@@ -1277,33 +1405,37 @@ fn validate_narrative(
                 events.entry(atom.args[0].clone()).or_insert_with(|| {
                     (
                         String::new(),
-                        String::new(),
                         0,
                         String::new(),
                         0,
                         String::new(),
+                        BTreeMap::new(),
                     )
                 });
             }
-            "event_entity" if atom.args.len() == 2 => {
+            "event_kind" if atom.args.len() == 2 => {
                 events.entry(atom.args[0].clone()).or_default().0 = atom.args[1].clone();
             }
-            "event_kind" if atom.args.len() == 2 => {
-                events.entry(atom.args[0].clone()).or_default().1 = atom.args[1].clone();
-            }
             "event_page" if atom.args.len() == 2 => {
-                events.entry(atom.args[0].clone()).or_default().2 =
+                events.entry(atom.args[0].clone()).or_default().1 =
                     parse_count(&atom.args[1], path)?;
             }
             "event_scene" if atom.args.len() == 2 => {
-                events.entry(atom.args[0].clone()).or_default().3 = atom.args[1].clone();
+                events.entry(atom.args[0].clone()).or_default().2 = atom.args[1].clone();
             }
             "event_order" if atom.args.len() == 2 => {
-                events.entry(atom.args[0].clone()).or_default().4 =
+                events.entry(atom.args[0].clone()).or_default().3 =
                     parse_count(&atom.args[1], path)?;
             }
             "event_quote" if atom.args.len() == 2 => {
-                events.entry(atom.args[0].clone()).or_default().5 = atom.args[1].clone();
+                events.entry(atom.args[0].clone()).or_default().4 = atom.args[1].clone();
+            }
+            "event_role" if atom.args.len() == 3 => {
+                events
+                    .entry(atom.args[0].clone())
+                    .or_default()
+                    .5
+                    .insert(atom.args[1].clone(), atom.args[2].clone());
             }
             "coverage" if atom.args.len() == 2 => {
                 coverage.insert(atom.args[0].clone(), parse_count(&atom.args[1], path)?);
@@ -1354,6 +1486,15 @@ fn validate_narrative(
             ));
         }
     }
+    for (id, (kind, page, scene, order, quote, roles)) in &events {
+        if kind.is_empty() || *page == 0 || scene.is_empty() || quote.is_empty() || roles.is_empty()
+        {
+            return Err(format!("{}: incomplete event `{id}`", path.display()));
+        }
+        if *order == 0 {
+            return Err(format!("{}: event `{id}` has no order", path.display()));
+        }
+    }
     if let Some(scenes) = scenes {
         if scene_order.len() != scenes.len() {
             return Err(format!(
@@ -1380,33 +1521,96 @@ fn validate_narrative(
             }
         }
     }
-    if !event_types.is_empty() {
-        let expected: BTreeSet<(String, String, usize, String, usize, String)> = events
-            .values()
-            .filter(|(_, kind, page, _, _, _)| {
-                event_types.contains(kind) && *page <= scope.end_page
-            })
-            .cloned()
-            .collect();
-        let actual: BTreeSet<(String, String, usize, String, usize, String)> = event_rows
+
+    if let Some(attestations) = &attestations {
+        let expected: BTreeMap<String, EventData> = attestations
             .iter()
-            .map(|row| {
+            .map(|attestation| {
+                let (scene, order) = scenes
+                    .and_then(|scenes| scene_for_page(scenes, attestation.page))
+                    .map(|scene| (scene.id.clone(), scene.order))
+                    .unwrap_or_default();
                 (
-                    row.id.clone(),
-                    row.event.clone(),
-                    row.page,
-                    row.scene.clone(),
-                    row.order,
-                    row.quote.clone(),
+                    attestation.id.clone(),
+                    (
+                        attestation.event.clone(),
+                        attestation.page,
+                        scene,
+                        order,
+                        attestation.quote.clone(),
+                        attestation.roles.clone(),
+                    ),
                 )
             })
             .collect();
+        if expected != events {
+            let missing: Vec<_> = expected
+                .iter()
+                .filter(|(id, data)| events.get(*id) != Some(*data))
+                .map(|(id, _)| id)
+                .collect();
+            let extra: Vec<_> = events
+                .keys()
+                .filter(|id| !expected.contains_key(*id))
+                .collect();
+            return Err(format!(
+                "{}: event mismatch against profile; missing or wrong {:?}; extra {:?}",
+                path.display(),
+                missing,
+                extra
+            ));
+        }
+    }
+
+    for query in queries {
+        let Query::Relation(query) = query else {
+            continue;
+        };
+        let expected: BTreeSet<(String, String, usize, String, usize, String)> = events
+            .values()
+            .filter(|(kind, page, _, _, _, _)| kind == &query.relation && *page <= scope.end_page)
+            .filter(|(_, _, _, _, _, roles)| {
+                query
+                    .filter
+                    .as_ref()
+                    .is_none_or(|(role, entity)| roles.get(role) == Some(entity))
+            })
+            .filter_map(|(kind, page, scene, order, quote, roles)| {
+                roles.get(&query.role).map(|entity| {
+                    (
+                        entity.clone(),
+                        kind.clone(),
+                        *page,
+                        scene.clone(),
+                        *order,
+                        quote.clone(),
+                    )
+                })
+            })
+            .collect();
+        let actual: BTreeSet<(String, String, usize, String, usize, String)> =
+            selected_events(event_rows, query, scope)
+                .into_iter()
+                .filter_map(|row| {
+                    row.roles.get(&query.role).map(|entity| {
+                        (
+                            entity.clone(),
+                            row.event.clone(),
+                            row.page,
+                            row.scene.clone(),
+                            row.order,
+                            row.quote.clone(),
+                        )
+                    })
+                })
+                .collect();
         if actual != expected {
             let missing: Vec<_> = expected.difference(&actual).collect();
             let extra: Vec<_> = actual.difference(&expected).collect();
             return Err(format!(
-                "{}: event mismatch; missing {:?}; extra {:?}",
+                "{}: event mismatch for `{}`; missing {:?}; extra {:?}",
                 path.display(),
+                query.relation,
                 missing,
                 extra
             ));
@@ -1447,6 +1651,7 @@ fn verify_events(
     pages: &[Page],
     attestations: &[Attestation],
     entities: &BTreeMap<String, &Entity>,
+    relations: &[Relation],
 ) -> Result<Vec<VerifiedEvent>, String> {
     let mut rows = Vec::new();
     for event in attestations {
@@ -1460,9 +1665,26 @@ fn verify_events(
                 event.id, event.page, event.quote
             )
         })?;
+        let relation = relations
+            .iter()
+            .find(|relation| relation.id == event.event)
+            .ok_or_else(|| {
+                format!(
+                    "event `{}` has undeclared relation `{}`",
+                    event.id, event.event
+                )
+            })?;
+        let primary = relation
+            .roles
+            .first()
+            .ok_or_else(|| format!("relation `{}` has no roles", relation.id))?;
+        let entity_id = event
+            .roles
+            .get(primary)
+            .ok_or_else(|| format!("event `{}` has no `{primary}` role", event.id))?;
         let entity = entities
-            .get(&event.id)
-            .ok_or_else(|| format!("unknown entity `{}`", event.id))?;
+            .get(entity_id)
+            .ok_or_else(|| format!("unknown entity `{entity_id}`"))?;
         rows.push(VerifiedEvent {
             id: event.id.clone(),
             event: event.event.clone(),
@@ -1497,7 +1719,7 @@ fn event_candidates(
     pages: &[Page],
     aliases: &[(String, Vec<String>)],
     entities: &BTreeMap<String, &Entity>,
-    event_cues: &BTreeMap<String, BTreeSet<String>>,
+    relations: &[Relation],
     event_types: &[String],
 ) -> Vec<Candidate> {
     let filters = [
@@ -1550,9 +1772,10 @@ fn event_candidates(
                 continue;
             }
             for event in event_types {
-                let Some(cues) = event_cues.get(event) else {
+                let Some(relation) = relations.iter().find(|relation| &relation.id == event) else {
                     continue;
                 };
+                let cues = &relation.cues;
                 if !words.iter().any(|word| cues.contains(word.as_str())) {
                     continue;
                 }
@@ -1563,7 +1786,7 @@ fn event_candidates(
                     }
                     if let Some(entity) = entities.get(id) {
                         out.push(Candidate {
-                            id: id.clone(),
+                            id: String::new(),
                             event: event.clone(),
                             display: entity.display.clone(),
                             page: page.number,
@@ -1601,26 +1824,33 @@ fn gate_events(
         }
         match gate(&candidate, attestations, end_page) {
             GateDecision::Admitted { quote } => {
+                let Some(attestation) = attestations.iter().find(|attestation| {
+                    attestation.event == candidate.event
+                        && attestation.page == candidate.page
+                        && normalize(&candidate.sentence).contains(&normalize(&attestation.quote))
+                }) else {
+                    continue;
+                };
                 let (scene, order) = scenes
                     .and_then(|scenes| scene_for_page(scenes, candidate.page))
                     .map(|scene| (scene.id.clone(), scene.order))
                     .unwrap_or_default();
                 admitted
                     .entry((
-                        candidate.id.clone(),
+                        attestation.id.clone(),
                         candidate.event.clone(),
                         candidate.page,
                         quote.clone(),
                     ))
-                    .or_insert(EventRow {
-                        id: candidate.id,
+                    .or_insert_with(|| EventRow {
+                        id: attestation.id.clone(),
                         event: candidate.event,
-                        display: candidate.display,
                         page: candidate.page,
                         quote,
                         sentence: candidate.sentence,
                         scene,
                         order,
+                        roles: attestation.roles.clone(),
                     });
             }
             GateDecision::Refused { .. } => {
@@ -1647,7 +1877,7 @@ fn gate_events(
     rows.sort_by(|left, right| {
         left.page
             .cmp(&right.page)
-            .then_with(|| left.display.cmp(&right.display))
+            .then_with(|| left.id.cmp(&right.id))
     });
     (rows, refused, out_of_scope)
 }
@@ -1682,20 +1912,53 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+fn relation_label<'a>(profile: &'a Profile, id: &'a str) -> &'a str {
+    profile
+        .relations
+        .iter()
+        .find(|relation| relation.id == id)
+        .map(|relation| relation.label.as_str())
+        .unwrap_or(id)
+}
+
+fn entity_display(entities: &[Entity], id: &str) -> String {
+    entities
+        .iter()
+        .find(|entity| entity.id == id)
+        .map(|entity| entity.display.clone())
+        .unwrap_or_else(|| id.to_string())
+}
+
+fn selected_events<'a>(
+    rows: &'a [EventRow],
+    query: &RelationQuery,
+    scope: &Scope,
+) -> Vec<&'a EventRow> {
+    rows.iter()
+        .filter(|row| row.event == query.relation && row.page <= scope.end_page)
+        .filter(|row| {
+            query
+                .filter
+                .as_ref()
+                .is_none_or(|(role, entity)| row.roles.get(role) == Some(entity))
+        })
+        .collect()
+}
+
 fn print_text(answer: &Answer<'_>) {
     let options = answer.options;
     let queries = answer.queries;
     let profile = answer.profile;
+    let entities = answer.entities;
     let entity_rows = answer.entity_rows;
     let event_rows = answer.event_rows;
-    let intersection = answer.intersection;
     let candidates = answer.candidates;
     let scope = answer.scope;
     let has_entities = queries.iter().any(|query| matches!(query, Query::Entities));
-    let event_types: Vec<&str> = queries
+    let relation_queries: Vec<&RelationQuery> = queries
         .iter()
         .filter_map(|query| match query {
-            Query::Events(event) => Some(event.as_str()),
+            Query::Relation(query) => Some(query),
             Query::Entities => None,
         })
         .collect();
@@ -1707,7 +1970,7 @@ fn print_text(answer: &Answer<'_>) {
         .iter()
         .map(|query| match query {
             Query::Entities => profile.entity_label.clone(),
-            Query::Events(_) => profile.event_label.clone(),
+            Query::Relation(query) => relation_label(profile, &query.relation).to_string(),
         })
         .collect::<Vec<_>>()
         .join(" + ");
@@ -1717,7 +1980,7 @@ fn print_text(answer: &Answer<'_>) {
         options.document
     );
     if options.explain {
-        println!("profile: {} ({})", profile.title, profile.dir.display());
+        println!("profile: {}", profile.title);
         println!(
             "method: {} proxy + candidate gate + source attestations",
             profile.salience
@@ -1740,38 +2003,77 @@ fn print_text(answer: &Answer<'_>) {
         }
     }
 
-    if !event_types.is_empty() {
-        println!("\n{} (source-attested):", profile.event_label);
-        if event_rows.is_empty() {
+    for query in &relation_queries {
+        let label = relation_label(profile, &query.relation);
+        let selected = selected_events(event_rows, query, scope);
+        let filter = query
+            .filter
+            .as_ref()
+            .map(|(role, entity)| format!("; {role}={}", entity_display(entities, entity)));
+        println!(
+            "\n{label} (source-attested; role: {}{}):",
+            query.role,
+            filter.unwrap_or_default()
+        );
+        if selected.is_empty() {
             println!("  (no attestations)");
         }
-        for row in event_rows {
+        for row in selected {
+            let Some(entity) = row.roles.get(&query.role) else {
+                continue;
+            };
             let scene = if row.scene.is_empty() {
                 String::new()
             } else {
                 format!(" — scope {} (order {})", row.scene, row.order)
             };
-            let event = if event_types.len() > 1 {
-                format!(" [{}]", row.event)
+            let roles = if row.roles.len() > 1 {
+                let roles = row
+                    .roles
+                    .iter()
+                    .map(|(role, entity)| format!("{role}={}", entity_display(entities, entity)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(" [{roles}]")
             } else {
                 String::new()
             };
             println!(
-                "  - {} — p{}{}{} — \"{}\"",
-                row.display, row.page, scene, event, row.quote
+                "  - {} — p{}{} — \"{}\"{}",
+                entity_display(entities, entity),
+                row.page,
+                scene,
+                row.quote,
+                roles
             );
         }
+    }
+
+    if queries.len() > 1 {
+        let mut sets: Vec<BTreeSet<String>> = Vec::new();
         if has_entities {
+            sets.push(entity_rows.iter().map(|row| row.id.clone()).collect());
+        }
+        for query in &relation_queries {
+            sets.push(
+                selected_events(event_rows, query, scope)
+                    .into_iter()
+                    .filter_map(|row| row.roles.get(&query.role).cloned())
+                    .collect(),
+            );
+        }
+        if let Some(first) = sets.first() {
+            let mut intersection = first.clone();
+            for set in sets.iter().skip(1) {
+                intersection = intersection.intersection(set).cloned().collect();
+            }
             let names = intersection
                 .iter()
-                .map(|event| event.display.as_str())
+                .map(|id| entity_display(entities, id))
                 .collect::<Vec<_>>()
                 .join(", ");
             if names.is_empty() {
-                println!(
-                    "\n{}: no admitted event in the list",
-                    profile.intersection_label
-                );
+                println!("\n{}: no common rows", profile.intersection_label);
             } else {
                 println!("\n{}: {names}", profile.intersection_label);
             }
@@ -1779,11 +2081,7 @@ fn print_text(answer: &Answer<'_>) {
     }
 
     if options.explain && !candidates.is_empty() {
-        println!(
-            "\nrefused {} candidates: {}",
-            profile.event_label,
-            candidates.len()
-        );
+        println!("\nrefused candidates: {}", candidates.len());
         for candidate in candidates.iter().take(5) {
             println!(
                 "  - {} — p{} — {} — \"{}\"",
@@ -1802,18 +2100,15 @@ fn print_text(answer: &Answer<'_>) {
             profile.entity_label, profile.salience
         );
     }
-    if !event_types.is_empty() {
+    for query in &relation_queries {
         println!(
             "  - `{}` coverage is the admitted subset; absence is not evidence of absence.",
-            profile.event_label
+            relation_label(profile, &query.relation)
         );
-        println!("  - scope is through {scope_label}; later pages are out of scope.");
     }
+    println!("  - scope is through {scope_label}; later pages are out of scope.");
     if let Some(status) = answer.validation {
-        println!(
-            "
-validation: {status}"
-        );
+        println!("\nvalidation: {status}");
     }
 }
 
@@ -1821,12 +2116,12 @@ fn print_json(answer: &Answer<'_>) {
     let options = answer.options;
     let queries = answer.queries;
     let profile = answer.profile;
+    let entities = answer.entities;
     let entity_rows = answer.entity_rows;
     let event_rows = answer.event_rows;
-    let intersection = answer.intersection;
     let candidates = answer.candidates;
     let scope = answer.scope;
-    let entities = entity_rows
+    let entities_json = entity_rows
         .iter()
         .map(|row| {
             Json::object(vec![
@@ -1835,25 +2130,86 @@ fn print_json(answer: &Answer<'_>) {
             ])
         })
         .collect();
-    let events = event_rows
+    let relations: Vec<Json> = queries
         .iter()
-        .map(|row| {
+        .filter_map(|query| match query {
+            Query::Entities => None,
+            Query::Relation(query) => Some(query),
+        })
+        .map(|query| {
+            let selected = selected_events(event_rows, query, scope);
+            let events = selected
+                .iter()
+                .map(|row| {
+                    let entity = row.roles.get(&query.role).cloned().unwrap_or_default();
+                    let roles = row
+                        .roles
+                        .iter()
+                        .map(|(role, entity)| {
+                            (
+                                role.as_str(),
+                                Json::string(entity_display(entities, entity)),
+                            )
+                        })
+                        .collect();
+                    Json::object(vec![
+                        ("entity", Json::string(entity_display(entities, &entity))),
+                        ("page", Json::number(row.page)),
+                        ("scope", Json::string(&row.scene)),
+                        ("order", Json::number(row.order)),
+                        ("quote", Json::string(&row.quote)),
+                        ("sentence", Json::string(&row.sentence)),
+                        ("status", Json::string("admitted")),
+                        ("roles", Json::object(roles)),
+                    ])
+                })
+                .collect();
             Json::object(vec![
-                ("entity", Json::string(&row.display)),
-                ("event", Json::string(&row.event)),
-                ("page", Json::number(row.page)),
-                ("scope", Json::string(&row.scene)),
-                ("order", Json::number(row.order)),
-                ("quote", Json::string(&row.quote)),
-                ("sentence", Json::string(&row.sentence)),
-                ("status", Json::string("admitted")),
+                ("relation", Json::string(&query.relation)),
+                (
+                    "label",
+                    Json::string(relation_label(profile, &query.relation)),
+                ),
+                ("role", Json::string(&query.role)),
+                (
+                    "filter",
+                    query.filter.as_ref().map_or(Json::Null, |(role, entity)| {
+                        Json::object(vec![
+                            ("role", Json::string(role)),
+                            ("entity", Json::string(entity_display(entities, entity))),
+                        ])
+                    }),
+                ),
+                ("events", Json::Array(events)),
             ])
         })
         .collect();
-    let intersection_json = intersection
-        .iter()
-        .map(|row| Json::string(&row.display))
-        .collect();
+    let mut sets: Vec<BTreeSet<String>> = Vec::new();
+    if queries.iter().any(|query| matches!(query, Query::Entities)) {
+        sets.push(entity_rows.iter().map(|row| row.id.clone()).collect());
+    }
+    for query in queries {
+        if let Query::Relation(query) = query {
+            sets.push(
+                selected_events(event_rows, query, scope)
+                    .into_iter()
+                    .filter_map(|row| row.roles.get(&query.role).cloned())
+                    .collect(),
+            );
+        }
+    }
+    let intersection = if sets.len() > 1 {
+        let mut intersection = sets[0].clone();
+        for set in sets.iter().skip(1) {
+            intersection = intersection.intersection(set).cloned().collect();
+        }
+        intersection
+            .iter()
+            .map(|id| Json::string(entity_display(entities, id)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let candidates_json = candidates
         .iter()
         .map(|row| {
@@ -1871,7 +2227,7 @@ fn print_json(answer: &Answer<'_>) {
         .iter()
         .map(|query| match query {
             Query::Entities => Json::string(&profile.entity_label),
-            Query::Events(_) => Json::string(&profile.event_label),
+            Query::Relation(query) => Json::string(relation_label(profile, &query.relation)),
         })
         .collect();
     println!(
@@ -1881,20 +2237,12 @@ fn print_json(answer: &Answer<'_>) {
             ("question", Json::string(&options.question)),
             ("profile", Json::string(&profile.title)),
             ("entity_label", Json::string(&profile.entity_label)),
-            ("event_label", Json::string(&profile.event_label)),
-            (
-                "intersection_label",
-                Json::string(&profile.intersection_label)
-            ),
+            ("intersection_label", Json::string(&profile.intersection_label)),
             ("salience", Json::string(&profile.salience)),
             ("plan", Json::Array(plan)),
-            (
-                "method",
-                Json::string("mention-count proxy; candidate gate; source attestations")
-            ),
-            ("entities", Json::Array(entities)),
-            ("events", Json::Array(events)),
-            ("intersection", Json::Array(intersection_json)),
+            ("entities", Json::Array(entities_json)),
+            ("relations", Json::Array(relations)),
+            ("intersection", Json::Array(intersection)),
             ("candidates", Json::Array(candidates_json)),
             (
                 "scope",
@@ -1907,10 +2255,6 @@ fn print_json(answer: &Answer<'_>) {
                 ])
             ),
             (
-                "validation",
-                answer.validation.map_or(Json::Null, Json::string)
-            ),
-            (
                 "gate",
                 Json::object(vec![
                     ("admitted", Json::number(scope.admitted)),
@@ -1919,16 +2263,17 @@ fn print_json(answer: &Answer<'_>) {
                 ])
             ),
             (
+                "validation",
+                answer.validation.map_or(Json::Null, Json::string)
+            ),
+            (
                 "caveats",
                 Json::Array(vec![
                     Json::string(format!(
                         "`{}` uses a `{}` proxy; the text does not define importance.",
                         profile.entity_label, profile.salience
                     )),
-                    Json::string(format!(
-                        "`{}` coverage is the admitted subset; absence is not evidence of absence.",
-                        profile.event_label
-                    )),
+                    Json::string("relation coverage is the admitted subset; absence is not evidence of absence."),
                     Json::string("pages after the scope are out of scope."),
                 ]),
             ),

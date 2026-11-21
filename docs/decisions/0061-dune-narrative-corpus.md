@@ -1,6 +1,6 @@
 # 0061 — The full Dune narrative corpus in .rhl
 
-**Status:** Accepted (L2 evidence, 2026-11-21).
+**Status:** Accepted (L2 evidence, 2026-11-21). Extended by 0062 to 18 entities / 63 scenes / 7 role-aware events, 327 facts.
 **Context:** L2 was a text reader plus TSV profile tables. The user asked for a
 full narrative corpus in `.rhl` — entities, scenes/order, events/deaths, full
 roster — and validation of the profile/ask output against it, including

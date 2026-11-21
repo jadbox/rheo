@@ -1,6 +1,6 @@
 # 0059 — A one-command ask surface
 
-**Status:** Accepted (pilot evidence, 2026-11-21).
+**Status:** Accepted (profile schema extended by 0062). (pilot evidence, 2026-11-21).
 **Context:** The developer pipeline (`pdf → read → gate → .rhl → query`) was
 not an end-user interface. The first ask pilot supports the questions declared by
 a document profile and returns cited rows, not a free-form answer. The CLI does

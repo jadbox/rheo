@@ -1189,23 +1189,30 @@ an image-only scan. The output is page-marked text, not `.rhl`; encoding still
 requires a lexicon and schema.
 
 **Ask (pilot).** `rheo-llm ask <document> "<question>"` reads a document profile
-rather than hard-coding domain concepts. A profile declares entities, events,
-scopes, labels, salience, intents, and event cues:
+rather than hard-coding domain concepts. A profile declares entities, scopes,
+labels, salience, relations, cues, and roles:
 
 - entity intent — entities ranked by the profile's declared proxy (Dune:
   mentions); the text does not define importance;
-- event intent — source-attested event rows with page and scope; absence is not
-  evidence of absence;
+- relation intent — source-attested event rows with page, scope, and role
+  bindings; a filter selects a named role, and a combined question intersects
+  role projections; absence is not evidence of absence;
 - claims mode — `.rhl` claims with a lexicon, realized from engine facts.
 
+An event is `event_role(event, role, entity)` in the corpus, not one entity plus
+a kind. The first declared role is answered (`patient`); later roles are filters
+(`agent`). A relation with one role cannot answer an agent question. The
+compiler maps tokens to declared cues only; it has no domain branch.
+
 The Dune profile is `corpora/profiles/dune/profile.tsv`; it names
-`characters.tsv`, `deaths.tsv`, and `scenes.tsv`. `--profile <dir>` selects a
-profile; otherwise the CLI auto-detects by the document title. `--limit`,
-`--through-page`, and `--through-scope` are generic; there are no
-`--characters`, `--deaths`, or `--top` flags. The Dune narrative corpus
-`narrative.rhl` carries 312 facts — 17 entities, 63 scenes, 6 explicit events,
-and coverage — and ask validates its cited rows against the corpus, including
-page and scene scope. The Hiley pilot uses
+`characters.tsv`, `events.tsv`, `roles.tsv`, `scenes.tsv`, and
+`narrative.rhl`. `--profile <dir>` selects a profile; otherwise the CLI
+auto-detects by the document title. `--limit`, `--through-page`, and
+`--through-scope` are generic; there are no `--characters`, `--deaths`,
+`--top`, or possession flags. The Dune narrative corpus `narrative.rhl` carries
+327 facts — 18 entities, 63 scenes, 7 explicit events, role bindings, and
+coverage — and ask validates its cited rows against the corpus, including page,
+scene scope, and role projection. The Hiley pilot uses
 `tests/gold/hiley-claims.rhl` and `corpora/lexicon/hiley.lex`. Every answer row
 has a page or source span. Unsupported questions refuse; the answer is not a
 free-form model paragraph.
@@ -1216,7 +1223,8 @@ n-grams. On held-out Hiley pages 6–10 it reaches **11/11 candidate recall**;
 the exact gate admits only source-attested rows with **admission precision
 1.0000** and **spans 12/12**. Candidate precision is 0.0094 by design: high
 recall, exact gate. WordNet contributes 41 candidates and VerbNet 452 in the
-measured run. Full `.rhl` narrative facts and K2 role mapping remain planned.
+measured run. K2–K6 remain open: broader VerbNet role mapping, a pattern
+grammar, an optional parser/model, a review loop, and a second book.
 `rheo-agent` remains a separate impure harness for action plans, sandbox
 execution, observations, and trace learning.
 

@@ -7,12 +7,12 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–J done. **Phase L done** for the Dune profile:
-`rheo-llm ask`, Hiley claims, full `.rhl` narrative corpus (17 entities, 63
-scenes, 6 events), scene order, candidate gate, end-scoped deaths, and
-`--against` validation. **Phase M planned** (role-aware dynamic questions).
-**K0/K1 done**: candidate protocol and WordNet/VerbNet reader with an 11/11
-Hiley gate. K2–K6 remain.
+**Plan state:** Phases A–M done. **Phase L done** for the Dune profile:
+`rheo-llm ask`, Hiley claims, full `.rhl` narrative corpus, scene order,
+candidate gate, end-scoped deaths, and `--against` validation. **Phase M done**:
+role-aware events, profile relations, possession patient/agent questions, and
+combined intersections. **K0/K1 done**: candidate protocol and WordNet/VerbNet
+reader with an 11/11 Hiley gate. K2–K6 remain.
 
 **Thesis.**
 
@@ -25,7 +25,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **273 tests** (workspace), fmt/clippy/test green.
+- **279 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -496,7 +496,7 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
 - [x] **L0 — ask contract.** `rheo-llm ask <document> "<question>"` with
       `--explain`, `--json`, `--refresh`, `--cache-dir`, `--profile`,
       `--limit`, `--through-page`, `--through-scope`, `--lexicon`; supported
-      intents; refusal messages; no model-written answer.
+      question plans; refusal messages; no model-written answer.
 - [x] **L1 — manual/book claims pilot.** Hiley pages 1–5; 13 source-attested
       claims; `corpora/lexicon/hiley.lex`; claims mode and term filter; rows
       carry `@src`.
@@ -507,17 +507,17 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
       event attestations; profile salience proxy; fixed question tests;
       real-PDF smoke; open-world event caveat.
 - [x] **L2 full — narrative corpus.** `corpora/profiles/dune/narrative.rhl`:
-      312 facts, **17 entities**, **63 scenes**, **6 explicit events**, mention
-      counts, coverage counts; ask validates against it with `--against` (and
-      automatically via the profile), including `--through-page` and
-      `--through-scope` scopes.
+      mention counts, **63 scenes**, coverage counts; ask validates against it
+      with `--against` (and automatically via the profile), including
+      `--through-page` and `--through-scope` scopes. Phase M extends it to 327
+      facts, **18 entities**, and **7 role-aware events**.
 - [x] **L3 — salience view.** The profile declares `mentions`; method and
       counts are printed; importance is never claimed as objective.
 - [x] **L4 — temporal/coverage (pilot).** Attested event rows are labeled
       admitted; absence is not evidence of absence; coverage is the subset.
 - [x] **L5 — renderer.** Cited table plus short prose; `--json`; no free-form
       model paragraph.
-- [x] **L6 — evaluation (pilot).** `tests/ask.rs` covers profile intents,
+- [x] **L6 — evaluation (pilot).** `tests/ask.rs` covers profile relations,
       entity/event rows, JSON, scope controls, refusals, missing profiles, and
       bad attestations; the real Dune PDF is a manual smoke.
 - [x] **L2+ — scene order and end scope.** `corpora/profiles/dune/scenes.tsv`
@@ -541,7 +541,7 @@ main characters (mentions proxy):
 explicit deaths (source-attested):
   Namri p151; Duncan Idaho p167; Javid p167; Agarves p180;
   Paul Atreides p183; Alia p185
-of the main characters: Duncan Idaho, Paul Atreides, Alia
+in both: Duncan Idaho, Paul Atreides, Alia
 caveats: main is a mention proxy; death coverage is the attested subset;
 absence is not survival.
 ```
@@ -565,15 +565,15 @@ claims:
 
 ```text
 $ cargo test --test dune_narrative -- --nocapture
-dune narrative: entities=17 scenes=63 events=6 facts=312
+dune narrative: entities=18 scenes=63 events=7 roles=7 facts=327
 $ cargo test --test ask
-17 passed
+24 passed
 $ cargo test -p rheo-read --test hiley -- --nocapture
 hiley reader: pages=5 sentences=75 gold=11 candidates=1276 recall=11/11
   candidate_precision=0.0094 admitted_candidates=12 admitted_claims=11
   admission_precision=1.0000 spans=12/12 span_coverage=1.0000
 $ cargo test --workspace
-273 passed
+279 passed
 ```
 
 **Gate:** one command works end to end on a real PDF; every answer row has a
@@ -586,12 +586,13 @@ citation; a “main” list lacks a method; a complete-sounding list hides missi
 coverage; a closed-world narrative answer is produced without a complete roster;
 the reader grades its own gold. Record: `docs/decisions/0059-end-user-ask.md`.
 
-## Phase M — role-aware dynamic questions (planned, not started)
+## Phase M — role-aware dynamic questions (done)
 
-The refusal of “who was possessed in the story?” is a profile gap: the profile
-declares entity salience and death events, not a possession relation with
-patient/agent roles. The next phase generalizes events from one entity + kind to
-roles, and compiles simple questions from the profile relation lexicon.
+The refusal of “who was possessed in the story?” was a profile gap: the profile
+declared entity salience and one-patient death events, not a possession relation
+with patient/agent roles. Events now carry roles, and questions compile from
+the profile relation lexicon. See
+`docs/decisions/0062-role-aware-questions.md`.
 
 **Acceptance answer:** *Alia was possessed by Baron Vladimir Harkonnen*, PDF
 page 79, quote:
@@ -601,26 +602,64 @@ Alia had been overwhelmed within, possessed by that cahueit of evil,
 the Baron Vladimir Harkonnen.
 ```
 
-- [ ] **M0 — role-aware event schema.** `event_role(event, role, entity)` in
-      `.rhl`; profile relation definitions with roles and cues; extend the
-      narrative validator and coverage.
-- [ ] **M1 — Dune possession corpus.** Add `baron_harkonnen` to the roster;
-      add `e_alia_possession` with patient Alia, agent Baron Harkonnen, page 79,
-      scene/order, and quote; coverage becomes 18 entities / 63 scenes / 7
-      events; regenerate `narrative.rhl`.
-- [ ] **M2 — question compiler.** Profile-driven patterns:
+- [x] **M0 — role-aware event schema.** `event_role(event, role, entity)` in
+      `.rhl`; profile `relation` lines with label, cues, and roles; `roles.tsv`;
+      narrative validation checks every role, and coverage is role-aware.
+- [x] **M1 — Dune possession corpus.** `baron_harkonnen` joins the roster;
+      `e_alia_possession` has patient Alia, agent Baron Harkonnen, page 79,
+      scene `s24`/order 24, and the quote; coverage is **18 entities / 63
+      scenes / 7 events**; `narrative.rhl` carries **327 facts**.
+- [x] **M2 — question compiler.** Profile-driven patterns:
       `who was <cue>` → patient; `who <cue> <entity>` → agent; `who was <cue>
-      by <entity>` → patient filter; `who was <a> and <b>` → intersection;
-      page/scene scope and `--explain`.
-- [ ] **M3 — candidate/gate.** Possession candidates from profile cues; exact
-      attestation gate; zero false accepts.
-- [ ] **M4 — tests/docs.** Possession answer, agent/patient inversion,
-      possessed∧died, scope, refusal, no uncited row; decision 0062.
+      by <entity>` → patient filter; `who was <a> and <b>` → same-role
+      intersection; page/scene scope and `--explain`. Mixed-role combinations
+      refuse.
+- [x] **M3 — candidate/gate.** Possession cue candidates are pre-admission;
+      the exact gate admits only an attested kind, page, and quote; roles come
+      from the attestation. Acceptance run: 1 admitted, 13 refused.
+- [x] **M4 — tests/docs.** Possession patient/agent, filter, possessed∧died,
+      scope boundaries, missing-agent-role refusal, corpus completeness,
+      decision 0062.
 
-**Gate:** the acceptance question returns Alia with the p79 citation; “who
-possessed Alia?” returns Baron Harkonnen; “who was possessed and died?” returns
-Alia; the profile defines the relation/roles; no hard-coded CLI concept;
-unsupported relations refuse.
+**Evidence.**
+
+```text
+$ ./rheo-llm ask children-of-dune.pdf "who was possessed in the story?"
+possession events (source-attested; role: patient):
+  - Alia — p79 — scope s24 (order 24) — "possessed by that cahueit of evil, the Baron Vladimir Harkonnen" [agent=Baron Harkonnen, patient=Alia]
+validation: ok
+
+$ ./rheo-llm ask children-of-dune.pdf "who possessed Alia?"
+possession events (source-attested; role: agent; patient=Alia):
+  - Baron Harkonnen — p79 — ... [agent=Baron Harkonnen, patient=Alia]
+validation: ok
+
+$ ./rheo-llm ask children-of-dune.pdf "who was possessed and died?"
+explicit deaths: ... Alia p185 ...
+possession events: Alia p79 ...
+in both: Alia
+validation: ok
+
+$ ./rheo-llm ask children-of-dune.pdf \
+    "who was possessed in the story?" --through-page 78
+possession events (source-attested; role: patient):
+  (no attestations)
+validation: ok
+```
+
+```text
+$ cargo test --test ask
+24 passed
+$ cargo test --test dune_narrative -- --nocapture
+dune narrative: entities=18 scenes=63 events=7 roles=7 facts=327
+$ cargo test --workspace
+279 passed
+```
+
+**Gate (met):** the acceptance question returns Alia with the p79 citation;
+“who possessed Alia?” returns Baron Harkonnen; “who was possessed and died?”
+returns Alia; the profile defines the relation and roles; no hard-coded CLI
+concept; unsupported relations refuse.
 
 **Falsifier:** “possessed” still refuses; the patient/agent roles are swapped;
 the answer lacks a citation; a possession row is admitted without attestation;
@@ -637,7 +676,7 @@ that predicts held-out tasks.
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes, an observed execution boundary, and checked
 admission. The ask → probe → plan → confirm → execute → validate → learn →
-admit → plan loop is working; 273 workspace tests pass.
+admit → plan loop is working; 279 workspace tests pass.
 
 ## Do not
 

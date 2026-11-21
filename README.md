@@ -270,12 +270,17 @@ The root wrapper runs the CLI from this checkout:
 # Ask a cited narrative question (Dune pilot).
 ./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
     "who are the main characters and who died by the end?"
+./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
+    "who was possessed in the story?"
+./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
+    "who possessed Alia?"
 
 # The answer is rows plus caveats, not a free-form paragraph:
 #   main characters (mentions proxy): Leto II, Alia, Lady Jessica, ...
 #   explicit deaths (source-attested): Namri p151, Duncan Idaho p167,
 #     Javid p167, Agarves p180, Paul Atreides p183, Alia p185
-#   of the main characters: Duncan Idaho, Paul Atreides, Alia
+#   in both: Duncan Idaho, Paul Atreides, Alia
+#   possession events: Alia p79, agent Baron Harkonnen
 #   caveats: "main" is a proxy; absence is not evidence of absence.
 #   validation: ok (narrative.rhl)
 
@@ -296,13 +301,16 @@ poppler for a text layer, Tesseract for an image-only scan. The page markers
 are the citation basis for later encoding; the command does not guess a
 lexicon or schema.
 
-`ask` is the pilot end-user surface. A document profile defines the questions,
-entities, events, scopes, labels, and salience proxy; the CLI does not hard-code
-`--characters`, `--deaths`, or `--top`. The Dune profile is
-`corpora/profiles/dune/profile.tsv`; `--profile` selects another. Claims mode
-supports “main claims” and “what does it say about <term>?” over `.rhl`. Every
-row has a page or source span; unsupported questions refuse. The full `.rhl`
-narrative facts and automatic reader are Phase K work.
+`ask` is the pilot end-user surface. A document profile defines entities,
+scopes, labels, relations, cues, roles, and salience; the CLI does not hard-code
+`--characters`, `--deaths`, `--top`, or a possession flag. The Dune profile is
+`corpora/profiles/dune/profile.tsv`; `--profile` selects another. Questions
+compile from the declared relations: who was possessed, who possessed Alia, who
+was possessed by Baron Harkonnen, and possessed ∧ died. Claims mode supports
+“main claims” and “what does it say about <term>?” over `.rhl`. Every row has a
+page or source span; unsupported questions refuse. The role-aware
+`narrative.rhl` corpus validates the cited rows automatically. The K1 reader
+proposes candidates for the exact gate; K2–K6 remain open.
 
 ### rheo-agent
 
@@ -423,7 +431,7 @@ docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
 scripts/           PDF OCR, corpus preparation, gold/held-out generation, benchmark wrappers
 corpora/lexicon/   committed translator lexicon (R6)
-corpora/profiles/  document profiles: entities, events, scopes, intents
+corpora/profiles/  document profiles: entities, events, relations, roles, scopes
 corpora/text/      local, git-ignored source text
 ```
 

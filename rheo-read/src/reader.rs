@@ -297,6 +297,7 @@ pub fn load_gold(path: &Path) -> Result<Vec<Attestation>, String> {
             event: "claim".to_string(),
             page,
             quote: fields[2].trim().to_string(),
+            roles: BTreeMap::new(),
         });
     }
     Ok(gold)

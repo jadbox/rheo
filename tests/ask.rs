@@ -4,13 +4,14 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const TEXT: &str = "=== page 1 ===\nTest Book\nLeto and Ghanima are the twins. Alia watches Paul. Paul is dead.\n\u{c}=== page 2 ===\nNamri's body hit him. Duncan Idaho sagged onto the blade.\n\u{c}=== page 3 ===\nAlia struck the steps far below.\n";
+const TEXT: &str = "=== page 1 ===\nTest Book\nLeto and Ghanima are the twins. Alia watches Paul. Paul is dead.\n\u{c}=== page 2 ===\nNamri's body hit him. Duncan Idaho sagged onto the blade.\n\u{c}=== page 3 ===\nAlia was possessed by Paul. Alia struck the steps far below.\n";
 const CHARACTERS: &str = "leto\tLeto\tLeto\nghanima\tGhanima\tGhanima\nalia\tAlia\tAlia\npaul\tPaul\tPaul\nnamri\tNamri\tNamri|Namri's\nduncan\tDuncan Idaho\tDuncan Idaho|Duncan|Idaho\n";
-const EVENTS: &str = "paul\tdeath\t1\tPaul is dead\nnamri\tdeath\t2\tNamri's body hit him\nduncan\tdeath\t2\tIdaho sagged onto the blade\nalia\tdeath\t3\tAlia struck the steps far below\n";
+const EVENTS: &str = "e_paul\tdeath\t1\tPaul is dead\ne_namri\tdeath\t2\tNamri's body hit him\ne_duncan\tdeath\t2\tIdaho sagged onto the blade\ne_alia\tdeath\t3\tAlia struck the steps far below\ne_alia_possession\tpossession\t3\tAlia was possessed by Paul\n";
+const ROLES: &str = "e_paul\tpatient\tpaul\ne_namri\tpatient\tnamri\ne_duncan\tpatient\tduncan\ne_alia\tpatient\talia\ne_alia_possession\tpatient\talia\ne_alia_possession\tagent\tpaul\n";
 const SCENES: &str = "a\t1\t1\t1\nb\t2\t2\t2\nc\t3\t3\t3\n";
-const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_entity(event, entity).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(leto).\nfact @src(\"test:profile\") display(leto, \"Leto\").\nfact @src(\"test:mentions\") mention(leto, \"1\").\nfact @src(\"test:profile\") entity(ghanima).\nfact @src(\"test:profile\") display(ghanima, \"Ghanima\").\nfact @src(\"test:mentions\") mention(ghanima, \"1\").\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"2\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"2\").\nfact @src(\"test:profile\") entity(namri).\nfact @src(\"test:profile\") display(namri, \"Namri\").\nfact @src(\"test:mentions\") mention(namri, \"1\").\nfact @src(\"test:profile\") entity(duncan).\nfact @src(\"test:profile\") display(duncan, \"Duncan Idaho\").\nfact @src(\"test:mentions\") mention(duncan, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:profile\") scene(b).\nfact @src(\"test:profile\") scene_order(b, \"2\").\nfact @src(\"test:profile\") scene_pages(b, \"2\", \"2\").\nfact @src(\"test:profile\") scene(c).\nfact @src(\"test:profile\") scene_order(c, \"3\").\nfact @src(\"test:profile\") scene_pages(c, \"3\", \"3\").\nfact @src(\"test:p1\") event(e_paul).\nfact @src(\"test:p1\") event_entity(e_paul, paul).\nfact @src(\"test:p1\") event_kind(e_paul, death).\nfact @src(\"test:p1\") event_page(e_paul, \"1\").\nfact @src(\"test:p1\") event_scene(e_paul, a).\nfact @src(\"test:p1\") event_order(e_paul, \"1\").\nfact @src(\"test:p1\") event_quote(e_paul, \"Paul is dead\").\nfact @src(\"test:p2\") event(e_namri).\nfact @src(\"test:p2\") event_entity(e_namri, namri).\nfact @src(\"test:p2\") event_kind(e_namri, death).\nfact @src(\"test:p2\") event_page(e_namri, \"2\").\nfact @src(\"test:p2\") event_scene(e_namri, b).\nfact @src(\"test:p2\") event_order(e_namri, \"2\").\nfact @src(\"test:p2\") event_quote(e_namri, \"Namri's body hit him\").\nfact @src(\"test:p2\") event(e_duncan).\nfact @src(\"test:p2\") event_entity(e_duncan, duncan).\nfact @src(\"test:p2\") event_kind(e_duncan, death).\nfact @src(\"test:p2\") event_page(e_duncan, \"2\").\nfact @src(\"test:p2\") event_scene(e_duncan, b).\nfact @src(\"test:p2\") event_order(e_duncan, \"2\").\nfact @src(\"test:p2\") event_quote(e_duncan, \"Idaho sagged onto the blade\").\nfact @src(\"test:p3\") event(e_alia).\nfact @src(\"test:p3\") event_entity(e_alia, alia).\nfact @src(\"test:p3\") event_kind(e_alia, death).\nfact @src(\"test:p3\") event_page(e_alia, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia, c).\nfact @src(\"test:p3\") event_order(e_alia, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia, \"Alia struck the steps far below\").\nfact @src(\"test:profile\") coverage(entity, \"6\").\nfact @src(\"test:profile\") coverage(scene, \"3\").\nfact @src(\"test:profile\") coverage(event, \"4\").\n";
+const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\nsort role.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred event_role(event, role, entity).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(leto).\nfact @src(\"test:profile\") display(leto, \"Leto\").\nfact @src(\"test:mentions\") mention(leto, \"1\").\nfact @src(\"test:profile\") entity(ghanima).\nfact @src(\"test:profile\") display(ghanima, \"Ghanima\").\nfact @src(\"test:mentions\") mention(ghanima, \"1\").\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"3\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"3\").\nfact @src(\"test:profile\") entity(namri).\nfact @src(\"test:profile\") display(namri, \"Namri\").\nfact @src(\"test:mentions\") mention(namri, \"1\").\nfact @src(\"test:profile\") entity(duncan).\nfact @src(\"test:profile\") display(duncan, \"Duncan Idaho\").\nfact @src(\"test:mentions\") mention(duncan, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:profile\") scene(b).\nfact @src(\"test:profile\") scene_order(b, \"2\").\nfact @src(\"test:profile\") scene_pages(b, \"2\", \"2\").\nfact @src(\"test:profile\") scene(c).\nfact @src(\"test:profile\") scene_order(c, \"3\").\nfact @src(\"test:profile\") scene_pages(c, \"3\", \"3\").\nfact @src(\"test:p1\") event(e_paul).\nfact @src(\"test:p1\") event_kind(e_paul, death).\nfact @src(\"test:p1\") event_page(e_paul, \"1\").\nfact @src(\"test:p1\") event_scene(e_paul, a).\nfact @src(\"test:p1\") event_order(e_paul, \"1\").\nfact @src(\"test:p1\") event_quote(e_paul, \"Paul is dead\").\nfact @src(\"test:p1\") event_role(e_paul, patient, paul).\nfact @src(\"test:p2\") event(e_namri).\nfact @src(\"test:p2\") event_kind(e_namri, death).\nfact @src(\"test:p2\") event_page(e_namri, \"2\").\nfact @src(\"test:p2\") event_scene(e_namri, b).\nfact @src(\"test:p2\") event_order(e_namri, \"2\").\nfact @src(\"test:p2\") event_quote(e_namri, \"Namri's body hit him\").\nfact @src(\"test:p2\") event_role(e_namri, patient, namri).\nfact @src(\"test:p2\") event(e_duncan).\nfact @src(\"test:p2\") event_kind(e_duncan, death).\nfact @src(\"test:p2\") event_page(e_duncan, \"2\").\nfact @src(\"test:p2\") event_scene(e_duncan, b).\nfact @src(\"test:p2\") event_order(e_duncan, \"2\").\nfact @src(\"test:p2\") event_quote(e_duncan, \"Idaho sagged onto the blade\").\nfact @src(\"test:p2\") event_role(e_duncan, patient, duncan).\nfact @src(\"test:p3\") event(e_alia).\nfact @src(\"test:p3\") event_kind(e_alia, death).\nfact @src(\"test:p3\") event_page(e_alia, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia, c).\nfact @src(\"test:p3\") event_order(e_alia, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia, \"Alia struck the steps far below\").\nfact @src(\"test:p3\") event_role(e_alia, patient, alia).\nfact @src(\"test:p3\") event(e_alia_possession).\nfact @src(\"test:p3\") event_kind(e_alia_possession, possession).\nfact @src(\"test:p3\") event_page(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia_possession, c).\nfact @src(\"test:p3\") event_order(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia_possession, \"Alia was possessed by Paul\").\nfact @src(\"test:p3\") event_role(e_alia_possession, patient, alia).\nfact @src(\"test:p3\") event_role(e_alia_possession, agent, paul).\nfact @src(\"test:profile\") coverage(entity, \"6\").\nfact @src(\"test:profile\") coverage(scene, \"3\").\nfact @src(\"test:profile\") coverage(event, \"5\").\n";
 
-const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nevent_label\texplicit deaths\nintersection_label\tof the main characters\nintent\tmain\tmain character|central character|protagonist\tentities:salience\nintent\tdeaths\tdied|dies|dead|death\tevents:death\nintent\tleads\twho leads|leading\tentities:salience\nevent\tdeath\tdied|dead|killed|body|struck|blade|sagged\n";
+const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|body|struck|blade|sagged\tpatient\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\n";
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo-llm")
@@ -29,6 +30,7 @@ fn setup(name: &str) -> (PathBuf, PathBuf) {
     let profile = dir.join("profile");
     fs::write(profile.join("characters.tsv"), CHARACTERS).expect("characters");
     fs::write(profile.join("events.tsv"), EVENTS).expect("events");
+    fs::write(profile.join("roles.tsv"), ROLES).expect("roles");
     fs::write(profile.join("scenes.tsv"), SCENES).expect("scenes");
     fs::write(profile.join("profile.tsv"), PROFILE).expect("profile");
     fs::write(profile.join("narrative.rhl"), NARRATIVE).expect("narrative");
@@ -58,7 +60,7 @@ fn main_entities_use_the_profile_proxy() {
         stdout.contains("main characters (mentions proxy)"),
         "{stdout}"
     );
-    assert!(stdout.contains("Alia — 2 mentions"), "{stdout}");
+    assert!(stdout.contains("Alia — 3 mentions"), "{stdout}");
     assert!(
         stdout.contains("`main characters` uses a `mentions` proxy"),
         "{stdout}"
@@ -67,8 +69,8 @@ fn main_entities_use_the_profile_proxy() {
 }
 
 #[test]
-fn profile_intents_are_not_hardcoded() {
-    let (output, dir) = ask("leads", "who leads?", &[]);
+fn profile_entity_phrases_are_not_hardcoded() {
+    let (output, dir) = ask("leads", "who is the protagonist?", &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(
@@ -84,7 +86,7 @@ fn explicit_events_are_attested_with_pages() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(
-        stdout.contains("explicit deaths (source-attested)"),
+        stdout.contains("explicit deaths (source-attested"),
         "{stdout}"
     );
     assert!(stdout.contains("Paul — p1"), "{stdout}");
@@ -110,10 +112,10 @@ fn both_queries_intersect_entities_and_events() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("explicit deaths (source-attested)"),
+        stdout.contains("explicit deaths (source-attested"),
         "{stdout}"
     );
-    assert!(stdout.contains("of the main characters:"), "{stdout}");
+    assert!(stdout.contains("in both:"), "{stdout}");
     assert!(stdout.contains("Paul"), "{stdout}");
     assert!(stdout.contains("Alia"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
@@ -125,7 +127,7 @@ fn json_uses_generic_rows() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("\"entities\""), "{stdout}");
-    assert!(stdout.contains("\"events\""), "{stdout}");
+    assert!(stdout.contains("\"relations\""), "{stdout}");
     assert!(stdout.contains("\"intersection\""), "{stdout}");
     assert!(stdout.contains("\"status\":\"admitted\""), "{stdout}");
     assert!(stdout.contains("\"scope\""), "{stdout}");
@@ -169,9 +171,10 @@ fn bad_event_attestation_refuses() {
     let (text, profile) = setup("bad-event");
     fs::write(
         profile.join("events.tsv"),
-        "paul\tdeath\t1\tThis quote is not on the page\n",
+        "e_paul\tdeath\t1\tThis quote is not on the page\n",
     )
     .expect("events");
+    fs::write(profile.join("roles.tsv"), "e_paul\tpatient\tpaul\n").expect("roles");
     let output = Command::new(binary())
         .arg("ask")
         .arg(&text)
@@ -347,7 +350,7 @@ fn narrative_mismatch_refuses() {
     let source = fs::read_to_string(&path).expect("narrative");
     fs::write(
         &path,
-        source.replace("mention(alia, \"2\")", "mention(alia, \"99\")"),
+        source.replace("mention(alia, \"3\")", "mention(alia, \"99\")"),
     )
     .expect("narrative");
     let output = Command::new(binary())
@@ -361,6 +364,147 @@ fn narrative_mismatch_refuses() {
     assert_eq!(output.status.code(), Some(3));
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("mention mismatch for `alia`"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn possession_patient_and_agent_are_profile_driven() {
+    let (output, dir) = ask("possessed", "who was possessed in the story?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("possession events (source-attested; role: patient"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Alia — p3"), "{stdout}");
+    assert!(stdout.contains("agent=Paul"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+
+    let (output, dir) = ask("possessor", "who possessed Alia?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("possession events (source-attested; role: agent"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Paul — p3"), "{stdout}");
+    assert!(stdout.contains("patient=Alia"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn possession_filter_and_intersection() {
+    let (output, dir) = ask("possessed-by", "who was possessed by Paul?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("Alia — p3"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+
+    let (output, dir) = ask("possessed-died", "who was possessed and died?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("possession events (source-attested"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("explicit deaths (source-attested"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("in both: Alia"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn death_without_agent_role_refuses() {
+    let (output, dir) = ask("killed", "who killed Alia?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.contains("relation `death` has no agent role"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn duplicate_event_ids_refuse() {
+    let (text, profile) = setup("duplicate-event");
+    fs::write(
+        profile.join("events.tsv"),
+        "e_paul\tdeath\t1\tPaul is dead\ne_paul\tdeath\t1\tPaul is dead\n",
+    )
+    .expect("events");
+    fs::write(profile.join("roles.tsv"), "e_paul\tpatient\tpaul\n").expect("roles");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("duplicate event id `e_paul`"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn duplicate_role_bindings_refuse() {
+    let (text, profile) = setup("duplicate-role");
+    fs::write(
+        profile.join("roles.tsv"),
+        "e_paul\tpatient\tpaul\ne_paul\tpatient\talia\n",
+    )
+    .expect("roles");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("duplicate role `patient` for event `e_paul`"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn role_mismatch_against_corpus_refuses() {
+    let (text, profile) = setup("role-mismatch");
+    let narrative = fs::read_to_string(profile.join("narrative.rhl")).expect("narrative");
+    fs::write(
+        profile.join("narrative.rhl"),
+        narrative.replace(
+            "event_role(e_alia_possession, agent, paul)",
+            "event_role(e_alia_possession, agent, alia)",
+        ),
+    )
+    .expect("narrative");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who was possessed?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("event mismatch against profile"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

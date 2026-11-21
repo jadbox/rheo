@@ -4,6 +4,8 @@
 //! admitted clause. The gate admits only candidates whose page and quote match
 //! a source attestation; everything else is refused or out of scope.
 
+use std::collections::BTreeMap;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CandidateSource {
     Attestation,
@@ -40,6 +42,7 @@ pub struct Attestation {
     pub event: String,
     pub page: usize,
     pub quote: String,
+    pub roles: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +60,7 @@ pub fn gate(candidate: &Candidate, attestations: &[Attestation], end_page: usize
         };
     }
     for attestation in attestations {
-        if attestation.id == candidate.id
+        if (candidate.id.is_empty() || attestation.id == candidate.id)
             && attestation.event == candidate.event
             && attestation.page == candidate.page
             && normalize(&candidate.sentence).contains(&normalize(&attestation.quote))
@@ -113,6 +116,7 @@ mod tests {
             event: "death".to_string(),
             page: 183,
             quote: "That was Paul they killed".to_string(),
+            roles: BTreeMap::from([("patient".to_string(), "paul".to_string())]),
         }];
         assert_eq!(
             gate(&candidate(), &attestations, 191),
@@ -129,6 +133,7 @@ mod tests {
             event: "death".to_string(),
             page: 185,
             quote: "Alia struck the steps".to_string(),
+            roles: BTreeMap::from([("patient".to_string(), "alia".to_string())]),
         }];
         assert_eq!(
             gate(&candidate(), &attestations, 191),
@@ -145,6 +150,7 @@ mod tests {
             event: "death".to_string(),
             page: 183,
             quote: "That was Paul they killed".to_string(),
+            roles: BTreeMap::from([("patient".to_string(), "paul".to_string())]),
         }];
         assert_eq!(
             gate(&candidate(), &attestations, 180),

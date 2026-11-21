@@ -102,9 +102,9 @@ Minimum set:
 | `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, tool-probe inertness, and checked admission refusals. |
 | `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
-| `tests/ask.rs` | Ask pilot: profile-driven entity proxy and attested events; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, and bad-attestation refusals; profile intents; Hiley claims list/filter and spans; `ask --help`. |
+| `tests/ask.rs` | Ask pilot: profile-driven entity proxy and role-aware attested events; possession patient/agent and filters; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, bad-attestation, duplicate event/role, corpus role-mismatch, and missing-agent-role refusals; entity phrases; Hiley claims list/filter and spans; `ask --help`. |
 | `rheo-read/tests/hiley.rs` | K1 held-out reader: WordNet/VerbNet cue expansion, noun-phrase candidates, exact gate on Hiley pages 6–10; 11/11 recall, admission precision 1.0, spans 12/12; skips when local resources/text are absent. |
-| `tests/dune_narrative.rs` | Full Dune narrative corpus: 312 facts, 17 entities, 63 scenes, 6 events, all event fields, coverage 17/63/6. |
+| `tests/dune_narrative.rs` | Full Dune narrative corpus: 327 facts, 18 entities, 63 scenes, 7 events, all event fields, possession roles (patient Alia, agent Baron Harkonnen), coverage 18/63/7. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -913,10 +913,11 @@ rheo-agent: `--admit` and `--out` must be used together
 See
 [`decisions/0057-checked-admission.md`](./decisions/0057-checked-admission.md).
 
-### Ask (Phase L pilot)
+### Ask (Phase L/M pilot)
 
-`rheo-llm ask` is the pilot end-user surface. It supports two narrative shapes
-and a claims mode; other questions refuse.
+`rheo-llm ask` is the pilot end-user surface. It answers profile-declared
+relations over the profile roster and supports a claims mode; other questions
+refuse.
 
 ```text
 $ ./rheo-llm ask children-of-dune.pdf     "who are the main characters and who died by the end?"
@@ -928,18 +929,35 @@ explicit deaths (source-attested):
   - Namri — p151 — "Namri's body hit him"
   - Duncan Idaho — p167 — "Idaho sagged onto the blade"
   ...
-of the main characters: Duncan Idaho, Paul Atreides, Alia
+in both: Duncan Idaho, Paul Atreides, Alia
 caveats: "main" is a proxy; absence is not survival.
 ```
 
+The profile declares relations, cues, and roles; the CLI has no domain flags.
+
+```text
+$ ./rheo-llm ask children-of-dune.pdf "who was possessed in the story?"
+possession events (source-attested; role: patient):
+  - Alia — p79 — scope s24 (order 24) — "possessed by that cahueit of evil, the Baron Vladimir Harkonnen" [agent=Baron Harkonnen, patient=Alia]
+validation: ok
+
+$ ./rheo-llm ask children-of-dune.pdf "who possessed Alia?"
+  - Baron Harkonnen — p79 — ... [agent=Baron Harkonnen, patient=Alia]
+
+$ ./rheo-llm ask children-of-dune.pdf "who was possessed and died?"
+  ...
+in both: Alia
+validation: ok
+```
+
 The Dune profile is `corpora/profiles/dune/profile.tsv`; it names
-`characters.tsv`, `deaths.tsv`, `scenes.tsv`, and `narrative.rhl`. The narrative
-corpus has 312 facts: 17 entities, 63 scenes, 6 explicit events, and coverage
-17/63/6. Event attestations are verified on their cited pages; a missing quote
-refuses. Entity ranking is the profile's mention proxy, not an objective
-judgment. `--profile`, `--limit`, `--through-page`, and `--through-scope` are
-the generic controls; domain concepts are not CLI flags. Ask validates against
-`narrative.rhl` automatically; a mismatch refuses.
+`characters.tsv`, `events.tsv`, `roles.tsv`, `scenes.tsv`, and `narrative.rhl`.
+The narrative corpus has 327 facts: 18 entities, 63 scenes, 7 events, role
+bindings, and coverage 18/63/7. Event attestations are verified on their cited
+pages; a missing quote refuses. Entity ranking is the profile's mention proxy,
+not an objective judgment. `--profile`, `--limit`, `--through-page`, and
+`--through-scope` are the generic controls; domain concepts are not CLI flags.
+Ask validates against `narrative.rhl` automatically; a mismatch refuses.
 
 Claims mode uses exact engine facts and a lexicon:
 
@@ -951,7 +969,8 @@ claims:
 ```
 
 See
-[`decisions/0059-end-user-ask.md`](./decisions/0059-end-user-ask.md).
+[`decisions/0059-end-user-ask.md`](./decisions/0059-end-user-ask.md) and
+[`decisions/0062-role-aware-questions.md`](./decisions/0062-role-aware-questions.md).
 
 ### WordNet/VerbNet reader (K1)
 
