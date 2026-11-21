@@ -1,0 +1,493 @@
+//! Parser and AST for the `.rhl` fragment.
+//!
+//! v0.1 is function-free Datalog with:
+//! - typed constants and `?variables`;
+//! - positive rule bodies (stratified negation is R0.1);
+//! - strong negation in facts (`!p(...)`) for contradiction tests;
+//! - a mandatory `@src("...")` span on every fact and rule.
+//!
+//! The parser is line-oriented on purpose. The fragment is small, and a hand
+//! parser keeps the core dependency-free and the diagnostics readable.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Term {
+    Const(String),
+    Var(String),
+}
+
+impl Term {
+    pub fn is_var(&self) -> bool {
+        matches!(self, Self::Var(_))
+    }
+
+    pub fn as_var(&self) -> Option<&str> {
+        match self {
+            Self::Var(name) => Some(name),
+            Self::Const(_) => None,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Const(name) | Self::Var(name) => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Atom {
+    pub pred: String,
+    pub args: Vec<Term>,
+    pub negated: bool,
+}
+
+impl Atom {
+    pub fn arity(&self) -> usize {
+        self.args.len()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Span {
+    pub source: String,
+}
+
+impl Span {
+    pub fn new(source: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+        }
+    }
+}
+
+impl fmt::Display for Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "@src(\"{}\")", self.source)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fact {
+    pub atom: Atom,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub head: Atom,
+    pub body: Vec<Atom>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PredDecl {
+    pub name: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Program {
+    pub sorts: Vec<String>,
+    pub preds: Vec<PredDecl>,
+    pub facts: Vec<Fact>,
+    pub rules: Vec<Rule>,
+    pub queries: Vec<Atom>,
+}
+
+impl Program {
+    pub fn pred(&self, name: &str) -> Option<&PredDecl> {
+        self.preds.iter().find(|decl| decl.name == name)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl ParseError {
+    fn new(line: usize, message: impl Into<String>) -> Self {
+        Self {
+            line,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.line == 0 {
+            write!(f, "{}", self.message)
+        } else {
+            write!(f, "line {}: {}", self.line, self.message)
+        }
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+/// Parse a whole `.rhl` program.
+pub fn parse_program(input: &str) -> Result<Program, ParseError> {
+    let mut program = Program::default();
+    for (index, raw) in input.lines().enumerate() {
+        let line_no = index + 1;
+        let line = strip_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (keyword, rest) = split_keyword(line);
+        match keyword {
+            "sort" => program.sorts.push(parse_name_dot(rest, line_no)?),
+            "pred" => program.preds.push(parse_pred_decl(rest, line_no)?),
+            "fact" => program.facts.push(parse_fact(rest, line_no)?),
+            "rule" => program.rules.push(parse_rule(rest, line_no)?),
+            "query" => {
+                let atom = parse_atom_at(expect_dot(rest, line_no)?, line_no)?;
+                program.queries.push(atom);
+            }
+            other => {
+                return Err(ParseError::new(
+                    line_no,
+                    format!("unknown directive `{other}`"),
+                ));
+            }
+        }
+    }
+    validate_program(&program)?;
+    Ok(program)
+}
+
+/// Parse one ground query atom. A trailing `.` is accepted.
+pub fn parse_atom(input: &str) -> Result<Atom, ParseError> {
+    let value = input.trim().trim_end_matches('.').trim();
+    parse_atom_at(value, 1)
+}
+
+fn parse_name_dot(rest: &str, line: usize) -> Result<String, ParseError> {
+    let value = expect_dot(rest, line)?;
+    validate_ident(value, line)?;
+    Ok(value.to_string())
+}
+
+fn parse_pred_decl(rest: &str, line: usize) -> Result<PredDecl, ParseError> {
+    let value = expect_dot(rest, line)?;
+    let (name, args) = parse_call(value, line)?;
+    let args = if args.trim().is_empty() {
+        Vec::new()
+    } else {
+        split_top_level(args, ',')
+    };
+    for arg in &args {
+        validate_ident(arg.trim(), line)?;
+    }
+    Ok(PredDecl {
+        name: name.to_string(),
+        args: args.iter().map(|arg| arg.trim().to_string()).collect(),
+    })
+}
+
+fn parse_fact(rest: &str, line: usize) -> Result<Fact, ParseError> {
+    let (span, rest) = parse_src(rest, line)?;
+    let atom = parse_atom_at(expect_dot(rest, line)?, line)?;
+    Ok(Fact { atom, span })
+}
+
+fn parse_rule(rest: &str, line: usize) -> Result<Rule, ParseError> {
+    let (span, rest) = parse_src(rest, line)?;
+    let rest = expect_dot(rest, line)?;
+    let (head_str, body_str) = rest
+        .split_once(":-")
+        .ok_or_else(|| ParseError::new(line, "expected `:-` between head and body"))?;
+    let head = parse_atom_at(head_str, line)?;
+    if head.negated {
+        return Err(ParseError::new(line, "rule head must be positive"));
+    }
+    let body_parts = split_top_level(body_str, ',');
+    if body_parts.is_empty() || body_parts.iter().all(|part| part.trim().is_empty()) {
+        return Err(ParseError::new(line, "rule body is empty"));
+    }
+    let mut body = Vec::with_capacity(body_parts.len());
+    for part in body_parts {
+        let atom = parse_atom_at(part, line)?;
+        if atom.negated {
+            return Err(ParseError::new(
+                line,
+                "negated body literals are not implemented in v0.1",
+            ));
+        }
+        body.push(atom);
+    }
+    Ok(Rule { head, body, span })
+}
+
+fn parse_atom_at(value: &str, line: usize) -> Result<Atom, ParseError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(ParseError::new(line, "expected an atom"));
+    }
+    let (negated, value) = if let Some(rest) = value.strip_prefix('!') {
+        (true, rest.trim_start())
+    } else {
+        (false, value)
+    };
+    if value.is_empty() {
+        return Err(ParseError::new(line, "expected a predicate after `!`"));
+    }
+    let (pred, args) = parse_call(value, line)?;
+    let args = if args.trim().is_empty() {
+        Vec::new()
+    } else {
+        split_top_level(args, ',')
+    };
+    let mut terms = Vec::with_capacity(args.len());
+    for arg in args {
+        terms.push(parse_term(arg.trim(), line)?);
+    }
+    Ok(Atom {
+        pred: pred.to_string(),
+        args: terms,
+        negated,
+    })
+}
+
+fn parse_term(value: &str, line: usize) -> Result<Term, ParseError> {
+    if value.is_empty() {
+        return Err(ParseError::new(line, "empty argument"));
+    }
+    if let Some(name) = value.strip_prefix('?') {
+        validate_ident(name, line)?;
+        Ok(Term::Var(name.to_string()))
+    } else if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+        Ok(Term::Const(value[1..value.len() - 1].to_string()))
+    } else {
+        validate_ident(value, line)?;
+        Ok(Term::Const(value.to_string()))
+    }
+}
+
+fn parse_src(rest: &str, line: usize) -> Result<(Span, &str), ParseError> {
+    let rest = rest.trim_start();
+    let rest = rest
+        .strip_prefix("@src")
+        .ok_or_else(|| ParseError::new(line, "expected `@src(\"...\")`"))?;
+    let rest = rest
+        .trim_start()
+        .strip_prefix('(')
+        .ok_or_else(|| ParseError::new(line, "expected `(` after @src"))?;
+    let rest = rest
+        .trim_start()
+        .strip_prefix('"')
+        .ok_or_else(|| ParseError::new(line, "expected a quoted span after `@src(`"))?;
+    let end = rest
+        .find('"')
+        .ok_or_else(|| ParseError::new(line, "unterminated span"))?;
+    let source = rest[..end].to_string();
+    let rest = rest[end + 1..].trim_start();
+    let rest = rest
+        .strip_prefix(')')
+        .ok_or_else(|| ParseError::new(line, "expected `)` after the span"))?;
+    Ok((Span::new(source), rest.trim_start()))
+}
+
+fn parse_call(value: &str, line: usize) -> Result<(&str, &str), ParseError> {
+    let open = value
+        .find('(')
+        .ok_or_else(|| ParseError::new(line, "expected `(` after the predicate name"))?;
+    let close = value
+        .rfind(')')
+        .ok_or_else(|| ParseError::new(line, "expected `)`"))?;
+    if close != value.len() - 1 {
+        return Err(ParseError::new(line, "trailing text after `)`"));
+    }
+    let name = value[..open].trim();
+    validate_ident(name, line)?;
+    Ok((name, &value[open + 1..close]))
+}
+
+fn expect_dot(rest: &str, line: usize) -> Result<&str, ParseError> {
+    let trimmed = rest.trim();
+    let value = trimmed
+        .strip_suffix('.')
+        .ok_or_else(|| ParseError::new(line, "expected `.` at the end of the clause"))?;
+    Ok(value.trim())
+}
+
+fn validate_ident(value: &str, line: usize) -> Result<(), ParseError> {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return Err(ParseError::new(line, "expected an identifier"));
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err(ParseError::new(
+            line,
+            format!("`{value}` is not a valid identifier"),
+        ));
+    }
+    if !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        return Err(ParseError::new(
+            line,
+            format!("`{value}` is not a valid identifier"),
+        ));
+    }
+    Ok(())
+}
+
+fn strip_comment(line: &str) -> &str {
+    let mut in_string = false;
+    for (index, ch) in line.char_indices() {
+        match ch {
+            '"' => in_string = !in_string,
+            '%' if !in_string => return &line[..index],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn split_keyword(line: &str) -> (&str, &str) {
+    match line.find(char::is_whitespace) {
+        Some(index) => (&line[..index], line[index..].trim_start()),
+        None => (line, ""),
+    }
+}
+
+/// Split on a separator at parenthesis depth zero, outside quoted strings.
+fn split_top_level(value: &str, separator: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    for (index, ch) in value.char_indices() {
+        match ch {
+            '"' => in_string = !in_string,
+            '(' if !in_string => depth += 1,
+            ')' if !in_string => depth = depth.saturating_sub(1),
+            ch if ch == separator && depth == 0 && !in_string => {
+                parts.push(value[start..index].trim());
+                start = index + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(value[start..].trim());
+    parts
+}
+
+fn validate_program(program: &Program) -> Result<(), ParseError> {
+    for fact in &program.facts {
+        validate_atom(program, &fact.atom, "fact")?;
+        if fact.atom.args.iter().any(Term::is_var) {
+            return Err(ParseError::new(0, "facts must be ground"));
+        }
+    }
+    for rule in &program.rules {
+        validate_atom(program, &rule.head, "rule head")?;
+        for atom in &rule.body {
+            validate_atom(program, atom, "rule body")?;
+        }
+        let head_vars: BTreeSet<&str> = rule.head.args.iter().filter_map(Term::as_var).collect();
+        let body_vars: BTreeSet<&str> = rule
+            .body
+            .iter()
+            .flat_map(|atom| atom.args.iter())
+            .filter_map(Term::as_var)
+            .collect();
+        for var in head_vars {
+            if !body_vars.contains(var) {
+                return Err(ParseError::new(
+                    0,
+                    format!("head variable `?{var}` is not bound in the body"),
+                ));
+            }
+        }
+    }
+    for query in &program.queries {
+        validate_atom(program, query, "query")?;
+        if query.args.iter().any(Term::is_var) {
+            return Err(ParseError::new(0, "queries must be ground in v0.1"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_atom(program: &Program, atom: &Atom, what: &str) -> Result<(), ParseError> {
+    let Some(decl) = program.pred(&atom.pred) else {
+        return Err(ParseError::new(
+            0,
+            format!("{what} uses undeclared predicate `{}`", atom.pred),
+        ));
+    };
+    if decl.args.len() != atom.args.len() {
+        return Err(ParseError::new(
+            0,
+            format!(
+                "{what} `{}` has arity {}, expected {}",
+                atom.pred,
+                atom.args.len(),
+                decl.args.len()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROGRAM: &str = r#"
+        sort agent.
+        sort document.
+        pred possess(agent, artifact).
+        pred unsigned(document).
+        pred sign(agent, document).
+
+        fact @src("ch2:p03") possess(bob, seal).
+        fact @src("ch1:p14") unsigned(treaty).
+        rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
+        query sign(bob, treaty).
+    "#;
+
+    #[test]
+    fn parses_the_fragment() {
+        let program = parse_program(PROGRAM).unwrap();
+        assert_eq!(program.sorts, vec!["agent", "document"]);
+        assert_eq!(program.facts.len(), 2);
+        assert_eq!(program.rules.len(), 1);
+        assert_eq!(program.queries.len(), 1);
+        assert_eq!(program.preds.len(), 3);
+    }
+
+    #[test]
+    fn facts_require_a_span() {
+        let input = "pred p(agent).\nfact p(bob).";
+        let error = parse_program(input).unwrap_err();
+        assert!(error.to_string().contains("@src"));
+    }
+
+    #[test]
+    fn rejects_an_unbound_head_variable() {
+        let input = "pred p(agent).\npred q(agent).\nrule @src(\"x\") p(?x) :- q(bob).";
+        let error = parse_program(input).unwrap_err();
+        assert!(error.to_string().contains("not bound"));
+    }
+
+    #[test]
+    fn rejects_an_undeclared_predicate() {
+        let input = "fact @src(\"x\") p(bob).";
+        let error = parse_program(input).unwrap_err();
+        assert!(error.to_string().contains("undeclared"));
+    }
+
+    #[test]
+    fn parses_a_ground_query() {
+        let atom = parse_atom("sign(bob, treaty).").unwrap();
+        assert_eq!(atom.pred, "sign");
+        assert_eq!(atom.args.len(), 2);
+        assert!(!atom.negated);
+    }
+}

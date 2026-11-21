@@ -1,0 +1,33 @@
+% Gold fragment: the <a> element from the HTML5 Pocket Reference, pages 14-16.
+% Hand-authored so the engine is tested independently of a translator.
+
+sort element.
+sort attribute.
+sort category.
+sort context.
+sort content.
+
+pred element(element).
+pred attr(element, attribute).
+pred category(element, category).
+pred context(element, context).
+pred content(element, content).
+pred link_element(element).
+pred interactive_element(element).
+
+fact @src("html5:p14") element(a).
+fact @src("html5:p15") attr(a, href).
+fact @src("html5:p15") attr(a, hreflang).
+fact @src("html5:p14") category(a, flow_content).
+fact @src("html5:p14") category(a, phrasing_content).
+fact @src("html5:p14") category(a, interactive_content).
+fact @src("html5:p14") context(a, phrasing_content_expected).
+fact @src("html5:p14") content(a, transparent).
+
+rule @src("html5:p15") link_element(?e) :- element(?e), attr(?e, href).
+rule @src("html5:p14") interactive_element(?e) :- element(?e), category(?e, interactive_content).
+
+query link_element(a).
+query interactive_element(a).
+query link_element(abbr).
+query attr(a, href).

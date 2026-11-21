@@ -1,0 +1,37 @@
+//! Rheo-LLM: exact, provenance-native reasoning over a discourse complex.
+//!
+//! The core is a function-free Datalog engine with a proof DAG, discourse
+//! spans, and a three-level provenance tier. The geometric Clifford stratum is
+//! optional and lives behind a feature gate.
+//!
+//! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).
+//! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
+
+pub mod canonical;
+pub mod complex;
+pub mod proof;
+pub mod reason;
+pub mod syntax;
+
+pub use canonical::{GroundAtom, fnv1a64, ground};
+pub use complex::{Complex, FactSupport, Tier};
+pub use proof::{NodeId, ProofGraph, ProofNode, Support};
+pub use reason::{Answer, Knowledge, Stats, evaluate};
+pub use syntax::{
+    Atom, Fact, ParseError, PredDecl, Program, Rule, Span, Term, parse_atom, parse_program,
+};
+
+/// The shared algebra tolerance. Kept as a compile-time link check: the
+/// reasoner reads the same `rheo-algebra` crate the engine does.
+pub const SHARED_EPS: f32 = rheo_algebra::EPS;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shares_the_engine_algebra() {
+        assert_eq!(super::SHARED_EPS, 1.0e-5);
+        let mut graph = rheo_algebra::Adjacency::new(2);
+        graph.add_edge(0, 1).unwrap();
+        assert_eq!(graph.component_count(), 1);
+    }
+}

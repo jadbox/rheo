@@ -1,0 +1,8 @@
+% The engine never merges the two sides. A query returns both proofs.
+
+pred p(agent).
+
+fact @src("source:a") p(bob).
+fact @src("source:b") !p(bob).
+
+query p(bob).

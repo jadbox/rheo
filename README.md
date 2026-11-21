@@ -1,0 +1,109 @@
+# rheo-llm
+
+Exact, provenance-native reasoning over a discourse complex.
+
+`rheo-llm` turns a book or manual into a canonical set of facts and rules,
+answers multi-hop queries with a checkable proof and source spans, and returns
+`Unknown` when the premises are missing. It is not a neural language model: it
+has no learned weights and no next-token distribution.
+
+**Status:** v0.1 scaffold. The flat reasoner works on small programs; the
+intervals, retraction, certificates, and scale gates are in
+[`tasks.md`](./tasks.md).
+
+## Quick start
+
+```bash
+cd ~/github/jadbox/implicate_order/rheo-llm
+cargo test
+
+cargo run -- examples/sign.rhl
+cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
+cargo run -- examples/sign.rhl -p "sign(alice, treaty)"   # exit 1
+cargo run -- examples/contradiction.rhl                   # exit 2
+cargo run -- examples/sign.rhl --stats
+```
+
+Example output:
+
+```text
+sign(bob,treaty)  [inferred by rule #0 @src("ch2:p08")]
+  possess(bob,seal)  [observed @src("ch2:p03")]
+  unsigned(treaty)  [observed @src("ch1:p14")]
+```
+
+## The fragment
+
+Function-free Datalog with mandatory spans:
+
+```prolog
+sort agent.
+sort artifact.
+sort document.
+
+pred possess(agent, artifact).
+pred unsigned(document).
+pred sign(agent, document).
+
+fact @src("ch1:p14") unsigned(treaty).
+fact @src("ch2:p03") possess(bob, seal).
+fact @src("ch4:p19") !possess(alice, seal).
+
+rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
+
+query sign(bob, treaty).
+```
+
+Rules are range-restricted; variables are `?name`; strong negation is allowed
+in facts; facts and rules require `@src("...")`. The scaffold rejects negated
+body literals, nested terms, equality, and aggregates.
+
+## Design
+
+One complex, two projections, one order, one ledger:
+
+- **One complex:** terms, facts, rule applications, and a proof DAG.
+- **Two projections:** `Q = 0` symbolic incidence (the default) and `Q = g`
+  geometric PGA (feature-gated).
+- **One order:** the discourse span, with validity intervals.
+- **One ledger:** tier, support set, and a checkable certificate.
+
+Read [`docs/whitepaper.md`](./docs/whitepaper.md) for the full design and
+[`docs/philosophy.md`](./docs/philosophy.md) for the inherited ontology.
+
+## Layout
+
+```text
+src/syntax.rs      parser and AST for .rhl
+src/canonical.rs   ground atoms, canonical keys, stable hashes
+src/complex.rs     fact set, tiers, spans, term graph
+src/proof.rs       proof DAG, renderer, verifier
+src/reason.rs      closure and answers
+src/bin/rheo-llm.rs
+examples/          small .rhl programs
+tests/             integration tests
+docs/              whitepaper, testing plan, philosophy
+scripts/           corpus preparation
+corpora/           local, git-ignored data (empty in the repo)
+```
+
+## Relationship to dzog3d
+
+The project consumes the shared algebra by path:
+
+```toml
+rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
+```
+
+It does not depend on `rheo-dzog`, the renderer, `wgpu`, or `bevy`. The graphics
+workspace is read-only from here; see [`AGENTS.md`](./AGENTS.md).
+
+## Testing
+
+Start with the synthetic and book gold sets in [`docs/testing.md`](./docs/testing.md).
+The Kiwix `wikipedia_en_top_nopic` ZIM is about **2.75 GB** and is for scale and
+translator robustness, not truth gold. It is never committed.
+
+## License
+
+MIT OR Apache-2.0.

@@ -1,0 +1,56 @@
+# Corpora
+
+Local data only. Nothing here is committed except this README and the example
+manifest.
+
+## Books
+
+Source PDFs live outside the repo:
+
+```text
+~/Downloads/books/the-practice-of-dzogchen.pdf                     (245 pages, image scan)
+~/Downloads/books/The_Undivided_universe.pdf                       (407 pages, image scan)
+~/Downloads/books/Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf (184 pages, text)
+```
+
+Prepare text:
+
+```bash
+scripts/prepare-books.sh
+```
+
+The first two are scans; `pdftotext` returns only form feeds. Use
+`scripts/ocr-books.sh --pages 1-30` for a small OCR window, or install
+`ocrmypdf` for a full pass. The HTML5 Pocket Reference extracts cleanly and is
+the recommended first book.
+
+## Kiwix ZIM
+
+```bash
+scripts/fetch-zim.sh --dry-run   # print the latest URL and size
+scripts/fetch-zim.sh --yes       # download
+```
+
+The latest checked `wikipedia_en_top_nopic` file is about **2.75 GB**. Store it
+under `/mnt/storage/opencode/rheo-llm/zim` (or another local data directory),
+never in the repository. `zimdump` / `zimsearch` come from `zim-tools`; they are
+not required for the scaffold.
+
+The ZIM is for scale and translator robustness. It is not a truth gold set.
+
+## Manifest
+
+Copy `manifest.example.toml` to `manifest.toml` and fill in the paths and
+checksums. `manifest.toml` is git-ignored. The manifest records:
+
+- corpus name and absolute path;
+- file size, SHA-256, and retrieval date;
+- the extracted-text path, if any;
+- the fixed subset/seed for a ZIM run.
+
+## Hygiene
+
+- Do not commit PDFs, ZIM files, OCR output, extracted text, or `.rheom` models.
+- Keep a fixed subset and a fixed seed for any ZIM measurement.
+- Record the corpus date and hash in every gate report.
+- Prune old extractions when the verdict is already in `tasks.md`.

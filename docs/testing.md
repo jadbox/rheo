@@ -1,0 +1,160 @@
+# Testing plan
+
+**Status:** v0.1 (2026-11-20). Start synthetic; add books when the flat reasoner
+is exact; add the ZIM only for scale. A corpus never becomes a gate by being
+large.
+
+## Principles
+
+1. **Synthetic first.** A hand-written program with a known closure isolates the
+   engine from the translator.
+2. **Two error budgets.** Translator precision/recall and engine accuracy are
+   measured separately and multiplied. Never report one number for both.
+3. **Closure, not anecdotes.** The gold set is a set of derivable atoms, not a
+   list of impressive answers.
+4. **Provenance is part of the answer.** An answer without a span or a checking
+   certificate fails.
+5. **Abstention is a result.** `Unknown` with the missing atom is correct when
+   the premise is absent; it is not a failure to hide.
+6. **Store corpora outside the repo.** PDFs, OCR text, ZIM files, and `.rheom`
+   models are local and git-ignored.
+
+## Tier 0 — unit and integration (now)
+
+```bash
+cargo test
+```
+
+Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
+term graph, proof render/verify, closure, determinism, CLI exit codes.
+
+A gate is a test with a recorded number. Current: **20 unit + 4 integration**
+pass.
+
+## Tier 1 — synthetic gold programs (now, growing)
+
+`tests/gold/*.rhl` — hand-written programs with `query` lines. Each program has
+a companion `*.expected` file listing the expected answer and tier per query.
+
+Minimum set:
+
+| Fixture | What it proves |
+|---|---|
+| `sign.rhl` | Two-premise join, observed→inferred. |
+| `contradiction.rhl` | The two sides never merge. |
+| `unknown.rhl` | A missing premise names the missing atom. |
+| `recursive.rhl` | A transitive closure terminates and is exact. |
+| `cycle.rhl` | A cyclic rule set reaches a fixpoint. |
+| `alias.rhl` | Entity merge is idempotent and order-independent (R2). |
+| `temporal.rhl` | `unsigned` → `signed` is an interval boundary, not a contradiction (R3). |
+| `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
+| `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
+| `spans.rhl` | Every fact/rule cites a source span. |
+
+The gate for a fixture is the closure hash, the answer set, and the proof check,
+not the prose in the file.
+
+## Tier 2 — the three books
+
+The books are local references; never commit them.
+
+| Book | Pages | Text status | Use |
+|---|---:|---|---|
+| `the-practice-of-dzogchen.pdf` | 245 | **Image scan**; `pdftotext` yields form feeds | Definitional/conceptual gold; OCR first. |
+| `The_Undivided_universe.pdf` | 407 | **Image scan**; `pdftotext` yields form feeds | Dense multi-hop; OCR first. |
+| `Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf` | 184 | Text extractable (261 KB) | Structured facts/rules; start here. |
+
+### Prepare text
+
+```bash
+scripts/prepare-books.sh          # pdftotext into corpora/text/ (git-ignored)
+scripts/ocr-books.sh --pages 1-30 # optional OCR for the two scans
+```
+
+`prepare-books.sh` reports empty extraction and points at `ocr-books.sh`.
+`ocr-books.sh` uses `pdftoppm` + `tesseract`; it is slow, so default to a small
+page range and expand only when the gold set needs it.
+
+### Gold fragments
+
+Do not translate a whole book first. Take one chapter, write a `.rhl` fragment
+by hand, and list 10–30 queries with expected answers, tiers, and spans. This
+tests the engine independently of the translator.
+
+Start with the HTML5 Pocket Reference, chapters 1–3: it has short, declarative
+sections with clear terms and few coreference chains. Then OCR one chapter of
+each scanned book. The goal is 30 questions per book, not full coverage.
+
+Gold format:
+
+```text
+tests/gold/html5-ch1.rhl
+tests/gold/html5-ch1.queries   # one query per line
+tests/gold/html5-ch1.expected  # proven:<tier>:<span> | unknown:<missing> | contradiction
+```
+
+The exact format is settled in R0.1; the current scaffold uses `query` lines in
+the `.rhl` file.
+
+### Book metrics
+
+- Closure exactness against the hand-authored fragment.
+- Citation precision: the cited span contains the clause's terms.
+- Abstention: a query whose premise is removed returns `Unknown` and names the
+  missing atom.
+- Ingest time, query p50/p95/p99, peak RSS.
+
+## Tier 3 — Kiwix ZIM (later, scale only)
+
+`wikipedia_en_top_nopic` is a large offline Wikipedia snapshot. It is useful for
+ingest throughput, memory, and translator robustness. It is **not** a truth gold
+set.
+
+- Latest checked: `wikipedia_en_top_nopic_2026-09.zim`, **2,745,850,723 bytes**
+  (about 2.75 GB).
+- Store it under `/mnt/storage/opencode/rheo-llm/zim` or another local data
+  directory. Never commit it.
+- Tools: `zimdump` / `zimsearch` from `zim-tools` (install with
+  `paru -S zim-tools`). They are not assumed installed.
+- Download with `scripts/fetch-zim.sh`; it prints the size and requires `--yes`.
+- Extract a fixed subset (e.g., 1,000 articles) with a fixed seed. Record the
+  ZIM date and the subset hash.
+- Metrics: articles/minute, clauses/article, refusal rate, peak RSS, query
+  latency. No accuracy claim without a gold set.
+
+Recommended order: do not download the ZIM until the synthetic and book gates
+are green. The 2.75 GB is not a substitute for a gold set.
+
+## Tier 4 — baselines
+
+| Baseline | What it measures |
+|---|---|
+| Flat Datalog (this engine, R1) | The correctness and latency floor. |
+| BM25 over clause text | Retrieval without structure. |
+| Graph BFS over the term graph | Reachability without rules. |
+| Optional frontier LLM | Accuracy ceiling on paraphrase, not a latency gate. |
+
+A new abstraction must beat the relevant baseline on a measured metric; if it
+does not, record the loser and delete the abstraction.
+
+## Report format
+
+For every gate, record:
+
+```text
+corpus: <name and size>
+machine: <CPU, RAM, OS>
+command: <exact command>
+result: <exact match, citation precision, abstention, p50/p95/p99, RSS>
+state hash: <hex>
+proof hash: <hex>
+verdict: pass | fail | not run
+```
+
+No aggregate score that hides a failing partition.
+
+## What not to test yet
+
+Full natural-language understanding; defaults and "usually"; aggregates;
+function symbols; equality axioms; negative heads; GPU; mmap; the REPL. These
+are later features with their own gates.

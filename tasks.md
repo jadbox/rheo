@@ -1,0 +1,167 @@
+# Tasks
+
+**Status (2026-11-20): v0.1 scaffold.** This is a separate project from
+`dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
+graphics file is touched.
+
+A task is done only when its gate is measured and its evidence is recorded.
+Planning targets are labelled as targets.
+
+## Guardrails
+
+- **Do not modify `../dzog3d`** — including `rheo-algebra`, `rheo-dzog`, the
+  renderer, or the graphics tests — unless the user explicitly asks. The
+  graphics engine has active work.
+- The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.
+- Corpora (PDFs, ZIM, extracted text, `.rheom`) are local and git-ignored.
+- `rheo-llm` is the working name; `rheo-reason` is an open rename.
+- Every gate runs in CI; a gate that needs a human eye is advisory.
+
+## Current state
+
+The scaffold is a vertical slice, not the R1 gate.
+
+**Implemented**
+
+- `src/syntax.rs`: line parser for `sort`, `pred`, `fact`, `rule`, `query`;
+  mandatory `@src("...")` on facts and rules; strong negation in facts; positive
+  bodies; range restriction; arity/schema validation; comment stripping.
+- `src/canonical.rs`: ground atoms, canonical keys, FNV-1a content hash.
+- `src/complex.rs`: canonical fact set, tier join, support spans, contradiction
+  primitive, term co-occurrence graph via `rheo_algebra::Adjacency`, state hash.
+- `src/proof.rs`: proof DAG, tree renderer, structural verification, proof hash.
+- `src/reason.rs`: naive fixpoint closure, proof recording, `Proven` / `Unknown`
+  / `Contradiction`.
+- `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--stats`, exit
+  codes 0/1/2/3.
+- `examples/sign.rhl`, `examples/contradiction.rhl`.
+- 20 unit tests + 4 integration tests pass; the CLI demo prints a proof tree.
+
+**Not implemented yet**
+
+- Discourse intervals (`valid ... @src(...) .. @src(...)`) and `--as-of`.
+- Stratified negation-as-failure in bodies; the parser refuses it.
+- Semi-naive evaluation; tabling; certificate `check` command; retraction;
+  `audit`; `--json`; `--proof`.
+- 10k-clause scale, latency, and RAM measurements.
+- Translator contract and gold corpus.
+- Geometric feature.
+
+## The ladder
+
+| Phase | Deliverable | Gate | Status |
+|---|---|---|---|
+| **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
+| **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Scaffold** |
+| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | Planned |
+| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Planned |
+| **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
+| **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; refusal rate on out-of-fragment; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span | Planned |
+| **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | Planned |
+
+**R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
+stop; the algebraic superstructure will not save it.
+
+## R0 details
+
+**Done in the scaffold**
+
+- [x] Line parser and AST for the v0.1 fragment.
+- [x] `@src` required on `fact` and `rule`; error otherwise.
+- [x] Strong negation in facts (`!p(...)`).
+- [x] Positive rule bodies; range restriction.
+- [x] Predicate declarations and arity checks.
+- [x] Deterministic parsing order.
+- [x] Unit tests for parse, span, unbound head, undeclared predicate, ground query.
+
+**Open**
+
+- [ ] `valid ... @src(...) .. @src(...)` syntax and interval representation.
+- [ ] Stratified negation-as-failure; reject non-stratified programs.
+- [ ] Canonical variable renaming for rule identity.
+- [ ] Quoted constants with escapes; sort validation.
+- [ ] Line numbers for schema errors (currently schema errors have no line).
+- [ ] Gold corpus: 20 synthetic `.rhl` programs with known closures.
+- [ ] A parser test for every refusal path.
+
+**Gate.** 100% round-trip on the gold corpus; every invalid clause rejected with
+a diagnostic; every fact/rule has a span.
+
+**Falsifier.** Any silently accepted invalid clause; any clause without a span;
+any non-terminating program accepted by the fragment.
+
+## R1 details
+
+**Done in the scaffold**
+
+- [x] Naive fixpoint closure with a proof DAG.
+- [x] `Proven` / `Unknown` / `Contradiction` answers.
+- [x] Three-tier provenance (`Observed`, `Inferred`, `Predicted`), support spans.
+- [x] Term co-occurrence graph via `rheo_algebra::Adjacency`.
+- [x] Deterministic `state_hash` and `proof_hash`.
+- [x] CLI `-p`, `--stats`, exit codes.
+- [x] Integration tests for the CLI and the examples.
+
+**Open**
+
+- [ ] Semi-naive evaluation with a delta worklist.
+- [ ] Tabled backward chaining for queries.
+- [ ] `rheo-llm check <certificate>` independent verifier.
+- [ ] `audit` command: closure, orphan terms, span resolution, contradictions.
+- [ ] Retraction: over-delete + rederive; state hash equality.
+- [ ] `--json` output.
+- [ ] 10k-clause benchmark: ingest, p50/p95/p99 query, peak RSS.
+- [ ] Ablation: naive vs. semi-naive vs. tabled.
+
+**Gate.** Gold closure exact; 100% `Unknown` on queries whose only support is
+masked; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms,
+RAM <50 MB; two runs byte-identical.
+
+**Falsifier.** Any unsound answer; any `Unknown` on an answerable query; any
+panic; any non-deterministic output.
+
+## Testing
+
+The corpus and gate plan is [`docs/testing.md`](./docs/testing.md). The short
+version:
+
+1. **Synthetic** `.rhl` programs with known closures (now).
+2. **Hand-authored gold fragments** for the HTML5 Pocket Reference (text
+   extractable now); the other two books are scanned and need OCR.
+3. **Kiwix ZIM** `wikipedia_en_top_nopic` (about **2.75 GB**) for scale and
+   translator robustness, not truth gold.
+4. **Baselines**: flat Datalog (this engine), BM25, graph BFS; an LLM only as an
+   accuracy ceiling.
+
+## Evidence log
+
+| Date | Evidence |
+|---|---|
+| 2026-11-20 | Path dependency compiles `rheo-algebra v0.2.0` from `../dzog3d/crates/rheo-algebra`. |
+| 2026-11-20 | `cargo test`: **20 unit + 4 integration** pass. |
+| 2026-11-20 | CLI demo: `sign(bob,treaty)` inferred with a two-premise proof; unknown exits 1; contradiction exits 2. |
+| 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
+| 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
+
+## Open decisions
+
+1. **Name.** Keep `rheo-llm` or rename to `rheo-reason`? Decide before the first
+   public commit.
+2. **`Origin`.** Move `Origin`/provenance into `rheo-algebra`? This requires a
+   coordinated change in `dzog3d`; do it only with the graphics gates green.
+3. **Corpora.** OCR the two scanned books, or start with the HTML5 reference and
+   synthetic corpora? Recommended: start with the HTML5 reference; OCR later.
+4. **ZIM.** Download the full 2.75 GB top_nopic, or start with a small topical
+   ZIM? Recommended: no download until the synthetic and book gates are green.
+5. **Format.** Start with a deterministic JSON/`serde` `.rheom`; mmap only if a
+   measured load-time gate demands it.
+
+## Do not
+
+- Do not edit `../dzog3d` to make this project compile.
+- Do not commit PDFs, ZIM files, extracted text, or `.rheom` models.
+- Do not add `wgpu`, `bevy`, or `rheo-dzog` to the core dependencies.
+- Do not put a Clifford type on the default reasoning path.
+- Do not call spider fusion on propositions, a groupoid on entailment, or PGA
+  meet/join on syntactic unification.

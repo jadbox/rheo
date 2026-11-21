@@ -1,0 +1,17 @@
+% A small discourse fragment: Bob can sign the treaty because he holds the
+% seal and the treaty is still unsigned.
+
+sort agent.
+sort artifact.
+sort document.
+
+pred possess(agent, artifact).
+pred unsigned(document).
+pred sign(agent, document).
+
+fact @src("ch1:p14") unsigned(treaty).
+fact @src("ch2:p03") possess(bob, seal).
+
+rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
+
+query sign(bob, treaty).

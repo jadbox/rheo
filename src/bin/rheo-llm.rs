@@ -1,0 +1,158 @@
+//! `rheo-llm` CLI.
+//!
+//! v0.1:
+//!   rheo-llm <file.rhl> -p "sign(bob, treaty)"
+//!   rheo-llm <file.rhl> --stats
+//!   rheo-llm <file.rhl>            # answers the `query` lines
+//!
+//! Exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error.
+
+use rheo_llm::{Answer, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program};
+use std::collections::BTreeMap;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("rheo-llm: {message}");
+            ExitCode::from(3)
+        }
+    }
+}
+
+fn run() -> Result<ExitCode, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        print_help();
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let mut path: Option<String> = None;
+    let mut query: Option<String> = None;
+    let mut stats = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--help" | "-h" => {
+                print_help();
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--stats" => {
+                stats = true;
+                index += 1;
+            }
+            "-p" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`-p` requires a query".to_string())?;
+                query = Some(value.clone());
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("multiple input files".to_string());
+                }
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+
+    let path = path.ok_or_else(|| "missing input file; see --help".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
+    let knowledge = evaluate(&program)?;
+
+    if stats {
+        print_stats(&knowledge);
+    }
+
+    let queries: Vec<GroundAtom> = if let Some(query) = query {
+        vec![ground_query(&query)?]
+    } else {
+        let mut out = Vec::with_capacity(program.queries.len());
+        for atom in &program.queries {
+            if atom.args.iter().any(Term::is_var) {
+                return Err("`query` lines must be ground in v0.1".to_string());
+            }
+            let grounded = ground(atom, &BTreeMap::new())
+                .ok_or_else(|| "`query` lines must be ground in v0.1".to_string())?;
+            out.push(grounded);
+        }
+        out
+    };
+
+    if queries.is_empty() {
+        if !stats {
+            print_stats(&knowledge);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let mut exit = 0u8;
+    for query in &queries {
+        match knowledge.answer(query) {
+            Answer::Proven { tier: _, root } => {
+                // The proof root already carries the atom, tier, and span.
+                print!("{}", knowledge.proofs.render(root));
+            }
+            Answer::Unknown { missing } => {
+                println!("{}  [unknown]", query.key());
+                println!("  missing: {}", missing.key());
+                exit = exit.max(1);
+            }
+            Answer::Contradiction { positive, negative } => {
+                println!("{}  [contradiction]", query.key());
+                println!("  positive:");
+                print!("{}", knowledge.proofs.render(positive));
+                println!("  negative:");
+                print!("{}", knowledge.proofs.render(negative));
+                exit = exit.max(2);
+            }
+        }
+    }
+    Ok(ExitCode::from(exit))
+}
+
+fn ground_query(input: &str) -> Result<GroundAtom, String> {
+    let atom = parse_atom(input).map_err(|error| error.to_string())?;
+    if atom.args.iter().any(Term::is_var) {
+        return Err("query must be ground in v0.1".to_string());
+    }
+    ground(&atom, &BTreeMap::new()).ok_or_else(|| "query must be ground in v0.1".to_string())
+}
+
+fn print_stats(knowledge: &Knowledge) {
+    let stats = &knowledge.stats;
+    println!(
+        "facts: {} (observed {}, inferred {})",
+        stats.facts, stats.observed, stats.inferred
+    );
+    println!("rules: {}", stats.rules);
+    println!("iterations: {}", stats.iterations);
+    println!("term components: {}", stats.term_components);
+    println!("state hash: {:016x}", knowledge.state_hash());
+    println!("proof hash: {:016x}", knowledge.proof_hash());
+}
+
+fn print_help() {
+    println!(
+        "rheo-llm — exact, provenance-native reasoning over a discourse complex\n\
+         \n\
+         Usage:\n\
+           rheo-llm <file.rhl> -p \"<ground query>\"\n\
+           rheo-llm <file.rhl> --stats\n\
+           rheo-llm <file.rhl>\n\
+         \n\
+         Options:\n\
+           -p <query>   answer one ground query\n\
+           --stats      print fact, rule, timing, and hash counts\n\
+           -h, --help   show this help\n\
+         \n\
+         Exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error."
+    );
+}

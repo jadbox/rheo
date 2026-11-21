@@ -1,0 +1,391 @@
+# Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
+
+**Status:** v0.1 design and scaffold (2026-11-20). This is the authoritative
+design for `rheo-llm`. The current code implements the R0/R1 scaffold; the
+measured gates live in [`tasks.md`](../tasks.md).
+
+> **One complex, two projections, one order, one ledger.**
+> A fact is a distinction; a rule is its flux; a query is an observer
+> idempotent; a proof is the shadow it casts.
+> Form, not magnitude. Observed never upgrades; inference is labelled; unknown
+> abstains.
+
+---
+
+## 1. Purpose and boundary
+
+`rheo-llm` is an exact, provenance-native reasoner over discourse. It turns a
+book, manual, or notes into a canonical complex of facts and rules, answers
+multi-hop queries with a checkable proof and source spans, and returns `Unknown`
+when the premises are missing.
+
+It is **not** a neural language model. It has no learned weights and no
+next-token distribution. A separate translator may convert surface text into
+the `.rhl` fragment; that translator is measured independently.
+
+The project is separate from the graphics engine:
+
+- it lives at `implicate_order/rheo-llm`;
+- it consumes `../dzog3d/crates/rheo-algebra` **by path**, read-only;
+- it does not depend on `rheo-dzog`, `rheo-dzog-render`, `wgpu`, or `bevy`;
+- no change here may require a change in `dzog3d`. If the shared algebra must
+  grow, the change is proposed and measured in `dzog3d` first.
+
+The unity with the renderer is **the algebra and the provenance law**, not a
+shared runtime complex. The renderer's `HolonComplex` and the reasoner's
+discourse complex are two instantiations of one design: regions, contact,
+provenance, and one resolution order.
+
+---
+
+## 2. Diagnosis
+
+A neural LLM stores what it was told and what it guessed in the same weights.
+There is no causal boundary between an observed sentence and a fluent
+completion. Retrieval-augmented generation adds surface similarity, not a
+contradiction algebra: "A caused B" and "B caused A" are close in embedding
+space and opposite in logic.
+
+Classical Prolog is not the answer either, but the usual critique is a
+strawman. Tabling (SLG) handles cyclic search; Datalog's semi-naive evaluation
+handles termination; CLP(R) handles continuous constraints. The missing pieces
+are:
+
+1. **provenance-native retraction** — removing a premise must remove exactly
+   the facts that depended on it;
+2. **canonical compaction** — duplicate and subsumed clauses must collapse
+   without changing the closure;
+3. **a checkable proof** — every answer is a certificate, not a trace of
+   prose;
+4. **an honest abstention** — a missing premise is named, not filled in.
+
+`rheo-llm` is built around those four, not around a new syntax for its own
+sake.
+
+---
+
+## 3. One complex
+
+```text
+C = (T, F, R, ∂)
+
+T : terms             0-cells   typed constants; canonical ids
+F : facts             1-cells   oriented, signed, interval-labelled
+R : rule applications 2-cells   premises -> conclusion; rule id, bindings, spans
+∂ : boundary          proof DAG premises and conclusion of each application
+```
+
+A **fact** is an oriented distinction between terms. Its **negation** is the
+same distinction with reversed orientation. A **rule application** is a proof
+node (a hyperedge) whose boundary is its premises and its conclusion. A
+**proof** is a sub-DAG whose boundary is the query and the asserted facts. A
+**contradiction** is a fact and its negation on the same interval; the two
+proof DAGs are the certificate.
+
+The **discourse circuit** is the span-ordered sequence of clauses. The **proof
+DAG** is its dependency closure. They are two readings of one `State`; there is
+no separate circuit structure, knowledge graph, and trace.
+
+---
+
+## 4. Two projections
+
+```text
+Q = 0   symbolic projection   incidence/exterior algebra on the term complex
+        negation = orientation; proof = chain; compaction = canonical id
+Q = g   geometric projection  Cl(V, g) / PGA over region/frame vectors
+        constraint = subspace; meet = ∧; join = ∨; transport = rotor
+```
+
+The metric is the projection. The symbolic stratum is the degenerate case
+(`v² = 0`), where distinctions are formal and nothing is measured. The geometric
+stratum is the case where the scene supplies a metric over region/frame vectors.
+Both are Clifford constructions, over different data; neither is a second
+ontology.
+
+The default engine is `Q = 0`. Its implementation is an incidence complex over
+integer ids and bitsets, not a multivector: the Clifford reading is the
+justification, not a runtime cost. The geometric stratum is a **feature**, not
+the foundation. If it does not beat a numeric baseline, it can be deleted
+without touching the reasoner.
+
+What this forbids, by construction:
+
+- no spider fusion on propositions — copy/merge applies to terms;
+- no groupoid composition for entailment — proofs are a directed DAG;
+- no PGA meet/join for syntactic unification — that is a separate stratum;
+- no Clifford type on the default path.
+
+---
+
+## 5. The fragment
+
+v0.1 is function-free Datalog with spans and intervals:
+
+```prolog
+sort agent.
+sort document.
+sort artifact.
+
+pred possess(agent, artifact).
+pred unsigned(document).
+pred sign(agent, document).
+
+fact @src("ch1:p14") unsigned(treaty).
+fact @src("ch2:p03") possess(bob, seal).
+fact @src("ch4:p19") !possess(alice, seal).
+
+rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
+
+valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").
+```
+
+Rules:
+
+- **Function-free.** Constants and `?variables` only. Nested terms make the
+  Herbrand universe infinite and termination undecidable; reify events instead
+  (`event(e1, sign, alice, treaty)`).
+- **Range-restricted.** Every head variable appears in a positive body literal.
+- **Strong negation in facts** (`!p(...)`) for explicit contradiction. **No
+  negative heads.** Stratified negation-as-failure in bodies is R0.1; the
+  scaffold rejects it.
+- **No equality, no aggregates, no defaults** in v0.1. Aliases are a union-find
+  over terms, not equality axioms.
+- **Every fact and rule has a span.** A clause without a span is refused.
+- **A derived fact's interval is the intersection of its premises' intervals.**
+  An empty intersection derives nothing.
+
+Anything outside the fragment is a `Refusal`, not a guess.
+
+### Why intervals
+
+A narrative changes state. `unsigned(treaty)` and a later signing are not a
+contradiction; they are two intervals. Every fact carries a validity interval
+over the discourse span order `(doc, chapter, block, sentence, char)`. A query is
+evaluated at a span (`--as-of`). A contradiction is the same atom, on the same
+interval, with both signs.
+
+This is the reasoner's "one clock": reading order. Diegetic time (`before`,
+`after`) is a predicate in the geometric stratum, not a second clock.
+
+---
+
+## 6. The reasoner
+
+**Closure.** The fragment is function-free, so the least fixpoint is finite.
+R1 uses semi-naive evaluation with a delta worklist; the scaffold uses a naive
+join and is labelled as such. Stratification is checked before evaluation.
+
+**Query.** Backward chaining with tabling returns the first certificate in
+canonical order, or `Unknown` with the missing atom and the rules that would
+have used it. A ground query is required in v0.1.
+
+**Answer.**
+
+```text
+Answer = Proven { tier, certificate, spans }
+       | Unknown { missing }
+       | Contradiction { left, right }
+```
+
+`Unknown` is an outcome, not a fact label. A stale observed fact is still
+observed.
+
+**Retraction.** Over-delete the affected predicate slice, rederive it, and
+compare the canonical hash to a from-scratch rebuild. If the gate fails on 10k
+clauses, add DRed or support counting; do not start there.
+
+**Determinism.** Atoms and rules are content-addressed. Certificate roots are
+chosen in canonical order. Two runs on the same input produce byte-identical
+output and the same `state_hash` and `proof_hash`.
+
+---
+
+## 7. Provenance
+
+The reasoner has three tiers:
+
+```text
+Tier = Observed | Inferred | Predicted
+```
+
+- `Observed`: stated in the source, with a span.
+- `Inferred`: derived by a rule, with a certificate.
+- `Predicted`: introduced by a counterfactual branch.
+
+`Tier` is a projection of the engine's richer `Origin` (which also has
+`Mirrored`, `Relit`, `Hybrid`, `Imported`, `NewInstance`, `Unsupported`, and
+`Unknown`). The mapping is:
+
+```text
+Observed | Mirrored                 -> Observed
+Inferred | NewInstance             -> Inferred
+Hypothesized                       -> Predicted
+Relit | Hybrid | Imported          -> Observed (with the detailed label kept)
+Unsupported | Unknown              -> no fact; the query abstains
+```
+
+`Stale` is residency, not provenance. It is separate from the tier, exactly as
+`HolonResidency` is separate from `Origin` in the engine.
+
+**Traceability is not veracity.** A misparse is still `Observed`: the text was
+observed, but the clause may not mean what the text means. The guarantee is
+that every assertion is attributed and every inference is checkable. The
+translator's precision and recall are measured separately; the end-to-end
+accuracy is the product of the two and both are reported.
+
+**Form, not magnitude.** Repeating a claim five hundred times is one atom with
+five hundred spans. The tier does not rise; the proof does not change; the
+support set grows. A score never overrides an observed contradiction.
+
+---
+
+## 8. Proof certificates
+
+Every derived atom carries one canonical certificate:
+
+```text
+Certificate {
+  conclusion: AtomId,
+  rule: RuleId,
+  bindings: [(VarId, TermId)],
+  premises: [CertificateId],
+  spans: [Span],
+  hash: u64,          // BLAKE3 when the format lands (R7)
+}
+```
+
+`rheo-llm check <certificate>` re-runs every step against the rule schema and
+the premise set. A tampered certificate fails. An answer without a certificate
+is not an answer. The proof DAG is acyclic by construction: a premise is always
+added before the conclusion, so verification is one pass.
+
+---
+
+## 9. The geometric stratum (optional)
+
+The geometric feature is a bridge, not the foundation. A small, closed set of
+schema predicates has geometric semantics:
+
+```text
+inside(x, region)      left_of(a, b)      before(t1, t2)
+occludes(a, b)         distance(a, b, d)
+```
+
+Each compiles to a PGA/Cl4 constraint over region or frame vectors. Meet is
+conjunction (intersection of solution sets), join is disjunction (span), and a
+rotor transports a constraint from one frame to another. The symbolic stratum
+never depends on a blade.
+
+The bridge may query a `HolonComplex` through a small adapter. It does not make
+the reasoner depend on `rheo-dzog`; the core stays CPU-only.
+
+**Gate.** On a blocks-world and a room fixture, the PGA path matches a numeric
+baseline on every answer; transport is associative; no NaN or degenerate case;
+the PGA path is at least 2× faster or materially simpler. If it is not, delete
+the feature.
+
+---
+
+## 10. CLI
+
+v0.1:
+
+```bash
+cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
+cargo run -- examples/sign.rhl --stats
+cargo run -- examples/contradiction.rhl
+```
+
+Output is a proof tree with spans:
+
+```text
+sign(bob,treaty)  [inferred by rule #0 @src("ch2:p08")]
+  possess(bob,seal)  [observed @src("ch2:p03")]
+  unsigned(treaty)  [observed @src("ch1:p14")]
+```
+
+Exit codes: `0` proven, `1` unknown, `2` contradiction, `3` error.
+
+Planned: `ingest`, `audit`, `--json`, `--proof`, `check`, `--as-of`, and a REPL.
+The REPL is cheap once the engine is exact; it is not the risk.
+
+---
+
+## 11. Falsifiers
+
+The project is revised or rejected if any of these fails:
+
+1. **Closure exactness.** On the gold corpus, the engine's closure differs from
+   the gold closure by one atom.
+2. **Unsound compaction.** A compaction step changes the closure hash.
+3. **Unsound merge.** An entity merge changes a gold answer or depends on merge
+   order.
+4. **Unattributed assertion.** A fact or rule exists without a span.
+5. **State-change contradiction.** A lawful update produces a contradiction
+   instead of an interval boundary.
+6. **Function-symbol hang.** A program outside the function-free fragment is
+   accepted and fails to terminate.
+7. **Proof failure.** An answer's certificate does not verify, or a tampered
+   certificate passes.
+8. **Retraction mismatch.** After 100 retractions on 10k clauses, the state hash
+   differs from a from-scratch rebuild.
+9. **Determinism failure.** Two runs produce different output or hashes.
+10. **Empty metaphor.** The geometric feature does not beat the numeric baseline
+    on its parity/speed gate.
+11. **Magnitude masquerading as form.** Repeating a claim changes its tier, its
+    answer, or its proof shape.
+12. **Unmeasured claim.** A performance claim in the docs lacks a machine,
+    corpus size, percentile, and gate.
+
+---
+
+## 12. Non-goals for v0.1
+
+Full natural-language understanding; defaults and "usually"; aggregates;
+function symbols; equality axioms; negative heads; distributed evaluation; GPU;
+mmap/zero-copy; a REPL; ZX diagrams; Hodge/spectral retrieval; persistent
+homology; multi-user; prose generation; a generic `Complex` trait. Each is a
+later feature with a measured consumer.
+
+---
+
+## 13. Relationship to dzog3d
+
+The path dependency is deliberate:
+
+```toml
+rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
+```
+
+- `rheo-algebra` is the shared contract: fixed-layout algebra, `Adjacency`,
+  `CsrMatrix`, `Idempotent`, `Pga3`, `Cl4_0`, `FiniteGroupoid`.
+- The reasoner uses `Adjacency` for the term co-occurrence graph today. The
+  geometric feature will use `Pga3`/`Cl4_0`.
+- `rheo-dzog` is not a dependency. Its `Origin` type is the engine's detailed
+  provenance; when it moves to `rheo-algebra`, `Tier` maps onto it as above.
+- No graphics test, shader, or renderer file is touched by this project. The
+  graphics workspace is the authority for its own algebra changes.
+
+---
+
+## 14. References
+
+1. **Datalog and stratification:** Abiteboul, Hull, Vianu, *Foundations of
+   Databases* (1995).
+2. **Tabling:** Chen & Warren, *Tabled Evaluation with Delaying for General
+   Logic Programs* (1996); XSB.
+3. **Truth maintenance and retraction:** Doyle (1979); de Kleer (1986); Gupta,
+   Mumick, Subrahmanian, *Maintaining Views Incrementally* (1993); DRed.
+4. **Description logic:** Baader, Horrocks, Lutz, Sattler, *The Description Logic
+   Handbook* (2003/2017).
+5. **Hiley:** *Process, Distinction, Groupoids and Clifford Algebras*
+   (arXiv:1211.2107); Bohm & Hiley, *The Undivided Universe* (1993).
+6. **Coecke et al.:** DisCoCat (2010); DisCoCirc / *The Mathematics of Text
+   Structure* (2020/2021); Coecke & Kissinger, *Picturing Quantum Processes*
+   (2017). The project uses the wire/copy interface, not the density-matrix
+   semantics and not spider fusion on propositions.
+7. **PGA:** Gunn, *Plane-based Geometric Algebra* course notes; Dorst,
+   *Geometric Algebra for Computational Sciences and Engineering* (2016).
+8. **Hodge / spectral retrieval (optional):** Lim, *Hodge Laplacians on Graphs*
+   (2020). Gate it against BM25 and BFS before it enters the default path.

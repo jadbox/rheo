@@ -1,0 +1,154 @@
+# Agent wisdom — rheo-llm
+
+**Before starting work, read every file below in full. Not a skim, not a grep,
+not "the relevant sections".**
+
+- [`tasks.md`](./tasks.md) — the construction ladder and current status.
+- [`README.md`](./README.md)
+- [`docs/whitepaper.md`](./docs/whitepaper.md) — the authoritative design.
+- [`docs/philosophy.md`](./docs/philosophy.md) — the inherited ontology.
+- [`docs/testing.md`](./docs/testing.md) — the corpus and gate plan.
+- [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
+- [`skills.md`](./skills.md) — second-opinion and search tools.
+
+<TIP>
+Remember the project motto:
+
+> **One complex, two projections, one order, one ledger.**
+> A fact is a distinction; a rule is its flux; a query is an observer
+> idempotent; a proof is the shadow it casts.
+> Form, not magnitude. Observed never upgrades; inference is labelled; unknown
+> abstains.
+</TIP>
+
+## Project boundary
+
+This is a separate Cargo project at
+`~/github/jadbox/implicate_order/rheo-llm`. It consumes
+`../dzog3d/crates/rheo-algebra` by path.
+
+- **Never modify `../dzog3d`** — including `rheo-algebra`, `rheo-dzog`, the
+  renderer, the shaders, or the graphics tests — unless the user explicitly
+  asks. The graphics engine has active work; a change here must not break it.
+- `rheo-algebra` is read-only. If a change is genuinely needed, propose it,
+  measure it in dzog3d first, and keep the graphics gates green. Do not edit it
+  from this project as a shortcut.
+- The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.
+- Corpora (PDFs, ZIM, extracted text, `.rheom` files) are local and git-ignored.
+  Never commit them.
+- `rheo-llm` is the working name; `rheo-reason` is an open rename. Do not
+  rename without a decision recorded in `tasks.md`.
+
+## Values
+
+Use your own judgement, within these values.
+
+**Avoid Cartesian atomism.** Do not bolt a Prolog engine onto an embedding
+store. Build one discourse complex where facts, rules, proofs, time, and
+provenance share one law. If two subsystems need a manual sync hook, the design
+is split.
+
+**Identity is provenance, not type.** The reasoner may carry ids for indexing
+and debug, but it must not branch on entity names, game genres, or document
+types. It branches on schema, relation, interval, and provenance.
+
+**Form, not magnitude.** Repeating a claim five hundred times is one atom with
+five hundred spans, not a stronger truth. A confidence score never overrides an
+observed contradiction.
+
+**Soundness before features.** A smaller fragment that is exact beats a larger
+one that guesses. When in doubt, refuse the clause and return `Unknown` with the
+missing link.
+
+## Reasoning rules
+
+This section is the standing review rule for every reasoner change.
+
+1. **The symbolic stratum is the default.** The geometric Clifford stratum is a
+   feature gate, not the foundation. A symbolic rule never needs a blade.
+2. **Spiders live on terms, not truth.** Copy/merge entity wires; compact
+   propositions by canonical identity and subsumption, with a proof obligation.
+3. **Entailment is a category, not a groupoid.** Proofs are a DAG/free category.
+   Groupoids are for alias renamings and world-event deltas.
+4. **Unification is syntactic.** PGA meet/join is for geometric constraints,
+   not for rule matching.
+5. **Function-free v0.1.** Constants and variables only; reify events. No nested
+   terms, no equality axioms, no aggregates.
+6. **State change is not contradiction.** Facts carry validity intervals over
+   the discourse span order. `--as-of` decides the state.
+7. **Provenance is traceability, not veracity.** Every clause has a span. A
+   misparse is still `Observed`; the guarantee is attribution and a checkable
+   proof, not correct English understanding.
+8. **Every gate is measured.** No "sub-millisecond", "tiny", or "instant"
+   without a machine, corpus size, percentile, and falsifier.
+
+## Working method
+
+> Tip: If you get stuck, stop and consider the hardest cases. Critique your
+> assumptions. Then self-validate critically and update the docs. Confirmed
+> design belongs in `docs/whitepaper.md`; status and new work belong in
+> `tasks.md`.
+
+> Tip: Work with elegance and clear-mindedness. Write code like a zen master:
+> minimal conditionals, no magic numbers. If stuck, hold a brainstorming
+> session between John Carmack (smallest thing that ships and can be measured)
+> and Prof. Basil Hiley (the whole is prior to its parts). Record the losers.
+
+> Tip: Reflect on the current state, then design the next step with zen clarity.
+> Avoid Cartesian atomism; seek one law with many lawful projections. Use
+> counterfactuals to test the design, then continue.
+
+> Side note: for a second opinion on difficult math, ask Hydrogen (see
+> `skills.md`). It is expensive and fallible. Give it the whitepaper,
+> `docs/philosophy.md`, and the relevant note. Be critical of its answers.
+
+> **Stuck on a hard bug or no ready solution?** Ask Neon (`skills.md`):
+> `agy -p "..." --model gemini-4-neon --mode plan`. Only after a genuine
+> attempt. It is advisory; verify against the source or a measured gate.
+
+> **Iteration hygiene.** Commit a green baseline before a risky refactor, so one
+> `git checkout -- <paths>` restores a known state. Keep the core dependency-free
+> enough to test in seconds. Reserve the full corpus runs for a gate.
+
+## Documentation: the whitepaper is the source of truth
+
+`docs/whitepaper.md` is the single authoritative statement of the design. Any
+high-level change — a new fragment rule, a proof/retraction law, a provenance
+tier, a geometric bridge, or a measured constraint — must land in the
+whitepaper in the same work. `tasks.md` carries status and measured evidence.
+If code and the whitepaper disagree, fix the whitepaper first (or label the code
+an unconfirmed experiment). Never let the whitepaper lag the code.
+
+## Storage
+
+Heavy corpora live under `/mnt/storage/opencode/rheo-llm` or another local data
+directory, never under `/tmp/opencode`. `/tmp` is tmpfs and has wedged the
+machine before.
+
+- The Kiwix `wikipedia_en_top_nopic` ZIM is about **2.75 GB**; keep it out of
+  the repository.
+- Extracted book text and OCR output live under `corpora/text/` (git-ignored).
+- Keep `/mnt/storage/opencode` under **10 GB**; prune failed windows whose
+  verdict is already recorded.
+- A single dense run may exceed the budget transiently; prune it before the
+  next window.
+
+## Delegation
+
+**Always run subagents in the background.** Do not stop work to wait for one;
+continue on non-overlapping files and integrate their reports when they arrive.
+Launch independent read-only investigations freely; keep edit subagents on
+disjoint files. Foreground only when a subagent's result genuinely gates the
+next edit.
+
+Delegate in small chunks. Include the context and the limits of what to touch.
+Review the work and connect it to the active task.
+
+## Review questions
+
+- What is the closure? Is it exact on the gold set?
+- What is the proof? Does the certificate check independently?
+- What is observed, what is inferred, what is unknown?
+- What happens on retraction? Does the state hash match a from-scratch rebuild?
+- Does the abstraction beat the flat baseline on a measured metric?
+- Is this a general law, or a script for one book?
