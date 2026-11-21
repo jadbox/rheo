@@ -26,6 +26,9 @@ cargo run -- examples/sign.rhl --stats
 # State change is an interval boundary, not a contradiction.
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch4:p21
+
+# Verify every proof node and scan interval-overlap contradictions.
+cargo run -- audit examples/temporal.rhl
 ```
 
 Example output:

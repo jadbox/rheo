@@ -24,6 +24,9 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("audit") {
+        return audit_command(&args[1..]);
+    }
     if args.is_empty() {
         print_help();
         return Ok(ExitCode::SUCCESS);
@@ -144,6 +147,63 @@ fn run() -> Result<ExitCode, String> {
     Ok(ExitCode::from(exit))
 }
 
+fn audit_command(args: &[String]) -> Result<ExitCode, String> {
+    if args.iter().any(|value| value == "-h" || value == "--help") {
+        println!("usage: rheo-llm audit <file.rhl>");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let path = args
+        .first()
+        .ok_or_else(|| "`audit` requires a file".to_string())?;
+    if args.len() > 1 {
+        return Err("`audit` accepts one file".to_string());
+    }
+    let input = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
+    let knowledge = evaluate(&program)?;
+    knowledge
+        .proofs
+        .verify()
+        .map_err(|error| format!("proof audit failed: {error}"))?;
+    let contradictions = knowledge.complex.contradictions();
+
+    println!("audit: {path}");
+    println!(
+        "facts: {} (observed {}, inferred {})",
+        knowledge.stats.facts, knowledge.stats.observed, knowledge.stats.inferred
+    );
+    println!("rules: {}", knowledge.stats.rules);
+    println!("proof nodes: {}", knowledge.proofs.len());
+    println!("proof verify: ok");
+    println!("contradictions: {}", contradictions.len());
+    for contradiction in &contradictions {
+        println!(
+            "contradiction: {}  positive {}  negative {}",
+            contradiction.atom.key(),
+            contradiction.positive,
+            contradiction.negative
+        );
+        if let Some(root) = knowledge
+            .proofs
+            .root(&contradiction.atom, &contradiction.positive)
+        {
+            print!("{}", knowledge.proofs.render(root));
+        }
+        if let Some(root) = knowledge
+            .proofs
+            .root(&contradiction.atom.negated(), &contradiction.negative)
+        {
+            print!("{}", knowledge.proofs.render(root));
+        }
+    }
+
+    if contradictions.is_empty() {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::from(2))
+    }
+}
+
 fn ground_query(input: &str) -> Result<GroundAtom, String> {
     let atom = parse_atom(input).map_err(|error| error.to_string())?;
     if atom.args.iter().any(Term::is_var) {
@@ -173,6 +233,7 @@ fn print_help() {
            rheo-llm <file.rhl> -p \"<ground query>\"\n\
            rheo-llm <file.rhl> --stats\n\
            rheo-llm <file.rhl>\n\
+           rheo-llm audit <file.rhl>\n\
          \n\
          Options:\n\
            -p <query>     answer one ground query\n\

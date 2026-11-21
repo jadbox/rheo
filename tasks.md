@@ -44,18 +44,19 @@ The scaffold is a vertical slice, not the R1 gate.
 - `src/reason.rs`: naive fixpoint closure, interval intersection on rule bodies,
   proof recording, `Proven` / `Unknown` / `Contradiction`, `answer_at`.
 - `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--as-of <span>`,
-  `--stats`, exit codes 0/1/2/3.
+  `--stats`, `audit <file>`, exit codes 0/1/2/3.
+- `src/complex.rs` `contradictions()`: interval-overlap scan for audit.
 - `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
-- 27 unit tests + 6 integration tests pass; the CLI demo prints a proof tree
+- 28 unit tests + 7 integration tests pass; the CLI demo prints a proof tree
   with the interval that bounds it.
 
 **Not implemented yet**
 
 - Stratified negation-as-failure in bodies; the parser refuses it.
 - Semi-naive evaluation; tabling; certificate `check` command; retraction;
-  `audit`; `--json`; `--proof`.
+  `--json`; `--proof`.
 - 10k-clause scale, latency, and RAM measurements.
 - Translator contract and gold corpus.
 - Geometric feature.
@@ -117,6 +118,7 @@ any non-terminating program accepted by the fragment.
 - [x] Deterministic `state_hash` and `proof_hash`.
 - [x] CLI `-p`, `--as-of`, `--stats`, exit codes.
 - [x] Interval-aware answers and proof interval containment.
+- [x] `audit` command: proof verify and interval-overlap contradiction scan.
 - [x] Integration tests for the CLI and the examples.
 
 **Open**
@@ -124,7 +126,6 @@ any non-terminating program accepted by the fragment.
 - [ ] Semi-naive evaluation with a delta worklist.
 - [ ] Tabled backward chaining for queries.
 - [ ] `rheo-llm check <certificate>` independent verifier.
-- [ ] `audit` command: closure, orphan terms, span resolution, contradictions.
 - [ ] Retraction: over-delete + rederive; state hash equality.
 - [ ] `--json` output.
 - [ ] 10k-clause benchmark: ingest, p50/p95/p99 query, peak RSS.
@@ -146,32 +147,43 @@ containment are implemented. `examples/temporal.rhl` and `tests/temporal.rs`.
 **Evidence.** Before `ch4:p21`, `unsigned(treaty)` is observed and `signed` is
 unknown; at/after `ch4:p21`, `unsigned` is unknown and `signed` is observed;
 `sign(bob, treaty)` is inferred only on `[ch1:p14, ch4:p21)`. The CLI exits 0
-before the boundary and 1 after it. No contradiction is reported. 27 unit + 6
-integration tests pass.
+before the boundary and 1 after it. No contradiction is reported.
 
 **Falsifier.** A lawful update produces a contradiction; a derived fact claims
 validity outside a premise interval; `--as-of` resolves to the wrong span.
 
-## Next experiment — R1 audit
+## Completed — R1 audit
 
-**Goal.** `rheo-llm audit <file.rhl>`: re-verify every proof node, scan for
-overlapping positive/negative intervals, and report counts and contradictions.
+**Result.** `rheo-llm audit <file>` re-verifies every proof node and scans
+interval-overlap contradictions with `Complex::contradictions()`.
 
-**Steps**
-
-1. `Complex::contradictions()` over interval pairs.
-2. CLI `audit` subcommand; exit 0 clean, 2 contradictions, 3 proof/parse
-   failure.
-3. Tests: temporal fixture 0 contradictions; contradiction fixture 2; the
-   tampered-proof unit test already covers the verifier.
-4. Docs: whitepaper CLI/audit; testing plan.
-
-**Gate.** `audit examples/temporal.rhl` reports `contradictions: 0` and exits 0;
-`audit examples/contradiction.rhl` reports the two intervals and exits 2; a
-broken proof node fails with exit 3.
+**Evidence.** `audit examples/temporal.rhl`: proof verify ok, `contradictions:
+0`, exit 0. `audit examples/contradiction.rhl`: `contradictions: 1`, prints the
+positive and negative intervals and both proofs, exit 2. 28 unit + 7 integration
+tests pass.
 
 **Falsifier.** Audit reports clean on a contradictory interval; audit misses a
 broken proof edge; the exit code does not distinguish clean from contradiction.
+
+## Next experiment — R1 semi-naive evaluation and the 10k gate
+
+**Goal.** Replace the naive full-fact join with semi-naive delta evaluation and
+a predicate index; measure a 10k-clause synthetic corpus.
+
+**Steps**
+
+1. Predicate/arity index: `(pred, arity) -> Vec<RuleId>` and a fact index.
+2. Delta worklist: each round evaluates rules against the new facts only; no
+   full rescan.
+3. Preserve the proof DAG and the interval intersection.
+4. Benchmark harness: generate 10k clauses with a known closure; measure ingest,
+   p50/p95/p99 query, and peak RSS.
+5. Confirm the closure hash equals the naive evaluator on every gold fixture.
+
+**Gate.** Closure hash unchanged on every gold fixture; 10k clauses ingest <1 s,
+query p95 <10 ms, RAM <50 MB (targets until measured); two runs identical.
+
+**Falsifier.** Any closure change; any slower result on the same corpus; >50 MB.
 
 ## Tooling decisions
 
@@ -220,6 +232,7 @@ version:
 | 2026-11-20 | `cargo test`: **20 unit + 4 integration** pass (pre-temporal). |
 | 2026-11-20 | CLI demo: `sign(bob,treaty)` inferred with a two-premise proof; unknown exits 1; contradiction exits 2. |
 | 2026-11-20 | Temporal intervals landed: `valid`, span orders, `--as-of`, derived interval intersection, proof containment. `cargo test`: **27 unit + 6 integration** pass. CLI: `unsigned` observed before `ch4:p21`, unknown after; `sign` inferred before, unknown after; `signed` observed after; no contradiction. |
+| 2026-11-20 | `audit` landed: `audit examples/temporal.rhl` → proof verify ok, `contradictions: 0`, exit 0; `audit examples/contradiction.rhl` → `contradictions: 1`, both intervals/proofs, exit 2. `cargo test`: **28 unit + 7 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

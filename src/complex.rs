@@ -41,6 +41,15 @@ pub struct FactSupport {
     pub intervals: Vec<Interval>,
 }
 
+/// An overlapping positive/negative interval pair. A point query is a single
+/// contradiction check; this scan is the audit's whole-model view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contradiction {
+    pub atom: GroundAtom,
+    pub positive: Interval,
+    pub negative: Interval,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Complex {
     facts: BTreeMap<GroundAtom, FactSupport>,
@@ -132,6 +141,35 @@ impl Complex {
         let positive_interval = self.interval_at(&positive, as_of)?;
         let negative_interval = self.interval_at(&negative, as_of)?;
         Some((positive_interval, negative_interval))
+    }
+
+    /// Every positive/negative interval pair that overlaps. The scan is
+    /// independent of a query point, so the audit can report contradictions
+    /// that no single `--as-of` query would hit.
+    pub fn contradictions(&self) -> Vec<Contradiction> {
+        let mut out = Vec::new();
+        for (atom, support) in &self.facts {
+            if atom.negated {
+                continue;
+            }
+            let Some(negative_support) = self.facts.get(&atom.negated()) else {
+                continue;
+            };
+            for positive in &support.intervals {
+                for negative in &negative_support.intervals {
+                    if positive.start_order() < negative.end_order()
+                        && negative.start_order() < positive.end_order()
+                    {
+                        out.push(Contradiction {
+                            atom: atom.clone(),
+                            positive: positive.clone(),
+                            negative: negative.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        out
     }
 
     pub fn observed_count(&self) -> usize {
@@ -257,6 +295,32 @@ mod tests {
         assert!(!complex.contains_at(&atom, 1));
         assert!(complex.contains_at(&atom, 2));
         assert!(!complex.contains_at(&atom, 3));
+    }
+
+    #[test]
+    fn contradiction_scan_finds_overlaps_only() {
+        let atom = GroundAtom::new("p", vec!["bob".to_string()]);
+        let mut complex = Complex::new();
+        complex.insert(
+            atom.clone(),
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("c", 2)),
+        );
+        complex.insert(
+            atom.negated(),
+            Tier::Observed,
+            Span::at("b", 1),
+            Interval::new(Span::at("b", 1), Span::at("d", 3)),
+        );
+        assert_eq!(complex.contradictions().len(), 1);
+        complex.insert(
+            atom.negated(),
+            Tier::Observed,
+            Span::at("e", 2),
+            Interval::new(Span::at("e", 2), Span::at("f", 3)),
+        );
+        assert_eq!(complex.contradictions().len(), 1);
     }
 
     #[test]

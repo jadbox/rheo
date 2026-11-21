@@ -1,0 +1,29 @@
+use std::process::Command;
+
+#[test]
+fn audit_clean_and_contradictory_models() {
+    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+
+    let temporal = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/temporal.rhl");
+    let clean = Command::new(binary)
+        .arg("audit")
+        .arg(temporal)
+        .output()
+        .unwrap();
+    assert_eq!(clean.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&clean.stdout);
+    assert!(stdout.contains("proof verify: ok"));
+    assert!(stdout.contains("contradictions: 0"));
+
+    let contradiction = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/contradiction.rhl");
+    let conflicted = Command::new(binary)
+        .arg("audit")
+        .arg(contradiction)
+        .output()
+        .unwrap();
+    assert_eq!(conflicted.status.code(), Some(2));
+    let stdout = String::from_utf8_lossy(&conflicted.stdout);
+    assert!(stdout.contains("contradictions: 1"));
+    assert!(stdout.contains("contradiction: p(bob)"));
+    assert!(stdout.contains("!p(bob)"));
+}

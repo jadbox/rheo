@@ -19,7 +19,8 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Mandatory spans, strong negation in facts, range restriction | Implemented |
 | Naive closure, proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
-| Semi-naive closure, tabling, `check`, `audit`, retraction | Planned (R1) |
+| `audit` command: proof verify + interval-overlap contradictions | Implemented |
+| Semi-naive closure, tabling, `check`, retraction | Planned (R1) |
 | Canonical compaction and entity merge | Planned (R2) |
 | Translator contract and gold corpus | Planned (R0.1 / R6) |
 | Geometric feature | Planned (R5) |
@@ -272,8 +273,8 @@ Answer = Proven { tier, certificate, spans }
 observed.
 
 The scaffold implements `Proven`, `Unknown`, `Contradiction`, intervals,
-`--as-of`, and a structural proof DAG. It does **not** yet implement `check`,
-`audit`, retraction, or semi-naive/tabled evaluation. The scaffold's `Unknown`
+`--as-of`, `audit`, and a structural proof DAG. It does **not** yet implement
+`check`, retraction, or semi-naive/tabled evaluation. The scaffold's `Unknown`
 names the missing atom; naming the rules that would have used it is R1.
 
 **Contradiction.** A point query returns `Contradiction` only when both
@@ -403,6 +404,7 @@ cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
 cargo run -- examples/sign.rhl --stats
 cargo run -- examples/contradiction.rhl
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
+cargo run -- audit examples/temporal.rhl
 ```
 
 Output is a proof tree with spans:
@@ -416,7 +418,8 @@ sign(bob,treaty)  [inferred by rule #0 @src("ch2:p08")]
 Exit codes: `0` proven, `1` unknown, `2` contradiction, `3` error.
 
 Implemented: `--as-of <span>` resolves a span label to its discourse order and
-answers at that boundary. Planned: `ingest`, `audit`, `--json`, `--proof`,
+answers at that boundary; `audit <file>` verifies every proof node and scans
+interval-overlap contradictions. Planned: `ingest`, `--json`, `--proof`,
 `check`, and a REPL. The REPL is cheap once the engine is exact; it is not the
 risk.
 

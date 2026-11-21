@@ -26,9 +26,10 @@ cargo test
 ```
 
 Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
-term graph, proof render/verify, closure, determinism, CLI exit codes.
+interval intersection and containment, term graph, proof render/verify, closure,
+determinism, CLI exit codes, `--as-of`, and `audit`.
 
-A gate is a test with a recorded number. Current: **27 unit + 6 integration**
+A gate is a test with a recorded number. Current: **28 unit + 7 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
