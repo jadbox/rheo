@@ -1,0 +1,146 @@
+# 0059 — A one-command ask surface
+
+**Status:** Accepted (pilot evidence, 2026-11-21).
+**Context:** The developer pipeline (`pdf → read → gate → .rhl → query`) was
+not an end-user interface. The first ask pilot supports two question shapes on
+a real document and returns cited rows, not a free-form answer.
+
+## Interface
+
+```text
+rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [options]
+```
+
+- PDF: extract page-marked text through `scripts/pdf-to-text.sh`; cache by
+  content key under `$XDG_CACHE_HOME/rheo-llm` (or `~/.cache/rheo-llm`).
+- `.txt`: read directly.
+- `.rhl`: claims mode; enumerate `asserts` facts and realize them through a
+  lexicon.
+
+Questions:
+
+```text
+who are the main characters?
+who died by the end?
+both
+what are the main claims?              (.rhl)
+what does it say about <term>?         (.rhl)
+```
+
+Other questions refuse. The command does not generate a paragraph.
+
+## Dune narrative pilot
+
+`corpora/narrative/dune-characters.tsv` holds canonical ids, display names, and
+aliases. `corpora/narrative/dune-deaths.tsv` holds explicit death attestations:
+character, PDF page, short quote. The ask command:
+
+1. scans the page-marked text for aliases;
+2. ranks characters by mention count — a declared proxy, not an objective
+   “main”;
+3. verifies every death quote on its cited page;
+4. reports attested deaths and their intersection with the main proxy;
+5. labels unverified death candidates only under `--explain`/`--json`.
+
+```text
+$ ./rheo-llm ask children-of-dune.pdf \
+    "who are the main characters and who died by the end?"
+
+main characters (mention-count proxy):
+  1. Leto II — 759 mentions
+  2. Alia — 601
+  3. Lady Jessica — 493
+  4. Paul Atreides — 426
+  5. Ghanima — 403
+  6. Farad'n — 329
+  7. Duncan Idaho — 282
+  8. Stilgar — 282
+
+explicit deaths (source-attested):
+  - Namri — p151 — "Namri's body hit him"
+  - Duncan Idaho — p167 — "Idaho sagged onto the blade"
+  - Javid — p167 — "Javid lay dead behind him"
+  - Agarves — p180 — "Stilgar had killed Agarves"
+  - Paul Atreides — p183 — "That was Paul they killed"
+  - Alia — p185 — "Alia struck the steps far below"
+
+of the main characters: Duncan Idaho, Paul Atreides, Alia
+
+caveats:
+  - "main" is a mention-count proxy; the text does not define it.
+  - death coverage is the attested subset; absence is not survival.
+```
+
+The question is answered, but not overclaimed: Leto's metamorphosis is not a
+death; Ghanima, Jessica, Stilgar, and Farad'n have no attested death in this
+subset. The answer does not say they “survive.”
+
+## Hiley claims pilot
+
+`tests/gold/hiley-claims.rhl` — 13 claims from PDF pages 1–5, each with
+`@src`. `corpora/lexicon/hiley.lex` supplies exact phrases. The `.rhl` ask mode
+uses the engine facts and the realizer; no reader guess.
+
+```text
+$ ./rheo-llm ask tests/gold/hiley-claims.rhl \
+    "what are the main claims?" --lexicon corpora/lexicon/hiley.lex
+  - The text asserts that process is the primitive notion.  [@src("hiley:p1")]
+  ...
+  - The text asserts that the process algebra is a Brandt groupoid.  [@src("hiley:p5")]
+```
+
+Term filtering:
+
+```text
+$ ./rheo-llm ask tests/gold/hiley-claims.rhl \
+    "what does it say about process?" --lexicon corpora/lexicon/hiley.lex
+  - process is the primitive notion
+  - process is structured into orthogonal and symplectic groupoids
+  - process relations constitute the holomovement
+  - the process algebra is a Brandt groupoid
+```
+
+## Evidence
+
+```text
+$ cargo test --test ask
+12 passed
+$ cargo test --workspace
+261 passed
+```
+
+The real Dune PDF was extracted through the tesseract/poppler script and queried
+end to end. The Hiley claims use the engine's facts, lexicon phrases, and spans.
+
+## Gate
+
+- one command on a real PDF;
+- every answer row has a page or source span;
+- unsupported questions refuse;
+- “main” is a declared proxy;
+- deaths are source-attested explicit events, not closed-world;
+- no free-form model answer.
+
+## Falsifier
+
+An unsupported question gets a fluent answer; a death row lacks a citation; a
+“main” list lacks a method; a complete-sounding list hides missing coverage; a
+closed-world narrative answer is produced without a complete roster; the reader
+grades its own gold.
+
+## Boundary
+
+- This is a **pilot**, not a general question answerer. It supports two narrative
+  shapes and a claims list/filter.
+- “Main” is a mention-count proxy; it is not an objective literary judgment.
+- Death coverage is the attested subset; absence is not survival.
+- Scene/chapter/order facts, full-book coverage, and automatic death candidates
+  remain deferred to Phase K/full L2.
+- The Hiley claims corpus is hand-authored gold, not a fuzzy reader.
+
+## Consequences
+
+- The end-user surface exists: point at a document, ask, get cited rows.
+- The Dune example is a working acceptance test for the pilot.
+- The next work is Phase K: a candidate reader that can propose facts and
+  deaths, then the exact gate verifies them.

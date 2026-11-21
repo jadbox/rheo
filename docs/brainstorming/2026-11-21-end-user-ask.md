@@ -275,3 +275,13 @@ with `Unknown` for characters whose fate is not explicit.
 **Uncertainty: high for the narrative pilot.** Character salience, death event
 extraction, aliases, and coverage are unmeasured; the manual/book claims pilot
 is the lower-risk first ship.
+
+## Outcome
+
+Implemented as a pilot. `./rheo-llm ask` supports two narrative shapes on a
+real PDF — main characters by mention count, explicit deaths by source-attested
+quote — and a `.rhl` claims mode with a lexicon. The Dune answer cites pages and
+states the proxy/open-world caveats. The Hiley claims pilot has 13 source-
+attested claims. 12 ask tests and 261 workspace tests pass. Full scene/chapter
+ordering and the Phase K reader remain planned. Record:
+[`decisions/0059-end-user-ask.md`](../decisions/0059-end-user-ask.md).

@@ -7,10 +7,11 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–J done. **Phases K and L planned, not started** (fuzzy
-reader; end-user ask). K is the high-recall candidate stage; L is the one-command
-`rheo-llm ask <document> "<question>"` surface. Folded `.rheom`, model-proposed
-recipes, `--replace` admission, and symlink observations remain deferred.
+**Plan state:** Phases A–J done. **Phase L pilot done**: one-command
+`rheo-llm ask`, the Hiley claims pilot, and the Dune narrative pilot. **Phase K**
+(fuzzy reader) and the full scene/chapter narrative schema remain planned.
+Folded `.rheom`, model-proposed recipes, `--replace` admission, and symlink
+observations remain deferred.
 
 **Thesis.**
 
@@ -23,7 +24,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **249 tests** (workspace), fmt/clippy/test green.
+- **261 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -484,44 +485,87 @@ WordNet/VerbNet/pattern candidate admitted without book attestation; gold
 authored by the same reader; a model enabled by default; a reader that works on
 only one book.
 
-## Phase L — end-user ask (planned, not started)
+## Phase L — end-user ask (pilot done)
 
 The user points at a document and asks a question. The command compiles the
-question into a typed plan, reads the document into admitted facts, reasons, and
-returns cited rows plus explicit unknown. It is not a free-form RAG answer. Plan:
+question into a small intent plan, reads the document into cited rows, and
+returns explicit unknown. It is not a free-form RAG answer. Plan:
 `docs/brainstorming/2026-11-21-end-user-ask.md`.
 
-- [ ] **L0 — ask contract.** `rheo-llm ask <document> "<question>"` with `--explain`,
-      `--json`, `--cite`, `--review`, `--cache`; `QuestionPlan`; supported
-      intents; refusal messages; no model-written answer.
-- [ ] **L1 — manual/book claims pilot.** Hiley pages 1–10; definitions, claims,
-      relations, lists; Phase K candidates + exact gate; source-attested gold;
-      measure rows, citations, refusal, coverage.
-- [ ] **L2 — narrative pilot.** *Children of Dune*; narrative schema
-      (`character`, `alias`, `scene`, `chapter`, `appears`, `dies`,
-      `death_event`, `order`); fixed question set including “main characters and
-      who died by the end”; open-world death list.
-- [ ] **L3 — salience view.** POV/scene/mention proxy as a declared view, not a
-      fact; report method and counts; refuse “main” without a definition or
-      accepted proxy.
-- [ ] **L4 — temporal/coverage.** Chapter/scene order; “by the end”; extract
-      coverage; unknown roster; no closed-world roster without an explicit
-      source.
-- [ ] **L5 — renderer.** Cited table plus short prose; `--json`; “I found X; I
-      did not find Y; the book does not define Z”; no free-form model paragraph.
-- [ ] **L6 — evaluation.** Fixed question sets; citation accuracy; row
-      precision/recall; false-completeness rate; refusal quality; review cost;
-      independent gold.
+- [x] **L0 — ask contract.** `rheo-llm ask <document> "<question>"` with
+      `--explain`, `--json`, `--refresh`, `--cache-dir`, `--characters`,
+      `--deaths`, `--lexicon`; supported intents; refusal messages; no
+      model-written answer.
+- [x] **L1 — manual/book claims pilot.** Hiley pages 1–5; 13 source-attested
+      claims; `corpora/lexicon/hiley.lex`; `ask claims` and term filter; rows
+      carry `@src`.
+- [x] **L2 — narrative pilot.** *Children of Dune*; character/alias TSV;
+      explicit-death attestations; mention-count main proxy; fixed question
+      tests; real-PDF smoke; open-world death caveat.
+- [x] **L3 — salience view.** Mention count is a declared proxy; method and
+      counts are printed; “main” is never claimed as objective.
+- [x] **L4 — temporal/coverage (pilot).** Attested death rows are labeled
+      explicit; absence is not survival; coverage is the attested subset.
+- [x] **L5 — renderer.** Cited table plus short prose; `--json`; no free-form
+      model paragraph.
+- [x] **L6 — evaluation (pilot).** `tests/ask.rs` covers both question shapes,
+      claims, JSON, refusals, missing lexicons, and bad attestations; the real
+      Dune PDF is a manual smoke.
+- [ ] **L2+ — full narrative schema.** Scene/chapter/order facts in `.rhl`;
+      automatic death candidates through Phase K with zero false accepts; full
+      roster/coverage. Trigger: the pilot misses a question the lexicon cannot
+      answer.
+- [ ] **L4+ — full temporal coverage.** Chapter-scoped “by the end”; explicit
+      end boundary; unknown roster. Trigger: a question needs an interval or a
+      chapter scope.
+
+**Evidence.**
+
+```text
+$ ./rheo-llm ask children-of-dune.pdf     "who are the main characters and who died by the end?"
+main characters (mention-count proxy):
+  1. Leto II — 759 mentions
+  2. Alia — 601
+  3. Lady Jessica — 493
+  4. Paul Atreides — 426
+  5. Ghanima — 403
+  6. Farad'n — 329
+  7. Duncan Idaho — 282
+  8. Stilgar — 282
+explicit deaths (source-attested):
+  Namri p151; Duncan Idaho p167; Javid p167; Agarves p180;
+  Paul Atreides p183; Alia p185
+of the main characters: Duncan Idaho, Paul Atreides, Alia
+caveats: main is a mention proxy; death coverage is the attested subset;
+absence is not survival.
+```
+
+```text
+$ ./rheo-llm ask tests/gold/hiley-claims.rhl \
+    "what does it say about process?" --lexicon corpora/lexicon/hiley.lex
+claims:
+  - The text asserts that process is the primitive notion.  [@src("hiley:p1")]
+  - The text asserts that process is structured into orthogonal and symplectic groupoids.  [@src("hiley:p1")]
+  - The text asserts that process relations constitute the holomovement.  [@src("hiley:p3")]
+  - The text asserts that the process algebra is a Brandt groupoid.  [@src("hiley:p5")]
+```
+
+```text
+$ cargo test --test ask
+12 passed
+$ cargo test --workspace
+261 passed
+```
 
 **Gate:** one command works end to end on a real PDF; every answer row has a
-span; unsupported questions refuse; “main” is text-attested or a declared proxy;
-“died by the end” is an explicit event list with open-world unknown; the answer
-text adds no claim absent from the rows.
+span; unsupported questions refuse; “main” is a declared proxy; “died by the
+end” is an explicit event list with open-world unknown; the answer text adds no
+claim absent from the rows.
 
 **Falsifier:** an unsupported question gets a fluent answer; a death row lacks a
 citation; a “main” list lacks a method; a complete-sounding list hides missing
 coverage; a closed-world narrative answer is produced without a complete roster;
-the reader grades its own gold.
+the reader grades its own gold. Record: `docs/decisions/0059-end-user-ask.md`.
 
 ## Definition of done
 
@@ -534,7 +578,7 @@ that predicts held-out tasks.
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes, an observed execution boundary, and checked
 admission. The ask → probe → plan → confirm → execute → validate → learn →
-admit → plan loop is working; 249 workspace tests pass.
+admit → plan loop is working; 261 workspace tests pass.
 
 ## Do not
 

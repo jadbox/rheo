@@ -267,6 +267,23 @@ The root wrapper runs the CLI from this checkout:
 ./rheo-llm pdf /path/to/book.pdf --first 14 --last 26 --out /tmp/book.txt
 ./rheo-llm pdf /path/to/book.pdf --first 1 --last 1 --out -   # stdout
 
+# Ask a cited narrative question (Dune pilot).
+./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
+    "who are the main characters and who died by the end?"
+
+# The answer is rows plus caveats, not a free-form paragraph:
+#   main characters (mention-count proxy): Leto II, Alia, Lady Jessica, ...
+#   explicit deaths (source-attested): Namri p151, Duncan Idaho p167,
+#     Javid p167, Agarves p180, Paul Atreides p183, Alia p185
+#   of the main characters: Duncan Idaho, Paul Atreides, Alia
+#   caveats: "main" is a proxy; absence of a death is not survival.
+
+# Claims pilot: exact facts + lexicon phrases + spans.
+./rheo-llm ask tests/gold/hiley-claims.rhl \
+    "what are the main claims?" --lexicon corpora/lexicon/hiley.lex
+./rheo-llm ask tests/gold/hiley-claims.rhl \
+    "what does it say about process?" --lexicon corpora/lexicon/hiley.lex
+
 # Environment overrides.
 RHEO_LLM_RELEASE=1 ./rheo-llm --version
 RHEO_LLM_BIN=/path/to/rheo-llm ./rheo-llm --version
@@ -277,6 +294,12 @@ RHEO_PDF_SCRIPT=/path/to/pdf-to-text.sh ./rheo-llm pdf book.pdf
 poppler for a text layer, Tesseract for an image-only scan. The page markers
 are the citation basis for later encoding; the command does not guess a
 lexicon or schema.
+
+`ask` is the pilot end-user surface. Narrative mode supports main characters by
+a mention-count proxy and explicit deaths by source-attested quotes. Claims
+mode supports “main claims” and “what does it say about <term>?” over `.rhl`.
+Every row has a page or source span; unsupported questions refuse. The full
+scene/chapter narrative schema and automatic reader are Phase K work.
 
 ### rheo-agent
 

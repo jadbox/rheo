@@ -60,6 +60,7 @@ fn help_lists_commands_and_pdf() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("rheo-llm 0.1.0"), "{stdout}");
+    assert!(stdout.contains("ask         cited"), "{stdout}");
     assert!(stdout.contains("pdf         extract"), "{stdout}");
     assert!(stdout.contains("help [command]"), "{stdout}");
     assert!(stdout.contains("RHEO_PDF_SCRIPT"), "{stdout}");

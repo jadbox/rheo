@@ -1159,6 +1159,8 @@ v0.1:
 ```bash
 ./rheo-llm --help
 ./rheo-llm --version
+./rheo-llm ask children-of-dune.pdf "who are the main characters and who died by the end?"
+./rheo-llm ask tests/gold/hiley-claims.rhl "what are the main claims?" --lexicon corpora/lexicon/hiley.lex
 ./rheo-llm examples/sign.rhl -p "sign(bob, treaty)"
 ./rheo-llm examples/sign.rhl --stats
 ./rheo-llm examples/contradiction.rhl
@@ -1184,8 +1186,25 @@ The root `./rheo-llm` wrapper resolves the checkout, honors
 `RHEO_LLM_BIN`, and uses `RHEO_LLM_RELEASE=1` for a release build. `pdf`
 delegates to `scripts/pdf-to-text.sh`: poppler for a text layer, Tesseract for
 an image-only scan. The output is page-marked text, not `.rhl`; encoding still
-requires a lexicon and schema. `rheo-agent` remains a separate impure harness
-for action plans, sandbox execution, observations, and trace learning.
+requires a lexicon and schema.
+
+**Ask (pilot).** `rheo-llm ask <document> "<question>"` supports two narrative
+shapes and a claims mode:
+
+- “who are the main characters?” — characters ranked by mention count, a
+  declared proxy; the text does not define “main”;
+- “who died by the end?” — source-attested explicit death rows with pages;
+  absence is not survival;
+- “what are the main claims?” / “what does it say about <term>?” — `.rhl`
+  claims with a lexicon, realized from engine facts.
+
+The Dune pilot uses `corpora/narrative/dune-characters.tsv` and
+`dune-deaths.tsv`; the Hiley pilot uses `tests/gold/hiley-claims.rhl` and
+`corpora/lexicon/hiley.lex`. Every answer row has a page or source span.
+Unsupported questions refuse; the answer is not a free-form model paragraph.
+The full narrative scene/chapter schema, automatic death candidates, and Phase K
+reader remain planned. `rheo-agent` remains a separate impure harness for action
+plans, sandbox execution, observations, and trace learning.
 
 Output is a proof tree with spans:
 
@@ -1209,9 +1228,10 @@ rendered trees. `scripts/demo-audit.sh` runs the full `<a>` counterfactual
 audit: base proofs, unknown violation, branch, span retraction, audit, and a
 tampered-certificate rejection.
 `rheo-bench` emits machine, command, commit, hashes, and p50/p95/p99 timings.
-Implemented: the root wrapper, grouped help, `--version`, repeatable `-p`, and
-`pdf` extraction. Planned: `whatif`, a lexicon-driven `ingest`, and a REPL. The
-REPL is cheap once the engine is exact; it is not the risk.
+Implemented: the root wrapper, grouped help, `--version`, repeatable `-p`,
+`pdf` extraction, and the `ask` pilot. Planned: `whatif`, a lexicon-driven
+`ingest`, the Phase K reader, and a REPL. The REPL is cheap once the engine is
+exact; it is not the risk.
 
 ---
 

@@ -15,6 +15,9 @@
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
+#[path = "rheo-llm/ask.rs"]
+mod ask;
+
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
 use rheo_reason::plan::Catalog;
@@ -44,6 +47,7 @@ fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("help") => return help_command(&args[1..]),
+        Some("ask") => return ask::ask_command(&args[1..]),
         Some("version") | Some("--version") | Some("-V") => {
             print_version();
             return Ok(ExitCode::SUCCESS);
@@ -1117,6 +1121,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             print_version();
             Ok(ExitCode::SUCCESS)
         }
+        "ask" => ask::ask_command(&help),
         "pdf" => pdf_command(&help),
         "audit" => audit_command(&help),
         "branch" => branch_command(&help),
@@ -1461,6 +1466,7 @@ Usage:
   rheo-llm <file.rhl> -p "<ground query>" [-p "<query>" ...] [--json] [--proof]
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
+  rheo-llm ask <document> "<question>" [options]
   rheo-llm pdf <file.pdf> [options]
   rheo-llm audit <file.rhl> [--json]
   rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
@@ -1474,6 +1480,7 @@ Usage:
 
 Commands:
   (default)   answer ground queries from a .rhl program
+  ask         cited narrative questions over a document
   pdf         extract page-marked text from a PDF (poppler/tesseract)
   audit       verify the proof DAG and scan contradictions
   branch      answer under a hypothesis
@@ -1510,6 +1517,7 @@ Examples:
   ./rheo-llm examples/sign.rhl --stats
   ./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
   ./rheo-llm check /tmp/sign.rheom --json
+  ./rheo-llm ask book.pdf "who are the main characters and who died by the end?"
   ./rheo-llm pdf book.pdf --first 14 --last 26 --out book.txt
   ./rheo-llm pdf book.pdf --first 1 --last 1 --out -   # text to stdout
 
