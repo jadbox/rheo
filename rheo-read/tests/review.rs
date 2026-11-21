@@ -128,6 +128,25 @@ fn review_accepts_a_new_relation_and_ask_answers_it() {
     fs::create_dir_all(&profile).expect("profile");
     fs::copy(&roster, profile.join("characters.tsv")).expect("roster copy");
     fs::write(profile.join("scenes.tsv"), "s1\t1\t1\t1\n").expect("scenes");
+    fs::write(
+        profile.join("profile.tsv"),
+        "title\tTest Book\nmatch\ttest book\nentities\tcharacters.tsv\n\
+         salience\tmentions\nlimit\t3\nentity_label\tcharacters\n\
+         intersection_label\tin both\nentity_query\tmain character\n",
+    )
+    .expect("base profile");
+    let output = Command::new(&ask)
+        .arg("ask")
+        .arg(&text)
+        .arg("who killed Agarves?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask before admission");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("refusal:"), "{stdout}");
+
     let relation = fs::read_to_string(out.join("profile.fragment.tsv"))
         .expect("profile fragment")
         .lines()

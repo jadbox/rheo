@@ -75,8 +75,9 @@ scenes, and a decisions TSV (`accept p1`, `reject p1`). It writes:
   facts.
 
 The accepted slice is `kill` from “Stilgar had killed Agarves.” Roles are
-`patient=agarves`, `agent=stilgar`. Appending the fragments to a test profile
-lets `ask` answer:
+`patient=agarves`, `agent=stilgar`. Before admission, the base profile refuses
+`who killed Agarves?` (`refusal:`, exit 1). Appending the fragments lets `ask`
+answer:
 
 ```text
 $ rheo-llm ask book.txt "who killed Agarves?" --profile profile

@@ -211,7 +211,8 @@ depends on a model; the measured gain is within noise.
 
 ```text
 review: proposals=1 accepted=1 rejected=0 pending=0 pages=1
-ask: who killed Agarves? -> Stilgar — p1
+ask before admission: refusal (exit 1)
+ask after admission: who killed Agarves? -> Stilgar — p1
 validation: ok
 review tests: 3 passed
 $ cargo test --workspace
