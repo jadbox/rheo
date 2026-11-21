@@ -357,7 +357,7 @@ over-delete inferred facts in that slice, and rederive from the remaining
 observed facts. The first slice rederives the full inferred closure after the
 slice deletion; a predicate-local rederive is R3.1. The gate is exact
 `state_hash` equality with a from-scratch rebuild. **100 retractions on 10k**
-measure **p95 36.41 ms** in the strict serial gate (target < 50 ms).
+measure **p95 36–41 ms across strict runs (latest 41.16 ms)** in the strict serial gate (target < 50 ms).
 
 **Determinism.** Atoms and rules are content-addressed. Certificate roots are
 chosen in canonical order. Two runs on the same input produce byte-identical

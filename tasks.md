@@ -218,7 +218,7 @@ changes the result; a source span disappears from the support set.
 - [x] CLI `retract <file> --span <src>`.
 - [x] `tests/retraction.rs`: from-scratch equality, only-support removal, CLI,
   100 retractions on 10k.
-- [x] **100 retractions on 10k: p95 36.41 ms** in the strict serial gate
+- [x] **100 retractions on 10k: p95 36–41 ms across strict runs (latest 41.16 ms)** in the strict serial gate
   (`RHEO_LLM_STRICT_TIMING=1`), state hash equals rebuild.
 
 **Open — R3.1**
@@ -413,7 +413,7 @@ version:
 | 2026-11-20 | R2 safe compaction landed: alpha rules, body order, exact duplicate body literals, exact rule dedup, all spans retained; `state_hash` order-independent. Paraphrase closure equal; **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. `cargo test`: **32 unit + 10 integration** pass. |
 | 2026-11-20 | R2.1 entity merge landed: term aliases, lexicographic union-find, constant substitution in facts/valids/rules/queries, alias provenance in audit. No-alias/self-alias state hashes unchanged; alias programs match the direct canonical program; merge order independent. `cargo test`: **40 unit + 15 integration** pass. |
 | 2026-11-20 | R2.2 general rule subsumption landed: one-way `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)` matching; only proven subsumed rules dropped; all spans retained. `examples/subsumption.rhl`: raw 2 → canonical 1; pointwise hash equal; exact state hashes differ by design. `cargo test`: **45 unit + 17 integration** pass. |
-| 2026-11-20 | R3 retraction landed: observed-support removal, affected-predicate BFS, over-delete, full inferred rederive, source-label hashes, CLI `retract --span`. **100 retractions on 10k: p95 36.41 ms** strict serial; state hash equals rebuild. `cargo test`: **46 unit + 21 integration** pass. |
+| 2026-11-20 | R3 retraction landed: observed-support removal, affected-predicate BFS, over-delete, full inferred rederive, source-label hashes, CLI `retract --span`. **100 retractions on 10k: p95 41.16 ms latest strict run (36–41 ms across runs)**; state hash equals rebuild. `cargo test`: **46 unit + 21 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 
