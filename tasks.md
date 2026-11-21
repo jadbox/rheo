@@ -168,7 +168,7 @@ pattern gold: rows=24 expected=20 actual=20 matched=20 precision=1.0000 recall=1
 
 **Gate (met):** every parse has a page/sentence span; zero false accepts on the
 gold; precision and recall are reported per pattern. Real-text parses are
-candidates, not admissions: the full Dune text produces 5828 parses, dominated
+candidates, not admissions: the full Dune text produces 2164 parses, dominated
 by `relation_active`; the review ledger is the gate.
 
 **Falsifier:** a pattern invents a relation not supported by the sentence; a

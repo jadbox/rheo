@@ -56,7 +56,7 @@ pattern gold: rows=24 expected=20 actual=20 matched=20 precision=1.0000 recall=1
 ```
 
 Real-text parses are candidates, not admissions. The full Dune text with the
-default seed verbs produces **5828 parses** (`relation_active` 5058,
+default seed verbs produces **2164 parses** (`relation_active` 1394,
 `negation` 452, `has` 221, `relation_passive` 63, `definition` 17,
 `requires` 13, `depends_on` 4). The review ledger is the gate; candidate count
 is not treated as progress.

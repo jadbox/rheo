@@ -195,6 +195,19 @@ fn run() -> Result<ExitCode, String> {
                 verbs.insert(form);
             }
         }
+        if let Some(verbs_file) = verbs_file {
+            let input = std::fs::read_to_string(&verbs_file)
+                .map_err(|error| format!("{verbs_file}: {error}"))?;
+            for line in input.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                for form in cues::forms(line) {
+                    verbs.insert(form);
+                }
+            }
+        }
         let parses = patterns::parse_text(&text, &verbs);
         let mut output = String::from(
             "# page	pattern	subject	verb	object	negative	sentence
@@ -209,7 +222,7 @@ fn run() -> Result<ExitCode, String> {
                 parse.verb,
                 parse.object,
                 parse.negative,
-                parse.sentence
+                parse.sentence.replace(['\t', '\n'], " ")
             ));
         }
         if let Some(out) = out {
@@ -336,7 +349,8 @@ fn print_help() {
          --wordnet <dir> --verbnet <dir>\n\
          or:    rheo-read --seeds <seeds.tsv> --out <cues.tsv> \
          --wordnet <dir> --verbnet <dir>\n\
-         or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>]\n\
+         or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
+         [--verbs <file>]\n\
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \
          --wordnet <dir> --out <dir> [--decisions <tsv>] [--verbs <file>] \
          [--scenes <scenes.tsv>]\n\

@@ -241,7 +241,11 @@ fn relations(
         }
     }
     for (index, verb) in tokens.iter().enumerate() {
-        if !verbs.contains(verb) || is_definition_verb(verb) || passive.contains(&index) {
+        if !verbs.contains(verb)
+            || is_auxiliary(verb)
+            || is_definition_verb(verb)
+            || passive.contains(&index)
+        {
             continue;
         }
         let subject = phrase(&tokens[..index], true);
@@ -298,7 +302,16 @@ fn window(tokens: &[String], needle: &[&str]) -> Option<usize> {
 fn is_definition_verb(token: &str) -> bool {
     matches!(
         token,
-        "require" | "requires" | "depend" | "depends" | "mean" | "means"
+        "require"
+            | "requires"
+            | "depend"
+            | "depends"
+            | "mean"
+            | "means"
+            | "define"
+            | "defines"
+            | "defined"
+            | "defining"
     )
 }
 
@@ -374,6 +387,15 @@ mod tests {
             "mean",
             "means",
             "possess",
+            "be",
+            "is",
+            "are",
+            "was",
+            "were",
+            "been",
+            "being",
+            "define",
+            "defined",
         ]
         .into_iter()
         .map(str::to_string)
