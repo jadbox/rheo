@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 98 integration**
+A gate is a test with a recorded number. Current: **64 unit + 99 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -67,6 +67,7 @@ Minimum set:
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
 | `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
 | `tests/translator_admission.rs` | Translator admission: candidates are `Hypothesized` with `Lexicon` or `Definitional` basis; `admit` discharges the gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses` (4 tests). |
+| `tests/argument.rs` | Argument seed: 31 facts, 3 rules, 21 queries over claim, reason, scope, omission, and refutation; provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` are both `Unknown`; prasaṅga is `refutes`, not strong negation. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -345,6 +346,26 @@ test result: ok. 4 passed
 ```
 
 See [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
+
+## Argument seed (R6 boundary)
+
+`tests/gold/argument.rhl` is a hand-authored engine fixture over one explicit
+argument. It separates the five record kinds: claim (`asserts`), reason
+(`supports`, `entails`, `grounds`, `paths`), scope (`scopes`, `holds`), omission
+(no `empty(room)` fact; `!empty(room)` also has no evidence), and refutation
+(`refutes` + `thesis_claim` -> `refuted_claim`). The spans are synthetic
+sections `arg:s1`–`arg:s5`; this is an engine oracle, not a book translation.
+
+```text
+$ cargo test --test argument -- --nocapture
+argument seed: facts=31 rules=3 queries=21 observed=8 inferred=5 unknown=8
+               contradictions=0 spans=34/34
+```
+
+The translator lexicon and sentence-level gold over the same argument are the
+next record set. The engine gate is measured independently: every fact and rule
+cites a span, every query matches the `.expected` file, no contradiction is
+produced, and `Observed`/`Inferred`/`Unknown` counts are exact.
 
 ## Unit propagation (R2)
 

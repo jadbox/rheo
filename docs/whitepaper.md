@@ -40,7 +40,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Hypothesized seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **162 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **163 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -48,6 +48,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 definitional gate, 12 uncovered) | **12/12** proposals accepted; exact **12/12**, P=R=F1=1.0000; 5/5 undefined refusals; 106/106 spans; gate P/R 1.0000 |
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Translator admission | Candidates `Hypothesized` with `Lexicon` or `Definitional` basis; gate obligation; admitted clauses `Observed`; 4/4 tests |
+| Argument seed corpus | **31 facts + 3 rules + 21 queries**: claim, reason, scope, omission, refutation; no contradiction; translator gold pending |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
 | Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
@@ -381,8 +382,23 @@ The gate is the proof obligation; the proposer, deterministic or model, is not
 the authority. A rejected candidate leaves no fact. This is the translator's
 version of the engine's rule: an inference is labelled, and a missing premise
 abstains. Evidence: `tests/translator_admission.rs`, **4/4**; the full suite is
-**64 unit + 98 integration**. See
+**64 unit + 99 integration**. See
 [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
+
+**Argument seed.** Scope is an argument, not a global mode. `scopes(argument,
+scope)` names an argument's scope; `holds(scope, claim)` says the claim is
+asserted in that scope. A provisional and a definitive claim therefore coexist
+without becoming a contradiction. Refutation is explicit:
+`refutes(argument, thesis)` plus `thesis_claim(thesis, claim)` derives
+`refuted_claim(argument, claim)`; it never asserts `!claim`. Omission is
+tested by absence: with no `empty(room)` fact, both `empty(room)` and
+`!empty(room)` are `Unknown`.
+
+The seed fixture is **31 facts + 3 rules + 21 queries** over one explicit
+argument (`tests/gold/argument.rhl`, `tests/argument.rs`): **8 observed,
+5 inferred, 8 unknown, 0 contradictions, 34/34 spans**. It is an engine oracle;
+the sentence-level translator gold over the same argument is a separate record
+set and remains open.
 
 ### Why intervals
 

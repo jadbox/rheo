@@ -39,7 +39,10 @@ Translator admission is explicit: candidate clauses are `Hypothesized` with a
 `Lexicon` or `Definitional` basis; the definitional gate is the proof obligation,
 unsupported proposals refuse with `GateRefused`, and only admitted clauses become
 `Observed`. Direct `translate`/`translate_open` still return admitted clauses.
-The counterfactual audit demo is end-to-end:
+The argument seed is measured on the engine first: **31 facts + 3 rules + 21
+queries** over claim, reason, scope, omission, and refutation; provisional and
+definitive scope do not collide, and both `empty(room)` and `!empty(room)` are
+`Unknown`. The counterfactual audit demo is end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
 
 ## Quick start
@@ -63,6 +66,9 @@ cargo test --test translator -- --nocapture
 
 # Translator admission: candidate tiers/basis, gate refusal, admitted clauses.
 cargo test --test translator_admission
+
+# Argument seed: scope, omission, and prasanga refutation on the engine.
+cargo test --test argument -- --nocapture
 
 # Reproducible scale report: machine, command, hashes, percentiles.
 scripts/bench.sh --facts 10000 --samples 1000

@@ -100,8 +100,9 @@ The scaffold is a vertical slice, not the R1 gate.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **Small argument corpus (next):** 30–50 records with claim, reason, scope,
-  omission, and refutation; see §Next — small argument corpus.
+- **Small argument corpus (next):** engine seed done (31 facts, 3 rules, 21
+  queries); the translator gold and held-out split remain. See §Next — small
+  argument corpus.
 - **Dzogchen corpus (parked):** full OCR plus doctrinal argument reconstruction;
   see §Future corpus. It follows the small argument corpus.
 
@@ -919,7 +920,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **64 unit + 98 integration = 162 tests**; `cargo fmt --check`,
+The full suite is **64 unit + 99 integration = 163 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -948,8 +949,10 @@ names the collapsed distinctions and the next evidence step.
   span and basis; the definitional gate is its proof obligation; only accepted
   clauses enter as `Observed`. `tests/translator_admission.rs`; 4/4;
   `docs/decisions/0030-translator-admission.md`.
-- [ ] **Small argument corpus.** 30–50 records with claim, reason, scope,
-  omission, and refutation before the full Dzogchen OCR window.
+- [ ] **Small argument corpus.** Engine seed done: **31 facts + 3 rules + 21
+  queries**, `tests/argument.rs`; translator gold and held-out split remain.
+  Claim, reason, scope, omission, and refutation before the full Dzogchen OCR
+  window.
 
 **Gate.** An open predicate with a missing fact cannot produce a
 negative-derived `Inferred` answer; a branch assertion is never labelled
@@ -981,11 +984,17 @@ corpus does not exercise. It tests scope, omission, and refutation before a
 
 **Tasks**
 
-- [ ] Fix the closed lexicon and sorts for the corpus: `claim`, `argument`,
-  `thesis`, `scope`, `ground`, `path`, `fruit`; predicates `asserts`, `entails`,
-  `refutes`, `scope`, `obscures`, `manifests`.
-- [ ] Hand-author 30–50 records over one argument; every record cites a span and
-  a section. Keep the source local and git-ignored.
+- [x] Fix the engine schema and sorts for the seed: `claim`, `argument`,
+  `thesis`, `scope`, `ground`, `path`, `fruit`, `room`; predicates `asserts`,
+  `supports`, `entails`, `refutes`, `thesis_claim`, `scopes`, `holds`,
+  `obscures`, `manifests`, `grounds`, `paths`, `empty`.
+- [x] Hand-author the engine oracle: **31 facts + 3 rules** over one explicit
+  argument, every record span-cited; **21** queries. `tests/gold/argument.rhl`,
+  `tests/gold/argument.expected`, `tests/argument.rs`.
+- [ ] Build the translator lexicon and sentence-level gold over the same
+  argument: surface forms map to `asserts`, `supports`, `entails`, `refutes`,
+  `scopes`, `holds`, and the omission/refusal records. Every record cites a
+  section span.
 - [ ] Split dev/held-out by section; author nothing on the held-out split.
 - [ ] Run the translator through the admission path: candidates
   `Hypothesized`, gate-admitted clauses `Observed`, refusals with spans.
@@ -997,12 +1006,24 @@ corpus does not exercise. It tests scope, omission, and refutation before a
 - [ ] Record the result and the next decision in `tasks.md`; only then open the
   Dzogchen OCR window.
 
+**Engine seed evidence.** `cargo test --test argument -- --nocapture`:
+
+```text
+argument seed: facts=31 rules=3 queries=21 observed=8 inferred=5 unknown=8
+               contradictions=0 spans=34/34
+```
+
+The seed proves the five distinctions the engine already has: a claim is
+asserted; a reason is a `supports`/`entails` edge; provisional and definitive
+scope do not collide; an omitted room is `Unknown` for both `empty(room)` and
+`!empty(room)`; and prasaṅga is `refutes(argument, thesis)`, not `!claim`.
+
 **Falsifier.** A contradiction that only disappears by confusing provisional and
 definitive scope; a claim accepted from undefined vocabulary; a clause without a
 span; an argument edge the engine cannot explain; a score that measures agreement
 with the lexicon author's wording rather than the text.
 
-**Status.** Proposed; no records or lexicon committed yet.
+**Status.** Engine seed done; translator gold and held-out split proposed.
 
 ## Future corpus — Dzogchen argument reconstruction (parked)
 
@@ -1140,6 +1161,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Argument seed (engine oracle): `tests/gold/argument.rhl` **31 facts + 3 rules + 21 queries** over claim, reason, scope, omission, and refutation; **8 observed, 5 inferred, 8 unknown, 0 contradictions, 34/34 spans**; `tests/argument.rs`. Provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` both `Unknown`; prasaṅga is `refutes`, not `!claim`. **163 tests** (64 unit + 99 integration); translator gold pending. |
 | 2026-11-21 | Translator admission: candidates `Hypothesized` with `ClauseBasis` (`Lexicon`/`Definitional`); `admit` validates the clause and discharges the definitional gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses`. `tests/translator_admission.rs` **4/4**; **162 tests** (64 unit + 98 integration); fmt/clippy/test green. |
 | 2026-11-20 | Path dependency compiles `rheo-algebra v0.2.0` from `../dzog3d/crates/rheo-algebra`. |
 | 2026-11-20 | `cargo test`: **20 unit + 4 integration** pass (pre-temporal). |

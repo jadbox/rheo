@@ -1,0 +1,23 @@
+# Argument gold expectations, one row per query in argument.rhl.
+# query	status	value
+scoped_claim(a_recon, c_metric_not_scene, s_provisional)	proven	inferred
+scoped_claim(a_prasanga, c_always_answer_untrusted, s_provisional)	proven	inferred
+supported_claim(a_recon, c_room_unknown_not_empty)	proven	inferred
+refuted_claim(a_prasanga, c_always_answer)	proven	inferred
+refuted_claim(a_prasanga, c_room_empty)	proven	inferred
+refuted_claim(a_recon, c_room_empty)	unknown	refuted_claim(a_recon,c_room_empty)
+asserts(a_recon, c_room_empty)	unknown	asserts(a_recon,c_room_empty)
+empty(room)	unknown	empty(room)
+!empty(room)	unknown	!empty(room)
+holds(s_provisional, c_always_answer_untrusted)	proven	observed
+holds(s_definitive, c_always_answer_untrusted)	unknown	holds(s_definitive,c_always_answer_untrusted)
+holds(s_provisional, c_room_empty)	unknown	holds(s_provisional,c_room_empty)
+holds(s_definitive, c_metric_not_scene)	proven	observed
+!asserts(a_prasanga, c_always_answer)	unknown	!asserts(a_prasanga,c_always_answer)
+asserts(a_prasanga, c_always_answer)	unknown	asserts(a_prasanga,c_always_answer)
+refutes(a_prasanga, t_always_answer)	proven	observed
+manifests(a_recon, f_support_map)	proven	observed
+grounds(a_recon, g_partial_observation)	proven	observed
+paths(a_prasanga, p_hallucination)	proven	observed
+supports(a_prasanga, c_unseen_unknown)	proven	observed
+entails(c_fluent_hides, c_always_answer_untrusted)	proven	observed

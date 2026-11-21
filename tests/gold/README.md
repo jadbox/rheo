@@ -10,6 +10,13 @@ against its own gold.
   14–16. Queries cover observed facts, inferred rules, and an unknown entity.
   The content-model sentence is on **page 15**; the entry begins on page 14.
 
+- `argument.rhl` — the argument seed: 31 facts, 3 rules, and 21 queries over
+  claim, reason, scope, omission, and refutation. Spans are synthetic sections
+  `arg:s1`–`arg:s5`. It tests the engine on clauses, not a translator; the
+  sentence-level translator gold is a separate follow-up. `tests/argument.rs`
+  checks every answer/tier, the five record kinds, no contradiction, and
+  `Unknown` for both `empty(room)` and `!empty(room)`.
+
 The HTML5 oracle expectations are encoded in `tests/gold.rs`. The general R0
 corpus lives in `tests/gold/r0/`: 20 `.rhl` programs with a companion
 `.expected` file. Each expected row is tab-separated:
