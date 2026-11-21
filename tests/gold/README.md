@@ -93,3 +93,16 @@ checks P/R/F1, page spans, the page split (`dz:p14`–`dz:p15` dev,
 OCR is present at `corpora/text/dzogchen-introduction.txt` (git-ignored), it
 also checks that all 37 basis phrases resolve on their cited page. See
 [`docs/decisions/0032-dzogchen-introduction.md`](../docs/decisions/0032-dzogchen-introduction.md).
+
+`dzogchen-continuum.rhl` — **36 facts + 3 rules + 22 queries** for tantra as
+continuum (basis, path, result), the two stages, and the lower tantras' lack of
+the perfection stage/union. `tests/dzogchen_continuum.rs` checks every
+answer/tier, the page spans, outer/inner scope, omission, and prasanga
+refutation.
+
+`dzogchen-continuum-translator.gold` — **41 records** (36 positive, 5 refusals)
+with `corpora/lexicon/dzogchen-continuum.lex`.
+`tests/dzogchen_continuum_translator.rs` checks P/R/F1, page spans, basis
+resolution (`36/36` when OCR is present), the page split (`dz:p17`–`dz:p18`
+dev, `dz:p19` held-out), and the end-to-end engine answers. See
+[`docs/decisions/0033-dzogchen-continuum.md`](../docs/decisions/0033-dzogchen-continuum.md).

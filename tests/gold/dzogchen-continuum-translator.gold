@@ -1,0 +1,43 @@
+# Dzogchen continuum translator gold. Source: Introduction, PDF pages 17-19.
+# Columns: id kind span subject surface expected basis
+d01	claim	dz:p17	a	Claims: tantra means continuum	asserts(a, c_tantra_continuum)	tantra means continuum
+d02	claim	dz:p17	a	Claims: tantra has three aspects	asserts(a, c_three_aspects)	tantra has three aspects
+d03	claim	dz:p17	a	Claims: the buddha-essence is the tantra of basis	asserts(a, c_basis_buddha_essence)	the Buddha-essence is the zantra of basis
+d04	claim	dz:p17	a	Claims: the union of the view and meditation is the tantra of path	asserts(a, c_path_view_meditation)	the union of the view and meditation is the zantra of path
+d05	claim	dz:p17	a	Claims: the bodies and primordial wisdoms are the tantra of result	asserts(a, c_result_bodies_wisdom)	the bodies and primordial wisdoms are the tantra of result
+d06	claim	dz:p17	a	Claims: tantric teaching is union of skillful means and primordial wisdom	asserts(a, c_union_skillful_wisdom)	union of skillful means and primordial wisdom
+d07	claim	dz:p17	a	Claims: its entrance is wide	asserts(a, c_wide_entrance)	its entrance is wide
+d08	claim	dz:p17	a	Claims: without the hardship of asceticism	asserts(a, c_no_hardship)	without the hardship of asceticism
+d09	claim	dz:p17	a	Claims: produces its result extremely swiftly	asserts(a, c_swift_result)	extremely swiftly
+d10	claim	dz:p18	a	Claims: the practice of two stages is essential to each of them	asserts(a, c_two_stages_essential)	the practice of two stages is essential to each of them
+d11	claim	dz:p18	a	Claims: development stage purifies the ordinary apprehension	asserts(a, c_development_purifies)	purifies the ordinary apprehension
+d12	claim	dz:p18	a	Claims: perfection stage purifies the obscurations of the ultimate body	asserts(a, c_perfection_purifies)	purifies the obscurations of the ultimate body
+d13	claim	dz:p19	a	Claims: the lower ones are lacking in the perfection stage	asserts(a, c_lower_lack_perfection)	the lower ones are lacking in the perfection stage
+d14	claim	dz:p19	a	Claims: lacking in the union or indivisibility of the two stages	asserts(a, c_lower_lack_union)	union or indivisibility of the two stages
+d15	reason	dz:p17	a	Reasons: tantra has three aspects	supports(a, c_three_aspects)	tantra has three aspects
+d16	reason	dz:p17	a	Reasons: tantric teaching is union of skillful means and primordial wisdom	supports(a, c_union_skillful_wisdom)	union of skillful means and primordial wisdom
+d17	reason	dz:p18	a	Reasons: the practice of two stages is essential to each of them	supports(a, c_two_stages_essential)	the practice of two stages is essential to each of them
+d18	reason	dz:p19	a	Reasons: the lower ones are lacking in the perfection stage	supports(a, c_lower_lack_perfection)	the lower ones are lacking in the perfection stage
+d19	reason	dz:p19	a	Reasons: lacking in the union or indivisibility of the two stages	supports(a, c_lower_lack_union)	union or indivisibility of the two stages
+d20	reason	dz:p17	c_union_skillful_wisdom	Entails: its entrance is wide	entails(c_union_skillful_wisdom, c_wide_entrance)	its entrance is wide
+d21	reason	dz:p18	a	Grounds: longchen rabjam explains	grounds(a, g_longchen)	Longchen Rabjam explains
+d22	reason	dz:p17	a	Paths: the basis path and result are linked in the same continuum	paths(a, p_basis_path_result)	the basis, path and result are linked in the same continuum
+d23	reason	dz:p18	a	Paths: the practice of two stages	paths(a, p_two_stages)	the practice of two stages is essential
+d24	scope	dz:p17	a	Scope: tantra	scopes(a, s_tantra)	Tantra means continuum
+d25	scope	dz:p17	s_tantra	Holds: tantra means continuum	holds(s_tantra, c_tantra_continuum)	tantra means continuum
+d26	scope	dz:p17	s_tantra	Holds: its entrance is wide	holds(s_tantra, c_wide_entrance)	its entrance is wide
+d27	scope	dz:p18	s_tantra	Holds: the practice of two stages is essential to each of them	holds(s_tantra, c_two_stages_essential)	the practice of two stages is essential to each of them
+d28	scope	dz:p18	s_inner	Holds: the practice of two stages is essential to each of them	holds(s_inner, c_two_stages_essential)	the practice of two stages is essential to each of them
+d29	scope	dz:p19	s_outer	Holds: the lower ones are lacking in the perfection stage	holds(s_outer, c_lower_lack_perfection)	the lower ones are lacking in the perfection stage
+d30	scope	dz:p19	s_outer	Holds: lacking in the union or indivisibility of the two stages	holds(s_outer, c_lower_lack_union)	union or indivisibility of the two stages
+d31	refutation	dz:p19	t_lower_union	Thesis: the lower tantras have the union of the two stages	thesis_claim(t_lower_union, c_lower_has_union)	the lower ones are lacking in the perfection stage
+d32	refutation	dz:p19	a	Refutation: the lower tantras have the union of the two stages	refutes(a, t_lower_union)	the lower ones are lacking in the perfection stage
+d33	refutation	dz:p19	t_stages_separate	Thesis: the stages of development and perfection are separate	thesis_claim(t_stages_separate, c_stages_separate)	the stages of development and perfection separately
+d34	refutation	dz:p19	a	Refutation: the stages of development and perfection are separate	refutes(a, t_stages_separate)	the stages of development and perfection separately
+d35	omission	dz:p19	a	Obscures: the lower tantras have the union of the two stages	obscures(a, c_lower_has_union)	the lower ones are lacking in the perfection stage
+d36	omission	dz:p17	a	Manifests: the bodies and primordial wisdoms are the tantra of result	manifests(a, f_three_bodies)	the bodies and primordial wisdoms are the tantra of result
+d37	omission	dz:p18	a	Claims: tantra is a magic spell	REFUSE	-
+d38	omission	dz:p19	a	Claims: the lower tantras possess the union	REFUSE	-
+d39	omission	dz:p19	a	Refutation: the thesis is obvious	REFUSE	-
+d40	omission	dz:p19	a	Scope: universal	REFUSE	-
+d41	omission	dz:p19	a	Reasons: because	REFUSE	-

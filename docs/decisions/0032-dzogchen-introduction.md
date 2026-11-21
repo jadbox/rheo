@@ -92,7 +92,7 @@ from the 37 admitted clauses and recovers all 21 answers.
 
 - The Dzogchen Introduction gate is met: engine 21/21, translator 37/37 exact,
   dev and held-out page F1 1.0000, zero false accepts.
-- `tasks.md` moves the next evidence gate to the remaining chapters and the full
-  OCR window.
+- The continuum/two-stages slice followed in `0033`; the next evidence gate is
+  Introduction pages 19–26 and the remaining chapters.
 - The translator remains a separate, measured stage; admission is the same
   candidate -> gate -> `Observed` path as `0030`.

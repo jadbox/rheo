@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 102 integration**
+A gate is a test with a recorded number. Current: **64 unit + 104 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -71,6 +71,8 @@ Minimum set:
 | `tests/argument_translator.rs` | Argument translator gold: 36 records (31 positive, 5 refusals), exact 31/31, P=R=F1=1.0000, spans 31/31; section split dev 18/18 and held-out 13/13; end-to-end engine 21/21 from 31 admitted clauses. |
 | `tests/dzogchen_introduction.rs` | Dzogchen Introduction engine oracle: 37 facts, 3 rules, 21 queries over sutra/tantra scope, four distinctions, prasanga refutation, and omission; 10 observed, 6 inferred, 5 unknown, 0 contradictions, 40/40 page spans. |
 | `tests/dzogchen_translator.rs` | Dzogchen Introduction translator gold: 42 records (37 positive, 5 refusals), exact 37/37, P=R=F1=1.0000, spans 37/37; page split dev 25/25 and held-out 12/12; end-to-end engine 21/21 from 37 admitted clauses. |
+| `tests/dzogchen_continuum.rs` | Dzogchen continuum engine oracle: 36 facts, 3 rules, 22 queries over basis/path/result, the two stages, outer/inner scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 39/39 page spans. |
+| `tests/dzogchen_continuum_translator.rs` | Dzogchen continuum translator gold: 41 records (36 positive, 5 refusals), exact 36/36, P=R=F1=1.0000, spans 36/36, basis 36/36; page split dev 25/25 and held-out 11/11; end-to-end engine 22/22 from 36 admitted clauses. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -107,9 +109,9 @@ Dzogchen OCR probe (2026-11-21): front matter pages 1–12 (**29,126 bytes,
 `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part
 I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
 Column order, transliteration, and citations are legible. The explicit
-sutra/tantra argument on pages 14–17 is modeled as an engine oracle and a
-translator gold; the remaining chapters are the next window. No OCR text is
-committed.
+sutra/tantra argument on pages 14–17 and the continuum/two-stages argument on
+pages 17–19 are modeled as engine oracles and translator golds; pages 19–26 and
+the remaining chapters are the next window. No OCR text is committed.
 
 ### Prepare text
 
@@ -429,6 +431,38 @@ R6.4 dzogchen engine: clauses=37 answers=21/21 unknown=5
 The split is by page (`dz:p14`–`dz:p15` dev, `dz:p16`–`dz:p17` held-out), not
 withheld vocabulary. See
 [`decisions/0032-dzogchen-introduction.md`](./decisions/0032-dzogchen-introduction.md).
+
+## Dzogchen continuum (R6.5)
+
+`tests/gold/dzogchen-continuum.rhl` models the next explicit argument:
+tantra as continuum (basis, path, result), the two stages essential to every
+tantra, and the lower tantras' lack of the perfection stage and the union of the
+two stages. Source: Introduction, PDF pages 17–19 (printed 10–14).
+
+```text
+$ cargo test --test dzogchen_continuum -- --nocapture
+dzogchen continuum: facts=36 rules=3 queries=22 observed=11 inferred=5
+  unknown=6 contradictions=0 spans=39/39
+```
+
+`corpora/lexicon/dzogchen-continuum.lex` and
+`tests/gold/dzogchen-continuum-translator.gold` map the same argument through
+admission:
+
+```text
+$ cargo test --test dzogchen_continuum_translator -- --nocapture
+R6.5 dzogchen continuum translator: records=41 positive=36 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=36/36 refusals_ok=5/5
+  false_accepts=0 spans=36/36
+R6.5 dzogchen continuum basis: 36/36 resolve on their cited page
+R6.5 dzogchen continuum split: dev records=26 exact=25/25 f1=1.0000
+  refusals=1/1; heldout records=15 exact=11/11 f1=1.0000 refusals=4/4
+  false_accepts=0 spans=11/11
+R6.5 dzogchen continuum engine: clauses=36 answers=22/22 unknown=6
+```
+
+The split is `dz:p17`–`dz:p18` dev, `dz:p19` held-out. See
+[`decisions/0033-dzogchen-continuum.md`](./decisions/0033-dzogchen-continuum.md).
 
 ## Unit propagation (R2)
 

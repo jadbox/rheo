@@ -1,0 +1,24 @@
+# Dzogchen continuum gold expectations, one row per query.
+# query	status	value
+scoped_claim(a, c_three_aspects, s_tantra)	proven	inferred
+scoped_claim(a, c_tantra_continuum, s_tantra)	proven	inferred
+supported_claim(a, c_two_stages_essential)	proven	inferred
+refuted_claim(a, c_lower_has_union)	proven	inferred
+refuted_claim(a, c_stages_separate)	proven	inferred
+refuted_claim(a, c_lower_lack_union)	unknown	refuted_claim(a,c_lower_lack_union)
+asserts(a, c_lower_has_union)	unknown	asserts(a,c_lower_has_union)
+asserts(a, c_stages_separate)	unknown	asserts(a,c_stages_separate)
+holds(s_outer, c_lower_lack_perfection)	proven	observed
+holds(s_outer, c_lower_lack_union)	proven	observed
+holds(s_inner, c_lower_lack_union)	unknown	holds(s_inner,c_lower_lack_union)
+holds(s_tantra, c_two_stages_essential)	proven	observed
+holds(s_tantra, c_wide_entrance)	proven	observed
+!asserts(a, c_lower_has_union)	unknown	!asserts(a,c_lower_has_union)
+!asserts(a, c_stages_separate)	unknown	!asserts(a,c_stages_separate)
+refutes(a, t_lower_union)	proven	observed
+thesis_claim(t_lower_union, c_lower_has_union)	proven	observed
+supports(a, c_three_aspects)	proven	observed
+entails(c_union_skillful_wisdom, c_wide_entrance)	proven	observed
+grounds(a, g_longchen)	proven	observed
+paths(a, p_basis_path_result)	proven	observed
+manifests(a, f_three_bodies)	proven	observed
