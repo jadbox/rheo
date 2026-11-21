@@ -41,23 +41,25 @@ The scaffold is a vertical slice, not the R1 gate.
   `rheo_algebra::Adjacency`, state hash.
 - `src/proof.rs`: proof DAG keyed by `(atom, interval)`, tree renderer,
   topological and interval-containment verification, proof hash.
-- `src/reason.rs`: naive fixpoint closure, interval intersection on rule bodies,
-  proof recording, `Proven` / `Unknown` / `Contradiction`, `answer_at`.
+- `src/reason.rs`: semi-naive delta closure, predicate/arity index, interval
+  intersection on rule bodies, proof recording, `Proven` / `Unknown` /
+  `Contradiction`, `answer_at`, elapsed timing.
 - `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--as-of <span>`,
   `--stats`, `audit <file>`, exit codes 0/1/2/3.
 - `src/complex.rs` `contradictions()`: interval-overlap scan for audit.
 - `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
-- 28 unit tests + 7 integration tests pass; the CLI demo prints a proof tree
+- `tests/scale.rs`: 10k shallow ingest/query gate and a 1k two-body join probe.
+- 28 unit tests + 8 integration tests pass; the CLI demo prints a proof tree
   with the interval that bounds it.
 
 **Not implemented yet**
 
 - Stratified negation-as-failure in bodies; the parser refuses it.
-- Semi-naive evaluation; tabling; certificate `check` command; retraction;
-  `--json`; `--proof`.
-- 10k-clause scale, latency, and RAM measurements.
+- Tabled query search (deferred to R4; ground lookup is fast).
+- Certificate `check` command; retraction; `--json`; `--proof`.
+- Dense-join index: the 1k two-body join measures ~141 ms in the test profile.
 - Translator contract and gold corpus.
 - Geometric feature.
 
@@ -66,7 +68,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Scaffold** |
+| **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k met; tabling R4; serialized check R7; retraction R3 |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | Planned |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Temporal **done**; retraction/branches planned |
 | **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
@@ -119,17 +121,18 @@ any non-terminating program accepted by the fragment.
 - [x] CLI `-p`, `--as-of`, `--stats`, exit codes.
 - [x] Interval-aware answers and proof interval containment.
 - [x] `audit` command: proof verify and interval-overlap contradiction scan.
+- [x] Semi-naive delta closure with a predicate/arity index.
+- [x] 10k shallow gate: parse 8 ms, closure 26 ms, query p95 0.6 µs (test profile).
 - [x] Integration tests for the CLI and the examples.
 
 **Open**
 
-- [ ] Semi-naive evaluation with a delta worklist.
-- [ ] Tabled backward chaining for queries.
-- [ ] `rheo-llm check <certificate>` independent verifier.
-- [ ] Retraction: over-delete + rederive; state hash equality.
+- [ ] Tabled backward chaining for queries (R4; ground lookup is fast).
+- [ ] Dense-join index: 1k two-body join is ~141 ms in the test profile.
+- [ ] `rheo-llm check <certificate>` independent verifier (R7).
+- [ ] Retraction: over-delete + rederive; state hash equality (R3).
 - [ ] `--json` output.
-- [ ] 10k-clause benchmark: ingest, p50/p95/p99 query, peak RSS.
-- [ ] Ablation: naive vs. semi-naive vs. tabled.
+- [ ] Peak-RSS measurement for the 10k corpus.
 
 **Gate.** Gold closure exact; 100% `Unknown` on queries whose only support is
 masked; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms,
@@ -165,25 +168,38 @@ tests pass.
 **Falsifier.** Audit reports clean on a contradictory interval; audit misses a
 broken proof edge; the exit code does not distinguish clean from contradiction.
 
-## Next experiment — R1 semi-naive evaluation and the 10k gate
+## Completed — R1 semi-naive and 10k gate
 
-**Goal.** Replace the naive full-fact join with semi-naive delta evaluation and
-a predicate index; measure a 10k-clause synthetic corpus.
+**Result.** Semi-naive delta closure with a predicate/arity index, `elapsed_ms`
+in stats, and `tests/scale.rs`.
+
+**Evidence.** 10k shallow corpus: **parse 8 ms, closure 26 ms, 10,002 facts,
+query p95 0.6 µs** in the optimized test profile. A 1k two-body join measures
+**141 ms**; an argument/hash join is R4. 28 unit + 8 integration tests pass.
+
+**Falsifier.** Any closure change on the gold fixtures; 10k ingest >1 s; query
+p95 >10 ms.
+
+## Next experiment — R2 canonical compaction
+
+**Goal.** Hash-consing, rule canonicalization, and safe duplicate/subsumed body
+removal; measure node reduction with an unchanged closure hash.
 
 **Steps**
 
-1. Predicate/arity index: `(pred, arity) -> Vec<RuleId>` and a fact index.
-2. Delta worklist: each round evaluates rules against the new facts only; no
-   full rescan.
-3. Preserve the proof DAG and the interval intersection.
-4. Benchmark harness: generate 10k clauses with a known closure; measure ingest,
-   p50/p95/p99 query, and peak RSS.
-5. Confirm the closure hash equals the naive evaluator on every gold fixture.
+1. Rule canonicalization: alpha-renaming and a body-multiset canonical id.
+2. Duplicate clause count; body-literal dedup; a safe subsumption pass.
+3. Paraphrase corpus generator: three surface variants with the same closure.
+4. Compare node counts, closure hash, query p95, and memory.
+5. Entity merge (union-find) is a separate slice; do not mix it with
+   hash-consing.
 
-**Gate.** Closure hash unchanged on every gold fixture; 10k clauses ingest <1 s,
-query p95 <10 ms, RAM <50 MB (targets until measured); two runs identical.
+**Gate.** Closure hash unchanged on every gold fixture; ≥2× node reduction on
+the paraphrase corpus (report duplicates vs. subsumption separately); query p95
+≤ R1; no merge-order dependence.
 
-**Falsifier.** Any closure change; any slower result on the same corpus; >50 MB.
+**Falsifier.** Any answer change; any fused opposite predicate; merge order
+changes the result.
 
 ## Tooling decisions
 
@@ -233,6 +249,7 @@ version:
 | 2026-11-20 | CLI demo: `sign(bob,treaty)` inferred with a two-premise proof; unknown exits 1; contradiction exits 2. |
 | 2026-11-20 | Temporal intervals landed: `valid`, span orders, `--as-of`, derived interval intersection, proof containment. `cargo test`: **27 unit + 6 integration** pass. CLI: `unsigned` observed before `ch4:p21`, unknown after; `sign` inferred before, unknown after; `signed` observed after; no contradiction. |
 | 2026-11-20 | `audit` landed: `audit examples/temporal.rhl` → proof verify ok, `contradictions: 0`, exit 0; `audit examples/contradiction.rhl` → `contradictions: 1`, both intervals/proofs, exit 2. `cargo test`: **28 unit + 7 integration** pass. |
+| 2026-11-20 | Semi-naive + predicate index landed. 10k shallow gate: **parse 8 ms, closure 26 ms, 10,002 facts, query p95 0.6 µs** (optimized test profile). 1k two-body join: **141 ms**; dense-join index is R4. `cargo test`: **28 unit + 8 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

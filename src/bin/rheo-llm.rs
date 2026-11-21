@@ -221,6 +221,7 @@ fn print_stats(knowledge: &Knowledge) {
     println!("rules: {}", stats.rules);
     println!("iterations: {}", stats.iterations);
     println!("term components: {}", stats.term_components);
+    println!("elapsed: {:.2} ms", stats.elapsed_ms);
     println!("state hash: {:016x}", knowledge.state_hash());
     println!("proof hash: {:016x}", knowledge.proof_hash());
 }

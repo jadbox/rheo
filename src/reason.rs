@@ -10,6 +10,7 @@ use crate::complex::{Complex, Tier};
 use crate::proof::{NodeId, ProofGraph};
 use crate::syntax::{Atom, Interval, Program, Term};
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct Stats {
@@ -19,6 +20,7 @@ pub struct Stats {
     pub rules: usize,
     pub iterations: usize,
     pub term_components: usize,
+    pub elapsed_ms: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -105,19 +107,23 @@ struct Match {
 /// fragment is function-free; the iteration bound is a guard against a future
 /// extension that forgets that.
 pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
+    let started = Instant::now();
     let mut complex = Complex::new();
     let mut proofs = ProofGraph::new();
+    let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
 
     for fact in &program.facts {
         let atom = ground(&fact.atom, &BTreeMap::new())
             .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
         let interval = Interval::open(fact.span.clone());
-        complex.insert(
+        if complex.insert(
             atom.clone(),
             Tier::Observed,
             fact.span.clone(),
             interval.clone(),
-        );
+        ) {
+            delta.push((atom.clone(), interval.clone()));
+        }
         proofs.add_fact(atom, fact.span.clone(), interval);
     }
 
@@ -125,47 +131,57 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
         let atom = ground(&valid.atom, &BTreeMap::new())
             .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
         let interval = Interval::new(valid.start.clone(), valid.end.clone());
-        complex.insert(
+        if complex.insert(
             atom.clone(),
             Tier::Observed,
             valid.start.clone(),
             interval.clone(),
-        );
+        ) {
+            delta.push((atom.clone(), interval.clone()));
+        }
         proofs.add_fact(atom, valid.start.clone(), interval);
     }
 
     let mut iterations = 0usize;
     loop {
-        let mut added = 0usize;
+        let mut next_delta: Vec<(GroundAtom, Interval)> = Vec::new();
         for (rule_index, rule) in program.rules.iter().enumerate() {
-            let matches = match_body(&rule.body, &complex, &proofs)?;
-            for matched in matches {
-                let head = ground(&rule.head, &matched.binding)
-                    .ok_or_else(|| format!("rule #{} head is not ground", rule_index))?;
-                let Some(interval) = matched.interval else {
-                    continue;
-                };
-                if complex.insert(
-                    head.clone(),
-                    Tier::Inferred,
-                    rule.span.clone(),
-                    interval.clone(),
-                ) {
-                    added += 1;
+            for position in 0..rule.body.len() {
+                let matches = match_body(
+                    &rule.body,
+                    &complex,
+                    &proofs,
+                    Some((delta.as_slice(), position)),
+                )?;
+                for matched in matches {
+                    let head = ground(&rule.head, &matched.binding)
+                        .ok_or_else(|| format!("rule #{} head is not ground", rule_index))?;
+                    let Some(interval) = matched.interval else {
+                        continue;
+                    };
+                    if complex.insert(
+                        head.clone(),
+                        Tier::Inferred,
+                        rule.span.clone(),
+                        interval.clone(),
+                    ) {
+                        next_delta.push((head.clone(), interval.clone()));
+                    }
+                    proofs.add_rule(
+                        head,
+                        rule_index,
+                        matched.premises,
+                        rule.span.clone(),
+                        interval,
+                    );
                 }
-                proofs.add_rule(
-                    head,
-                    rule_index,
-                    matched.premises,
-                    rule.span.clone(),
-                    interval,
-                );
             }
         }
         iterations += 1;
-        if added == 0 {
+        if next_delta.is_empty() {
             break;
         }
+        delta = next_delta;
         if iterations > 10_000 {
             return Err("closure did not converge after 10000 iterations".to_string());
         }
@@ -182,6 +198,7 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
         rules: program.rules.len(),
         iterations,
         term_components,
+        elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     };
     Ok(Knowledge {
         complex,
@@ -190,43 +207,62 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
     })
 }
 
-fn match_body(body: &[Atom], complex: &Complex, proofs: &ProofGraph) -> Result<Vec<Match>, String> {
+fn match_body(
+    body: &[Atom],
+    complex: &Complex,
+    proofs: &ProofGraph,
+    delta: Option<(&[(GroundAtom, Interval)], usize)>,
+) -> Result<Vec<Match>, String> {
     let mut matches = vec![Match {
         binding: BTreeMap::new(),
         premises: Vec::new(),
         interval: None,
     }];
-    for atom in body {
+    for (position, atom) in body.iter().enumerate() {
         if atom.negated {
             return Err("negated body literals are not implemented in v0.1".to_string());
         }
+        let delta_here = match delta {
+            Some((delta_facts, delta_position)) if delta_position == position => Some(delta_facts),
+            _ => None,
+        };
         let mut next = Vec::new();
         for current in &matches {
-            for (fact, support) in complex.iter() {
-                if fact.negated {
-                    continue;
-                }
-                let Some(binding) = unify(atom, fact, &current.binding) else {
-                    continue;
-                };
-                for interval in &support.intervals {
-                    let candidate = match &current.interval {
-                        None => interval.clone(),
-                        Some(existing) => match existing.intersect(interval) {
-                            Some(intersection) => intersection,
-                            None => continue,
-                        },
+            if let Some(delta_facts) = delta_here {
+                for (fact, interval) in delta_facts {
+                    if fact.negated || fact.pred != atom.pred || fact.args.len() != atom.args.len()
+                    {
+                        continue;
+                    }
+                    let Some(binding) = unify(atom, fact, &current.binding) else {
+                        continue;
                     };
                     let node = proofs.root(fact, interval).ok_or_else(|| {
                         format!("no proof root for `{}` at {interval}", fact.key())
                     })?;
-                    let mut premises = current.premises.clone();
-                    premises.push(node);
-                    next.push(Match {
-                        binding: binding.clone(),
-                        premises,
-                        interval: Some(candidate),
-                    });
+                    if let Some(matched) = extend_match(current, binding, interval, node) {
+                        next.push(matched);
+                    }
+                }
+            } else {
+                for fact in complex.candidates(&atom.pred, atom.args.len()) {
+                    if fact.negated {
+                        continue;
+                    }
+                    let Some(binding) = unify(atom, fact, &current.binding) else {
+                        continue;
+                    };
+                    let support = complex.get(fact).expect("indexed fact exists");
+                    for interval in &support.intervals {
+                        let node = proofs.root(fact, interval).ok_or_else(|| {
+                            format!("no proof root for `{}` at {interval}", fact.key())
+                        })?;
+                        if let Some(matched) =
+                            extend_match(current, binding.clone(), interval, node)
+                        {
+                            next.push(matched);
+                        }
+                    }
                 }
             }
         }
@@ -236,6 +272,25 @@ fn match_body(body: &[Atom], complex: &Complex, proofs: &ProofGraph) -> Result<V
         }
     }
     Ok(matches)
+}
+
+fn extend_match(
+    current: &Match,
+    binding: BTreeMap<String, String>,
+    interval: &Interval,
+    node: NodeId,
+) -> Option<Match> {
+    let candidate = match &current.interval {
+        None => interval.clone(),
+        Some(existing) => existing.intersect(interval)?,
+    };
+    let mut premises = current.premises.clone();
+    premises.push(node);
+    Some(Match {
+        binding,
+        premises,
+        interval: Some(candidate),
+    })
 }
 
 fn unify(

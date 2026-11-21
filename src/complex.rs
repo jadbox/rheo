@@ -53,6 +53,9 @@ pub struct Contradiction {
 #[derive(Debug, Clone, Default)]
 pub struct Complex {
     facts: BTreeMap<GroundAtom, FactSupport>,
+    /// Predicate/arity index for the semi-naive join. Insertion order is
+    /// deterministic; the map's canonical order remains `facts`.
+    by_pred: BTreeMap<String, BTreeMap<usize, Vec<GroundAtom>>>,
 }
 
 impl Complex {
@@ -80,6 +83,16 @@ impl Complex {
         self.facts.iter()
     }
 
+    /// Facts with this predicate and arity, in insertion order. Negative atoms
+    /// are included; the matcher skips them for positive body literals.
+    pub fn candidates(&self, pred: &str, arity: usize) -> &[GroundAtom] {
+        self.by_pred
+            .get(pred)
+            .and_then(|by_arity| by_arity.get(&arity))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
     /// Insert a fact with a validity interval. Returns true when the complex
     /// changed: a new atom or a new interval on an existing atom. An existing
     /// atom joins its tier and appends the span/interval; it never creates a
@@ -98,6 +111,12 @@ impl Complex {
                 false
             }
             None => {
+                self.by_pred
+                    .entry(atom.pred.clone())
+                    .or_default()
+                    .entry(atom.args.len())
+                    .or_default()
+                    .push(atom.clone());
                 self.facts.insert(
                     atom,
                     FactSupport {

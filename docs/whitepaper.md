@@ -20,7 +20,10 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Naive closure, proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
-| Semi-naive closure, tabling, `check`, retraction | Planned (R1) |
+| Semi-naive closure + predicate/arity index | Implemented |
+| Tabled queries | Deferred (R4; ground lookup is fast) |
+| `check`/`--json` serialized certificates | Planned (R7) |
+| Retraction | Planned (R3) |
 | Canonical compaction and entity merge | Planned (R2) |
 | Translator contract and gold corpus | Planned (R0.1 / R6) |
 | Geometric feature | Planned (R5) |
@@ -251,15 +254,18 @@ This is the reasoner's "one clock": reading order. Diegetic time (`before`,
 ## 6. The reasoner
 
 **Closure.** The fragment is function-free, so the least fixpoint is finite.
-R1 uses semi-naive evaluation with a delta worklist; the scaffold uses a naive
-join and is labelled as such. R1 checks stratification before evaluation; the
-scaffold rejects negated body literals, so there is nothing to stratify yet.
+The scaffold uses semi-naive delta evaluation with a predicate/arity index.
+On the 10k shallow corpus the test profile measures **parse 8 ms, closure 26 ms,
+10k facts, query p95 0.6 µs**. A dense two-body join over 1k facts measures
+about **141 ms**; an argument/hash join is R4. R1 checks stratification before
+evaluation; the scaffold rejects negated body literals, so there is nothing to
+stratify yet.
 
-**Query (target).** Backward chaining with tabling returns the first
-certificate in canonical order, or `Unknown` with the missing atom and the rules
-that would have used it. A ground query is required in v0.1. The scaffold
-answers a ground query by closure lookup and returns the stored proof; tabling
-is R1.
+**Query.** v0.1 answers a ground query by closure lookup and returns the stored
+proof. That is exact and fast on the 10k corpus. Tabled backward chaining is
+deferred to R4; it is needed for goal-directed search over much larger models,
+not for the current gate. A query for a negative atom does not prove the
+positive atom; the two orientations are separate.
 
 **Answer.**
 
@@ -273,9 +279,10 @@ Answer = Proven { tier, certificate, spans }
 observed.
 
 The scaffold implements `Proven`, `Unknown`, `Contradiction`, intervals,
-`--as-of`, `audit`, and a structural proof DAG. It does **not** yet implement
-`check`, retraction, or semi-naive/tabled evaluation. The scaffold's `Unknown`
-names the missing atom; naming the rules that would have used it is R1.
+`--as-of`, `audit`, semi-naive closure, and a structural proof DAG. It does
+**not** yet implement `check`, retraction, or tabled query search (R4). The
+scaffold's `Unknown` names the missing atom; naming the rules that would have
+used it is R1.
 
 **Contradiction.** A point query returns `Contradiction` only when both
 orientations are valid at the query span. The same atom at different intervals

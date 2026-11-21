@@ -14,3 +14,8 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
 
 [dev-dependencies]
 # Keep the test surface dependency-free.
+
+# The scale gates are measured in the test profile; keep it optimized enough to
+# be meaningful without a release build.
+[profile.test]
+opt-level = 2
