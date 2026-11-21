@@ -6,6 +6,7 @@ use std::path::Path;
 
 pub struct WordNet {
     synonyms: BTreeMap<String, BTreeSet<String>>,
+    synsets: BTreeMap<String, BTreeSet<String>>,
     exceptions: BTreeMap<String, String>,
     pub noun_synsets: usize,
     pub verb_synsets: usize,
@@ -15,6 +16,7 @@ pub struct WordNet {
 impl WordNet {
     pub fn load(dir: &Path) -> Result<Self, String> {
         let mut synonyms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut synsets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut noun_synsets = 0;
         let mut verb_synsets = 0;
         for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
@@ -54,6 +56,10 @@ impl WordNet {
                 } else if file == "data.verb" {
                     verb_synsets += 1;
                 }
+                synsets
+                    .entry(fields[0].to_string())
+                    .or_default()
+                    .extend(words.iter().cloned());
                 for word in &words {
                     synonyms
                         .entry(word.clone())
@@ -80,6 +86,7 @@ impl WordNet {
         let lemmas = synonyms.len();
         Ok(Self {
             synonyms,
+            synsets,
             exceptions,
             noun_synsets,
             verb_synsets,
@@ -121,8 +128,43 @@ impl WordNet {
         word
     }
 
+    pub fn inflected_lemma(&self, word: &str) -> String {
+        let word = word.to_lowercase();
+        if let Some(lemma) = self.exceptions.get(&word) {
+            return lemma.clone();
+        }
+        let mut candidates = Vec::new();
+        if let Some(base) = word.strip_suffix("ies") {
+            candidates.push(format!("{base}y"));
+        }
+        if let Some(base) = word.strip_suffix("es") {
+            candidates.push(base.to_string());
+        }
+        if let Some(base) = word.strip_suffix('s') {
+            candidates.push(base.to_string());
+        }
+        if let Some(base) = word.strip_suffix("ing") {
+            candidates.push(base.to_string());
+            candidates.push(format!("{base}e"));
+        }
+        if let Some(base) = word.strip_suffix("ed") {
+            candidates.push(base.to_string());
+            candidates.push(format!("{base}e"));
+        }
+        for candidate in candidates {
+            if self.synonyms.contains_key(&candidate) {
+                return candidate;
+            }
+        }
+        word
+    }
+
     pub fn is_content(&self, word: &str) -> bool {
         self.synonyms.contains_key(&self.lemmatize(word))
+    }
+
+    pub fn synset_words(&self, offset: &str) -> Option<&BTreeSet<String>> {
+        self.synsets.get(offset)
     }
 
     pub fn synonyms(&self, word: &str) -> BTreeSet<String> {

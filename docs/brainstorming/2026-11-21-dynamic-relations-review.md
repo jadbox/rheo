@@ -159,3 +159,15 @@ Next move: run a measurement window.
 **Uncertainty:** low on the phase mapping and plan gaps; medium on whether K2
 can reach zero false accepts without review; high on whether any automatic
 schema acquisition is worth its cost before a second book.
+
+## Outcome (K2.0/K3/K5)
+
+The measurement window ran before K2. `tests/gold/dune-dynamic-questions.tsv`
+has 31 questions; the result is **31/31 exact, zero false accepts**. Broad cue
+expansion proposed 3358 cues; the admitted lexicon keeps 43 from 13 seeds and
+drops ownership and death false friends. K2 frame/role mapping was **deferred**
+because role binding was not the dominant failure. K3 pattern gold is 20/20 at
+per-pattern precision/recall 1.0. K5 review turns an accepted `kill` proposal
+into profile/event/role/narrative fragments; `ask` answers `who killed
+Agarves?` as `Stilgar — p1` with `validation: ok`. K4 is deferred by its recall
+trigger. See `docs/decisions/0063-dynamic-reader.md`.

@@ -1,6 +1,6 @@
 # 0060 — K1: WordNet/VerbNet candidate reader
 
-**Status:** Accepted (K1 evidence, 2026-11-21).
+**Status:** Accepted (K1 evidence, 2026-11-21; extended by 0063).
 **Context:** L1 had 13 hand-authored Hiley claims and no candidate reader or
 coverage metric. K1 adds an offline reader that proposes claims from held-out
 text, with the exact candidate gate deciding.

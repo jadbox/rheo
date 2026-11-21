@@ -6,7 +6,10 @@
 //!           --verbnet training/lexicons/verbnet-3.3/verbnet3.3
 //! ```
 
-use rheo_read::reader::{Reader, evaluate, load_gold};
+use rheo_read::cues;
+use rheo_read::patterns;
+use rheo_read::reader::{Reader, evaluate, load_gold, seed_verbs};
+use rheo_read::review;
 use rheo_read::verbnet::VerbNet;
 use rheo_read::wordnet::WordNet;
 use std::path::Path;
@@ -28,6 +31,14 @@ fn run() -> Result<ExitCode, String> {
     let mut gold = None;
     let mut wordnet = None;
     let mut verbnet = None;
+    let mut seeds = None;
+    let mut patterns_mode = false;
+    let mut review_mode = false;
+    let mut roster = None;
+    let mut decisions = None;
+    let mut verbs_file = None;
+    let mut scenes = None;
+    let mut out = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -67,17 +78,170 @@ fn run() -> Result<ExitCode, String> {
                 );
                 index += 2;
             }
+            "--patterns" => {
+                patterns_mode = true;
+                index += 1;
+            }
+            "--review" => {
+                review_mode = true;
+                index += 1;
+            }
+            "--roster" => {
+                roster = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--roster` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--decisions" => {
+                decisions = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--decisions` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--verbs" => {
+                verbs_file = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--verbs` requires a file".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--scenes" => {
+                scenes = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--scenes` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--seeds" => {
+                seeds = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--seeds` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--out" => {
+                out = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--out` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             value if value.starts_with('-') => {
                 return Err(format!("unknown option `{value}`"));
             }
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
     }
-    let text = text.ok_or_else(|| "missing `--text`".to_string())?;
-    let gold = gold.ok_or_else(|| "missing `--gold`".to_string())?;
+    if review_mode {
+        let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
+        let roster = roster.ok_or_else(|| "`--review` requires `--roster`".to_string())?;
+        let out = out.ok_or_else(|| "`--review` requires `--out`".to_string())?;
+        let wordnet = wordnet.ok_or_else(|| "`--review` requires `--wordnet`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let roster = review::roster(Path::new(&roster))?;
+        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let mut verbs = std::collections::BTreeSet::new();
+        for seed in seed_verbs() {
+            for form in cues::forms(seed) {
+                verbs.insert(form);
+            }
+        }
+        if let Some(verbs_file) = verbs_file {
+            let input = std::fs::read_to_string(&verbs_file)
+                .map_err(|error| format!("{verbs_file}: {error}"))?;
+            for line in input.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                for form in cues::forms(line) {
+                    verbs.insert(form);
+                }
+            }
+        }
+        let parses = patterns::parse_text(&text, &verbs);
+        let proposals = review::propose(&parses, &wordnet, &roster);
+        let decisions = match decisions {
+            Some(path) => review::decisions(Path::new(&path))?,
+            None => std::collections::BTreeMap::new(),
+        };
+        let rows = review::apply(&proposals, &decisions);
+        let page_scene = match scenes {
+            Some(path) => load_scenes(Path::new(&path))?,
+            None => std::collections::BTreeMap::new(),
+        };
+        review::write_with_scenes(&rows, Path::new(&out), &page_scene)?;
+        let (total, accepted, rejected, pending) = review::counts(&rows);
+        let pages = review::coverage(&rows).len();
+        println!(
+            "review: proposals={total} accepted={accepted} rejected={rejected} pending={pending} pages={pages} out={out}"
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    if patterns_mode {
+        let text = text.ok_or_else(|| "`--patterns` requires `--text`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let mut verbs = std::collections::BTreeSet::new();
+        for seed in seed_verbs() {
+            for form in cues::forms(seed) {
+                verbs.insert(form);
+            }
+        }
+        let parses = patterns::parse_text(&text, &verbs);
+        let mut output = String::from(
+            "# page	pattern	subject	verb	object	negative	sentence
+",
+        );
+        for parse in &parses {
+            output.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                parse.page,
+                parse.pattern,
+                parse.subject,
+                parse.verb,
+                parse.object,
+                parse.negative,
+                parse.sentence
+            ));
+        }
+        if let Some(out) = out {
+            std::fs::write(&out, output).map_err(|error| format!("{out}: {error}"))?;
+        } else {
+            print!("{output}");
+        }
+        println!("patterns: parses={}", parses.len());
+        return Ok(ExitCode::SUCCESS);
+    }
     let wordnet = wordnet.ok_or_else(|| "missing `--wordnet`".to_string())?;
     let verbnet = verbnet.ok_or_else(|| "missing `--verbnet`".to_string())?;
-    let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+    if let Some(seeds) = seeds {
+        let out = out.ok_or_else(|| "`--seeds` requires `--out`".to_string())?;
+        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let verbnet = VerbNet::load(Path::new(&verbnet))?;
+        let seeds = cues::load_seeds(Path::new(&seeds))?;
+        let cues = cues::expand(&seeds, &wordnet, &verbnet);
+        cues::write(&cues, Path::new(&out))?;
+        println!(
+            "cues: relations={} seeds={} cues={}",
+            cues.iter()
+                .map(|cue| cue.relation.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            seeds.len(),
+            cues.len()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let text = text.ok_or_else(|| "missing `--text`".to_string())?;
+    let gold = gold.ok_or_else(|| "missing `--gold`".to_string())?;
     let gold = load_gold(Path::new(&gold))?;
     let wordnet = WordNet::load(Path::new(&wordnet))?;
     let verbnet = VerbNet::load(Path::new(&verbnet))?;
@@ -132,11 +296,50 @@ fn run() -> Result<ExitCode, String> {
     }
 }
 
+fn load_scenes(path: &Path) -> Result<std::collections::BTreeMap<usize, (String, usize)>, String> {
+    let input =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut out = std::collections::BTreeMap::new();
+    for (index, raw) in input.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != 4 {
+            return Err(format!(
+                "{}:{}: expected scene, order, start, end",
+                path.display(),
+                index + 1
+            ));
+        }
+        let order: usize = fields[1]
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid order", path.display(), index + 1))?;
+        let start: usize = fields[2]
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid start", path.display(), index + 1))?;
+        let end: usize = fields[3]
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid end", path.display(), index + 1))?;
+        for page in start..=end {
+            out.insert(page, (fields[0].to_string(), order));
+        }
+    }
+    Ok(out)
+}
+
 fn print_help() {
     println!(
         "rheo-read — offline WordNet/VerbNet candidate reader\n\
          usage: rheo-read --text <file.txt> --gold <gold.tsv> \
          --wordnet <dir> --verbnet <dir>\n\
-         prints candidate recall, admission precision, and span coverage"
+         or:    rheo-read --seeds <seeds.tsv> --out <cues.tsv> \
+         --wordnet <dir> --verbnet <dir>\n\
+         or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>]\n\
+         or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \
+         --wordnet <dir> --out <dir> [--decisions <tsv>] [--verbs <file>] \
+         [--scenes <scenes.tsv>]\n\
+         prints candidate recall or writes cues, patterns, and review ledgers"
     );
 }

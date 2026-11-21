@@ -1,0 +1,445 @@
+//! Conservative sentence patterns over tokens: definitions, active/passive
+//! relations, and explicit negation. Each parse carries a page and sentence
+//! span. Multiple parses are kept; the gate decides.
+
+use crate::reader::{pages, sentences, stopword, tokenize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PatternParse {
+    pub page: usize,
+    pub sentence: String,
+    pub pattern: String,
+    pub subject: String,
+    pub verb: String,
+    pub object: String,
+    pub negative: bool,
+    pub roles: BTreeMap<String, String>,
+}
+
+pub fn parse_text(text: &str, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
+    let mut out = Vec::new();
+    for page in pages(text) {
+        for sentence in sentences(&page.text) {
+            out.extend(parse_sentence(&sentence, page.number, verbs));
+        }
+    }
+    out
+}
+
+pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
+    let tokens = tokenize(sentence);
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let lower: Vec<String> = tokens.iter().map(|token| token.to_lowercase()).collect();
+    if has_negation(&lower) {
+        return negation_parse(sentence, page, &lower, verbs)
+            .into_iter()
+            .collect();
+    }
+    let mut out = definitions(sentence, page, &lower, verbs);
+    out.extend(relations(sentence, page, &lower, verbs));
+    out
+}
+
+fn has_negation(tokens: &[String]) -> bool {
+    tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "not" | "never" | "no" | "without" | "cannot" | "none"
+        ) || token.contains("n't")
+    })
+}
+
+fn negation_parse(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+) -> Option<PatternParse> {
+    let negation = tokens.iter().position(|token| {
+        matches!(
+            token.as_str(),
+            "not" | "never" | "no" | "without" | "cannot" | "none"
+        ) || token.contains("n't")
+    })?;
+    let (verb_index, verb) = tokens
+        .iter()
+        .enumerate()
+        .skip(negation + 1)
+        .find(|(_, token)| verbs.contains(*token))?;
+    let subject = phrase(&tokens[..negation], true);
+    let object = phrase(&tokens[verb_index + 1..], false).replace_first("by ");
+    if subject.is_empty() || object.is_empty() {
+        return None;
+    }
+    Some(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        pattern: "negation".to_string(),
+        subject,
+        verb: verb.clone(),
+        object,
+        negative: true,
+        roles: BTreeMap::new(),
+    })
+}
+
+fn definitions(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+) -> Vec<PatternParse> {
+    let mut out = Vec::new();
+    if let Some(index) = window(tokens, &["is", "defined", "as"])
+        .or_else(|| window(tokens, &["are", "defined", "as"]))
+        .or_else(|| window(tokens, &["was", "defined", "as"]))
+        .or_else(|| window(tokens, &["were", "defined", "as"]))
+    {
+        push_definition(
+            &mut out,
+            sentence,
+            page,
+            "definition",
+            phrase(&tokens[..index], true),
+            "is defined as".to_string(),
+            phrase(&tokens[index + 3..], false),
+        );
+        return out;
+    }
+    if let Some(index) = tokens
+        .iter()
+        .position(|token| token == "means" || token == "mean")
+    {
+        push_definition(
+            &mut out,
+            sentence,
+            page,
+            "definition",
+            phrase(&tokens[..index], true),
+            tokens[index].clone(),
+            phrase(&tokens[index + 1..], false),
+        );
+    }
+    if let Some(index) = tokens
+        .iter()
+        .position(|token| token == "requires" || token == "require")
+    {
+        push_definition(
+            &mut out,
+            sentence,
+            page,
+            "requires",
+            phrase(&tokens[..index], true),
+            tokens[index].clone(),
+            phrase(&tokens[index + 1..], false),
+        );
+    }
+    if let Some(index) = tokens
+        .iter()
+        .position(|token| token == "depends" || token == "depend")
+    {
+        let object_start = tokens[index + 1..]
+            .iter()
+            .position(|token| token == "on")
+            .map(|offset| index + 2 + offset)
+            .unwrap_or(index + 1);
+        push_definition(
+            &mut out,
+            sentence,
+            page,
+            "depends_on",
+            phrase(&tokens[..index], true),
+            "depends on".to_string(),
+            phrase(&tokens[object_start..], false),
+        );
+    }
+    if let Some(index) = tokens
+        .iter()
+        .position(|token| token == "has" || token == "have" || token == "had")
+        && tokens.get(index + 1).is_some_and(|token| token != "been")
+    {
+        let subject = phrase(&tokens[..index], true);
+        let object = phrase(&tokens[index + 1..], false);
+        if subject.split_whitespace().count() <= 5 && object.split_whitespace().count() <= 5 {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                "has",
+                subject,
+                tokens[index].clone(),
+                object,
+            );
+        }
+    }
+    let _ = verbs;
+    out
+}
+
+fn push_definition(
+    out: &mut Vec<PatternParse>,
+    sentence: &str,
+    page: usize,
+    pattern: &str,
+    subject: String,
+    verb: String,
+    object: String,
+) {
+    if subject.is_empty() || object.is_empty() {
+        return;
+    }
+    out.push(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        pattern: pattern.to_string(),
+        subject,
+        verb,
+        object,
+        negative: false,
+        roles: BTreeMap::new(),
+    });
+}
+
+fn relations(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+) -> Vec<PatternParse> {
+    let mut out = Vec::new();
+    let mut passive = BTreeSet::new();
+    if let Some(by) = tokens.iter().position(|token| token == "by")
+        && let Some((verb_index, verb)) = tokens[..by]
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, token)| verbs.contains(*token))
+        && let Some(aux) = tokens[..verb_index]
+            .iter()
+            .rposition(|token| is_auxiliary(token))
+    {
+        let subject = phrase(&tokens[..aux], true);
+        let object = phrase(&tokens[by + 1..], false);
+        if !subject.is_empty() && !object.is_empty() {
+            passive.insert(verb_index);
+            out.push(PatternParse {
+                page,
+                sentence: sentence.to_string(),
+                pattern: "relation_passive".to_string(),
+                subject: subject.clone(),
+                verb: verb.clone(),
+                object: object.clone(),
+                negative: false,
+                roles: BTreeMap::from([
+                    ("agent".to_string(), object),
+                    ("patient".to_string(), subject),
+                ]),
+            });
+        }
+    }
+    for (index, verb) in tokens.iter().enumerate() {
+        if !verbs.contains(verb) || is_definition_verb(verb) || passive.contains(&index) {
+            continue;
+        }
+        let subject = phrase(&tokens[..index], true);
+        let object = phrase(&tokens[index + 1..], false);
+        if subject.is_empty() || object.is_empty() {
+            continue;
+        }
+        out.push(PatternParse {
+            page,
+            sentence: sentence.to_string(),
+            pattern: "relation_active".to_string(),
+            subject: subject.clone(),
+            verb: verb.clone(),
+            object: object.clone(),
+            negative: false,
+            roles: BTreeMap::from([
+                ("agent".to_string(), subject),
+                ("patient".to_string(), object),
+            ]),
+        });
+    }
+    out
+}
+
+fn phrase(tokens: &[String], subject: bool) -> String {
+    let mut start = 0usize;
+    let mut end = tokens.len();
+    while start < end && (stopword(&tokens[start]) || is_determiner(&tokens[start])) {
+        start += 1;
+    }
+    while end > start {
+        let token = &tokens[end - 1];
+        if (subject && is_auxiliary(token)) || stopword(token) || is_determiner(token) {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    tokens[start..end].join(" ")
+}
+
+fn window(tokens: &[String], needle: &[&str]) -> Option<usize> {
+    if needle.is_empty() || tokens.len() < needle.len() {
+        return None;
+    }
+    (0..=tokens.len() - needle.len()).find(|index| {
+        tokens[*index..*index + needle.len()]
+            .iter()
+            .zip(needle)
+            .all(|(a, b)| a == b)
+    })
+}
+
+fn is_definition_verb(token: &str) -> bool {
+    matches!(
+        token,
+        "require" | "requires" | "depend" | "depends" | "mean" | "means"
+    )
+}
+
+fn is_auxiliary(token: &str) -> bool {
+    matches!(
+        token,
+        "is" | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "been"
+            | "being"
+            | "has"
+            | "have"
+            | "had"
+            | "do"
+            | "does"
+            | "did"
+    )
+}
+
+fn is_determiner(token: &str) -> bool {
+    matches!(
+        token,
+        "the"
+            | "a"
+            | "an"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "his"
+            | "her"
+            | "their"
+            | "its"
+            | "our"
+            | "my"
+            | "your"
+    )
+}
+
+trait ReplaceFirst {
+    fn replace_first(self, prefix: &str) -> String;
+}
+
+impl ReplaceFirst for String {
+    fn replace_first(self, prefix: &str) -> String {
+        self.strip_prefix(prefix)
+            .map(str::to_string)
+            .unwrap_or(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn verbs() -> BTreeSet<String> {
+        [
+            "possess",
+            "possessed",
+            "kill",
+            "killed",
+            "strike",
+            "struck",
+            "hit",
+            "imply",
+            "implies",
+            "require",
+            "requires",
+            "depend",
+            "depends",
+            "mean",
+            "means",
+            "possess",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    }
+
+    #[test]
+    fn active_and_passive_keep_roles() {
+        let active = parse_sentence("The Baron possessed Alia.", 79, &verbs());
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].pattern, "relation_active");
+        assert_eq!(active[0].subject, "baron");
+        assert_eq!(active[0].object, "alia");
+        assert_eq!(
+            active[0].roles.get("agent").map(String::as_str),
+            Some("baron")
+        );
+        assert_eq!(
+            active[0].roles.get("patient").map(String::as_str),
+            Some("alia")
+        );
+
+        let passive = parse_sentence("Alia was possessed by the Baron.", 79, &verbs());
+        assert_eq!(passive.len(), 1);
+        assert_eq!(passive[0].pattern, "relation_passive");
+        assert_eq!(passive[0].subject, "alia");
+        assert_eq!(passive[0].object, "baron");
+        assert_eq!(
+            passive[0].roles.get("agent").map(String::as_str),
+            Some("baron")
+        );
+        assert_eq!(
+            passive[0].roles.get("patient").map(String::as_str),
+            Some("alia")
+        );
+    }
+
+    #[test]
+    fn negation_is_negative_and_not_positive() {
+        let parses = parse_sentence("A model does not imply truth.", 1, &verbs());
+        assert_eq!(parses.len(), 1);
+        assert_eq!(parses[0].pattern, "negation");
+        assert!(parses[0].negative);
+        assert_eq!(parses[0].subject, "model");
+        assert_eq!(parses[0].object, "truth");
+    }
+
+    #[test]
+    fn multiple_definition_cues_keep_multiple_parses() {
+        let parses = parse_sentence(
+            "A rule requires a proof and the proof depends on a source.",
+            1,
+            &verbs(),
+        );
+        let patterns: BTreeSet<&str> = parses.iter().map(|parse| parse.pattern.as_str()).collect();
+        assert!(patterns.contains("requires"));
+        assert!(patterns.contains("depends_on"));
+    }
+
+    #[test]
+    fn definitions_are_spanned() {
+        let parses = parse_sentence("Process is defined as the primitive notion.", 1, &verbs());
+        assert_eq!(parses.len(), 1);
+        assert_eq!(parses[0].pattern, "definition");
+        assert_eq!(parses[0].subject, "process");
+        assert_eq!(parses[0].object, "primitive notion");
+        assert_eq!(parses[0].page, 1);
+    }
+}

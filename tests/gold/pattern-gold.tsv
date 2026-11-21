@@ -1,0 +1,25 @@
+# sentence	page	parses (pattern;subject;verb;object;negative, multiple with ||)
+Process is defined as the primitive notion.	1	definition;process;is defined as;primitive notion;false
+A rule requires a proof.	1	requires;rule;requires;proof;false
+The proof depends on the source.	1	depends_on;proof;depends on;source;false
+A model does not imply truth.	1	negation;model;imply;truth;true
+The Baron possessed Alia.	2	relation_active;baron;possessed;alia;false
+Alia was possessed by the Baron.	2	relation_passive;alia;possessed;baron;false
+Stilgar killed Agarves.	2	relation_active;stilgar;killed;agarves;false
+Agarves was killed by Stilgar.	2	relation_passive;agarves;killed;stilgar;false
+Alia struck the steps far below.	3	relation_active;alia;struck;steps far below;false
+The steps were struck by Alia.	3	relation_passive;steps;struck;alia;false
+Namri's body hit him.	3	relation_active;namri's body;hit;him;false
+Javid lay dead behind him.	3	
+The sandworm ate the spice.	3	
+Alia was not possessed by the Baron.	4	negation;alia;possessed;baron;true
+The Baron did not possess Alia.	4	negation;baron;possess;alia;true
+A model implies truth.	4	relation_active;model;implies;truth;false
+The Baron has not possessed Alia.	4	negation;baron;possessed;alia;true
+The whole has priority.	1	has;whole;has;priority;false
+The text means process is primitive.	1	definition;text;means;process is primitive;false
+A proof is defined as a checked derivation.	1	definition;proof;is defined as;checked derivation;false
+The proof depends on a source.	1	depends_on;proof;depends on;source;false
+A rule does not require a proof.	1	negation;rule;require;proof;true
+The whole is prior to its parts.	1	
+The text asserts that process is primitive.	1	

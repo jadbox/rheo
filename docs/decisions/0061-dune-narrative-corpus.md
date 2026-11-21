@@ -89,8 +89,8 @@ from the corpus; validation passes with a tampered corpus.
   deaths). It is not a closed-world claim that no other character died.
 - The `.rhl` is derived from the profile tables and mention counts; the ask
   reader still computes mentions from the document text.
-- K2–K6 remain open: VerbNet role mapping, pattern grammar, optional parser/
-  model, review loop, and a second book.
+- K2–K6 remain open in the historical record. 0063 adds cue expansion, pattern
+  grammar, and the review loop; K2, K4, and K6 remain open or deferred.
 
 ## Consequences
 

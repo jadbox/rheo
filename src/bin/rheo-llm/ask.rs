@@ -122,6 +122,7 @@ struct Profile {
     entities: PathBuf,
     events: Option<PathBuf>,
     roles: Option<PathBuf>,
+    cue_lexicon: Option<PathBuf>,
     scopes: Option<PathBuf>,
     narrative: Option<PathBuf>,
     salience: String,
@@ -202,7 +203,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     let queries = match parse_plan(&profile, &options.question, &alias_index) {
         Ok(queries) => queries,
         Err(message) => {
-            println!("{message}");
+            println!("refusal: {message}");
             return Ok(ExitCode::from(1));
         }
     };
@@ -497,6 +498,16 @@ fn parse_plan(
 ) -> Result<Vec<Query>, String> {
     let lower = question.to_lowercase();
     let q_tokens = tokens(question);
+    if q_tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "not" | "never" | "no" | "without" | "cannot" | "none"
+        ) || token.contains("n't")
+    }) {
+        return Err(
+            "negation is not yet supported; I can answer the positive relation".to_string(),
+        );
+    }
     let mut queries = Vec::new();
     if profile
         .salience_phrases
@@ -508,10 +519,7 @@ fn parse_plan(
     let entity_match = find_entity(&q_tokens, aliases);
     let by_position = q_tokens.iter().position(|token| token == "by");
     for relation in &profile.relations {
-        let Some(cue_position) = q_tokens
-            .iter()
-            .position(|token| relation.cues.contains(token))
-        else {
+        let Some(cue_position) = find_cue(&q_tokens, &relation.cues) else {
             continue;
         };
         let primary = relation.roles[0].clone();
@@ -521,9 +529,13 @@ fn parse_plan(
         if let (Some(secondary), Some((entity, position))) = (&secondary, &entity_match) {
             if by_position.is_some_and(|by| by < *position) {
                 filter = Some((secondary.clone(), entity.clone()));
-            } else if *position > cue_position {
+            } else if *position > cue_position
+                || by_position.is_some_and(|by| by > *position && by > cue_position)
+            {
                 role = secondary.clone();
                 filter = Some((primary.clone(), entity.clone()));
+            } else {
+                filter = Some((secondary.clone(), entity.clone()));
             }
         } else if let Some((_, position)) = &entity_match
             && secondary.is_none()
@@ -569,6 +581,22 @@ fn parse_plan(
         return Err("combined questions must select the same role".to_string());
     }
     Ok(queries)
+}
+
+fn find_cue(words: &[String], cues: &BTreeSet<String>) -> Option<usize> {
+    for index in 0..words.len() {
+        for cue in cues {
+            let cue_tokens = tokens(cue);
+            if !cue_tokens.is_empty() && words[index..].starts_with(&cue_tokens) {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
+fn contains_cue(words: &[String], cues: &BTreeSet<String>) -> bool {
+    find_cue(words, cues).is_some()
 }
 
 fn find_entity(tokens: &[String], aliases: &[(String, Vec<String>)]) -> Option<(String, usize)> {
@@ -623,6 +651,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
     let mut entities = None;
     let mut events = None;
     let mut roles = None;
+    let mut cue_lexicon = None;
     let mut scopes = None;
     let mut narrative = None;
     let mut salience = "mentions".to_string();
@@ -645,6 +674,9 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
             Some("entities") if fields.len() == 2 => entities = Some(resolve_path(dir, fields[1])),
             Some("events") if fields.len() == 2 => events = Some(resolve_path(dir, fields[1])),
             Some("roles") if fields.len() == 2 => roles = Some(resolve_path(dir, fields[1])),
+            Some("cue_lexicon") if fields.len() == 2 => {
+                cue_lexicon = Some(resolve_path(dir, fields[1]));
+            }
             Some("scopes") if fields.len() == 2 => scopes = Some(resolve_path(dir, fields[1])),
             Some("narrative") if fields.len() == 2 => {
                 narrative = Some(resolve_path(dir, fields[1]));
@@ -682,7 +714,8 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                     .collect::<Vec<_>>();
                 let cues = fields[3]
                     .split('|')
-                    .flat_map(tokens)
+                    .map(|cue| cue.trim().to_lowercase())
+                    .filter(|cue| !cue.is_empty())
                     .collect::<BTreeSet<_>>();
                 if id.is_empty() || label.is_empty() || cues.is_empty() || roles.is_empty() {
                     return Err(format!("{}:{line_no}: invalid relation", path.display()));
@@ -742,12 +775,61 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
             return Err(format!("{}: relations require `roles`", path.display()));
         }
     }
+    if let Some(cue_lexicon) = &cue_lexicon {
+        let input = fs::read_to_string(cue_lexicon)
+            .map_err(|error| format!("{}: {error}", cue_lexicon.display()))?;
+        for (index, raw) in input.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() < 2 || fields.len() > 3 {
+                return Err(format!(
+                    "{}:{}: expected relation, cue, optional source",
+                    cue_lexicon.display(),
+                    index + 1
+                ));
+            }
+            let relation_id = fields[0].trim();
+            let cue = fields[1].trim().to_lowercase();
+            if relation_id.is_empty() || cue.is_empty() {
+                return Err(format!(
+                    "{}:{}: empty relation or cue",
+                    cue_lexicon.display(),
+                    index + 1
+                ));
+            }
+            let Some(relation) = relations
+                .iter_mut()
+                .find(|relation| relation.id == relation_id)
+            else {
+                return Err(format!(
+                    "{}:{}: unknown relation `{relation_id}`",
+                    cue_lexicon.display(),
+                    index + 1
+                ));
+            };
+            if let Some(other) = relation_cues.get(&cue)
+                && other != relation_id
+            {
+                return Err(format!(
+                    "{}:{}: cue `{cue}` is shared with relation `{other}`",
+                    cue_lexicon.display(),
+                    index + 1
+                ));
+            }
+            relation_cues.insert(cue.clone(), relation_id.to_string());
+            relation.cues.insert(cue);
+        }
+    }
     Ok(Profile {
         title,
         match_text,
         entities,
         events,
         roles,
+        cue_lexicon,
         scopes,
         narrative,
         salience,
@@ -814,7 +896,7 @@ fn ask_claims(options: &Options) -> Result<ExitCode, String> {
     let intent = match parse_claims_intent(&options.question) {
         Ok(intent) => intent,
         Err(message) => {
-            println!("{message}");
+            println!("refusal: {message}");
             return Ok(ExitCode::from(1));
         }
     };
@@ -1776,7 +1858,7 @@ fn event_candidates(
                     continue;
                 };
                 let cues = &relation.cues;
-                if !words.iter().any(|word| cues.contains(word.as_str())) {
+                if !contains_cue(&words, cues) {
                     continue;
                 }
                 for id in &found {
@@ -1981,6 +2063,9 @@ fn print_text(answer: &Answer<'_>) {
     );
     if options.explain {
         println!("profile: {}", profile.title);
+        if let Some(path) = &profile.cue_lexicon {
+            println!("cue lexicon: {}", path.display());
+        }
         println!(
             "method: {} proxy + candidate gate + source attestations",
             profile.salience

@@ -9,9 +9,10 @@ const CHARACTERS: &str = "leto\tLeto\tLeto\nghanima\tGhanima\tGhanima\nalia\tAli
 const EVENTS: &str = "e_paul\tdeath\t1\tPaul is dead\ne_namri\tdeath\t2\tNamri's body hit him\ne_duncan\tdeath\t2\tIdaho sagged onto the blade\ne_alia\tdeath\t3\tAlia struck the steps far below\ne_alia_possession\tpossession\t3\tAlia was possessed by Paul\n";
 const ROLES: &str = "e_paul\tpatient\tpaul\ne_namri\tpatient\tnamri\ne_duncan\tpatient\tduncan\ne_alia\tpatient\talia\ne_alia_possession\tpatient\talia\ne_alia_possession\tagent\tpaul\n";
 const SCENES: &str = "a\t1\t1\t1\nb\t2\t2\t2\nc\t3\t3\t3\n";
+const CUE_LEXICON: &str = "possession\ttaken over\tseed\n";
 const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\nsort role.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred event_role(event, role, entity).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(leto).\nfact @src(\"test:profile\") display(leto, \"Leto\").\nfact @src(\"test:mentions\") mention(leto, \"1\").\nfact @src(\"test:profile\") entity(ghanima).\nfact @src(\"test:profile\") display(ghanima, \"Ghanima\").\nfact @src(\"test:mentions\") mention(ghanima, \"1\").\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"3\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"3\").\nfact @src(\"test:profile\") entity(namri).\nfact @src(\"test:profile\") display(namri, \"Namri\").\nfact @src(\"test:mentions\") mention(namri, \"1\").\nfact @src(\"test:profile\") entity(duncan).\nfact @src(\"test:profile\") display(duncan, \"Duncan Idaho\").\nfact @src(\"test:mentions\") mention(duncan, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:profile\") scene(b).\nfact @src(\"test:profile\") scene_order(b, \"2\").\nfact @src(\"test:profile\") scene_pages(b, \"2\", \"2\").\nfact @src(\"test:profile\") scene(c).\nfact @src(\"test:profile\") scene_order(c, \"3\").\nfact @src(\"test:profile\") scene_pages(c, \"3\", \"3\").\nfact @src(\"test:p1\") event(e_paul).\nfact @src(\"test:p1\") event_kind(e_paul, death).\nfact @src(\"test:p1\") event_page(e_paul, \"1\").\nfact @src(\"test:p1\") event_scene(e_paul, a).\nfact @src(\"test:p1\") event_order(e_paul, \"1\").\nfact @src(\"test:p1\") event_quote(e_paul, \"Paul is dead\").\nfact @src(\"test:p1\") event_role(e_paul, patient, paul).\nfact @src(\"test:p2\") event(e_namri).\nfact @src(\"test:p2\") event_kind(e_namri, death).\nfact @src(\"test:p2\") event_page(e_namri, \"2\").\nfact @src(\"test:p2\") event_scene(e_namri, b).\nfact @src(\"test:p2\") event_order(e_namri, \"2\").\nfact @src(\"test:p2\") event_quote(e_namri, \"Namri's body hit him\").\nfact @src(\"test:p2\") event_role(e_namri, patient, namri).\nfact @src(\"test:p2\") event(e_duncan).\nfact @src(\"test:p2\") event_kind(e_duncan, death).\nfact @src(\"test:p2\") event_page(e_duncan, \"2\").\nfact @src(\"test:p2\") event_scene(e_duncan, b).\nfact @src(\"test:p2\") event_order(e_duncan, \"2\").\nfact @src(\"test:p2\") event_quote(e_duncan, \"Idaho sagged onto the blade\").\nfact @src(\"test:p2\") event_role(e_duncan, patient, duncan).\nfact @src(\"test:p3\") event(e_alia).\nfact @src(\"test:p3\") event_kind(e_alia, death).\nfact @src(\"test:p3\") event_page(e_alia, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia, c).\nfact @src(\"test:p3\") event_order(e_alia, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia, \"Alia struck the steps far below\").\nfact @src(\"test:p3\") event_role(e_alia, patient, alia).\nfact @src(\"test:p3\") event(e_alia_possession).\nfact @src(\"test:p3\") event_kind(e_alia_possession, possession).\nfact @src(\"test:p3\") event_page(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia_possession, c).\nfact @src(\"test:p3\") event_order(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia_possession, \"Alia was possessed by Paul\").\nfact @src(\"test:p3\") event_role(e_alia_possession, patient, alia).\nfact @src(\"test:p3\") event_role(e_alia_possession, agent, paul).\nfact @src(\"test:profile\") coverage(entity, \"6\").\nfact @src(\"test:profile\") coverage(scene, \"3\").\nfact @src(\"test:profile\") coverage(event, \"5\").\n";
 
-const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|body|struck|blade|sagged\tpatient\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\n";
+const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\ncue_lexicon\tcues.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|body|struck|blade|sagged\tpatient\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\n";
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo-llm")
@@ -31,6 +32,7 @@ fn setup(name: &str) -> (PathBuf, PathBuf) {
     fs::write(profile.join("characters.tsv"), CHARACTERS).expect("characters");
     fs::write(profile.join("events.tsv"), EVENTS).expect("events");
     fs::write(profile.join("roles.tsv"), ROLES).expect("roles");
+    fs::write(profile.join("cues.tsv"), CUE_LEXICON).expect("cues");
     fs::write(profile.join("scenes.tsv"), SCENES).expect("scenes");
     fs::write(profile.join("profile.tsv"), PROFILE).expect("profile");
     fs::write(profile.join("narrative.rhl"), NARRATIVE).expect("narrative");
@@ -505,6 +507,45 @@ fn role_mismatch_against_corpus_refuses() {
     assert_eq!(output.status.code(), Some(3));
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("event mismatch against profile"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn cue_lexicon_adds_phrase_cues() {
+    let (output, dir) = ask("cue-phrase", "who was taken over by Paul?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("possession events (source-attested; role: patient"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Alia — p3"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn shared_expanded_cue_refuses() {
+    let (text, profile) = setup("cue-shared");
+    fs::write(
+        profile.join("cues.tsv"),
+        "possession\ttaken over\tseed\ndeath\ttaken over\tseed\n",
+    )
+    .expect("cues");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who was possessed?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("cue `taken over` is shared with relation `possession`"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

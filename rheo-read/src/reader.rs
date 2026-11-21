@@ -205,7 +205,7 @@ impl Reader {
     }
 }
 
-fn seed_verbs() -> Vec<&'static str> {
+pub fn seed_verbs() -> Vec<&'static str> {
     vec![
         "be",
         "have",
@@ -391,12 +391,12 @@ pub fn evaluate(candidates: &[Candidate], gold: &[Attestation]) -> Metrics {
     }
 }
 
-struct Page {
-    number: usize,
-    text: String,
+pub(crate) struct Page {
+    pub(crate) number: usize,
+    pub(crate) text: String,
 }
 
-fn pages(text: &str) -> Vec<Page> {
+pub(crate) fn pages(text: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut next = 1usize;
     for chunk in text.split('\u{c}') {
@@ -424,7 +424,7 @@ fn pages(text: &str) -> Vec<Page> {
     pages
 }
 
-fn sentences(text: &str) -> Vec<String> {
+pub(crate) fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0usize;
     let mut iter = text.char_indices().peekable();
@@ -447,7 +447,7 @@ fn sentences(text: &str) -> Vec<String> {
     out
 }
 
-fn tokenize(text: &str) -> Vec<String> {
+pub(crate) fn tokenize(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {
@@ -467,7 +467,7 @@ fn tokenize(text: &str) -> Vec<String> {
     out.into_iter().filter(|token| !token.is_empty()).collect()
 }
 
-fn stopword(word: &str) -> bool {
+pub(crate) fn stopword(word: &str) -> bool {
     matches!(
         word,
         "a" | "an"

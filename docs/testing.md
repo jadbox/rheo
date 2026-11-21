@@ -104,6 +104,10 @@ Minimum set:
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
 | `tests/ask.rs` | Ask pilot: profile-driven entity proxy and role-aware attested events; possession patient/agent and filters; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, bad-attestation, duplicate event/role, corpus role-mismatch, and missing-agent-role refusals; entity phrases; Hiley claims list/filter and spans; `ask --help`. |
 | `rheo-read/tests/hiley.rs` | K1 held-out reader: WordNet/VerbNet cue expansion, noun-phrase candidates, exact gate on Hiley pages 6–10; 11/11 recall, admission precision 1.0, spans 12/12; skips when local resources/text are absent. |
+| `tests/dune_dynamic.rs` | K2.0 held-out questions: 31/31 exact over the Dune PDF; paraphrases, role inversion, scope, negation, unknown relations, and false friends; skips when the PDF is absent. |
+| `rheo-read/tests/cues.rs` | K2.0 cue lexicon: every admitted Dune cue is a K1 expansion of a declared seed; 13 seeds, 43 admitted cues, no shared cue across relations. |
+| `rheo-read/tests/patterns.rs` | K3 pattern gold: 24 rows, 20 parses, per-pattern precision/recall 1.0; definitions, active/passive relations, negation, refusals. |
+| `rheo-read/tests/review.rs` | K5 review: proposals → accept/reject ledger → profile/events/roles/narrative fragments; a reviewed `kill` relation answers `who killed Agarves?` as Stilgar p1 with `validation: ok`; rejection stays negative evidence. |
 | `tests/dune_narrative.rs` | Full Dune narrative corpus: 327 facts, 18 entities, 63 scenes, 7 events, all event fields, possession roles (patient Alia, agent Baron Harkonnen), coverage 18/63/7. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
@@ -972,7 +976,7 @@ See
 [`decisions/0059-end-user-ask.md`](./decisions/0059-end-user-ask.md) and
 [`decisions/0062-role-aware-questions.md`](./decisions/0062-role-aware-questions.md).
 
-### WordNet/VerbNet reader (K1)
+### Reader (K1/K3/K5)
 
 `rheo-read` is a separate offline crate. It loads WordNet 3.1 and VerbNet 3.3,
 expands seed relation cues through synsets and VerbNet classes, extracts
@@ -989,9 +993,16 @@ verbnet: classes=329 verbs=4577 cues=1632
 sources: pattern=783 wordnet=41 verbnet=452
 ```
 
-The reader is high-recall; the gate is exact. Candidate ids are n-gram keys, not
-predicate/role mappings yet (K2). See
-[`decisions/0060-wordnet-verbnet-reader.md`](./decisions/0060-wordnet-verbnet-reader.md).
+The reader is high-recall; the gate is exact. K1 candidate ids are n-gram keys.
+K2.0 added a sense-indexed cue lexicon (43 admitted cues from 13 seeds) and a
+31-question Dune gate: 31/31 exact, zero false accepts. K3 adds page/sentence
+pattern parses for definitions, active/passive relations, and explicit negation;
+the 24-row gold is 20/20 at precision/recall 1.0 per pattern. K5 adds
+`rheo-read --review`: accepted proposals become profile/event/role/narrative
+fragments, and `ask` answers the new relation; rejected proposals stay negative
+evidence. K2 frame/role mapping and K4 model/parser are deferred with triggers.
+See [`decisions/0060-wordnet-verbnet-reader.md`](./decisions/0060-wordnet-verbnet-reader.md)
+and [`decisions/0063-dynamic-reader.md`](./decisions/0063-dynamic-reader.md).
 
 ### CLI (Phase J)
 

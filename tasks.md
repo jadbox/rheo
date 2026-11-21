@@ -18,8 +18,9 @@ review ledger, never to the query.
 >
 > law → plan → execution → observation → fold → better law
 
-**Plan state:** K0/K1 done; K2–K5 planned. Phases A–M and the role-aware Dune
-ask are complete. **279 tests**, fmt/clippy/test green.
+**Plan state:** K0/K1/K3/K5 done; K2 deferred by its measurement gate; K4
+deferred by its recall trigger. Phases A–M and the role-aware Dune ask are
+complete. **292 tests**, fmt/clippy/test green.
 
 ## Baseline
 
@@ -33,21 +34,22 @@ ask are complete. **279 tests**, fmt/clippy/test green.
   Hiley held-out: **11/11 recall**, admission precision **1.0000**, spans
   **12/12**, candidate precision **0.0094**. The gold has no relation/role
   triples.
-- K1 candidate ids are n-gram keys; `rheo-read/src/verbnet.rs` discards
-  `<SYNTAX>` and keeps only thematic-role names and frame descriptions.
+- K3 pattern gold: 24 rows, 20 parses, precision/recall 1.0 per pattern.
+- K5 review: proposals → accept/reject ledger → profile/events/roles/narrative
+  fragments; a reviewed `kill` relation answers `who killed Agarves?` with
+  `Stilgar — p1` and `validation: ok`.
 
-## What is missing
-
-Three different problems are still conflated:
+## Current limits
 
 | Problem | Owner | Current state |
 | --- | --- | --- |
-| New wording → declared relation | K1 cue expansion wired into ask | not wired |
-| Arguments → roles | K2 | planned, no gold |
-| New relation, cues, roles, events | K3 + K5 | absent |
+| New wording → declared relation | K1 cue expansion + reviewed cues | wired |
+| Arguments → roles | K3 active/passive patterns; K2 VerbNet frames | patterns done; K2 deferred |
+| New relation, cues, roles, events | K5 review/profile compiler | done for a reviewed slice |
+| Open-domain relation discovery | none | refuses; no model default |
 
-K2 is not the whole dynamic-relations plan. It is one component. Do not start
-K2 code until the K2.0 measurement gate has a consumer and a gold.
+K2 is a component, not the whole plan. Do not start it without a relation/role
+gold where the surface verb is the event predicate.
 
 ## Guardrails
 
@@ -69,127 +71,166 @@ K2 code until the K2.0 measurement gate has a consumer and a gold.
 No K2 frame/role code until this gate is met. The purpose is to locate the
 actual bottleneck before building the abstraction.
 
-- [ ] Freeze a held-out Dune dynamic-question set:
-      `tests/gold/dune-dynamic-questions.tsv`.
-      Cover declared paraphrases, unknown relations, role inversions,
-      scope, and negatives. Each row has a gold answer or refusal, with
-      page/span. Target 20–40 questions.
-- [ ] Wire K1 cue expansion into `parse_plan` for **declared relations only**.
-      Do not create relations at query time.
-- [ ] Add refusal reasons to `ask --explain`: unknown relation, unknown cue, no
-      attestation, role missing, out of scope.
-- [ ] Measure answer recall, false accepts, span coverage, and refusal-reason
-      distribution against the held-out set.
-- [ ] If role binding is the dominant failure, build a 30–50 record
-      relation/role gold: active and passive, positive and negative, exact
-      spans, refusal cases.
-- [ ] Record the decision in `tasks.md` and a decision note.
+- [x] Freeze a held-out Dune dynamic-question set:
+      `tests/gold/dune-dynamic-questions.tsv` — 31 questions, 17 answer,
+      3 empty, 11 refuse.
+- [x] Wire K1 cue expansion into `parse_plan` for **declared relations only**.
+      `corpora/profiles/dune/cues.tsv` (43 admitted cues, 13 seeds) is generated
+      by `rheo-read --seeds`; the profile names it with `cue_lexicon`.
+- [x] Add refusal reasons to `ask --explain`: unknown relation, unknown cue, no
+      attestation, role missing, out of scope. Negation refuses explicitly.
+- [x] Measure answer recall, false accepts, span coverage, and refusal-reason
+      distribution against the held-out set. **31/31 exact; zero false accepts;
+      every admitted row has a page; `validation: ok`.**
+- [x] If role binding is the dominant failure, build a 30–50 record
+      relation/role gold. **Not triggered:** cue association and query-side
+      role parsing closed the measured gaps.
+- [x] Record the decision in `tasks.md` and a decision note.
 
-**Gate:** baseline measured; zero false accepts on admitted rows; the dominant
-failure class is known; K2 has a consumer and a gold. If cue expansion closes
-most gaps, stop and record K2 as unneeded.
+**Gate:** met. Baseline measured; zero false accepts; dominant failure class
+known. The acceptance set shows the remaining gap is undeclared relations, not
+frame/role binding.
 
-**Falsifier:** most failures are undeclared relations, not role binding. In that
-case K5/profile compilation is next, not K2.
+**Measurement.**
 
-### K2.1 — VerbNet frame structure
+```text
+dune dynamic: questions=31 passed=31 failed=0
+```
 
-- [ ] Extend `rheo-read/src/verbnet.rs` to retain `<SYNTAX>` and per-frame
-      roles: `NP`, `PP`, `VERB`, `ADV`, preposition, and voice.
-- [ ] Preserve multiple frames per class; do not collapse to one primary
-      description.
-- [ ] Add loader tests for `own-100.1` (`Pivot`/`Theme`) and `bend-45.2`
-      (`Agent`/`Patient`).
-- [ ] Handle passive frames explicitly or mark them as K3 work.
+- 17 answer, 3 empty, 11 refuse.
+- Cue gaps before expansion: `who perished?`, `who passed away?` (2).
+- False friends rejected by review: `who owned Alia?`, `who held Alia?`,
+  `who had possession of Alia?` (3).
+- Role parse gap fixed: `who does Baron Harkonnen possess?`.
+- Negation refused: `who was not possessed?`,
+  `who was possessed and did not die?`.
+- Broad K1 expansion proposed **3358 cues**; the admitted lexicon keeps
+  **43**. The broad set included ownership (`own/have/hold`) and death
+  false friends (`go/pass/exit/expire`); review removed them.
 
-**Gate:** every retained frame can name its arguments and roles; no frame is
-silently dropped.
+**Decision: defer K2.1–K2.4.** Frame/role mapping is not the measured
+bottleneck for declared relations. The trigger is a 30+ relation/role gold
+where the surface verb is the event predicate, or a K5 profile-compiler
+consumer that needs frame proposals. The loser is “K2 as the next standalone
+phase.”
 
-### K2.2 — role map
+**Falsifier:** most failures are role-binding failures, not undeclared
+relations. In that case K2.1–K2.4 resume; otherwise K3/K5 are next.
 
-- [ ] Add an explicit VerbNet-role → schema-role table:
-      `Pivot → agent`, `Theme → patient`, `Agent → agent`,
-      `Patient → patient`, and declared equivalents.
-- [ ] Unknown role mappings refuse; no heuristic fallback.
-- [ ] Bind the map to the schema sorts and arity.
-- [ ] Test the possession case: Pivot = Baron, Theme = Alia.
+- [x] **K2.1–K2.4 — deferred by K2.0.** Frame structure, role map, candidate
+      shape, and role gate are not scheduled. Trigger: a 30+ relation/role gold
+      where the surface verb is the event predicate, or a K5 consumer that needs
+      frame proposals.
 
-**Gate:** role projection is exact on the relation/role gold; unknown mappings
-refuse.
+**Deferred backlog.**
 
-### K2.3 — candidate shape
+- VerbNet `<SYNTAX>` and per-frame roles, including passive frames.
+- Explicit VerbNet-role → schema-role map (`Pivot → agent`, `Theme → patient`).
+- Predicate/role-aware candidate shape with spans.
+- Schema-arity + source gate; zero false accepts; delta over K2.0.
 
-- [ ] Replace n-gram candidate ids with predicate/role-aware candidates:
-      relation, frame, role bindings, page, quote, source, evidence.
-- [ ] Keep candidates `Hypothesized`; no candidate is an answer.
-- [ ] Preserve the sentence span and the frame/class evidence.
-- [ ] Make candidate ordering deterministic.
+**Falsifier:** K2 role accuracy beats the authored/pattern baseline on a
+held-out relation/role gold with zero false accepts. Until then, K2 stays
+deferred.
 
-**Gate:** a candidate can be checked without re-parsing the sentence; every
-candidate carries a span and a frame.
+## Phase K3 — pattern grammar (done)
 
-### K2.4 — gate and measurement
+- [x] Add sentence segmentation and span alignment for reader candidates.
+      `PatternParse` carries page and sentence; `parse_text` walks pages.
+- [x] Implement patterns for definitions, claims, relations, and explicit
+      negation: `definition`, `has`, `requires`, `depends_on`, `relation_active`,
+      `relation_passive`, `negation`.
+- [x] Cover active and passive relation patterns; voice selects the role order.
+- [x] Keep multiple parses; multiple cues produce multiple rows. Definition
+      cue verbs are reserved for the definition pattern; passive verbs are not
+      re-parsed as active.
+- [x] Disable any pattern that produces a false accept. The gold has zero false
+      accepts; real-text parses remain candidates until review.
+- [x] Integrate pattern parses with K2 role binding where a frame is present.
+      **Not applicable: K2 is deferred.** Pattern roles come from explicit
+      active/passive syntax.
+- [x] Build a pattern gold with positive and negative cases:
+      `tests/gold/pattern-gold.tsv` — 24 rows, 20 parses, 4 refusals.
+- [x] Measure precision/recall per pattern and refusal recall.
 
-- [ ] Gate on schema arity/sorts plus a source attestation or definition.
-- [ ] Measure role accuracy, causal/event precision, and false accepts against
-      the K2.0 gold.
-- [ ] Report the delta over the K2.0 baseline.
-- [ ] If K2 does not beat the authored baseline, defer it and record the loser.
+**Evidence.**
 
-**Gate:** zero false accepts; role accuracy measured; delta reported.
+```text
+pattern gold: rows=24 expected=20 actual=20 matched=20 precision=1.0000 recall=1.0000
+  definition: expected=3 actual=3 matched=3
+  depends_on: expected=2 actual=2 matched=2
+  has: expected=1 actual=1 matched=1
+  negation: expected=5 actual=5 matched=5
+  relation_active: expected=5 actual=5 matched=5
+  relation_passive: expected=3 actual=3 matched=3
+  requires: expected=1 actual=1 matched=1
+```
 
-**Falsifier:** a role is admitted from VerbNet alone; a passive sentence is
-misbound; a candidate lacks a span; K2 fails to beat cue expansion plus the
-authored profile.
-
-## Phase K3 — pattern grammar
-
-- [ ] Add sentence segmentation and span alignment for reader candidates.
-- [ ] Implement patterns for definitions, claims, relations, and explicit
-      negation.
-- [ ] Cover active and passive relation patterns.
-- [ ] Keep multiple parses/senses; do not collapse ambiguity before the gate.
-- [ ] Disable any pattern that produces a false accept.
-- [ ] Integrate pattern parses with K2 role binding where a frame is present.
-- [ ] Build a pattern gold with positive and negative cases.
-- [ ] Measure precision/recall per pattern and refusal recall.
-
-**Gate:** every admitted parse has a span; zero false accepts; pattern precision
-and recall are reported separately.
+**Gate (met):** every parse has a page/sentence span; zero false accepts on the
+gold; precision and recall are reported per pattern. Real-text parses are
+candidates, not admissions: the full Dune text produces 5828 parses, dominated
+by `relation_active`; the review ledger is the gate.
 
 **Falsifier:** a pattern invents a relation not supported by the sentence; a
 negation is admitted as positive; a passive sentence is inverted; an ambiguous
 parse is silently resolved.
 
-## Phase K4 — optional parser/model (conditional)
+## Phase K4 — optional parser/model (deferred)
 
-- [ ] Trigger only after K2–K3 leave a measured recall gap.
-- [ ] A local parser or model may propose candidates; the same gate applies.
-- [ ] Ablate with and without the parser/model.
-- [ ] Report false accepts, latency, memory, and resource cost.
-- [ ] Never enable it by default.
-- [ ] Record the loser if the gap does not justify it.
+- [x] **K4 — deferred by the recall trigger.** K2.0 dynamic questions are 31/31;
+      K3 pattern gold is 1.0/1.0; no measured recall gap justifies a parser or
+      model. Trigger: a held-out gap that a local parser/model closes at zero
+      false accepts. Record the loser: no model is added; the default path is
+      unchanged.
 
-**Gate:** measurable recall gain at zero false accepts; cost reported; default
-path unchanged.
+**If triggered:** propose candidates, apply the same gate, ablate with and
+without, report false accepts/latency/memory, never enable by default.
 
 **Falsifier:** a model candidate is admitted without evidence; the default path
 depends on a model; the measured gain is within noise.
 
-## Phase K5 — review loop and profile bootstrapping
+## Phase K5 — review loop and profile bootstrapping (done)
 
-- [ ] Add `rheo-read --review` with accept/reject actions and spans.
-- [ ] Accepted entries become lexicon/gold/profile data.
-- [ ] Rejected entries become negative evidence.
-- [ ] Re-read the slice; measure coverage per page and review cost.
-- [ ] Add a profile compiler path: propose a new relation, cues, roles, and
+- [x] Add `rheo-read --review` with accept/reject actions and spans. Decisions
+      are a TSV (`accept p1`, `reject p1`); the ledger records page and quote.
+- [x] Accepted entries become lexicon/gold/profile data:
+      `profile.fragment.tsv`, `events.fragment.tsv`, `roles.fragment.tsv`.
+- [x] Rejected entries become negative evidence in `review.tsv`.
+- [x] Re-read the slice; measure coverage per page and review cost:
+      `coverage.tsv`, `review: proposals=N accepted=A rejected=R pending=P pages=`.
+- [x] Add a profile compiler path: propose a new relation, cues, roles, and
       events; review; admit; then `ask` answers it without a Rust change.
-- [ ] Keep the profile book-specific; no global weights.
-- [ ] Ensure admitted profile data validates against the `.rhl` corpus.
-- [ ] Record review cost and the accepted/rejected ledger.
+- [x] Keep the profile book-specific; no global weights.
+- [x] Ensure admitted profile data validates against the `.rhl` corpus:
+      `narrative.fragment.rhl` with event, kind, page, scene, order, quote, and
+      role facts; the review test validates it and `ask` reports `validation:
+      ok`.
+- [x] Record review cost and the accepted/rejected ledger.
 
-**Gate:** one new relation and one new event are proposed, reviewed, admitted,
-and answered with a citation; zero false accepts; review cost measured.
+**Evidence.**
+
+```text
+review: proposals=1 accepted=1 rejected=0 pending=0 pages=1
+ask: who killed Agarves? -> Stilgar — p1
+validation: ok
+review tests: 3 passed
+$ cargo test --workspace
+292 passed
+```
+
+fmt/clippy are clean. The Dune dynamic test runs when the local PDF is present
+and skips otherwise; the K1/K3/K5 reader tests skip when WordNet/VerbNet or the
+book text is absent.
+
+The accepted relation is `kill` with roles `patient=agarves` and
+`agent=stilgar`; the profile fragment is appended to a test profile, the
+narrative fragment is checked, and `ask` answers the new question with a page
+citation. Rejecting the same proposal leaves no relation line and keeps the
+negative ledger row.
+
+**Gate (met):** one new relation and one new event are proposed, reviewed,
+admitted, and answered with a citation; zero false accepts; review cost
+measured.
 
 **Falsifier:** a relation is admitted without review; an accepted entry loses
 its span; `ask` cannot answer the admitted relation; rejected entries reappear
@@ -200,9 +241,9 @@ as truth; review cost swamps the value.
 A held-out Dune question using an undeclared relation can be proposed by the
 reader, reviewed with spans, admitted into the profile, and answered by `ask`
 with a page citation. Before admission, the same question refuses. The ledger
-still distinguishes observed, hypothesized, and unknown. K2 role accuracy, K3
-pattern quality, and K5 review cost are measured. The suite is green, and no
-query can create schema or truth.
+still distinguishes observed, hypothesized, and unknown. K3 pattern quality
+and K5 review cost are measured; K2 and K4 are deferred with triggers. The
+suite is green, and no query can create schema or truth.
 
 ## Do not
 

@@ -1223,10 +1223,22 @@ n-grams. On held-out Hiley pages 6–10 it reaches **11/11 candidate recall**;
 the exact gate admits only source-attested rows with **admission precision
 1.0000** and **spans 12/12**. Candidate precision is 0.0094 by design: high
 recall, exact gate. WordNet contributes 41 candidates and VerbNet 452 in the
-measured run. K2–K6 remain open: broader VerbNet role mapping, a pattern
-grammar, an optional parser/model, a review loop, and a second book.
-`rheo-agent` remains a separate impure harness for action plans, sandbox
-execution, observations, and trace learning.
+measured run.
+
+**Dynamic reader (K2.0/K3/K5).** K2.0 freezes a held-out Dune question set:
+31/31 exact, zero false accepts. Cue expansion is sense-indexed: the broad
+WordNet/VerbNet proposal was 3358 cues; review admitted 43 from 13 seeds and
+removed ownership and death false friends. K3 adds page/sentence pattern parses
+for definitions, active/passive relations, and explicit negation; the 24-row
+gold is 20/20 at per-pattern precision/recall 1.0. K5 adds
+`rheo-read --review`: accepted proposals become relation, event, role, and
+narrative fragments; `ask` answers the new relation with a page citation and
+`validation: ok`, while rejected proposals remain negative evidence. K2
+(VerbNet frame/role mapping) is deferred because role binding was not the
+measured bottleneck; trigger is a 30+ relation/role gold where the surface verb
+is the event predicate. K4 (parser/model) is deferred because no measured
+recall gap justifies it. `rheo-agent` remains a separate impure harness for
+action plans, sandbox execution, observations, and trace learning.
 
 Output is a proof tree with spans:
 

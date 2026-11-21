@@ -309,8 +309,11 @@ compile from the declared relations: who was possessed, who possessed Alia, who
 was possessed by Baron Harkonnen, and possessed ∧ died. Claims mode supports
 “main claims” and “what does it say about <term>?” over `.rhl`. Every row has a
 page or source span; unsupported questions refuse. The role-aware
-`narrative.rhl` corpus validates the cited rows automatically. The K1 reader
-proposes candidates for the exact gate; K2–K6 remain open.
+`narrative.rhl` corpus validates the cited rows automatically. Cue expansion is
+sense-indexed and reviewed (`cue_lexicon cues.tsv`); broad ownership/death
+synonyms are rejected. The K1 reader proposes candidates for the exact gate;
+K3 adds pattern parses; K5 adds the review/profile compiler. K2 frame mapping
+and K4 model/parser are deferred with triggers.
 
 ### rheo-agent
 
@@ -337,25 +340,40 @@ cargo run -p rheo-agent -- learn /tmp/one.trace /tmp/two.trace \
     --action venv_py --name py_demo --goal init_python_venv
 ```
 
-### rheo-read (K1)
+### rheo-read (K1/K3/K5)
 
 The offline candidate reader uses local WordNet 3.1 and VerbNet 3.3:
 
 ```bash
 cargo test -p rheo-read --test hiley -- --nocapture
+cargo test -p rheo-read --test patterns -- --nocapture
+cargo test -p rheo-read --test review -- --nocapture
 
 cargo run -p rheo-read --bin rheo-read -- \
     --text /tmp/hiley-pages-6-10.txt \
     --gold tests/gold/hiley-heldout.tsv \
     --wordnet training/lexicons/wordnet-3.1/dict \
     --verbnet training/lexicons/verbnet-3.3/verbnet3.3
+
+# Sense-indexed cue expansion and pattern parses.
+cargo run -p rheo-read --bin rheo-read -- --patterns --text book.txt \
+    --out /tmp/patterns.tsv
+
+# Review a proposal slice into profile/events/roles/narrative fragments.
+cargo run -p rheo-read --bin rheo-read -- --review --text book.txt \
+    --roster characters.tsv --decisions decisions.tsv --out /tmp/review \
+    --wordnet training/lexicons/wordnet-3.1/dict
 ```
 
-It generates noun-phrase candidates with WordNet/VerbNet cue expansion and sends
+K1 generates noun-phrase candidates with WordNet/VerbNet cue expansion and sends
 them through `rheo_reason::candidates::gate`. Hiley pages 6–10 are held out:
 11/11 recall, admission precision 1.0000, spans 12/12. Candidate precision is
-0.0094 by design: high recall, exact gate. See
-[`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md).
+0.0094 by design: high recall, exact gate. K3 pattern gold is 20/20 parses at
+per-pattern precision/recall 1.0. K5 review turns an accepted proposal into a
+profile relation, event, roles, and narrative facts; `ask` answers the new
+question. See
+[`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md)
+and [`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md).
 
 See [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) for the CLI
 boundary.
@@ -423,7 +441,7 @@ src/bin/rheo-llm.rs
 src/bin/rheo-bench.rs  reproducible benchmark
 src/bin/rheo-retrieval.rs  retrieval measurement harness
 rheo-agent/        thin sandboxed harness over the planner
-rheo-read/         offline WordNet/VerbNet candidate reader
+rheo-read/         offline reader: cues, patterns, review ledger
 rheo-llm          root wrapper for the CLI
 examples/          small .rhl programs
 tests/             integration tests and gold/held-out fixtures

@@ -75,6 +75,7 @@ not "the relevant sections".**
 - [`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md) — K1 `rheo-read`: WordNet/VerbNet cue expansion, Hiley held-out 11/11 recall, admission precision 1.0, spans 12/12.
 - [`docs/decisions/0061-dune-narrative-corpus.md`](./docs/decisions/0061-dune-narrative-corpus.md) — full Dune `.rhl` narrative corpus: 17 entities, 63 scenes, 6 events, coverage; ask validates against it including page/scene scope. Extended by 0062 to 18/63/7.
 - [`docs/decisions/0062-role-aware-questions.md`](./docs/decisions/0062-role-aware-questions.md) — role-aware events and profile relations; possession patient/agent questions and intersections; Alia p79, 327-fact corpus.
+- [`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md) — K2.0 held-out questions 31/31; sense-indexed cues 43/3358; K3 pattern gold 20/20; K5 review → profile → ask; K2/K4 deferred.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
