@@ -19,7 +19,7 @@ not "the relevant sections".**
 - [`docs/decisions/0007-retrieval-lazy-falsified.md`](./docs/decisions/0007-retrieval-lazy-falsified.md) — R4.1: the table wins; lazy deleted; BM25/BFS are lab-only.
 - [`docs/brainstorming.md`](./docs/brainstorming.md) — the dialectical brainstorming method and the Carmack/Hiley profiles.
 - [`docs/brainstorming/2026-11-21-layer-plan.md`](./docs/brainstorming/2026-11-21-layer-plan.md) — the layer order: R4.2 encoding (met), then R6.1 evidence; R2/R3.2 conditional.
-- [`docs/brainstorming/2026-11-21-engine-review.md`](./docs/brainstorming/2026-11-21-engine-review.md) — engineering review: one join, one candidate, one ledger; P0–P4 met, withheld vocabulary and role projection remain.
+- [`docs/brainstorming/2026-11-21-engine-review.md`](./docs/brainstorming/2026-11-21-engine-review.md) — engineering review: one join, one candidate, one ledger; P0–P4 and withheld vocabulary met; role projection is conditional.
 - [`docs/decisions/0008-compact-encoding.md`](./docs/decisions/0008-compact-encoding.md) — the atom/string encoding that met the 50 MB gate.
 - [`docs/decisions/0009-heldout-translator.md`](./docs/decisions/0009-heldout-translator.md) — the held-out translator split, metrics, and R6.2 boundary.
 - [`docs/decisions/0010-unit-propagation.md`](./docs/decisions/0010-unit-propagation.md) — the ground-guard join plan, its 9.10× node gate, and the `Propagation::Off` reference.
@@ -49,6 +49,7 @@ not "the relevant sections".**
 - [`docs/decisions/0034-dzogchen-outer-inner.md`](./docs/decisions/0034-dzogchen-outer-inner.md) — 40-fact engine oracle and 45-record translator gold for the three outer tantras and the outer/inner distinctions, PDF pp. 19–23.
 - [`docs/decisions/0035-dzogchen-lexicon-ablation.md`](./docs/decisions/0035-dzogchen-lexicon-ablation.md) — removing five values refuses the 11 affected records; 29 unaffected stay exact; restored baseline 45/45.
 - [`docs/decisions/0036-streaming-pointwise-hash.md`](./docs/decisions/0036-streaming-pointwise-hash.md) — streaming region digest; quadratic per-boundary scan removed; 100k percentiles recorded.
+- [`docs/decisions/0037-dzogchen-withheld-vocabulary.md`](./docs/decisions/0037-dzogchen-withheld-vocabulary.md) — five withheld values recover 5/5 through an attested gate; 4/4 unattested probes refuse; zero false accepts.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, and outer/inner tantras; engine + translator page splits; lexicon ablation), and the counterfactual audit demo met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, and outer/inner tantras; engine + translator page splits; lexicon ablation; withheld-vocabulary recovery), and the counterfactual audit demo met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -114,6 +114,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_ablation.rs`: remove five values from the outer/inner
   lexicon; 11 affected records refuse, 29 unaffected stay exact, restored
   baseline 45/45. Safety gate, not vocabulary recovery.
+- `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
+  the source-attested gate; **4/4** unattested probes refuse; no-gate control
+  refuses **5/5**; zero false accepts.
 - 66 unit tests + 107 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
@@ -939,7 +942,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 107 integration = 173 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 108 integration = 174 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1093,7 +1096,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 173 tests.
+  BaseView fact, alias component), not user-input paths. 174 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1112,10 +1115,13 @@ One join, one candidate, one ledger.
   deliberate truth change. The pointwise literal changed from
   `5b408d7f141c3a12` to `ea60cf7d859e202b` on the unit fixture and from
   `d6cdff912df58a03` to `cfc528da67da32c6` at 10k.
-- [ ] **Dzogchen withheld-vocabulary gate.** Replace another exact page split
-  with a real withheld-vocabulary split and a source-attested gate. Gate: zero
-  false accepts; withheld values are attested or refused; report recovery
-  separately from ablation safety.
+- [x] **Dzogchen withheld-vocabulary gate.** Five source-only values removed
+  from every predicate role; a deterministic role-prefix proposer supplies
+  candidates and `tests/gold/dzogchen-withheld-gate.tsv` attests only the
+  source-backed pairs. **5/5** recovered as `Definitional`/`Observed`, **4/4**
+  unattested probes `GateRefused`, **0** false accepts; without the gate the
+  same candidates refuse **5/5**. `tests/dzogchen_withheld.rs`; recovery and
+  refusal are reported separately.
 - [ ] **Role projection (conditional).** Expose a read-only support-role view
   only when a query/test needs roles that the total-order `Tier` erases. Do not
   build a five-role bilattice without a consumer.
@@ -1366,6 +1372,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Dzogchen withheld-vocabulary gate: five values removed from every predicate role (**11** constant entries); role-prefix proposer + source-attested gate; **5/5** recovered as `Definitional`/`Observed`, **5/5** gate accepts, **4/4** unattested probes `GateRefused`, **0** false accepts, **5/5** no-gate controls refused, **5/5** spans. `tests/dzogchen_withheld.rs`, `tests/gold/dzogchen-withheld-gate.tsv`; **174 tests** (66 unit + 108 integration). |
 | 2026-11-21 | P4b streaming pointwise hash: boundary sweep + commutative multiset digest replaces the per-boundary fact scan. 100k bench completes: **199,999** complex facts, parse **144.8 ms**, closure **960.8 ms**, open p50/p95/p99 **238/249/747 ns**, point **395/426/955 ns** (100 samples, release); state `f630d4300c7e4be3`, pointwise `0dd7f17c25639b08`, proof `1a421a32ddec78bb`; peak RSS **477,252 KB**. Unit fixture pointwise `ea60cf7d859e202b`; 10k `cfc528da67da32c6`. `complex::pointwise_hash_changes_when_a_region_changes`; **173 tests**. |
 | 2026-11-21 | P0 one join kernel: `src/join.rs` owns `Match`, `Guard`, `extend_match`, `unify`, and `match_body`; `BaseView` and `OverlayView` are the only fact/proof views; overlay's duplicate `match_rule` is deleted. `tests/branch_random.rs`: **60 trials, 24 shared views, 1,732 ground answers**; `tests/branch_shared.rs` 7/7; 1k join **11.98 ms**, 10k join **98.72 ms**, open p95 **395 ns**; full suite **171**. |
 | 2026-11-21 | Dzogchen lexicon ablation: remove five values (`c_outer_purity`, `c_inner_equalness`, `c_outer_vase_empowerment`, `c_inner_secret_empowerment`, `f_five_families`) from every predicate role; **11 affected records refuse**, **29 unaffected stay exact**, **5 original refusals** still refuse, **0 false accepts**, spans **29/29**; restored baseline **45/45**. `tests/dzogchen_ablation.rs`; **171 tests** (64 unit + 107 integration). Safety gate, not vocabulary recovery. |

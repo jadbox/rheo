@@ -1,0 +1,12 @@
+# Dzogchen withheld-vocabulary gold. The exact lexicon removes the five values
+# below; recovery must go through the source-attested gate.
+# Columns: id kind span subject surface expected basis
+w01	claim	dz:p22	a	Claims: outer purity	asserts(a, c_outer_purity)	withheld: outer purity
+w02	claim	dz:p22	a	Claims: inner equalness	asserts(a, c_inner_equalness)	withheld: inner equalness
+w03	claim	dz:p22	a	Claims: outer vase empowerment	asserts(a, c_outer_vase_empowerment)	withheld: outer vase empowerment
+w04	claim	dz:p22	a	Claims: inner secret empowerment	asserts(a, c_inner_secret_empowerment)	withheld: inner secret empowerment
+w05	omission	dz:p22	a	Manifests: five families	manifests(a, f_five_families)	withheld: five families
+w06	omission	dz:p22	a	Claims: outer magic	REFUSE	-
+w07	omission	dz:p22	a	Claims: inner magic	REFUSE	-
+w08	omission	dz:p22	a	Claims: outer equalness	REFUSE	-
+w09	omission	dz:p22	a	Manifests: six families	REFUSE	-

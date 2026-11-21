@@ -55,8 +55,10 @@ outer/inner tantras slice (pages 19–23) is **40 facts + 3 rules + 22 queries**
 with a **45-record** translator gold at P=R=F1=1.0000, **40/40** spans and
 basis, page split 6/6 and 34/34, end-to-end **22/22**. A lexicon-ablation safety
 gate removes five values: 11 affected records refuse, 29 unaffected stay exact,
-and the restored baseline is **45/45**; no false accepts. The counterfactual
-audit demo is end-to-end:
+and the restored baseline is **45/45**; no false accepts. A withheld-vocabulary
+gate then recovers **5/5** source-only values through a source-attested gate,
+refuses **4/4** unattested probes, and has zero false accepts. The
+counterfactual audit demo is end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
 
 ## Quick start
@@ -104,6 +106,9 @@ cargo test --test dzogchen_outer_inner_translator -- --nocapture
 
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
+
+# Withheld vocabulary: recover only through the source-attested gate.
+cargo test --test dzogchen_withheld -- --nocapture
 
 # Reproducible scale report: machine, command, hashes, percentiles.
 scripts/bench.sh --facts 10000 --samples 1000

@@ -53,6 +53,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen continuum / two stages | **36 facts + 3 rules + 22 queries** over PDF pp. 17–19; **41-record** translator gold, P=R=F1=1.0000, 36/36 spans and basis; page split 25/25 and 11/11; end-to-end 22/22 |
 | Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
+| Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
 | Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
@@ -465,6 +466,17 @@ instead of falling back to a nearby one. It is a safety gate, not a
 held-out-vocabulary recovery gate; a Dzogchen definitional gate remains open.
 See
 [`decisions/0035-dzogchen-lexicon-ablation.md`](./decisions/0035-dzogchen-lexicon-ablation.md).
+
+The **withheld-vocabulary** gate removes five source-only values from every
+predicate role and recovers them through a source-attested gate. A deterministic
+role-prefix proposer supplies candidates; the gate attests only the
+`(predicate, constant)` rows. Recovery is **5/5** as `Definitional`/`Observed`,
+**4/4** unattested probes refuse, and the no-gate control refuses **5/5**; no
+false accepts. The proposer is a role-prefix normalization, not open-domain
+induction. See
+[`decisions/0037-dzogchen-withheld-vocabulary.md`](./decisions/0037-dzogchen-withheld-vocabulary.md).
+
+### Why intervals
 
 A narrative changes state. `unsigned(treaty)` and a later signing are not a
 contradiction; they are two intervals. The clock is the discourse span order;

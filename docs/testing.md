@@ -77,6 +77,7 @@ Minimum set:
 | `tests/dzogchen_outer_inner.rs` | Dzogchen outer/inner engine oracle: 40 facts, 3 rules, 22 queries over the three outer tantras, outer/inner two-truth and two-stage distinctions, scope, prasanga refutation, and omission; 9 observed, 6 inferred, 7 unknown, 0 contradictions, 43/43 page spans. |
 | `tests/dzogchen_outer_inner_translator.rs` | Dzogchen outer/inner translator gold: 45 records (40 positive, 5 refusals), exact 40/40, P=R=F1=1.0000, spans 40/40, basis 40/40; page split dev 6/6 and held-out 34/34; end-to-end engine 22/22 from 40 admitted clauses. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
+| `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -516,6 +517,25 @@ R6.7 dzogchen ablation: ablated=5 affected=11 refused=16 unaffected=29
 This is a safety gate: a missing value refuses instead of guessing. It is not a
 held-out-vocabulary recovery gate; a Dzogchen definitional gate remains open. See
 [`decisions/0035-dzogchen-lexicon-ablation.md`](./decisions/0035-dzogchen-lexicon-ablation.md).
+
+## Dzogchen withheld vocabulary (R6.8)
+
+`tests/dzogchen_withheld.rs` removes five source-only values from every
+predicate role. A role-prefix proposer supplies candidates; the source-attested
+gate `tests/gold/dzogchen-withheld-gate.tsv` attests only the five
+`(predicate, constant)` pairs.
+
+```text
+$ cargo test --test dzogchen_withheld -- --nocapture
+R6.8 dzogchen withheld: withheld=5 ablated=11 gate=5 recovered=5/5
+  gate_accepts=5/5 false_accepts=0 refusals=4/4 no_gate_refused=5/5
+  spans=5/5
+```
+
+Recovery and refusal are reported separately. The proposer is a deterministic
+role-prefix normalization; the gate is hand-authored source attestation, not
+open-domain induction. See
+[`decisions/0037-dzogchen-withheld-vocabulary.md`](./decisions/0037-dzogchen-withheld-vocabulary.md).
 
 ## Unit propagation (R2)
 
