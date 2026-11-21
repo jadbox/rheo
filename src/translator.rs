@@ -1,0 +1,870 @@
+//! Lexicon-driven translator for the R6 gold set.
+//!
+//! The reasoner is English-blind. This is a separate stage: surface text maps
+//! to ground clauses only through explicit relation, constant, and frame
+//! entries. There is no stemming, string similarity, embedding, or language
+//! model. An unmapped phrase refuses; it never guesses.
+//!
+//! A clause always carries a span. The validator rejects undeclared
+//! predicates, arity mismatches, non-identifier constants, and unknown
+//! subjects. The translator's precision and recall are measured on the gold
+//! set; the engine is measured separately on oracle clauses.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One ground clause with its citation.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Clause {
+    pub pred: String,
+    pub args: Vec<String>,
+    pub span: String,
+}
+
+impl Clause {
+    pub fn new(pred: impl Into<String>, args: Vec<String>, span: impl Into<String>) -> Self {
+        Self {
+            pred: pred.into(),
+            args,
+            span: span.into(),
+        }
+    }
+
+    /// Canonical identity without the span, for precision/recall comparisons.
+    pub fn key(&self) -> String {
+        format!("{}({})", self.pred, self.args.join(","))
+    }
+}
+
+/// A declared predicate and its argument sorts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PredDef {
+    pub sorts: Vec<String>,
+}
+
+impl PredDef {
+    pub fn new(sorts: &[&str]) -> Self {
+        Self {
+            sorts: sorts.iter().map(|sort| (*sort).to_string()).collect(),
+        }
+    }
+
+    pub fn arity(&self) -> usize {
+        self.sorts.len()
+    }
+}
+
+/// The schema the translator is allowed to emit.
+#[derive(Debug, Clone, Default)]
+pub struct Schema {
+    pub preds: BTreeMap<String, PredDef>,
+}
+
+impl Schema {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn pred(mut self, name: &str, sorts: &[&str]) -> Self {
+        self.preds.insert(name.to_string(), PredDef::new(sorts));
+        self
+    }
+
+    /// The predicates used by the HTML5 gold set.
+    pub fn html5() -> Self {
+        Self::new()
+            .pred("element", &["element"])
+            .pred("category", &["element", "category"])
+            .pred("context", &["element", "context"])
+            .pred("content", &["element", "content"])
+            .pred("attr", &["element", "attribute"])
+            .pred("interactive_element", &["element"])
+            .pred("contains", &["element", "element"])
+            .pred("descendant_contains", &["element", "element"])
+            .pred("violates", &["element", "element"])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Relation {
+    pub label: String,
+    pub pred: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Constant {
+    pub pred: String,
+    pub surface: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Frame {
+    pub pred: String,
+    pub template: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Definition {
+    pub id: String,
+    pub pred: String,
+    pub statement: String,
+    pub span: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Mapping {
+    pub definition: String,
+    pub surface: String,
+    pub pred: String,
+}
+
+/// An explicit lexicon. Lookup is exact; duplicates are an error, not a vote.
+#[derive(Debug, Clone, Default)]
+pub struct Lexicon {
+    pub relations: Vec<Relation>,
+    pub constants: Vec<Constant>,
+    pub frames: Vec<Frame>,
+    pub elements: BTreeSet<String>,
+    pub definitions: Vec<Definition>,
+    pub mappings: Vec<Mapping>,
+}
+
+impl Lexicon {
+    /// Parse the line-oriented `.lex` format.
+    pub fn parse(input: &str) -> Result<Self, String> {
+        let mut lexicon = Self::default();
+        for (index, raw) in input.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let line_no = index + 1;
+            let (keyword, rest) = split_keyword(line);
+            match keyword {
+                "relation" => {
+                    let (label, rest) = take_quoted(rest).map_err(|e| format!("{line_no}: {e}"))?;
+                    let pred = rest.trim();
+                    if pred.is_empty() || pred.split_whitespace().count() != 1 {
+                        return Err(format!("{line_no}: relation needs a predicate"));
+                    }
+                    lexicon.relations.push(Relation {
+                        label: normalize(label),
+                        pred: pred.to_string(),
+                    });
+                }
+                "constant" => {
+                    let (pred, rest) = split_keyword(rest);
+                    let (surface, rest) =
+                        take_quoted(rest).map_err(|e| format!("{line_no}: {e}"))?;
+                    let value = rest.trim();
+                    if pred.is_empty() || value.is_empty() || value.split_whitespace().count() != 1
+                    {
+                        return Err(format!(
+                            "{line_no}: constant needs predicate, surface, value"
+                        ));
+                    }
+                    lexicon.constants.push(Constant {
+                        pred: pred.to_string(),
+                        surface: normalize(surface),
+                        value: value.to_string(),
+                    });
+                }
+                "frame" => {
+                    let (pred, rest) = split_keyword(rest);
+                    let (template, _) = take_quoted(rest).map_err(|e| format!("{line_no}: {e}"))?;
+                    if pred.is_empty() {
+                        return Err(format!("{line_no}: frame needs a predicate"));
+                    }
+                    lexicon.frames.push(Frame {
+                        pred: pred.to_string(),
+                        template: normalize(template),
+                    });
+                }
+                "element" => {
+                    let (name, rest) = split_keyword(rest);
+                    if name.is_empty() || !rest.trim().is_empty() {
+                        return Err(format!("{line_no}: element needs one name"));
+                    }
+                    lexicon.elements.insert(name.to_string());
+                }
+                "definition" => {
+                    let (id, rest) = split_keyword(rest);
+                    let (pred, rest) = split_keyword(rest);
+                    let (statement, rest) =
+                        take_quoted(rest).map_err(|e| format!("{line_no}: {e}"))?;
+                    let span = rest.trim();
+                    if id.is_empty() || pred.is_empty() || span.is_empty() {
+                        return Err(format!(
+                            "{line_no}: definition needs id, predicate, statement, span"
+                        ));
+                    }
+                    lexicon.definitions.push(Definition {
+                        id: id.to_string(),
+                        pred: pred.to_string(),
+                        statement: statement.to_string(),
+                        span: span.to_string(),
+                    });
+                }
+                "mapping" => {
+                    let (definition, rest) = split_keyword(rest);
+                    let (surface, rest) =
+                        take_quoted(rest).map_err(|e| format!("{line_no}: {e}"))?;
+                    let pred = rest.trim();
+                    if definition.is_empty() || pred.is_empty() {
+                        return Err(format!(
+                            "{line_no}: mapping needs definition, surface, predicate"
+                        ));
+                    }
+                    lexicon.mappings.push(Mapping {
+                        definition: definition.to_string(),
+                        surface: normalize(surface),
+                        pred: pred.to_string(),
+                    });
+                }
+                other => return Err(format!("{line_no}: unknown directive `{other}`")),
+            }
+        }
+        lexicon.validate().map_err(|e| format!("lexicon: {e}"))?;
+        Ok(lexicon)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        for relation in &self.relations {
+            if self
+                .relations
+                .iter()
+                .filter(|other| other.label == relation.label)
+                .count()
+                > 1
+            {
+                return Err(format!("duplicate relation label `{}`", relation.label));
+            }
+        }
+        for element in &self.elements {
+            if !is_ident(element) {
+                return Err(format!("invalid element name `{element}`"));
+            }
+        }
+        for definition in &self.definitions {
+            if self
+                .definitions
+                .iter()
+                .filter(|other| other.id == definition.id)
+                .count()
+                > 1
+            {
+                return Err(format!("duplicate definition id `{}`", definition.id));
+            }
+        }
+        for mapping in &self.mappings {
+            if self
+                .mappings
+                .iter()
+                .filter(|other| {
+                    other.definition == mapping.definition && other.surface == mapping.surface
+                })
+                .count()
+                > 1
+            {
+                return Err(format!(
+                    "duplicate mapping for `{}` under `{}`",
+                    mapping.surface, mapping.definition
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Look up the predicate for a (definition, surface) pair.
+    pub fn relation_for(&self, definition: &str, surface: &str) -> Option<&str> {
+        let surface = normalize(surface);
+        self.mappings
+            .iter()
+            .find(|mapping| mapping.definition == definition && mapping.surface == surface)
+            .map(|mapping| mapping.pred.as_str())
+    }
+
+    pub fn definition(&self, id: &str) -> Option<&Definition> {
+        self.definitions
+            .iter()
+            .find(|definition| definition.id == id)
+    }
+
+    fn constants_for(&self, pred: &str, surface: &str) -> Vec<&str> {
+        self.constants
+            .iter()
+            .filter(|constant| constant.pred == pred && constant.surface == surface)
+            .map(|constant| constant.value.as_str())
+            .collect()
+    }
+
+    fn relation_label(&self, text: &str) -> Vec<&Relation> {
+        self.relations
+            .iter()
+            .filter(|relation| text.starts_with(&format!("{}:", relation.label)))
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefusalReason {
+    MissingSpan,
+    MissingSubject,
+    UnknownSubject(String),
+    UndefinedRelation(String),
+    UnknownConstant {
+        pred: String,
+        value: String,
+    },
+    Ambiguous {
+        key: String,
+        options: Vec<String>,
+    },
+    UndeclaredPredicate(String),
+    ArityMismatch {
+        pred: String,
+        expected: usize,
+        got: usize,
+    },
+    InvalidConstant(String),
+    Unsupported(String),
+}
+
+impl RefusalReason {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::MissingSpan => "missing_span",
+            Self::MissingSubject => "missing_subject",
+            Self::UnknownSubject(_) => "unknown_subject",
+            Self::UndefinedRelation(_) => "undefined_relation",
+            Self::UnknownConstant { .. } => "unknown_constant",
+            Self::Ambiguous { .. } => "ambiguous",
+            Self::UndeclaredPredicate(_) => "undeclared_predicate",
+            Self::ArityMismatch { .. } => "arity_mismatch",
+            Self::InvalidConstant(_) => "invalid_constant",
+            Self::Unsupported(_) => "unsupported",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Translation {
+    Clauses(Vec<Clause>),
+    Ambiguous { span: String, options: Vec<String> },
+    Refusal { span: String, reason: RefusalReason },
+}
+
+impl Translation {
+    pub fn clauses(&self) -> Option<&[Clause]> {
+        match self {
+            Self::Clauses(clauses) => Some(clauses),
+            _ => None,
+        }
+    }
+
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Self::Refusal { .. })
+    }
+
+    pub fn is_ambiguous(&self) -> bool {
+        matches!(self, Self::Ambiguous { .. })
+    }
+
+    pub fn span(&self) -> Option<&str> {
+        match self {
+            Self::Clauses(clauses) => clauses.first().map(|clause| clause.span.as_str()),
+            Self::Ambiguous { span, .. } | Self::Refusal { span, .. } => Some(span),
+        }
+    }
+}
+
+/// Translate one surface statement.
+///
+/// `subject` is the section subject for a labeled book field such as
+/// `Categories: ...`; paraphrase frames carry their own subject and pass
+/// `None`.
+pub fn translate(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
+    if span.trim().is_empty() {
+        return Translation::Refusal {
+            span: span.to_string(),
+            reason: RefusalReason::MissingSpan,
+        };
+    }
+    let text = normalize(text);
+    if text.is_empty() {
+        return Translation::Refusal {
+            span: span.to_string(),
+            reason: RefusalReason::UndefinedRelation(text),
+        };
+    }
+
+    let relations = lexicon.relation_label(&text);
+    if !relations.is_empty() {
+        return translate_labeled(schema, lexicon, subject, &text, span, &relations);
+    }
+    translate_frames(schema, lexicon, &text, span)
+}
+
+fn translate_labeled(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+    relations: &[&Relation],
+) -> Translation {
+    if relations.len() > 1 {
+        return Translation::Ambiguous {
+            span: span.to_string(),
+            options: relations
+                .iter()
+                .map(|relation| relation.pred.clone())
+                .collect(),
+        };
+    }
+    let relation = relations[0];
+    let Some(subject) = subject.map(normalize) else {
+        return Translation::Refusal {
+            span: span.to_string(),
+            reason: RefusalReason::MissingSubject,
+        };
+    };
+    if !lexicon.elements.contains(&subject) || !is_ident(&subject) {
+        return Translation::Refusal {
+            span: span.to_string(),
+            reason: RefusalReason::UnknownSubject(subject),
+        };
+    }
+    let prefix = format!("{}:", relation.label);
+    let rest = text[prefix.len()..].trim();
+    let values = split_values(rest);
+    if values.is_empty() {
+        return Translation::Refusal {
+            span: span.to_string(),
+            reason: RefusalReason::Unsupported("empty relation value".to_string()),
+        };
+    }
+
+    let mut clauses = BTreeSet::new();
+    for value in values {
+        let candidates = lexicon.constants_for(&relation.pred, &value);
+        match candidates.as_slice() {
+            [] => {
+                return Translation::Refusal {
+                    span: span.to_string(),
+                    reason: RefusalReason::UnknownConstant {
+                        pred: relation.pred.clone(),
+                        value,
+                    },
+                };
+            }
+            [constant] => {
+                let clause = Clause::new(
+                    relation.pred.clone(),
+                    vec![subject.clone(), (*constant).to_string()],
+                    span,
+                );
+                if let Err(reason) = validate_clause(schema, lexicon, &clause) {
+                    return Translation::Refusal {
+                        span: span.to_string(),
+                        reason,
+                    };
+                }
+                clauses.insert(clause);
+            }
+            many => {
+                return Translation::Ambiguous {
+                    span: span.to_string(),
+                    options: many.iter().map(|value| (*value).to_string()).collect(),
+                };
+            }
+        }
+    }
+    Translation::Clauses(clauses.into_iter().collect())
+}
+
+fn translate_frames(schema: &Schema, lexicon: &Lexicon, text: &str, span: &str) -> Translation {
+    let mut clauses = BTreeSet::new();
+    let mut matched_frame = false;
+    let mut unknown: Option<RefusalReason> = None;
+    for frame in &lexicon.frames {
+        let Some(parts) = parse_template(&frame.template) else {
+            continue;
+        };
+        let Some((subject, value)) = match_template(&parts, text) else {
+            continue;
+        };
+        matched_frame = true;
+        if !lexicon.elements.contains(&subject) || !is_ident(&subject) {
+            continue;
+        }
+        let candidates = lexicon.constants_for(&frame.pred, &value);
+        match candidates.as_slice() {
+            [] => {
+                unknown = Some(RefusalReason::UnknownConstant {
+                    pred: frame.pred.clone(),
+                    value,
+                });
+            }
+            [constant] => {
+                let clause = Clause::new(
+                    frame.pred.clone(),
+                    vec![subject.clone(), (*constant).to_string()],
+                    span,
+                );
+                if let Err(reason) = validate_clause(schema, lexicon, &clause) {
+                    return Translation::Refusal {
+                        span: span.to_string(),
+                        reason,
+                    };
+                }
+                clauses.insert(clause);
+            }
+            many => {
+                return Translation::Ambiguous {
+                    span: span.to_string(),
+                    options: many.iter().map(|value| (*value).to_string()).collect(),
+                };
+            }
+        }
+    }
+
+    if clauses.is_empty() {
+        let reason = if let Some(reason) = unknown {
+            reason
+        } else if matched_frame {
+            RefusalReason::UnknownSubject(text.to_string())
+        } else {
+            RefusalReason::UndefinedRelation(text.to_string())
+        };
+        return Translation::Refusal {
+            span: span.to_string(),
+            reason,
+        };
+    }
+    if clauses.len() > 1 {
+        return Translation::Ambiguous {
+            span: span.to_string(),
+            options: clauses.iter().map(|clause| clause.key()).collect(),
+        };
+    }
+    Translation::Clauses(clauses.into_iter().collect())
+}
+
+fn validate_clause(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    clause: &Clause,
+) -> Result<(), RefusalReason> {
+    let Some(pred) = schema.preds.get(&clause.pred) else {
+        return Err(RefusalReason::UndeclaredPredicate(clause.pred.clone()));
+    };
+    if pred.arity() != clause.args.len() {
+        return Err(RefusalReason::ArityMismatch {
+            pred: clause.pred.clone(),
+            expected: pred.arity(),
+            got: clause.args.len(),
+        });
+    }
+    for arg in &clause.args {
+        if !is_ident(arg) {
+            return Err(RefusalReason::InvalidConstant(arg.clone()));
+        }
+    }
+    if let Some(subject) = clause.args.first()
+        && !lexicon.elements.contains(subject)
+    {
+        return Err(RefusalReason::UnknownSubject(subject.clone()));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Part {
+    Literal(String),
+    Subject,
+    Value,
+}
+
+fn parse_template(template: &str) -> Option<Vec<Part>> {
+    let mut parts = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        if start > 0 {
+            parts.push(Part::Literal(rest[..start].to_string()));
+        }
+        let end = rest[start..].find('}')? + start;
+        let slot = &rest[start + 1..end];
+        parts.push(match slot {
+            "subject" => Part::Subject,
+            "value" => Part::Value,
+            _ => return None,
+        });
+        rest = &rest[end + 1..];
+    }
+    if !rest.is_empty() {
+        parts.push(Part::Literal(rest.to_string()));
+    }
+    Some(parts)
+}
+
+fn match_template(parts: &[Part], text: &str) -> Option<(String, String)> {
+    let mut position = 0;
+    let mut subject = None;
+    let mut value = None;
+    for (index, part) in parts.iter().enumerate() {
+        match part {
+            Part::Literal(literal) => {
+                if !text[position..].starts_with(literal) {
+                    return None;
+                }
+                position += literal.len();
+            }
+            Part::Subject | Part::Value => {
+                let next_literal = parts[index + 1..].iter().find_map(|part| match part {
+                    Part::Literal(literal) => Some(literal.as_str()),
+                    _ => None,
+                });
+                let captured = if let Some(literal) = next_literal {
+                    let offset = text[position..].find(literal)?;
+                    let captured = &text[position..position + offset];
+                    position += offset;
+                    captured
+                } else {
+                    let captured = &text[position..];
+                    position = text.len();
+                    captured
+                };
+                let captured = captured.trim();
+                if captured.is_empty() {
+                    return None;
+                }
+                match part {
+                    Part::Subject => subject = Some(captured.to_string()),
+                    Part::Value => value = Some(captured.to_string()),
+                    Part::Literal(_) => unreachable!(),
+                }
+            }
+        }
+    }
+    if position != text.len() {
+        return None;
+    }
+    Some((subject?, value?))
+}
+
+fn split_keyword(line: &str) -> (&str, &str) {
+    let line = line.trim();
+    match line.find(char::is_whitespace) {
+        Some(index) => (&line[..index], line[index..].trim()),
+        None => (line, ""),
+    }
+}
+
+fn take_quoted(input: &str) -> Result<(&str, &str), String> {
+    let input = input.trim_start();
+    let Some(rest) = input.strip_prefix('"') else {
+        return Err("expected a quoted string".to_string());
+    };
+    let Some(end) = rest.find('"') else {
+        return Err("unterminated quoted string".to_string());
+    };
+    Ok((&rest[..end], rest[end + 1..].trim_start()))
+}
+
+/// Lowercase, straighten quotes, collapse whitespace, and drop a final period.
+pub fn normalize(input: &str) -> String {
+    let mut text = input
+        .replace(['\u{2018}', '\u{2019}'], "'")
+        .replace(['\u{201c}', '\u{201d}'], "\"")
+        .to_lowercase();
+    text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text = text.trim_end_matches(['.', '?', '!']).trim().to_string();
+    text
+}
+
+/// Split a labeled value on commas and semicolons outside quotes.
+fn split_values(input: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for ch in input.chars() {
+        match ch {
+            '"' => {
+                quoted = !quoted;
+                current.push(ch);
+            }
+            ',' | ';' if !quoted => {
+                push_value(&mut values, &mut current);
+            }
+            _ => current.push(ch),
+        }
+    }
+    push_value(&mut values, &mut current);
+    values
+}
+
+fn push_value(values: &mut Vec<String>, current: &mut String) {
+    let mut value = current.trim().trim_matches('"').trim().to_string();
+    if let Some(rest) = value.strip_prefix("and ") {
+        value = rest.trim().to_string();
+    }
+    if !value.is_empty() {
+        values.push(value);
+    }
+    current.clear();
+}
+
+/// A conservative `.rhl` constant: lowercase letter first, then alphanumerics
+/// or underscores. No spaces, punctuation, or variables.
+pub fn is_ident(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_lowercase()
+        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+}
+
+/// Render clauses as a `.rhl` body, one per line.
+pub fn render(clauses: &[Clause]) -> String {
+    clauses
+        .iter()
+        .map(|clause| format!("{}({}).", clause.pred, clause.args.join(", ")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEXICON: &str = include_str!("../corpora/lexicon/html5.lex");
+
+    fn lexicon() -> Lexicon {
+        Lexicon::parse(LEXICON).unwrap()
+    }
+
+    #[test]
+    fn labeled_field_translates_exactly() {
+        let schema = Schema::html5();
+        let lexicon = lexicon();
+        let translation = translate(
+            &schema,
+            &lexicon,
+            Some("a"),
+            "Categories: Flow content, phrasing content, interactive content, palpable content",
+            "html5:p15",
+        );
+        let clauses = translation.clauses().unwrap();
+        assert_eq!(clauses.len(), 4);
+        assert!(clauses.iter().all(|clause| clause.span == "html5:p15"));
+        assert_eq!(
+            clauses.iter().map(Clause::key).collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "category(a,flow_content)".to_string(),
+                "category(a,interactive_content)".to_string(),
+                "category(a,palpable_content)".to_string(),
+                "category(a,phrasing_content)".to_string(),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_qualifier_refuses_instead_of_dropping_it() {
+        let schema = Schema::html5();
+        let lexicon = lexicon();
+        let translation = translate(
+            &schema,
+            &lexicon,
+            Some("a"),
+            "Permitted content: Transparent, but may not contain other interactive elements",
+            "html5:p15",
+        );
+        assert!(translation.is_refusal(), "{translation:?}");
+    }
+
+    #[test]
+    fn a_paraphrase_reaches_the_same_clause() {
+        let schema = Schema::html5();
+        let lexicon = lexicon();
+        let translation = translate(
+            &schema,
+            &lexicon,
+            None,
+            "The a element is flow content.",
+            "html5:p15",
+        );
+        assert_eq!(
+            translation.clauses().unwrap(),
+            &[Clause::new(
+                "category",
+                vec!["a".to_string(), "flow_content".to_string()],
+                "html5:p15"
+            )]
+        );
+    }
+
+    #[test]
+    fn an_undefined_term_refuses() {
+        let schema = Schema::html5();
+        let lexicon = lexicon();
+        let translation = translate(
+            &schema,
+            &lexicon,
+            None,
+            "The a element is luminous.",
+            "html5:p15",
+        );
+        assert!(translation.is_refusal(), "{translation:?}");
+    }
+
+    #[test]
+    fn definitions_change_the_predicate_for_the_same_surface() {
+        let lexicon = lexicon();
+        assert_eq!(
+            lexicon.relation_for("direct", "contained in"),
+            Some("contains")
+        );
+        assert_eq!(
+            lexicon.relation_for("transitive", "contained in"),
+            Some("descendant_contains")
+        );
+    }
+
+    #[test]
+    fn duplicate_definition_mappings_are_rejected() {
+        let input = r#"
+            definition direct contains "direct" html5:p15
+            definition transitive descendant_contains "transitive" html5:p15
+            mapping direct "contained in" contains
+            mapping direct "contained in" descendant_contains
+        "#;
+        assert!(Lexicon::parse(input).is_err());
+    }
+
+    #[test]
+    fn a_duplicate_constant_is_ambiguous() {
+        let schema = Schema::html5();
+        let mut lexicon = lexicon();
+        lexicon.constants.push(Constant {
+            pred: "category".to_string(),
+            surface: "flow content".to_string(),
+            value: "other_flow".to_string(),
+        });
+        let translation = translate(
+            &schema,
+            &lexicon,
+            Some("a"),
+            "Categories: Flow content",
+            "html5:p15",
+        );
+        assert!(translation.is_ambiguous(), "{translation:?}");
+    }
+}

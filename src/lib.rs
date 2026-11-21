@@ -2,7 +2,9 @@
 //!
 //! The core is a function-free Datalog engine with a proof DAG, discourse
 //! spans, and a three-level provenance tier. The geometric Clifford bridge was
-//! measured and deleted (R5); the symbolic path is the engine.
+//! measured and deleted (R5); the symbolic path is the engine. The translator
+//! (`translator`) is a separate, lexicon-driven stage; it never changes the
+//! reasoner's semantics.
 //!
 //! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
@@ -14,6 +16,7 @@ pub mod complex;
 pub mod proof;
 pub mod reason;
 pub mod syntax;
+pub mod translator;
 
 pub use aliases::TermAliases;
 pub use canonical::{GroundAtom, fnv1a64, ground};

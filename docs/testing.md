@@ -29,7 +29,7 @@ Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, and `audit`.
 
-A gate is a test with a recorded number. Current: **47 unit + 27 integration**
+A gate is a test with a recorded number. Current: **54 unit + 34 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -55,6 +55,7 @@ Minimum set:
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
 | `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
+| `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
 | `spans.rhl` | Every fact/rule cites a source span. |
@@ -181,9 +182,33 @@ translator separately:
   report precision, recall, span accuracy, and refusal rate. ZIM later; OCR the
   two scanned books first.
 
+### R6 baseline (2026-11-20)
+
+`tests/gold/html5-translator.gold` has **300 records** from the 89 non-void
+HTML5 element entries: 267 labeled book fields, 20 paraphrases, 3 subject/value
+holdouts, and 10 undefined terms. Of the book fields, 180 translate and 87
+refuse because the value has an unrepresented qualifier.
+
+```text
+R6 translator: records=300 positive=203 atoms=308 precision=1.0000 recall=1.0000 f1=1.0000 exact_positive=203/203 refusals: expected=97 correct=97 spurious=0 ambiguous=0 rate=0.3233 span=308/308 (1.0000) engine_oracle=285/285 end_to_end=1.0000
+engine oracle: 285/285 clauses observed; interactive_element(a)=Inferred; unknown holdout=Unknown; accuracy=1.0000
+```
+
+All **300/300** basis quotes resolve on the cited page when the local source is
+present. The score is a **closed-lexicon baseline**, not open-domain
+translation. The book fields and the lexicon share the book's structure; the
+paraphrases and holdouts test frame invariance. Regenerate with
+`scripts/build-html5-gold.py`. The source text is local and git-ignored; the gold
+carries the verbatim basis, and `tests/translator.rs` checks it against the
+source when present. See
+[`decisions/0005-translator-gold.md`](./decisions/0005-translator-gold.md).
+
 The `<a>` containment example is in
 [`demo.md`](./demo.md) and
 [`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md).
+The content-model sentence is on page 15; the earlier p. 14 citation was the
+page footer.
+
 Downloaded lexical resources live under
 [`training/`](../training/README.md); WordNet 3.1, Open English WordNet, and
 VerbNet are scripted, while FrameNet and SemLink are manual.

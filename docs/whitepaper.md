@@ -1,8 +1,8 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
 **Status:** v0.1 design and scaffold (2026-11-20). This is the authoritative
-design for `rheo-llm`. The current code implements the R0/R1 scaffold; the
-measured gates live in [`tasks.md`](../tasks.md).
+design for `rheo-llm`. The current code implements the measured R0–R6 baseline;
+the gates and open items live in [`tasks.md`](../tasks.md).
 
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -33,7 +33,9 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
 | Persistent branch page sharing | Planned (R3.2) |
-| Translator contract and gold corpus | Planned (R6) |
+| Translator contract and gold corpus | Implemented baseline (R6) |
+| Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
+| Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 
 ---
 
@@ -239,6 +241,21 @@ refuses and the engine returns `Unknown` with the missing predicate. It never
 falls back to string similarity or embeddings. See
 [`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md)
 for the `<a>` containment example.
+
+**Measured baseline (R6).** `tests/gold/html5-translator.gold` has **300
+records** from the 89 non-void HTML5 element entries: 267 labeled book fields,
+20 paraphrases, 3 subject/value holdouts, and 10 undefined terms. Of the book
+fields, 180 translate and 87 refuse because the book's value has a qualifier the
+schema cannot represent. The closed-lexicon baseline scores **P = R = F1 =
+1.0000**, with **203/203** exact positive records, **97/97** correct refusals,
+and **308/308** clauses citing the record span; all **300/300** basis quotes
+resolve on the cited page when the local source is present. The engine proves
+**285/285** unique oracle clauses as `Observed`, derives `interactive_element(a)`
+as `Inferred`, and returns `Unknown` for an imaginary category. Under the direct
+definition `violates(a,a)` is `Unknown`; under the transitive definition the
+same query is `Inferred`. The end-to-end exact rate is **1.0000**. This is a
+baseline on a closed schema, not evidence of open-domain translation. See
+[`decisions/0005-translator-gold.md`](./decisions/0005-translator-gold.md).
 
 ### Why intervals
 

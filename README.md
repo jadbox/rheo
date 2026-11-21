@@ -7,15 +7,18 @@ answers multi-hop queries with a checkable proof and source spans, and returns
 `Unknown` when the premises are missing. It is not a neural language model: it
 has no learned weights and no next-token distribution.
 
-**Status:** v0.1 scaffold. The flat reasoner works on small programs; the
-intervals, retraction, certificates, and scale gates are in
-[`tasks.md`](./tasks.md).
+**Status:** v0.1 baseline. The flat reasoner, intervals, retraction, branches,
+scale join, and the closed-lexicon translator gold are measured; R7
+certificates and the open items are in [`tasks.md`](./tasks.md).
 
 ## Quick start
 
 ```bash
 cd ~/github/jadbox/implicate_order/rheo-llm
 cargo test
+
+# R6 translator: 300-record gold, P/R/F1 plus refusals and spans.
+cargo test --test translator -- --nocapture
 
 cargo run -- examples/sign.rhl
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
@@ -106,13 +109,15 @@ src/canonical.rs   ground atoms, canonical keys, stable hashes
 src/complex.rs     fact set, tiers, spans, term graph
 src/proof.rs       proof DAG, renderer, verifier
 src/reason.rs      closure and answers
+src/translator.rs  lexicon/schema translator (R6; separate from the engine)
 src/bin/rheo-llm.rs
 examples/          small .rhl programs
-tests/             integration tests
+tests/             integration tests and gold fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
-scripts/           corpus preparation
-corpora/           local, git-ignored data (empty in the repo)
+scripts/           corpus preparation and gold generation
+corpora/lexicon/   committed translator lexicon (R6)
+corpora/text/      local, git-ignored source text
 ```
 
 ## Relationship to dzog3d

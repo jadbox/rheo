@@ -36,10 +36,10 @@ no English semantics; the answer depends on the schema definition.
 
 | Source phrase | Schema predicate | Definition | Not |
 |---|---|---|---|
-| “contained in an `a` element” | `contains(parent, child)` | direct content-model nesting, p. 14 | DOM descendant or runtime layout |
-| “Permitted content: Transparent” | `content(element, transparent)` | content-model category, p. 14 | actual child nodes |
-| “interactive content (`a`, `button`, ...)” | `interactive_element(e)` | category membership, p. 14 | every clickable element |
-| “There must be no interactive content ...” | `violates(parent, child)` | rule over element/interactive/contains, p. 14 | browser enforcement |
+| “contained in an `a` element” | `contains(parent, child)` | direct content-model nesting, p. 15 | DOM descendant or runtime layout |
+| “Permitted content: Transparent” | `content(element, transparent)` | content-model category, p. 15 | actual child nodes |
+| “interactive content (`a`, `button`, ...)” | `interactive_element(e)` | category membership, p. 15 | every clickable element |
+| “There must be no interactive content ...” | `violates(parent, child)` | rule over element/interactive/contains, p. 15 | browser enforcement |
 
 If the book says “an `<a>` is transparent but may not contain interactive
 elements”, the same `violates` rule applies. If it says “an `<a>` may not contain

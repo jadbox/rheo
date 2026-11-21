@@ -3,7 +3,7 @@
 **Question.** *Can an `<a>` element contain another `<a>`?*
 
 **Source.** HTML5 Pocket Reference, pages 14–16. The relevant sentence is on
-page 14:
+page 15:
 
 > HTML5 permits flow content (block elements) within `a` elements. There must be
 > no interactive content (`a`, `audio` with controls, `button`, `details`,
@@ -30,17 +30,22 @@ pred contains(element, element).
 pred violates(element, element).
 
 fact @src("html5:p14") element(a).
-fact @src("html5:p14") category(a, flow_content).
-fact @src("html5:p14") category(a, phrasing_content).
-fact @src("html5:p14") category(a, interactive_content).
-fact @src("html5:p14") content(a, transparent).
+fact @src("html5:p15") category(a, flow_content).
+fact @src("html5:p15") category(a, phrasing_content).
+fact @src("html5:p15") category(a, interactive_content).
+fact @src("html5:p15") content(a, transparent).
 
-rule @src("html5:p14") interactive_element(?e) :- element(?e), category(?e, interactive_content).
-rule @src("html5:p14") violates(?parent, ?child) :- element(?parent), element(?child), interactive_element(?child), contains(?parent, ?child).
+rule @src("html5:p15") interactive_element(?e) :- element(?e), category(?e, interactive_content).
+rule @src("html5:p15") violates(?parent, ?child) :- element(?parent), element(?child), interactive_element(?child), contains(?parent, ?child).
 
 query interactive_element(a).       % Proven, Observed/Inferred
 query violates(a, a).      % Unknown: nesting is not asserted
 ```
+
+The oracle `content(a, transparent)` is a hand-authored abstraction. The full
+book line is “Transparent, but may not contain other interactive elements”; the
+R6 translator refuses that line rather than dropping the qualifier. The oracle
+fixture exists to test the engine independently of the translator.
 
 A branch asserts the hypothetical nesting:
 
@@ -114,10 +119,19 @@ measured stage**:
 accuracy on oracle clauses. Report both. A refusal is a valid result; a silent
 guess is not.
 
+**R6 baseline (2026-11-20).** The committed gold has **300 records** (267 book
+fields, 20 paraphrases, 3 holdouts, 10 undefined terms). The closed-lexicon
+translator scores **P = R = F1 = 1.0000** with **203/203** exact positives,
+**97/97** correct refusals, and **308/308** spans. The engine proves **285/285**
+unique oracle clauses as `Observed`, derives `interactive_element(a)` as
+`Inferred`, and returns `Unknown` for an imaginary category. This measures the
+contract, not open-domain English. See
+[`decisions/0005-translator-gold.md`](./decisions/0005-translator-gold.md).
+
 ## Gate
 
 - Base answers unchanged after the branch.
 - Branch `violates(a, a)` is `Predicted`, never `Observed`.
 - Retraction by span rederives and matches a from-scratch rebuild.
 - `audit` reports zero unresolved spans and explicit contradictions only.
-- The proof cites `html5:p14` for the interactive-content rule.
+- The proof cites `html5:p15` for the interactive-content rule.

@@ -14,6 +14,7 @@ not "the relevant sections".**
 - [`docs/decisions/0002-schema-and-lexicon.md`](./docs/decisions/0002-schema-and-lexicon.md) — predicates are schema-defined; unknown terms refuse.
 - [`docs/decisions/0003-materialized-table.md`](./docs/decisions/0003-materialized-table.md) — the finite closure is the table; SLG is deferred.
 - [`docs/decisions/0004-geometric-bridge-falsified.md`](./docs/decisions/0004-geometric-bridge-falsified.md) — R5 measured and deleted; do not revive without a win.
+- [`docs/decisions/0005-translator-gold.md`](./docs/decisions/0005-translator-gold.md) — the translator is exact, lexicon-driven, and measured on a 300-record gold; unknown terms refuse.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
@@ -73,22 +74,26 @@ This section is the standing review rule for every reasoner change.
 1. **The symbolic stratum is the engine.** The geometric Clifford bridge was
    measured and deleted (R5); reintroduce it only with a measured win. A
    symbolic rule never needs a blade.
-2. **Spiders live on terms, not truth.** Copy/merge entity wires; compact
+2. **The translator is a separate, measured stage.** It maps surface text to
+   `.rhl` only through the explicit lexicon. No string similarity, stemming, or
+   embedding fallback. An unmapped or ambiguous term refuses; every clause
+   carries a span. Never hide translator error inside an end-to-end score.
+3. **Spiders live on terms, not truth.** Copy/merge entity wires; compact
    propositions by canonical identity and subsumption, with a proof obligation.
-3. **Entailment is a category, not a groupoid.** Proofs are a DAG/free category.
+4. **Entailment is a category, not a groupoid.** Proofs are a DAG/free category.
    Groupoids are for alias renamings and world-event deltas.
-4. **Unification is syntactic.** PGA meet/join is for geometric constraints,
+5. **Unification is syntactic.** PGA meet/join is for geometric constraints,
    not for rule matching.
-5. **Function-free v0.1.** Constants and variables only; reify events. No nested
+6. **Function-free v0.1.** Constants and variables only; reify events. No nested
    terms, no equality axioms, no aggregates.
-6. **State change is not contradiction.** Facts carry validity intervals over
+7. **State change is not contradiction.** Facts carry validity intervals over
    the discourse span order. `--as-of` decides the state.
-7. **Provenance is traceability, not veracity.** Every clause has a span. A
+8. **Provenance is traceability, not veracity.** Every clause has a span. A
    misparse is still `Observed`; the guarantee is attribution and a checkable
    proof, not correct English understanding.
-8. **Every gate is measured.** No "sub-millisecond", "tiny", or "instant"
+9. **Every gate is measured.** No "sub-millisecond", "tiny", or "instant"
    without a machine, corpus size, percentile, and falsifier.
-9. **One logic, one algebra.** The fragment is Datalog-shaped; Prolog/Scryer is
+10. **One logic, one algebra.** The fragment is Datalog-shaped; Prolog/Scryer is
    an oracle, `egg` is a lab experiment, and `rheo-algebra` is the one GA layer.
    Do not add a second execution model or a second algebra.
 

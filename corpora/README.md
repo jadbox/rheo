@@ -1,7 +1,7 @@
 # Corpora
 
-Local data only. Nothing here is committed except this README and the example
-manifest.
+Local data is git-ignored. The committed exceptions are this README, the example
+manifest, and the hand-authored translator lexicon under `lexicon/`.
 
 ## Books
 
@@ -43,6 +43,14 @@ The ZIM is for scale and translator robustness. It is not a truth gold set.
 Downloaded WordNet/VerbNet/FrameNet/SemLink material lives under
 [`../training/`](../training/README.md), not here. This folder is for the local
 book text and the optional Kiwix ZIM.
+
+## Translator lexicon
+
+`lexicon/html5.lex` is committed and hand-authored. It maps the book's labeled
+fields and a small set of exact paraphrase frames to schema predicates. It is
+not training data and not a model: an unmapped surface refuses. The R6 gold set
+is `../tests/gold/html5-translator.gold`; regenerate it with
+`scripts/build-html5-gold.py` from the local book text.
 
 ## Manifest
 

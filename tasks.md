@@ -86,7 +86,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 47 unit tests + 27 integration tests pass; the CLI demo prints a proof tree
+- 54 unit tests + 34 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet**
@@ -96,15 +96,13 @@ The scaffold is a vertical slice, not the R1 gate.
   inferred closure after the slice over-delete.
 - Unit propagation (needs a sound interval-aware formulation).
 - Sort-aware alias rejection (needs sort validation).
-- Schema/lexicon and definition matching for the translator; unknown terms
-  refuse rather than map by string similarity (R6).
+- Open-domain translator evaluation; the R6 baseline is a closed lexicon, so
+  the 1.0 does not generalize to arbitrary English (R6.1).
 - Stratified negation-as-failure in bodies; the parser refuses it.
 - Lazy/SLG query path for streaming ingest (R4.1); the finite closure is the
   table.
 - BM25/BFS retrieval controls and peak-RSS measurement (R4.1).
 - Certificate `check` command; `--json`; `--proof`.
-- Translator contract and gold corpus.
-- Geometric feature.
 
 ## The ladder
 
@@ -116,7 +114,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table query met; retrieval/SLG R4.1 |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | Planned |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. Open-domain model R6.1 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | Planned |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -414,7 +412,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 47 unit + 27 integration tests pass.
+closure hash unchanged; 54 unit + 34 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -442,31 +440,56 @@ path depended on it. Record:
 **Falsifier for any future attempt.** A geometric bridge that is slower and not
 simpler is deleted, not kept as decoration.
 
-## Next experiment — R6 translator/schema gold set
+## Completed — R6 translator/schema baseline
 
-**Goal.** A measured sentence-to-`.rhl` translator contract and gold set. The
-reasoner is already English-blind; test the translator separately.
+**Result.** A separate, lexicon-driven translator (`src/translator.rs`,
+`corpora/lexicon/html5.lex`) maps labeled fields and exact paraphrase frames to
+ground clauses, or refuses. `tests/gold/html5-translator.gold` has **300
+records** from the 89 non-void HTML5 entries: 267 book fields, 20 paraphrases,
+3 subject/value holdouts, and 10 undefined terms. There are 203 positive
+records, 308 expected atoms, and 97 refusal records. 180 book fields translate;
+87 refuse because the book's value has a qualifier the schema cannot represent.
+No clause is emitted without a span; no term maps by similarity.
+
+**Evidence.** `cargo test --test translator -- --nocapture`:
+
+```text
+R6 translator: records=300 positive=203 atoms=308 precision=1.0000 recall=1.0000 f1=1.0000 exact_positive=203/203 refusals: expected=97 correct=97 spurious=0 ambiguous=0 rate=0.3233 span=308/308 (1.0000) engine_oracle=285/285 end_to_end=1.0000
+engine oracle: 285/285 clauses observed; interactive_element(a)=Inferred; unknown holdout=Unknown; accuracy=1.0000
+```
+
+The same surface `contained in` maps to `contains` under `direct` and
+`descendant_contains` under `transitive`; the same query `violates(a,a)` is
+`Unknown` under `direct` and `Inferred` under `transitive`. All **300/300**
+basis quotes resolve on the cited page when the local source is present. **54
+unit + 34 integration** pass.
+
+**Caveat.** The 1.0 is a closed-lexicon baseline, not open-domain translation.
+The book fields and the lexicon share the book's structure; the 20 paraphrases
+and 3 holdouts test frame invariance only.
+
+**Record.** `docs/decisions/0005-translator-gold.md`.
+
+**Falsifier.** A clause without a span; an undefined or ambiguous term that
+maps; a changed definition that leaves the schema/answer unchanged; a paraphrase
+that changes the predicate; a silently dropped qualifier; any similarity
+fallback.
+
+## Next experiment — R7 format and certificate check
+
+**Goal.** `.rheom` round-trip, `check`, `--json`/`--proof`, and a reproducible
+benchmark harness.
 
 **Steps**
 
-1. Build a 100–300 sentence gold set from the HTML5 Pocket Reference, with
-   clauses and spans.
-2. Define the lexicon/definition record: surface form, schema predicate,
-   definition id, span, confidence, refusal reason.
-3. Test paraphrase invariance, definition sensitivity, refusal on undefined
-   terms, and span resolution.
-4. Report translator precision/recall/F1 and engine accuracy on oracle clauses
-   separately; end-to-end is the product.
-5. Use `training/` WordNet/OEWN/VerbNet for candidate senses; FrameNet/SemLink
-   manual; no ZIM yet.
+1. Serialize the complex, proof DAG, spans, aliases, and tiers to `.rheom`;
+   reload byte-identically and re-verify every proof.
+2. Add `check` and `--json` output; keep the human proof tree.
+3. Add the benchmark harness with machine, command, hash, and p50/p95/p99.
+4. Gate: round-trip hash; every certificate checks; reproducible benchmark.
 
-**Gate.** Translator P/R/F1 and refusal rate reported; paraphrase variance
-passes; a changed definition changes the schema/answer; undefined terms refuse;
-every clause cites a span.
-
-**Falsifier.** A string-similarity fallback; an answer that changes only because
-the surface word changed; a definition change that does not change the schema;
-a clause without a span.
+**Falsifier.** A round-trip that changes the hash or loses a span; a certificate
+that cannot be checked; a benchmark without the machine and command.
 
 ## Demo target — counterfactual compliance audit
 
@@ -558,6 +581,7 @@ version:
 | 2026-11-20 | R3.1 branches landed: `assume` Predicted seeds, `BranchDelta`/`Knowledge::branch` functional snapshot, Predicted tier propagation, proof-node tiers. Branch state/pointwise hashes equal a from-scratch `assume` program; base hash unchanged; Observed never downgrades. `cargo test`: **47 unit + 25 integration** pass. |
 | 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–130 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
 | 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
+| 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity `contains` vs `descendant_contains` changes the answer. `cargo test`: **54 unit + 34 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

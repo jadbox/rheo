@@ -4,7 +4,10 @@ Downloaded lexical resources for the **translator/schema stage**. The reasoner
 is not trained; these resources supply candidate senses, frames, and verb
 classes. The book's own definition and span still decide the schema predicate.
 
-Nothing here is committed except this README and the example manifest.
+Nothing here is committed except this README and the example manifest. The R6
+baseline uses the committed `corpora/lexicon/html5.lex` and
+`tests/gold/html5-translator.gold`; these downloaded lexicons are candidate-sense
+material for a later model translator, not reasoner training.
 
 ## Layout
 
