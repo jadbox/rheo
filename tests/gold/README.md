@@ -106,3 +106,14 @@ with `corpora/lexicon/dzogchen-continuum.lex`.
 resolution (`36/36` when OCR is present), the page split (`dz:p17`–`dz:p18`
 dev, `dz:p19` held-out), and the end-to-end engine answers. See
 [`docs/decisions/0033-dzogchen-continuum.md`](../docs/decisions/0033-dzogchen-continuum.md).
+
+`dzogchen-outer-inner.rhl` — **40 facts + 3 rules + 22 queries** for the three
+outer tantras and the outer/inner distinctions. `tests/dzogchen_outer_inner.rs`
+checks every answer/tier, page spans, scope, omission, and prasanga refutation.
+
+`dzogchen-outer-inner-translator.gold` — **45 records** (40 positive, 5
+refusals) with `corpora/lexicon/dzogchen-outer-inner.lex`.
+`tests/dzogchen_outer_inner_translator.rs` checks P/R/F1, page spans, basis
+resolution (`40/40` when OCR is present), the page split (`dz:p19`–`dz:p21`
+dev, `dz:p22` held-out), and the end-to-end engine answers. See
+[`docs/decisions/0034-dzogchen-outer-inner.md`](../docs/decisions/0034-dzogchen-outer-inner.md).

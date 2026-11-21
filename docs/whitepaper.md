@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, and two stages), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, and outer/inner tantras), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -40,7 +40,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Hypothesized seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **168 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **170 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -51,6 +51,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Argument seed corpus | **31 facts + 3 rules + 21 queries**; **36-record** translator gold, P=R=F1=1.0000, 31/31 spans; section split dev 18/18, held-out 13/13; end-to-end 21/21 |
 | Dzogchen Introduction corpus | **37 facts + 3 rules + 21 queries** over PDF pp. 14–17; **42-record** translator gold, P=R=F1=1.0000, 37/37 spans; page split 25/25 and 12/12; end-to-end 21/21 |
 | Dzogchen continuum / two stages | **36 facts + 3 rules + 22 queries** over PDF pp. 17–19; **41-record** translator gold, P=R=F1=1.0000, 36/36 spans and basis; page split 25/25 and 11/11; end-to-end 22/22 |
+| Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
 | Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
@@ -77,12 +78,14 @@ state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The **argument corpus** is met:
 **31 facts + 3 rules + 21 queries**, a **36-record** translator gold at
 P=R=F1=1.0000, and end-to-end **21/21**. The **Dzogchen Introduction** is
-measured over PDF pages 14–19: the distinctions slice is engine **21/21**,
+measured over PDF pages 14–23: the distinctions slice is engine **21/21**,
 translator **37/37** exact, page split **25/25** and **12/12**; the continuum /
 two-stages slice is engine **22/22**, translator **36/36** exact, page split
-**25/25** and **11/11**; both end-to-end **21/21** and **22/22**. Pages 19–26,
-the remaining chapters, and the full 245-page OCR are the next window. A model must then beat the
-deterministic proposer on a harder split, not match it. No new projection or
+**25/25** and **11/11**; the outer/inner tantras slice is engine **22/22**,
+translator **40/40** exact, page split **6/6** and **34/34**; the three
+end-to-end results are **21/21**, **22/22**, and **22/22**. Pages 23–26, the
+remaining chapters, and the full 245-page OCR are the next window. A model must
+then beat the deterministic proposer on a harder split, not match it. No new projection or
 retrieval path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
@@ -390,7 +393,7 @@ The gate is the proof obligation; the proposer, deterministic or model, is not
 the authority. A rejected candidate leaves no fact. This is the translator's
 version of the engine's rule: an inference is labelled, and a missing premise
 abstains. Evidence: `tests/translator_admission.rs`, **4/4**; the full suite is
-**64 unit + 104 integration**. See
+**64 unit + 106 integration**. See
 [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
 **Argument seed.** Scope is an argument, not a global mode. `scopes(argument,
@@ -438,6 +441,18 @@ P = R = F1 = **1.0000**, exact **36/36**, refusals **5/5**, zero false accepts,
 held-out **11/11**, both F1 **1.0000**; the end-to-end engine recovers
 **22/22**. See
 [`decisions/0033-dzogchen-continuum.md`](./decisions/0033-dzogchen-continuum.md).
+
+The **outer/inner tantras** slice covers PDF pages 19–23. Kriyayoga, Caryayoga,
+and Yogatantra are the three outer tantras; outer tantras view the two truths
+and meditate the two stages separately, while inner tantras view union and
+meditate the stages in union. The engine oracle is **40 facts + 3 rules + 22
+queries**: **9 observed, 6 inferred, 7 unknown, 0 contradictions, 43/43 page
+spans**. The translator gold is **45 records** (40 positive, 5 refusals):
+P = R = F1 = **1.0000**, exact **40/40**, refusals **5/5**, zero false accepts,
+**40/40** spans and **40/40** basis phrases. The page split is dev **6/6** and
+held-out **34/34**, both F1 **1.0000**; the end-to-end engine recovers
+**22/22**. See
+[`decisions/0034-dzogchen-outer-inner.md`](./decisions/0034-dzogchen-outer-inner.md).
 
 ### Why intervals
 

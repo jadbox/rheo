@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 104 integration**
+A gate is a test with a recorded number. Current: **64 unit + 106 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -73,6 +73,8 @@ Minimum set:
 | `tests/dzogchen_translator.rs` | Dzogchen Introduction translator gold: 42 records (37 positive, 5 refusals), exact 37/37, P=R=F1=1.0000, spans 37/37; page split dev 25/25 and held-out 12/12; end-to-end engine 21/21 from 37 admitted clauses. |
 | `tests/dzogchen_continuum.rs` | Dzogchen continuum engine oracle: 36 facts, 3 rules, 22 queries over basis/path/result, the two stages, outer/inner scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 39/39 page spans. |
 | `tests/dzogchen_continuum_translator.rs` | Dzogchen continuum translator gold: 41 records (36 positive, 5 refusals), exact 36/36, P=R=F1=1.0000, spans 36/36, basis 36/36; page split dev 25/25 and held-out 11/11; end-to-end engine 22/22 from 36 admitted clauses. |
+| `tests/dzogchen_outer_inner.rs` | Dzogchen outer/inner engine oracle: 40 facts, 3 rules, 22 queries over the three outer tantras, outer/inner two-truth and two-stage distinctions, scope, prasanga refutation, and omission; 9 observed, 6 inferred, 7 unknown, 0 contradictions, 43/43 page spans. |
+| `tests/dzogchen_outer_inner_translator.rs` | Dzogchen outer/inner translator gold: 45 records (40 positive, 5 refusals), exact 40/40, P=R=F1=1.0000, spans 40/40, basis 40/40; page split dev 6/6 and held-out 34/34; end-to-end engine 22/22 from 40 admitted clauses. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -109,9 +111,10 @@ Dzogchen OCR probe (2026-11-21): front matter pages 1–12 (**29,126 bytes,
 `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part
 I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
 Column order, transliteration, and citations are legible. The explicit
-sutra/tantra argument on pages 14–17 and the continuum/two-stages argument on
-pages 17–19 are modeled as engine oracles and translator golds; pages 19–26 and
-the remaining chapters are the next window. No OCR text is committed.
+sutra/tantra argument on pages 14–17, the continuum/two-stages argument on
+pages 17–19, and the three outer tantras / outer-inner distinctions on pages
+19–23 are modeled as engine oracles and translator golds; pages 23–26 and the
+remaining chapters are the next window. No OCR text is committed.
 
 ### Prepare text
 
@@ -463,6 +466,38 @@ R6.5 dzogchen continuum engine: clauses=36 answers=22/22 unknown=6
 
 The split is `dz:p17`–`dz:p18` dev, `dz:p19` held-out. See
 [`decisions/0033-dzogchen-continuum.md`](./decisions/0033-dzogchen-continuum.md).
+
+## Dzogchen outer/inner tantras (R6.6)
+
+`tests/gold/dzogchen-outer-inner.rhl` models the three outer tantras and the
+outer/inner contrast: two truths, two stages, empowerments, purity/equalness,
+and the refutation of outer union / inner separation. Source: Introduction, PDF
+pages 19–23 (printed 14–23).
+
+```text
+$ cargo test --test dzogchen_outer_inner -- --nocapture
+dzogchen outer/inner: facts=40 rules=3 queries=22 observed=9 inferred=6
+  unknown=7 contradictions=0 spans=43/43
+```
+
+`corpora/lexicon/dzogchen-outer-inner.lex` and
+`tests/gold/dzogchen-outer-inner-translator.gold` map the same argument through
+admission:
+
+```text
+$ cargo test --test dzogchen_outer_inner_translator -- --nocapture
+R6.6 dzogchen outer/inner translator: records=45 positive=40 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=40/40 refusals_ok=5/5
+  false_accepts=0 spans=40/40
+R6.6 dzogchen outer/inner basis: 40/40 resolve on their cited page
+R6.6 dzogchen outer/inner split: dev records=10 exact=6/6 f1=1.0000
+  refusals=4/4; heldout records=35 exact=34/34 f1=1.0000 refusals=1/1
+  false_accepts=0 spans=34/34
+R6.6 dzogchen outer/inner engine: clauses=40 answers=22/22 unknown=7
+```
+
+The split is `dz:p19`–`dz:p21` dev, `dz:p22` held-out. See
+[`decisions/0034-dzogchen-outer-inner.md`](./decisions/0034-dzogchen-outer-inner.md).
 
 ## Unit propagation (R2)
 

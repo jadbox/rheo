@@ -51,7 +51,10 @@ are `Unknown`. The Dzogchen Introduction slice is measured over PDF pages
 continuum and the two stages (pages 17–19), is **36 facts + 3 rules + 22
 queries** with a **41-record** translator gold at P=R=F1=1.0000, **36/36**
 spans and basis, page split 25/25 and 11/11, end-to-end **22/22**. The
-counterfactual audit demo is end-to-end:
+outer/inner tantras slice (pages 19–23) is **40 facts + 3 rules + 22 queries**
+with a **45-record** translator gold at P=R=F1=1.0000, **40/40** spans and
+basis, page split 6/6 and 34/34, end-to-end **22/22**. The counterfactual audit
+demo is end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
 
 ## Quick start
@@ -89,6 +92,10 @@ cargo test --test dzogchen_translator -- --nocapture
 # Dzogchen continuum / two stages: engine oracle and 41-record translator gold.
 cargo test --test dzogchen_continuum -- --nocapture
 cargo test --test dzogchen_continuum_translator -- --nocapture
+
+# Dzogchen outer/inner tantras: engine oracle and 45-record translator gold.
+cargo test --test dzogchen_outer_inner -- --nocapture
+cargo test --test dzogchen_outer_inner_translator -- --nocapture
 
 # Reproducible scale report: machine, command, hashes, percentiles.
 scripts/bench.sh --facts 10000 --samples 1000

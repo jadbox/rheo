@@ -1,0 +1,24 @@
+# Dzogchen outer/inner gold expectations, one row per query.
+# query	status	value
+scoped_claim(a, c_outer_stages_separate, s_outer)	proven	inferred
+scoped_claim(a, c_inner_stages_union, s_inner)	proven	inferred
+supported_claim(a, c_outer_stages_separate)	proven	inferred
+supported_claim(a, c_inner_stages_union)	proven	inferred
+refuted_claim(a, c_outer_has_union)	proven	inferred
+refuted_claim(a, c_inner_stages_separate)	proven	inferred
+refuted_claim(a, c_outer_stages_separate)	unknown	refuted_claim(a,c_outer_stages_separate)
+asserts(a, c_outer_has_union)	unknown	asserts(a,c_outer_has_union)
+asserts(a, c_inner_stages_separate)	unknown	asserts(a,c_inner_stages_separate)
+holds(s_outer, c_outer_stages_separate)	proven	observed
+holds(s_inner, c_inner_stages_separate)	unknown	holds(s_inner,c_inner_stages_separate)
+holds(s_inner, c_inner_stages_union)	proven	observed
+holds(s_outer, c_inner_two_truths_union)	unknown	holds(s_outer,c_inner_two_truths_union)
+!asserts(a, c_outer_has_union)	unknown	!asserts(a,c_outer_has_union)
+!asserts(a, c_inner_stages_separate)	unknown	!asserts(a,c_inner_stages_separate)
+refutes(a, t_outer_union)	proven	observed
+thesis_claim(t_outer_union, c_outer_has_union)	proven	observed
+supports(a, c_outer_two_truths_separate)	proven	observed
+entails(c_outer_two_truths_separate, c_outer_stages_separate)	proven	observed
+grounds(a, g_longchen)	proven	observed
+paths(a, p_three_outer)	proven	observed
+manifests(a, f_five_families)	proven	observed

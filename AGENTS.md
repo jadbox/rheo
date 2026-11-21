@@ -44,6 +44,7 @@ not "the relevant sections".**
 - [`docs/decisions/0031-argument-corpus.md`](./docs/decisions/0031-argument-corpus.md) — 31-fact engine oracle and 36-record translator gold for claim, reason, scope, omission, and refutation.
 - [`docs/decisions/0032-dzogchen-introduction.md`](./docs/decisions/0032-dzogchen-introduction.md) — 37-fact engine oracle and 42-record translator gold from the Dzogchen Introduction, PDF pp. 14–17.
 - [`docs/decisions/0033-dzogchen-continuum.md`](./docs/decisions/0033-dzogchen-continuum.md) — 36-fact engine oracle and 41-record translator gold for tantra as continuum and the two stages, PDF pp. 17–19.
+- [`docs/decisions/0034-dzogchen-outer-inner.md`](./docs/decisions/0034-dzogchen-outer-inner.md) — 40-fact engine oracle and 45-record translator gold for the three outer tantras and the outer/inner distinctions, PDF pp. 19–23.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

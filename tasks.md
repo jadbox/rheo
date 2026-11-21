@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, and two stages; engine + translator page splits), and the counterfactual audit demo met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, and outer/inner tantras; engine + translator page splits), and the counterfactual audit demo met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -104,14 +104,19 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_continuum.rs` and `tests/dzogchen_continuum_translator.rs`:
   36-fact engine oracle and 41-record translator gold for tantra as continuum
   and the two stages, PDF pages 17–19; page split; end-to-end 22/22.
-- 64 unit tests + 104 integration tests pass; the CLI demo prints a proof tree
+- `tests/dzogchen_outer_inner.rs` and
+  `tests/dzogchen_outer_inner_translator.rs`: 40-fact engine oracle and
+  45-record translator gold for the three outer tantras and outer/inner
+  distinctions, PDF pages 19–23; page split; end-to-end 22/22.
+- 64 unit tests + 106 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **Dzogchen corpus (next):** Introduction pages 14–19 are modeled and
-  measured (sutra/tantra distinctions; continuum and the two stages); pages
-  19–26, the remaining chapters, and the full 245-page OCR window are next.
+- **Dzogchen corpus (next):** Introduction pages 14–23 are modeled and
+  measured (sutra/tantra distinctions; continuum and the two stages; three
+  outer tantras and outer/inner distinctions); pages 23–26, the remaining
+  chapters, and the full 245-page OCR window are next.
   See §Dzogchen argument reconstruction.
 
 ## The ladder
@@ -124,7 +129,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **90.41 ms → 0.109 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 36 records, 31/31 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 42 records, 37/37 exact, page split 25/25 and 12/12, end-to-end 21/21. **Continuum/two stages**: 41 records, 36/36 exact, page split 25/25 and 11/11, end-to-end 22/22 |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 36 records, 31/31 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 42 records, 37/37 exact, page split 25/25 and 12/12, end-to-end 21/21. **Continuum/two stages**: 41 records, 36/36 exact, page split 25/25 and 11/11, end-to-end 22/22. **Outer/inner tantras**: 45 records, 40/40 exact, page split 6/6 and 34/34, end-to-end 22/22 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -928,7 +933,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **64 unit + 104 integration = 168 tests**; `cargo fmt --check`,
+The full suite is **64 unit + 106 integration = 170 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1166,12 +1171,38 @@ The page split is `dz:p17`–`dz:p18` dev, `dz:p19` held-out. Every positive
 clause is `Observed` with `Lexicon` basis; the basis check is **36/36** when the
 local OCR is present. Record: `docs/decisions/0033-dzogchen-continuum.md`.
 
+**Third slice — three outer tantras and outer/inner distinctions (pages
+19–23).** Kriyayoga, Caryayoga, and Yogatantra are the three outer tantras.
+Outer tantras view the two truths separately and meditate the two stages
+separately; inner tantras view the two truths as union and meditate the two
+stages in union. Engine **40 facts + 3 rules + 22 queries**; translator **45
+records** (40 positive, 5 refusals).
+`tests/gold/dzogchen-outer-inner.rhl`,
+`corpora/lexicon/dzogchen-outer-inner.lex`,
+`tests/gold/dzogchen-outer-inner-translator.gold`.
+
+```text
+dzogchen outer/inner: facts=40 rules=3 queries=22 observed=9 inferred=6
+  unknown=7 contradictions=0 spans=43/43
+R6.6 dzogchen outer/inner translator: records=45 positive=40 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=40/40 refusals_ok=5/5
+  false_accepts=0 spans=40/40
+R6.6 dzogchen outer/inner basis: 40/40 resolve on their cited page
+R6.6 dzogchen outer/inner split: dev records=10 exact=6/6 f1=1.0000
+  refusals=4/4; heldout records=35 exact=34/34 f1=1.0000 refusals=1/1
+  false_accepts=0 spans=34/34
+R6.6 dzogchen outer/inner engine: clauses=40 answers=22/22 unknown=7
+```
+
+The page split is `dz:p19`–`dz:p21` dev, `dz:p22` held-out. Record:
+`docs/decisions/0034-dzogchen-outer-inner.md`.
+
 **Falsifier.** A contradiction that only disappears by confusing provisional
 and definitive scope; a claim accepted from undefined vocabulary; a clause
 without a page span; a graph edge the engine cannot explain; a score that
 measures agreement with the lexicon author's wording rather than the text.
 
-**Status.** Introduction pages 14–19 are modeled and gated. Pages 19–26 and the
+**Status.** Introduction pages 14–23 are modeled and gated. Pages 23–26 and the
 remaining chapters are the next window.
 
 ## Demo target — counterfactual compliance audit
@@ -1264,6 +1295,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Dzogchen outer/inner tantras: engine **40 facts + 3 rules + 22 queries**, **9 observed / 6 inferred / 7 unknown / 0 contradictions**, **43/43** page spans; translator gold **45 records** (40 positive, 5 refusals), P=R=F1=**1.0000**, exact **40/40**, refusals **5/5**, false accepts **0**, spans **40/40**, basis **40/40** on the cited page; page split dev **6/6** + 4/4, held-out **34/34** + 1/1, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_outer_inner.rs`, `tests/dzogchen_outer_inner_translator.rs`; **170 tests** (64 unit + 106 integration). |
 | 2026-11-21 | Dzogchen continuum / two stages: engine **36 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **39/39** page spans; translator gold **41 records** (36 positive, 5 refusals), P=R=F1=**1.0000**, exact **36/36**, refusals **5/5**, false accepts **0**, spans **36/36**, basis **36/36** on the cited page; page split dev **25/25** + 1/1, held-out **11/11** + 4/4, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_continuum.rs`, `tests/dzogchen_continuum_translator.rs`; **168 tests** (64 unit + 104 integration). |
 | 2026-11-21 | Dzogchen Introduction corpus: engine **37 facts + 3 rules + 21 queries**, **10 observed / 6 inferred / 5 unknown / 0 contradictions**, **40/40** page spans; translator gold **42 records** (37 positive, 5 refusals), P=R=F1=**1.0000**, exact **37/37**, refusals **5/5**, false accepts **0**, spans **37/37**, basis **37/37** on the cited page; page split dev **25/25** + 2/2, held-out **12/12** + 3/3, F1 **1.0000**; end-to-end **21/21**. `tests/dzogchen_introduction.rs`, `tests/dzogchen_translator.rs`; **166 tests** (64 unit + 102 integration). |
 | 2026-11-21 | Dzogchen OCR probe: front matter pages 1–12 (**29,126 bytes, 23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) to `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part I / Introduction at PDF p12 (printed p1); column order, transliteration, and citations legible. Gold, lexicon, and split pending. |
