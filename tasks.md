@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, and outer/inner tantras; engine + translator page splits), and the counterfactual audit demo met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, and outer/inner tantras; engine + translator page splits; lexicon ablation), and the counterfactual audit demo met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -108,7 +108,10 @@ The scaffold is a vertical slice, not the R1 gate.
   `tests/dzogchen_outer_inner_translator.rs`: 40-fact engine oracle and
   45-record translator gold for the three outer tantras and outer/inner
   distinctions, PDF pages 19–23; page split; end-to-end 22/22.
-- 64 unit tests + 106 integration tests pass; the CLI demo prints a proof tree
+- `tests/dzogchen_ablation.rs`: remove five values from the outer/inner
+  lexicon; 11 affected records refuse, 29 unaffected stay exact, restored
+  baseline 45/45. Safety gate, not vocabulary recovery.
+- 64 unit tests + 107 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -933,7 +936,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **64 unit + 106 integration = 170 tests**; `cargo fmt --check`,
+The full suite is **64 unit + 107 integration = 171 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1197,6 +1200,19 @@ R6.6 dzogchen outer/inner engine: clauses=40 answers=22/22 unknown=7
 The page split is `dz:p19`–`dz:p21` dev, `dz:p22` held-out. Record:
 `docs/decisions/0034-dzogchen-outer-inner.md`.
 
+**Lexicon ablation (safety gate).** Removing five values from every predicate
+role refuses the 11 affected records; 29 unaffected stay exact; the 5 original
+refusals still refuse; restoring the lexicon returns 45/45.
+
+```text
+R6.7 dzogchen ablation: ablated=5 affected=11 refused=16 unaffected=29
+  exact=29 spans=29 restored=45/45
+```
+
+This proves a missing value refuses instead of guessing. It is not a
+held-out-vocabulary recovery gate; a Dzogchen definitional gate remains open.
+Record: `docs/decisions/0035-dzogchen-lexicon-ablation.md`.
+
 **Falsifier.** A contradiction that only disappears by confusing provisional
 and definitive scope; a claim accepted from undefined vocabulary; a clause
 without a page span; a graph edge the engine cannot explain; a score that
@@ -1295,6 +1311,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Dzogchen lexicon ablation: remove five values (`c_outer_purity`, `c_inner_equalness`, `c_outer_vase_empowerment`, `c_inner_secret_empowerment`, `f_five_families`) from every predicate role; **11 affected records refuse**, **29 unaffected stay exact**, **5 original refusals** still refuse, **0 false accepts**, spans **29/29**; restored baseline **45/45**. `tests/dzogchen_ablation.rs`; **171 tests** (64 unit + 107 integration). Safety gate, not vocabulary recovery. |
 | 2026-11-21 | Dzogchen outer/inner tantras: engine **40 facts + 3 rules + 22 queries**, **9 observed / 6 inferred / 7 unknown / 0 contradictions**, **43/43** page spans; translator gold **45 records** (40 positive, 5 refusals), P=R=F1=**1.0000**, exact **40/40**, refusals **5/5**, false accepts **0**, spans **40/40**, basis **40/40** on the cited page; page split dev **6/6** + 4/4, held-out **34/34** + 1/1, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_outer_inner.rs`, `tests/dzogchen_outer_inner_translator.rs`; **170 tests** (64 unit + 106 integration). |
 | 2026-11-21 | Dzogchen continuum / two stages: engine **36 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **39/39** page spans; translator gold **41 records** (36 positive, 5 refusals), P=R=F1=**1.0000**, exact **36/36**, refusals **5/5**, false accepts **0**, spans **36/36**, basis **36/36** on the cited page; page split dev **25/25** + 1/1, held-out **11/11** + 4/4, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_continuum.rs`, `tests/dzogchen_continuum_translator.rs`; **168 tests** (64 unit + 104 integration). |
 | 2026-11-21 | Dzogchen Introduction corpus: engine **37 facts + 3 rules + 21 queries**, **10 observed / 6 inferred / 5 unknown / 0 contradictions**, **40/40** page spans; translator gold **42 records** (37 positive, 5 refusals), P=R=F1=**1.0000**, exact **37/37**, refusals **5/5**, false accepts **0**, spans **37/37**, basis **37/37** on the cited page; page split dev **25/25** + 2/2, held-out **12/12** + 3/3, F1 **1.0000**; end-to-end **21/21**. `tests/dzogchen_introduction.rs`, `tests/dzogchen_translator.rs`; **166 tests** (64 unit + 102 integration). |

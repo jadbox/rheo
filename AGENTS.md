@@ -45,6 +45,7 @@ not "the relevant sections".**
 - [`docs/decisions/0032-dzogchen-introduction.md`](./docs/decisions/0032-dzogchen-introduction.md) — 37-fact engine oracle and 42-record translator gold from the Dzogchen Introduction, PDF pp. 14–17.
 - [`docs/decisions/0033-dzogchen-continuum.md`](./docs/decisions/0033-dzogchen-continuum.md) — 36-fact engine oracle and 41-record translator gold for tantra as continuum and the two stages, PDF pp. 17–19.
 - [`docs/decisions/0034-dzogchen-outer-inner.md`](./docs/decisions/0034-dzogchen-outer-inner.md) — 40-fact engine oracle and 45-record translator gold for the three outer tantras and the outer/inner distinctions, PDF pp. 19–23.
+- [`docs/decisions/0035-dzogchen-lexicon-ablation.md`](./docs/decisions/0035-dzogchen-lexicon-ablation.md) — removing five values refuses the 11 affected records; 29 unaffected stay exact; restored baseline 45/45.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 106 integration**
+A gate is a test with a recorded number. Current: **64 unit + 107 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -75,6 +75,7 @@ Minimum set:
 | `tests/dzogchen_continuum_translator.rs` | Dzogchen continuum translator gold: 41 records (36 positive, 5 refusals), exact 36/36, P=R=F1=1.0000, spans 36/36, basis 36/36; page split dev 25/25 and held-out 11/11; end-to-end engine 22/22 from 36 admitted clauses. |
 | `tests/dzogchen_outer_inner.rs` | Dzogchen outer/inner engine oracle: 40 facts, 3 rules, 22 queries over the three outer tantras, outer/inner two-truth and two-stage distinctions, scope, prasanga refutation, and omission; 9 observed, 6 inferred, 7 unknown, 0 contradictions, 43/43 page spans. |
 | `tests/dzogchen_outer_inner_translator.rs` | Dzogchen outer/inner translator gold: 45 records (40 positive, 5 refusals), exact 40/40, P=R=F1=1.0000, spans 40/40, basis 40/40; page split dev 6/6 and held-out 34/34; end-to-end engine 22/22 from 40 admitted clauses. |
+| `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -498,6 +499,22 @@ R6.6 dzogchen outer/inner engine: clauses=40 answers=22/22 unknown=7
 
 The split is `dz:p19`–`dz:p21` dev, `dz:p22` held-out. See
 [`decisions/0034-dzogchen-outer-inner.md`](./decisions/0034-dzogchen-outer-inner.md).
+
+## Dzogchen lexicon ablation (R6.7)
+
+`tests/dzogchen_ablation.rs` removes five values from every role in the
+outer/inner lexicon and runs the same 45 records through the closed translator.
+Affected records must refuse; unaffected records must stay exact.
+
+```text
+$ cargo test --test dzogchen_ablation -- --nocapture
+R6.7 dzogchen ablation: ablated=5 affected=11 refused=16 unaffected=29
+  exact=29 spans=29 restored=45/45
+```
+
+This is a safety gate: a missing value refuses instead of guessing. It is not a
+held-out-vocabulary recovery gate; a Dzogchen definitional gate remains open. See
+[`decisions/0035-dzogchen-lexicon-ablation.md`](./decisions/0035-dzogchen-lexicon-ablation.md).
 
 ## Unit propagation (R2)
 
