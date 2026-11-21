@@ -147,6 +147,12 @@ cargo test --test realize -- --nocapture
 # Death boundary: state change is an interval, not a contradiction.
 cargo test --test dzogchen_death_temporal -- --nocapture
 
+# Rust ownership probe: 13/13 rustc agreement, cited rejections.
+cargo test --test rust_ownership -- --nocapture
+
+# Two domains: Rust + Dzogchen, no cross-derivations.
+cargo test --test two_domain_composition -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

@@ -88,6 +88,8 @@ Minimum set:
 | `tests/p1_model_gate.rs` | P1 frozen Qwen3VL-8B gate over raw pp. 53–54: 28 proposals, 15 accepted, 15/63 atoms, recall 0.2381, precision 1.0000, zero false positives; 4/4 adversarial probes refused; accepted program 15 facts / 15 proof nodes, `rheom` check ok; no recall gain over the 53/63 control. |
 | `tests/realize.rs` | Proof-to-text: eight proven queries produce exact cited sentences; each root equals the query proof node and every span is a page; missing phrase returns `MissingPhrase`; `Unknown` returns `None`. |
 | `tests/dzogchen_death_temporal.rs` | P3 death boundary: 6 facts, 1 rule, 6 queries; `alive`/`mortal_body` end at `dz:p54`, `dissolves`/`liberated`/`intermediate` begin; `freed` inherits `dz:p54..dz:p55`; 0 contradictions; certificate round-trip keeps the interval. |
+| `tests/rust_ownership.rs` | Rust ownership probe: 31 facts, 8 rules, 13 hand-lowered snippets (8 dev, 5 held-out); 13/13 rustc agreement, 39/39 spans, 7/7 cited rejection sentences; 0 per-snippet rules. |
+| `tests/two_domain_composition.rs` | Rust + Dzogchen: 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations; each domain still answers and neither derives the other. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -633,6 +635,41 @@ of them false. The strict `asserts ∧ scopes ∧ holds` projection produces
 `scoped_claim(a_outer_inner, c_outer_stages_separate, s_inner)`: proven before,
 `Unknown` now. See
 [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+## Rust ownership probe (Phase 1)
+
+`tests/gold/rust-ownership.rhl` encodes ten ownership/borrowing principles from
+the Rust Book in eight general rules. Snippets are hand-lowered to facts;
+rustc is the external oracle.
+
+```text
+$ cargo test --test rust_ownership -- --nocapture
+rust ownership: snippets=13 dev=8/8 heldout=5/5 agreement=13/13
+  facts=31 rules=8 spans=39 contradictions=0
+```
+
+`scripts/rust-ownership-oracle.py` confirms the manifest: 6 accepted, 7
+rejected (E0382, E0502, E0499, E0515, E0597). Every rejection becomes a cited
+sentence:
+
+```text
+$ cargo run -- tests/gold/rust-ownership.rhl --say --lexicon corpora/lexicon/rust-ownership.lex -p "rejected(s1, e_use_after_move)"
+Snippet move then use is rejected for use after move.  [@src("rust:p84"), inferred]
+```
+
+See [`decisions/0045-rust-ownership-probe.md`](./decisions/0045-rust-ownership-probe.md).
+
+## Two-domain composition (Phase 2)
+
+```text
+$ cargo test --test two_domain_composition -- --nocapture
+two-domain composition: declared_facts=331 facts=490 observed=331 inferred=159
+  raw_rules=29 canonical_rules=11 contradictions=0 cross_derivations=0
+```
+
+Rust predicates and Dzogchen predicates stay disjoint; `accepted(s1)` is
+unknown while `accepted(s2)` is inferred; no Dzogchen scope holds a Rust error.
+See [`decisions/0046-two-domain-composition.md`](./decisions/0046-two-domain-composition.md).
 
 ## Death boundary (P3)
 

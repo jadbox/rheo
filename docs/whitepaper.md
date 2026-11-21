@@ -58,6 +58,8 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Scope composition | **300 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **70** false projections (509 → 439 facts); **2 framing** claims remain unscoped, **39** formerly missing claims are held |
 | Proof-to-text | `realize` emits one sentence only from a proven atom, a lexicon phrase, and the proof span; missing phrase/span refuses; `Unknown` is silent; 2 tests |
 | Death boundary | **6 facts + 1 rule + 6 queries** over PDF pp. 53–55; `alive` ends at `dz:p54`, `liberated` begins, `freed` inherits the interval; 0 contradictions; certificate verifies |
+| Rust ownership probe | **31 facts + 8 rules + 13 snippets** over Rust Book pp. 84–206; **13/13** rustc agreement (8 dev, 5 held-out), **39/39** spans, **7/7** cited rejections; 0 per-snippet rules |
+| Two-domain composition | Rust + Dzogchen: **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -471,6 +473,22 @@ PDF pages 53–55, `alive` and `mortal_body` hold over `dz:p53..dz:p54`;
 `Inferred`; at `dz:p55` liberation has ended. The boundary is not a
 contradiction, and the certificate carries the interval. See
 [`decisions/0044-death-boundary.md`](./decisions/0044-death-boundary.md).
+
+The **Rust ownership probe** is the second lawful domain. It encodes ten
+principles from *The Rust Programming Language* in eight general rules:
+one owner, moves invalidate, shared references do not own, one mutable XOR many
+immutable borrows, outlives, and the corresponding errors. Thirteen snippets are
+hand-lowered to facts; rustc is the external oracle. The engine agrees **13/13**
+(8 dev, 5 held-out), with **39/39** spans and **7/7** cited rejection sentences.
+No rule names a snippet. See
+[`decisions/0045-rust-ownership-probe.md`](./decisions/0045-rust-ownership-probe.md).
+
+The **two-domain composition** merges Rust ownership and the Dzogchen corpus:
+**331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0
+cross-derivations**. Rust predicates and Dzogchen predicates stay disjoint; no
+Dzogchen query derives a Rust error, and no Rust query derives a Dzogchen claim.
+This is namespace isolation, not analogy. See
+[`decisions/0046-two-domain-composition.md`](./decisions/0046-two-domain-composition.md).
 
 The **proof-to-text** surface is deterministic: `asserts(a, c)` becomes “The
 text asserts that …”, `holds(s, c)` becomes “In {scope}, …”, and
@@ -1092,6 +1110,7 @@ cargo run -- check /tmp/sign.rheom --json
 cargo run -- tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogchen-paths.lex -p "scoped_claim(a, c_five_paths, s_dzogchen)"
 cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p53
 cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p54
+cargo run -- tests/gold/rust-ownership.rhl --say --lexicon corpora/lexicon/rust-ownership.lex -p "rejected(s1, e_use_after_move)"
 scripts/bench.sh --facts 10000 --samples 1000
 ```
 

@@ -1,0 +1,15 @@
+# Rust ownership probe: rustc result, expected error, split.
+# Columns: snippet	result	error	split	note
+s1	reject	e_use_after_move	dev	move then use
+s2	accept	-	dev	clone then use both
+s3	accept	-	dev	shared borrow and read
+s4	reject	e_aliasing_mut	dev	mutable and immutable overlap
+s5	reject	e_aliasing_mut	dev	two mutable borrows overlap
+s6	accept	-	dev	sequential mutable borrows
+s7	reject	e_return_local	dev	return reference to local
+s8	reject	e_outlives	dev	borrow outlives owner
+s9	accept	-	heldout	function takes &String and returns len
+s10	reject	e_use_after_move	heldout	move into function then use
+s11	accept	-	heldout	clone into function then use original
+s12	reject	e_aliasing_mut	heldout	mutate while shared borrow live
+s13	accept	-	heldout	shared borrow after mutable borrow ends

@@ -57,6 +57,8 @@ not "the relevant sections".**
 - [`docs/decisions/0042-dzogchen-death.md`](./docs/decisions/0042-dzogchen-death.md) — 63-fact P1 gold oracle for death and attainment, PDF pp. 53–54; frozen model 15/63 versus 53/63 control, 4/4 probes refused, no default.
 - [`docs/decisions/0043-proof-to-text.md`](./docs/decisions/0043-proof-to-text.md) — deterministic cited sentences from proven atoms; missing phrase or span refuses, `Unknown` is silent.
 - [`docs/decisions/0044-death-boundary.md`](./docs/decisions/0044-death-boundary.md) — the death process as a half-open interval; state change is not contradiction; certificate keeps the derived interval.
+- [`docs/decisions/0045-rust-ownership-probe.md`](./docs/decisions/0045-rust-ownership-probe.md) — 31-fact/8-rule Rust ownership probe; 13/13 rustc agreement, 7/7 cited rejections, no per-snippet rules.
+- [`docs/decisions/0046-two-domain-composition.md`](./docs/decisions/0046-two-domain-composition.md) — Rust and Dzogchen share one complex: 331 declared facts, 11 canonical rules, 0 contradictions, 0 cross-derivations.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -1,0 +1,116 @@
+% Rust ownership probe: a small law with an external oracle (rustc).
+% Source: The Rust Programming Language, Rust 1.65.
+% Ownership p84; references p97; borrowing p100-p105; lifetimes p206.
+%
+% Snippets are hand-lowered to facts. No Rust parser is used. The 8 dev and 5
+% held-out snippets are listed in tests/gold/rust-ownership.tsv.
+%
+% The query is acceptance: a snippet is accepted iff it has no ownership error.
+
+sort snippet.
+sort binding.
+sort reference.
+sort error.
+
+pred snippet(snippet).
+pred moved_from(snippet, binding).
+pred used_after_move(snippet, binding).
+pred shared_borrow(snippet, reference, binding).
+pred mutable_borrow(snippet, reference, binding).
+pred overlap(snippet, reference, reference).
+pred return_local(snippet, reference, binding).
+pred borrow_outlives(snippet, reference, binding).
+pred mutated_through_shared(snippet, reference, binding).
+pred rejected(snippet, error).
+pred has_error(snippet).
+pred accepted(snippet).
+
+% Snippets.
+fact @src("rust:p84") snippet(s1).
+fact @src("rust:p84") snippet(s2).
+fact @src("rust:p97") snippet(s3).
+fact @src("rust:p105") snippet(s4).
+fact @src("rust:p105") snippet(s5).
+fact @src("rust:p105") snippet(s6).
+fact @src("rust:p206") snippet(s7).
+fact @src("rust:p206") snippet(s8).
+fact @src("rust:p97") snippet(s9).
+fact @src("rust:p84") snippet(s10).
+fact @src("rust:p84") snippet(s11).
+fact @src("rust:p105") snippet(s12).
+fact @src("rust:p105") snippet(s13).
+
+% s1: move then use.
+fact @src("rust:p84") moved_from(s1, b1).
+fact @src("rust:p84") used_after_move(s1, b1).
+
+% s3: shared borrow and read.
+fact @src("rust:p97") shared_borrow(s3, r3, b3).
+
+% s4: mutable borrow while a shared borrow is live.
+fact @src("rust:p100") shared_borrow(s4, r4, b4).
+fact @src("rust:p100") mutable_borrow(s4, m4, b4).
+fact @src("rust:p105") overlap(s4, r4, m4).
+
+% s5: two mutable borrows overlap.
+fact @src("rust:p100") mutable_borrow(s5, a5, b5).
+fact @src("rust:p100") mutable_borrow(s5, c5, b5).
+fact @src("rust:p105") overlap(s5, a5, c5).
+
+% s7: return a reference to a local.
+fact @src("rust:p206") return_local(s7, r7, b7).
+
+% s8: borrow outlives its owner.
+fact @src("rust:p206") borrow_outlives(s8, r8, b8).
+
+% s9: take &String and return len.
+fact @src("rust:p97") shared_borrow(s9, r9, b9).
+
+% s10: move into a function, then use the original.
+fact @src("rust:p84") moved_from(s10, b10).
+fact @src("rust:p84") used_after_move(s10, b10).
+
+% s12: mutate while a shared borrow is still live.
+fact @src("rust:p100") shared_borrow(s12, r12, b12).
+fact @src("rust:p100") mutable_borrow(s12, m12, b12).
+fact @src("rust:p100") mutated_through_shared(s12, r12, b12).
+fact @src("rust:p105") overlap(s12, r12, m12).
+
+% Ownership rules.
+rule @src("rust:p84") rejected(?s, e_use_after_move) :- moved_from(?s, ?b), used_after_move(?s, ?b).
+
+rule @src("rust:p105") rejected(?s, e_aliasing_mut) :- shared_borrow(?s, ?r, ?b), mutable_borrow(?s, ?m, ?b), overlap(?s, ?r, ?m).
+
+rule @src("rust:p105") rejected(?s, e_aliasing_mut) :- mutable_borrow(?s, ?a, ?b), mutable_borrow(?s, ?c, ?b), overlap(?s, ?a, ?c).
+
+rule @src("rust:p100") rejected(?s, e_aliasing_mut) :- shared_borrow(?s, ?r, ?b), mutated_through_shared(?s, ?r, ?b).
+
+rule @src("rust:p206") rejected(?s, e_return_local) :- return_local(?s, ?r, ?b).
+
+rule @src("rust:p206") rejected(?s, e_outlives) :- borrow_outlives(?s, ?r, ?b).
+
+rule @src("rust:p84") has_error(?s) :- rejected(?s, ?e).
+closed has_error/1.
+
+rule @src("rust:p84") accepted(?s) :- snippet(?s), !has_error(?s).
+
+query accepted(s1).
+query accepted(s2).
+query accepted(s3).
+query accepted(s4).
+query accepted(s5).
+query accepted(s6).
+query accepted(s7).
+query accepted(s8).
+query accepted(s9).
+query accepted(s10).
+query accepted(s11).
+query accepted(s12).
+query accepted(s13).
+query rejected(s1, e_use_after_move).
+query rejected(s4, e_aliasing_mut).
+query rejected(s5, e_aliasing_mut).
+query rejected(s7, e_return_local).
+query rejected(s8, e_outlives).
+query rejected(s10, e_use_after_move).
+query rejected(s12, e_aliasing_mut).

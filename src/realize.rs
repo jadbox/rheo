@@ -169,6 +169,15 @@ pub fn realize(
             let claim = require_claim(lexicon, &atom.args[1])?;
             format!("The text obscures the claim that {claim}.")
         }
+        "rejected" => {
+            let snippet = require(lexicon, &atom.args[0], &["snippet", "rejected"])?;
+            let error = require(lexicon, &atom.args[1], &["error", "rejected"])?;
+            format!("Snippet {snippet} is rejected for {error}.")
+        }
+        "accepted" => {
+            let snippet = require(lexicon, &atom.args[0], &["snippet", "accepted"])?;
+            format!("Snippet {snippet} is accepted.")
+        }
         other => return Err(RealizeError::NoTemplate(other.to_string())),
     };
 
