@@ -172,12 +172,18 @@ impl Lexicon {
                 "frame" => {
                     let (pred, rest) = split_keyword(rest);
                     let (template, _) = take_quoted(rest).map_err(|e| format!("{line_no}: {e}"))?;
+                    let template = normalize(template);
                     if pred.is_empty() {
                         return Err(format!("{line_no}: frame needs a predicate"));
                     }
+                    if !valid_template(&template) {
+                        return Err(format!(
+                            "{line_no}: frame needs exactly {{subject}} and {{value}} slots"
+                        ));
+                    }
                     lexicon.frames.push(Frame {
                         pred: pred.to_string(),
-                        template: normalize(template),
+                        template,
                     });
                 }
                 "element" => {
@@ -291,11 +297,15 @@ impl Lexicon {
     }
 
     fn constants_for(&self, pred: &str, surface: &str) -> Vec<&str> {
-        self.constants
+        let mut values = self
+            .constants
             .iter()
             .filter(|constant| constant.pred == pred && constant.surface == surface)
             .map(|constant| constant.value.as_str())
-            .collect()
+            .collect::<Vec<_>>();
+        values.sort_unstable();
+        values.dedup();
+        values
     }
 
     fn relation_label(&self, text: &str) -> Vec<&Relation> {
@@ -590,6 +600,13 @@ enum Part {
     Literal(String),
     Subject,
     Value,
+}
+
+fn valid_template(template: &str) -> bool {
+    parse_template(template).is_some_and(|parts| {
+        parts.iter().any(|part| matches!(part, Part::Subject))
+            && parts.iter().any(|part| matches!(part, Part::Value))
+    })
 }
 
 fn parse_template(template: &str) -> Option<Vec<Part>> {
