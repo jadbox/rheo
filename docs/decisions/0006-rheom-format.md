@@ -76,6 +76,9 @@ header tampering; the rule/support checks detect semantic tampering.
   source produce the same bytes.
 - `write(parse(write(k))) == write(k)`; the round-trip test covers sign, aliases,
   temporal, subsumption, contradiction, branches, and retractions.
+- The reader rebuilds predicate/argument indexes in canonical fact order. Answer
+  sets are identical; open-query result ordering after a reload is canonical
+  rather than the original insertion order.
 
 FNV-1a remains the v0.1 hash. BLAKE3 would harden collision resistance but is not
 needed for the current tamper model; it remains a later format decision. mmap
