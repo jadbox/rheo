@@ -102,7 +102,7 @@ Minimum set:
 | `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, tool-probe inertness, and checked admission refusals. |
 | `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
-| `tests/ask.rs` | Ask pilot: narrative main proxy and attested deaths; both-question intersection; JSON rows/caveats; unsupported, missing-lexicon, and bad-attestation refusals; Hiley claims list/filter and spans; `ask --help`. |
+| `tests/ask.rs` | Ask pilot: profile-driven entity proxy and attested events; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, and bad-attestation refusals; profile intents; Hiley claims list/filter and spans; `ask --help`. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -918,7 +918,7 @@ and a claims mode; other questions refuse.
 
 ```text
 $ ./rheo-llm ask children-of-dune.pdf     "who are the main characters and who died by the end?"
-main characters (mention-count proxy):
+main characters (mentions proxy):
   1. Leto II — 759 mentions
   2. Alia — 601
   ...
@@ -930,10 +930,12 @@ of the main characters: Duncan Idaho, Paul Atreides, Alia
 caveats: "main" is a proxy; absence is not survival.
 ```
 
-The Dune pilot uses `corpora/narrative/dune-characters.tsv` and
-`dune-deaths.tsv`. The death attestations are verified on their cited pages; a
-missing quote refuses. The main list is a mention-count proxy, not an objective
-judgment.
+The Dune profile is `corpora/profiles/dune/profile.tsv`; it names
+`characters.tsv`, `deaths.tsv`, and `scenes.tsv`. Event attestations are
+verified on their cited pages; a missing quote refuses. Entity ranking is the
+profile's mention proxy, not an objective judgment. `--profile`, `--limit`,
+`--through-page`, and `--through-scope` are the generic controls; domain
+concepts are not CLI flags.
 
 Claims mode uses exact engine facts and a lexicon:
 

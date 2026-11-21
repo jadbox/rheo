@@ -2,8 +2,9 @@
 
 **Status:** Accepted (pilot evidence, 2026-11-21).
 **Context:** The developer pipeline (`pdf → read → gate → .rhl → query`) was
-not an end-user interface. The first ask pilot supports two question shapes on
-a real document and returns cited rows, not a free-form answer.
+not an end-user interface. The first ask pilot supports the questions declared by
+a document profile and returns cited rows, not a free-form answer. The CLI does
+not hard-code "characters", "deaths", or "main".
 
 ## Interface
 
@@ -17,23 +18,45 @@ rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [options]
 - `.rhl`: claims mode; enumerate `asserts` facts and realize them through a
   lexicon.
 
-Questions:
+Questions come from the document profile. The Dune profile declares:
 
 ```text
-who are the main characters?
-who died by the end?
-both
-what are the main claims?              (.rhl)
-what does it say about <term>?         (.rhl)
+main character / central character / protagonist   -> entities:salience
+died / dies / dead / death                        -> events:death
 ```
 
-Other questions refuse. The command does not generate a paragraph.
+A question that matches no profile intent refuses with the profile's supported
+phrases. The command does not generate a paragraph.
+
+## Profiles
+
+`corpora/profiles/dune/profile.tsv`:
+
+```text
+title       Children of Dune
+match       children of dune
+entities    characters.tsv
+events      deaths.tsv
+scopes      scenes.tsv
+salience    mentions
+limit       8
+entity_label        main characters
+event_label         explicit deaths
+intersection_label  of the main characters
+intent      main     main character|central character|protagonist  entities:salience
+intent      deaths   died|dies|dead|death                          events:death
+event       death    died|dead|killed|kill|slain|murdered|corpse|...
+```
+
+The CLI loads `--profile <dir>` or auto-detects a profile whose `match` occurs
+in the document title. `--characters`, `--deaths`, `--top`, and `--scenes` do
+not exist: those concepts live in the profile.
 
 ## Dune narrative pilot
 
-`corpora/narrative/dune-characters.tsv` holds canonical ids, display names, and
-aliases. `corpora/narrative/dune-deaths.tsv` holds explicit death attestations:
-character, PDF page, short quote. The ask command:
+`corpora/profiles/dune/characters.tsv` holds canonical ids, display names, and
+aliases. `deaths.tsv` holds event attestations: entity, event type, PDF page,
+short quote. The ask command:
 
 1. scans the page-marked text for aliases;
 2. ranks characters by mention count — a declared proxy, not an objective
@@ -46,7 +69,7 @@ character, PDF page, short quote. The ask command:
 $ ./rheo-llm ask children-of-dune.pdf \
     "who are the main characters and who died by the end?"
 
-main characters (mention-count proxy):
+main characters (mentions proxy):
   1. Leto II — 759 mentions
   2. Alia — 601
   3. Lady Jessica — 493
@@ -57,23 +80,61 @@ main characters (mention-count proxy):
   8. Stilgar — 282
 
 explicit deaths (source-attested):
-  - Namri — p151 — "Namri's body hit him"
-  - Duncan Idaho — p167 — "Idaho sagged onto the blade"
-  - Javid — p167 — "Javid lay dead behind him"
-  - Agarves — p180 — "Stilgar had killed Agarves"
-  - Paul Atreides — p183 — "That was Paul they killed"
-  - Alia — p185 — "Alia struck the steps far below"
+  - Namri — p151 — scope s51 (order 51) — "Namri's body hit him"
+  - Duncan Idaho — p167 — scope s55 (order 55) — "Idaho sagged onto the blade"
+  - Javid — p167 — scope s55 (order 55) — "Javid lay dead behind him"
+  - Agarves — p180 — scope s61 (order 61) — "Stilgar had killed Agarves"
+  - Paul Atreides — p183 — scope s61 (order 61) — "That was Paul they killed"
+  - Alia — p185 — scope s62 (order 62) — "Alia struck the steps far below"
 
 of the main characters: Duncan Idaho, Paul Atreides, Alia
 
 caveats:
-  - "main" is a mention-count proxy; the text does not define it.
-  - death coverage is the attested subset; absence is not survival.
+  - `main characters` uses a `mentions` proxy; the text does not define importance.
+  - `explicit deaths` coverage is the admitted subset; absence is not evidence of absence.
 ```
 
 The question is answered, but not overclaimed: Leto's metamorphosis is not a
 death; Ghanima, Jessica, Stilgar, and Farad'n have no attested death in this
 subset. The answer does not say they “survive.”
+
+## Scene order and end scope
+
+`corpora/profiles/dune/scenes.tsv` has 63 ordered scopes with page bounds.
+`ask` maps every admitted event to a scope and order, and scopes the question:
+
+```text
+$ ./rheo-llm ask children-of-dune.pdf "who died by the end?" --through-page 160
+plan: ... scope: through p160 (scope s53)
+explicit deaths:
+  - Namri — p151 — scope s51 (order 51) — "Namri's body hit him"
+```
+
+`--through-scope s55` scopes through page 167 and includes Namri, Duncan, and
+Javid. `--through-page` and `--through-scope` are mutually exclusive; an unknown
+scope or a page beyond the document refuses.
+
+## Candidate gate
+
+`src/bin/rheo-llm/candidates.rs` defines `Candidate`, `CandidateSource`,
+`GateDecision`, `Attestation`, and `gate`:
+
+- a candidate is admitted only when its entity, event type, page, and sentence
+  match a source attestation;
+- an unattested candidate is refused;
+- a candidate after the end page is out of scope.
+
+The Dune run reports `admitted 6; refused 40; out of scope 0`. The admitted rows
+are the cited deaths; refused candidates appear only under `--explain`/`--json`.
+
+```text
+$ cargo test --test ask
+17 passed
+$ cargo test --bin rheo-llm
+3 passed
+$ cargo test --workspace
+269 passed
+```
 
 ## Hiley claims pilot
 
@@ -104,9 +165,11 @@ $ ./rheo-llm ask tests/gold/hiley-claims.rhl \
 
 ```text
 $ cargo test --test ask
-12 passed
+17 passed
+$ cargo test --bin rheo-llm
+3 passed
 $ cargo test --workspace
-261 passed
+269 passed
 ```
 
 The real Dune PDF was extracted through the tesseract/poppler script and queried
@@ -117,9 +180,11 @@ end to end. The Hiley claims use the engine's facts, lexicon phrases, and spans.
 - one command on a real PDF;
 - every answer row has a page or source span;
 - unsupported questions refuse;
-- “main” is a declared proxy;
-- deaths are source-attested explicit events, not closed-world;
-- no free-form model answer.
+- entity ranking uses the profile's declared proxy;
+- events are source-attested explicit rows, not closed-world;
+- no free-form model answer;
+- no domain concept is a CLI flag: profiles define entities, events, salience,
+  scopes, labels, and intents.
 
 ## Falsifier
 
@@ -130,17 +195,20 @@ grades its own gold.
 
 ## Boundary
 
-- This is a **pilot**, not a general question answerer. It supports two narrative
-  shapes and a claims list/filter.
-- “Main” is a mention-count proxy; it is not an objective literary judgment.
-- Death coverage is the attested subset; absence is not survival.
-- Scene/chapter/order facts, full-book coverage, and automatic death candidates
-  remain deferred to Phase K/full L2.
+- This is a **pilot**, not a general question answerer. It supports profile
+  entity/event intents and a `.rhl` claims list/filter.
+- Entity ranking uses the profile's `mentions` proxy; it is not an objective
+  literary judgment.
+- Event coverage is the attested subset; absence is not evidence of absence.
+- Scene order and end-scoped deaths are implemented for the Dune pilot; full
+  `.rhl` narrative facts and full-roster coverage remain deferred.
+- The candidate gate is exact against attestations; the WordNet/VerbNet reader
+  (Phase K1+) is not built.
 - The Hiley claims corpus is hand-authored gold, not a fuzzy reader.
 
 ## Consequences
 
 - The end-user surface exists: point at a document, ask, get cited rows.
 - The Dune example is a working acceptance test for the pilot.
-- The next work is Phase K: a candidate reader that can propose facts and
-  deaths, then the exact gate verifies them.
+- The next work is Phase K1: a candidate reader that can propose facts and
+  deaths beyond the current lexical patterns, then the same gate verifies them.

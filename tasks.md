@@ -8,10 +8,10 @@ into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
 **Plan state:** Phases A–J done. **Phase L pilot done**: one-command
-`rheo-llm ask`, the Hiley claims pilot, and the Dune narrative pilot. Full
-scene/chapter coverage is deferred. **Phase K** (fuzzy reader) is planned.
-Folded `.rheom`, model-proposed recipes, `--replace` admission, and symlink
-observations remain deferred.
+`rheo-llm ask`, Hiley claims, Dune narrative, scene order, candidate gate, and
+end-scoped deaths. **Phase K0 done**: candidate protocol in
+`src/bin/rheo-llm/candidates.rs`; K1+ (WordNet/VerbNet reader) is planned. Full
+`.rhl` narrative facts and full roster coverage remain deferred.
 
 **Thesis.**
 
@@ -24,7 +24,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **261 tests** (workspace), fmt/clippy/test green.
+- **269 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -453,12 +453,11 @@ the schema, a book definition, or a source-attested pair supports. WordNet and
 VerbNet are candidate resources, not truth. Plan:
 `docs/brainstorming/2026-11-21-fuzzy-reader.md`.
 
-- [ ] **K0 — candidate protocol and baseline.** Define `Candidate`,
-      `CandidateSource`, `CandidateSet`, and `GateDecision`; add a `rheo-read`
-      crate/binary that depends on `rheo-reason` (no cycle; the core stays
-      pure); emit candidates, admitted `.rhl`, and refusals; build a 20–40
-      record source-attested gold from Hiley pages 1–10; measure the exact
-      baseline.
+- [x] **K0 — candidate protocol and Dune death gate.** `Candidate`,
+      `CandidateSource`, `GateDecision`, and `gate` in
+      `src/bin/rheo-llm/candidates.rs`; text death candidates are gated against
+      source attestations; admitted/refused/out-of-scope counts are reported.
+      A separate `rheo-read` crate and Hiley candidate gold move to K1.
 - [ ] **K1 — WordNet.** Local lemma index, morphology, synset/synonym/sort
       candidates; gate each against a book definition or attested pair; measure
       the delta over K0.
@@ -493,37 +492,36 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
 `docs/brainstorming/2026-11-21-end-user-ask.md`.
 
 - [x] **L0 — ask contract.** `rheo-llm ask <document> "<question>"` with
-      `--explain`, `--json`, `--refresh`, `--cache-dir`, `--characters`,
-      `--deaths`, `--lexicon`; supported intents; refusal messages; no
-      model-written answer.
+      `--explain`, `--json`, `--refresh`, `--cache-dir`, `--profile`,
+      `--limit`, `--through-page`, `--through-scope`, `--lexicon`; supported
+      intents; refusal messages; no model-written answer.
 - [x] **L1 — manual/book claims pilot.** Hiley pages 1–5; 13 source-attested
-      claims; `corpora/lexicon/hiley.lex`; `ask claims` and term filter; rows
+      claims; `corpora/lexicon/hiley.lex`; claims mode and term filter; rows
       carry `@src`.
-- [x] **L2 — narrative pilot.** *Children of Dune*; character/alias TSV;
-      explicit-death attestations; mention-count main proxy; fixed question
-      tests; real-PDF smoke; open-world death caveat.
-- [x] **L3 — salience view.** Mention count is a declared proxy; method and
-      counts are printed; “main” is never claimed as objective.
-- [x] **L4 — temporal/coverage (pilot).** Attested death rows are labeled
-      explicit; absence is not survival; coverage is the attested subset.
+- [x] **L2 — narrative pilot.** *Children of Dune*; entity/alias TSV;
+      event attestations; profile salience proxy; fixed question tests;
+      real-PDF smoke; open-world event caveat.
+- [x] **L3 — salience view.** The profile declares `mentions`; method and
+      counts are printed; importance is never claimed as objective.
+- [x] **L4 — temporal/coverage (pilot).** Attested event rows are labeled
+      admitted; absence is not evidence of absence; coverage is the subset.
 - [x] **L5 — renderer.** Cited table plus short prose; `--json`; no free-form
       model paragraph.
-- [x] **L6 — evaluation (pilot).** `tests/ask.rs` covers both question shapes,
-      claims, JSON, refusals, missing lexicons, and bad attestations; the real
-      Dune PDF is a manual smoke.
-- **Deferred:** full narrative schema — scene/chapter/order facts in `.rhl`;
-  automatic death candidates through Phase K with zero false accepts; full
-  roster/coverage. Trigger: the pilot misses a question the lexicon cannot
-  answer.
-- **Deferred:** full temporal coverage — chapter-scoped “by the end”; explicit
-  end boundary; unknown roster. Trigger: a question needs an interval or a
-  chapter scope.
+- [x] **L6 — evaluation (pilot).** `tests/ask.rs` covers profile intents,
+      entity/event rows, JSON, scope controls, refusals, missing profiles, and
+      bad attestations; the real Dune PDF is a manual smoke.
+- [x] **L2+ — scene order and end scope.** `corpora/profiles/dune/scenes.tsv`
+      has 63 ordered scenes with page bounds; `--through-page` and
+      `--through-scope` scope events; the answer includes scope/order and gate
+      counts.
+- **Deferred:** full `.rhl` narrative facts and full roster/coverage. Trigger:
+  a question needs engine proofs over scenes or a character not in the lexicon.
 
 **Evidence.**
 
 ```text
 $ ./rheo-llm ask children-of-dune.pdf     "who are the main characters and who died by the end?"
-main characters (mention-count proxy):
+main characters (mentions proxy):
   1. Leto II — 759 mentions
   2. Alia — 601
   3. Lady Jessica — 493
@@ -541,6 +539,13 @@ absence is not survival.
 ```
 
 ```text
+$ ./rheo-llm ask children-of-dune.pdf "who died by the end?" --through-page 160
+plan: ... scope: through p160 (scene s53)
+explicit deaths:
+  - Namri — p151 — scene s51 (order 51) — "Namri's body hit him"
+```
+
+```text
 $ ./rheo-llm ask tests/gold/hiley-claims.rhl \
     "what does it say about process?" --lexicon corpora/lexicon/hiley.lex
 claims:
@@ -552,9 +557,11 @@ claims:
 
 ```text
 $ cargo test --test ask
-12 passed
+17 passed
+$ cargo test --bin rheo-llm
+3 passed
 $ cargo test --workspace
-261 passed
+269 passed
 ```
 
 **Gate:** one command works end to end on a real PDF; every answer row has a
@@ -578,7 +585,7 @@ that predicts held-out tasks.
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes, an observed execution boundary, and checked
 admission. The ask → probe → plan → confirm → execute → validate → learn →
-admit → plan loop is working; 261 workspace tests pass.
+admit → plan loop is working; 269 workspace tests pass.
 
 ## Do not
 

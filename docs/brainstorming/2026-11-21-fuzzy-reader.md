@@ -235,3 +235,12 @@ avoid inventing a new ontology. Add a predicate only when a query needs it.
 
 **Uncertainty: medium.** The architecture is clear; the recall gain from
 WordNet/VerbNet on technical prose is unmeasured until K0/K1.
+
+
+## Outcome (K0)
+
+K0's candidate protocol is implemented in `src/bin/rheo-llm/candidates.rs`:
+`Candidate`, `CandidateSource`, `GateDecision`, `Attestation`, and `gate`.
+Dune death candidates are generated from text and gated by source attestations;
+the ask report shows admitted/refused/out-of-scope counts. The separate
+`rheo-read` crate and WordNet/VerbNet sources (K1+) remain planned.

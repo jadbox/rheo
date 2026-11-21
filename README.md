@@ -272,7 +272,7 @@ The root wrapper runs the CLI from this checkout:
     "who are the main characters and who died by the end?"
 
 # The answer is rows plus caveats, not a free-form paragraph:
-#   main characters (mention-count proxy): Leto II, Alia, Lady Jessica, ...
+#   main characters (mentions proxy): Leto II, Alia, Lady Jessica, ...
 #   explicit deaths (source-attested): Namri p151, Duncan Idaho p167,
 #     Javid p167, Agarves p180, Paul Atreides p183, Alia p185
 #   of the main characters: Duncan Idaho, Paul Atreides, Alia
@@ -295,11 +295,13 @@ poppler for a text layer, Tesseract for an image-only scan. The page markers
 are the citation basis for later encoding; the command does not guess a
 lexicon or schema.
 
-`ask` is the pilot end-user surface. Narrative mode supports main characters by
-a mention-count proxy and explicit deaths by source-attested quotes. Claims
-mode supports “main claims” and “what does it say about <term>?” over `.rhl`.
-Every row has a page or source span; unsupported questions refuse. The full
-scene/chapter narrative schema and automatic reader are Phase K work.
+`ask` is the pilot end-user surface. A document profile defines the questions,
+entities, events, scopes, labels, and salience proxy; the CLI does not hard-code
+`--characters`, `--deaths`, or `--top`. The Dune profile is
+`corpora/profiles/dune/profile.tsv`; `--profile` selects another. Claims mode
+supports “main claims” and “what does it say about <term>?” over `.rhl`. Every
+row has a page or source span; unsupported questions refuse. The full `.rhl`
+narrative facts and automatic reader are Phase K work.
 
 ### rheo-agent
 
@@ -399,6 +401,7 @@ docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
 scripts/           PDF OCR, corpus preparation, gold/held-out generation, benchmark wrappers
 corpora/lexicon/   committed translator lexicon (R6)
+corpora/profiles/  document profiles: entities, events, scopes, intents
 corpora/text/      local, git-ignored source text
 ```
 

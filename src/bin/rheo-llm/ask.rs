@@ -1,10 +1,10 @@
 //! `rheo-llm ask`: a cited narrative question surface.
 //!
-//! This is a pilot, not a general reader. It supports two question shapes:
-//! main characters by a mention-count proxy, and source-attested explicit
-//! deaths. Every row carries a page or a method. The answer is a table plus
-//! caveats, not a free-form model paragraph.
+//! This is a pilot, not a general reader. It supports the entity and event
+//! questions declared by a document profile. Every row carries a page or a
+//! method. The answer is a table plus caveats, not a free-form paragraph.
 
+use crate::candidates::{Attestation, Candidate, CandidateSource, GateDecision, gate, normalize};
 use rheo_reason::json::Json;
 use rheo_reason::realize::realize_answer;
 use rheo_reason::translator::Lexicon;
@@ -15,63 +15,112 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-const DEFAULT_TOP: usize = 8;
+const DEFAULT_LIMIT: usize = 8;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Intent {
-    Main,
-    Deaths,
-    Both,
+#[derive(Clone, PartialEq, Eq)]
+enum Query {
+    Entities,
+    Events(String),
 }
 
 struct Options {
     document: String,
     question: String,
-    characters: Option<String>,
-    deaths: Option<String>,
-    top: usize,
+    profile: Option<String>,
+    limit: Option<usize>,
     json: bool,
     explain: bool,
     refresh: bool,
     cache_dir: Option<String>,
     lexicon: Option<String>,
+    through_page: Option<usize>,
+    through_scope: Option<String>,
 }
 
-struct Character {
+struct Entity {
     id: String,
     display: String,
     aliases: Vec<Vec<String>>,
 }
 
-struct MainRow {
+struct EntityRow {
     id: String,
     display: String,
     mentions: usize,
 }
 
-struct DeathRow {
+struct EventRow {
     id: String,
+    event: String,
+    display: String,
+    page: usize,
+    quote: String,
+    sentence: String,
+    scene: String,
+    order: usize,
+}
+
+struct VerifiedEvent {
+    id: String,
+    event: String,
     display: String,
     page: usize,
     quote: String,
     sentence: String,
 }
 
-struct DeathGold {
+#[derive(Clone)]
+struct Scene {
     id: String,
-    page: usize,
-    quote: String,
-}
-
-struct CandidateDeath {
-    display: String,
-    page: usize,
-    sentence: String,
+    order: usize,
+    start: usize,
+    end: usize,
 }
 
 struct Page {
     number: usize,
     text: String,
+}
+
+struct Scope {
+    end_page: usize,
+    end_scope: Option<String>,
+    admitted: usize,
+    refused: usize,
+    out_of_scope: usize,
+}
+
+struct ProfileIntent {
+    id: String,
+    phrases: Vec<String>,
+    target: String,
+}
+
+struct Profile {
+    dir: PathBuf,
+    title: String,
+    match_text: String,
+    entities: PathBuf,
+    events: Option<PathBuf>,
+    scopes: Option<PathBuf>,
+    salience: String,
+    limit: usize,
+    entity_label: String,
+    event_label: String,
+    intersection_label: String,
+    intents: Vec<ProfileIntent>,
+    event_cues: BTreeMap<String, BTreeSet<String>>,
+}
+
+struct Answer<'a> {
+    options: &'a Options,
+    queries: &'a [Query],
+    profile: &'a Profile,
+    entity_rows: &'a [EntityRow],
+    event_rows: &'a [EventRow],
+    intersection: &'a [&'a EventRow],
+    candidates: &'a [Candidate],
+    scope: &'a Scope,
 }
 
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
@@ -106,106 +155,157 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         .take(6000)
         .collect::<String>()
         .to_lowercase();
-    let is_dune = title.contains("children of dune");
-
-    let characters_path = match &options.characters {
-        Some(path) => PathBuf::from(path),
-        None if is_dune => default_narrative("dune-characters.tsv"),
-        None => {
-            return Err(
-                "no character lexicon; pass `--characters <file.tsv>` (or use the Dune pilot)"
-                    .to_string(),
-            );
-        }
-    };
-    let characters = load_characters(&characters_path)?;
-    if characters.is_empty() {
-        return Err(format!("{}: no characters", characters_path.display()));
+    let profile = load_profile(options.profile.as_deref(), &title)?;
+    let entities = load_entities(&profile.entities)?;
+    if entities.is_empty() {
+        return Err(format!("{}: no entities", profile.entities.display()));
     }
-    let character_map: BTreeMap<String, &Character> = characters
+    let entity_map: BTreeMap<String, &Entity> = entities
         .iter()
-        .map(|character| (character.id.clone(), character))
+        .map(|entity| (entity.id.clone(), entity))
         .collect();
-    let alias_index = build_aliases(&characters);
+    let alias_index = build_aliases(&entities);
 
-    let intent = match parse_intent(&options.question) {
-        Ok(intent) => intent,
+    let scenes = profile
+        .scopes
+        .as_ref()
+        .map(|path| load_scenes(path))
+        .transpose()?;
+    let last_page = pages.iter().map(|page| page.number).max().unwrap_or(1);
+    let end_page = determine_end_page(&options, scenes.as_deref(), last_page)?;
+    let end_scope = scenes
+        .as_deref()
+        .and_then(|scenes| scene_for_page(scenes, end_page))
+        .map(|scene| scene.id.clone());
+
+    let queries = match parse_plan(&profile, &options.question) {
+        Ok(queries) => queries,
         Err(message) => {
             println!("{message}");
             return Ok(ExitCode::from(1));
         }
     };
-
-    if intent != Intent::Main && options.deaths.is_none() && !is_dune {
-        return Err("no death lexicon; pass `--deaths <file.tsv>`".to_string());
-    }
-    let deaths_path = match &options.deaths {
-        Some(path) => Some(PathBuf::from(path)),
-        None if is_dune => Some(default_narrative("dune-deaths.tsv")),
-        None => None,
-    };
-    let death_rows = if intent != Intent::Main {
-        let path = deaths_path
-            .as_ref()
-            .ok_or_else(|| "no death lexicon; pass `--deaths <file.tsv>`".to_string())?;
-        let gold = load_deaths(path, &character_map)?;
-        verify_deaths(&pages, &gold, &character_map)?
-    } else {
-        Vec::new()
-    };
-
-    let tokens = tokens(&full_text);
-    let counts = mention_counts(&tokens, &alias_index);
-    let mut main_rows: Vec<MainRow> = counts
+    let wants_entities = queries.iter().any(|query| matches!(query, Query::Entities));
+    let event_types: Vec<String> = queries
         .iter()
-        .filter_map(|(id, count)| {
-            let character = character_map.get(id)?;
-            Some(MainRow {
-                id: id.clone(),
-                display: character.display.clone(),
-                mentions: *count,
-            })
+        .filter_map(|query| match query {
+            Query::Events(event) => Some(event.clone()),
+            Query::Entities => None,
         })
         .collect();
-    main_rows.sort_by(|left, right| {
-        right
-            .mentions
-            .cmp(&left.mentions)
-            .then_with(|| left.display.cmp(&right.display))
-    });
-    main_rows.truncate(options.top);
 
-    let candidates = if intent != Intent::Main {
-        death_candidates(&pages, &alias_index, &character_map, &death_rows)
+    let mut event_rows = Vec::new();
+    let mut refused = Vec::new();
+    let mut out_of_scope = 0usize;
+    if !event_types.is_empty() {
+        let events_path = profile
+            .events
+            .as_ref()
+            .ok_or_else(|| format!("profile `{}` has no event table", profile.title))?;
+        let attestations = load_events(events_path, &entity_map)?;
+        for event in &event_types {
+            if !attestations
+                .iter()
+                .any(|attestation| &attestation.event == event)
+            {
+                return Err(format!(
+                    "profile `{}` has no attestations for event `{event}`",
+                    profile.title
+                ));
+            }
+        }
+        let verified = verify_events(&pages, &attestations, &entity_map)?;
+        let mut candidates = Vec::new();
+        for event in &verified {
+            candidates.push(Candidate {
+                id: event.id.clone(),
+                event: event.event.clone(),
+                display: event.display.clone(),
+                page: event.page,
+                sentence: event.sentence.clone(),
+                source: CandidateSource::Attestation,
+                evidence: event.quote.clone(),
+            });
+        }
+        candidates.extend(event_candidates(
+            &pages,
+            &alias_index,
+            &entity_map,
+            &profile.event_cues,
+            &event_types,
+        ));
+        let (admitted, refused_candidates, scope_refused) = gate_events(
+            candidates,
+            &attestations,
+            scenes.as_deref(),
+            end_page,
+            &event_types,
+        );
+        event_rows = admitted;
+        refused = refused_candidates;
+        out_of_scope = scope_refused;
+    }
+
+    let limit = options.limit.unwrap_or(profile.limit);
+    if limit == 0 {
+        return Err("`--limit` requires a positive number".to_string());
+    }
+    let entity_rows = if wants_entities {
+        let tokens = tokens(&full_text);
+        let counts = mention_counts(&tokens, &alias_index);
+        let mut rows: Vec<EntityRow> = counts
+            .iter()
+            .filter_map(|(id, count)| {
+                let entity = entity_map.get(id)?;
+                Some(EntityRow {
+                    id: id.clone(),
+                    display: entity.display.clone(),
+                    mentions: *count,
+                })
+            })
+            .collect();
+        rows.sort_by(|left, right| {
+            right
+                .mentions
+                .cmp(&left.mentions)
+                .then_with(|| left.display.cmp(&right.display))
+        });
+        rows.truncate(limit);
+        rows
     } else {
         Vec::new()
     };
 
-    let main_deaths: Vec<&DeathRow> = death_rows
-        .iter()
-        .filter(|death| main_rows.iter().any(|main| main.id == death.id))
-        .collect();
-
-    if options.json {
-        print_json(
-            &options,
-            intent,
-            &main_rows,
-            &death_rows,
-            &main_deaths,
-            &candidates,
-            is_dune,
-        );
+    let intersection: Vec<&EventRow> = if wants_entities {
+        event_rows
+            .iter()
+            .filter(|event| entity_rows.iter().any(|entity| entity.id == event.id))
+            .collect()
     } else {
-        print_text(
-            &options,
-            intent,
-            &main_rows,
-            &death_rows,
-            &main_deaths,
-            &candidates,
-            is_dune,
-        );
+        Vec::new()
+    };
+
+    let scope = Scope {
+        end_page,
+        end_scope,
+        admitted: event_rows.len(),
+        refused: refused.len(),
+        out_of_scope,
+    };
+    let answer = Answer {
+        options: &options,
+        queries: &queries,
+        profile: &profile,
+        entity_rows: &entity_rows,
+        event_rows: &event_rows,
+        intersection: &intersection,
+        candidates: &refused,
+        scope: &scope,
+    };
+    if options.json {
+        print_json(&answer);
+    } else {
+        print_text(&answer);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -213,43 +313,37 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
 fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut document: Option<String> = None;
     let mut question: Vec<String> = Vec::new();
-    let mut characters: Option<String> = None;
-    let mut deaths: Option<String> = None;
-    let mut top = DEFAULT_TOP;
+    let mut profile: Option<String> = None;
+    let mut limit: Option<usize> = None;
     let mut json = false;
     let mut explain = false;
     let mut refresh = false;
     let mut cache_dir: Option<String> = None;
     let mut lexicon: Option<String> = None;
+    let mut through_page: Option<usize> = None;
+    let mut through_scope: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
-            "--characters" => {
-                characters = Some(
+            "--profile" => {
+                profile = Some(
                     args.get(index + 1)
-                        .ok_or_else(|| "`--characters` requires a TSV".to_string())?
+                        .ok_or_else(|| "`--profile` requires a directory".to_string())?
                         .clone(),
                 );
                 index += 2;
             }
-            "--deaths" => {
-                deaths = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--deaths` requires a TSV".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--top" => {
+            "--limit" => {
                 let value = args
                     .get(index + 1)
-                    .ok_or_else(|| "`--top` requires a number".to_string())?;
-                top = value
+                    .ok_or_else(|| "`--limit` requires a number".to_string())?;
+                let parsed: usize = value
                     .parse()
-                    .map_err(|_| "`--top` requires a positive number".to_string())?;
-                if top == 0 {
-                    return Err("`--top` requires a positive number".to_string());
+                    .map_err(|_| "`--limit` requires a positive number".to_string())?;
+                if parsed == 0 {
+                    return Err("`--limit` requires a positive number".to_string());
                 }
+                limit = Some(parsed);
                 index += 2;
             }
             "--cache-dir" => {
@@ -264,6 +358,27 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 lexicon = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--lexicon` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--through-page" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--through-page` requires a page number".to_string())?;
+                let parsed: usize = value
+                    .parse()
+                    .map_err(|_| "`--through-page` requires a positive number".to_string())?;
+                if parsed == 0 {
+                    return Err("`--through-page` requires a positive number".to_string());
+                }
+                through_page = Some(parsed);
+                index += 2;
+            }
+            "--through-scope" => {
+                through_scope = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--through-scope` requires a scope id".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -295,6 +410,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
         }
     }
+    if through_page.is_some() && through_scope.is_some() {
+        return Err("`--through-page` and `--through-scope` are mutually exclusive".to_string());
+    }
     let document = document.ok_or_else(|| "`ask` requires a document; see --help".to_string())?;
     let question = question.join(" ");
     if question.trim().is_empty() {
@@ -303,14 +421,15 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     Ok(Options {
         document,
         question,
-        characters,
-        deaths,
-        top,
+        profile,
+        limit,
         json,
         explain,
         refresh,
         cache_dir,
         lexicon,
+        through_page,
+        through_scope,
     })
 }
 
@@ -327,62 +446,256 @@ fn push_positional(
     Ok(())
 }
 
-fn parse_intent(question: &str) -> Result<Intent, String> {
+fn parse_plan(profile: &Profile, question: &str) -> Result<Vec<Query>, String> {
     let lower = question.to_lowercase();
-    if lower.contains("who killed") {
-        return Err(
-            "I can answer who died, not who killed. Supported questions:\n  \
-             who are the main characters?\n  who died by the end?\n  both"
-                .to_string(),
-        );
+    let mut queries = Vec::new();
+    for intent in &profile.intents {
+        if !intent
+            .phrases
+            .iter()
+            .any(|phrase| lower.contains(&phrase.to_lowercase()))
+        {
+            continue;
+        }
+        let query = match intent.target.as_str() {
+            "entities:salience" => Query::Entities,
+            target if target.starts_with("events:") => {
+                let event = target.trim_start_matches("events:").to_string();
+                if !profile.event_cues.contains_key(&event) {
+                    return Err(format!(
+                        "profile `{}` intent `{}` names unknown event `{event}`",
+                        profile.title, intent.id
+                    ));
+                }
+                Query::Events(event)
+            }
+            target => {
+                return Err(format!(
+                    "profile `{}` intent `{}` has unknown target `{target}`",
+                    profile.title, intent.id
+                ));
+            }
+        };
+        if !queries.contains(&query) {
+            queries.push(query);
+        }
     }
-    let main = lower.contains("main character")
-        || lower.contains("central character")
-        || lower.contains("protagonist");
-    let deaths = lower.contains("died")
-        || lower.contains("dies")
-        || lower.contains("dead")
-        || lower.contains("death")
-        || lower.contains("killed");
-    match (main, deaths) {
-        (true, true) => Ok(Intent::Both),
-        (true, false) => Ok(Intent::Main),
-        (false, true) => Ok(Intent::Deaths),
-        (false, false) => Err(
-            "I can answer:\n  who are the main characters?\n  who died by the end?\n  both"
-                .to_string(),
-        ),
+    if queries.is_empty() {
+        let mut message = format!("profile `{}` can answer:", profile.title);
+        for intent in &profile.intents {
+            message.push_str(&format!("\n  {}: {}", intent.id, intent.phrases.join(", ")));
+        }
+        return Err(message);
+    }
+    Ok(queries)
+}
+
+fn load_profile(explicit: Option<&str>, title: &str) -> Result<Profile, String> {
+    if let Some(dir) = explicit {
+        return load_profile_dir(Path::new(dir));
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpora/profiles");
+    let entries = fs::read_dir(&root).map_err(|error| format!("{}: {error}", root.display()))?;
+    let mut matches = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if !entry
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_dir()
+        {
+            continue;
+        }
+        let dir = entry.path();
+        if !dir.join("profile.tsv").is_file() {
+            continue;
+        }
+        let profile = load_profile_dir(&dir)?;
+        if title.contains(&profile.match_text) {
+            matches.push(profile);
+        }
+    }
+    match matches.len() {
+        0 => Err("no profile matched this document; pass `--profile <dir>`".to_string()),
+        1 => Ok(matches.remove(0)),
+        _ => Err("multiple profiles matched; pass `--profile <dir>`".to_string()),
+    }
+}
+
+fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
+    let path = dir.join("profile.tsv");
+    let input =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut title = None;
+    let mut match_text = None;
+    let mut entities = None;
+    let mut events = None;
+    let mut scopes = None;
+    let mut salience = "mentions".to_string();
+    let mut limit = DEFAULT_LIMIT;
+    let mut entity_label = "entities".to_string();
+    let mut event_label = "events".to_string();
+    let mut intersection_label = "in both".to_string();
+    let mut intents = Vec::new();
+    let mut event_cues: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (index, raw) in input.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let line_no = index + 1;
+        match fields.first().copied() {
+            Some("title") if fields.len() == 2 => title = Some(fields[1].to_string()),
+            Some("match") if fields.len() == 2 => {
+                match_text = Some(fields[1].to_lowercase());
+            }
+            Some("entities") if fields.len() == 2 => {
+                entities = Some(resolve_path(dir, fields[1]));
+            }
+            Some("events") if fields.len() == 2 => {
+                events = Some(resolve_path(dir, fields[1]));
+            }
+            Some("scopes") if fields.len() == 2 => {
+                scopes = Some(resolve_path(dir, fields[1]));
+            }
+            Some("salience") if fields.len() == 2 => salience = fields[1].to_string(),
+            Some("limit") if fields.len() == 2 => {
+                limit = fields[1]
+                    .parse()
+                    .map_err(|_| format!("{}:{line_no}: invalid limit", path.display()))?;
+                if limit == 0 {
+                    return Err(format!(
+                        "{}:{line_no}: limit must be positive",
+                        path.display()
+                    ));
+                }
+            }
+            Some("entity_label") if fields.len() == 2 => entity_label = fields[1].to_string(),
+            Some("event_label") if fields.len() == 2 => event_label = fields[1].to_string(),
+            Some("intersection_label") if fields.len() == 2 => {
+                intersection_label = fields[1].to_string();
+            }
+            Some("intent") if fields.len() == 4 => {
+                let phrases = fields[2]
+                    .split('|')
+                    .map(|phrase| phrase.trim().to_string())
+                    .filter(|phrase| !phrase.is_empty())
+                    .collect::<Vec<_>>();
+                if fields[1].is_empty() || phrases.is_empty() || fields[3].is_empty() {
+                    return Err(format!("{}:{line_no}: invalid intent", path.display()));
+                }
+                intents.push(ProfileIntent {
+                    id: fields[1].to_string(),
+                    phrases,
+                    target: fields[3].to_string(),
+                });
+            }
+            Some("event") if fields.len() == 3 => {
+                let cues = fields[2]
+                    .split('|')
+                    .flat_map(tokens)
+                    .collect::<BTreeSet<_>>();
+                if fields[1].is_empty() || cues.is_empty() {
+                    return Err(format!("{}:{line_no}: invalid event cues", path.display()));
+                }
+                event_cues.insert(fields[1].to_string(), cues);
+            }
+            Some(key) => {
+                return Err(format!(
+                    "{}:{line_no}: unknown or malformed profile key `{key}`",
+                    path.display()
+                ));
+            }
+            None => {}
+        }
+    }
+    let title = title.unwrap_or_else(|| {
+        dir.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("profile")
+            .to_string()
+    });
+    let match_text = match_text.ok_or_else(|| format!("{}: missing `match`", path.display()))?;
+    let entities = entities.ok_or_else(|| format!("{}: missing `entities`", path.display()))?;
+    if salience != "mentions" {
+        return Err(format!(
+            "{}: unsupported salience `{salience}`; expected mentions",
+            path.display()
+        ));
+    }
+    for intent in &intents {
+        if let Some(event) = intent.target.strip_prefix("events:") {
+            if !event_cues.contains_key(event) {
+                return Err(format!(
+                    "{}: intent `{}` names unknown event `{event}`",
+                    path.display(),
+                    intent.id
+                ));
+            }
+        } else if intent.target != "entities:salience" {
+            return Err(format!(
+                "{}: intent `{}` has unknown target `{}`",
+                path.display(),
+                intent.id,
+                intent.target
+            ));
+        }
+    }
+    Ok(Profile {
+        dir: dir.to_path_buf(),
+        title,
+        match_text,
+        entities,
+        events,
+        scopes,
+        salience,
+        limit,
+        entity_label,
+        event_label,
+        intersection_label,
+        intents,
+        event_cues,
+    })
+}
+
+fn resolve_path(dir: &Path, value: &str) -> PathBuf {
+    let path = Path::new(value);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        dir.join(path)
     }
 }
 
 fn print_help() {
     print!(
-        r#"usage: rheo-llm ask <document.pdf|.txt> "<question>" [options]
+        r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [options]
 
-Questions:
-  who are the main characters?
-  who died by the end?
-  both
+The document profile defines the supported questions, entities, events,
+salience method, scope table, and labels. The CLI does not hard-code "main" or
+"death".
 
 Options:
-      --characters FILE  Character TSV: id, display name, aliases
-      --deaths FILE      Death attestations: id, PDF page, short quote
-      --top N            Main-character proxy size (default: 8)
+      --profile DIR      Profile directory (default: auto-detect by title)
+      --limit N          Entity proxy size (default: profile limit)
+      --through-page N   Scope events through this page
+      --through-scope ID Scope events through this profile scope
       --json             Machine-readable rows
-      --explain          Show the method and unverified candidates
+      --explain          Show profile, method, gate counts, refused candidates
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --lexicon FILE     Lexicon for claims mode (.rhl input)
   -h, --help             Show this help
 
-Defaults:
-  Children of Dune uses corpora/narrative/dune-characters.tsv and
-  corpora/narrative/dune-deaths.tsv. Other books need --characters and,
-  for death questions, --deaths.
+Profiles:
+  corpora/profiles/<name>/profile.tsv
+  A profile names its entities, events, scopes, labels, intents, and event cues.
+  Children of Dune is auto-detected; other documents need --profile.
 
-The answer is a cited table plus caveats. "Main" is a mention-count proxy.
-Deaths are source-attested explicit events; absence is not survival.
-For a `.rhl` claim corpus, `--lexicon` renders exact claim sentences.
+The answer is a cited table plus caveats. Entity rankings use the profile's
+declared salience proxy. Events are admitted only by source attestation;
+absence is not evidence of absence.
 "#
     );
 }
@@ -572,12 +885,6 @@ fn pdf_script_path() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/pdf-to-text.sh"))
 }
 
-fn default_narrative(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("corpora/narrative")
-        .join(name)
-}
-
 fn sanitize(value: &str) -> String {
     let value: String = value
         .chars()
@@ -642,9 +949,9 @@ fn parse_pages(text: &str) -> Vec<Page> {
     pages
 }
 
-fn load_characters(path: &Path) -> Result<Vec<Character>, String> {
+fn load_entities(path: &Path) -> Result<Vec<Entity>, String> {
     let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut characters = Vec::new();
+    let mut entities = Vec::new();
     let mut seen = BTreeSet::new();
     for (index, raw) in input.lines().enumerate() {
         let line = raw.trim();
@@ -663,14 +970,14 @@ fn load_characters(path: &Path) -> Result<Vec<Character>, String> {
         let display = fields[1].trim();
         if id.is_empty() || display.is_empty() {
             return Err(format!(
-                "{}:{}: empty character id or display name",
+                "{}:{}: empty entity id or display name",
                 path.display(),
                 index + 1
             ));
         }
         if !seen.insert(id.to_string()) {
             return Err(format!(
-                "{}:{}: duplicate character `{id}`",
+                "{}:{}: duplicate entity `{id}`",
                 path.display(),
                 index + 1
             ));
@@ -684,26 +991,26 @@ fn load_characters(path: &Path) -> Result<Vec<Character>, String> {
         }
         if aliases.is_empty() {
             return Err(format!(
-                "{}:{}: character `{id}` has no alias",
+                "{}:{}: entity `{id}` has no alias",
                 path.display(),
                 index + 1
             ));
         }
         aliases.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
-        characters.push(Character {
+        entities.push(Entity {
             id: id.to_string(),
             display: display.to_string(),
             aliases,
         });
     }
-    Ok(characters)
+    Ok(entities)
 }
 
-fn build_aliases(characters: &[Character]) -> Vec<(String, Vec<String>)> {
+fn build_aliases(entities: &[Entity]) -> Vec<(String, Vec<String>)> {
     let mut aliases = Vec::new();
-    for character in characters {
-        for alias in &character.aliases {
-            aliases.push((character.id.clone(), alias.clone()));
+    for entity in entities {
+        for alias in &entity.aliases {
+            aliases.push((entity.id.clone(), alias.clone()));
         }
     }
     aliases.sort_by(|left, right| {
@@ -737,79 +1044,182 @@ fn mention_counts(tokens: &[String], aliases: &[(String, Vec<String>)]) -> BTree
     counts
 }
 
-fn load_deaths(
+fn load_events(
     path: &Path,
-    characters: &BTreeMap<String, &Character>,
-) -> Result<Vec<DeathGold>, String> {
+    entities: &BTreeMap<String, &Entity>,
+) -> Result<Vec<Attestation>, String> {
     let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut deaths = Vec::new();
+    let mut events = Vec::new();
     for (index, raw) in input.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() != 3 {
+        if fields.len() != 4 {
             return Err(format!(
-                "{}:{}: expected id, page, quote",
+                "{}:{}: expected id, event, page, quote",
                 path.display(),
                 index + 1
             ));
         }
         let id = fields[0].trim();
-        if !characters.contains_key(id) {
+        let event = fields[1].trim();
+        if !entities.contains_key(id) {
             return Err(format!(
-                "{}:{}: unknown character `{id}`",
+                "{}:{}: unknown entity `{id}`",
                 path.display(),
                 index + 1
             ));
         }
-        let page: usize = fields[1]
+        if event.is_empty() {
+            return Err(format!(
+                "{}:{}: empty event type",
+                path.display(),
+                index + 1
+            ));
+        }
+        let page: usize = fields[2]
             .trim()
             .parse()
             .map_err(|_| format!("{}:{}: invalid page", path.display(), index + 1))?;
-        let quote = fields[2].trim();
+        let quote = fields[3].trim();
         if quote.is_empty() {
             return Err(format!(
-                "{}:{}: empty death quote",
+                "{}:{}: empty event quote",
                 path.display(),
                 index + 1
             ));
         }
-        deaths.push(DeathGold {
+        events.push(Attestation {
             id: id.to_string(),
+            event: event.to_string(),
             page,
             quote: quote.to_string(),
         });
     }
-    Ok(deaths)
+    Ok(events)
 }
 
-fn verify_deaths(
+fn load_scenes(path: &Path) -> Result<Vec<Scene>, String> {
+    let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut scenes = Vec::new();
+    for (index, raw) in input.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != 4 {
+            return Err(format!(
+                "{}:{}: expected scene, order, start page, end page",
+                path.display(),
+                index + 1
+            ));
+        }
+        let id = fields[0].trim();
+        let order: usize = fields[1]
+            .trim()
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid scene order", path.display(), index + 1))?;
+        let start: usize = fields[2]
+            .trim()
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid start page", path.display(), index + 1))?;
+        let end: usize = fields[3]
+            .trim()
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid end page", path.display(), index + 1))?;
+        if id.is_empty() || start == 0 || end < start {
+            return Err(format!(
+                "{}:{}: invalid scene bounds",
+                path.display(),
+                index + 1
+            ));
+        }
+        if let Some(previous) = scenes.last() {
+            let previous: &Scene = previous;
+            if order <= previous.order || start <= previous.start {
+                return Err(format!(
+                    "{}:{}: scenes must be ordered and non-overlapping",
+                    path.display(),
+                    index + 1
+                ));
+            }
+        }
+        scenes.push(Scene {
+            id: id.to_string(),
+            order,
+            start,
+            end,
+        });
+    }
+    if scenes.is_empty() {
+        return Err(format!("{}: no scenes", path.display()));
+    }
+    Ok(scenes)
+}
+
+fn determine_end_page(
+    options: &Options,
+    scenes: Option<&[Scene]>,
+    last_page: usize,
+) -> Result<usize, String> {
+    if let Some(page) = options.through_page {
+        if page > last_page {
+            return Err(format!(
+                "`--through-page {page}` is beyond the document's last page {last_page}"
+            ));
+        }
+        return Ok(page);
+    }
+    if let Some(id) = &options.through_scope {
+        let scenes = scenes
+            .ok_or_else(|| "`--through-scope` requires a profile with a scope table".to_string())?;
+        let scene = scenes
+            .iter()
+            .find(|scene| &scene.id == id)
+            .ok_or_else(|| format!("unknown scope `{id}`"))?;
+        return Ok(scene.end);
+    }
+    Ok(scenes
+        .and_then(|scenes| scenes.last())
+        .map(|scene| scene.end)
+        .unwrap_or(last_page))
+}
+
+fn scene_for_page(scenes: &[Scene], page: usize) -> Option<&Scene> {
+    scenes
+        .iter()
+        .find(|scene| scene.start <= page && page <= scene.end)
+}
+
+fn verify_events(
     pages: &[Page],
-    gold: &[DeathGold],
-    characters: &BTreeMap<String, &Character>,
-) -> Result<Vec<DeathRow>, String> {
+    attestations: &[Attestation],
+    entities: &BTreeMap<String, &Entity>,
+) -> Result<Vec<VerifiedEvent>, String> {
     let mut rows = Vec::new();
-    for death in gold {
+    for event in attestations {
         let page = pages
             .iter()
-            .find(|page| page.number == death.page)
-            .ok_or_else(|| format!("death attestation: page {} not found", death.page))?;
-        let sentence = find_sentence(&page.text, &death.quote).ok_or_else(|| {
+            .find(|page| page.number == event.page)
+            .ok_or_else(|| format!("event attestation: page {} not found", event.page))?;
+        let sentence = find_sentence(&page.text, &event.quote).ok_or_else(|| {
             format!(
-                "death attestation for `{}` not found on page {}: {}",
-                death.id, death.page, death.quote
+                "event attestation for `{}` not found on page {}: {}",
+                event.id, event.page, event.quote
             )
         })?;
-        let character = characters
-            .get(&death.id)
-            .ok_or_else(|| format!("unknown character `{}`", death.id))?;
-        rows.push(DeathRow {
-            id: death.id.clone(),
-            display: character.display.clone(),
-            page: death.page,
-            quote: death.quote.clone(),
+        let entity = entities
+            .get(&event.id)
+            .ok_or_else(|| format!("unknown entity `{}`", event.id))?;
+        rows.push(VerifiedEvent {
+            id: event.id.clone(),
+            event: event.event.clone(),
+            display: entity.display.clone(),
+            page: event.page,
+            quote: event.quote.clone(),
             sentence,
         });
     }
@@ -819,7 +1229,10 @@ fn verify_deaths(
             .then_with(|| left.display.cmp(&right.display))
     });
     rows.dedup_by(|left, right| {
-        left.id == right.id && left.page == right.page && left.quote == right.quote
+        left.id == right.id
+            && left.event == right.event
+            && left.page == right.page
+            && left.quote == right.quote
     });
     Ok(rows)
 }
@@ -831,17 +1244,13 @@ fn find_sentence(text: &str, quote: &str) -> Option<String> {
         .find(|sentence| normalize(sentence).contains(&quote))
 }
 
-fn death_candidates(
+fn event_candidates(
     pages: &[Page],
     aliases: &[(String, Vec<String>)],
-    characters: &BTreeMap<String, &Character>,
-    attested: &[DeathRow],
-) -> Vec<CandidateDeath> {
-    let cues: BTreeSet<&str> = [
-        "died", "dead", "killed", "kill", "slain", "murdered", "corpse",
-    ]
-    .into_iter()
-    .collect();
+    entities: &BTreeMap<String, &Entity>,
+    event_cues: &BTreeMap<String, BTreeSet<String>>,
+    event_types: &[String],
+) -> Vec<Candidate> {
     let filters = [
         "if ",
         "would ",
@@ -859,9 +1268,7 @@ fn death_candidates(
         "vision",
         "dream",
         "threat",
-        "death in",
         "test",
-        "killing ",
     ];
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -872,9 +1279,6 @@ fn death_candidates(
                 continue;
             }
             let words = tokens(&sentence);
-            if !words.iter().any(|word| cues.contains(word.as_str())) {
-                continue;
-            }
             let mut found = Vec::new();
             let mut index = 0usize;
             while index < words.len() {
@@ -893,23 +1297,32 @@ fn death_candidates(
                     index += 1;
                 }
             }
-            for id in found {
-                if attested
-                    .iter()
-                    .any(|death| death.id == id && death.page == page.number)
-                {
+            if found.is_empty() {
+                continue;
+            }
+            for event in event_types {
+                let Some(cues) = event_cues.get(event) else {
+                    continue;
+                };
+                if !words.iter().any(|word| cues.contains(word.as_str())) {
                     continue;
                 }
-                let key = (id.clone(), page.number, sentence.clone());
-                if !seen.insert(key) {
-                    continue;
-                }
-                if let Some(character) = characters.get(&id) {
-                    out.push(CandidateDeath {
-                        display: character.display.clone(),
-                        page: page.number,
-                        sentence: sentence.clone(),
-                    });
+                for id in &found {
+                    let key = (id.clone(), event.clone(), page.number, sentence.clone());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    if let Some(entity) = entities.get(id) {
+                        out.push(Candidate {
+                            id: id.clone(),
+                            event: event.clone(),
+                            display: entity.display.clone(),
+                            page: page.number,
+                            sentence: sentence.clone(),
+                            source: CandidateSource::Pattern(format!("{event}-cue")),
+                            evidence: sentence.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -919,8 +1332,75 @@ fn death_candidates(
             .cmp(&right.page)
             .then_with(|| left.display.cmp(&right.display))
     });
-    out.truncate(40);
+    out.truncate(80);
     out
+}
+
+fn gate_events(
+    candidates: Vec<Candidate>,
+    attestations: &[Attestation],
+    scenes: Option<&[Scene]>,
+    end_page: usize,
+    event_types: &[String],
+) -> (Vec<EventRow>, Vec<Candidate>, usize) {
+    let mut admitted: BTreeMap<(String, String, usize, String), EventRow> = BTreeMap::new();
+    let mut refused = Vec::new();
+    let mut out_of_scope = 0usize;
+    for candidate in candidates {
+        if !event_types.contains(&candidate.event) {
+            continue;
+        }
+        match gate(&candidate, attestations, end_page) {
+            GateDecision::Admitted { quote } => {
+                let (scene, order) = scenes
+                    .and_then(|scenes| scene_for_page(scenes, candidate.page))
+                    .map(|scene| (scene.id.clone(), scene.order))
+                    .unwrap_or_default();
+                admitted
+                    .entry((
+                        candidate.id.clone(),
+                        candidate.event.clone(),
+                        candidate.page,
+                        quote.clone(),
+                    ))
+                    .or_insert(EventRow {
+                        id: candidate.id,
+                        event: candidate.event,
+                        display: candidate.display,
+                        page: candidate.page,
+                        quote,
+                        sentence: candidate.sentence,
+                        scene,
+                        order,
+                    });
+            }
+            GateDecision::Refused { .. } => {
+                if candidate.source != CandidateSource::Attestation {
+                    refused.push(candidate);
+                }
+            }
+            GateDecision::OutOfScope { .. } => out_of_scope += 1,
+        }
+    }
+    refused.sort_by(|left, right| {
+        left.page
+            .cmp(&right.page)
+            .then_with(|| left.display.cmp(&right.display))
+    });
+    refused.dedup_by(|left, right| {
+        left.id == right.id
+            && left.event == right.event
+            && left.page == right.page
+            && left.sentence == right.sentence
+    });
+    refused.truncate(40);
+    let mut rows: Vec<EventRow> = admitted.into_values().collect();
+    rows.sort_by(|left, right| {
+        left.page
+            .cmp(&right.page)
+            .then_with(|| left.display.cmp(&right.display))
+    });
+    (rows, refused, out_of_scope)
 }
 
 fn sentences(text: &str) -> Vec<String> {
@@ -953,53 +1433,55 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut space = true;
-    for ch in text.chars() {
-        let ch = if ch == '’' { '\'' } else { ch };
-        if ch.is_alphanumeric() || ch == '\'' {
-            for lower in ch.to_lowercase() {
-                out.push(lower);
-            }
-            space = false;
-        } else if !space {
-            out.push(' ');
-            space = true;
-        }
-    }
-    out.trim().to_string()
-}
-
-fn print_text(
-    options: &Options,
-    intent: Intent,
-    main_rows: &[MainRow],
-    death_rows: &[DeathRow],
-    main_deaths: &[&DeathRow],
-    candidates: &[CandidateDeath],
-    is_dune: bool,
-) {
+fn print_text(answer: &Answer<'_>) {
+    let options = answer.options;
+    let queries = answer.queries;
+    let profile = answer.profile;
+    let entity_rows = answer.entity_rows;
+    let event_rows = answer.event_rows;
+    let intersection = answer.intersection;
+    let candidates = answer.candidates;
+    let scope = answer.scope;
+    let has_entities = queries.iter().any(|query| matches!(query, Query::Entities));
+    let event_types: Vec<&str> = queries
+        .iter()
+        .filter_map(|query| match query {
+            Query::Events(event) => Some(event.as_str()),
+            Query::Entities => None,
+        })
+        .collect();
+    let scope_label = match &scope.end_scope {
+        Some(scope_id) => format!("p{} (scope {scope_id})", scope.end_page),
+        None => format!("p{}", scope.end_page),
+    };
+    let plan = queries
+        .iter()
+        .map(|query| match query {
+            Query::Entities => profile.entity_label.clone(),
+            Query::Events(_) => profile.event_label.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
     println!("question: {}", options.question);
     println!(
-        "plan: {} (document: {})",
-        match intent {
-            Intent::Main => "main characters",
-            Intent::Deaths => "explicit deaths",
-            Intent::Both => "main characters + explicit deaths",
-        },
+        "plan: {plan} (document: {}; scope: through {scope_label})",
         options.document
     );
     if options.explain {
-        println!("method: mention-count proxy + source-attested explicit deaths");
-        if is_dune {
-            println!("lexicon: corpora/narrative/dune-characters.tsv");
-        }
+        println!("profile: {} ({})", profile.title, profile.dir.display());
+        println!(
+            "method: {} proxy + candidate gate + source attestations",
+            profile.salience
+        );
+        println!(
+            "gate: admitted {}; refused {}; out of scope {}",
+            scope.admitted, scope.refused, scope.out_of_scope
+        );
     }
 
-    if intent != Intent::Deaths {
-        println!("\nmain characters (mention-count proxy):");
-        for (index, row) in main_rows.iter().enumerate() {
+    if has_entities {
+        println!("\n{} ({} proxy):", profile.entity_label, profile.salience);
+        for (index, row) in entity_rows.iter().enumerate() {
             println!(
                 "  {}. {} — {} mentions",
                 index + 1,
@@ -1009,80 +1491,111 @@ fn print_text(
         }
     }
 
-    if intent != Intent::Main {
-        println!("\nexplicit deaths (source-attested):");
-        if death_rows.is_empty() {
+    if !event_types.is_empty() {
+        println!("\n{} (source-attested):", profile.event_label);
+        if event_rows.is_empty() {
             println!("  (no attestations)");
         }
-        for row in death_rows {
-            println!("  - {} — p{} — \"{}\"", row.display, row.page, row.quote);
+        for row in event_rows {
+            let scene = if row.scene.is_empty() {
+                String::new()
+            } else {
+                format!(" — scope {} (order {})", row.scene, row.order)
+            };
+            let event = if event_types.len() > 1 {
+                format!(" [{}]", row.event)
+            } else {
+                String::new()
+            };
+            println!(
+                "  - {} — p{}{}{} — \"{}\"",
+                row.display, row.page, scene, event, row.quote
+            );
         }
-        if intent == Intent::Both {
-            let names = main_deaths
+        if has_entities {
+            let names = intersection
                 .iter()
-                .map(|death| death.display.as_str())
+                .map(|event| event.display.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             if names.is_empty() {
-                println!("\nof the main characters: no attested death in the list");
+                println!(
+                    "\n{}: no admitted event in the list",
+                    profile.intersection_label
+                );
             } else {
-                println!("\nof the main characters: {names}");
+                println!("\n{}: {names}", profile.intersection_label);
             }
         }
     }
 
     if options.explain && !candidates.is_empty() {
-        println!("\nunverified death candidates: {}", candidates.len());
+        println!(
+            "\nrefused {} candidates: {}",
+            profile.event_label,
+            candidates.len()
+        );
         for candidate in candidates.iter().take(5) {
             println!(
-                "  - {} — p{} — \"{}\"",
+                "  - {} — p{} — {} — \"{}\"",
                 candidate.display,
                 candidate.page,
+                candidate.source.label(),
                 truncate(&candidate.sentence, 140)
             );
         }
     }
 
     println!("\ncaveats:");
-    if intent != Intent::Deaths {
-        println!("  - \"main\" is a mention-count proxy; the text does not define it.");
+    if has_entities {
+        println!(
+            "  - `{}` uses a `{}` proxy; the text does not define importance.",
+            profile.entity_label, profile.salience
+        );
     }
-    if intent != Intent::Main {
-        println!("  - death coverage is the attested subset; absence is not survival.");
+    if !event_types.is_empty() {
+        println!(
+            "  - `{}` coverage is the admitted subset; absence is not evidence of absence.",
+            profile.event_label
+        );
+        println!("  - scope is through {scope_label}; later pages are out of scope.");
     }
 }
 
-fn print_json(
-    options: &Options,
-    intent: Intent,
-    main_rows: &[MainRow],
-    death_rows: &[DeathRow],
-    main_deaths: &[&DeathRow],
-    candidates: &[CandidateDeath],
-    is_dune: bool,
-) {
-    let main = main_rows
+fn print_json(answer: &Answer<'_>) {
+    let options = answer.options;
+    let queries = answer.queries;
+    let profile = answer.profile;
+    let entity_rows = answer.entity_rows;
+    let event_rows = answer.event_rows;
+    let intersection = answer.intersection;
+    let candidates = answer.candidates;
+    let scope = answer.scope;
+    let entities = entity_rows
         .iter()
         .map(|row| {
             Json::object(vec![
-                ("character", Json::string(&row.display)),
+                ("entity", Json::string(&row.display)),
                 ("mentions", Json::number(row.mentions)),
             ])
         })
         .collect();
-    let deaths = death_rows
+    let events = event_rows
         .iter()
         .map(|row| {
             Json::object(vec![
-                ("character", Json::string(&row.display)),
+                ("entity", Json::string(&row.display)),
+                ("event", Json::string(&row.event)),
                 ("page", Json::number(row.page)),
+                ("scope", Json::string(&row.scene)),
+                ("order", Json::number(row.order)),
                 ("quote", Json::string(&row.quote)),
                 ("sentence", Json::string(&row.sentence)),
-                ("status", Json::string("attested")),
+                ("status", Json::string("admitted")),
             ])
         })
         .collect();
-    let main_death_names = main_deaths
+    let intersection_json = intersection
         .iter()
         .map(|row| Json::string(&row.display))
         .collect();
@@ -1090,37 +1603,74 @@ fn print_json(
         .iter()
         .map(|row| {
             Json::object(vec![
-                ("character", Json::string(&row.display)),
+                ("entity", Json::string(&row.display)),
+                ("event", Json::string(&row.event)),
                 ("page", Json::number(row.page)),
                 ("sentence", Json::string(&row.sentence)),
-                ("status", Json::string("candidate")),
+                ("source", Json::string(row.source.label())),
+                ("status", Json::string("refused")),
             ])
         })
         .collect();
-    let plan = match intent {
-        Intent::Main => vec![Json::string("main")],
-        Intent::Deaths => vec![Json::string("deaths")],
-        Intent::Both => vec![Json::string("main"), Json::string("deaths")],
-    };
+    let plan = queries
+        .iter()
+        .map(|query| match query {
+            Query::Entities => Json::string(&profile.entity_label),
+            Query::Events(_) => Json::string(&profile.event_label),
+        })
+        .collect();
     println!(
         "{}",
         Json::object(vec![
             ("document", Json::string(&options.document)),
             ("question", Json::string(&options.question)),
+            ("profile", Json::string(&profile.title)),
+            ("entity_label", Json::string(&profile.entity_label)),
+            ("event_label", Json::string(&profile.event_label)),
+            (
+                "intersection_label",
+                Json::string(&profile.intersection_label)
+            ),
+            ("salience", Json::string(&profile.salience)),
             ("plan", Json::Array(plan)),
-            ("method", Json::string("mention-count proxy; source-attested deaths")),
-            ("main", Json::Array(main)),
-            ("deaths", Json::Array(deaths)),
-            ("main_deaths", Json::Array(main_death_names)),
+            (
+                "method",
+                Json::string("mention-count proxy; candidate gate; source attestations")
+            ),
+            ("entities", Json::Array(entities)),
+            ("events", Json::Array(events)),
+            ("intersection", Json::Array(intersection_json)),
             ("candidates", Json::Array(candidates_json)),
-            ("is_dune_pilot", Json::Bool(is_dune)),
+            (
+                "scope",
+                Json::object(vec![
+                    ("end_page", Json::number(scope.end_page)),
+                    (
+                        "end_scope",
+                        scope.end_scope.as_ref().map_or(Json::Null, Json::string)
+                    ),
+                ])
+            ),
+            (
+                "gate",
+                Json::object(vec![
+                    ("admitted", Json::number(scope.admitted)),
+                    ("refused", Json::number(scope.refused)),
+                    ("out_of_scope", Json::number(scope.out_of_scope)),
+                ])
+            ),
             (
                 "caveats",
                 Json::Array(vec![
-                    Json::string("\"main\" is a mention-count proxy; the text does not define it."),
-                    Json::string(
-                        "death coverage is the attested subset; absence is not survival.",
-                    ),
+                    Json::string(format!(
+                        "`{}` uses a `{}` proxy; the text does not define importance.",
+                        profile.entity_label, profile.salience
+                    )),
+                    Json::string(format!(
+                        "`{}` coverage is the admitted subset; absence is not evidence of absence.",
+                        profile.event_label
+                    )),
+                    Json::string("pages after the scope are out of scope."),
                 ]),
             ),
         ])

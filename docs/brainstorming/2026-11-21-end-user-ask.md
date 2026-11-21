@@ -278,10 +278,12 @@ is the lower-risk first ship.
 
 ## Outcome
 
-Implemented as a pilot. `./rheo-llm ask` supports two narrative shapes on a
-real PDF — main characters by mention count, explicit deaths by source-attested
-quote — and a `.rhl` claims mode with a lexicon. The Dune answer cites pages and
-states the proxy/open-world caveats. The Hiley claims pilot has 13 source-
-attested claims. 12 ask tests and 261 workspace tests pass. Full scene/chapter
-ordering and the Phase K reader remain planned. Record:
+Implemented as a pilot. `./rheo-llm ask` reads a document profile: the Dune
+profile declares entities, events, scopes, labels, salience, intents, and event
+cues; the CLI has no `--characters`, `--deaths`, or `--top`. The Dune answer
+cites pages, maps events to ordered scopes, and states the proxy/open-world
+caveats. The candidate gate admits only source-attested events. The Hiley claims
+pilot has 13 source-attested claims. 17 ask tests, 3 candidate-gate tests, and
+269 workspace tests pass. The WordNet/VerbNet reader (K1+) remains planned.
+Record:
 [`decisions/0059-end-user-ask.md`](../decisions/0059-end-user-ask.md).

@@ -1188,23 +1188,26 @@ delegates to `scripts/pdf-to-text.sh`: poppler for a text layer, Tesseract for
 an image-only scan. The output is page-marked text, not `.rhl`; encoding still
 requires a lexicon and schema.
 
-**Ask (pilot).** `rheo-llm ask <document> "<question>"` supports two narrative
-shapes and a claims mode:
+**Ask (pilot).** `rheo-llm ask <document> "<question>"` reads a document profile
+rather than hard-coding domain concepts. A profile declares entities, events,
+scopes, labels, salience, intents, and event cues:
 
-- “who are the main characters?” — characters ranked by mention count, a
-  declared proxy; the text does not define “main”;
-- “who died by the end?” — source-attested explicit death rows with pages;
-  absence is not survival;
-- “what are the main claims?” / “what does it say about <term>?” — `.rhl`
-  claims with a lexicon, realized from engine facts.
+- entity intent — entities ranked by the profile's declared proxy (Dune:
+  mentions); the text does not define importance;
+- event intent — source-attested event rows with page and scope; absence is not
+  evidence of absence;
+- claims mode — `.rhl` claims with a lexicon, realized from engine facts.
 
-The Dune pilot uses `corpora/narrative/dune-characters.tsv` and
-`dune-deaths.tsv`; the Hiley pilot uses `tests/gold/hiley-claims.rhl` and
-`corpora/lexicon/hiley.lex`. Every answer row has a page or source span.
-Unsupported questions refuse; the answer is not a free-form model paragraph.
-The full narrative scene/chapter schema, automatic death candidates, and Phase K
-reader remain planned. `rheo-agent` remains a separate impure harness for action
-plans, sandbox execution, observations, and trace learning.
+The Dune profile is `corpora/profiles/dune/profile.tsv`; it names
+`characters.tsv`, `deaths.tsv`, and `scenes.tsv`. `--profile <dir>` selects a
+profile; otherwise the CLI auto-detects by the document title. `--limit`,
+`--through-page`, and `--through-scope` are generic; there are no
+`--characters`, `--deaths`, or `--top` flags. The Hiley pilot uses
+`tests/gold/hiley-claims.rhl` and `corpora/lexicon/hiley.lex`. Every answer row
+has a page or source span. Unsupported questions refuse; the answer is not a
+free-form model paragraph. Full `.rhl` narrative facts and the Phase K reader
+remain planned. `rheo-agent` remains a separate impure harness for action plans,
+sandbox execution, observations, and trace learning.
 
 Output is a proof tree with spans:
 
