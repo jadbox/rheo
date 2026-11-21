@@ -29,6 +29,20 @@ pub fn ask(
     }
     let lower = question.to_lowercase();
     let question_tokens = tokenize(&lower);
+    if lower.starts_with("did ")
+        || lower.starts_with("was ")
+        || lower.starts_with("were ")
+        || lower.starts_with("is ")
+        || lower.starts_with("are ")
+    {
+        return yes_no(question, index, graph, wordnet);
+    }
+    if lower.contains(" first") {
+        return first(question, index, graph, wordnet);
+    }
+    if lower.starts_with("what is ") || lower.starts_with("what are ") {
+        return what_is(question, graph);
+    }
     if lower.contains("how many")
         || question_tokens
             .iter()
@@ -116,6 +130,151 @@ pub fn ask(
         ));
     }
     Ok(output)
+}
+
+fn yes_no(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Result<String, String> {
+    let tokens = tokenize(&question.to_lowercase());
+    let entities = find_entities(&tokens, &aliases(index));
+    let Some((_, kind)) = kind_of_question(&tokens, graph, wordnet) else {
+        return Ok(format!(
+            "unknown: no attested {} event",
+            unknown_word(&tokens, wordnet)
+        ));
+    };
+    if entities.is_empty() {
+        return Ok(format!(
+            "unknown: no recognized entity in the question for {kind}"
+        ));
+    }
+    for event in graph.admitted().filter(|event| event.kind == kind) {
+        if entities
+            .iter()
+            .all(|entity| event.roles.values().any(|value| value == entity))
+        {
+            return Ok(format!(
+                "yes: {kind} — p{} — \"{}\"\n  proof: {}\n  roles: {}\n",
+                event.page,
+                event.sentence.replace(['\t', '\n'], " "),
+                event.id,
+                event
+                    .roles
+                    .iter()
+                    .map(|(role, entity)| format!("{role}={}", display(index, entity)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    Ok(format!(
+        "unknown: no attested {kind} event with {}\n",
+        entities
+            .iter()
+            .map(|id| display(index, id))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    ))
+}
+
+fn first(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Result<String, String> {
+    let tokens = tokenize(&question.to_lowercase());
+    let Some((_, kind)) = kind_of_question(&tokens, graph, wordnet) else {
+        return Ok(format!(
+            "unknown: no attested {} event",
+            unknown_word(&tokens, wordnet)
+        ));
+    };
+    let passive = tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "was" | "were" | "is" | "are" | "been" | "being"
+        )
+    });
+    let role = if passive { "patient" } else { "agent" };
+    let mut events: Vec<&EventRow> = graph
+        .admitted()
+        .filter(|event| event.kind == kind && event.roles.contains_key(role))
+        .collect();
+    events.sort_by_key(|event| event.page);
+    let Some(min) = events.first().map(|event| event.page) else {
+        return Ok(format!("unknown: no attested {kind} event"));
+    };
+    let winners: Vec<&EventRow> = events
+        .into_iter()
+        .filter(|event| event.page == min)
+        .collect();
+    let mut output = format!("question: {question}\nfirst: p{min}\n");
+    for event in winners {
+        if let Some(entity) = event.roles.get(role) {
+            output.push_str(&format!(
+                "  - {} — p{} — \"{}\"\n    proof: {}\n",
+                display(index, entity),
+                event.page,
+                event.sentence.replace(['\t', '\n'], " "),
+                event.id
+            ));
+        }
+    }
+    Ok(output)
+}
+
+fn what_is(question: &str, graph: &GraphReport) -> Result<String, String> {
+    let lower = question.to_lowercase();
+    let term = lower
+        .strip_prefix("what is ")
+        .or_else(|| lower.strip_prefix("what are "))
+        .unwrap_or_default()
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+        .trim();
+    if term.is_empty() {
+        return Ok("unknown: empty term".to_string());
+    }
+    let mut output = format!("question: {question}\n");
+    let mut found = false;
+    for claim in graph
+        .claims
+        .iter()
+        .filter(|claim| claim.pattern == "definition")
+    {
+        if claim.subject.to_lowercase().contains(term) || claim.object.to_lowercase().contains(term)
+        {
+            found = true;
+            output.push_str(&format!(
+                "  - p{} — \"{}\"\n    {}: {} = {}\n",
+                claim.page,
+                claim.sentence.replace(['\t', '\n'], " "),
+                claim.pattern,
+                claim.subject,
+                claim.object
+            ));
+        }
+    }
+    if found {
+        Ok(output)
+    } else {
+        Ok(format!("unknown: no definition for `{term}`\n"))
+    }
+}
+
+fn find_entities(tokens: &[String], aliases: &[(String, Vec<String>)]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for index in 0..tokens.len() {
+        for (id, alias) in aliases {
+            if tokens[index..].starts_with(alias) {
+                out.insert(id.clone());
+            }
+        }
+    }
+    out
 }
 
 fn aggregate(

@@ -7,8 +7,7 @@ use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const TEXT: &str =
-    "=== page 1 ===\nStilgar had killed Agarves.\nAlia was possessed by Baron Harkonnen.\n";
+const TEXT: &str = "=== page 1 ===\nStilgar had killed Agarves.\nAlia was possessed by Baron Harkonnen.\nProcess is defined as the primitive notion.\n";
 const ROSTER: &str = "stilgar\tStilgar\tStilgar\nagarves\tAgarves\tAgarves\nalia\tAlia\tAlia\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n";
 
 #[test]
@@ -49,6 +48,24 @@ fn query_answers_without_a_profile() {
 
     assert!(query::ask("who was not possessed?", &index, &graph, &wordnet).is_err());
     assert!(query::ask("who ruled Arrakis?", &index, &graph, &wordnet).is_err());
+
+    let yes = query::ask("Did Stilgar kill Agarves?", &index, &graph, &wordnet).expect("yes");
+    assert!(yes.starts_with("yes:"), "{yes}");
+    assert!(
+        yes.contains("agent=Stilgar") && yes.contains("patient=Agarves"),
+        "{yes}"
+    );
+
+    let no = query::ask("Did Stilgar kill Alia?", &index, &graph, &wordnet).expect("no");
+    assert!(no.starts_with("unknown:"), "{no}");
+
+    let first = query::ask("Who killed first?", &index, &graph, &wordnet).expect("first");
+    assert!(first.contains("first: p1"), "{first}");
+    assert!(first.contains("Stilgar"), "{first}");
+
+    let what = query::ask("What is process?", &index, &graph, &wordnet).expect("what");
+    assert!(what.contains("primitive notion"), "{what}");
+
     let _ = fs::remove_dir_all(dir);
 }
 

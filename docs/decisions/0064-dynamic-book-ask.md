@@ -50,6 +50,9 @@ who was possessed in the story?        -> Alia — p79
 who possessed Alia?                    -> Baron Harkonnen — p79
 who was possessed by Baron Harkonnen?  -> Alia — p79
 who killed Agarves?                    -> Stilgar — p180
+Was Alia possessed by Baron Harkonnen? -> yes, e_possess_79_p256
+Did Stilgar kill Alia?                 -> unknown: no attested kill event
+Who killed first?                      -> Stilgar, p180
 who killed Mordor?                     -> unknown entity `Mordor`
 who was not possessed?                 -> unknown: negation is not supported
 how many people were possessed?        -> count: 1, e_possess_79_p256
@@ -73,7 +76,7 @@ index/graph counts to stderr; answers stay on stdout.
   5; `anno` (Rust, dual MIT/Apache-2.0) is the recommended candidate proposer
   (heuristic/rule-based NER + `SimpleCorefResolver`; optional ONNX/Candle).
 - Quotation/mixed-speech filtering and a 50–100 event precision gold remain.
-- `did`, `first`, `what is`, `does imply`, and `--explain` remain deferred.
+- `does imply`, `--explain`, and a 50–100 held-out question set remain deferred.
 - Entity/alias correction review is not wired into the cache.
 - The Dune graph admits 513 events; the target possess/kill events are exact,
   but the full event set is not certified.

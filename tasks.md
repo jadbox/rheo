@@ -143,8 +143,11 @@ Consumer: end-user questions over the discovered graph.
 - [x] Unknown verb/kind → `unknown: no attested ... event`.
 - [x] Answer rows carry page, quote, roles, and proof path.
 - [x] Aggregation asks are routed to Phase 4.
-- [ ] `Did ...?`, `Who ... first?`, `What is ...?`, `Does ... imply ...?`, and
-      `--explain` remain deferred.
+- [x] `Did ...?` / `Was ...?` yes/no answers with a proof; absent combinations
+      return `unknown`, not `no`.
+- [x] `Who ... first?` uses page order and reports the first event(s).
+- [x] `What is <term>?` reads definition claims.
+- [ ] `Does ... imply ...?` and `--explain` remain deferred.
 - [ ] 50 held-out questions across 2–3 PDFs remain deferred.
 
 **Evidence.**
@@ -156,6 +159,10 @@ who killed Agarves?              -> Stilgar — p180
 who was possessed by Baron Harkonnen? -> Alia — p79
 who killed Mordor?               -> unknown entity `Mordor`
 who was not possessed?           -> unknown: negation is not supported
+Was Alia possessed by Baron Harkonnen? -> yes, e_possess_79
+Did Stilgar kill Alia?           -> unknown: no attested kill event
+Who killed first?                -> Stilgar, p180
+What is process?                 -> definition claim (fixture)
 ```
 
 `rheo-read/tests/query.rs` passes 3/3, including the Dune questions and the
