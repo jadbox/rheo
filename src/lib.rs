@@ -14,6 +14,7 @@ pub mod canonical;
 pub mod compaction;
 pub mod complex;
 pub mod json;
+pub mod measure;
 pub mod proof;
 pub mod reason;
 pub mod retrieval;
@@ -27,8 +28,8 @@ pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use reason::{
-    Answer, BranchDelta, Compaction, Knowledge, Propagation, QueryMatch, Retraction, Stats,
-    evaluate, evaluate_owned, evaluate_owned_with, evaluate_owned_with_plan, evaluate_with,
+    Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,
+    Stats, evaluate, evaluate_owned, evaluate_owned_with, evaluate_owned_with_plan, evaluate_with,
     evaluate_with_plan,
 };
 pub use syntax::{

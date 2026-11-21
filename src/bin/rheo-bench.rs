@@ -9,9 +9,10 @@
 //! Usage: rheo-bench [--facts N] [--samples N]
 
 use rheo_llm::json::Json;
+use rheo_llm::measure::{git_commit, machine_json, percentile};
 use rheo_llm::{evaluate_owned, parse_atom, parse_program};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 fn main() -> ExitCode {
     match run() {
@@ -134,68 +135,8 @@ fn run() -> Result<(), String> {
             "proof_hash",
             Json::string(format!("{:016x}", knowledge.proof_hash())),
         ),
-        (
-            "machine",
-            Json::object(vec![
-                ("os", Json::string(std::env::consts::OS)),
-                ("arch", Json::string(std::env::consts::ARCH)),
-                ("cpu", Json::string(cpu_model())),
-                ("ram_gb", Json::float(ram_gb())),
-                ("rustc", Json::string(rustc_version())),
-            ]),
-        ),
+        ("machine", machine_json()),
     ]);
     println!("{}", report.render());
     Ok(())
-}
-
-fn percentile(samples: &[Duration], p: f64) -> u64 {
-    let index = ((samples.len().saturating_sub(1)) as f64 * p).round() as usize;
-    samples[index].as_nanos() as u64
-}
-
-fn cpu_model() -> String {
-    std::fs::read_to_string("/proc/cpuinfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("model name"))
-                .and_then(|line| line.split_once(':'))
-                .map(|(_, value)| value.trim().to_string())
-        })
-        .unwrap_or_else(|| "unknown".to_string())
-}
-
-fn ram_gb() -> f64 {
-    std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("MemTotal:"))
-                .and_then(|line| line.split_whitespace().next())
-                .and_then(|kb| kb.parse::<f64>().ok())
-        })
-        .map_or(0.0, |kb| kb / 1024.0 / 1024.0)
-}
-
-fn git_commit() -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|commit| commit.trim().to_string())
-        .filter(|commit| !commit.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
-}
-
-fn rustc_version() -> String {
-    std::process::Command::new("rustc")
-        .arg("--version")
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|version| version.trim().to_string())
-        .filter(|version| !version.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
 }

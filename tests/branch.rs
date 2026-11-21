@@ -1,4 +1,4 @@
-use rheo_llm::{Answer, BranchDelta, GroundAtom, Tier, evaluate};
+use rheo_llm::{Answer, BranchDelta, BranchView, GroundAtom, Tier, evaluate, parse_atom};
 
 const BASE: &str = r#"
     sort agent.
@@ -33,6 +33,13 @@ const RETRACT_REBUILD: &str = r#"
 
 fn atom(pred: &str, arg: &str) -> GroundAtom {
     GroundAtom::new(pred, vec![arg.to_string()])
+}
+
+fn view_tier(view: &BranchView<'_>, query: &GroundAtom) -> Tier {
+    match view.answer(query).expect("view answers") {
+        Answer::Proven { tier, .. } => tier,
+        other => panic!("expected `{}` to be proven, got {other:?}", query.key()),
+    }
 }
 
 fn tier(knowledge: &rheo_llm::Knowledge, query: &GroundAtom) -> Tier {
@@ -133,4 +140,97 @@ fn branch_retraction_matches_rebuild() {
         branch.answer(&atom("h", "bob")),
         Answer::Unknown { .. }
     ));
+}
+
+#[test]
+fn branch_view_defers_unaffected_queries_and_matches_the_snapshot() {
+    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let base_hash = base.state_hash();
+    let delta = BranchDelta::new().assume(atom("q", "bob"), base.fresh_span("branch"));
+    let view = BranchView::new(&base, delta.clone());
+
+    assert!(!view.is_materialized());
+    assert!(view.affected().contains("q"));
+    assert!(view.affected().contains("h"));
+    assert!(!view.affected().contains("p"));
+
+    // `p` cannot depend on `q`, so this is a base answer with no allocation.
+    assert_eq!(view_tier(&view, &atom("p", "bob")), Tier::Observed);
+    let open = parse_atom("p(?x)").unwrap();
+    assert_eq!(view.query(&open).unwrap().len(), 1);
+    assert!(!view.is_materialized());
+
+    // `q` and `h` are affected; the first such query materializes.
+    assert_eq!(view_tier(&view, &atom("q", "bob")), Tier::Predicted);
+    assert!(view.is_materialized());
+    // `h` already has an inferred root from `p`; the predicted assumption adds
+    // support but does not lower the tier.
+    assert_eq!(view_tier(&view, &atom("h", "bob")), Tier::Inferred);
+
+    let snapshot = base.branch(&delta).unwrap();
+    assert_eq!(view.state_hash().unwrap(), snapshot.state_hash());
+    assert_eq!(view.pointwise_hash().unwrap(), snapshot.pointwise_hash());
+    assert_eq!(view.proof_hash().unwrap(), snapshot.proof_hash());
+    assert_eq!(base.state_hash(), base_hash);
+}
+
+#[test]
+fn branch_view_retraction_masks_and_matches_the_snapshot() {
+    let base = evaluate(&rheo_llm::parse_program(BASE).unwrap()).unwrap();
+    let delta = BranchDelta::new().retract(atom("p", "bob"));
+    let view = BranchView::new(&base, delta.clone());
+
+    assert!(view.affected().contains("p"));
+    assert!(view.affected().contains("h"));
+    // `q` is unaffected and absent from the base: Unknown without materializing.
+    assert!(matches!(
+        view.answer(&atom("q", "bob")).unwrap(),
+        Answer::Unknown { .. }
+    ));
+    assert!(!view.is_materialized());
+
+    assert!(matches!(
+        view.answer(&atom("p", "bob")).unwrap(),
+        Answer::Unknown { .. }
+    ));
+    assert!(view.is_materialized());
+
+    let snapshot = base.branch(&delta).unwrap();
+    assert_eq!(view.state_hash().unwrap(), snapshot.state_hash());
+    assert_eq!(view.pointwise_hash().unwrap(), snapshot.pointwise_hash());
+    assert_eq!(view.proof_hash().unwrap(), snapshot.proof_hash());
+
+    // The base is untouched.
+    assert_eq!(tier(&base, &atom("p", "bob")), Tier::Observed);
+    assert_eq!(tier(&base, &atom("h", "bob")), Tier::Inferred);
+}
+
+const CHAIN: &str = r#"
+    sort agent.
+    pred p(agent).
+    pred q(agent).
+    pred h(agent).
+    pred g(agent).
+    fact @src("a") p(bob).
+    rule @src("r0") h(?x) :- q(?x).
+    rule @src("r1") h(?x) :- p(?x).
+    rule @src("r2") g(?x) :- h(?x).
+"#;
+
+#[test]
+fn branch_view_marks_transitive_consequences() {
+    let base = evaluate(&rheo_llm::parse_program(CHAIN).unwrap()).unwrap();
+    let delta = BranchDelta::new().assume(atom("q", "bob"), base.fresh_span("branch"));
+    let view = BranchView::new(&base, delta);
+
+    // q -> h -> g is transitive; p is not downstream of q.
+    assert!(view.affected().contains("q"));
+    assert!(view.affected().contains("h"));
+    assert!(view.affected().contains("g"));
+    assert!(!view.affected().contains("p"));
+
+    assert_eq!(view_tier(&view, &atom("p", "bob")), Tier::Observed);
+    assert!(!view.is_materialized());
+    assert_eq!(view_tier(&view, &atom("g", "bob")), Tier::Inferred);
+    assert!(view.is_materialized());
 }

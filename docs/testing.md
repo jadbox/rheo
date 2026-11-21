@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 55 integration**
+A gate is a test with a recorded number. Current: **61 unit + 58 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -58,7 +58,7 @@ Minimum set:
 | `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance. |
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
 | `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
-| `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
+| `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction, and the lazy `BranchView`: affected-predicate closure, unaffected fast path, one-shot materialization, transitive downstream predicates. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
@@ -286,6 +286,29 @@ R2 certificate: 42379 bytes, independent check ok
 Premise order can differ on a partially guarded rule, so the proof hash may
 differ while the certificate stays valid. See
 [`decisions/0010-unit-propagation.md`](./decisions/0010-unit-propagation.md).
+
+## Branch view (R3.2)
+
+`tests/branch.rs` covers the functional snapshot and the lazy `BranchView`. The
+view borrows the base, stores the delta, and computes the transitive
+affected-predicate closure. An unaffected query must answer from the base
+without materializing; an affected query materializes once and matches the
+snapshot's state, pointwise, and proof hashes.
+
+`scripts/branch-bench.sh 10000 assume "snapshot view"` measures 100 held
+branches on a 20,000-fact base:
+
+| 100 branches | Snapshot | View |
+|---|---:|---:|
+| live RSS overhead | **1,924,780 KB** | **4 KB** |
+| creation p50 | 81.7 ms | **0.179 µs** |
+| unaffected fast-path | — | **100/100** |
+| materialized | 100 | 1 |
+| one materialization | 81.7 ms | **20,552 KB / 90.9 ms** |
+| last state / proof hash | exact | exact |
+
+The view is deferred materialization, not persistent page sharing. See
+[`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md).
 
 ## Certificates and benchmark (R7)
 

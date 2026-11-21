@@ -21,6 +21,7 @@ not "the relevant sections".**
 - [`docs/decisions/0008-compact-encoding.md`](./docs/decisions/0008-compact-encoding.md) — the atom/string encoding that met the 50 MB gate.
 - [`docs/decisions/0009-heldout-translator.md`](./docs/decisions/0009-heldout-translator.md) — the held-out translator split, metrics, and R6.2 boundary.
 - [`docs/decisions/0010-unit-propagation.md`](./docs/decisions/0010-unit-propagation.md) — the ground-guard join plan, its 9.11× node gate, and the `Propagation::Off` reference.
+- [`docs/decisions/0011-lazy-branch-view.md`](./docs/decisions/0011-lazy-branch-view.md) — the lazy branch view: affected-predicate closure, 1.84 GiB → 4 KB held-branch memory, and the R3.2b boundary.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

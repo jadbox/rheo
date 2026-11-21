@@ -16,8 +16,10 @@ with the broad query/truth harness. R6.1 held-out translation is measured:
 **P=R=F1=1.0000** on 70 covered atoms, **57/57** refusals, **70/70** spans, and
 **55/55** engine oracle clauses. R2 unit propagation is measured: **132** guards,
 join nodes **19,283 → 2,117 (9.11×)**, pointwise/state equal, **67/67** proof
-steps. Open items: R6.2 open-domain induction, R3.2 branch sharing. See
-[`tasks.md`](./tasks.md).
+steps. R3.2's first slice is the lazy `BranchView`: 100 held branches drop from
+**1.84 GiB to 4 KB** at identical state/proof hashes, with one materialization
+at **20.5 MB / 90.9 ms**. Open items: R6.2 open-domain induction, R3.2b full
+page sharing. See [`tasks.md`](./tasks.md).
 
 ## Quick start
 

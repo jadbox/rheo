@@ -146,7 +146,11 @@ query/truth harness (from 87.6–89.9 MB). The held-out translator split (58 dev
 **57/57** refusals, **70/70** spans, 15 paraphrase groups, and a **55/55** engine
 oracle. The form layer is met too: R2 unit propagation lifts 132 ground
 observed guards from 35 rules and cuts join nodes **19,283 → 2,117 (9.11×)** at
-equal pointwise/state hashes, with 67/67 proof steps and no tier upgrade. R6.2
-open-domain induction and R3.2 branch sharing remain; R3.2 still needs its
-branch benchmark.
+equal pointwise/state hashes, with 67/67 proof steps and no tier upgrade. The
+order layer has its first measured slice: `BranchView` holds 100 branches for
+**4 KB** instead of **1.84 GiB**, at identical state/proof hashes, and pays
+**20.5 MB / 90.9 ms** only when an affected branch is used. Full page sharing
+(R3.2b) remains conditional on an affected-branch benchmark. Next is R6.2
+open-domain induction; see
+[`2026-11-21-branch-view.md`](./2026-11-21-branch-view.md).
 

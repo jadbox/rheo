@@ -10,7 +10,7 @@ use crate::complex::{Complex, Tier};
 use crate::proof::{NodeId, ProofGraph, Support};
 use crate::syntax::{Atom, Interval, Program, Span, Term};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -462,6 +462,107 @@ impl Knowledge {
             deleted_inferred,
             elapsed_ms,
         })
+    }
+}
+
+/// A lazily materialized branch over an immutable base.
+///
+/// A query whose predicate cannot be affected by the delta answers from the
+/// base without allocating a branch closure. Any other query, or any hash
+/// request, materializes the full branch through [`Knowledge::branch`]. The
+/// base is borrowed immutably, so shared pages cannot alias mutable state.
+pub struct BranchView<'a> {
+    base: &'a Knowledge,
+    delta: BranchDelta,
+    affected: BTreeSet<String>,
+    materialized: OnceLock<Result<Knowledge, String>>,
+}
+
+impl<'a> BranchView<'a> {
+    pub fn new(base: &'a Knowledge, delta: BranchDelta) -> Self {
+        let affected = affected_predicates(base, &delta);
+        Self {
+            base,
+            delta,
+            affected,
+            materialized: OnceLock::new(),
+        }
+    }
+
+    /// Predicates whose facts or derivations the delta can change.
+    pub fn affected(&self) -> &BTreeSet<String> {
+        &self.affected
+    }
+
+    pub fn is_materialized(&self) -> bool {
+        self.materialized.get().is_some()
+    }
+
+    /// Materialize the full branch closure, reusing it on later calls.
+    pub fn materialize(&self) -> Result<&Knowledge, String> {
+        match self
+            .materialized
+            .get_or_init(|| self.base.branch(&self.delta))
+        {
+            Ok(knowledge) => Ok(knowledge),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    pub fn answer(&self, query: &GroundAtom) -> Result<Answer, String> {
+        if !self.affected.contains(&query.pred) {
+            return Ok(self.base.answer(query));
+        }
+        Ok(self.materialize()?.answer(query))
+    }
+
+    pub fn answer_at(&self, query: &GroundAtom, as_of: usize) -> Result<Answer, String> {
+        if !self.affected.contains(&query.pred) {
+            return Ok(self.base.answer_at(query, as_of));
+        }
+        Ok(self.materialize()?.answer_at(query, as_of))
+    }
+
+    pub fn query(&self, atom: &Atom) -> Result<Vec<QueryMatch>, String> {
+        if !self.affected.contains(&atom.pred) {
+            return self.base.query(atom);
+        }
+        self.materialize()?.query(atom)
+    }
+
+    pub fn state_hash(&self) -> Result<u64, String> {
+        Ok(self.materialize()?.state_hash())
+    }
+
+    pub fn pointwise_hash(&self) -> Result<u64, String> {
+        Ok(self.materialize()?.pointwise_hash())
+    }
+
+    pub fn proof_hash(&self) -> Result<u64, String> {
+        Ok(self.materialize()?.proof_hash())
+    }
+}
+
+/// Transitive predicate closure of a branch delta through rule bodies. An
+/// unaffected predicate cannot depend on the delta, so the base answer is
+/// exact for it.
+fn affected_predicates(base: &Knowledge, delta: &BranchDelta) -> BTreeSet<String> {
+    let mut affected: BTreeSet<String> = delta
+        .assumptions
+        .iter()
+        .map(|(atom, _)| atom.pred.clone())
+        .chain(delta.retractions.iter().map(|atom| atom.pred.clone()))
+        .collect();
+    loop {
+        let before = affected.len();
+        for rule in base.rules() {
+            if rule.body.iter().any(|atom| affected.contains(&atom.pred)) {
+                affected.insert(rule.head.pred.clone());
+            }
+        }
+        if affected.len() == before {
+            return affected;
+        }
     }
 }
 
