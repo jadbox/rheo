@@ -21,7 +21,7 @@ Usage:
   rheo-agent plan <catalog.rhl> --goal <name> [--max-depth <n>]
   rheo-agent run  <catalog.rhl> --goal <name> --root <dir> --yes [--max-depth <n>]
   rheo-agent ask  \"<request>\" --root <dir> [--yes] [--max-depth <n>] [--trace <file>]
-  rheo-agent learn <trace...> [--heldout <trace>]
+  rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> --action <name> --name <project>]
 
 `run` and `ask` execute only with --yes, in the given root directory."
     );
@@ -75,6 +75,7 @@ fn execute(
                 trace_steps.push(TraceStep {
                     action: step.action.clone(),
                     command: step.command.clone(),
+                    requires: step.requires.clone(),
                     effects: Vec::new(),
                     span: step.span.clone(),
                 });
@@ -127,6 +128,7 @@ fn execute(
             );
             if seen {
                 effects.push(ObservedEffect {
+                    condition: condition.clone(),
                     kind: observed.kind.clone(),
                     value: observed.value.clone(),
                 });
@@ -137,6 +139,7 @@ fn execute(
         trace_steps.push(TraceStep {
             action: step.action.clone(),
             command: step.command.clone(),
+            requires: step.requires.clone(),
             effects,
             span: step.span.clone(),
         });
@@ -158,11 +161,17 @@ fn execute(
 fn learn_command(args: &[String]) -> Result<ExitCode, String> {
     let mut files = Vec::new();
     let mut heldout_path: Option<String> = None;
+    let mut admit_base: Option<String> = None;
+    let mut admit_out: Option<String> = None;
+    let mut admit_action: Option<String> = None;
+    let mut admit_name = "hello_world".to_string();
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "-h" | "--help" => {
-                println!("usage: rheo-agent learn <trace...> [--heldout <trace>]");
+                println!(
+                    "usage: rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> --action <name> --name <project>]"
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             "--heldout" => {
@@ -171,6 +180,37 @@ fn learn_command(args: &[String]) -> Result<ExitCode, String> {
                         .ok_or_else(|| "`--heldout` requires a trace".to_string())?
                         .clone(),
                 );
+                index += 2;
+            }
+            "--admit" => {
+                admit_base = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--admit` requires a base catalog".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--out" => {
+                admit_out = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--out` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--action" => {
+                admit_action = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--action` requires a name".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--name" => {
+                admit_name = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--name` requires a project name".to_string())?
+                    .clone();
                 index += 2;
             }
             value if value.starts_with('-') => {
@@ -218,6 +258,28 @@ fn learn_command(args: &[String]) -> Result<ExitCode, String> {
         report.heldout_ok,
         report.heldout_total
     );
+    if let (Some(base), Some(out)) = (admit_base, admit_out) {
+        let action = admit_action.unwrap_or_else(|| {
+            if report.laws.len() == 1 {
+                report.laws[0].action.clone()
+            } else {
+                String::new()
+            }
+        });
+        let law = report
+            .laws
+            .iter()
+            .find(|law| law.action == action)
+            .ok_or_else(|| "admit needs `--action` naming a learned law".to_string())?;
+        let mut catalog =
+            std::fs::read_to_string(&base).map_err(|error| format!("{base}: {error}"))?;
+        if !catalog.ends_with('\n') {
+            catalog.push('\n');
+        }
+        catalog.push_str(&law.catalog_facts(&admit_name));
+        std::fs::write(&out, catalog).map_err(|error| format!("{out}: {error}"))?;
+        println!("admitted {} into {out}", law.action);
+    }
     if report.laws.is_empty()
         || (report.heldout_total > 0 && report.heldout_ok != report.heldout_total)
     {
@@ -258,6 +320,7 @@ fn run() -> Result<ExitCode, String> {
     let mut request: Option<String> = None;
     let mut root: Option<PathBuf> = None;
     let mut trace_path: Option<String> = None;
+    let mut run_name: Option<String> = None;
     let mut confirmed = false;
     let mut max_depth = 6usize;
     let mut index = 1usize;
@@ -284,6 +347,14 @@ fn run() -> Result<ExitCode, String> {
                     .ok_or_else(|| "`--max-depth` requires a number".to_string())?
                     .parse()
                     .map_err(|_| "`--max-depth` requires a number".to_string())?;
+                index += 2;
+            }
+            "--name" => {
+                run_name = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--name` requires a project name".to_string())?
+                        .clone(),
+                );
                 index += 2;
             }
             "--trace" => {
@@ -336,7 +407,11 @@ fn run() -> Result<ExitCode, String> {
     } else {
         let path = path.ok_or_else(|| "missing catalog file".to_string())?;
         let goal = goal.ok_or_else(|| "missing `--goal`".to_string())?;
-        (load_catalog(&path)?, goal, "hello_world".to_string())
+        (
+            load_catalog(&path)?,
+            goal,
+            run_name.unwrap_or_else(|| "hello_world".to_string()),
+        )
     };
     let plan = catalog
         .plan(&goal, max_depth)

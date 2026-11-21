@@ -1,0 +1,26 @@
+% Python venv seed: hand-authored once to produce experience traces.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+
+fact @src("python:cli") action(venv_py).
+fact @src("python:cli") command(venv_py, "python3 -m venv .venv").
+fact @src("python:cli") requires(venv_py, c_tool_python).
+fact @src("python:cli") requires(venv_py, c_cwd_py).
+fact @src("python:cli") creates(venv_py, c_venv_py).
+fact @src("python:cli") observe(c_venv_py, dir, ".venv").
+
+fact @src("python:cli") initial(c_tool_python).
+fact @src("python:cli") initial(c_cwd_py).
+fact @src("python:cli") goal(init_python_venv, c_venv_py).

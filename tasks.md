@@ -7,8 +7,8 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–E done for the project-setup slice; Phase F deferred.
-No open checkboxes.
+**Plan state:** Phases A–F done for the project-setup, git, and Python venv
+slices; broader books and folded `.rheom` remain deferred. No open checkboxes.
 
 **Thesis.**
 
@@ -21,7 +21,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **217 tests** (workspace), fmt/clippy/test green.
+- **218 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -114,11 +114,33 @@ learn: laws=3 heldout=3/3
 **Evidence.** `tests/gold/git-setup.rhl` plans and executes `git init`; the
 agent observes `git_demo/.git` and reports `plan valid`.
 
-## Phase F — conditional (deferred)
+## Phase F — learned action admission (done)
+
+- [x] `tests/gold/python-seed.rhl`: hand-authored once; `venv_py` =
+      `python3 -m venv .venv`.
+- [x] `tests/gold/python-base.rhl`: no `venv_py` action; base planning refuses.
+- [x] `rheo-agent learn ... --admit <base> --out <catalog> --action venv_py`
+      writes the learned action, requires, creates, and observe facts.
+- [x] Plan and execute the admitted action in a fresh sandbox; observe `.venv`.
+
+**Evidence.**
+
+```text
+law venv_py: python3 -m venv .venv -> dir:.venv  support=2 spans=python:cli
+learn: laws=1 heldout=1/1
+admitted venv_py into python-learned.rhl
+plan: init_python_venv
+  1. python3 -m venv .venv  [python:cli]
+observe c_venv_py (dir .venv): yes
+plan valid: all predicted effects observed
+venv: yes
+```
+
+Record: `docs/decisions/0054-learned-action.md`.
 
 - **Deferred:** folded `.rheom` section — trigger: a real explanation needs it.
-- **Deferred:** model-proposed recipes — trigger: Phase D’s held-out gate on a
-  real task.
+- **Deferred:** model-proposed recipes — trigger: a real task needs a law the
+  trace gate can admit.
 - **Deferred:** broader books — trigger: a book adds instances to an existing
   fold or a new law that predicts held-out tasks.
 
@@ -130,8 +152,9 @@ in a sandbox, observes the files, validates the plan, and reports success or a
 specific failure. A successful trace can be folded into a general action law
 that predicts held-out tasks.
 
-**Status:** met for the project-setup and git slices. The ask → plan → confirm →
-execute → validate → learn loop is working; 217 workspace tests pass.
+**Status:** met for the project-setup, git, and Python venv slices. The ask →
+plan → confirm → execute → validate → learn → admit → plan loop is working; 218
+workspace tests pass.
 
 ## Do not
 

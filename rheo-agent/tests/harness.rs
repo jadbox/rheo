@@ -146,3 +146,84 @@ fn traces_fold_into_a_law_and_predict_heldout() {
     assert!(stdout.contains("heldout=3/3"), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn learned_action_is_admitted_and_plans_a_third_task() {
+    let root = sandbox("python");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("sandbox");
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/gold/python-seed.rhl");
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/gold/python-base.rhl");
+    let mut traces = Vec::new();
+    for name in ["one", "two", "held"] {
+        let trace = root.join(format!("{name}.trace"));
+        let output = Command::new(binary)
+            .arg("run")
+            .arg(&seed)
+            .arg("--goal")
+            .arg("init_python_venv")
+            .arg("--root")
+            .arg(&root)
+            .arg("--name")
+            .arg(name)
+            .arg("--yes")
+            .arg("--trace")
+            .arg(&trace)
+            .output()
+            .expect("seed run");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        traces.push(trace);
+    }
+    let learned = root.join("python-learned.rhl");
+    let learn = Command::new(binary)
+        .arg("learn")
+        .arg(&traces[0])
+        .arg(&traces[1])
+        .arg("--heldout")
+        .arg(&traces[2])
+        .arg("--admit")
+        .arg(&base)
+        .arg("--out")
+        .arg(&learned)
+        .arg("--action")
+        .arg("venv_py")
+        .arg("--name")
+        .arg("py_demo")
+        .output()
+        .expect("learn");
+    let stdout = String::from_utf8_lossy(&learn.stdout);
+    assert_eq!(learn.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("law venv_py: python3 -m venv .venv"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("heldout=1/1"), "{stdout}");
+    assert!(stdout.contains("admitted venv_py"), "{stdout}");
+
+    let run_root = root.join("learned");
+    let run = Command::new(binary)
+        .arg("run")
+        .arg(&learned)
+        .arg("--goal")
+        .arg("init_python_venv")
+        .arg("--root")
+        .arg(&run_root)
+        .arg("--yes")
+        .output()
+        .expect("learned run");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("observe c_venv_py (dir .venv): yes"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("plan valid"), "{stdout}");
+    assert!(run_root.join(".venv").is_dir());
+    let _ = std::fs::remove_dir_all(&root);
+}

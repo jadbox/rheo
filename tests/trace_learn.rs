@@ -3,9 +3,9 @@
 
 use rheo_reason::trace::{Trace, learn, learn_with_heldout};
 
-const DEMO: &str = "# trace\ngoal\trun_rust_project\nname\tdemo\nvalid\t1\nstep\tcargo_new_hello\tcargo new demo\tdir:demo|file:demo/Cargo.toml|file:demo/src/main.rs\trust:p12\nstep\tcd_hello\tcd demo\tcwd:demo\tbash:p55\nstep\tcargo_run_hello\tcargo run\texit:0\trust:p14\n";
-const ALPHA: &str = "# trace\ngoal\trun_rust_project\nname\talpha\nvalid\t1\nstep\tcargo_new_hello\tcargo new alpha\tdir:alpha|file:alpha/Cargo.toml|file:alpha/src/main.rs\trust:p12\nstep\tcd_hello\tcd alpha\tcwd:alpha\tbash:p55\nstep\tcargo_run_hello\tcargo run\texit:0\trust:p14\n";
-const BETA: &str = "# trace\ngoal\trun_rust_project\nname\tbeta\nvalid\t1\nstep\tcargo_new_hello\tcargo new beta\tdir:beta|file:beta/Cargo.toml|file:beta/src/main.rs\trust:p12\nstep\tcd_hello\tcd beta\tcwd:beta\tbash:p55\nstep\tcargo_run_hello\tcargo run\texit:0\trust:p14\n";
+const DEMO: &str = "# trace\ngoal\trun_rust_project\nname\tdemo\nvalid\t1\nstep\tcargo_new_hello\tcargo new demo\tc_absent_hello,c_tool_cargo\tc_dir_hello:dir:demo|c_manifest_hello:file:demo/Cargo.toml|c_source_hello:file:demo/src/main.rs\trust:p12\nstep\tcd_hello\tcd demo\tc_dir_hello\tc_cwd_hello:cwd:demo\tbash:p55\nstep\tcargo_run_hello\tcargo run\tc_cwd_hello,c_manifest_hello,c_source_hello,c_tool_cargo\tc_ran_hello:exit:0\trust:p14\n";
+const ALPHA: &str = "# trace\ngoal\trun_rust_project\nname\talpha\nvalid\t1\nstep\tcargo_new_hello\tcargo new alpha\tc_absent_hello,c_tool_cargo\tc_dir_hello:dir:alpha|c_manifest_hello:file:alpha/Cargo.toml|c_source_hello:file:alpha/src/main.rs\trust:p12\nstep\tcd_hello\tcd alpha\tc_dir_hello\tc_cwd_hello:cwd:alpha\tbash:p55\nstep\tcargo_run_hello\tcargo run\tc_cwd_hello,c_manifest_hello,c_source_hello,c_tool_cargo\tc_ran_hello:exit:0\trust:p14\n";
+const BETA: &str = "# trace\ngoal\trun_rust_project\nname\tbeta\nvalid\t1\nstep\tcargo_new_hello\tcargo new beta\tc_absent_hello,c_tool_cargo\tc_dir_hello:dir:beta|c_manifest_hello:file:beta/Cargo.toml|c_source_hello:file:beta/src/main.rs\trust:p12\nstep\tcd_hello\tcd beta\tc_dir_hello\tc_cwd_hello:cwd:beta\tbash:p55\nstep\tcargo_run_hello\tcargo run\tc_cwd_hello,c_manifest_hello,c_source_hello,c_tool_cargo\tc_ran_hello:exit:0\trust:p14\n";
 
 #[test]
 fn two_traces_fold_and_predict_heldout() {

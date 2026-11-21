@@ -1436,6 +1436,24 @@ schema. The candidate is admitted only if:
 A candidate that fails stays a hypothesis. Correlation is not a bridge; “both
 books mention path” is not `creates`.
 
+**Admission.** A learned law can be written into a catalog:
+`rheo-agent learn ... --admit <base> --out <catalog> --action <name>`. The base
+contains no hand-authored action. The Python venv slice demonstrates the loop:
+
+```text
+law venv_py: python3 -m venv .venv -> dir:.venv  support=2 spans=python:cli
+learn: laws=1 heldout=1/1
+admitted venv_py into python-learned.rhl
+
+plan: init_python_venv
+  1. python3 -m venv .venv  [python:cli]
+observe c_venv_py (dir .venv): yes
+plan valid: all predicted effects observed
+```
+
+The action was learned from two named traces, predicted a held-out trace, and
+planned a third task without a hand-authored `venv_py` in the base catalog.
+
 ### Safety and authority
 
 - `rheo-reason` remains CPU-only and does not execute processes.
@@ -1479,7 +1497,8 @@ learn: laws=3 heldout=3/3
 
 The git slice reuses the same `requires`/`creates`/`before` schema with
 `mkdir`, `cd`, and `git init`; the project slice validates `cargo new`,
-`cd`, `cargo run` and observes `Hello, world!`.
+`cd`, `cargo run` and observes `Hello, world!`. The Python venv slice learns
+`venv_py` from traces, admits it into a base catalog, and validates `.venv`.
 
 Boundary: one bounded planner, one catalog-driven slice, no Rust/shell parser,
 no network sandbox, no model authority. The optional model phrasing and folded

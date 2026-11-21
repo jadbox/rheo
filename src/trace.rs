@@ -9,6 +9,7 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservedEffect {
+    pub condition: String,
     pub kind: String,
     pub value: String,
 }
@@ -17,6 +18,7 @@ pub struct ObservedEffect {
 pub struct TraceStep {
     pub action: String,
     pub command: String,
+    pub requires: Vec<String>,
     pub effects: Vec<ObservedEffect>,
     pub span: String,
 }
@@ -33,6 +35,7 @@ pub struct Trace {
 pub struct Law {
     pub action: String,
     pub command_template: String,
+    pub requires_template: Vec<String>,
     pub effects_template: Vec<ObservedEffect>,
     pub support: usize,
     pub spans: BTreeSet<String>,
@@ -80,15 +83,25 @@ impl Trace {
                 Some("goal") if fields.len() == 2 => goal = Some(fields[1].to_string()),
                 Some("name") if fields.len() == 2 => name = Some(fields[1].to_string()),
                 Some("valid") if fields.len() == 2 => valid = fields[1] == "1",
-                Some("step") if fields.len() == 5 => {
-                    let effects = fields[3]
+                Some("step") if fields.len() == 6 => {
+                    let requires = fields[3]
+                        .split(',')
+                        .filter(|condition| !condition.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                    let effects = fields[4]
                         .split('|')
                         .filter(|effect| !effect.is_empty())
                         .map(|effect| {
-                            let (kind, value) = effect
-                                .split_once(':')
-                                .ok_or_else(|| TraceError::BadEffect(effect.to_string()))?;
+                            let mut parts = effect.splitn(3, ':');
+                            let condition = parts.next().unwrap_or("");
+                            let kind = parts.next().unwrap_or("");
+                            let value = parts.next().unwrap_or("");
+                            if condition.is_empty() || kind.is_empty() || value.is_empty() {
+                                return Err(TraceError::BadEffect(effect.to_string()));
+                            }
                             Ok(ObservedEffect {
+                                condition: condition.to_string(),
                                 kind: kind.to_string(),
                                 value: value.to_string(),
                             })
@@ -97,8 +110,9 @@ impl Trace {
                     steps.push(TraceStep {
                         action: fields[1].to_string(),
                         command: fields[2].to_string(),
+                        requires,
                         effects,
-                        span: fields[4].to_string(),
+                        span: fields[5].to_string(),
                     });
                 }
                 _ => return Err(TraceError::BadLine(line.to_string())),
@@ -123,12 +137,16 @@ impl Trace {
             let effects = step
                 .effects
                 .iter()
-                .map(|effect| format!("{}:{}", effect.kind, effect.value))
+                .map(|effect| format!("{}:{}:{}", effect.condition, effect.kind, effect.value))
                 .collect::<Vec<_>>()
                 .join("|");
             text.push_str(&format!(
-                "step\t{}\t{}\t{}\t{}\n",
-                step.action, step.command, effects, step.span
+                "step\t{}\t{}\t{}\t{}\t{}\n",
+                step.action,
+                step.command,
+                step.requires.join(","),
+                effects,
+                step.span
             ));
         }
         text
@@ -143,10 +161,16 @@ fn step_law(name: &str, step: &TraceStep) -> Law {
     Law {
         action: step.action.clone(),
         command_template: template(&step.command, name),
+        requires_template: step
+            .requires
+            .iter()
+            .map(|condition| template(condition, name))
+            .collect(),
         effects_template: step
             .effects
             .iter()
             .map(|effect| ObservedEffect {
+                condition: template(&effect.condition, name),
                 kind: effect.kind.clone(),
                 value: template(&effect.value, name),
             })
@@ -197,11 +221,53 @@ pub fn predict(law: &Law, name: &str) -> (String, Vec<ObservedEffect>) {
         .effects_template
         .iter()
         .map(|effect| ObservedEffect {
+            condition: effect.condition.replace("{name}", name),
             kind: effect.kind.clone(),
             value: effect.value.replace("{name}", name),
         })
         .collect();
     (command, effects)
+}
+
+impl Law {
+    /// Render admitted law facts for a catalog. `name` fills `{name}` in the
+    /// command, preconditions, and effects.
+    pub fn catalog_facts(&self, name: &str) -> String {
+        let span = self
+            .spans
+            .iter()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| "learned".to_string());
+        let command = self
+            .command_template
+            .replace("{name}", name)
+            .replace('"', "\\\"");
+        let mut text = format!(
+            "fact @src(\"{span}\") action({}).\nfact @src(\"{span}\") command({}, \"{command}\").\n",
+            self.action, self.action
+        );
+        for condition in &self.requires_template {
+            text.push_str(&format!(
+                "fact @src(\"{span}\") requires({}, {}).\n",
+                self.action,
+                condition.replace("{name}", name)
+            ));
+        }
+        for effect in &self.effects_template {
+            let condition = effect.condition.replace("{name}", name);
+            let value = effect.value.replace("{name}", name).replace('"', "\\\"");
+            text.push_str(&format!(
+                "fact @src(\"{span}\") creates({}, {}).\n",
+                self.action, condition
+            ));
+            text.push_str(&format!(
+                "fact @src(\"{span}\") observe({}, {}, \"{value}\").\n",
+                condition, effect.kind
+            ));
+        }
+        text
+    }
 }
 
 pub fn learn_with_heldout(traces: &[Trace], heldout: &[Trace]) -> LearnReport {
@@ -215,7 +281,10 @@ pub fn learn_with_heldout(traces: &[Trace], heldout: &[Trace]) -> LearnReport {
             };
             heldout_total += 1;
             let (command, effects) = predict(law, &trace.name);
-            if command == step.command && effects == step.effects {
+            if command == step.command
+                && effects == step.effects
+                && law.requires_template == step.requires
+            {
                 heldout_ok += 1;
             }
         }

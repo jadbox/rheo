@@ -99,7 +99,7 @@ Minimum set:
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, and trace learn 3/3. |
+| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, and learned `venv_py` admission/plan/validation. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -739,8 +739,21 @@ law cargo_run_hello: cargo run -> exit:0  support=2 spans=rust:p14
 learn: laws=3 heldout=3/3
 ```
 
-The git slice reuses the same schema with `mkdir`, `cd`, `git init`. See
-[`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md).
+The git slice reuses the same schema with `mkdir`, `cd`, `git init`. A learned
+Python venv action is admitted into a base catalog with no hand-authored action:
+
+```text
+law venv_py: python3 -m venv .venv -> dir:.venv  support=2 spans=python:cli
+learn: laws=1 heldout=1/1
+admitted venv_py into python-learned.rhl
+plan: init_python_venv
+  1. python3 -m venv .venv  [python:cli]
+observe c_venv_py (dir .venv): yes
+plan valid: all predicted effects observed
+```
+
+See [`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md) and
+[`decisions/0054-learned-action.md`](./decisions/0054-learned-action.md).
 
 ## Fold/unfold view (Phase 9)
 
