@@ -4,13 +4,14 @@
 The archive carries the full R0–R7 history, the Dzogchen corpus, scope
 composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 
-**Status:** v0.1 measured baseline. **194 tests** (66 unit + 128 integration),
+**Status:** v0.1 measured baseline. **198 tests** (66 unit + 132 integration),
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** Phase 1, 2, 4, 5, 7 done; **Phase 8 active** (decision-table
-optimizer); Phase 3 (GA) and Phase 6 (Rust parser) deferred with named triggers.
+**Plan state:** Phase 1, 2, 4, 5, 7, 8 done; Phase 3 (GA) and Phase 6 (Rust
+parser) deferred with named triggers. The current plan is complete at the
+measured boundary.
 
 ## Recommendation: one experiment, two conditional branches
 
@@ -180,7 +181,7 @@ checks; nesting `%5` inside `%3` is correct and costs **30**. This is decision
 logic, not code rewriting. `tests/gold/fizzbuzz.rhl`, `tests/fizzbuzz.rs`; record
 `docs/decisions/0050-fizzbuzz.md`.
 
-### Phase 8 (active) — decision-table optimizer
+### Phase 8 (done) — decision-table optimizer
 
 The next consumer is a proof-carrying optimizer for pure finite decision tables,
 not a Rust parser. FizzBuzz is the existence proof; the optimizer must propose a
@@ -192,15 +193,26 @@ better table, not just check one.
 **Refusal:** incomplete classes, impure/unknown conditions, or search beyond the
 bound.
 
-- [ ] Define the table format: classes, conditions, outputs, cost.
-- [ ] Implement bounded candidate search for 3 conditions.
-- [ ] Prove equivalence over every class; reject dead branches.
-- [ ] Reproduce FizzBuzz: naive dead, flat 47, nested 30; optimizer returns 30
-      with a proof.
-- [ ] Add a second table (4 conditions or a non-FizzBuzz decision) and measure
-      search growth.
-- [ ] Refuse incomplete classes and impure/unknown conditions.
-- [ ] Only then revisit the Rust parser as a front-end to the optimizer.
+- [x] Define the table format: classes, conditions, outputs, cost.
+- [x] Implement bounded candidate search for 3 conditions.
+- [x] Prove equivalence over every class; reject dead branches.
+- [x] Reproduce FizzBuzz: optimizer returns **30** checks with a proof;
+      naive flat 41, reordered 47.
+- [x] Add a second table (4 conditions, 16 classes) and measure search growth:
+      **8** candidates FizzBuzz, **282** access.
+- [x] Refuse incomplete classes and search-bound overflow.
+- [ ] Revisit the Rust parser as a front-end to the optimizer (deferred).
+
+```text
+table optimizer: fizzbuzz classes=15 total=30 max=2 candidates=8
+  decision=c3?(c15?(fizzbuzz:fizz):c5?(buzz:number))
+table optimizer: access classes=16 total=30 max=4 candidates=282
+  decision=banned?(deny:admin?(allow:member?(allow:owner?(allow:deny))))
+```
+
+`tests/gold/fizzbuzz.table`, `tests/gold/access.table`,
+`tests/table_optimizer.rs`; record
+`docs/decisions/0051-decision-table-optimizer.md`.
 
 Falsifier: no candidate beats the hand-written nested table; the optimizer
 returns a table that disagrees on a class; the proof is larger than the benefit;
@@ -257,6 +269,7 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | Rust boundary | 20 facts, 9 rules, 29/29 spans; 7/7 rustc agreement (4 accept, 3 reject); one new general rule; 0 per-snippet rules |
 | Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; Rust 20/20 verdicts speak; every sentence has a proof root and page span |
 | FizzBuzz | 91 facts, 19 rules, 16 queries; naive dead 15 branch; checks naive 41, flat 47, nested 30; 15/15 equivalence |
+| Table optimizer | FizzBuzz **30** checks (8 candidates); access **30** (282 candidates); proof verifies every class and branch; incomplete and bounded inputs refuse |
 
 ## Do not
 

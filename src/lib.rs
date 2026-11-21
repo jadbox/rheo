@@ -27,6 +27,7 @@ pub mod reason;
 pub mod retrieval;
 pub mod rheom;
 pub mod syntax;
+pub mod table;
 pub mod translator;
 
 pub use aliases::TermAliases;

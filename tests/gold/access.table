@@ -1,0 +1,17 @@
+conditions	banned	admin	owner	member
+a00	deny	0	0	0	0
+a01	allow	0	0	0	1
+a02	allow	0	0	1	0
+a03	allow	0	0	1	1
+a04	allow	0	1	0	0
+a05	allow	0	1	0	1
+a06	allow	0	1	1	0
+a07	allow	0	1	1	1
+a08	deny	1	0	0	0
+a09	deny	1	0	0	1
+a10	deny	1	0	1	0
+a11	deny	1	0	1	1
+a12	deny	1	1	0	0
+a13	deny	1	1	0	1
+a14	deny	1	1	1	0
+a15	deny	1	1	1	1

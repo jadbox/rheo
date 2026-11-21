@@ -62,6 +62,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Rust boundary | **20 facts + 9 rules + 7 adversarial snippets**; **7/7** rustc agreement (4 accept, 3 reject), **29/29** spans; one new general rule, 0 per-snippet rules |
 | Voice coverage | **95/95** proven answers speak with a proof root and page span; **36/36** unknown answers stay silent across six slices; Rust **20/20** public verdicts speak |
 | FizzBuzz logic | Naive **dead 15 branch**; flat reorder **47** checks, nested **30**, both correct; **15/15** residue equivalence |
+| Table optimizer | Proof-carrying search over pure finite tables; FizzBuzz **30** checks, access **30** on 4 conditions; incomplete and bounded inputs refuse |
 | Two-domain composition | Rust + Dzogchen: **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
@@ -509,14 +510,18 @@ the dead branch, the 15/15 equivalence, and the check counts. This is hand-lower
 decision logic, not code rewriting. See
 [`decisions/0050-fizzbuzz.md`](./decisions/0050-fizzbuzz.md).
 
-The next consumer is a **decision-table optimizer** for pure finite conditions.
-Given a reference table, it searches bounded ordered lists and binary decision
-trees, keeps only candidates with the same output on every class and no dead
-branch, and minimizes unit condition evaluations. FizzBuzz is the first gate:
-the optimizer must find the 30-check nested table, not merely check it. Unit
-checks are a proxy, not wall-clock time; impure or incomplete inputs refuse.
-The Rust parser is deferred until this optimizer proves useful on FizzBuzz plus
-one more table. See
+The **decision-table optimizer** is implemented. It searches bounded ordered
+lists and binary decision trees, keeps only candidates that agree on every class
+and have no dead branch, and minimizes unit condition evaluations. FizzBuzz
+returns a **30**-check tree with a verified proof; a 4-condition, 16-class access
+table returns **30** checks with 282 candidates visited. Incomplete tables and
+search-bound overflow refuse. The proof records every class, output, path, and
+check count; `verify_decision` checks branch coverage. See
+[`decisions/0051-decision-table-optimizer.md`](./decisions/0051-decision-table-optimizer.md).
+
+Unit checks are a proxy, not wall-clock time; impure or incomplete inputs
+refuse. The optimizer is the consumer that justifies a future parser, not a
+replacement for one. The design argument is in
 [`brainstorming/2026-11-21-decision-table-optimizer.md`](./brainstorming/2026-11-21-decision-table-optimizer.md).
 
 A real Rust AST-to-facts lowering is **deferred**. It needs a parser or rustc

@@ -165,6 +165,9 @@ cargo test --test rust_voice_coverage -- --nocapture
 # FizzBuzz: dead naive branch, correct nested version, 30 vs 47 checks.
 cargo test --test fizzbuzz -- --nocapture
 
+# Table optimizer: FizzBuzz 30 checks with proof; access 4 conditions.
+cargo test --test table_optimizer -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

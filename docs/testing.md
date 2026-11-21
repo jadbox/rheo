@@ -94,6 +94,7 @@ Minimum set:
 | `tests/voice_coverage.rs` | Data voice coverage over six Dzogchen slices: 95/95 proven answers speak with a proof root and page span; 36/36 unknown answers stay silent. |
 | `tests/rust_voice_coverage.rs` | Rust voice coverage over the base and boundary probes: 20/20 public verdicts speak (10 accepted, 10 rejected) with `rust:p…` spans. |
 | `tests/fizzbuzz.rs` | FizzBuzz decision logic: 91 facts, 19 rules, 16 queries; naive 15 branch is dead; checks naive 41, flat reorder 47, nested 30; 15/15 equivalence. |
+| `tests/table_optimizer.rs` | Proof-carrying table optimizer: FizzBuzz 30 checks with proof (8 candidates); access 30 on 4 conditions (282 candidates); incomplete and bound-exceeded inputs refuse. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -709,6 +710,22 @@ rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
 ```
 
 See [`decisions/0048-voice-coverage.md`](./decisions/0048-voice-coverage.md).
+
+## Table optimizer (Phase 8)
+
+`src/table.rs` searches ordered lists and binary trees for pure finite tables,
+verifies every class and branch, and minimizes unit condition evaluations.
+
+```text
+$ cargo test --test table_optimizer -- --nocapture
+table optimizer: fizzbuzz classes=15 total=30 max=2 candidates=8
+  decision=c3?(c15?(fizzbuzz:fizz):c5?(buzz:number))
+table optimizer: access classes=16 total=30 max=4 candidates=282
+  decision=banned?(deny:admin?(allow:member?(allow:owner?(allow:deny))))
+```
+
+Incomplete tables refuse; `max_candidates=1` returns `BoundExceeded`. See
+[`decisions/0051-decision-table-optimizer.md`](./decisions/0051-decision-table-optimizer.md).
 
 ## FizzBuzz logic (Phase 7)
 

@@ -1,0 +1,16 @@
+conditions	c3	c5	c15
+r0	fizzbuzz	1	1	1
+r1	number	0	0	0
+r2	number	0	0	0
+r3	fizz	1	0	0
+r4	number	0	0	0
+r5	buzz	0	1	0
+r6	fizz	1	0	0
+r7	number	0	0	0
+r8	number	0	0	0
+r9	fizz	1	0	0
+r10	buzz	0	1	0
+r11	number	0	0	0
+r12	fizz	1	0	0
+r13	number	0	0	0
+r14	number	0	0	0
