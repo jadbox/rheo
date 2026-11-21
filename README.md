@@ -8,71 +8,33 @@ binary and translator layer: it turns a book or manual into clauses, admits
 only gated candidates, and answers queries against the engine. The engine has
 no learned weights; the translator is measured separately.
 
-**Status:** v0.1 baseline. The flat reasoner, intervals, retraction, branches,
-scale join, `.rheom` certificates, `check`, JSON/proof output, retrieval controls,
-and the closed-lexicon translator gold are measured. The materialized table is
-the only query path; R4.1 lazy/BM25/BFS were measured and the lazy path deleted.
-R4.2 is complete: 10k peak RSS is **46.9–47.4 MB** memory-only and **47.7–48.1 MB**
-with the broad query/truth harness. R6.1 held-out translation is measured:
-**P=R=F1=1.0000** on 70 covered atoms, **57/57** refusals, **70/70** spans, and
-**55/55** engine oracle clauses. R2 unit propagation is measured: **132** guards,
-join nodes **19,283 → 2,117 (9.11×)**, pointwise/state equal, **67/67** proof
-steps. R3.2's lazy `BranchView` drops 100 held branches from **1.84 GiB to 4 KB** at
-identical state/proof hashes. R3.2b shared assumption pages cut 100 affected
-branches from **1.946 GB / 90.41 ms** per branch to **0–16 KB / 0.109 µs**
-creation, with peak RSS **40.4×** lower and state/pointwise/proof hashes equal
-to a full rebuild; retraction and negation stay on the snapshot. Proof roots are canonical: all rule supports are kept, and rule order does not change the root signature. R6.2's
-deterministic gate and local Qwen3VL-8B proposer each cover the **12/12**
-previously uncovered records with **5/5** undefined refusals and gate P/R
-**1.0000**. Predicate-local retraction is
-measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/pointwise/proof
-hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
-at parse time. The real-text HTML5 paraphrase corpus preserves state/pointwise
-under compaction (rule 2.67×, body 2.75×, clause 2.16×). Stratified
-negation-as-failure is implemented with an explicit `closed predicate/arity.` declaration; negative dependency cycles are rejected and branch assumptions are labelled `Hypothesized` with `Hypothetical` consequences, leaving `Predicted` for actual forecasts;
-the `.rheom` checker re-checks absence. Declared-sort validation refuses
-undeclared predicate sorts and cross-sort constants/variables. Quoted constants
-with escapes round-trip through canonical keys and `.rheom`. Schema errors cite
-their physical source lines. The 20-program R0 gold corpus checks 28 query
-answers and tiers, and 51 parser-refusal cases cover all 47 `ParseError` sites.
-Translator admission is explicit: candidate clauses are `Hypothesized` with a
-`Lexicon` or `Definitional` basis; the definitional gate is the proof obligation,
-unsupported proposals refuse with `GateRefused`, and only admitted clauses become
-`Observed`. Direct `translate`/`translate_open` still return admitted clauses.
-The argument corpus is measured on the engine and the translator: **32 facts +
-3 rules + 21 queries**, and a **37-record** translator gold (32 positive, 5
-refusals) at P=R=F1=1.0000 with **32/32** spans. Dev/held-out section split is
-19/19 and 13/13; the end-to-end engine recovers **21/21** answers. Provisional
-and definitive scope do not collide, and both `empty(room)` and `!empty(room)`
-are `Unknown`. The Dzogchen Introduction slice is measured over PDF pages
-14–17: **46 facts + 3 rules + 21 queries**, and a **51-record** translator gold
-(46 positive, 5 refusals) at P=R=F1=1.0000 with **46/46** spans; page split
-31/31 and 15/15, end-to-end **21/21**. The next Introduction slice, tantra as
-continuum and the two stages (pages 17–19), is **47 facts + 3 rules + 22
-queries** with a **52-record** translator gold at P=R=F1=1.0000, **47/47**
-spans and basis, page split 35/35 and 12/12, end-to-end **22/22**. The
-outer/inner tantras slice (pages 19–23) is **44 facts + 3 rules + 22 queries**
-with a **49-record** translator gold at P=R=F1=1.0000, **44/44** spans and
-basis, page split 10/10 and 34/34, end-to-end **22/22**. The three-inner-tantras
-slice (pages 23–26) is **45 facts + 3 rules + 22 queries** with a **50-record**
-translator gold at P=R=F1=1.0000, **45/45** spans and basis, page split 42/42
-and 3/3, end-to-end **22/22**. The Mengagde trainings slice (pages 45–46) is
-**39 facts + 3 rules + 22 queries** with a **44-record** translator gold at
-P=R=F1=1.0000, **39/39** spans and basis, page split 27/27 and 12/12,
-end-to-end **22/22**. The five-paths slice (pages 50–51) is **39 facts + 3 rules
-+ 22 queries** with a **52-record** translator gold at P=R=F1=1.0000, **47/47**
-spans and basis, page split 39/39 and 8/8, end-to-end **22/22**. The
-composition gate merges the argument seed and six Dzogchen slices into **300
-declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; the strict
-`asserts ∧ scopes ∧ holds` projection removes **70** false scope projections
-(509 → 439 facts, 209 → 139 inferred), with zero orphaned holds and **2/80**
-framing claims left unscoped. A lexicon-ablation safety gate removes five
-values: 11 affected records refuse, 33 unaffected stay exact, and the restored
-baseline is **49/49**; no false accepts. A withheld-vocabulary
-gate then recovers **5/5** source-only values through a source-attested gate,
-refuses **4/4** unattested probes, and has zero false accepts. The
-counterfactual audit demo is end-to-end:
-`scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
+## What rheo-llm is
+
+Use it when you need an answer from a document that you can **audit and
+defend**, not a fluent guess. `rheo-llm` turns a PDF into a document-local
+ledger of entities, events, roles, claims, and spans; compiles a question into
+a query over that finite closure; and returns cited rows with a proof, or
+`Unknown` when the missing link is absent. It is built for high-stakes reading:
+every admitted fact has a source span, every inference is labelled, and a wrong
+answer can be traced. A candidate reader may propose parses, but a deterministic
+gate admits only source-attested facts; there are no learned weights in the
+default path and no free-form generated answer.
+
+It is not an LLM, a pure NLP pipeline, a proof assistant, or Prolog:
+
+| System | What it gives | Where rheo-llm differs |
+| --- | --- | --- |
+| LLM | Fluent text from learned weights | No token prediction in the answer path. Facts are admitted by a gate; answers are rows plus a proof; unknown abstains. |
+| Pure NLP | Segmentation, NER, POS, parses | NLP proposes candidates. The ledger, closure, intervals, retraction, branches, and `.rheom` certificate decide what is admitted and what follows. |
+| Lean | Interactive formal proofs with dependent types and tactics | Not a general theorem prover. Proofs are provenance DAGs over extracted discourse facts, with intervals, retraction, and a checked certificate. |
+| Prolog | Logic programming with unification, backtracking, cut, and arbitrary terms | Function-free Datalog shape; no unification search, cut, or backtracking. The finite materialized closure is the query path; negation is stratified; every step is checkable. |
+| RAG / vector search | Retrieval followed by generation | No embeddings in the default path. The answer is an exact set of admitted rows with page spans, not a generated paragraph. |
+
+The practical difference is the ledger: one schema for facts, events, time,
+scope, provenance, and inference; a query is an observer over that ledger; and
+a proof or certificate is its shadow.
+
+**Status:** v0.1 baseline. The engine, `.rheom` certificates, dynamic reader, and Dune proof-carrying ask are measured; current gates, limits, and deferred work live in [`tasks.md`](./tasks.md).
 
 ## Quick start
 
@@ -363,6 +325,15 @@ cargo run -p rheo-read --bin rheo-read -- --patterns --text book.txt \
 cargo run -p rheo-read --bin rheo-read -- --review --text book.txt \
     --roster characters.tsv --decisions decisions.tsv --out /tmp/review \
     --wordnet training/lexicons/wordnet-3.1/dict
+
+# No profile: index the document, build the event graph, ask.
+cargo run -q -p rheo-read --bin rheo-read -- --ask \
+    --text /tmp/dune.txt --question "who was possessed in the story?" \
+    --roster corpora/profiles/dune/characters.tsv \
+    --wordnet training/lexicons/wordnet-3.1/dict
+
+# Answer: Alia — p79, with proof e_possess_79 and agent=Baron Harkonnen.
+# Unknowns refuse: "what wisdom is most given?" -> no attested give event.
 ```
 
 K1 generates noun-phrase candidates with WordNet/VerbNet cue expansion and sends
@@ -374,6 +345,7 @@ profile relation, event, roles, and narrative facts; `ask` answers the new
 question. See
 [`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md)
 and [`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md).
+The no-profile path is [`0064-dynamic-book-ask.md`](./docs/decisions/0064-dynamic-book-ask.md).
 
 See [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) for the CLI
 boundary.

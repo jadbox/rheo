@@ -427,17 +427,25 @@ pub(crate) fn pages(text: &str) -> Vec<Page> {
 pub(crate) fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0usize;
-    let mut iter = text.char_indices().peekable();
-    while let Some((index, ch)) = iter.next() {
-        if matches!(ch, '.' | '!' | '?') {
-            let next = iter.peek().map(|(_, next)| *next);
-            if next.is_none() || next.is_some_and(char::is_whitespace) {
-                let sentence = text[start..=index].trim();
-                if !sentence.is_empty() {
-                    out.push(sentence.to_string());
-                }
-                start = index + ch.len_utf8();
+    for (index, ch) in text.char_indices() {
+        if !matches!(ch, '.' | '!' | '?') {
+            continue;
+        }
+        let mut end = index + ch.len_utf8();
+        while let Some(next) = text[end..].chars().next() {
+            if matches!(next, '"' | '\'' | ')' | ']') {
+                end += next.len_utf8();
+            } else {
+                break;
             }
+        }
+        let next = text[end..].chars().next();
+        if next.is_none() || next.is_some_and(char::is_whitespace) {
+            let sentence = text[start..end].trim();
+            if !sentence.is_empty() {
+                out.push(sentence.to_string());
+            }
+            start = end;
         }
     }
     let tail = text[start..].trim();

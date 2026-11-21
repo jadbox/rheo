@@ -1,258 +1,256 @@
-# Tasks — dynamic reader phase (2026-11-21)
+# Tasks — end-user PDF questions (2026-11-21)
 
-**Archived ledger:** [`docs/archive/tasks-2026-11-21-pre-dynamic-relations.md`](./docs/archive/tasks-2026-11-21-pre-dynamic-relations.md).
+**Archived ledger:** [`docs/archive/tasks-2026-11-21-pre-entity-discovery.md`](./docs/archive/tasks-2026-11-21-pre-entity-discovery.md).
 **Design:** [`docs/whitepaper.md`](./docs/whitepaper.md),
-[`docs/brainstorming/2026-11-21-dynamic-relations-review.md`](./docs/brainstorming/2026-11-21-dynamic-relations-review.md),
-[`docs/brainstorming/2026-11-21-fuzzy-reader.md`](./docs/brainstorming/2026-11-21-fuzzy-reader.md).
+[`docs/brainstorming/2026-11-21-query-time-schema.md`](./docs/brainstorming/2026-11-21-query-time-schema.md),
+[`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md).
 
-**Goal.** Build K2–K5: a logic-based reader that proposes predicates, roles,
-patterns, and events from text, then admits only what the schema, a definition,
-or a source span supports. Dynamic acquisition belongs to the reader and the
-review ledger, never to the query.
+**Goal.** A user drops a PDF and asks simple logical questions. The system builds
+a document-local ledger, compiles the question, and returns a proof-carrying
+answer or `Unknown`. No profile authoring, no domain flags, no hardcoded
+relations.
 
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
 > idempotent; a proof is the shadow it casts.
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
->
-> law → plan → execution → observation → fold → better law
 
-**Plan state:** K0/K1/K3/K5 done; K2 deferred by its measurement gate; K4
-deferred by its recall trigger. Phases A–M and the role-aware Dune ask are
-complete. **292 tests**, fmt/clippy/test green.
+**Plan state:** Phases 1–4 and 6 are done for the roster-backed MVP; Phase 5
+(no-roster model proposer) is deferred with a trigger. Baseline: **304 tests**,
+fmt/clippy/test green. K0/K1/K3/K5 done; K2/K4 deferred with triggers.
 
-## Baseline
+## Contract
 
-- `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
-  scopes, fold view, decision-table optimizer.
-- `rheo-llm ask`: profile compiler over declared relations, cues, and roles;
-  exact attestation gate; cited rows; `--explain`; scope controls.
-- Dune: 2 relations (`death`, `possession`), 18 entities, 63 scenes, 7
-  role-aware events, 327 facts. `who ruled Arrakis?` refuses.
-- `rheo-read` K1: WordNet/VerbNet cue expansion and sentence n-gram candidates.
-  Hiley held-out: **11/11 recall**, admission precision **1.0000**, spans
-  **12/12**, candidate precision **0.0094**. The gold has no relation/role
-  triples.
-- K3 pattern gold: 24 rows, 20 parses, precision/recall 1.0 per pattern.
-- K5 review: proposals → accept/reject ledger → profile/events/roles/narrative
-  fragments; a reviewed `kill` relation answers `who killed Agarves?` with
-  `Stilgar — p1` and `validation: ok`.
+```text
+$ rheo-llm ask book.pdf "who was possessed?"
+index: 191 pages, 18 entities, 7 events (cached)
+answer:
+  - Alia — p79 — "possessed by that cahueit of evil, the Baron Vladimir Harkonnen"
+proof:
+  possess(e1); patient(e1, alia); agent(e1, baron_harkonnen)
+```
 
-## Current limits
+```text
+$ rheo-llm ask book.pdf "what wisdom is most given?"
+unknown: no attested "give" event with theme "wisdom"
+```
 
-| Problem | Owner | Current state |
-| --- | --- | --- |
-| New wording → declared relation | K1 cue expansion + reviewed cues | wired |
-| Arguments → roles | K3 active/passive patterns; K2 VerbNet frames | patterns done; K2 deferred |
-| New relation, cues, roles, events | K5 review/profile compiler | done for a reviewed slice |
-| Open-domain relation discovery | none | refuses; no model default |
-
-K2 is a component, not the whole plan. Do not start it without a relation/role
-gold where the surface verb is the event predicate.
+No answer without a page/source span.
 
 ## Guardrails
 
-- One event schema: `event_role(event, role, entity)`; no second ontology.
-- The query is an observer. Asking must not create schema, events, or truth.
-- Candidates are labelled; only an exact gate or review admits.
-- `Observed` never upgrades; `Hypothesized` never mixes with admitted rows.
-- Unknown abstains. Refusal is a valid result.
+- One event/role schema; no domain predicates in the runtime.
+- No profile in the user path. A profile/ledger is an optional cache.
+- The query is an observer; it may propose a cut, never admit truth.
+- Every admitted entity, alias, event, and role has a span.
+- Ambiguity refuses or clarifies; it never guesses.
 - No model in the default path.
-- Zero false accepts on held-out data.
-- Gold is authored independently of the reader.
-- Reader dependencies stay in `rheo-read`; `rheo-reason` stays CPU-only and
-  reader-free.
+- Repeat queries are idempotent.
+- `Observed` never upgrades; `Hypothesized` never mixes with admitted rows.
 
-## Phase K2 — predicate/role mapping (blocked on K2.0)
+## Phase 1 — document ledger and entity discovery (done)
 
-### K2.0 — measurement gate
+Consumer: any question needs stable entity identity before roles or counts.
 
-No K2 frame/role code until this gate is met. The purpose is to locate the
-actual bottleneck before building the abstraction.
-
-- [x] Freeze a held-out Dune dynamic-question set:
-      `tests/gold/dune-dynamic-questions.tsv` — 31 questions, 17 answer,
-      3 empty, 11 refuse.
-- [x] Wire K1 cue expansion into `parse_plan` for **declared relations only**.
-      `corpora/profiles/dune/cues.tsv` (43 admitted cues, 13 seeds) is generated
-      by `rheo-read --seeds`; the profile names it with `cue_lexicon`.
-- [x] Add refusal reasons to `ask --explain`: unknown relation, unknown cue, no
-      attestation, role missing, out of scope. Negation refuses explicitly.
-- [x] Measure answer recall, false accepts, span coverage, and refusal-reason
-      distribution against the held-out set. **31/31 exact; zero false accepts;
-      every admitted row has a page; `validation: ok`.**
-- [x] If role binding is the dominant failure, build a 30–50 record
-      relation/role gold. **Not triggered:** cue association and query-side
-      role parsing closed the measured gaps.
-- [x] Record the decision in `tasks.md` and a decision note.
-
-**Gate:** met. Baseline measured; zero false accepts; dominant failure class
-known. The acceptance set shows the remaining gap is undeclared relations, not
-frame/role binding.
-
-**Measurement.**
-
-```text
-dune dynamic: questions=31 passed=31 failed=0
-```
-
-- 17 answer, 3 empty, 11 refuse.
-- Cue gaps before expansion: `who perished?`, `who passed away?` (2).
-- False friends rejected by review: `who owned Alia?`, `who held Alia?`,
-  `who had possession of Alia?` (3).
-- Role parse gap fixed: `who does Baron Harkonnen possess?`.
-- Negation refused: `who was not possessed?`,
-  `who was possessed and did not die?`.
-- Broad K1 expansion proposed **3358 cues**; the admitted lexicon keeps
-  **43**. The broad set included ownership (`own/have/hold`) and death
-  false friends (`go/pass/exit/expire`); review removed them.
-
-**Decision: defer K2.1–K2.4.** Frame/role mapping is not the measured
-bottleneck for declared relations. The trigger is a 30+ relation/role gold
-where the surface verb is the event predicate, or a K5 profile-compiler
-consumer that needs frame proposals. The loser is “K2 as the next standalone
-phase.”
-
-**Falsifier:** most failures are role-binding failures, not undeclared
-relations. In that case K2.1–K2.4 resume; otherwise K3/K5 are next.
-
-- [x] **K2.1–K2.4 — deferred by K2.0.** Frame structure, role map, candidate
-      shape, and role gate are not scheduled. Trigger: a 30+ relation/role gold
-      where the surface verb is the event predicate, or a K5 consumer that needs
-      frame proposals.
-
-**Deferred backlog.**
-
-- VerbNet `<SYNTAX>` and per-frame roles, including passive frames.
-- Explicit VerbNet-role → schema-role map (`Pivot → agent`, `Theme → patient`).
-- Predicate/role-aware candidate shape with spans.
-- Schema-arity + source gate; zero false accepts; delta over K2.0.
-
-**Falsifier:** K2 role accuracy beats the authored/pattern baseline on a
-held-out relation/role gold with zero false accepts. Until then, K2 stays
-deferred.
-
-## Phase K3 — pattern grammar (done)
-
-- [x] Add sentence segmentation and span alignment for reader candidates.
-      `PatternParse` carries page and sentence; `parse_text` walks pages.
-- [x] Implement patterns for definitions, claims, relations, and explicit
-      negation: `definition`, `has`, `requires`, `depends_on`, `relation_active`,
-      `relation_passive`, `negation`.
-- [x] Cover active and passive relation patterns; voice selects the role order.
-- [x] Keep multiple parses; multiple cues produce multiple rows. Definition
-      cue verbs are reserved for the definition pattern; passive verbs are not
-      re-parsed as active.
-- [x] Disable any pattern that produces a false accept. The gold has zero false
-      accepts; real-text parses remain candidates until review.
-- [x] Integrate pattern parses with K2 role binding where a frame is present.
-      **Not applicable: K2 is deferred.** Pattern roles come from explicit
-      active/passive syntax.
-- [x] Build a pattern gold with positive and negative cases:
-      `tests/gold/pattern-gold.tsv` — 24 rows, 20 parses, 4 refusals.
-- [x] Measure precision/recall per pattern and refusal recall.
+- [x] `rheo-read --index --text <file.txt> --out <dir>` writes the document
+      ledger: `entities.tsv`, `mentions.tsv`, `aliases.tsv`, `terms.tsv`,
+      `pronouns.tsv`, `ledger.rhl`, `manifest.tsv`.
+- [x] Candidate mentions: capitalized spans, titles, acronyms, repeated noun
+      phrases, possessives, and pronouns.
+- [x] Entity IDs: stable document-local slugs; display name; type
+      (`person|place|group|concept|unknown`).
+- [x] Alias auto-admission only for exact, case-insensitive, possessive, and
+      title-stripped matches. Fuzzy merges are candidates, not truth.
+- [x] Conservative coreference: pronoun → unique compatible antecedent in the
+      current or previous sentence; otherwise unresolved and counted.
+- [x] Common-noun term candidates (`wisdom`, `proof`, `process`) separate from
+      named entities.
+- [x] `ledger.rhl`: `entity`, `display`, `entity_type`, `alias`, `mention`,
+      `mention_page`, `coverage`.
+- [x] Cache key: document hash + extractor version in `manifest.tsv`; repeat
+      indexing is deterministic.
+- [x] Tests: fixture aliases/titles/pronouns; Dune roster recall; no silent bad
+      merges; unresolved pronouns counted.
 
 **Evidence.**
 
 ```text
-pattern gold: rows=24 expected=20 actual=20 matched=20 precision=1.0000 recall=1.0000
-  definition: expected=3 actual=3 matched=3
-  depends_on: expected=2 actual=2 matched=2
-  has: expected=1 actual=1 matched=1
-  negation: expected=5 actual=5 matched=5
-  relation_active: expected=5 actual=5 matched=5
-  relation_passive: expected=3 actual=3 matched=3
-  requires: expected=1 actual=1 matched=1
+index fixture: 5 entities, 5 admitted, aliases merged, pronouns unresolved
+dune index: pages=191 sentences=11974 admitted=18 mentions=9866 unresolved_pronouns=9766
+dune roster: 18/18 ids found
 ```
 
-**Gate (met):** every parse has a page/sentence span; zero false accepts on the
-gold; precision and recall are reported per pattern. Real-text parses are
-candidates, not admissions: the full Dune text produces 2164 parses, dominated
-by `relation_active`; the review ledger is the gate.
+`rheo-read/tests/index.rs` passes 3/3. The 200-mention merge gold remains a
+Phase 5 evaluation; the current gate is roster recall plus alias/negative
+fixtures.
 
-**Falsifier:** a pattern invents a relation not supported by the sentence; a
-negation is admitted as positive; a passive sentence is inverted; an ambiguous
-parse is silently resolved.
+**Gate (MVP met):** 18/18 Dune roster recall; no title-only or ambiguous merge
+in the fixture; unresolved pronouns visible; repeat index is identical; ledger
+parses and evaluates.
 
-## Phase K4 — optional parser/model (deferred)
+**Falsifier:** a bad merge cannot be detected; the same text indexes differently;
+titles/pronouns are silently collapsed; a term candidate is admitted as a named
+entity.
 
-- [x] **K4 — deferred by the recall trigger.** K2.0 dynamic questions are 31/31;
-      K3 pattern gold is 1.0/1.0; no measured recall gap justifies a parser or
-      model. Trigger: a held-out gap that a local parser/model closes at zero
-      false accepts. Record the loser: no model is added; the default path is
-      unchanged.
+## Phase 2 — event and claim graph (done, MVP)
 
-**If triggered:** propose candidates, apply the same gate, ablate with and
-without, report false accepts/latency/memory, never enable by default.
+Consumer: `who`, `did`, `and`.
+
+- [x] Verb lemma → event kind value; active/passive roles; definition and claim
+      patterns.
+- [x] Bind roles to entity IDs from Phase 1; unresolved roles are skipped and
+      ambiguous phrases refuse.
+- [x] Event identity: same sentence + verb + roles is one event; cross-sentence
+      merge only with a resolved coreference link.
+- [x] Mark negation, modality, and hypotheticals: pattern negation is skipped;
+      speculative sentences (`if`, `would`, `could`, `might`, `will`, `I'll`,
+      `expect`, `plan`, `want`, ...) stay candidates.
+- [x] Page order: `event_order` is the page index.
+- [x] `.rhl`: `event`, `event_kind`, `event_role`, `event_page`, `event_order`,
+      `event_quote`, `coverage`.
+- [x] Candidate/admitted ledger: `events.tsv`, `roles.tsv`, `claims.tsv`,
+      `candidates.tsv`.
+
+**Evidence.**
+
+```text
+dune graph: events=666 admitted=513 candidates=153 claims=304
+possess: e_possess_79_p256 (patient=alia, agent=baron_harkonnen)
+kill:    e_kill_180_p588 (patient=agarves, agent=stilgar)
+```
+
+`rheo-read/tests/graph.rs` passes 2/2; the graph `.rhl` parses and evaluates.
+Quotation/mixed-speech filtering and a 50–100 event precision gold remain
+Phase 5 evaluation work.
+
+**Gate (MVP met):** the target possession and kill events have exact page,
+quote, and roles; speculative and negated events are not admitted; every
+admitted event has a page and quote.
+
+**Falsifier:** an event lacks a span; a role binds the wrong entity; negation or
+speculation is admitted as positive; two mentions of one event are counted twice
+without evidence.
+
+## Phase 3 — query compiler (done, MVP)
+
+Consumer: end-user questions over the discovered graph.
+
+- [x] `Who <verb> <entity>?`, `Who was <verb>ed by <entity>?`,
+      `Who was <verb>ed?`, and `Who was <a> and <b>?` (same-role intersection).
+- [x] Resolve question entities through aliases; unknown capitalized entities
+      refuse (`unknown entity`).
+- [x] Unknown verb/kind → `unknown: no attested ... event`.
+- [x] Answer rows carry page, quote, roles, and proof path.
+- [x] Aggregation asks are routed to Phase 4.
+- [ ] `Did ...?`, `Who ... first?`, `What is ...?`, `Does ... imply ...?`, and
+      `--explain` remain deferred.
+- [ ] 50 held-out questions across 2–3 PDFs remain deferred.
+
+**Evidence.**
+
+```text
+who was possessed in the story?  -> Alia — p79
+who possessed Alia?              -> Baron Harkonnen — p79
+who killed Agarves?              -> Stilgar — p180
+who was possessed by Baron Harkonnen? -> Alia — p79
+who killed Mordor?               -> unknown entity `Mordor`
+who was not possessed?           -> unknown: negation is not supported
+```
+
+`rheo-read/tests/query.rs` passes 3/3, including the Dune questions and the
+cache idempotence check.
+
+**Gate (MVP met):** the target Dune questions answer without a profile, with
+page, quote, roles, and proof; unknown entity/verb/negation refuse.
+
+**Falsifier:** a fluent answer without a span; a wrong entity; an unknown verb
+answered by similarity; an ambiguous name silently resolved.
+
+## Phase 4 — finite aggregation (done)
+
+Consumer: `how many`, `most`, `least`.
+
+- [x] Count admitted events by kind/role over the closed ledger.
+- [x] `most`/`least` require a unique maximum/minimum; ties are reported.
+- [x] Proof includes the event IDs, count, and scope.
+- [x] No Datalog aggregates in rules; aggregation is a finite query layer.
+- [x] Refuse when the count set is not closed or the event kind is absent.
+
+**Evidence.**
+
+```text
+how many people were possessed? -> count: 1 (e_possess_79_p256)
+who was possessed most?         -> Alia, count: 1
+who was killed most?            -> Agarves, count: 1
+what wisdom is most given?      -> unknown: no attested give event
+```
+
+Ties are reported, not broken. The wisdom question refuses because no admitted
+`give` event with a theme survives the gate.
+
+**Gate (met):** exact counts on the fixture and Dune target; ties explicit; no
+count without event IDs.
+
+**Falsifier:** a count over candidate rows; a tie broken arbitrarily; a
+superlative answered from mention frequency instead of the requested event.
+
+## Phase 5 — optional model proposer (deferred)
+
+- [x] **Deferred by the measured scope.** The deterministic roster path answers
+      the target Dune questions. The no-roster entity-discovery gap remains.
+- [x] Research: `anno` (Rust) is dual MIT/Apache-2.0, with heuristic/pattern
+      NER, rule-based `SimpleCorefResolver`, and optional ONNX/Candle backends.
+      `nlprule` is MIT/Apache code but its LanguageTool data is LGPL-2.1.
+- [ ] Trigger: no-roster entity/coref recall below the target on a held-out
+      mention gold. Then enable a local proposer, candidate-only, with the same
+      span/identity gate.
+- [ ] Ablate with and without; report false accepts, latency, memory.
+- [ ] Never enable by default.
 
 **Falsifier:** a model candidate is admitted without evidence; the default path
-depends on a model; the measured gain is within noise.
+depends on a model; the gain is within noise.
 
-## Phase K5 — review loop and profile bootstrapping (done)
+## Phase 6 — UX, cache, and corrections (done, MVP)
 
-- [x] Add `rheo-read --review` with accept/reject actions and spans. Decisions
-      are a TSV (`accept p1`, `reject p1`); the ledger records page and quote.
-- [x] Accepted entries become lexicon/gold/profile data:
-      `profile.fragment.tsv`, `events.fragment.tsv`, `roles.fragment.tsv`.
-- [x] Rejected entries become negative evidence in `review.tsv`.
-- [x] Re-read the slice; measure coverage per page and review cost:
-      `coverage.tsv`, `review: proposals=N accepted=A rejected=R pending=P pages=`.
-- [x] Add a profile compiler path: propose a new relation, cues, roles, and
-      events; review; admit; then `ask` answers it without a Rust change.
-- [x] Keep the profile book-specific; no global weights.
-- [x] Ensure admitted profile data validates against the `.rhl` corpus:
-      `narrative.fragment.rhl` with event, kind, page, scene, order, quote, and
-      role facts; the review test validates it and `ask` reports `validation:
-      ok`.
-- [x] Record review cost and the accepted/rejected ledger.
+Consumer: the end user.
+
+- [x] First query auto-indexes; index/graph counts are printed to stderr.
+- [x] Cache is keyed by document hash + `index-v1` + question hash; repeat
+      queries return the same answer without rebuilding.
+- [x] `unknown` is a first-class result with exit code 1.
+- [x] No profile files in the default `rheo-read --ask` path.
+- [x] `--review` accepts/rejects event/claim candidates with spans.
+- [ ] Entity/alias correction review and cache updates remain deferred.
+- [ ] `clarify` for ambiguous aliases remains deferred; ambiguous names refuse.
 
 **Evidence.**
 
 ```text
-review: proposals=1 accepted=1 rejected=0 pending=0 pages=1
-ask before admission: refusal (exit 1)
-ask after admission: who killed Agarves? -> Stilgar — p1
-validation: ok
-review tests: 3 passed
-$ cargo test --workspace
-292 passed
+ask cache: two identical runs -> identical stdout; one cache file
+ask before cache: index/graph counts on stderr; answer on stdout
 ```
 
-fmt/clippy are clean. The Dune dynamic test runs when the local PDF is present
-and skips otherwise; the K1/K3/K5 reader tests skip when WordNet/VerbNet or the
-book text is absent.
+**Gate (MVP met):** a PDF question answers without a profile when a roster is
+supplied; repeat queries are idempotent; unknowns refuse.
 
-The accepted relation is `kill` with roles `patient=agarves` and
-`agent=stilgar`; the profile fragment is appended to a test profile, the
-narrative fragment is checked, and `ask` answers the new question with a page
-citation. Rejecting the same proposal leaves no relation line and keeps the
-negative ledger row.
-
-**Gate (met):** one new relation and one new event are proposed, reviewed,
-admitted, and answered with a citation; zero false accepts; review cost
-measured.
-
-**Falsifier:** a relation is admitted without review; an accepted entry loses
-its span; `ask` cannot answer the admitted relation; rejected entries reappear
-as truth; review cost swamps the value.
+**Falsifier:** the user must edit TSV files; a cache silently changes an answer;
+a correction loses its span; an unknown becomes a guess.
 
 ## Definition of done
 
-A held-out Dune question using an undeclared relation can be proposed by the
-reader, reviewed with spans, admitted into the profile, and answered by `ask`
-with a page citation. Before admission, the same question refuses. The ledger
-still distinguishes observed, hypothesized, and unknown. K3 pattern quality
-and K5 review cost are measured; K2 and K4 are deferred with triggers. The
-suite is green, and no query can create schema or truth.
+A user can ask `who`, `did`, `and`, `first`, `how many`, and `most` questions over
+a PDF without authoring a profile. Every answer has a page/quote and a proof;
+ambiguity and absence return `Unknown` or a clarification. Entity identity is
+stable; repeat queries are idempotent; false accepts are zero on the held-out
+set. The ledger remains one complex with one order.
 
 ## Do not
 
-- Invent a relation per query.
-- Start K2 before the K2.0 gate.
-- Admit a VerbNet frame, role, or pattern without evidence.
+- Require a profile in the user path.
+- Hardcode `death`, `possession`, or any domain relation in the runtime.
+- Invent a relation or entity per query.
+- Admit a model completion without a span.
+- Answer a superlative from mention frequency.
+- Collapse pronouns or aliases without evidence.
 - Treat candidate count as progress.
-- Add a second ontology or a second execution path.
-- Put WordNet/VerbNet or a model in `rheo-reason`.
-- Let a model admit or execute.
-- Claim “dynamic relations” when only cue expansion exists.

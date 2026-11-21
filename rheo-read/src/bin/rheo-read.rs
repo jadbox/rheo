@@ -7,7 +7,10 @@
 //! ```
 
 use rheo_read::cues;
+use rheo_read::graph;
+use rheo_read::index;
 use rheo_read::patterns;
+use rheo_read::query;
 use rheo_read::reader::{Reader, evaluate, load_gold, seed_verbs};
 use rheo_read::review;
 use rheo_read::verbnet::VerbNet;
@@ -32,6 +35,11 @@ fn run() -> Result<ExitCode, String> {
     let mut wordnet = None;
     let mut verbnet = None;
     let mut seeds = None;
+    let mut index_mode = false;
+    let mut graph_mode = false;
+    let mut ask_mode = false;
+    let mut question = None;
+    let mut cache = None;
     let mut patterns_mode = false;
     let mut review_mode = false;
     let mut roster = None;
@@ -74,6 +82,34 @@ fn run() -> Result<ExitCode, String> {
                 verbnet = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--verbnet` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--index" => {
+                index_mode = true;
+                index += 1;
+            }
+            "--graph" => {
+                graph_mode = true;
+                index += 1;
+            }
+            "--ask" => {
+                ask_mode = true;
+                index += 1;
+            }
+            "--question" => {
+                question = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--question` requires text".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--cache" => {
+                cache = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--cache` requires a directory".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -139,6 +175,82 @@ fn run() -> Result<ExitCode, String> {
             }
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
+    }
+    if index_mode {
+        let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
+        let out = out.ok_or_else(|| "`--index` requires `--out`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let roster = match roster {
+            Some(path) => Some(index::Roster::load(Path::new(&path))?),
+            None => None,
+        };
+        let report = index::build(&text, roster.as_ref());
+        report.write(Path::new(&out))?;
+        println!("{} out={out}", report.summary());
+        return Ok(ExitCode::SUCCESS);
+    }
+    if graph_mode {
+        let text = text.ok_or_else(|| "`--graph` requires `--text`".to_string())?;
+        let out = out.ok_or_else(|| "`--graph` requires `--out`".to_string())?;
+        let roster = roster.ok_or_else(|| "`--graph` requires `--roster`".to_string())?;
+        let wordnet = wordnet.ok_or_else(|| "`--graph` requires `--wordnet`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let roster = index::Roster::load(Path::new(&roster))?;
+        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let report = index::build(&text, Some(&roster));
+        report.write(Path::new(&out))?;
+        let graph = graph::build(&text, &report, &wordnet);
+        graph.write(Path::new(&out))?;
+        println!("{} out={out}", report.summary());
+        println!("{}", graph.summary());
+        return Ok(ExitCode::SUCCESS);
+    }
+    if ask_mode {
+        let text = text.ok_or_else(|| "`--ask` requires `--text`".to_string())?;
+        let question = question.ok_or_else(|| "`--ask` requires `--question`".to_string())?;
+        let roster = roster.ok_or_else(|| "`--ask` requires `--roster`".to_string())?;
+        let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let cache_dir = cache
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
+            })
+            .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+        let document_hash = index::document_hash(&text);
+        let question_hash = fnv(&question);
+        let cache_path = cache_dir.join(format!(
+            "{document_hash:016x}-index-v1-{question_hash:016x}.txt"
+        ));
+        if let Ok(answer) = std::fs::read_to_string(&cache_path) {
+            print!("{answer}");
+            return Ok(if answer.starts_with("unknown:") {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            });
+        }
+        let roster = index::Roster::load(Path::new(&roster))?;
+        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let report = index::build(&text, Some(&roster));
+        eprintln!("{}", report.summary());
+        let graph = graph::build(&text, &report, &wordnet);
+        eprintln!("{}", graph.summary());
+        let answer = match query::ask(&question, &report, &graph, &wordnet) {
+            Ok(answer) => answer,
+            Err(message) => format!("unknown: {message}\n"),
+        };
+        if let Some(parent) = cache_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&cache_path, &answer);
+        print!("{answer}");
+        if answer.starts_with("unknown:") {
+            return Ok(ExitCode::from(1));
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     if review_mode {
         let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
@@ -309,6 +421,15 @@ fn run() -> Result<ExitCode, String> {
     }
 }
 
+fn fnv(text: &str) -> u64 {
+    let mut hash = 1469598103934665603u64;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    hash
+}
+
 fn load_scenes(path: &Path) -> Result<std::collections::BTreeMap<usize, (String, usize)>, String> {
     let input =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -349,6 +470,11 @@ fn print_help() {
          --wordnet <dir> --verbnet <dir>\n\
          or:    rheo-read --seeds <seeds.tsv> --out <cues.tsv> \
          --wordnet <dir> --verbnet <dir>\n\
+         or:    rheo-read --index --text <file.txt> --out <dir> [--roster <characters.tsv>]\n\
+         or:    rheo-read --graph --text <file.txt> --out <dir> --roster <characters.tsv> \
+         --wordnet <dir>\n\
+         or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
+         --roster <characters.tsv> --wordnet <dir> [--cache <dir>]\n\
          or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
          [--verbs <file>]\n\
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \

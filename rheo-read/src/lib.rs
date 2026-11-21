@@ -5,7 +5,10 @@
 //! Every candidate goes through `rheo_reason::candidates::gate`.
 
 pub mod cues;
+pub mod graph;
+pub mod index;
 pub mod patterns;
+pub mod query;
 pub mod reader;
 pub mod review;
 pub mod verbnet;

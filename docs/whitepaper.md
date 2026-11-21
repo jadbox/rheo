@@ -1237,8 +1237,19 @@ narrative fragments; `ask` answers the new relation with a page citation and
 (VerbNet frame/role mapping) is deferred because role binding was not the
 measured bottleneck; trigger is a 30+ relation/role gold where the surface verb
 is the event predicate. K4 (parser/model) is deferred because no measured
-recall gap justifies it. `rheo-agent` remains a separate impure harness for
-action plans, sandbox execution, observations, and trace learning.
+recall gap justifies it.
+
+**No-profile document ask.** `rheo-read --index` builds a document-local
+ledger of entities, aliases, terms, mentions, and pronouns; `--graph` builds
+roster-bound events, roles, and claims; `--ask` compiles a question over that
+graph without a profile. On Dune: 18/18 roster entities, 666 candidate events /
+513 admitted, and target questions answer with page and proof (`who was
+possessed?` → Alia p79; `who killed Agarves?` → Stilgar p180). Counts and
+most/least carry event IDs; ties are reported; `what wisdom is most given?`
+refuses because no admitted `give` event with a theme survives. A roster is
+still required for stable identity; no-roster entity discovery and the optional
+model proposer remain Phase 5. `rheo-agent` remains a separate impure harness
+for action plans, sandbox execution, observations, and trace learning.
 
 Output is a proof tree with spans:
 

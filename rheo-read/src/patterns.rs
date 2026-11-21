@@ -248,6 +248,18 @@ fn relations(
         {
             continue;
         }
+        if index > 0 && tokens[index - 1] == "to" {
+            continue;
+        }
+        if index > 0
+            && matches!(
+                tokens[index - 1].as_str(),
+                "was" | "were" | "is" | "are" | "been" | "being"
+            )
+            && !tokens.iter().any(|token| token == "by")
+        {
+            continue;
+        }
         let subject = phrase(&tokens[..index], true);
         let object = phrase(&tokens[index + 1..], false);
         if subject.is_empty() || object.is_empty() {

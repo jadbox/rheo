@@ -8,6 +8,8 @@ pub struct WordNet {
     synonyms: BTreeMap<String, BTreeSet<String>>,
     synsets: BTreeMap<String, BTreeSet<String>>,
     exceptions: BTreeMap<String, String>,
+    verb_lemmas: BTreeSet<String>,
+    verb_forms: BTreeSet<String>,
     pub noun_synsets: usize,
     pub verb_synsets: usize,
     pub lemmas: usize,
@@ -17,6 +19,8 @@ impl WordNet {
     pub fn load(dir: &Path) -> Result<Self, String> {
         let mut synonyms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut synsets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut verb_lemmas = BTreeSet::new();
+        let mut verb_forms = BTreeSet::new();
         let mut noun_synsets = 0;
         let mut verb_synsets = 0;
         for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
@@ -65,6 +69,10 @@ impl WordNet {
                         .entry(word.clone())
                         .or_default()
                         .extend(words.iter().cloned());
+                    if file == "data.verb" {
+                        verb_lemmas.insert(word.clone());
+                        verb_forms.insert(word.clone());
+                    }
                 }
             }
         }
@@ -79,7 +87,14 @@ impl WordNet {
             for line in input.lines() {
                 let mut fields = line.split_whitespace();
                 if let (Some(inflected), Some(lemma)) = (fields.next(), fields.next()) {
-                    exceptions.insert(inflected.to_lowercase(), lemma.to_lowercase());
+                    let inflected = inflected.to_lowercase();
+                    let lemma = lemma.to_lowercase();
+                    exceptions.insert(inflected.clone(), lemma.clone());
+                    if file == "verb.exc" {
+                        verb_lemmas.insert(lemma.clone());
+                        verb_forms.insert(inflected);
+                        verb_forms.insert(lemma);
+                    }
                 }
             }
         }
@@ -88,6 +103,8 @@ impl WordNet {
             synonyms,
             synsets,
             exceptions,
+            verb_lemmas,
+            verb_forms,
             noun_synsets,
             verb_synsets,
             lemmas,
@@ -161,6 +178,14 @@ impl WordNet {
 
     pub fn is_content(&self, word: &str) -> bool {
         self.synonyms.contains_key(&self.lemmatize(word))
+    }
+
+    pub fn verb_lemmas(&self) -> &BTreeSet<String> {
+        &self.verb_lemmas
+    }
+
+    pub fn verb_forms(&self) -> &BTreeSet<String> {
+        &self.verb_forms
     }
 
     pub fn synset_words(&self, offset: &str) -> Option<&BTreeSet<String>> {

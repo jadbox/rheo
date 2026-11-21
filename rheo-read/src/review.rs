@@ -75,6 +75,9 @@ pub fn propose(
         {
             continue;
         }
+        if parse.pattern == "relation_active" && starts_preposition(&parse.object) {
+            continue;
+        }
         let relation = wordnet.inflected_lemma(&parse.verb);
         if relation.is_empty() {
             continue;
@@ -82,7 +85,7 @@ pub fn propose(
         let mut roles = BTreeMap::new();
         let mut resolved = true;
         for (role, phrase) in &parse.roles {
-            let Some(entity) = roster.get(&phrase.to_lowercase()) else {
+            let Some(entity) = resolve_phrase(phrase, roster) else {
                 resolved = false;
                 break;
             };
@@ -306,6 +309,78 @@ pub fn counts(rows: &[LedgerRow]) -> (usize, usize, usize, usize) {
     let rejected = rows.iter().filter(|row| row.status == "rejected").count();
     let pending = rows.iter().filter(|row| row.status == "pending").count();
     (rows.len(), accepted, rejected, pending)
+}
+
+fn starts_preposition(phrase: &str) -> bool {
+    phrase.split_whitespace().next().is_some_and(|word| {
+        matches!(
+            word,
+            "at" | "onto"
+                | "to"
+                | "with"
+                | "in"
+                | "on"
+                | "for"
+                | "from"
+                | "behind"
+                | "up"
+                | "down"
+                | "as"
+                | "by"
+                | "about"
+                | "over"
+                | "under"
+                | "through"
+                | "into"
+                | "across"
+                | "toward"
+                | "towards"
+        )
+    })
+}
+
+fn resolve_phrase(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+    let normalized = normalize_phrase(phrase);
+    if normalized.is_empty() {
+        return None;
+    }
+    if let Some(id) = roster.get(&normalized) {
+        return Some(id.clone());
+    }
+    let words: Vec<&str> = normalized.split_whitespace().collect();
+    let mut found = BTreeSet::new();
+    for (alias, id) in roster {
+        let alias_words: Vec<&str> = alias.split_whitespace().collect();
+        if alias_words.is_empty() || alias_words.len() > words.len() {
+            continue;
+        }
+        if words
+            .windows(alias_words.len())
+            .any(|window| window == alias_words.as_slice())
+        {
+            found.insert(id.clone());
+        }
+    }
+    (found.len() == 1).then(|| found.into_iter().next().unwrap())
+}
+
+fn normalize_phrase(phrase: &str) -> String {
+    let mut text = phrase.to_lowercase().replace('’', "'");
+    if let Some(base) = text.strip_suffix("'s") {
+        text = base.to_string();
+    }
+    let mut out = String::new();
+    let mut space = true;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() || ch == '\'' {
+            out.push(ch);
+            space = false;
+        } else if !space {
+            out.push(' ');
+            space = true;
+        }
+    }
+    out.trim().to_string()
 }
 
 fn role_order(roles: &BTreeMap<String, String>) -> String {

@@ -1,0 +1,386 @@
+//! Document event/claim graph: patterns + roster-bound roles.
+//!
+//! The graph is candidate-first. An event is admitted only when both roles
+//! resolve to admitted entities and the sentence is not speculative.
+
+use crate::cues;
+use crate::index::{self, IndexReport};
+use crate::patterns;
+use crate::review;
+use crate::wordnet::WordNet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRow {
+    pub id: String,
+    pub kind: String,
+    pub page: usize,
+    pub sentence: String,
+    pub roles: BTreeMap<String, String>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimRow {
+    pub id: String,
+    pub pattern: String,
+    pub subject: String,
+    pub verb: String,
+    pub object: String,
+    pub page: usize,
+    pub sentence: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphReport {
+    pub document_hash: u64,
+    pub events: Vec<EventRow>,
+    pub claims: Vec<ClaimRow>,
+}
+
+impl GraphReport {
+    pub fn admitted(&self) -> impl Iterator<Item = &EventRow> {
+        self.events
+            .iter()
+            .filter(|event| event.status == "admitted")
+    }
+
+    pub fn write(&self, dir: &Path) -> Result<(), String> {
+        fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        fs::write(
+            dir.join("manifest.tsv"),
+            format!(
+                "# key\tvalue\nhash\t{:016x}\nversion\tgraph-v1\nevents\t{}\nclaims\t{}\n",
+                self.document_hash,
+                self.events.len(),
+                self.claims.len()
+            ),
+        )
+        .map_err(|error| error.to_string())?;
+
+        let mut events = String::from("# id\tkind\tpage\tstatus\troles\tquote\n");
+        let mut roles = String::from("# event\trole\tentity\n");
+        for event in &self.events {
+            let role_text = event
+                .roles
+                .iter()
+                .map(|(role, entity)| format!("{role}={entity}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            events.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{}\t{}\n",
+                event.id,
+                event.kind,
+                event.page,
+                event.status,
+                role_text,
+                clean(&event.sentence)
+            ));
+            for (role, entity) in &event.roles {
+                roles.push_str(&format!("{}\t{}\t{}\n", event.id, role, entity));
+            }
+        }
+        fs::write(dir.join("events.tsv"), events).map_err(|error| error.to_string())?;
+        fs::write(dir.join("roles.tsv"), roles).map_err(|error| error.to_string())?;
+
+        let mut claims =
+            String::from("# id\tpattern\tsubject\tverb\tobject\tpage\tstatus\tquote\n");
+        for claim in &self.claims {
+            claims.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                claim.id,
+                claim.pattern,
+                clean(&claim.subject),
+                claim.verb,
+                clean(&claim.object),
+                claim.page,
+                claim.status,
+                clean(&claim.sentence)
+            ));
+        }
+        fs::write(dir.join("claims.tsv"), claims).map_err(|error| error.to_string())?;
+
+        let mut candidates = String::from(
+            "# id	type	kind	page	quote
+",
+        );
+        for event in self
+            .events
+            .iter()
+            .filter(|event| event.status == "candidate")
+        {
+            candidates.push_str(&format!(
+                "{}\tevent\t{}\t{}\t{}\n",
+                event.id,
+                event.kind,
+                event.page,
+                clean(&event.sentence)
+            ));
+        }
+        for claim in self
+            .claims
+            .iter()
+            .filter(|claim| claim.status == "candidate")
+        {
+            candidates.push_str(&format!(
+                "{}\tclaim\t{}\t{}\t{}\n",
+                claim.id,
+                claim.pattern,
+                claim.page,
+                clean(&claim.sentence)
+            ));
+        }
+        fs::write(dir.join("candidates.tsv"), candidates).map_err(|error| error.to_string())?;
+
+        let mut graph = String::from(
+            "sort entity.\nsort event.\nsort kind.\nsort role.\nsort count.\nsort value.\n\
+             pred event(event).\npred event_kind(event, kind).\n\
+             pred event_page(event, count).\npred event_order(event, count).\n\
+             pred event_quote(event, value).\n\
+             pred event_role(event, role, entity).\npred coverage(kind, count).\n",
+        );
+        let admitted: Vec<&EventRow> = self.admitted().collect();
+        for event in &admitted {
+            graph.push_str(&format!(
+                "fact @src(\"graph:p{}\") event({}).\n",
+                event.page, event.id
+            ));
+            graph.push_str(&format!(
+                "fact @src(\"graph:p{}\") event_kind({}, {}).\n",
+                event.page, event.id, event.kind
+            ));
+            graph.push_str(&format!(
+                "fact @src(\"graph:p{}\") event_page({}, \"{}\").\n",
+                event.page, event.id, event.page
+            ));
+            graph.push_str(&format!(
+                "fact @src(\"graph:p{}\") event_order({}, \"{}\").\n",
+                event.page, event.id, event.page
+            ));
+            graph.push_str(&format!(
+                "fact @src(\"graph:p{}\") event_quote({}, \"{}\").\n",
+                event.page,
+                event.id,
+                escape(&clean(&event.sentence))
+            ));
+            for (role, entity) in &event.roles {
+                graph.push_str(&format!(
+                    "fact @src(\"graph:p{}\") event_role({}, {}, {}).\n",
+                    event.page, event.id, role, entity
+                ));
+            }
+        }
+        graph.push_str(&format!(
+            "fact @src(\"graph:doc\") coverage(event, \"{}\").\n",
+            admitted.len()
+        ));
+        fs::write(dir.join("graph.rhl"), graph).map_err(|error| error.to_string())
+    }
+
+    pub fn summary(&self) -> String {
+        let admitted = self.admitted().count();
+        format!(
+            "graph: events={} admitted={} candidates={} claims={}",
+            self.events.len(),
+            admitted,
+            self.events.len() - admitted,
+            self.claims.len()
+        )
+    }
+}
+
+pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport {
+    let mut roster: BTreeMap<String, String> = BTreeMap::new();
+    for entity in index.admitted() {
+        roster.insert(index::normalize(&entity.id), entity.id.clone());
+        roster.insert(index::normalize(&entity.display), entity.id.clone());
+        for alias in &entity.aliases {
+            roster.insert(index::normalize(alias), entity.id.clone());
+        }
+    }
+    let mut verbs: BTreeSet<String> = wordnet.verb_forms().clone();
+    for lemma in wordnet.verb_lemmas() {
+        for form in cues::forms(lemma) {
+            verbs.insert(form);
+        }
+    }
+    let parses = patterns::parse_text(text, &verbs);
+    let proposals = review::propose(&parses, wordnet, &roster);
+
+    let mut events = Vec::new();
+    for proposal in proposals {
+        let speculative = speculative(&proposal.sentence);
+        let id = format!(
+            "e_{}_{}_{}",
+            slug(&proposal.relation),
+            proposal.page,
+            proposal.id
+        );
+        events.push(EventRow {
+            id,
+            kind: proposal.relation,
+            page: proposal.page,
+            sentence: proposal.sentence,
+            roles: proposal.roles,
+            status: if speculative { "candidate" } else { "admitted" }.to_string(),
+        });
+    }
+    events.sort_by(|left, right| {
+        left.page
+            .cmp(&right.page)
+            .then_with(|| left.kind.cmp(&right.kind))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+
+    let mut claims = Vec::new();
+    for (index, parse) in parses.iter().enumerate() {
+        if parse.negative
+            || !matches!(
+                parse.pattern.as_str(),
+                "definition" | "requires" | "depends_on" | "has"
+            )
+        {
+            continue;
+        }
+        claims.push(ClaimRow {
+            id: format!("c_{}", index + 1),
+            pattern: parse.pattern.clone(),
+            subject: parse.subject.clone(),
+            verb: parse.verb.clone(),
+            object: parse.object.clone(),
+            page: parse.page,
+            sentence: parse.sentence.clone(),
+            status: if speculative(&parse.sentence) {
+                "candidate"
+            } else {
+                "admitted"
+            }
+            .to_string(),
+        });
+    }
+
+    GraphReport {
+        document_hash: index.document_hash,
+        events,
+        claims,
+    }
+}
+
+fn speculative(sentence: &str) -> bool {
+    let lower = sentence.to_lowercase();
+    [
+        "if ",
+        "would ",
+        "could ",
+        "might ",
+        "will ",
+        "shall ",
+        "i'll ",
+        "we'll ",
+        "you'll ",
+        "he'll ",
+        "she'll ",
+        "they'll ",
+        "it'll ",
+        "going to ",
+        "expect",
+        "plan",
+        "intend",
+        "desire",
+        "want",
+        "must ",
+        "should ",
+        "perhaps",
+        "maybe",
+        "reported",
+        "announced",
+        "believe",
+        "think",
+        "seemed",
+        "pretend",
+        "mock",
+        "vision",
+        "dream",
+        "threat",
+        "test",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+}
+
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    let mut last = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last = false;
+        } else if !last {
+            out.push('_');
+            last = true;
+        }
+    }
+    out.trim_matches('_').to_string()
+}
+
+fn clean(text: &str) -> String {
+    text.replace(['\t', '\n'], " ")
+}
+
+fn escape(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::Roster;
+
+    #[test]
+    fn graph_binds_roster_roles() {
+        let text =
+            "=== page 1 ===\nStilgar had killed Agarves.\nAlia was possessed by Baron Harkonnen.\n";
+        let roster = "stilgar\tStilgar\tStilgar\nagarves\tAgarves\tAgarves\nalia\tAlia\tAlia\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n";
+        let dir = std::env::temp_dir().join(format!("rheo-graph-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp");
+        fs::write(dir.join("characters.tsv"), roster).expect("roster");
+        let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
+        let index = crate::index::build(text, Some(&roster));
+        let wordnet_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../training/lexicons/wordnet-3.1/dict");
+        if !wordnet_dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+        let graph = build(text, &index, &wordnet);
+        let kill = graph
+            .events
+            .iter()
+            .find(|event| event.kind == "kill")
+            .expect("kill event");
+        assert_eq!(kill.roles.get("agent").map(String::as_str), Some("stilgar"));
+        assert_eq!(
+            kill.roles.get("patient").map(String::as_str),
+            Some("agarves")
+        );
+        let possess = graph
+            .events
+            .iter()
+            .find(|event| event.kind == "possess")
+            .expect("possess event");
+        assert_eq!(
+            possess.roles.get("agent").map(String::as_str),
+            Some("baron_harkonnen")
+        );
+        assert_eq!(
+            possess.roles.get("patient").map(String::as_str),
+            Some("alia")
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+}
