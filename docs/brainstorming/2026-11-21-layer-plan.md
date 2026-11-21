@@ -25,8 +25,9 @@ The measured failures and open layers are:
 Predicate-local rederive is measured: 100 retractions on 10k **p95 23–27 ms across runs**,
 with state/pointwise/proof hashes equal to a full rebuild. Sort-aware aliases now refuse disjoint-sort merges at parse time. The real-text
 HTML5 paraphrase corpus preserves state/pointwise under compaction (rule 2.67×,
-body 2.75×, clause 2.16×). The remaining small item is stratified negation,
-which the parser refuses; it is not on the critical path.
+body 2.75×, clause 2.16×). Stratified negation-as-failure is implemented with
+negative-cycle validation and `.rheom` absence checks. The remaining open items
+are the parked Dzogchen corpus and deferred R3.2b branch sharing.
 
 ## The decision
 

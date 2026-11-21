@@ -50,5 +50,5 @@ The full suite is **64 unit + 62 integration**.
 
 - R2 sort-aware alias rejection is met.
 - The remaining small R2 item is the real-text paraphrase corpus.
-- Stratified negation remains refused by the parser.
+- Stratified negation was implemented after this gate (`0018-stratified-negation.md`).
 - R3.2b full page sharing remains measured and deferred.

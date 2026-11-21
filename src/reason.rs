@@ -627,40 +627,46 @@ impl Knowledge {
             propagated_guards += guards.len();
             join_body_literals += rule.body.len() - guards.len();
         }
+        let strata = strata(&self.rules)?;
+        let max_stratum = strata.values().copied().max().unwrap_or(0);
         let mut join_nodes = 0usize;
         let mut iterations = 0usize;
-        loop {
-            let mut changed = false;
-            for (rule_index, rule) in self.rules.iter().enumerate() {
-                if !affected_set.contains(&rule.head.pred) {
-                    continue;
-                }
-                let guards = match self.propagation {
-                    Propagation::On => ground_guards(rule, &complex, &proofs)?,
-                    Propagation::Off => Vec::new(),
-                };
-                let matches = match_body(
-                    &rule.body,
-                    &complex,
-                    &proofs,
-                    None,
-                    &guards,
-                    &mut join_nodes,
-                )?;
-                for matched in matches {
-                    if apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
-                        .is_some()
+        for stratum in 0..=max_stratum {
+            loop {
+                let mut changed = false;
+                for (rule_index, rule) in self.rules.iter().enumerate() {
+                    if !affected_set.contains(&rule.head.pred)
+                        || strata.get(&rule.head.pred).copied().unwrap_or(0) != stratum
                     {
-                        changed = true;
+                        continue;
+                    }
+                    let guards = match self.propagation {
+                        Propagation::On => ground_guards(rule, &complex, &proofs)?,
+                        Propagation::Off => Vec::new(),
+                    };
+                    let matches = match_body(
+                        &rule.body,
+                        &complex,
+                        &proofs,
+                        None,
+                        &guards,
+                        &mut join_nodes,
+                    )?;
+                    for matched in matches {
+                        if apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
+                            .is_some()
+                        {
+                            changed = true;
+                        }
                     }
                 }
-            }
-            iterations += 1;
-            if !changed {
-                break;
-            }
-            if iterations > 10_000 {
-                return Err("local closure did not converge after 10000 iterations".to_string());
+                iterations += 1;
+                if !changed {
+                    break;
+                }
+                if iterations > 10_000 {
+                    return Err("local closure did not converge after 10000 iterations".to_string());
+                }
             }
         }
         proofs.verify()?;
@@ -1083,10 +1089,54 @@ struct Guard {
 }
 
 enum Plan {
-    /// Every body literal is a guard. Fire once, before the fixpoint loop.
+    /// Every positive body literal is a guard. Fire once in its stratum.
     Unit(Vec<Guard>),
     /// Join the residual literals, then expand the guards.
     Join(Vec<Guard>),
+}
+
+/// Assign the least predicate strata for stratified negation.
+///
+/// A positive body edge requires `stratum(head) >= stratum(body)`; a negative
+/// body edge requires `stratum(head) > stratum(body)`. Relaxing the edges to a
+/// fixpoint terminates unless a negative dependency cycle exists. The error
+/// names the predicates that still violate their edge after `n` passes.
+pub fn strata(rules: &[CanonicalRule]) -> Result<BTreeMap<String, usize>, String> {
+    let mut predicates = BTreeSet::new();
+    let mut edges = Vec::new();
+    for rule in rules {
+        predicates.insert(rule.head.pred.clone());
+        for atom in &rule.body {
+            predicates.insert(atom.pred.clone());
+            edges.push((rule.head.pred.clone(), atom.pred.clone(), atom.negated));
+        }
+    }
+    let mut levels: BTreeMap<String, usize> =
+        predicates.iter().map(|pred| (pred.clone(), 0)).collect();
+    for _ in 0..=predicates.len() {
+        let mut changed = false;
+        for (head, body, negative) in &edges {
+            let candidate = levels[body] + usize::from(*negative);
+            if levels[head] < candidate {
+                levels.insert(head.clone(), candidate);
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok(levels);
+        }
+    }
+    let mut cycle = BTreeSet::new();
+    for (head, body, negative) in &edges {
+        if levels[head] < levels[body] + usize::from(*negative) {
+            cycle.insert(head.clone());
+            cycle.insert(body.clone());
+        }
+    }
+    Err(format!(
+        "negative dependency cycle among: {}",
+        cycle.into_iter().collect::<Vec<_>>().join(", ")
+    ))
 }
 
 fn derive(
@@ -1094,6 +1144,8 @@ fn derive(
     rules: &[CanonicalRule],
     propagation: Propagation,
 ) -> Result<Derivation, String> {
+    let strata = strata(rules)?;
+    let max_stratum = strata.values().copied().max().unwrap_or(0);
     let mut complex = Complex::new();
     let mut proofs = ProofGraph::new();
     let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
@@ -1115,85 +1167,107 @@ fn derive(
     let mut join_body_literals = 0usize;
     let mut join_nodes = 0usize;
     let mut plans = Vec::with_capacity(rules.len());
-    let mut unit_matches: Vec<(usize, Match)> = Vec::new();
 
-    for (rule_index, rule) in rules.iter().enumerate() {
+    for rule in rules {
         let guards = match propagation {
             Propagation::On => ground_guards(rule, &complex, &proofs)?,
             Propagation::Off => Vec::new(),
         };
-        let plan = if !rule.body.is_empty() && guards.len() == rule.body.len() {
+        let positive = rule.body.iter().filter(|atom| !atom.negated).count();
+        let plan = if positive > 0 && guards.len() == positive {
             Plan::Unit(guards)
         } else {
             Plan::Join(guards)
         };
         match &plan {
-            Plan::Unit(guards) => {
-                propagated_guards += guards.len();
-                join_nodes += 1;
-                for matched in expand_guards(vec![Match::default()], guards, &mut join_nodes) {
-                    unit_matches.push((rule_index, matched));
-                }
-            }
+            Plan::Unit(guards) => propagated_guards += guards.len(),
             Plan::Join(guards) => {
                 propagated_guards += guards.len();
-                join_body_literals += rule.body.len() - guards.len();
+                join_body_literals += positive - guards.len();
             }
         }
         plans.push(plan);
     }
 
-    // Unit rules see only observed seeds, so they can fire before the loop.
-    // Their conclusions enter the first delta and drive any join that holds an
-    // inferred ground literal.
-    for (rule_index, matched) in unit_matches {
-        if let Some(item) = apply_rule_match(
-            &rules[rule_index],
-            rule_index,
-            &matched,
-            &mut complex,
-            &mut proofs,
-        )? {
-            delta.push(item);
-        }
-    }
-
     let mut iterations = 0usize;
-    loop {
-        let mut next_delta: Vec<(GroundAtom, Interval)> = Vec::new();
+    for stratum in 0..=max_stratum {
+        // The first stratum is driven by the observed seeds; later strata see
+        // every lower-stratum fact as new.
+        let mut stratum_delta: Vec<(GroundAtom, Interval)> = if stratum == 0 {
+            delta.clone()
+        } else {
+            complex
+                .iter()
+                .flat_map(|(atom, support)| {
+                    support
+                        .intervals
+                        .iter()
+                        .map(|interval| (atom.clone(), interval.clone()))
+                })
+                .collect()
+        };
+
+        // Unit rules are local to their stratum: their negative literals must
+        // see the completed lower strata.
         for (rule_index, rule) in rules.iter().enumerate() {
-            let guards = match &plans[rule_index] {
-                Plan::Unit(_) => continue,
-                Plan::Join(guards) => guards,
+            if strata.get(&rule.head.pred).copied().unwrap_or(0) != stratum {
+                continue;
+            }
+            let Plan::Unit(guards) = &plans[rule_index] else {
+                continue;
             };
-            for position in 0..rule.body.len() {
-                if guards.iter().any(|guard| guard.position == position) {
-                    continue;
-                }
-                let matches = match_body(
-                    &rule.body,
-                    &complex,
-                    &proofs,
-                    Some((delta.as_slice(), position)),
-                    guards,
-                    &mut join_nodes,
-                )?;
-                for matched in matches {
-                    if let Some(item) =
-                        apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
-                    {
-                        next_delta.push(item);
-                    }
+            join_nodes += 1;
+            let matches = expand_guards(vec![Match::default()], guards, &mut join_nodes);
+            let matches = apply_negatives(matches, &rule.body, &complex)?;
+            for matched in matches {
+                if let Some(item) =
+                    apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
+                {
+                    stratum_delta.push(item);
                 }
             }
         }
-        iterations += 1;
-        if next_delta.is_empty() {
-            break;
-        }
-        delta = next_delta;
-        if iterations > 10_000 {
-            return Err("closure did not converge after 10000 iterations".to_string());
+
+        loop {
+            let mut next_delta: Vec<(GroundAtom, Interval)> = Vec::new();
+            for (rule_index, rule) in rules.iter().enumerate() {
+                if strata.get(&rule.head.pred).copied().unwrap_or(0) != stratum {
+                    continue;
+                }
+                let Plan::Join(guards) = &plans[rule_index] else {
+                    continue;
+                };
+                for position in 0..rule.body.len() {
+                    if rule.body[position].negated
+                        || guards.iter().any(|guard| guard.position == position)
+                    {
+                        continue;
+                    }
+                    let matches = match_body(
+                        &rule.body,
+                        &complex,
+                        &proofs,
+                        Some((stratum_delta.as_slice(), position)),
+                        guards,
+                        &mut join_nodes,
+                    )?;
+                    for matched in matches {
+                        if let Some(item) =
+                            apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
+                        {
+                            next_delta.push(item);
+                        }
+                    }
+                }
+            }
+            iterations += 1;
+            if next_delta.is_empty() {
+                break;
+            }
+            stratum_delta = next_delta;
+            if iterations > 10_000 {
+                return Err("closure did not converge after 10000 iterations".to_string());
+            }
         }
     }
 
@@ -1388,10 +1462,11 @@ fn match_body(
     // Guarded literals are static and never drive a delta.
     let guard_positions: BTreeSet<usize> = guards.iter().map(|guard| guard.position).collect();
     let mut order: Vec<usize> = (0..body.len())
+        .filter(|position| !body[*position].negated)
         .filter(|position| !guard_positions.contains(position))
         .collect();
     if let Some((_, delta_position)) = delta {
-        if guard_positions.contains(&delta_position) {
+        if body[delta_position].negated || guard_positions.contains(&delta_position) {
             return Ok(Vec::new());
         }
         order.retain(|&position| position != delta_position);
@@ -1400,9 +1475,6 @@ fn match_body(
 
     for position in order {
         let atom = &body[position];
-        if atom.negated {
-            return Err("negated body literals are not implemented in v0.1".to_string());
-        }
         let delta_here = match delta {
             Some((delta_facts, delta_position)) if delta_position == position => Some(delta_facts),
             _ => None,
@@ -1459,7 +1531,40 @@ fn match_body(
             break;
         }
     }
-    Ok(expand_guards(matches, guards, nodes))
+    let matches = expand_guards(matches, guards, nodes);
+    apply_negatives(matches, body, complex)
+}
+
+/// Stratified negation-as-failure. A negative literal holds only when its
+/// positive atom has no support in the lower-stratum complex. The absence is
+/// global to the complex, not a per-interval complement; the derived interval
+/// is the positive premises' intersection.
+fn apply_negatives(
+    matches: Vec<Match>,
+    body: &[Atom],
+    complex: &Complex,
+) -> Result<Vec<Match>, String> {
+    let negatives: Vec<&Atom> = body.iter().filter(|atom| atom.negated).collect();
+    if negatives.is_empty() {
+        return Ok(matches);
+    }
+    let mut out = Vec::with_capacity(matches.len());
+    for matched in matches {
+        let mut keep = true;
+        for atom in negatives.iter().copied() {
+            let grounded = ground(atom, &matched.binding)
+                .ok_or_else(|| format!("negative literal `{}` is not ground", atom.pred))?;
+            let positive = grounded.negated();
+            if complex.get(&positive).is_some() {
+                keep = false;
+                break;
+            }
+        }
+        if keep {
+            out.push(matched);
+        }
+    }
+    Ok(out)
 }
 
 fn extend_match(

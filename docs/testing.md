@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 63 integration**
+A gate is a test with a recorded number. Current: **64 unit + 69 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -66,6 +66,7 @@ Minimum set:
 | `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
+| `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
@@ -359,6 +360,21 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Stratified negation (R1)
+
+`tests/negation.rs` covers the rule body `!p(...)`:
+
+- fail-closed negation (`allowed(alice)` proves; `allowed(bob)` is `Unknown`
+  because `blocked(bob)` is observed);
+- lower-stratum ordering (`q` waits for the completed `p` stratum);
+- negative dependency cycles (`p -> !r -> p` and `p -> !p`) are rejected;
+- unsafe negative variables and bodies without a positive literal are rejected;
+- retraction, branching, and a `.rheom` certificate that re-checks the absence.
+
+The derived interval is the positive premises' intersection; absence is global
+to the completed lower complex, not an interval complement. See
+[`decisions/0018-stratified-negation.md`](./decisions/0018-stratified-negation.md).
 
 ## Real-text paraphrase compaction (R2)
 

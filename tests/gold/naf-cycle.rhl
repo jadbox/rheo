@@ -1,0 +1,8 @@
+% Invalid: p depends negatively on r, and r depends positively on p.
+sort agent.
+pred q(agent).
+pred p(agent).
+pred r(agent).
+fact @src("q") q(a).
+rule @src("rp") p(?x) :- q(?x), !r(?x).
+rule @src("rr") r(?x) :- p(?x).

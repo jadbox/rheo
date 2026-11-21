@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, and the real-text HTML5 paraphrase corpus met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, and stratified negation met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -16,7 +16,8 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 |---|---|
 | Path dependency on `rheo-algebra` | Implemented |
 | `.rhl` parser: sorts, predicates, facts, rules, queries | Implemented (R0 scaffold) |
-| Mandatory spans, strong negation in facts, range restriction | Implemented |
+| Mandatory spans, strong negation in facts, stratified NAF, range restriction | Implemented |
+| Stratified negation-as-failure | Implemented; negative cycles refused; lower-stratum absence; `.rheom` checker |
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
@@ -224,8 +225,9 @@ Rules:
   (`event(e1, sign, alice, treaty)`).
 - **Range-restricted.** Every head variable appears in a positive body literal.
 - **Strong negation in facts** (`!p(...)`) for explicit contradiction. **No
-  negative heads.** Stratified negation-as-failure in bodies is R0.1; the
-  scaffold rejects it.
+  negative heads.** Stratified negation-as-failure is allowed in bodies when the
+  predicate dependency graph has no negative cycle; a negative literal reads
+  only completed lower strata.
 - **No equality, no aggregates, no defaults** in v0.1. Aliases are a union-find
   over terms, not equality axioms.
 - **Aliases are term-level.** `alias @src("...") a b.` merges ground constants;
@@ -510,8 +512,20 @@ the delta atom drives each join, so the other atoms are bound-variable lookups.
 The test profile measures **parse 9–18 ms, closure 38–50 ms, 10k shallow facts,
 query p95 0.62–0.71 µs**. The dense two-body join measures **12–19 ms at 1k**
 and **112–130 ms at 10k** (was 141 ms at 1k before the index/delta-first join). R1
-checks stratification before evaluation; the scaffold rejects negated body
-literals, so there is nothing to stratify yet.
+assigns the least strata from the rule graph: a positive body edge requires
+`stratum(head) >= stratum(body)`, a negative body edge requires
+`stratum(head) > stratum(body)`, and a fixpoint that still grows is a negative
+cycle and is refused. Evaluation runs strata in order; a negative literal holds
+only when its positive atom has **no support** in the completed lower strata.
+The derived interval is the positive premises' intersection; absence is global
+to the processed complex, not a per-interval complement. This is sound and
+conservative; interval-local NAF is future work.
+
+**Gate (NAF).** `tests/negation.rs` covers fail-closed negation, lower-stratum
+ordering, negative-cycle rejection, unsafe-variable rejection, retraction,
+branching, and a `.rheom` certificate that checks the absence. The parser
+requires at least one positive body literal and a positive binding for every
+negative variable.
 
 **Query.** v0.1 answers a ground query by closure lookup and returns the stored
 proof. Open atoms use `Knowledge::query`, an indexed scan of the **materialized

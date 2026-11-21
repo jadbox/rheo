@@ -9,7 +9,7 @@
 The core stays a **Datalog-shaped fragment** with a proof DAG:
 
 - function-free, range-restricted rules;
-- positive bodies in v0.1; stratified negation-as-failure in R0.1;
+- positive and stratified-negative bodies; negative cycles rejected (`0018`);
 - strong negation in facts for explicit contradiction;
 - mandatory source spans;
 - validity intervals over the discourse span order;

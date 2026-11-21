@@ -343,7 +343,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
                 )?;
                 let mut body = Vec::new();
                 for atom in parts {
-                    body.push(parse_positive_atom(atom, line_no)?);
+                    body.push(parse_body_atom(atom, line_no)?);
                 }
                 if body.is_empty() {
                     return Err(format!("line {line_no}: rule body is empty"));
@@ -533,6 +533,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         return Err("proof graph has an unrooted node".to_string());
     }
 
+    crate::reason::strata(knowledge.rules()).map_err(|error| format!("stratification: {error}"))?;
     for (index, rule) in knowledge.rules().iter().enumerate() {
         check_canonical_atom(&knowledge.aliases, &rule.head)?;
         for atom in &rule.body {
@@ -554,22 +555,31 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                 rule.body.len()
             ));
         }
-        for atom in &rule.body {
-            if atom.negated {
-                return Err(format!("rule #{index} has a negated body literal"));
-            }
+        if !rule.body.iter().any(|atom| !atom.negated) {
+            return Err(format!("rule #{index} has no positive body literal"));
         }
-        let mut body_vars = BTreeSet::new();
-        for atom in &rule.body {
+        let mut positive_vars = BTreeSet::new();
+        for atom in rule.body.iter().filter(|atom| !atom.negated) {
             for term in &atom.args {
                 if let Term::Var(name) = term {
-                    body_vars.insert(name.as_str());
+                    positive_vars.insert(name.as_str());
+                }
+            }
+        }
+        for atom in rule.body.iter().filter(|atom| atom.negated) {
+            for term in &atom.args {
+                if let Term::Var(name) = term
+                    && !positive_vars.contains(name.as_str())
+                {
+                    return Err(format!(
+                        "rule #{index} negative variable `?{name}` is not range-restricted"
+                    ));
                 }
             }
         }
         for term in &rule.head.args {
             if let Term::Var(name) = term
-                && !body_vars.contains(name.as_str())
+                && !positive_vars.contains(name.as_str())
             {
                 return Err(format!(
                     "rule #{index} head variable `?{name}` is not range-restricted"
@@ -712,11 +722,12 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                         "proof node {id} span {span} is not the display span of rule #{rule}"
                     ));
                 }
-                if premises.len() != rule_def.body.len() {
+                let positive = rule_def.body.iter().filter(|atom| !atom.negated).count();
+                if premises.len() != positive {
                     return Err(format!(
-                        "proof node {id} has {} premises for a {}-literal rule",
+                        "proof node {id} has {} premises for a {}-positive-literal rule",
                         premises.len(),
-                        rule_def.body.len()
+                        positive
                     ));
                 }
                 let mut premise_atoms = Vec::with_capacity(premises.len());
@@ -734,8 +745,13 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                     }
                     premise_atoms.push(premise_node.atom.as_ref().clone());
                 }
-                match_rule(rule_def, node.atom.as_ref(), &premise_atoms)
-                    .map_err(|error| format!("proof node {id}: {error}"))?;
+                match_rule(
+                    rule_def,
+                    node.atom.as_ref(),
+                    &premise_atoms,
+                    &knowledge.complex,
+                )
+                .map_err(|error| format!("proof node {id}: {error}"))?;
                 let expected = if predicted {
                     Tier::Predicted
                 } else {
@@ -776,6 +792,7 @@ fn match_rule(
     rule: &CanonicalRule,
     conclusion: &GroundAtom,
     premises: &[GroundAtom],
+    complex: &Complex,
 ) -> Result<(), String> {
     let mut binding = BTreeMap::new();
     if !match_atom(&rule.head, conclusion, &mut binding) {
@@ -785,7 +802,7 @@ fn match_rule(
         ));
     }
     let mut used = vec![false; premises.len()];
-    if !match_body(&rule.body, premises, &mut used, &mut binding) {
+    if !match_body(&rule.body, premises, &mut used, &mut binding, complex) {
         return Err("premises are not an instance of the rule body".to_string());
     }
     Ok(())
@@ -819,6 +836,28 @@ fn match_body(
     premises: &[GroundAtom],
     used: &mut [bool],
     binding: &mut BTreeMap<String, String>,
+    complex: &Complex,
+) -> bool {
+    let positive: Vec<&Atom> = body.iter().filter(|atom| !atom.negated).collect();
+    if !match_positive_body(&positive, premises, used, binding) {
+        return false;
+    }
+    for atom in body.iter().filter(|atom| atom.negated) {
+        let Some(grounded) = ground(atom, binding) else {
+            return false;
+        };
+        if complex.get(&grounded.negated()).is_some() {
+            return false;
+        }
+    }
+    true
+}
+
+fn match_positive_body(
+    body: &[&Atom],
+    premises: &[GroundAtom],
+    used: &mut [bool],
+    binding: &mut BTreeMap<String, String>,
 ) -> bool {
     let Some(pattern) = body.first() else {
         return true;
@@ -832,7 +871,7 @@ fn match_body(
             continue;
         }
         used[index] = true;
-        if match_body(&body[1..], premises, used, &mut trial) {
+        if match_positive_body(&body[1..], premises, used, &mut trial) {
             *binding = trial;
             return true;
         }
@@ -1018,6 +1057,10 @@ fn parse_positive_atom(text: &str, line: usize) -> Result<Atom, String> {
         return Err(format!("line {line}: expected a positive atom"));
     }
     Ok(atom)
+}
+
+fn parse_body_atom(text: &str, line: usize) -> Result<Atom, String> {
+    parse_atom(text).map_err(|error| format!("line {line}: {error}"))
 }
 
 fn parse_ground(text: &str, line: usize) -> Result<GroundAtom, String> {

@@ -1,0 +1,15 @@
+% Stratified negation: allowed(?x) holds only when no blocked(?x) is provable.
+sort agent.
+
+pred blocked(agent).
+pred user(agent).
+pred allowed(agent).
+
+fact @src("blocked") blocked(bob).
+fact @src("users") user(alice).
+fact @src("users") user(bob).
+
+rule @src("allowed") allowed(?x) :- user(?x), !blocked(?x).
+
+query allowed(alice).
+query allowed(bob).

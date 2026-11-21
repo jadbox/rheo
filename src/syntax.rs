@@ -430,14 +430,7 @@ fn parse_rule(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Rule, Pa
     }
     let mut body = Vec::with_capacity(body_parts.len());
     for part in body_parts {
-        let atom = parse_atom_at(part, line)?;
-        if atom.negated {
-            return Err(ParseError::new(
-                line,
-                "negated body literals are not implemented in v0.1",
-            ));
-        }
-        body.push(atom);
+        body.push(parse_atom_at(part, line)?);
     }
     Ok(Rule { head, body, span })
 }
@@ -625,18 +618,36 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
         for atom in &rule.body {
             validate_atom(program, atom, "rule body")?;
         }
-        let head_vars: BTreeSet<&str> = rule.head.args.iter().filter_map(Term::as_var).collect();
-        let body_vars: BTreeSet<&str> = rule
+        let positive_vars: BTreeSet<&str> = rule
             .body
             .iter()
+            .filter(|atom| !atom.negated)
             .flat_map(|atom| atom.args.iter())
             .filter_map(Term::as_var)
             .collect();
-        for var in head_vars {
-            if !body_vars.contains(var) {
+        if !rule.body.iter().any(|atom| !atom.negated) {
+            return Err(ParseError::new(
+                0,
+                "rule body needs at least one positive literal",
+            ));
+        }
+        for atom in rule.body.iter().filter(|atom| atom.negated) {
+            for var in atom.args.iter().filter_map(Term::as_var) {
+                if !positive_vars.contains(var) {
+                    return Err(ParseError::new(
+                        0,
+                        format!(
+                            "negative body variable `?{var}` is not bound by a positive literal"
+                        ),
+                    ));
+                }
+            }
+        }
+        for var in rule.head.args.iter().filter_map(Term::as_var) {
+            if !positive_vars.contains(var) {
                 return Err(ParseError::new(
                     0,
-                    format!("head variable `?{var}` is not bound in the body"),
+                    format!("head variable `?{var}` is not bound by a positive body literal"),
                 ));
             }
         }

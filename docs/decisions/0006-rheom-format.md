@@ -128,3 +128,10 @@ The `proof_hash` field now carries the canonical structural hash
 (`0015-predicate-local-rederive.md`). The `.rheom` line layout is unchanged; a
 pre-R3.1 snapshot would fail the hash check by construction. No persisted
 snapshots exist.
+
+## R1 NAF follow-up
+
+Rule bodies may carry negative atoms (`0018-stratified-negation.md`). A proof
+node stores only positive premises; `check` recomputes stratification, expects
+one premise per positive body literal, and verifies each negative atom is absent
+from the complex.

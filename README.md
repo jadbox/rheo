@@ -26,8 +26,10 @@ the one-at-a-time audit does not need it. Predicate-local retraction is
 measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/pointwise/proof
 hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
 at parse time. The real-text HTML5 paraphrase corpus preserves state/pointwise
-under compaction (rule 2.67×, body 2.75×, clause 2.16×). The counterfactual
-audit demo is end-to-end: `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
+under compaction (rule 2.67×, body 2.75×, clause 2.16×). Stratified
+negation-as-failure is implemented; negative dependency cycles are rejected and
+the `.rheom` checker re-checks absence. The counterfactual audit demo is
+end-to-end: `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
 [`tasks.md`](./tasks.md).
 
 ## Quick start

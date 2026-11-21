@@ -30,7 +30,7 @@ pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use reason::{
     Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,
     Stats, evaluate, evaluate_owned, evaluate_owned_with, evaluate_owned_with_plan, evaluate_with,
-    evaluate_with_plan,
+    evaluate_with_plan, strata,
 };
 pub use syntax::{
     Alias, Atom, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term, ValidFact,

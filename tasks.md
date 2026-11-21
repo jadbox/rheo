@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, and the real-text HTML5 paraphrase corpus met; counterfactual audit demo implemented).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, and stratified negation met; counterfactual audit demo implemented).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -42,8 +42,9 @@ The scaffold is a vertical slice, not the R1 gate.
 
 - `src/syntax.rs`: line parser for `sort`, `pred`, `fact`, `valid`, `rule`,
   `query`; span orders assigned on first appearance; mandatory `@src("...")` on
-  facts, valid clauses, and rules; strong negation in facts; positive bodies;
-  range restriction; arity/schema validation; comment stripping.
+  facts, valid clauses, and rules; strong negation in facts; positive and
+  stratified-negative bodies; positive range restriction; arity/schema
+  validation; comment stripping.
 - `src/canonical.rs`: ground atoms, canonical keys, FNV-1a content hash.
 - `src/complex.rs`: canonical fact set, tier join, support spans, interval list,
   `contains_at` / `contradiction_at`, term co-occurrence graph via
@@ -87,7 +88,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 64 unit tests + 63 integration tests pass; the CLI demo prints a proof tree
+- 64 unit tests + 69 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -95,7 +96,6 @@ The scaffold is a vertical slice, not the R1 gate.
 - **R3.2b (measured, deferred):** full fact/proof page sharing converges the lazy view to the snapshot when every held branch is queried on an affected fact; the one-at-a-time audit does not need it.
 - **Dzogchen corpus (parked):** OCR plus doctrinal argument reconstruction; see
   §Future corpus.
-- Stratified negation-as-failure in bodies; the parser refuses it.
 
 ## The ladder
 
@@ -137,7 +137,7 @@ The table remains the query path; the proof remains the ledger.
 - [x] Line parser and AST for the v0.1 fragment.
 - [x] `@src` required on `fact` and `rule`; error otherwise.
 - [x] Strong negation in facts (`!p(...)`).
-- [x] Positive rule bodies; range restriction.
+- [x] Positive and stratified-negative rule bodies; positive range restriction.
 - [x] Predicate declarations and arity checks.
 - [x] Deterministic parsing order.
 - [x] `valid ... @src(...) .. @src(...)` syntax with span orders and interval
@@ -147,7 +147,6 @@ The table remains the query path; the proof remains the ledger.
 
 **Open**
 
-- [ ] Stratified negation-as-failure; reject non-stratified programs.
 - [ ] Canonical variable renaming for rule identity.
 - [ ] Quoted constants with escapes; sort validation.
 - [ ] Line numbers for schema errors (currently schema errors have no line).
@@ -173,6 +172,10 @@ any non-terminating program accepted by the fragment.
 - [x] Interval-aware answers and proof interval containment.
 - [x] `audit` command: proof verify and interval-overlap contradiction scan.
 - [x] Semi-naive delta closure with a predicate/arity index.
+- [x] Stratified negation-as-failure in rule bodies: negative dependency-cycle
+  rejection, safe-variable validation, lower-stratum evaluation, and `.rheom`
+  absence checks. `tests/negation.rs` covers closure, strata, retraction,
+  branch, and certificate.
 - [x] 10k shallow gate: parse 8 ms, closure 26 ms, query p95 0.6 µs (test profile).
 - [x] Integration tests for the CLI and the examples.
 
@@ -450,7 +453,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 64 unit + 63 integration tests pass.
+closure hash unchanged; 64 unit + 69 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -729,7 +732,7 @@ present by construction.
 `tests/branch.rs` has **7** tests: assume/retract hash equality, an unaffected
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
-downstream predicate affected. `cargo test`: **64 unit + 63 integration**.
+downstream predicate affected. `cargo test`: **64 unit + 69 integration**.
 
 **Boundary.** This is deferred materialization, not persistent page sharing.
 A held, unqueried view is cheap; an affected query still pays ~20 MB and ~90 ms.
@@ -995,6 +998,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | Stratified negation-as-failure: rule bodies accept `!p(...)` when the predicate graph has no negative cycle; safe negative variables must be positive-bound; evaluation runs strata in order and NAF reads only completed lower strata. `tests/negation.rs` covers closure, lower strata, cycle rejection, unsafe variables, retraction, branch, and `.rheom` absence checks. `cargo test`: **64 unit + 69 integration**. |
 | 2026-11-21 | Real-text HTML5 paraphrase corpus: `<a>` pp. 14–16 with body-order/alpha/duplicate variants and two subsumed rules. Compaction state/pointwise equal to raw and to the base model; **fact 1.38×, rule 2.67×, body 2.75×, clause 2.16×**; 2 subsumed. `cargo test`: **64 unit + 63 integration**. |
 | 2026-11-21 | Sort-aware alias rejection: parser infers constant sorts from model atoms; disjoint-sort aliases fail with the alias span; same-sort aliases merge. Fixtures `alias-cross-sort.rhl` / `alias-same-sort.rhl`; `tests/aliases.rs` gate. `cargo test`: **64 unit + 62 integration**. |
 | 2026-11-21 | Predicate-local retraction: unaffected facts/proofs retained; only affected-head rules run; canonical structural `proof_hash` (sorted node/premise hashes). 100 retractions on 10k **p95 23–27 ms across runs** (was 36–41 ms); state/pointwise/proof hashes equal a from-scratch rebuild; local join nodes below full. `cargo test`: **64 unit + 61 integration**. |
