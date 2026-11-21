@@ -202,6 +202,10 @@ superlative answered from mention frequency instead of the requested event.
 - [x] Research: `anno` (Rust) is dual MIT/Apache-2.0, with heuristic/pattern
       NER, rule-based `SimpleCorefResolver`, and optional ONNX/Candle backends.
       `nlprule` is MIT/Apache code but its LanguageTool data is LGPL-2.1.
+- [x] No-roster index measured: 175 admitted entities, but title variants split
+      identity (`Lady Alia` vs `Alia`) and `ask`/`graph` produce unsound role
+      bindings. `ask` and `graph` therefore require a roster; the filtered
+      no-roster index remains experimental for Phase 5.
 - [ ] Trigger: no-roster entity/coref recall below the target on a held-out
       mention gold. Then enable a local proposer, candidate-only, with the same
       span/identity gate.

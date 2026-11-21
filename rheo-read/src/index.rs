@@ -4,6 +4,7 @@
 //! admitted. No model, no fuzzy merge without evidence.
 
 use crate::reader::{pages, sentences, stopword, tokenize};
+use crate::wordnet::WordNet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -108,6 +109,14 @@ struct RawEntity {
 }
 
 pub fn build(text: &str, roster: Option<&Roster>) -> IndexReport {
+    build_filtered(text, roster, None)
+}
+
+pub fn build_filtered(
+    text: &str,
+    roster: Option<&Roster>,
+    wordnet: Option<&WordNet>,
+) -> IndexReport {
     let pages = pages(text);
     let mut raw: BTreeMap<String, RawEntity> = BTreeMap::new();
     let mut sentence_list = Vec::new();
@@ -205,6 +214,10 @@ pub fn build(text: &str, roster: Option<&Roster>) -> IndexReport {
                 .unwrap_or_else(|| slug(&entry.display));
             let admitted = if roster.is_some() {
                 entry.roster
+            } else if let Some(wordnet) = wordnet {
+                entry.roster
+                    || (entry.mentions.len() >= 3
+                        && (entry.acronym || !wordnet.is_content(&entry.display)))
             } else {
                 entry.roster
                     || entry.mentions.len() >= 2
