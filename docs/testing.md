@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 73 integration**
+A gate is a test with a recorded number. Current: **64 unit + 75 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -71,6 +71,7 @@ Minimum set:
 | `tests/quoted.rs` | Quoted constants with escapes: valid facts/rule/query, canonical keys, quoted alias, `.rheom` round-trip, and unterminated/escape/empty refusals. |
 | `tests/schema_lines.rs` | Source-line schema errors: undeclared predicate/sort, arity, unsafe negation; physical lines through comments. |
 | `tests/r0_gold.rs` | 20-program R0 gold corpus; query order, every answer/tier, aggregate closure counts. |
+| `tests/parse_refusals.rs` | 51 refusal cases over 47 `ParseError` sites; physical line and message; count tripwire. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
@@ -364,6 +365,23 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Parser refusals (R0)
+
+`tests/parse_refusals.rs` gives one case per refusal path. Each case asserts
+`ParseError::line` and a message substring:
+
+```text
+$ cargo test --test parse_refusals -- --nocapture
+parse refusals: 51 cases
+test result: ok. 2 passed
+```
+
+Coverage: **51** cases, **47** `ParseError::new(` sites, **45** distinct message
+templates, **0** templates without a matching case. A count tripwire fails when
+a new error site lacks a case. Evaluation refusals such as a negative cycle are
+covered by `tests/negation.rs`, not this gate. See
+[`decisions/0023-parser-refusals.md`](./decisions/0023-parser-refusals.md).
 
 ## R0 gold corpus
 

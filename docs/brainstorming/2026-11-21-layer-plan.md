@@ -29,9 +29,10 @@ body 2.75×, clause 2.16×). Stratified negation-as-failure is implemented with
 negative-cycle validation and `.rheom` absence checks. Declared-sort validation
 closes the predicate-position and constant/variable consistency gate. Quoted
 constants with escapes and canonical keys are implemented. Schema errors now
-carry physical source lines, and the 20-program R0 gold corpus checks 28
-answers/tiers. The remaining open items are parser-refusal coverage, the parked
-Dzogchen corpus, and deferred R3.2b branch sharing.
+carry physical source lines, the 20-program R0 gold corpus checks 28
+answers/tiers, and 51 parser-refusal cases cover every `ParseError` site. R0 is
+met. The remaining open items are the parked Dzogchen corpus and deferred R3.2b
+branch sharing.
 
 ## The decision
 

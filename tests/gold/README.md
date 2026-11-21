@@ -33,6 +33,8 @@ Rules for adding a fixture:
 3. Keep the fragment small enough to audit by hand.
 4. Add the fixture to `tests/gold.rs` (HTML5 oracle) or the R0 corpus with the
    expected tier per query.
+5. Add every new invalid clause to `tests/parse_refusals.rs`; the count
+   tripwire fails until a case covers the new `ParseError` site.
 
 ## Translator gold (R6)
 

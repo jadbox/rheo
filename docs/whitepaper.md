@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, and the 20-program R0 gold corpus met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -15,12 +15,13 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Area | Status |
 |---|---|
 | Path dependency on `rheo-algebra` | Implemented |
-| `.rhl` parser: sorts, predicates, facts, rules, queries | Implemented (R0 scaffold) |
+| `.rhl` parser: sorts, predicates, facts, rules, queries | Implemented (R0 done) |
 | Mandatory spans, strong negation in facts, stratified NAF, range restriction | Implemented |
 | Declared-sort validation | Implemented; closed sort vocabulary when declared; constant/variable consistency |
 | Quoted constants | Implemented; `\\`, `\"`, `\n`, `\r`, `\t` escapes; canonical quoted keys |
 | Schema errors | Source-line tracked for undeclared predicate/sort, arity, and unsafe negation |
 | R0 gold corpus | 20 programs, **28 queries**: 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction |
+| Parser refusals | **51** cases over **47** `ParseError` sites; line and message asserted; count tripwire |
 | Stratified negation-as-failure | Implemented; negative cycles refused; lower-stratum absence; `.rheom` checker |
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
@@ -237,6 +238,11 @@ Rules:
   declarations, and queries store their physical line. Undeclared predicates,
   undeclared sorts, arity mismatches, unsafe negation, and range errors report
   the owning clause. `.rheom` is a proof snapshot and has no source lines.
+- **Refusals are gated.** Every `ParseError` site has a case in
+  `tests/parse_refusals.rs` — **51** cases over **47** sites, each asserting the
+  physical line and a message substring. A count tripwire fails when a new
+  error site lacks a case. Evaluation refusals such as a negative cycle are
+  separate and live in `tests/negation.rs`.
 - **Declared sorts.** If any `sort` line is present, every predicate argument
   sort must be declared. A constant is used in exactly one sort across facts,
   assumptions, valids, rules, and queries; a rule variable cannot cross sorts.

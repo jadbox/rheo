@@ -73,5 +73,5 @@ positions is refused by the constant check.
 ## Consequences
 
 - R0 declared-sort validation is met.
-- The remaining small R0 item is parser-refusal coverage.
+- R0 is met; parser-refusal coverage is recorded in `0023`.
 - R3.2b remains measured and deferred; the Dzogchen corpus remains parked.
