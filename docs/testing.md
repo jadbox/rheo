@@ -95,6 +95,7 @@ Minimum set:
 | `tests/rust_voice_coverage.rs` | Rust voice coverage over the base and boundary probes: 20/20 public verdicts speak (10 accepted, 10 rejected) with `rust:p…` spans. |
 | `tests/fizzbuzz.rs` | FizzBuzz decision logic: 91 facts, 19 rules, 16 queries; naive 15 branch is dead; checks naive 41, flat reorder 47, nested 30; 15/15 equivalence. |
 | `tests/table_optimizer.rs` | Proof-carrying table optimizer: FizzBuzz 30 checks with proof (8 candidates); access 30 on 4 conditions (282 candidates); incomplete and bound-exceeded inputs refuse. |
+| `tests/fold_view.rs` | Fold/unfold proof view: every rule node in exactly one fold; Rust 8 folds/21 nodes, 1280 vs 4201 render bytes; Dzogchen 3 folds/23 nodes; 10k chain 9999 instances in ~1.8 ms; predicate/query cuts verify; CLI cut. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -710,6 +711,30 @@ rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
 ```
 
 See [`decisions/0048-voice-coverage.md`](./decisions/0048-voice-coverage.md).
+
+## Fold/unfold view (Phase 9)
+
+`src/fold.rs` groups every `Support::Rule` proof node by canonical rule and
+exposes a cut by predicate or query. It is a read-only view.
+
+```text
+$ cargo test --test fold_view -- --nocapture
+fold view: rust folds=8 rule_nodes=21 ground_bytes=4201 folded_bytes=1280
+  cut_nodes=2
+fold view: dzogchen folds=3 rule_nodes=23 cut_nodes=4
+fold view: 10k facts folds=1 instances=9999 build_ms=1.811
+```
+
+CLI:
+
+```text
+$ cargo run -- fold tests/gold/dzogchen-paths.rhl --predicate scoped_claim
+cut roots=13 nodes=40 folds=1
+rule 1: scoped_claim(?v0, ?v1, ?v2) :- asserts(?v0, ?v1), holds(?v2, ?v1), scopes(?v0, ?v2)
+  instances=13 (partial)
+```
+
+See [`decisions/0052-fold-unfold-projection.md`](./decisions/0052-fold-unfold-projection.md).
 
 ## Table optimizer (Phase 8)
 

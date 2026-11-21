@@ -17,6 +17,7 @@ pub mod canonical;
 pub mod compaction;
 pub mod complex;
 pub mod error;
+pub mod fold;
 mod join;
 pub mod json;
 pub mod measure;

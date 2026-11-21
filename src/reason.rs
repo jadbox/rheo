@@ -190,6 +190,11 @@ impl Knowledge {
         &self.rules
     }
 
+    /// Canonical rule schemas used by the closure, in proof-index order.
+    pub fn canonical_rules(&self) -> &[CanonicalRule] {
+        &self.rules
+    }
+
     pub(crate) fn closed(&self) -> &BTreeSet<(String, usize)> {
         &self.closed
     }

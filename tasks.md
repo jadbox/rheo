@@ -4,12 +4,13 @@
 The archive carries the full R0–R7 history, the Dzogchen corpus, scope
 composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 
-**Status:** v0.1 measured baseline. **198 tests** (66 unit + 132 integration),
+**Status:** v0.1 measured baseline. **202 tests** (66 unit + 136 integration),
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** complete at the measured boundary. No open checkboxes.
+**Plan state:** Phase 1, 2, 4, 5, 7, 8, 9 done; Phase 3 (GA) and Phase 6
+(Rust parser) deferred with named triggers. No open checkboxes.
 
 | Phase | Status | Trigger / record |
 |---|---|---|
@@ -19,6 +20,7 @@ status and evidence.
 | 5 Voice coverage | Done | 95/95 + 36/36 + 20/20; `0048` |
 | 7 FizzBuzz | Done | dead naive branch; 30 vs 47; `0050` |
 | 8 Table optimizer | Done | 30 checks with proof; `0051` |
+| 9 Fold/unfold | Done | 8 folds/21 nodes, 3.28× smaller; `0052` |
 | 6 Rust parser | Deferred | real user snippet; `0049` |
 | 3 GA projection | Deferred | named geometric consumer; `0004` |
 
@@ -282,6 +284,37 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; Rust 20/20 verdicts speak; every sentence has a proof root and page span |
 | FizzBuzz | 91 facts, 19 rules, 16 queries; naive dead 15 branch; checks naive 41, flat 47, nested 30; 15/15 equivalence |
 | Table optimizer | FizzBuzz **30** checks (8 candidates); access **30** (282 candidates); proof verifies every class and branch; incomplete and bounded inputs refuse |
+| Fold/unfold | Rust **8** folds/21 nodes, **1280** vs **4201** render bytes; Dzogchen **3** folds/23 nodes; 10k chain **9999** instances in **1.8 ms**; cuts verify |
+
+## Phase 9 — fold/unfold proof projection
+
+A rule schema is the implicate fold; the ground proof DAG is the explicate view;
+a predicate/query is the cut. `src/fold.rs` is read-only: no closure, hash,
+proof, or certificate change.
+
+- [x] Build `FoldView` from every `Support::Rule` node; each node in exactly one
+      fold.
+- [x] Record schema, head predicate, instances, substitutions, and spans.
+- [x] `CutView` by predicate or query; verify roots, premises, reachability.
+- [x] Render folded vs ground; measure bytes and fold time.
+- [x] Run Rust, Dzogchen paths, and a 10k chain.
+- [x] Add `rheo-llm fold <file> [--predicate P]`.
+- **Deferred:** folded `.rheom` section — no format change. Trigger: a real
+  explanation that needs the folded form in the certificate.
+- **Deferred:** model-proposed folds — trigger: the read-only view is used on a
+  real table, and a model can propose one schema whose instances the gate can
+  check individually.
+
+```text
+fold view: rust folds=8 rule_nodes=21 ground_bytes=4201 folded_bytes=1280
+  cut_nodes=2
+fold view: dzogchen folds=3 rule_nodes=23 cut_nodes=4
+fold view: 10k facts folds=1 instances=9999 build_ms=1.811
+```
+
+`src/fold.rs`, `tests/fold_view.rs`; record
+`docs/decisions/0052-fold-unfold-projection.md`. The design argument is
+`docs/brainstorming/2026-11-21-fold-unfold-projection.md`.
 
 ## Candidate next phases (not started)
 

@@ -63,6 +63,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Voice coverage | **95/95** proven answers speak with a proof root and page span; **36/36** unknown answers stay silent across six slices; Rust **20/20** public verdicts speak |
 | FizzBuzz logic | Naive **dead 15 branch**; flat reorder **47** checks, nested **30**, both correct; **15/15** residue equivalence |
 | Table optimizer | Proof-carrying search over pure finite tables; FizzBuzz **30** checks, access **30** on 4 conditions; incomplete and bounded inputs refuse |
+| Fold/unfold | Read-only rule-schema fold view; Rust **8** folds/**21** nodes, **1280** vs **4201** render bytes; 10k chain **9999** instances in **1.8 ms**; cuts verify |
 | Two-domain composition | Rust + Dzogchen: **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
@@ -537,6 +538,15 @@ cross-derivations**. Rust predicates and Dzogchen predicates stay disjoint; no
 Dzogchen query derives a Rust error, and no Rust query derives a Dzogchen claim.
 This is namespace isolation, not analogy. See
 [`decisions/0046-two-domain-composition.md`](./decisions/0046-two-domain-composition.md).
+
+The **fold/unfold projection** is read-only. Every `Support::Rule` node belongs
+to exactly one canonical-rule fold; the fold records the schema, head predicate,
+instance ids, substitutions, and spans. A cut selects roots by predicate or
+query and includes the full premise closure. Rust ownership has **8** folds over
+**21** rule nodes; the folded render is **1280** bytes versus **4201** ground
+bytes (**3.28×** smaller). A 10k chain folds **9,999** instances in about
+**1.8 ms**. The view changes no closure, hash, proof, or certificate. See
+[`decisions/0052-fold-unfold-projection.md`](./decisions/0052-fold-unfold-projection.md).
 
 The **proof-to-text** surface is deterministic: `asserts(a, c)` becomes “The
 text asserts that …”, `holds(s, c)` becomes “In {scope}, …”, and
@@ -1163,6 +1173,7 @@ cargo run -- tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogc
 cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p53
 cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p54
 cargo run -- tests/gold/rust-ownership.rhl --say --lexicon corpora/lexicon/rust-ownership.lex -p "rejected(s1, e_use_after_move)"
+cargo run -- fold tests/gold/dzogchen-paths.rhl --predicate scoped_claim
 scripts/bench.sh --facts 10000 --samples 1000
 ```
 

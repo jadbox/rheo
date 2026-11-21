@@ -168,6 +168,9 @@ cargo test --test fizzbuzz -- --nocapture
 # Table optimizer: FizzBuzz 30 checks with proof; access 4 conditions.
 cargo test --test table_optimizer -- --nocapture
 
+# Fold/unfold: rule schemas, cuts, 10k instances.
+cargo test --test fold_view -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 
