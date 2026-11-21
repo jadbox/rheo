@@ -74,9 +74,9 @@ admitted write_video into html5-learned.rhl
 ```
 
 The planned page executes in a sandbox, writes `site/index.html`, and observes
-the file and the `grep` exit. The learned law is also admitted into `FoldView`
+the file and the `grep` exit. The learned HTML5 `write_video` law is also admitted into `FoldView`
 as an action fold with two instances; `tests/fold_view.rs` verifies the action,
-support, and spans.
+support, spans, and effect.
 
 ## Gate
 

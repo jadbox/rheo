@@ -162,7 +162,7 @@ plan valid: all predicted effects observed
 FoldView action fold:
 
 ```text
-fold view action: venv_py instances=2 support=2
+fold view action: write_video instances=2 support=2
 ```
 
 Records: `docs/decisions/0054-learned-action.md` and

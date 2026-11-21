@@ -164,7 +164,7 @@ fn fold_cli_prints_the_selected_cut() {
 fn a_learned_action_law_is_admitted_into_the_fold_view() {
     let trace = |name: &str| {
         format!(
-            "goal\tinit_python_venv\nname\t{name}\nvalid\t1\nstep\tvenv_py\tpython3 -m venv .venv\tc_cwd_py,c_tool_python\tc_venv_py:dir:.venv\tpython:cli\n"
+            "goal\thtml5_video_page\nname\t{name}\nvalid\t1\nstep\twrite_video\tprintf '<video controls src=movie.mp4></video>' > index.html\tc_cwd_site,c_dir_site\tc_file_index:file:site/index.html\tcookbook:p103\n"
         )
     };
     let traces = vec![
@@ -180,17 +180,24 @@ fn a_learned_action_law_is_admitted_into_the_fold_view() {
     let rust = evaluate_fixture("tests/gold/rust-ownership.rhl");
     let view = FoldView::build(&rust).unwrap().admit(&laws[0]);
     assert_eq!(view.actions.len(), 1);
-    assert_eq!(view.actions[0].action, "venv_py");
+    assert_eq!(view.actions[0].action, "write_video");
     assert_eq!(view.actions[0].support, 2);
-    assert!(view.render().contains("action venv_py"));
+    assert!(view.render().contains("action write_video"));
     // Keep the type visible in this test: the learned effect is a directory.
     let effect = ObservedEffect {
-        condition: "c_venv_py".to_string(),
-        kind: "dir".to_string(),
-        value: ".venv".to_string(),
+        condition: "c_file_index".to_string(),
+        kind: "file".to_string(),
+        value: "site/index.html".to_string(),
     };
-    assert_eq!(view.actions[0].effects, vec!["c_venv_py:dir:.venv"]);
-    assert_eq!(effect.kind, "dir");
+    assert_eq!(
+        view.actions[0].effects,
+        vec!["c_file_index:file:site/index.html"]
+    );
+    assert_eq!(effect.kind, "file");
+    assert_eq!(
+        view.actions[0].spans.iter().next().unwrap(),
+        "cookbook:p103"
+    );
     println!(
         "fold view action: {} instances={} support={}",
         view.actions[0].action,
