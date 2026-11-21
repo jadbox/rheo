@@ -7,6 +7,7 @@ use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
 use crate::complex::{Complex, Tier};
+use crate::join::{Guard, Match, extend_match, unify};
 use crate::overlay::Overlay;
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
 use crate::syntax::{Atom, Interval, Program, Span, Term};
@@ -952,15 +953,6 @@ fn affected_predicates(base: &Knowledge, delta: &BranchDelta) -> BTreeSet<String
     }
 }
 
-#[derive(Debug, Clone, Default)]
-struct Match {
-    binding: BTreeMap<String, String>,
-    premises: Vec<NodeId>,
-    interval: Option<Interval>,
-    predicted: bool,
-    hypothetical: bool,
-}
-
 /// Evaluate the program to a fixpoint. The closure is finite because the
 /// fragment is function-free; the iteration bound is a guard against a future
 /// extension that forgets that.
@@ -1253,11 +1245,6 @@ struct Derivation {
 /// An observed ground body literal removed from the join. Its support is
 /// static, so every interval is a fixed proof premise carried into each match.
 #[derive(Debug, Clone)]
-struct Guard {
-    position: usize,
-    intervals: Vec<(Interval, NodeId)>,
-}
-
 enum Plan {
     /// Every positive body literal is a guard. Fire once in its stratum.
     Unit(Vec<Guard>),
@@ -1742,59 +1729,6 @@ fn apply_negatives(
         }
     }
     Ok(out)
-}
-
-fn extend_match(
-    current: &Match,
-    binding: BTreeMap<String, String>,
-    interval: &Interval,
-    node: NodeId,
-    premise_tier: Tier,
-) -> Option<Match> {
-    let candidate = match &current.interval {
-        None => interval.clone(),
-        Some(existing) => existing.intersect(interval)?,
-    };
-    let mut premises = current.premises.clone();
-    premises.push(node);
-    Some(Match {
-        binding,
-        premises,
-        interval: Some(candidate),
-        predicted: current.predicted || premise_tier == Tier::Predicted,
-        hypothetical: current.hypothetical || premise_tier.is_hypothesis(),
-    })
-}
-
-pub(crate) fn unify(
-    pattern: &Atom,
-    fact: &GroundAtom,
-    binding: &BTreeMap<String, String>,
-) -> Option<BTreeMap<String, String>> {
-    if pattern.pred != fact.pred
-        || pattern.args.len() != fact.args.len()
-        || pattern.negated != fact.negated
-    {
-        return None;
-    }
-    let mut out = binding.clone();
-    for (term, value) in pattern.args.iter().zip(&fact.args) {
-        match term {
-            Term::Const(name) => {
-                if name != value {
-                    return None;
-                }
-            }
-            Term::Var(name) => match out.get(name) {
-                Some(existing) if existing != value => return None,
-                Some(_) => {}
-                None => {
-                    out.insert(name.clone(), value.clone());
-                }
-            },
-        }
-    }
-    Some(out)
 }
 
 #[cfg(test)]

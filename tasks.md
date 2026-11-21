@@ -1077,10 +1077,12 @@ One join, one candidate, one ledger.
   are private; `Clause::admitted` is the trusted constructor; `candidate` is
   module-private; `admit` is the only path to `Observed`; accessors are
   read-only. No answer or hash change; 171 tests green.
-- [ ] **P0 — One join kernel.** Factor the rule matcher shared by `reason.rs`
-  and `overlay.rs` over base/delta/composite fact indexes; delete the duplicate
-  `match_rule`. Gate: all state/pointwise/proof hashes equal; the 60-program,
-  1,732-answer differential stays green.
+- [ ] **P0 — One join kernel.** *Partial:* `Match`, `Guard`, `extend_match`,
+  and `unify` now live in `src/join.rs`; `overlay.rs` no longer has a second
+  `OverlayMatch`/`extend`. The duplicate `match_rule` loop remains. Next:
+  share the loop over base/delta/composite fact indexes; delete `match_rule`.
+  Gate: all state/pointwise/proof hashes equal; the 60-program, 1,732-answer
+  differential stays green.
 - [ ] **P2 — Typed errors and invariants.** Add `EngineError`; return it from
   evaluation/retraction; audit production `expect`s and convert invariant
   violations to checked errors at the public boundary. Keep `ParseError`

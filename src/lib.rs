@@ -16,6 +16,7 @@ pub mod aliases;
 pub mod canonical;
 pub mod compaction;
 pub mod complex;
+mod join;
 pub mod json;
 pub mod measure;
 mod overlay;

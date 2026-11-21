@@ -17,10 +17,12 @@ its proof obligation. Keep the relation prior to the projection.
 
 ## Findings
 
-1. **One join or two (P0).** `reason.rs` and `overlay.rs` carry separate
-   matching kernels. The randomized differential test (60 programs, 1,732
-   answers) is strong evidence but not a proof of equivalence. Factor a shared
-   matcher over base/delta/composite fact indexes; keep the differential gate.
+1. **One join or two (P0, partial).** `reason.rs` and `overlay.rs` carried
+   separate matching kernels. `Match`, `Guard`, `extend_match`, and `unify`
+   now live in `src/join.rs`; the overlay's duplicate `OverlayMatch`/`extend`
+   is gone. The duplicate `match_rule` loop remains. The randomized
+   differential test (60 programs, 1,732 answers) is the gate for the next
+   slice: a shared loop over base/delta/composite fact indexes.
 2. **Candidate vs admitted clause (P1, landed).** `Clause.tier` and
    `Clause.basis` are now private; `Clause::admitted` is the trusted
    constructor; `candidate` is module-private; `admit` is the only path to

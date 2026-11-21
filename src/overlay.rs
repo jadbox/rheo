@@ -12,8 +12,9 @@
 use crate::canonical::{GroundAtom, fnv1a64, ground};
 use crate::compaction::CanonicalRule;
 use crate::complex::{Complex, FactSupport, Tier};
+use crate::join::{Match, extend_match, unify};
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support, combine_hashes, hash_node};
-use crate::reason::{Answer, BranchDelta, Knowledge, QueryMatch, unify};
+use crate::reason::{Answer, BranchDelta, Knowledge, QueryMatch};
 use crate::syntax::{Atom, Interval, Span, Term};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -26,15 +27,6 @@ pub(crate) struct Overlay {
     proofs: OverlayProofs,
     /// Intervals introduced by the branch assumptions, in insertion order.
     assumptions: BTreeMap<Arc<GroundAtom>, Vec<Interval>>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct OverlayMatch {
-    binding: BTreeMap<String, String>,
-    premises: Vec<NodeId>,
-    interval: Option<Interval>,
-    predicted: bool,
-    hypothetical: bool,
 }
 
 impl Overlay {
@@ -430,8 +422,8 @@ fn match_rule(
     rule: &CanonicalRule,
     delta: &[(GroundAtom, Interval)],
     delta_position: usize,
-) -> Result<Vec<OverlayMatch>, String> {
-    let mut matches = vec![OverlayMatch::default()];
+) -> Result<Vec<Match>, String> {
+    let mut matches = vec![Match::default()];
     let mut order: Vec<usize> = (0..rule.body.len())
         .filter(|position| !rule.body[*position].negated)
         .collect();
@@ -454,7 +446,7 @@ fn match_rule(
                     let root = merged_root(base, proofs, fact, interval).ok_or_else(|| {
                         format!("no proof root for `{}` at {interval}", fact.key())
                     })?;
-                    if let Some(matched) = extend(
+                    if let Some(matched) = extend_match(
                         current,
                         binding,
                         interval,
@@ -474,7 +466,7 @@ fn match_rule(
                     };
                     for (interval, root, tier) in entries(base, facts, proofs, &fact) {
                         if let Some(matched) =
-                            extend(current, binding.clone(), &interval, root, tier)
+                            extend_match(current, binding.clone(), &interval, root, tier)
                         {
                             next.push(matched);
                         }
@@ -490,33 +482,11 @@ fn match_rule(
     Ok(matches)
 }
 
-fn extend(
-    current: &OverlayMatch,
-    binding: BTreeMap<String, String>,
-    interval: &Interval,
-    node: NodeId,
-    premise_tier: Tier,
-) -> Option<OverlayMatch> {
-    let candidate = match &current.interval {
-        None => interval.clone(),
-        Some(existing) => existing.intersect(interval)?,
-    };
-    let mut premises = current.premises.clone();
-    premises.push(node);
-    Some(OverlayMatch {
-        binding,
-        premises,
-        interval: Some(candidate),
-        predicted: current.predicted || premise_tier == Tier::Predicted,
-        hypothetical: current.hypothetical || premise_tier.is_hypothesis(),
-    })
-}
-
 fn apply_match(
     base: &Knowledge,
     rule: &CanonicalRule,
     rule_index: usize,
-    matched: OverlayMatch,
+    matched: Match,
     facts: &mut Complex,
     proofs: &mut OverlayProofs,
 ) -> Result<Option<(GroundAtom, Interval)>, String> {
