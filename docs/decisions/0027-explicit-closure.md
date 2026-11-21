@@ -75,5 +75,4 @@ declarations.
   `docs/brainstorming/2026-11-21-logic-llm-review.md` is met.
 - Absence is now an explicit schema decision, not an accidental default.
 - Canonical proof roots followed in `0028`; hypothesis versus prediction in
-  `0029`; translator admission in `0030`. Remaining proposed work: the small
-  argument corpus.
+  `0029`; translator admission in `0030`; the small argument corpus in `0031`.

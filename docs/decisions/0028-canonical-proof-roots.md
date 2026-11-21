@@ -71,4 +71,4 @@ same interval; the displayed root is the Observed fact.
 - The third proposed semantic gate in
   `docs/brainstorming/2026-11-21-logic-llm-review.md` is met.
 - Hypothesis versus prediction followed in `0029`; translator admission in
-  `0030`. Remaining proposed work: the small argument corpus.
+  `0030`; the small argument corpus in `0031`.

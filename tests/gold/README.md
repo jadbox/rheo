@@ -73,3 +73,10 @@ The gold is committed; the book text is not. The quoted basis phrases are short
 citations for verification, not a substitute for the book. Do not regenerate
 the gold from a different edition without re-reading the spans. See
 [`docs/decisions/0005-translator-gold.md`](../docs/decisions/0005-translator-gold.md).
+
+`argument-translator.gold` — **36 records** (31 positive, 5 refusals) over the
+argument seed, with the same seven columns. `corpora/lexicon/argument.lex` is
+the exact lexicon. `tests/argument_translator.rs` checks P/R/F1, spans, the
+section split (`arg:s1`–`arg:s3` dev, `arg:s4`–`arg:s5` held-out), and the
+end-to-end engine answers. See
+[`docs/decisions/0031-argument-corpus.md`](../docs/decisions/0031-argument-corpus.md).

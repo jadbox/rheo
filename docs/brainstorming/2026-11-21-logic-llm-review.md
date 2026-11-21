@@ -8,7 +8,7 @@ engine with a philosophy wrapper?
 
 ## Context
 
-- The engine has **163 tests** (64 unit + 99 integration), R0–R7 gates met.
+- The engine has **164 tests** (64 unit + 100 integration), R0–R7 gates met.
 - R3.2b shared assumption pages: 100 affected branches on 20k facts cost
   **0–16 KB** live and **49.3 MB** peak instead of **1.946 GB / 1.99 GB**;
   creation **90.41 ms → 0.109 µs**, first affected query **5.632 µs**.
@@ -231,10 +231,11 @@ The engine is not a Cartesian object registry; its fact table is the explicate
 ledger of one closure, and that is the right discrete layer for a logic LLM. The
 Cartesian residues were elsewhere: absence was treated as denial and a proof
 root followed insertion history. Both are now explicit schema/canonical-root
-decisions. Hypothesis is still called prediction.
+decisions. Hypothesis and prediction are separate labels.
 
-Explicit closure, canonical roots, the hypothesis/prediction split, and
-translator admission are met. The next semantic move is a **small argument
-corpus** testing scope, omission, and refutation before the Dzogchen OCR window.
-Branch page sharing is already a measured win on its narrow pattern; it should
-not expand until a real many-branch consumer appears.
+Explicit closure, canonical roots, the hypothesis/prediction split, translator
+admission, and the **small argument corpus** are met. The argument corpus adds
+scope, omission, and prasanga refutation; the engine and translator are measured
+separately. The next evidence gate is the Dzogchen OCR window. Branch page
+sharing is already a measured win on its narrow pattern; it should not expand
+until a real many-branch consumer appears.

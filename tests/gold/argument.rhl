@@ -40,30 +40,30 @@ pred refuted_claim(argument, claim).
 pred supported_claim(argument, claim).
 
 % Claims: what the argument asserts.
-fact @src("arg:s1") asserts(a_recon, c_recon_claim).
-fact @src("arg:s1") asserts(a_recon, c_support_regions).
-fact @src("arg:s2") asserts(a_recon, c_metric_not_scene).
-fact @src("arg:s2") asserts(a_recon, c_fluent_hides).
-fact @src("arg:s3") asserts(a_recon, c_unseen_unknown).
-fact @src("arg:s4") asserts(a_prasanga, c_always_answer_untrusted).
-fact @src("arg:s3") asserts(a_recon, c_room_unknown_not_empty).
+fact @src("arg:s1") asserts(reconstruction, c_recon_claim).
+fact @src("arg:s1") asserts(reconstruction, c_support_regions).
+fact @src("arg:s2") asserts(reconstruction, c_metric_not_scene).
+fact @src("arg:s2") asserts(reconstruction, c_fluent_hides).
+fact @src("arg:s3") asserts(reconstruction, c_unseen_unknown).
+fact @src("arg:s4") asserts(prasanga, c_always_answer_untrusted).
+fact @src("arg:s3") asserts(reconstruction, c_room_unknown_not_empty).
 
 % Reasons: the support edges and their grounds.
-fact @src("arg:s2") supports(a_recon, c_recon_claim).
-fact @src("arg:s2") supports(a_recon, c_metric_not_scene).
-fact @src("arg:s2") supports(a_recon, c_fluent_hides).
-fact @src("arg:s4") supports(a_prasanga, c_fluent_hides).
-fact @src("arg:s4") supports(a_prasanga, c_unseen_unknown).
-fact @src("arg:s3") supports(a_recon, c_room_unknown_not_empty).
+fact @src("arg:s2") supports(reconstruction, c_recon_claim).
+fact @src("arg:s2") supports(reconstruction, c_metric_not_scene).
+fact @src("arg:s2") supports(reconstruction, c_fluent_hides).
+fact @src("arg:s4") supports(prasanga, c_fluent_hides).
+fact @src("arg:s4") supports(prasanga, c_unseen_unknown).
+fact @src("arg:s3") supports(reconstruction, c_room_unknown_not_empty).
 fact @src("arg:s4") entails(c_metric_not_scene, c_always_answer_untrusted).
 fact @src("arg:s4") entails(c_fluent_hides, c_always_answer_untrusted).
 fact @src("arg:s3") entails(c_unseen_unknown, c_room_unknown_not_empty).
-fact @src("arg:s3") grounds(a_recon, g_partial_observation).
-fact @src("arg:s4") paths(a_prasanga, p_hallucination).
+fact @src("arg:s3") grounds(reconstruction, g_partial_observation).
+fact @src("arg:s4") paths(prasanga, p_hallucination).
 
 % Scope: provisional and definitive claims do not collide.
-fact @src("arg:s5") scopes(a_recon, s_provisional).
-fact @src("arg:s5") scopes(a_prasanga, s_provisional).
+fact @src("arg:s5") scopes(reconstruction, s_provisional).
+fact @src("arg:s5") scopes(prasanga, s_provisional).
 fact @src("arg:s5") holds(s_provisional, c_recon_claim).
 fact @src("arg:s5") holds(s_provisional, c_always_answer_untrusted).
 fact @src("arg:s2") holds(s_definitive, c_metric_not_scene).
@@ -72,36 +72,36 @@ fact @src("arg:s5") holds(s_provisional, c_room_unknown_not_empty).
 
 % Refutation: prasanga, not strong negation.
 fact @src("arg:s4") thesis_claim(t_always_answer, c_always_answer).
-fact @src("arg:s4") refutes(a_prasanga, t_always_answer).
+fact @src("arg:s4") refutes(prasanga, t_always_answer).
 fact @src("arg:s3") thesis_claim(t_unseen_empty, c_room_empty).
-fact @src("arg:s3") refutes(a_prasanga, t_unseen_empty).
+fact @src("arg:s3") refutes(prasanga, t_unseen_empty).
 
 % Omission and manifestation: the missing dark room stays missing.
-fact @src("arg:s3") obscures(a_recon, c_room_empty).
-fact @src("arg:s1") manifests(a_recon, f_support_map).
+fact @src("arg:s3") obscures(reconstruction, c_room_empty).
+fact @src("arg:s1") manifests(reconstruction, f_support_map).
 
 rule @src("arg:s5") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
 rule @src("arg:s4") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
 rule @src("arg:s5") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 
-query scoped_claim(a_recon, c_metric_not_scene, s_provisional).
-query scoped_claim(a_prasanga, c_always_answer_untrusted, s_provisional).
-query supported_claim(a_recon, c_room_unknown_not_empty).
-query refuted_claim(a_prasanga, c_always_answer).
-query refuted_claim(a_prasanga, c_room_empty).
-query refuted_claim(a_recon, c_room_empty).
-query asserts(a_recon, c_room_empty).
+query scoped_claim(reconstruction, c_metric_not_scene, s_provisional).
+query scoped_claim(prasanga, c_always_answer_untrusted, s_provisional).
+query supported_claim(reconstruction, c_room_unknown_not_empty).
+query refuted_claim(prasanga, c_always_answer).
+query refuted_claim(prasanga, c_room_empty).
+query refuted_claim(reconstruction, c_room_empty).
+query asserts(reconstruction, c_room_empty).
 query empty(room).
 query !empty(room).
 query holds(s_provisional, c_always_answer_untrusted).
 query holds(s_definitive, c_always_answer_untrusted).
 query holds(s_provisional, c_room_empty).
 query holds(s_definitive, c_metric_not_scene).
-query !asserts(a_prasanga, c_always_answer).
-query asserts(a_prasanga, c_always_answer).
-query refutes(a_prasanga, t_always_answer).
-query manifests(a_recon, f_support_map).
-query grounds(a_recon, g_partial_observation).
-query paths(a_prasanga, p_hallucination).
-query supports(a_prasanga, c_unseen_unknown).
+query !asserts(prasanga, c_always_answer).
+query asserts(prasanga, c_always_answer).
+query refutes(prasanga, t_always_answer).
+query manifests(reconstruction, f_support_map).
+query grounds(reconstruction, g_partial_observation).
+query paths(prasanga, p_hallucination).
+query supports(prasanga, c_unseen_unknown).
 query entails(c_fluent_hides, c_always_answer_untrusted).

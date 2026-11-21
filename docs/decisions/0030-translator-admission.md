@@ -95,5 +95,5 @@ Full suite: **64 unit + 98 integration = 162 tests**, `cargo fmt --check`,
   `docs/brainstorming/2026-11-21-logic-llm-review.md` is met.
 - The translator's refusal and its proposal obligation are now as inspectable as
   an engine proof.
-- Remaining proposed work: the 30–50 record argument/abduction corpus (claim,
-  reason, scope, omission, refutation) before the full Dzogchen OCR window.
+- The 30–50 record argument corpus followed in `0031`; the next evidence gate is
+  the full Dzogchen OCR window.

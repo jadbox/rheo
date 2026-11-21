@@ -1,0 +1,40 @@
+# Argument seed translator gold. One record per engine fact, plus refusals.
+# Columns: id kind span subject surface expected basis
+# `expected` is a semicolon-separated ground-atom list, or REFUSE.
+# The surface is a labeled field; the lexicon maps only exact values.
+r01	claim	arg:s1	reconstruction	Claims: reconstruction is a claim about a scene	asserts(reconstruction, c_recon_claim)	asserts(reconstruction,c_recon_claim)
+r02	claim	arg:s1	reconstruction	Claims: a reconstruction must say which regions it supports	asserts(reconstruction, c_support_regions)	asserts(reconstruction,c_support_regions)
+r03	claim	arg:s2	reconstruction	Claims: a metric certifies a reconstruction not a scene	asserts(reconstruction, c_metric_not_scene)	asserts(reconstruction,c_metric_not_scene)
+r04	claim	arg:s2	reconstruction	Claims: a fluent completion can hide a missing premise	asserts(reconstruction, c_fluent_hides)	asserts(reconstruction,c_fluent_hides)
+r05	claim	arg:s3	reconstruction	Claims: under partial observation an unseen room is unknown	asserts(reconstruction, c_unseen_unknown)	asserts(reconstruction,c_unseen_unknown)
+r06	claim	arg:s4	prasanga	Claims: a model that always answers is not trustworthy under partial observation	asserts(prasanga, c_always_answer_untrusted)	asserts(prasanga,c_always_answer_untrusted)
+r07	claim	arg:s3	reconstruction	Claims: the unseen room is unknown not empty	asserts(reconstruction, c_room_unknown_not_empty)	asserts(reconstruction,c_room_unknown_not_empty)
+r08	reason	arg:s2	reconstruction	Reasons: reconstruction is a claim about a scene	supports(reconstruction, c_recon_claim)	supports(reconstruction,c_recon_claim)
+r09	reason	arg:s2	reconstruction	Reasons: a metric certifies a reconstruction not a scene	supports(reconstruction, c_metric_not_scene)	supports(reconstruction,c_metric_not_scene)
+r10	reason	arg:s2	reconstruction	Reasons: a fluent completion can hide a missing premise	supports(reconstruction, c_fluent_hides)	supports(reconstruction,c_fluent_hides)
+r11	reason	arg:s4	prasanga	Reasons: a fluent completion can hide a missing premise	supports(prasanga, c_fluent_hides)	supports(prasanga,c_fluent_hides)
+r12	reason	arg:s4	prasanga	Reasons: under partial observation an unseen room is unknown	supports(prasanga, c_unseen_unknown)	supports(prasanga,c_unseen_unknown)
+r13	reason	arg:s3	reconstruction	Reasons: the unseen room is unknown not empty	supports(reconstruction, c_room_unknown_not_empty)	supports(reconstruction,c_room_unknown_not_empty)
+r14	reason	arg:s4	c_metric_not_scene	Entails: a model that always answers is not trustworthy under partial observation	entails(c_metric_not_scene, c_always_answer_untrusted)	entails(c_metric_not_scene,c_always_answer_untrusted)
+r15	reason	arg:s4	c_fluent_hides	Entails: a model that always answers is not trustworthy under partial observation	entails(c_fluent_hides, c_always_answer_untrusted)	entails(c_fluent_hides,c_always_answer_untrusted)
+r16	reason	arg:s3	c_unseen_unknown	Entails: the unseen room is unknown not empty	entails(c_unseen_unknown, c_room_unknown_not_empty)	entails(c_unseen_unknown,c_room_unknown_not_empty)
+r17	reason	arg:s3	reconstruction	Grounds: partial observation	grounds(reconstruction, g_partial_observation)	grounds(reconstruction,g_partial_observation)
+r18	reason	arg:s4	prasanga	Paths: hallucination	paths(prasanga, p_hallucination)	paths(prasanga,p_hallucination)
+r19	scope	arg:s5	reconstruction	Scope: provisional	scopes(reconstruction, s_provisional)	scopes(reconstruction,s_provisional)
+r20	scope	arg:s5	prasanga	Scope: provisional	scopes(prasanga, s_provisional)	scopes(prasanga,s_provisional)
+r21	scope	arg:s5	s_provisional	Holds: reconstruction is a claim about a scene	holds(s_provisional, c_recon_claim)	holds(s_provisional,c_recon_claim)
+r22	scope	arg:s5	s_provisional	Holds: a model that always answers is not trustworthy under partial observation	holds(s_provisional, c_always_answer_untrusted)	holds(s_provisional,c_always_answer_untrusted)
+r23	scope	arg:s2	s_definitive	Holds: a metric certifies a reconstruction not a scene	holds(s_definitive, c_metric_not_scene)	holds(s_definitive,c_metric_not_scene)
+r24	scope	arg:s3	s_definitive	Holds: under partial observation an unseen room is unknown	holds(s_definitive, c_unseen_unknown)	holds(s_definitive,c_unseen_unknown)
+r25	scope	arg:s5	s_provisional	Holds: the unseen room is unknown not empty	holds(s_provisional, c_room_unknown_not_empty)	holds(s_provisional,c_room_unknown_not_empty)
+r26	refutation	arg:s4	t_always_answer	Thesis: a model that always answers	thesis_claim(t_always_answer, c_always_answer)	thesis_claim(t_always_answer,c_always_answer)
+r27	refutation	arg:s4	prasanga	Refutation: a model that always answers is trustworthy	refutes(prasanga, t_always_answer)	refutes(prasanga,t_always_answer)
+r28	refutation	arg:s3	t_unseen_empty	Thesis: an unseen room is empty	thesis_claim(t_unseen_empty, c_room_empty)	thesis_claim(t_unseen_empty,c_room_empty)
+r29	refutation	arg:s3	prasanga	Refutation: an unseen room is empty	refutes(prasanga, t_unseen_empty)	refutes(prasanga,t_unseen_empty)
+r30	omission	arg:s3	reconstruction	Obscures: the room is empty	obscures(reconstruction, c_room_empty)	obscures(reconstruction,c_room_empty)
+r31	omission	arg:s1	reconstruction	Manifests: support map	manifests(reconstruction, f_support_map)	manifests(reconstruction,f_support_map)
+r32	omission	arg:s3	reconstruction	Claims: the room is empty	REFUSE	-
+r33	omission	arg:s1	reconstruction	Claims: reconstruction is luminous	REFUSE	-
+r34	omission	arg:s4	prasanga	Refutation: the thesis is obvious	REFUSE	-
+r35	omission	arg:s5	reconstruction	Scope: absolute	REFUSE	-
+r36	omission	arg:s3	reconstruction	Reasons: because	REFUSE	-

@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 99 integration**
+A gate is a test with a recorded number. Current: **64 unit + 100 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -68,6 +68,7 @@ Minimum set:
 | `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
 | `tests/translator_admission.rs` | Translator admission: candidates are `Hypothesized` with `Lexicon` or `Definitional` basis; `admit` discharges the gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses` (4 tests). |
 | `tests/argument.rs` | Argument seed: 31 facts, 3 rules, 21 queries over claim, reason, scope, omission, and refutation; provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` are both `Unknown`; prasaṅga is `refutes`, not strong negation. |
+| `tests/argument_translator.rs` | Argument translator gold: 36 records (31 positive, 5 refusals), exact 31/31, P=R=F1=1.0000, spans 31/31; section split dev 18/18 and held-out 13/13; end-to-end engine 21/21 from 31 admitted clauses. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -362,10 +363,26 @@ argument seed: facts=31 rules=3 queries=21 observed=8 inferred=5 unknown=8
                contradictions=0 spans=34/34
 ```
 
-The translator lexicon and sentence-level gold over the same argument are the
-next record set. The engine gate is measured independently: every fact and rule
-cites a span, every query matches the `.expected` file, no contradiction is
-produced, and `Observed`/`Inferred`/`Unknown` counts are exact.
+The engine gate is measured independently: every fact and rule cites a span,
+every query matches the `.expected` file, no contradiction is produced, and
+`Observed`/`Inferred`/`Unknown` counts are exact.
+
+`corpora/lexicon/argument.lex` and `tests/gold/argument-translator.gold` map the
+same argument to clauses through the admission path:
+
+```text
+$ cargo test --test argument_translator -- --nocapture
+R6.3 argument translator: records=36 positive=31 refusals=5 precision=1.0000
+  recall=1.0000 f1=1.0000 exact=31/31 refusals_ok=5/5 false_accepts=0
+  spans=31/31
+R6.3 argument split: dev records=21 exact=18/18 f1=1.0000 refusals=3/3;
+  heldout records=15 exact=13/13 f1=1.0000 refusals=2/2 false_accepts=0
+  spans=13/13
+R6.3 argument engine: clauses=31 answers=21/21 unknown=8
+```
+
+The split is by section, not withheld vocabulary; R6.1 remains the vocabulary
+holdout. See [`decisions/0031-argument-corpus.md`](./decisions/0031-argument-corpus.md).
 
 ## Unit propagation (R2)
 

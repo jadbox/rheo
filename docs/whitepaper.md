@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -40,7 +40,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Hypothesized seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **163 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **164 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -48,7 +48,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 definitional gate, 12 uncovered) | **12/12** proposals accepted; exact **12/12**, P=R=F1=1.0000; 5/5 undefined refusals; 106/106 spans; gate P/R 1.0000 |
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Translator admission | Candidates `Hypothesized` with `Lexicon` or `Definitional` basis; gate obligation; admitted clauses `Observed`; 4/4 tests |
-| Argument seed corpus | **31 facts + 3 rules + 21 queries**: claim, reason, scope, omission, refutation; no contradiction; translator gold pending |
+| Argument seed corpus | **31 facts + 3 rules + 21 queries**; **36-record** translator gold, P=R=F1=1.0000, 31/31 spans; section split dev 18/18, held-out 13/13; end-to-end 21/21 |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
 | Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
@@ -72,10 +72,12 @@ hashes. R3.2b adds shared assumption pages: 100 affected branches cost
 **0–16 KB** live and **49.3 MB** peak instead of **1.946 GB / 1.99 GB**, with
 creation **90.41 ms → 0.109 µs** and the first affected query at **5.632 µs**;
 state, pointwise, and proof hashes equal a full rebuild. Retraction and
-stratified negation stay on the snapshot. The next evidence
-step is a harder translator corpus, where the model must beat the deterministic
-proposer rather than match it. No new projection or retrieval
-path enters the default without a measured win. The argument is in
+stratified negation stay on the snapshot. The **argument corpus** is met:
+**31 facts + 3 rules + 21 queries**, a **36-record** translator gold at
+P=R=F1=1.0000, and end-to-end **21/21**. The next evidence gate is the Dzogchen
+OCR window; a model must then beat the deterministic proposer on a harder split,
+not match it. No new projection or retrieval path enters the default without a
+measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
 ---
@@ -382,7 +384,7 @@ The gate is the proof obligation; the proposer, deterministic or model, is not
 the authority. A rejected candidate leaves no fact. This is the translator's
 version of the engine's rule: an inference is labelled, and a missing premise
 abstains. Evidence: `tests/translator_admission.rs`, **4/4**; the full suite is
-**64 unit + 99 integration**. See
+**64 unit + 100 integration**. See
 [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
 **Argument seed.** Scope is an argument, not a global mode. `scopes(argument,
@@ -396,9 +398,15 @@ tested by absence: with no `empty(room)` fact, both `empty(room)` and
 
 The seed fixture is **31 facts + 3 rules + 21 queries** over one explicit
 argument (`tests/gold/argument.rhl`, `tests/argument.rs`): **8 observed,
-5 inferred, 8 unknown, 0 contradictions, 34/34 spans**. It is an engine oracle;
-the sentence-level translator gold over the same argument is a separate record
-set and remains open.
+5 inferred, 8 unknown, 0 contradictions, 34/34 spans**. The translator gold
+(`tests/gold/argument-translator.gold`, 36 records: 31 positive, 5 refusals)
+admits all 31 positive clauses as `Observed` with `Lexicon` basis:
+**P = R = F1 = 1.0000**, **31/31** exact, **5/5** refusals, zero false accepts,
+**31/31** spans. The section split is dev **18/18** and held-out **13/13**, both
+F1 **1.0000**. Rebuilding the engine program from the admitted clauses recovers
+**21/21** answers. The split is by section, not withheld vocabulary; R6.1 remains
+the vocabulary holdout. See
+[`decisions/0031-argument-corpus.md`](./decisions/0031-argument-corpus.md).
 
 ### Why intervals
 

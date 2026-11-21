@@ -89,4 +89,4 @@ and proof hashes.
 
 - R2 is met; the default `evaluate` path uses unit propagation.
 - R3.2 persistent branch sharing remains conditional on a branch benchmark.
-- R6.2 open-domain lexicon induction remains open.
+- R6.2 is closed for the HTML5 corpus; the argument corpus is `0031`.

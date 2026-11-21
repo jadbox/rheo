@@ -41,6 +41,7 @@ not "the relevant sections".**
 - [`docs/decisions/0028-canonical-proof-roots.md`](./docs/decisions/0028-canonical-proof-roots.md) — all rule supports kept; canonical root by tier then structural hash; rule-order gate.
 - [`docs/decisions/0029-hypothesis-labels.md`](./docs/decisions/0029-hypothesis-labels.md) — branch assumptions `Hypothesized`, consequences `Hypothetical`; `Predicted` reserved for forecasts; `.rheom` v3.
 - [`docs/decisions/0030-translator-admission.md`](./docs/decisions/0030-translator-admission.md) — candidates are `Hypothesized` with a basis; the definitional gate is the proof obligation; admitted clauses are `Observed`.
+- [`docs/decisions/0031-argument-corpus.md`](./docs/decisions/0031-argument-corpus.md) — 31-fact engine oracle and 36-record translator gold for claim, reason, scope, omission, and refutation.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

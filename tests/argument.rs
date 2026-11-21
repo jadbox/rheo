@@ -152,35 +152,35 @@ fn argument_seed_covers_claim_reason_scope_omission_and_refutation() {
     // Refutation is explicit: prasanga names the thesis, it does not assert
     // the contradictory claim.
     assert!(matches!(
-        knowledge.answer(&atom("refutes(a_prasanga, t_always_answer)")),
+        knowledge.answer(&atom("refutes(prasanga, t_always_answer)")),
         Answer::Proven {
             tier: Tier::Observed,
             ..
         }
     ));
     assert!(matches!(
-        knowledge.answer(&atom("refuted_claim(a_prasanga, c_always_answer)")),
+        knowledge.answer(&atom("refuted_claim(prasanga, c_always_answer)")),
         Answer::Proven {
             tier: Tier::Inferred,
             ..
         }
     ));
     assert!(matches!(
-        knowledge.answer(&atom("!asserts(a_prasanga, c_always_answer)")),
+        knowledge.answer(&atom("!asserts(prasanga, c_always_answer)")),
         Answer::Unknown { .. }
     ));
 
     // Retracting one reason edge removes only the claim that depends on it.
     let mut retracted = knowledge.clone();
     retracted
-        .retract_atom(&atom("refutes(a_prasanga, t_always_answer)"))
+        .retract_atom(&atom("refutes(prasanga, t_always_answer)"))
         .expect("refutation edge retracts");
     assert!(matches!(
-        retracted.answer(&atom("refuted_claim(a_prasanga, c_always_answer)")),
+        retracted.answer(&atom("refuted_claim(prasanga, c_always_answer)")),
         Answer::Unknown { .. }
     ));
     assert!(matches!(
-        retracted.answer(&atom("refuted_claim(a_prasanga, c_room_empty)")),
+        retracted.answer(&atom("refuted_claim(prasanga, c_room_empty)")),
         Answer::Proven {
             tier: Tier::Inferred,
             ..
