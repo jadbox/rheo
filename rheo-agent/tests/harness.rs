@@ -310,3 +310,80 @@ fn html5_cookbook_law_is_admitted_and_plans_the_page() {
     assert!(html.contains("<video"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn occupied_root_plans_cargo_init_from_probes() {
+    let root = sandbox("occupied");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("hello_world")).expect("existing project");
+    let trace = root.join("occupied.trace");
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let output = Command::new(binary)
+        .arg("run")
+        .arg(fixture())
+        .arg("--goal")
+        .arg("init_rust_project")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .arg("--trace")
+        .arg(&trace)
+        .output()
+        .expect("occupied run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("probe c_dir_hello (dir hello_world): yes"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("cargo init  [rust:p12]"), "{stdout}");
+    assert!(
+        !stdout.contains("cargo new hello_world  [rust:p12]"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("plan valid"), "{stdout}");
+    let trace = std::fs::read_to_string(trace).expect("trace");
+    assert!(trace.contains("initial\t"), "{trace}");
+    assert!(trace.contains("c_dir_hello"), "{trace}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_failed_command_replans_once_from_the_observed_state() {
+    let root = sandbox("replan");
+    let _ = std::fs::remove_dir_all(&root);
+    let trace = root.join("replan.trace");
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/gold/replan.rhl");
+    let output = Command::new(binary)
+        .arg("run")
+        .arg(&fixture)
+        .arg("--goal")
+        .arg("finish")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .arg("--trace")
+        .arg(&trace)
+        .output()
+        .expect("replan run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("touch flag; exit 7"), "{stdout}");
+    assert!(stdout.contains("exit: 7"), "{stdout}");
+    assert_eq!(
+        stdout.matches("replanning from the observed state").count(),
+        1
+    );
+    assert!(
+        stdout.contains("1. test -f flag && touch checked"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("plan valid"), "{stdout}");
+    assert_eq!(stdout.matches("exit: 7").count(), 1, "{stdout}");
+    let trace = std::fs::read_to_string(&trace).expect("trace");
+    assert!(trace.contains("initial\tc_flag"), "{trace}");
+    assert!(trace.contains("step\tcheck_flag"), "{trace}");
+    assert!(!trace.contains("make_flag"), "{trace}");
+    let _ = std::fs::remove_dir_all(&root);
+}

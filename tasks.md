@@ -7,9 +7,8 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–F done for the project-setup, git, Python venv, and
-HTML5 Cookbook slices; folded `.rheom` and model-proposed recipes remain
-deferred. No open checkboxes.
+**Plan state:** Phases A–G done; folded `.rheom`, model-proposed recipes, and a
+tool-missing refusal test remain deferred. No open checkboxes.
 
 **Thesis.**
 
@@ -22,12 +21,13 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **222 tests** (workspace), fmt/clippy/test green.
+- **224 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
-- No action/effect/plan layer yet. No `rheo-agent` crate. No execution.
-- The project-setup query is the first consumer:
+- `rheo-agent`: cited plans, sandboxed execution, observed effects, trace
+  folding, learned-law admission, environment probes.
+- The project-setup query was the first consumer:
   “initialize a new folder for a hello-world Rust project.”
 
 ## Guardrails
@@ -171,8 +171,56 @@ Records: `docs/decisions/0054-learned-action.md` and
 - **Deferred:** folded `.rheom` section — trigger: a real explanation needs it.
 - **Deferred:** model-proposed recipes — trigger: a real task needs a law the
   trace gate can admit.
-- **Deferred:** broader books — trigger: a book adds instances to an existing
-  fold or a new law that predicts held-out tasks.
+- **Met:** broader books — the HTML5 Cookbook added `write_video` with held-out
+  4/4. Further books add instances under the same schema; they are not a phase.
+
+## Phase G — environment grounding (done)
+
+- [x] Add `probe(condition, kind, value)` facts to the catalogs:
+      `path_absent`, `dir`, `file`, `tool`, `cwd`.
+- [x] Agent `probe_initial` builds the observed state before planning.
+- [x] Agent `run` plans from probes; no `catalog.initial` assumption.
+- [x] Empty root → `cargo new`; occupied root → `cd` + `cargo init`.
+- [x] Trace records the observed initial conditions.
+- [x] Unknown probe kind refuses.
+- [x] Tests: empty and occupied roots; trace contains initial facts.
+- [x] One bounded replan after a failed command; no retry loop
+      (`tests/gold/replan.rhl`).
+- **Deferred:** tool-missing refusal test; trigger: a catalog whose tool probe
+  is absent.
+
+**Evidence.**
+
+```text
+probe c_dir_hello (dir hello_world): yes
+probe c_absent_hello (path_absent hello_world): no
+plan: init_rust_project
+  1. cd hello_world  [bash:p55]
+  2. cargo init      [rust:p12]
+observe c_manifest_hello (file hello_world/Cargo.toml): yes
+plan valid: all predicted effects observed
+```
+
+Bounded replan, with a fault-injection fixture where the first command mutates
+the root and exits 7:
+
+```text
+1. touch flag; exit 7  [test:replan]
+   exit: 7
+   observe c_flag (file flag): yes
+replanning from the observed state
+plan: finish
+  1. test -f flag && touch checked  [test:replan]
+   exit: 0
+   observe c_checked (file checked): yes
+plan valid: all predicted effects observed
+```
+
+The failed step executes once; the trace records the revised initial `c_flag`
+and the new step. There is no retry loop.
+
+Record: `docs/decisions/0055-environment-grounding.md`. Design:
+`docs/brainstorming/2026-11-21-environment-grounding.md`.
 
 ## Definition of done
 
@@ -183,8 +231,8 @@ specific failure. A successful trace can be folded into a general action law
 that predicts held-out tasks.
 
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
-slices. The ask → plan → confirm → execute → validate → learn → admit → plan
-loop is working; 222 workspace tests pass.
+slices, with environment probes. The ask → probe → plan → confirm → execute →
+validate → learn → admit → plan loop is working; 224 workspace tests pass.
 
 ## Do not
 

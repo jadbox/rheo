@@ -48,6 +48,7 @@ pub struct Catalog {
     pub initial: BTreeSet<String>,
     pub goals: BTreeMap<String, BTreeSet<String>>,
     pub observations: BTreeMap<String, Observation>,
+    pub probes: BTreeMap<String, Observation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +91,7 @@ impl Catalog {
         let mut initial = BTreeSet::new();
         let mut goals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut observations = BTreeMap::new();
+        let mut probes = BTreeMap::new();
         for (atom, support) in knowledge.complex.iter() {
             let span = support.spans.first().map(|span| span.source.to_string());
             match atom.pred.as_str() {
@@ -141,6 +143,16 @@ impl Catalog {
                         },
                     );
                 }
+                "probe" => {
+                    probes.insert(
+                        atom.args[0].clone(),
+                        Observation {
+                            kind: atom.args[1].clone(),
+                            value: atom.args[2].clone(),
+                            span: span.unwrap_or_default(),
+                        },
+                    );
+                }
                 _ => {}
             }
         }
@@ -166,6 +178,7 @@ impl Catalog {
             initial,
             goals,
             observations,
+            probes,
         })
     }
 

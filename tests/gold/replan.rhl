@@ -1,0 +1,36 @@
+% Fault injection: the first action mutates the root, then exits nonzero.
+% The harness must re-probe once and replan; it must not retry the same step.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+
+fact @src("test:replan") initial(c_flag_absent).
+fact @src("test:replan") goal(finish, c_checked).
+
+fact @src("test:replan") action(make_flag).
+fact @src("test:replan") command(make_flag, "touch flag; exit 7").
+fact @src("test:replan") requires(make_flag, c_flag_absent).
+fact @src("test:replan") creates(make_flag, c_flag).
+fact @src("test:replan") deletes(make_flag, c_flag_absent).
+
+fact @src("test:replan") action(check_flag).
+fact @src("test:replan") command(check_flag, "test -f flag && touch checked").
+fact @src("test:replan") requires(check_flag, c_flag).
+fact @src("test:replan") creates(check_flag, c_checked).
+
+fact @src("test:replan") observe(c_flag, file, "flag").
+fact @src("test:replan") observe(c_checked, file, "checked").
+fact @src("test:replan") probe(c_flag_absent, path_absent, "flag").
+fact @src("test:replan") probe(c_flag, file, "flag").

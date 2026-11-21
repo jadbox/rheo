@@ -14,6 +14,7 @@ pred deletes(action, condition).
 pred initial(condition).
 pred goal(goal, condition).
 pred observe(condition, kind, value).
+pred probe(condition, kind, value).
 
 fact @src("cookbook:p103") action(mkdir_site).
 fact @src("cookbook:p103") command(mkdir_site, "mkdir site").
@@ -48,3 +49,7 @@ fact @src("cookbook:p103") observe(c_dir_site, dir, "site").
 fact @src("cookbook:p103") observe(c_cwd_site, cwd, "site").
 fact @src("cookbook:p103") observe(c_file_index, file, "site/index.html").
 fact @src("cookbook:p103") observe(c_has_video, exit, "0").
+
+fact @src("cookbook:p103") probe(c_absent_site, path_absent, "site").
+fact @src("cookbook:p103") probe(c_dir_site, dir, "site").
+fact @src("cookbook:p103") probe(c_cwd_root, cwd, ".").

@@ -1399,6 +1399,40 @@ The engine proves the order. The harness executes it in a sandbox and observes
 the effects. Prediction and observation are compared; a mismatch invalidates the
 plan.
 
+### Environment grounding
+
+A plan is valid only relative to an observed initial state. Catalogs declare
+read-only probes:
+
+```text
+probe(condition, kind, value).
+kind ∈ {path_absent, dir, file, tool, cwd}
+```
+
+The harness evaluates them in the sandbox root before planning, prints each
+result, and passes the satisfied conditions to `plan_from`. The trace records
+the observed set as `initial`.
+
+```text
+$ rheo-agent run project-setup.rhl --goal init_rust_project --root /tmp/occupied --yes
+probe c_dir_hello (dir hello_world): yes
+probe c_absent_hello (path_absent hello_world): no
+plan: init_rust_project
+  1. cd hello_world  [bash:p55]
+  2. cargo init      [rust:p12]
+observe c_manifest_hello (file hello_world/Cargo.toml): yes
+plan valid: all predicted effects observed
+```
+
+An empty root probes `path_absent` and plans `cargo new`; an occupied root
+probes `dir` and plans `cargo init`. The law is the same; the initial state
+selects the instance. A failed command triggers one bounded re-probe and
+replan; there is no retry loop. `tests/gold/replan.rhl` injects a partial
+failure (`touch flag; exit 7`); the harness re-probes, plans `check_flag`, and
+records `initial c_flag` in the trace. The failed step executes once. Unknown probe kinds refuse. Probe evaluation
+belongs to the harness, not `rheo-reason`: the core stays pure and executes
+nothing.
+
 ### Conversation state machine
 
 ```text

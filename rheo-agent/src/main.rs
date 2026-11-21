@@ -9,6 +9,7 @@ mod intent;
 use rheo_reason::plan::{Catalog, Observation, Plan};
 use rheo_reason::trace::{ObservedEffect, Trace, TraceStep};
 use rheo_reason::{evaluate, parse_program};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -53,12 +54,42 @@ fn observe(
     }
 }
 
+fn probe_initial(root: &Path, catalog: &Catalog) -> Result<BTreeSet<String>, String> {
+    let mut initial = BTreeSet::new();
+    for (condition, probe) in &catalog.probes {
+        let seen = match probe.kind.as_str() {
+            "path_absent" => !root.join(&probe.value).exists(),
+            "dir" => root.join(&probe.value).is_dir(),
+            "file" => root.join(&probe.value).is_file(),
+            "cwd" => probe.value == ".",
+            "tool" => Command::new("bash")
+                .arg("-c")
+                .arg(format!("command -v -- {}", probe.value))
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false),
+            other => return Err(format!("unknown probe kind `{other}`")),
+        };
+        println!(
+            "   probe {condition} ({} {}): {}",
+            probe.kind,
+            probe.value,
+            if seen { "yes" } else { "no" }
+        );
+        if seen {
+            initial.insert(condition.clone());
+        }
+    }
+    Ok(initial)
+}
+
 fn execute(
     root: &Path,
     catalog: &Catalog,
     plan: &Plan,
     goal: &str,
     name: &str,
+    initial: &BTreeSet<String>,
 ) -> Result<(bool, Trace), String> {
     std::fs::create_dir_all(root).map_err(|error| format!("{}: {error}", root.display()))?;
     let mut cwd = root.to_path_buf();
@@ -153,6 +184,7 @@ fn execute(
             goal: goal.to_string(),
             name: name.to_string(),
             valid,
+            initial: initial.iter().cloned().collect(),
             steps: trace_steps,
         },
     ))
@@ -413,21 +445,38 @@ fn run() -> Result<ExitCode, String> {
             run_name.unwrap_or_else(|| "hello_world".to_string()),
         )
     };
-    let plan = catalog
-        .plan(&goal, max_depth)
-        .map_err(|error| error.to_string())?;
     if mode == "plan" {
+        let plan = catalog
+            .plan(&goal, max_depth)
+            .map_err(|error| error.to_string())?;
         print!("{}", plan.render());
         return Ok(ExitCode::SUCCESS);
     }
     let root = root.ok_or_else(|| "`run` requires `--root`".to_string())?;
     println!("sandbox: {}", root.display());
+    let initial = probe_initial(&root, &catalog)?;
+    let mut plan = catalog
+        .plan_from(&goal, &initial, max_depth)
+        .map_err(|error| error.to_string())?;
     print!("{}", plan.render());
     if !confirmed {
         println!("confirmation required; rerun with --yes");
         return Ok(ExitCode::from(1));
     }
-    let (valid, trace) = execute(&root, &catalog, &plan, &goal, &name)?;
+    let (mut valid, mut trace) = execute(&root, &catalog, &plan, &goal, &name, &initial)?;
+    if !valid {
+        let revised = probe_initial(&root, &catalog)?;
+        if let Ok(replan) = catalog.plan_from(&goal, &revised, max_depth)
+            && replan.steps != plan.steps
+        {
+            println!("replanning from the observed state");
+            print!("{}", replan.render());
+            plan = replan;
+            let (next_valid, next_trace) = execute(&root, &catalog, &plan, &goal, &name, &revised)?;
+            valid = next_valid;
+            trace = next_trace;
+        }
+    }
     if let Some(path) = &trace_path {
         std::fs::write(path, trace.render()).map_err(|error| format!("{path}: {error}"))?;
         println!("trace: {path}");

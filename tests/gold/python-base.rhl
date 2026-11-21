@@ -13,7 +13,11 @@ pred deletes(action, condition).
 pred initial(condition).
 pred goal(goal, condition).
 pred observe(condition, kind, value).
+pred probe(condition, kind, value).
 
 fact @src("python:cli") initial(c_tool_python).
 fact @src("python:cli") initial(c_cwd_py).
 fact @src("python:cli") goal(init_python_venv, c_venv_py).
+
+fact @src("python:cli") probe(c_tool_python, tool, "python3").
+fact @src("python:cli") probe(c_cwd_py, cwd, ".").

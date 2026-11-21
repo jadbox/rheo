@@ -17,6 +17,7 @@ pred deletes(action, condition).
 pred initial(condition).
 pred goal(goal, condition).
 pred observe(condition, kind, value).
+pred probe(condition, kind, value).
 
 % Actions.
 fact @src("rust:p12") action(cargo_new_hello).
@@ -95,3 +96,10 @@ query goal(init_rust_project, c_manifest_hello).
 query goal(run_rust_project, c_ran_hello).
 query observe(c_manifest_hello, file, "hello_world/Cargo.toml").
 query initial(c_tool_cargo).
+
+fact @src("rust:p12") probe(c_absent_hello, path_absent, "hello_world").
+fact @src("rust:p12") probe(c_dir_hello, dir, "hello_world").
+fact @src("rust:p12") probe(c_manifest_hello, file, "hello_world/Cargo.toml").
+fact @src("rust:p12") probe(c_source_hello, file, "hello_world/src/main.rs").
+fact @src("bash:p55") probe(c_tool_cargo, tool, "cargo").
+fact @src("bash:p55") probe(c_cwd_root, cwd, ".").

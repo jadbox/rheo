@@ -99,7 +99,7 @@ Minimum set:
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, and HTML5 Cookbook `write_video` admission/plan/validation. |
+| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 Cookbook `write_video` admission/plan/validation, probe-grounded `cargo init` on an occupied root, and one bounded replan after failure. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -774,6 +774,54 @@ The learned law is also admitted into `FoldView` as an action fold
 (`tests/fold_view.rs`). See
 [`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md) and
 [`decisions/0054-learned-action.md`](./decisions/0054-learned-action.md).
+
+### Environment grounding (Phase G)
+
+Catalogs declare read-only probes; the harness evaluates them before planning:
+
+```text
+probe(condition, kind, value).
+kind ∈ {path_absent, dir, file, tool, cwd}
+```
+
+An empty root plans `cargo new`; an occupied root plans `cargo init`:
+
+```text
+$ cargo test -p rheo-agent --test harness occupied_root -- --nocapture
+probe c_dir_hello (dir hello_world): yes
+probe c_absent_hello (path_absent hello_world): no
+plan: init_rust_project
+  1. cd hello_world  [bash:p55]
+  2. cargo init      [rust:p12]
+observe c_manifest_hello (file hello_world/Cargo.toml): yes
+plan valid: all predicted effects observed
+```
+
+The trace records the observed set:
+
+```text
+initial	c_cwd_root,c_dir_hello,c_tool_cargo
+```
+
+A failed command is re-probed once and replanned. `tests/gold/replan.rhl`
+injects a partial failure (`touch flag; exit 7`):
+
+```text
+1. touch flag; exit 7  [test:replan]
+   exit: 7
+   observe c_flag (file flag): yes
+replanning from the observed state
+plan: finish
+  1. test -f flag && touch checked  [test:replan]
+   exit: 0
+plan valid: all predicted effects observed
+```
+
+The failed step runs once; `exit: 7` is not repeated. The trace records the
+revised initial `c_flag` and the new step.
+
+Probe evaluation is in the harness; `rheo-reason` executes nothing. See
+[`decisions/0055-environment-grounding.md`](./decisions/0055-environment-grounding.md).
 
 ## Fold/unfold view (Phase 9)
 

@@ -16,6 +16,7 @@ pred deletes(action, condition).
 pred initial(condition).
 pred goal(goal, condition).
 pred observe(condition, kind, value).
+pred probe(condition, kind, value).
 
 fact @src("bash:p55") action(mkdir_git).
 fact @src("bash:p55") command(mkdir_git, "mkdir git_demo").
@@ -46,3 +47,8 @@ fact @src("git:cli") goal(init_git_repo, c_repo_git).
 fact @src("bash:p55") observe(c_dir_git, dir, "git_demo").
 fact @src("bash:p55") observe(c_cwd_git, cwd, "git_demo").
 fact @src("git:cli") observe(c_repo_git, dir, "git_demo/.git").
+
+fact @src("bash:p55") probe(c_absent_git, path_absent, "git_demo").
+fact @src("bash:p55") probe(c_dir_git, dir, "git_demo").
+fact @src("git:cli") probe(c_tool_git, tool, "git").
+fact @src("bash:p55") probe(c_cwd_root, cwd, ".").

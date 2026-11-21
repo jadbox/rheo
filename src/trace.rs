@@ -28,6 +28,7 @@ pub struct Trace {
     pub goal: String,
     pub name: String,
     pub valid: bool,
+    pub initial: Vec<String>,
     pub steps: Vec<TraceStep>,
 }
 
@@ -73,6 +74,7 @@ impl Trace {
         let mut goal = None;
         let mut name = None;
         let mut valid = false;
+        let mut initial = Vec::new();
         let mut steps = Vec::new();
         for line in input.lines() {
             let line = line.trim();
@@ -84,6 +86,13 @@ impl Trace {
                 Some("goal") if fields.len() == 2 => goal = Some(fields[1].to_string()),
                 Some("name") if fields.len() == 2 => name = Some(fields[1].to_string()),
                 Some("valid") if fields.len() == 2 => valid = fields[1] == "1",
+                Some("initial") if fields.len() == 2 => {
+                    initial = fields[1]
+                        .split(',')
+                        .filter(|condition| !condition.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                }
                 Some("step") if fields.len() == 6 => {
                     let requires = fields[3]
                         .split(',')
@@ -123,6 +132,7 @@ impl Trace {
             goal: goal.ok_or(TraceError::MissingGoal)?,
             name: name.ok_or(TraceError::MissingName)?,
             valid,
+            initial,
             steps,
         })
     }
@@ -134,6 +144,9 @@ impl Trace {
             self.name,
             if self.valid { "1" } else { "0" }
         );
+        if !self.initial.is_empty() {
+            text.push_str(&format!("initial\t{}\n", self.initial.join(",")));
+        }
         for step in &self.steps {
             let effects = step
                 .effects
