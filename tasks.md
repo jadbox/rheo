@@ -10,8 +10,9 @@ plan, and folds successful traces into new action laws.
 **Plan state:** Phases A–J done. **Phase L done** for the Dune profile:
 `rheo-llm ask`, Hiley claims, full `.rhl` narrative corpus (17 entities, 63
 scenes, 6 events), scene order, candidate gate, end-scoped deaths, and
-`--against` validation. **K0/K1 done**: candidate protocol and WordNet/VerbNet
-reader with an 11/11 Hiley gate. K2+ is planned.
+`--against` validation. **Phase M planned** (role-aware dynamic questions).
+**K0/K1 done**: candidate protocol and WordNet/VerbNet reader with an 11/11
+Hiley gate. K2–K6 remain.
 
 **Thesis.**
 
@@ -584,6 +585,46 @@ claim absent from the rows.
 citation; a “main” list lacks a method; a complete-sounding list hides missing
 coverage; a closed-world narrative answer is produced without a complete roster;
 the reader grades its own gold. Record: `docs/decisions/0059-end-user-ask.md`.
+
+## Phase M — role-aware dynamic questions (planned, not started)
+
+The refusal of “who was possessed in the story?” is a profile gap: the profile
+declares entity salience and death events, not a possession relation with
+patient/agent roles. The next phase generalizes events from one entity + kind to
+roles, and compiles simple questions from the profile relation lexicon.
+
+**Acceptance answer:** *Alia was possessed by Baron Vladimir Harkonnen*, PDF
+page 79, quote:
+
+```text
+Alia had been overwhelmed within, possessed by that cahueit of evil,
+the Baron Vladimir Harkonnen.
+```
+
+- [ ] **M0 — role-aware event schema.** `event_role(event, role, entity)` in
+      `.rhl`; profile relation definitions with roles and cues; extend the
+      narrative validator and coverage.
+- [ ] **M1 — Dune possession corpus.** Add `baron_harkonnen` to the roster;
+      add `e_alia_possession` with patient Alia, agent Baron Harkonnen, page 79,
+      scene/order, and quote; coverage becomes 18 entities / 63 scenes / 7
+      events; regenerate `narrative.rhl`.
+- [ ] **M2 — question compiler.** Profile-driven patterns:
+      `who was <cue>` → patient; `who <cue> <entity>` → agent; `who was <cue>
+      by <entity>` → patient filter; `who was <a> and <b>` → intersection;
+      page/scene scope and `--explain`.
+- [ ] **M3 — candidate/gate.** Possession candidates from profile cues; exact
+      attestation gate; zero false accepts.
+- [ ] **M4 — tests/docs.** Possession answer, agent/patient inversion,
+      possessed∧died, scope, refusal, no uncited row; decision 0062.
+
+**Gate:** the acceptance question returns Alia with the p79 citation; “who
+possessed Alia?” returns Baron Harkonnen; “who was possessed and died?” returns
+Alia; the profile defines the relation/roles; no hard-coded CLI concept;
+unsupported relations refuse.
+
+**Falsifier:** “possessed” still refuses; the patient/agent roles are swapped;
+the answer lacks a citation; a possession row is admitted without attestation;
+a role is hard-coded as a CLI flag.
 
 ## Definition of done
 
