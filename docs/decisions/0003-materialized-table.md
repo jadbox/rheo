@@ -1,6 +1,6 @@
 # 0003 — Tabling is the materialized table
 
-**Status:** Accepted for R4 (2026-11-20).
+**Status:** Accepted for R4 (2026-11-20); reaffirmed after R4.1 (2026-11-21).
 **Context:** The R1/R4 plan called for tabled backward chaining. The engine
 already materializes the finite function-free closure with semi-naive
 evaluation. A backward SLG solver over that closure would re-derive facts
@@ -16,9 +16,10 @@ open atom against that table using the predicate and argument indexes:
 - the row carries the ground atom, binding, tier, and proof root;
 - intervals are checked at the requested `as_of`.
 
-A separate lazy/SLG solver is deferred to **R4.1**. It becomes relevant only
-when the closure is too large to materialize or when ingestion is streaming and
-queries must be answered before the full fixpoint exists.
+A separate lazy/SLG solver was measured in **R4.1**. It built 5× faster and used
+~3% less peak RSS, but lost 6–8× on query p95, had no proof path, and was
+deleted. BM25/BFS controls were also dominated. See
+[`0007-retrieval-lazy-falsified.md`](./0007-retrieval-lazy-falsified.md).
 
 ## Why
 
@@ -54,12 +55,15 @@ queries must be answered before the full fixpoint exists.
 ## Falsifier
 
 A corpus whose closure does not fit the memory budget, or a streaming ingest
-where queries must be answered before the closure is complete. Only then does
-an SLG/lazy path earn its keep; until then it is a second inference engine.
+where the build cost dominates and repeated selective queries are not needed.
+The first lazy slice did not clear that bar: ~3% lower RSS and 5× faster build
+did not compensate for 6–8× slower queries. Revisit only with a memory target
+the table cannot meet.
 
 ## Consequences
 
 - `docs/whitepaper.md` says “the closure is the table”.
-- `tasks.md` marks R4 scale met and defers R4.1 retrieval/SLG controls.
+- `tasks.md` marks R4.1 measured: table default, BM25/BFS lab-only, lazy deleted;
+  the 50 MB RSS target moves to R4.2.
 - `Knowledge::query` is the open-query API; `answer_at` remains the ground-query
   API.

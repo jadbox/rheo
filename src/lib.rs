@@ -16,6 +16,7 @@ pub mod complex;
 pub mod json;
 pub mod proof;
 pub mod reason;
+pub mod retrieval;
 pub mod rheom;
 pub mod syntax;
 pub mod translator;

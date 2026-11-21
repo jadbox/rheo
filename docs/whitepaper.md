@@ -27,7 +27,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | General rule subsumption with a proven substitution | Implemented |
 | Unit propagation | Open (needs a sound interval-aware formulation) |
 | Open-query table path | Implemented (`Knowledge::query`) |
-| Lazy/SLG solver | Deferred (R4.1; the finite closure is the table) |
+| Lazy/SLG solver | Measured R4.1; lazy deleted, table retained |
 | Geometric PGA bridge | **Falsified and deleted (R5)** |
 | `.rheom` certificate round-trip | Implemented (R7); byte-identical, tamper-tested |
 | `check` / `--json` / `--proof` | Implemented (R7) |
@@ -38,6 +38,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
+| 10k retrieval/RSS | table selective p95 **0.61–1.09 µs**, broad **9.6–12.0 ms**, **87.3–87.6 MB**; lazy deleted; BM25/BFS lab-only |
 
 ---
 
@@ -375,12 +376,19 @@ literals, so there is nothing to stratify yet.
 
 **Query.** v0.1 answers a ground query by closure lookup and returns the stored
 proof. Open atoms use `Knowledge::query`, an indexed scan of the **materialized
-closure**: the closure is the table. A separate SLG solver is deferred to R4.1;
-it becomes relevant only for lazy/streaming ingest where the closure is not
-fully materialized. See
+closure**: the closure is the table. See
 [`decisions/0003-materialized-table.md`](./decisions/0003-materialized-table.md).
 A query for a negative atom does not prove the positive atom; the two
 orientations are separate.
+
+**R4.1 retrieval.** A demand-driven top-down slice, BM25 over clause text, and
+depth-2 BFS over the term graph were measured on 10k clauses. The table wins
+selective p95 (**0.61–1.09 µs**) and broad p95 (**9.6–12.0 ms**) with recall
+1.000. Lazy builds 5× faster (**21 ms vs 106–114 ms**) and uses ~3% less peak
+RSS (**85.0 MB vs 87.3–87.6 MB**), but is 6–8× slower per query and has no proof
+path; it was deleted. BM25/BFS are lab-only controls: mean recall **0.805/0.800**,
+selective p95 **2.0–3.5 ms**. The 50 MB RSS target remains open. See
+[`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
 **Answer.**
 
@@ -396,7 +404,8 @@ observed.
 The engine implements `Proven`, `Unknown`, `Contradiction`, intervals,
 `--as-of`, `audit`, semi-naive closure, retraction, branches, a structural proof
 DAG, and the R7 `check` verifier. The scaffold's `Unknown` names the missing
-atom; naming the rules that would have used it is R1. Tabled query search is R4.1.
+atom; naming the rules that would have used it is R1. Tabled query search was
+measured in R4.1 and deleted; the table remains the path.
 
 **Contradiction.** A point query returns `Contradiction` only when both
 orientations are valid at the query span. The same atom at different intervals
@@ -421,7 +430,9 @@ decision, not an R7 requirement.
 
 The term co-occurrence graph (`Adjacency`) is a retrieval index over terms. It
 is not a second knowledge graph and it carries no truth; the complex is the
-authority.
+authority. Its depth-2 BFS control was measured in R4.1 and is lab-only; it is
+slower than the table on selective queries and returns no candidates for a
+fully open query.
 
 ---
 
@@ -623,6 +634,9 @@ The project is revised or rejected if any of these fails:
     instead of being refused with a span and a reason.
 17. **Counterfactual contamination.** A branch mutates the base, or a branch-only
     fact is labelled `Observed`.
+18. **Retrieval-control category error.** A BM25/BFS candidate is treated as truth
+    without unification/table confirmation, or a lazy path replaces the table
+    without beating its query p95.
 
 The corpus and the R-ladder are in [`testing.md`](./testing.md) and
 [`tasks.md`](../tasks.md).

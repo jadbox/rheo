@@ -1,4 +1,7 @@
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, parse_atom, parse_program};
+use rheo_llm::{
+    Answer, Atom, GroundAtom, Knowledge, Term, Tier, evaluate, parse_atom, parse_program,
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 const PROGRAM: &str = r#"
     sort agent.
@@ -51,4 +54,63 @@ fn open_query_uses_the_materialized_table() {
         )),
         Answer::Proven { .. }
     ));
+}
+
+fn brute_force(knowledge: &Knowledge, atom: &Atom) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (fact, _) in knowledge.complex.iter() {
+        if fact.negated != atom.negated
+            || fact.pred != atom.pred
+            || fact.args.len() != atom.args.len()
+        {
+            continue;
+        }
+        let mut binding: BTreeMap<String, String> = BTreeMap::new();
+        let mut matches = true;
+        for (term, value) in atom.args.iter().zip(&fact.args) {
+            match term {
+                Term::Const(name) => {
+                    if name != value {
+                        matches = false;
+                        break;
+                    }
+                }
+                Term::Var(name) => match binding.get(name) {
+                    Some(existing) if existing != value => {
+                        matches = false;
+                        break;
+                    }
+                    Some(_) => {}
+                    None => {
+                        binding.insert(name.clone(), value.clone());
+                    }
+                },
+            }
+        }
+        if matches {
+            out.insert(fact.key());
+        }
+    }
+    out
+}
+
+#[test]
+fn indexed_query_matches_a_brute_force_scan() {
+    let knowledge = evaluate(&parse_program(PROGRAM).unwrap()).unwrap();
+    for input in [
+        "two_hop(?x, ?z)",
+        "two_hop(a, ?z)",
+        "edge(?x, ?z)",
+        "edge(?x, c)",
+        "!edge(a, d)",
+    ] {
+        let atom = parse_atom(input).unwrap();
+        let indexed = knowledge
+            .query(&atom)
+            .unwrap()
+            .into_iter()
+            .map(|matched| matched.atom.key())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(indexed, brute_force(&knowledge, &atom), "{input}");
+    }
 }

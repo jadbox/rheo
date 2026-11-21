@@ -8,9 +8,10 @@ answers multi-hop queries with a checkable proof and source spans, and returns
 has no learned weights and no next-token distribution.
 
 **Status:** v0.1 baseline. The flat reasoner, intervals, retraction, branches,
-scale join, `.rheom` certificates, `check`, JSON/proof output, the benchmark, and
-the closed-lexicon translator gold are measured. Open items are in
-[`tasks.md`](./tasks.md).
+scale join, `.rheom` certificates, `check`, JSON/proof output, retrieval controls,
+and the closed-lexicon translator gold are measured. The materialized table is
+the only query path; R4.1 lazy/BM25/BFS were measured and the lazy path deleted.
+Open items are in [`tasks.md`](./tasks.md).
 
 ## Quick start
 
@@ -27,6 +28,9 @@ cargo test --test translator -- --nocapture
 
 # Reproducible scale report: machine, command, hashes, percentiles.
 scripts/bench.sh --facts 10000 --samples 1000
+
+# R4.1 controls: table vs BM25/BFS, recall and peak RSS.
+scripts/retrieval-bench.sh 10000 50 256
 
 cargo run -- examples/sign.rhl
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
@@ -118,15 +122,17 @@ src/complex.rs     fact set, tiers, spans, term graph
 src/proof.rs       proof DAG, renderer, verifier
 src/reason.rs      closure and answers
 src/rheom.rs       deterministic .rheom certificate writer/parser/verifier
+src/retrieval.rs   BM25 and term-graph BFS lab controls (R4.1)
 src/json.rs        dependency-free JSON writer for --json
 src/translator.rs  lexicon/schema translator (R6; separate from the engine)
 src/bin/rheo-llm.rs
 src/bin/rheo-bench.rs  reproducible benchmark
+src/bin/rheo-retrieval.rs  retrieval measurement harness
 examples/          small .rhl programs
 tests/             integration tests and gold fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
-scripts/           corpus preparation, gold generation, benchmark wrapper
+scripts/           corpus preparation, gold generation, benchmark/retrieval wrappers
 corpora/lexicon/   committed translator lexicon (R6)
 corpora/text/      local, git-ignored source text
 ```

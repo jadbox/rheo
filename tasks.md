@@ -32,7 +32,8 @@ The scaffold is a vertical slice, not the R1 gate.
   definitions are rules/facts with spans; unknown/ambiguous terms refuse; no
   string-similarity fallback.
 - `docs/decisions/0003-materialized-table.md`: the finite closure is the table;
-  open queries are indexed table scans; SLG is deferred to R4.1.
+  open queries are indexed table scans. R4.1 measured BM25/BFS/lazy; the table
+  remains the only query path (`0007-retrieval-lazy-falsified.md`).
 - `docs/demo.md`: the HTML5 `<a>` counterfactual audit and translator boundary.
 - `training/README.md`: downloaded lexical resources (WordNet, Open English
   WordNet, VerbNet; FrameNet/SemLink manual). The reasoner is not trained.
@@ -86,7 +87,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 54 unit tests + 34 integration tests pass; the CLI demo prints a proof tree
+- 61 unit tests + 52 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet**
@@ -99,19 +100,18 @@ The scaffold is a vertical slice, not the R1 gate.
 - Open-domain translator evaluation; the R6 baseline is a closed lexicon, so
   the 1.0 does not generalize to arbitrary English (R6.1).
 - Stratified negation-as-failure in bodies; the parser refuses it.
-- Lazy/SLG query path for streaming ingest (R4.1); the finite closure is the
-  table.
-- BM25/BFS retrieval controls and peak-RSS measurement (R4.1).
+- Peak RSS below 50 MB: the 10k table measures ~87.6 MB; compact fact
+  representation is R4.2.
 
 ## The ladder
 
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table query/certificate check met; lazy SLG and peak RSS R4.1 |
+| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table query/certificate check met; 50 MB peak RSS open (87.6 MB measured, R4.2) |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
-| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table query met; retrieval/SLG R4.1 |
+| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table met; R4.1 measured: table default, BM25/BFS lab-only, lazy deleted; 50 MB RSS R4.2 |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. Open-domain model R6.1 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
@@ -167,7 +167,7 @@ any non-terminating program accepted by the fragment.
 
 **Open**
 
-- [x] Open-query table path (R4); lazy/SLG deferred to R4.1.
+- [x] Open-query table path (R4); R4.1 measured BM25/BFS/lazy, table retained, lazy deleted.
 - [x] Dense-join index: 1k two-body join 12–19 ms (R4).
 - [x] `rheo-llm check <certificate>` independent verifier (R7).
 - [x] Retraction: over-delete + rederive; state hash equality (R3).
@@ -269,11 +269,12 @@ or upgrades a tier.
 - [x] 10k shallow query p95 0.64 µs; open-query p95 0.42 µs.
 - [x] Closure hash unchanged; `tests/query.rs`, `tests/scale.rs`.
 
-**Open — R4.1**
+**Completed — R4.1**
 
-- [ ] BM25/BFS retrieval controls; report p50/p95/p99 and peak RSS.
-- [ ] Lazy/SLG query path for streaming ingest where the closure is not
-  materialized.
+- [x] BM25 and term-graph BFS controls measured on 10k; both are dominated.
+- [x] Lazy demand-driven slice measured; **deleted** (6–8× slower queries, ~3%
+  lower RSS, no proofs).
+- [ ] Peak RSS below 50 MB (R4.2); the table is ~87.6 MB.
 - [ ] A dense-join hash index if the argument index stops scaling.
 
 **Gate.** 1k/10k join latency measured and improved; open-query results match a
@@ -411,7 +412,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 58 unit + 50 integration tests pass.
+closure hash unchanged; 61 unit + 52 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -512,23 +513,61 @@ proof with matching hashes is accepted as an alternate certificate.
 that cannot be checked; a tampered step that passes; a benchmark without the
 machine, command, or hashes.
 
-## Next experiment — R4.1 retrieval and lazy SLG
+## Completed — R4.1 retrieval and lazy slice
 
-**Goal.** Choose a retrieval/lazy path by measurement, not by preference.
+**Result.** The materialized table remains the only engine query path. BM25 and
+term-graph BFS are retained **only as lab controls** in `src/retrieval.rs` and
+`rheo-retrieval`; the demand-driven lazy slice was measured, matched the table
+on all test queries, and was **deleted** because it lost the query-latency test.
+
+**Fixed workload.** 10k edges, `two_hop` rule, five queries (two selective open,
+one broad open, one ground, one selective edge), 50 samples, top-k 256.
+
+| Mode | Build | Peak RSS | Selective p95 | Broad p95 | Mean recall |
+|---|---:|---:|---:|---:|---:|
+| Table | **106–114 ms** | **87.3–87.6 MB** | **0.61–1.09 µs** | **9.6–12.0 ms** | **1.000** |
+| Lazy (deleted) | 21.3 ms | 85.0 MB | 5.8–7.1 µs | 81.4 ms | 1.000 |
+| BM25 (lab) | 136–150 ms | 87.4–89.7 MB | 2.6–3.5 ms | 2.6 ms (top-k) | 0.805 |
+| BFS (lab) | 121–143 ms | 87.3–89.6 MB | 2.0–2.1 ms | 44 ns (empty) | 0.800 |
+
+Table hashes: `state_hash d0b5182dc2fb997a`,
+`proof_hash 2421a08a6d488c0a`.
+
+**Decision.** The table wins selective latency and recall. Lazy builds 5× faster
+and uses ~3% less RSS, but is 6–8× slower per query and has no proof path; a 3%
+memory win does not justify a second execution model. BM25/BFS are slower,
+lower-recall controls with no reliable memory win; they never enter the default
+path. The 50 MB RSS target is still open (~87.6 MB), a compact-fact R4.2 issue.
+
+**Evidence.** `scripts/retrieval-bench.sh 10000 50 256`;
+`tests/retrieval.rs`; `src/retrieval.rs` unit tests. Historical lazy parity
+tests covered recursive, repeated-variable, temporal, and alias queries before
+the path was deleted.
+
+**Record.** `docs/decisions/0007-retrieval-lazy-falsified.md`.
+
+**Falsifier.** A lazy path that replaces the table without beating query p95;
+BM25/BFS in the default path; a memory claim without `VmHWM` and the command;
+a retrieval candidate treated as truth without unification.
+
+## Next experiment — R2 unit propagation
+
+**Goal.** Add sound interval-aware unit propagation without changing the
+pointwise closure.
 
 **Steps**
 
-1. Add BM25 over clause text and graph BFS as controls on a fixed query set.
-2. Add a lazy/streaming query path for query-first ingest; compare against the
-   materialized table on p50/p95/p99, recall, and peak RSS.
-3. Keep the table path for finite closures; keep a lazy path only where it
-   Pareto-improves (latency, recall, or memory).
-4. Gate: no closure-hash change on the table path; report p50/p95/p99, recall,
-   and peak RSS with the machine and command.
+1. Define the interval-aware unit clause: a rule with one unresolved body
+   literal plus a premise set that already implies the rest.
+2. Propagate the implied literal only when the interval intersection is
+   non-empty and the tier join is sound.
+3. Gate: pointwise hash unchanged; state hash unchanged or a strictly smaller
+   canonical state; proof certificates still check; no `Observed` downgrade.
+4. Report the node reduction separately from the existing alpha/subsumption/
+   entity-merge ratios.
 
-**Falsifier.** A retrieval path that is slower or lower-recall without a memory
-win; a lazy path that duplicates the table with no measured benefit; an
-unreported peak RSS.
+**Falsifier.** A closure/pointwise change; a propagated fact without a proof
+step; a tier upgrade; an unmeasured node reduction.
 
 ## Demo target — counterfactual compliance audit
 
@@ -622,6 +661,7 @@ version:
 | 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
 | 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity: `violates(a,a)` is `Unknown` under `direct`, `Inferred` under `transitive`. `cargo test`: **54 unit + 34 integration** pass. |
 | 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
+| 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.6–12.0 ms**, recall **1.000**, peak RSS **87.3–87.6 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

@@ -30,7 +30,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **58 unit + 50 integration**
+A gate is a test with a recorded number. Current: **61 unit + 52 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -57,6 +57,7 @@ Minimum set:
 | `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
+| `tests/retrieval.rs` | R4.1 controls: truth generation plus table/BM25/BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
@@ -143,9 +144,9 @@ are green. The 2.75 GB is not a substitute for a gold set.
 
 | Baseline | What it measures |
 |---|---|
-| Flat Datalog (this engine, R1) | The correctness and latency floor. |
-| BM25 over clause text | Retrieval without structure. |
-| Graph BFS over the term graph | Reachability without rules. |
+| Flat Datalog (this engine, R1) | The correctness and latency floor; R4.1 winner. |
+| BM25 over clause text | Retrieval without structure; R4.1 lab control (mean recall 0.805). |
+| Graph BFS over the term graph | Reachability without rules; R4.1 lab control (mean 0.800, broad 0). |
 | Optional frontier LLM | Accuracy ceiling on paraphrase, not a latency gate. |
 
 A new abstraction must beat the relevant baseline on a measured metric; if it
@@ -215,6 +216,24 @@ page footer.
 Downloaded lexical resources live under
 [`training/`](../training/README.md); WordNet 3.1, Open English WordNet, and
 VerbNet are scripted, while FrameNet and SemLink are manual.
+
+## Retrieval and lazy query (R4.1)
+
+`scripts/retrieval-bench.sh 10000 50 256` runs a truth pass, then the
+materialized table, BM25, and term-graph BFS in separate processes so `VmHWM`
+is comparable.
+
+| Mode | Build | Peak RSS | Selective p95 | Broad p95 | Mean recall |
+|---|---:|---:|---:|---:|---:|
+| Table | **106–114 ms** | **87.3–87.6 MB** | **0.61–1.09 µs** | **9.6–12.0 ms** | **1.000** |
+| Lazy (deleted) | 21.3 ms | 85.0 MB | 5.8–7.1 µs | 81.4 ms | 1.000 |
+| BM25 (lab) | 136–150 ms | 87.4–89.7 MB | 2.6–3.5 ms | 2.6 ms (top-k) | 0.805 |
+| BFS (lab) | 121–143 ms | 87.3–89.6 MB | 2.0–2.1 ms | 44 ns (empty) | 0.800 |
+
+The table is the only engine path. Lazy was deleted; BM25/BFS are lab controls.
+The 10k peak RSS (~87.6 MB) is still above the 50 MB target; compact facts are
+R4.2. See
+[`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
 ## Certificates and benchmark (R7)
 
