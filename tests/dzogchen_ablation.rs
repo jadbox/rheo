@@ -90,25 +90,25 @@ fn removing_a_value_refuses_affected_records_without_guessing() {
     let lexicon = lexicon_without_ablated();
     let affected_count = records.iter().filter(|record| affected(record)).count();
     let original_refusals = records.iter().filter(|record| record.refuse).count();
-    assert_eq!(records.len(), 45);
+    assert_eq!(records.len(), 49);
     assert_eq!(affected_count, 11);
     assert_eq!(original_refusals, 5);
 
     let (exact, refused, unaffected, spans) = score(&records, &schema, &lexicon, true);
-    assert_eq!(exact, 29, "unaffected positives stay exact");
-    assert_eq!(unaffected, 29);
+    assert_eq!(exact, 33, "unaffected positives stay exact");
+    assert_eq!(unaffected, 33);
     assert_eq!(refused, 16, "11 ablated positives + 5 original refusals");
-    assert_eq!(spans, 29, "every unaffected clause keeps its span");
+    assert_eq!(spans, 33, "every unaffected clause keeps its span");
 
     // Restoring the lexicon restores every positive record exactly.
     let restored = Lexicon::parse(LEXICON).expect("argument lexicon parses");
     let (exact, refused, _, spans) = score(&records, &schema, &restored, false);
-    assert_eq!(exact, 40, "restored baseline positives");
+    assert_eq!(exact, 44, "restored baseline positives");
     assert_eq!(refused, 5, "restored baseline refusals");
-    assert_eq!(spans, 40, "restored baseline spans");
+    assert_eq!(spans, 44, "restored baseline spans");
 
     println!(
         "R6.7 dzogchen ablation: ablated=5 affected={affected_count} refused=16 \
-         unaffected=29 exact=29 spans=29 restored=45/45"
+         unaffected=33 exact=33 spans=33 restored=49/49"
     );
 }

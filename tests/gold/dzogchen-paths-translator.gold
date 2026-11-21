@@ -44,3 +44,11 @@ p41	omission	dz:p50	a	Refutation: the thesis is obvious	REFUSE	-
 p42	omission	dz:p50	a	Scope: universal	REFUSE	-
 p43	omission	dz:p51	a	Reasons: because	REFUSE	-
 p44	omission	dz:p51	a	Obscures: everything	REFUSE	-
+p45	scope	dz:p50	s_dzogchen	Holds: the path of accumulation	holds(s_dzogchen, c_path_accumulation)	it is the path of accumulation
+p46	scope	dz:p50	s_dzogchen	Holds: the path of application	holds(s_dzogchen, c_path_application)	it is the path of application
+p47	scope	dz:p50	s_dzogchen	Holds: the path of seeing	holds(s_dzogchen, c_path_seeing)	is the path of seeing
+p48	scope	dz:p50	s_dzogchen	Holds: the path of meditation	holds(s_dzogchen, c_path_meditation)	is the path of meditation
+p49	scope	dz:p50	s_dzogchen	Holds: the path of no more training	holds(s_dzogchen, c_path_no_more_training)	it is the path of no more training
+p50	scope	dz:p50	s_dzogchen	Holds: those who say dzogpa chenpo despises virtuous activities slander the doctrine	holds(s_dzogchen, c_slander)	slander and commit grave karmas
+p51	scope	dz:p50	s_dzogchen	Holds: all canonical and commentarial texts teach the paths and stages	holds(s_dzogchen, c_texts_teach)	all the canonical and commentarial texts
+p52	scope	dz:p50	s_dzogchen	Holds: direct realization frees attachment and anger	holds(s_dzogchen, c_direct_realization)	when one realizes the meaning of dzogpa chenpo directly

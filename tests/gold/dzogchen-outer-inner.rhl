@@ -71,6 +71,11 @@ fact @src("dz:p22") holds(s_outer, c_outer_vase_empowerment).
 fact @src("dz:p22") holds(s_inner, c_inner_secret_empowerment).
 fact @src("dz:p22") holds(s_outer, c_outer_purity).
 fact @src("dz:p22") holds(s_inner, c_inner_equalness).
+% Scope coverage (P0.1): formerly missing holds facts.
+fact @src("dz:p19") holds(s_outer, c_three_outer).
+fact @src("dz:p19") holds(s_outer, c_kriya_view).
+fact @src("dz:p21") holds(s_outer, c_carya_view).
+fact @src("dz:p21") holds(s_outer, c_yoga_view).
 
 % Refutation: outer tantras do not have the union; inner stages are not separate.
 fact @src("dz:p22") thesis_claim(t_outer_union, c_outer_has_union).

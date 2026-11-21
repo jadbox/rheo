@@ -45,3 +45,10 @@ d41	omission	dz:p17	a	Scope: universal	REFUSE	-
 d42	omission	dz:p16	a	Reasons: because	REFUSE	-
 d43	scope	dz:p17	a	Scope: relative	scopes(a, s_relative)	differences between the views of sutras and tantras
 d44	scope	dz:p16	a	Scope: absolute	scopes(a, s_absolute)	do not differ regarding the view of emptiness
+d45	scope	dz:p14	s_sutra_tantra	Holds: the same path of training	holds(s_sutra_tantra, c_same_path)	the same path of training
+d46	scope	dz:p15	s_sutra_tantra	Holds: many skillful means	holds(s_sutra_tantra, c_meditation_skillful)	many skillful means
+d47	scope	dz:p15	s_sutra_tantra	Holds: activities with no hardship	holds(s_sutra_tantra, c_activity_easy)	activities of no hardship
+d48	scope	dz:p15	s_sutra_tantra	Holds: people of sharp intellect	holds(s_sutra_tantra, c_sharp_intellect)	person of sharp intellect
+d49	scope	dz:p15	s_sutra_tantra	Holds: cause and result are indivisible	holds(s_sutra_tantra, c_cause_result_indivisible)	indivisibility of cause and result
+d50	scope	dz:p15	s_sutra_tantra	Holds: not a transformation of something into something else	holds(s_sutra_tantra, c_transformation_not_iron_gold)	not a transformation of something into something else
+d51	scope	dz:p16	s_sutra_tantra	Holds: the buddha essence is naturally present	holds(s_sutra_tantra, c_buddha_essence_natural)	the Buddha-essence is naturally present

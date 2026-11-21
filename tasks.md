@@ -118,9 +118,9 @@ The scaffold is a vertical slice, not the R1 gate.
   engine oracle and 44-record translator gold for Dzogpa Chenpo and the five
   paths, PDF pages 50–51; page split; end-to-end 22/22.
 - `tests/dzogchen_composition.rs`: namespaced union of the argument seed and six
-  Dzogchen slices; 261 declared facts, 343 total, 3 canonical rules, zero
-  contradictions, zero scope leaks, zero orphaned holds; 41 unscoped claims
-  classified as 2 framing and 39 missing.
+  Dzogchen slices; 300 declared facts, 439 total, 3 canonical rules, zero
+  contradictions, zero scope leaks, zero orphaned holds; 2 framing claims remain
+  unscoped and the 39 formerly missing claims are held.
 - `tests/dzogchen_death.rs`: P1 gold oracle for death and attainment, PDF pages
   53–54; 63 facts, 3 rules, 20 queries; 9 observed, 6 inferred, 5 unknown,
   66/66 spans.
@@ -158,7 +158,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **90.41 ms → 0.109 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 37 records, 32/32 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 44 records, 39/39 exact, page split 25/25 and 14/14, end-to-end 21/21. **Continuum/two stages**: 44 records, 39/39 exact, page split 27/27 and 12/12, end-to-end 22/22. **Outer/inner tantras**: 45 records, 40/40 exact, page split 6/6 and 34/34, end-to-end 22/22. **Three inner tantras**: 44 records, 39/39 exact, page split 36/36 and 3/3, end-to-end 22/22. **Mengagde trainings**: 38 records, 33/33 exact, page split 22/22 and 11/11, end-to-end 22/22. **Five paths**: 44 records, 39/39 exact, page split 31/31 and 8/8, end-to-end 22/22. **Scope composition**: 261 declared facts, 3 canonical rules, 0 contradictions, 109 false projections removed |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 37 records, 32/32 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 51 records, 46/46 exact, page split 31/31 and 15/15, end-to-end 21/21. **Continuum/two stages**: 52 records, 47/47 exact, page split 35/35 and 12/12, end-to-end 22/22. **Outer/inner tantras**: 49 records, 44/44 exact, page split 10/10 and 34/34, end-to-end 22/22. **Three inner tantras**: 50 records, 45/45 exact, page split 42/42 and 3/3, end-to-end 22/22. **Mengagde trainings**: 44 records, 39/39 exact, page split 27/27 and 12/12, end-to-end 22/22. **Five paths**: 52 records, 47/47 exact, page split 39/39 and 8/8, end-to-end 22/22. **Scope composition**: 300 declared facts, 3 canonical rules, 0 contradictions, 70 false projections removed after P0.1 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -1334,29 +1334,30 @@ local argument constant and merges the argument seed with the six Dzogchen
 slices into one complex:
 
 ```text
-composition: declared_facts=261 facts=343 observed=261 inferred=82
+composition: declared_facts=300 facts=439 observed=300 inferred=139
   raw_rules=21 canonical_rules=3 contradictions=0 scope_leaks=0
-  orphaned_holds=0 unscoped=41/80 framing=2 missing=39
+  orphaned_holds=0 unscoped=2/80 framing=2 scoped=39 missing=0
 ```
 
-The old `asserts ∧ scopes` projection produced **452** facts (191 inferred);
-the strict `asserts ∧ scopes ∧ holds` projection produces **343** (82 inferred),
-removing **109** false projections. The argument seed and continuum gold each had
-one false expectation; the introduction had a wrong `s_absolute` span and two
+The old `asserts ∧ scopes` projection produces **509** facts (209 inferred);
+the strict `asserts ∧ scopes ∧ holds` projection produces **439** (139
+inferred), removing **70** false projections. P0.1 filled the 39 missing holds;
+at classification the old rule leaked **109**. The argument seed and continuum
+gold each had one false expectation; the introduction had a wrong `s_absolute` span and two
 orphaned holds. All are corrected. Record:
 `docs/decisions/0041-scope-composition.md`.
 
-**Scope classification.** **41 of 80** asserted claims lack a `holds` fact.
-`tests/gold/scope-coverage.tsv` classifies every one:
+**Scope classification.** `tests/gold/scope-coverage.tsv` records all **41**
+claims that were unscoped at classification:
 
 - **2 framing**: the argument seed's support-region requirement and the
   fluency-hides-a-missing-premise diagnosis; deliberately unscoped.
-- **39 missing**: doctrinal claims whose slice already declares the scope.
-  Per slice: intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8.
+- **39 scoped by P0.1**: doctrinal claims whose slice already declares the
+  scope. Per slice: intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6,
+  paths 8. Each now has one `holds` fact and one translator record.
 
-The composition test pins the per-slice partition. The 39 are a recorded corpus
-debt, not hidden projections: each is one `holds` fact and one translator record
-away from coverage.
+`unscoped` is **2/80**; the composition test pins the per-slice partition and
+requires every scoped claim to be held and projected.
 
 ## Next course (brainstorm 2026-11-21)
 
@@ -1370,13 +1371,14 @@ risk is where evidence comes from.
 in `tests/gold/scope-coverage.tsv`: **2 framing** (deliberately unscoped) and
 **39 missing** a `holds` fact, pinned per slice. Do not blanket-fill: a framing
 claim has no scope to fabricate. Keep the composition invariant: zero leaks,
-zero orphaned holds, exact partition, per-slice counts. The 39 missing facts are
-P0.1, a corpus debt, not a blocker for P1.
+zero orphaned holds, exact partition, per-slice counts. P0.1 filled the 39
+missing facts.
 
-**P0.1 — Fill the 39 missing `holds` facts.** Add one `holds(scope, claim)` and
-one translator `Holds:` record per row, reusing the existing claim surface. This
-is mechanical coverage, not new reasoning. Gate: `unscoped` falls from 41 to 2,
-the composition stays clean, and the translator gold stays exact.
+**P0.1 — Fill the 39 missing `holds` facts (done).** One `holds(scope, claim)`
+and one translator `Holds:` record per row, reusing the existing claim surface.
+Gate met: `unscoped` fell from **41 to 2**, composition stayed clean
+(**300 declared facts, 439 total, 0 contradictions, 0 leaks, 0 orphaned
+holds**), and every translator gold stayed exact (P=R=F1=1.0000).
 
 **P1 — Model-proposed clause admission on unseen raw OCR.** This is the next
 major gate; the protocol is fixed in
@@ -1418,8 +1420,7 @@ substitute for the grounding test.
 Gate: state change is not contradiction; the as-of answer flips at the boundary;
 the certificate interval checks.
 
-**Order.** P0 done, P0.1 parallel corpus debt, P1 done (model rejected),
-P2 (voice), P3 (time). Do not add a
+**Order.** P0 done, P0.1 done, P1 done (model rejected), P2 (voice), P3 (time). Do not add a
 retrieval path, a second algebra, or a free-form generator. The model is a
 proposer; the proof is the authority.
 
@@ -1515,6 +1516,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P0.1 scope coverage: added **39** `holds(scope, claim)` facts and **39** translator `Holds:` records; `unscoped` **41 → 2** (both framing). Composition **300 declared facts, 439 total, 300 observed, 139 inferred, 0 contradictions, 0 leaks, 0 orphaned holds**; old-rule leak **109 → 70**. Translator golds: intro **51/46**, continuum **52/47**, outer/inner **49/44**, inner **50/45**, Mengagde **44/39**, paths **52/47**, all P=R=F1=1.0000; ablation **49/49 restored**. **184 tests** (66 unit + 118 integration). |
 | 2026-11-21 | P1 model gate (raw pp. 53–54): frozen Qwen3VL-8B proposed **28** clauses; gate accepted **15**, rejected **13** (6 claim term absent, 2 wrong page, 5 unknown claim); **15/63** gold atoms, recall **0.2381**, precision **1.0000**, zero false positives; **4/4** adversarial probes refused; accepted program **15 facts / 15 proof nodes**, `rheom check` ok. No recall gain over the **53/63** deterministic control; model not default. `tests/gold/dzogchen-death-model-proposals.tsv`, `tests/p1_model_gate.rs`; **184 tests** (66 unit + 118 integration). |
 | 2026-11-21 | P1 deterministic control (raw pp. 53–54): **53/63 atoms**, recall **0.8413**, precision **1.0000**, zero false positives; every claim, hold, scope, ground, path, refutation, and manifestation matched; **0/7 supports** and **0/3 entails** remain. `scripts/p1-control.py`, `tests/gold/dzogchen-death-control.tsv`, `tests/p1_control.rs`; **183 tests** (66 unit + 117 integration). |
 | 2026-11-21 | P1 gold oracle (death and attainment): **63 facts + 3 rules + 20 queries**, **9 observed / 6 inferred / 5 unknown / 0 contradictions**, **66/66** page spans; scope split `s_thregchod`/`s_thodgal`, refuted basis/result identity, polarity probe; `tests/gold/dzogchen-death.rhl`, `tests/dzogchen_death.rs`; **182 tests** (66 unit + 116 integration). `docs/decisions/0042-dzogchen-death.md`. |

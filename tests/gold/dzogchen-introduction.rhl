@@ -68,6 +68,14 @@ fact @src("dz:p15") holds(s_sutra_tantra, c_view_free).
 fact @src("dz:p17") holds(s_relative, c_appearance_difference).
 fact @src("dz:p16") holds(s_absolute, c_emptiness_same).
 fact @src("dz:p17") holds(s_sutra_tantra, c_appearance_difference).
+% Scope coverage (P0.1): formerly missing holds facts.
+fact @src("dz:p14") holds(s_sutra_tantra, c_same_path).
+fact @src("dz:p15") holds(s_sutra_tantra, c_meditation_skillful).
+fact @src("dz:p15") holds(s_sutra_tantra, c_activity_easy).
+fact @src("dz:p15") holds(s_sutra_tantra, c_sharp_intellect).
+fact @src("dz:p15") holds(s_sutra_tantra, c_cause_result_indivisible).
+fact @src("dz:p15") holds(s_sutra_tantra, c_transformation_not_iron_gold).
+fact @src("dz:p16") holds(s_sutra_tantra, c_buddha_essence_natural).
 
 % Refutation: the goal does not differ, and tantra is not iron-into-gold.
 fact @src("dz:p14") thesis_claim(t_goal_differs, c_goal_differs).

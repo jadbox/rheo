@@ -86,33 +86,31 @@ The leak had already produced false gold expectations:
 `tests/dzogchen_composition.rs` namespaces the fixture-local `a` per slice,
 merges sorts, predicates, facts, and rules, and checks:
 
-- **261 declared facts, 21 raw rules, 3 canonical rules**;
+- **300 declared facts, 21 raw rules, 3 canonical rules**;
 - **0 contradictions, 0 orphaned holds**;
 - every held claim is projected, and no claim is projected without a hold;
 - a claim proves in its held scope and stays `Unknown` in a scope that does not
   hold it, including the cross-slice cases.
 
 ```text
-composition: declared_facts=261 facts=343 observed=261 inferred=82
+composition: declared_facts=300 facts=439 observed=300 inferred=139
   raw_rules=21 canonical_rules=3 contradictions=0 scope_leaks=0
-  orphaned_holds=0 unscoped=41/80 framing=2 missing=39
+  orphaned_holds=0 unscoped=2/80 framing=2 scoped=39 missing=0
 ```
 
-## Open gap
+## P0.1 scope coverage
 
-**41 of 80 asserted claims have no `holds` fact.** The leak hid this by
-projecting every asserted claim into every declared scope.
-
-Partial scoping is legitimate and, for framing claims, required: forcing a
-`holds` fact would fabricate a scope with no source span. The 41 are classified
-in `tests/gold/scope-coverage.tsv`:
+At classification, **41 of 80 asserted claims had no `holds` fact**. The leak
+hid this by projecting every asserted claim into every declared scope.
+`tests/gold/scope-coverage.tsv` classified all 41:
 
 - **2 framing**: the argument seed's support-region requirement and the
   fluency-hides-a-missing-premise diagnosis. Deliberately unscoped.
 - **39 missing**: doctrinal claims whose slice already declares the scope.
   Per slice: intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8.
 
-The next gate is not a blanket fill:
+P0.1 filled the 39 with one `holds` fact and one translator record each.
+`unscoped` is now **2/80**. The invariants remain:
 
 - **zero orphaned holds** — every held claim is projected by an argument that
   declares the scope (now measured: `orphaned_holds=0`);
@@ -125,6 +123,9 @@ The next gate is not a blanket fill:
 Do not declare `closed holds/2` to derive "unscoped" by negation: an unstated
 scope is not the same as holding in no scope.
 
+The old-rule leak was **109** false projections at classification and **70**
+after P0.1, because every newly held claim is one fewer false projection.
+
 ## Falsifiers
 
 - A claim proves in a scope where `holds(scope, claim)` is absent.
@@ -135,7 +136,7 @@ scope is not the same as holding in no scope.
 ## Consequences
 
 - The projection rule is strict in all seven fixtures.
-- The union is a real composition gate: 109 false projections removed, zero
-  contradictions, zero scope leaks, zero orphaned holds.
-- Scope coverage is classified: 2 deliberately unscoped, 39 missing a `holds`
-  fact, with the per-slice partition pinned.
+- The union is a real composition gate: **70** false projections removed after
+  P0.1, zero contradictions, zero scope leaks, zero orphaned holds.
+- Scope coverage: **2** deliberately unscoped, **39** formerly missing claims
+  now held, with the per-slice partition pinned.

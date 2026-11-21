@@ -49,14 +49,14 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Translator admission | Candidates `Hypothesized` with `Lexicon` or `Definitional` basis; gate obligation; admitted clauses `Observed`; 4/4 tests |
 | Argument seed corpus | **32 facts + 3 rules + 21 queries**; **37-record** translator gold, P=R=F1=1.0000, 32/32 spans; section split dev 19/19, held-out 13/13; end-to-end 21/21 |
-| Dzogchen Introduction corpus | **39 facts + 3 rules + 21 queries** over PDF pp. 14–17; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans; page split 25/25 and 14/14; end-to-end 21/21 |
-| Dzogchen continuum / two stages | **39 facts + 3 rules + 22 queries** over PDF pp. 17–19; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 27/27 and 12/12; end-to-end 22/22 |
-| Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
-| Dzogchen three inner tantras | **39 facts + 3 rules + 22 queries** over PDF pp. 23–26; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 36/36 and 3/3; end-to-end 22/22 |
-| Dzogchen Mengagde trainings | **33 facts + 3 rules + 22 queries** over PDF pp. 45–46; **38-record** translator gold, P=R=F1=1.0000, 33/33 spans and basis; page split 22/22 and 11/11; end-to-end 22/22 |
-| Dzogchen five paths | **39 facts + 3 rules + 22 queries** over PDF pp. 50–51; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 31/31 and 8/8; end-to-end 22/22 |
-| Scope composition | **261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **109** false projections (452 → 343 facts); 41/80 asserted claims classified: **2 framing, 39 missing a `holds` fact** |
-| Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
+| Dzogchen Introduction corpus | **46 facts + 3 rules + 21 queries** over PDF pp. 14–17; **51-record** translator gold, P=R=F1=1.0000, 46/46 spans; page split 31/31 and 15/15; end-to-end 21/21 |
+| Dzogchen continuum / two stages | **47 facts + 3 rules + 22 queries** over PDF pp. 17–19; **52-record** translator gold, P=R=F1=1.0000, 47/47 spans and basis; page split 35/35 and 12/12; end-to-end 22/22 |
+| Dzogchen outer/inner tantras | **44 facts + 3 rules + 22 queries** over PDF pp. 19–23; **49-record** translator gold, P=R=F1=1.0000, 44/44 spans and basis; page split 10/10 and 34/34; end-to-end 22/22 |
+| Dzogchen three inner tantras | **45 facts + 3 rules + 22 queries** over PDF pp. 23–26; **50-record** translator gold, P=R=F1=1.0000, 45/45 spans and basis; page split 42/42 and 3/3; end-to-end 22/22 |
+| Dzogchen Mengagde trainings | **39 facts + 3 rules + 22 queries** over PDF pp. 45–46; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 27/27 and 12/12; end-to-end 22/22 |
+| Dzogchen five paths | **47 facts + 3 rules + 22 queries** over PDF pp. 50–51; **52-record** translator gold, P=R=F1=1.0000, 47/47 spans and basis; page split 39/39 and 8/8; end-to-end 22/22 |
+| Scope composition | **300 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **70** false projections (509 → 439 facts); **2 framing** claims remain unscoped, **39** formerly missing claims are held |
+| Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
@@ -84,19 +84,19 @@ state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The **argument corpus** is met:
 **32 facts + 3 rules + 21 queries**, a **37-record** translator gold at
 P=R=F1=1.0000, and end-to-end **21/21**; the scope-composition gate adds
-**261 declared facts, 3 canonical rules, 0 contradictions, 0 leaks**. The **Dzogchen Introduction** is
+**300 declared facts, 3 canonical rules, 0 contradictions, 0 leaks**. The **Dzogchen Introduction** is
 measured over PDF pages 14–26: the distinctions slice is engine **21/21**,
-translator **39/39** exact, page split **25/25** and **14/14**; the continuum /
-two-stages slice is engine **22/22**, translator **39/39** exact, page split
-**27/27** and **12/12**; the outer/inner tantras slice is engine **22/22**,
-translator **40/40** exact, page split **6/6** and **34/34**; the three inner
-tantras slice is engine **22/22**, translator **39/39** exact, page split
-**36/36** and **3/3**; the Mengagde trainings slice on pages 45–46 is engine
-**22/22**, translator **33/33** exact, page split **22/22** and **11/11**; the
-five-paths slice on pages 50–51 is engine **22/22**, translator **39/39** exact,
-page split **31/31** and **8/8**. The six end-to-end results are **21/21**,
+translator **46/46** exact, page split **31/31** and **15/15**; the continuum /
+two-stages slice is engine **22/22**, translator **47/47** exact, page split
+**35/35** and **12/12**; the outer/inner tantras slice is engine **22/22**,
+translator **44/44** exact, page split **10/10** and **34/34**; the three inner
+tantras slice is engine **22/22**, translator **45/45** exact, page split
+**42/42** and **3/3**; the Mengagde trainings slice on pages 45–46 is engine
+**22/22**, translator **39/39** exact, page split **27/27** and **12/12**; the
+five-paths slice on pages 50–51 is engine **22/22**, translator **47/47** exact,
+page split **39/39** and **8/8**. The six end-to-end results are **21/21**,
 **22/22**, **22/22**, **22/22**, **22/22**, and **22/22**. The lexicon-ablation gate additionally refuses the 11 records
-affected by five missing values while keeping the 29 unaffected records exact.
+affected by five missing values while keeping the 33 unaffected records exact.
 The remaining chapters and the full 245-page OCR are the next window. A model must
 then beat the deterministic proposer on a harder split, not match it. No new projection or
 retrieval path enters the default without a measured win. The argument is in
@@ -423,7 +423,8 @@ scope)` says which scopes an argument ranges over; `holds(scope, claim)` says
 the claim is true in that scope. The projection joins both:
 `scoped_claim(a, c, s) :- asserts(a, c), scopes(a, s), holds(s, c)`. Without the
 `holds` guard, a two-scope argument projects every asserted claim into both
-scopes; the composition gate measured **109** such false projections. A
+scopes; the composition gate measured **109** such false projections at
+classification and **70** after P0.1. A
 provisional and a definitive claim therefore coexist without becoming a
 contradiction. Refutation is explicit:
 `refutes(argument, thesis)` plus `thesis_claim(thesis, claim)` derives
@@ -444,19 +445,17 @@ the vocabulary holdout. See
 [`decisions/0031-argument-corpus.md`](./decisions/0031-argument-corpus.md).
 
 The **composition gate** merges the argument seed and the six Dzogchen slices
-into one namespaced complex: **261 declared facts, 21 raw rules, 3 canonical
-rules, 0 contradictions**. The strict projection yields **343** facts (261
-observed, 82 inferred); the old `asserts ∧ scopes` rule yielded **452** (191
-inferred), exactly **109** false projections. A claim proves in a scope only
+into one namespaced complex: **300 declared facts, 21 raw rules, 3 canonical
+rules, 0 contradictions**. The strict projection yields **439** facts (300
+observed, 139 inferred); the old `asserts ∧ scopes` rule yields **509** (209
+inferred), exactly **70** false projections. A claim proves in a scope only
 when `holds(scope, claim)` is present, including across slices. Composition also
 requires argument identity: a fixture-local `a` is not a global argument, so the
 union namespaces it per slice. **Zero orphaned holds** remain: every held claim
-is projected by an argument that declares its scope. **41 of 80** asserted
-claims are unscoped and classified in `tests/gold/scope-coverage.tsv`: **2
-framing** claims are deliberately unscoped, and **39** are doctrinal claims
-missing a `holds` fact (intro 7, continuum 8, outer/inner 4, inner 6, Mengagde
-6, paths 8). Partial scoping is legitimate, but a missing fact is recorded, not
-forced into a fabricated scope.
+is projected by an argument that declares its scope. **P0.1** added the 39
+missing `holds` facts; **2 of 80** asserted claims remain unscoped, both framing
+claims in `tests/gold/scope-coverage.tsv`. Partial scoping is legitimate, but a
+missing fact is recorded, not forced into a fabricated scope.
 See [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
 
 The **P1 gold** for model admission covers the signs of attainment and the death
@@ -552,9 +551,9 @@ spans and **39/39** basis phrases. The page split is dev **31/31** and held-out
 [`decisions/0040-dzogchen-paths.md`](./decisions/0040-dzogchen-paths.md).
 
 The **lexicon ablation** gate removes five values from every predicate role in
-the outer/inner lexicon. The 11 affected records refuse, the 29 unaffected
+the outer/inner lexicon. The 11 affected records refuse, the 33 unaffected
 records stay exact with their spans, the 5 original refusals still refuse, and
-the restored lexicon returns **45/45**. This proves a missing value refuses
+the restored lexicon returns **49/49**. This proves a missing value refuses
 instead of falling back to a nearby one. It is a safety gate, not a
 held-out-vocabulary recovery gate; a Dzogchen definitional gate remains open.
 See

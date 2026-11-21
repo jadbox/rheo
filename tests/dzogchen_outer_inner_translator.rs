@@ -20,17 +20,17 @@ fn dzogchen_outer_inner_translator_gold_and_engine_oracle() {
     let records = load_gold(GOLD);
     assert_eq!(
         records.len(),
-        45,
+        49,
         "dzogchen outer/inner translator gold size"
     );
     let positives = records.iter().filter(|record| !record.refuse).count();
     let refusals = records.len() - positives;
-    assert_eq!(positives, 40);
+    assert_eq!(positives, 44);
     assert_eq!(refusals, 5);
     for (kind, expected) in [
         ("claim", 12),
         ("reason", 12),
-        ("scope", 10),
+        ("scope", 14),
         ("refutation", 4),
         ("omission", 7),
     ] {
@@ -60,7 +60,7 @@ fn dzogchen_outer_inner_translator_gold_and_engine_oracle() {
         score.spans,
         score.clauses
     );
-    assert_eq!(score.tp, 40);
+    assert_eq!(score.tp, 44);
     assert_eq!(score.fp, 0);
     assert_eq!(score.misses, 0);
     assert_eq!(score.exact, positives);
@@ -77,7 +77,7 @@ fn dzogchen_outer_inner_translator_gold_and_engine_oracle() {
     .ok();
     if let Some(source) = ocr.as_deref() {
         let checked = check_basis(&records, source);
-        println!("R6.6 dzogchen outer/inner basis: {checked}/40 resolve on their cited page");
+        println!("R6.6 dzogchen outer/inner basis: {checked}/44 resolve on their cited page");
     } else {
         eprintln!("local Dzogchen OCR absent; page spans are the committed manifest");
     }
@@ -142,7 +142,7 @@ fn dzogchen_outer_inner_translator_gold_and_engine_oracle() {
         ));
     }
     let program = parse_program(&program).expect("translated outer/inner program parses");
-    assert_eq!(program.facts.len(), 40, "translated fact count");
+    assert_eq!(program.facts.len(), 44, "translated fact count");
     assert_eq!(program.rules.len(), 3, "fixture rule count");
     let knowledge = evaluate(&program).expect("translated outer/inner program evaluates");
     assert!(

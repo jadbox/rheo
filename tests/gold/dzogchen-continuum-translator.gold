@@ -44,3 +44,11 @@ d41	omission	dz:p19	a	Reasons: because	REFUSE	-
 d42	scope	dz:p17	s_tantra	Holds: tantra has three aspects	holds(s_tantra, c_three_aspects)	tantra has three aspects
 d43	scope	dz:p18	a	Scope: inner	scopes(a, s_inner)	the practice of two stages is essential
 d44	scope	dz:p19	a	Scope: outer	scopes(a, s_outer)	the lower ones are lacking in the perfection stage
+d45	scope	dz:p17	s_tantra	Holds: the buddha-essence is the tantra of basis	holds(s_tantra, c_basis_buddha_essence)	the Buddha-essence is the zantra of basis
+d46	scope	dz:p17	s_tantra	Holds: the union of the view and meditation is the tantra of path	holds(s_tantra, c_path_view_meditation)	the union of the view and meditation is the zantra of path
+d47	scope	dz:p17	s_tantra	Holds: the bodies and primordial wisdoms are the tantra of result	holds(s_tantra, c_result_bodies_wisdom)	the bodies and primordial wisdoms are the tantra of result
+d48	scope	dz:p17	s_tantra	Holds: tantric teaching is union of skillful means and primordial wisdom	holds(s_tantra, c_union_skillful_wisdom)	union of skillful means and primordial wisdom
+d49	scope	dz:p17	s_tantra	Holds: without the hardship of asceticism	holds(s_tantra, c_no_hardship)	without the hardship of asceticism
+d50	scope	dz:p17	s_tantra	Holds: produces its result extremely swiftly	holds(s_tantra, c_swift_result)	extremely swiftly
+d51	scope	dz:p18	s_tantra	Holds: development stage purifies the ordinary apprehension	holds(s_tantra, c_development_purifies)	purifies the ordinary apprehension
+d52	scope	dz:p18	s_tantra	Holds: perfection stage purifies the obscurations of the ultimate body	holds(s_tantra, c_perfection_purifies)	purifies the obscurations of the ultimate body

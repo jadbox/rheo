@@ -45,3 +45,7 @@ d42	omission	dz:p19	a	Claims: inner tantras have no view	REFUSE	-
 d43	omission	dz:p19	a	Refutation: the thesis is obvious	REFUSE	-
 d44	omission	dz:p19	a	Scope: universal	REFUSE	-
 d45	omission	dz:p19	a	Reasons: because	REFUSE	-
+d46	scope	dz:p19	s_outer	Holds: there are three outer tantras	holds(s_outer, c_three_outer)	The Three Outer Tantras
+d47	scope	dz:p19	s_outer	Holds: kriyayoga views the deities as lords	holds(s_outer, c_kriya_view)	seeing the deity as the lord
+d48	scope	dz:p21	s_outer	Holds: caryayoga views the deities as friends	holds(s_outer, c_carya_view)	sees the deities as a friend
+d49	scope	dz:p21	s_outer	Holds: yogatantra realizes oneself and the deities as equal	holds(s_outer, c_yoga_view)	realization of equalness of oneself and the deities

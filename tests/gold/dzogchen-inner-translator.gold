@@ -44,3 +44,9 @@ i41	omission	dz:p26	a	Claims: atiyoga has gradual visualization	REFUSE	-
 i42	omission	dz:p23	a	Refutation: the thesis is obvious	REFUSE	-
 i43	omission	dz:p23	a	Scope: universal	REFUSE	-
 i44	omission	dz:p23	a	Reasons: because	REFUSE	-
+i45	scope	dz:p23	s_inner	Holds: mahayoga emphasizes practice	holds(s_inner, c_maha_practice)	puts more emphasis on practice
+i46	scope	dz:p23	s_inner	Holds: anuyoga emphasizes contemplation	holds(s_inner, c_anu_contemplation)	anuyoga on contemplation
+i47	scope	dz:p23	s_inner	Holds: atiyoga emphasizes view	holds(s_inner, c_ati_view)	atiyoga on view
+i48	scope	dz:p23	s_inner	Holds: mahayoga visualizes the deities gradually	holds(s_inner, c_maha_gradual)	visualizes the deities gradually
+i49	scope	dz:p23	s_inner	Holds: anuyoga relies on instant contemplation	holds(s_inner, c_anu_instant)	instant contemplation of deities
+i50	scope	dz:p23	s_inner	Holds: atiyoga has no visualization	holds(s_inner, c_ati_no_visualization)	has no visualization

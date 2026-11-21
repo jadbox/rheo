@@ -64,6 +64,13 @@ fact @src("dz:p45") holds(s_mengagde, c_two_trainings).
 fact @src("dz:p45") holds(s_mengagde, c_thregchod_essence).
 fact @src("dz:p45") holds(s_mengagde, c_thodgal_innermost).
 fact @src("dz:p46") holds(s_mengagde, c_all_included).
+% Scope coverage (P0.1): formerly missing holds facts.
+fact @src("dz:p45") holds(s_mengagde, c_thregchod_path).
+fact @src("dz:p45") holds(s_mengagde, c_thregchod_no_appearances).
+fact @src("dz:p45") holds(s_mengagde, c_thregchod_effortless).
+fact @src("dz:p45") holds(s_mengagde, c_thodgal_appearances).
+fact @src("dz:p45") holds(s_mengagde, c_thodgal_effort).
+fact @src("dz:p46") holds(s_mengagde, c_root_naked).
 
 % Refutation: Thodgal is not the essence; the two trainings are not unrelated.
 fact @src("dz:p45") thesis_claim(t_thodgal_essence, c_thodgal_essence).

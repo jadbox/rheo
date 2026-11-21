@@ -69,6 +69,15 @@ fact @src("dz:p18") holds(s_tantra, c_two_stages_essential).
 fact @src("dz:p18") holds(s_inner, c_two_stages_essential).
 fact @src("dz:p19") holds(s_outer, c_lower_lack_perfection).
 fact @src("dz:p19") holds(s_outer, c_lower_lack_union).
+% Scope coverage (P0.1): formerly missing holds facts.
+fact @src("dz:p17") holds(s_tantra, c_basis_buddha_essence).
+fact @src("dz:p17") holds(s_tantra, c_path_view_meditation).
+fact @src("dz:p17") holds(s_tantra, c_result_bodies_wisdom).
+fact @src("dz:p17") holds(s_tantra, c_union_skillful_wisdom).
+fact @src("dz:p17") holds(s_tantra, c_no_hardship).
+fact @src("dz:p17") holds(s_tantra, c_swift_result).
+fact @src("dz:p18") holds(s_tantra, c_development_purifies).
+fact @src("dz:p18") holds(s_tantra, c_perfection_purifies).
 
 % Refutation: the lower tantras do not have the union; the stages are not
 % universally separate.

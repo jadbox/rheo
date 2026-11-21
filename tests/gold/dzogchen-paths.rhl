@@ -70,6 +70,15 @@ fact @src("dz:p50") holds(s_dzogchen, c_five_paths).
 fact @src("dz:p50") holds(s_dzogchen, c_no_renunciation).
 fact @src("dz:p51") holds(s_dzogchen, c_six_perfections).
 fact @src("dz:p51") holds(s_dzogchen, c_effortless).
+% Scope coverage (P0.1): formerly missing holds facts.
+fact @src("dz:p50") holds(s_dzogchen, c_path_accumulation).
+fact @src("dz:p50") holds(s_dzogchen, c_path_application).
+fact @src("dz:p50") holds(s_dzogchen, c_path_seeing).
+fact @src("dz:p50") holds(s_dzogchen, c_path_meditation).
+fact @src("dz:p50") holds(s_dzogchen, c_path_no_more_training).
+fact @src("dz:p50") holds(s_dzogchen, c_slander).
+fact @src("dz:p50") holds(s_dzogchen, c_texts_teach).
+fact @src("dz:p50") holds(s_dzogchen, c_direct_realization).
 
 % Refutation: Dzogpa Chenpo does not despise virtue, nor is it impure doctrine.
 fact @src("dz:p50") thesis_claim(t_despises, c_despises_virtue).

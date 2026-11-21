@@ -18,15 +18,15 @@ const LEXICON: &str = include_str!("../corpora/lexicon/dzogchen-mengagde.lex");
 #[test]
 fn dzogchen_mengagde_translator_gold_and_engine_oracle() {
     let records = load_gold(GOLD);
-    assert_eq!(records.len(), 38, "dzogchen mengagde translator gold size");
+    assert_eq!(records.len(), 44, "dzogchen mengagde translator gold size");
     let positives = records.iter().filter(|record| !record.refuse).count();
     let refusals = records.len() - positives;
-    assert_eq!(positives, 33);
+    assert_eq!(positives, 39);
     assert_eq!(refusals, 5);
     for (kind, expected) in [
         ("claim", 10),
         ("reason", 12),
-        ("scope", 5),
+        ("scope", 11),
         ("refutation", 4),
         ("omission", 7),
     ] {
@@ -56,7 +56,7 @@ fn dzogchen_mengagde_translator_gold_and_engine_oracle() {
         score.spans,
         score.clauses
     );
-    assert_eq!(score.tp, 33);
+    assert_eq!(score.tp, 39);
     assert_eq!(score.fp, 0);
     assert_eq!(score.misses, 0);
     assert_eq!(score.exact, positives);
@@ -73,7 +73,7 @@ fn dzogchen_mengagde_translator_gold_and_engine_oracle() {
     .ok();
     if let Some(source) = ocr.as_deref() {
         let checked = check_basis(&records, source);
-        println!("R6.10 dzogchen mengagde basis: {checked}/33 resolve on their cited page");
+        println!("R6.10 dzogchen mengagde basis: {checked}/39 resolve on their cited page");
     } else {
         eprintln!("local Dzogchen OCR absent; page spans are the committed manifest");
     }
@@ -138,7 +138,7 @@ fn dzogchen_mengagde_translator_gold_and_engine_oracle() {
         ));
     }
     let program = parse_program(&program).expect("translated mengagde program parses");
-    assert_eq!(program.facts.len(), 33, "translated fact count");
+    assert_eq!(program.facts.len(), 39, "translated fact count");
     assert_eq!(program.rules.len(), 3, "fixture rule count");
     let knowledge = evaluate(&program).expect("translated mengagde program evaluates");
     assert!(

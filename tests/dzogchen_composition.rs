@@ -99,7 +99,7 @@ fn compose(root: &Path) -> String {
 fn dzogchen_slices_compose_without_scope_leaks() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let program = parse_program(&compose(root)).expect("composed program parses");
-    assert_eq!(program.facts.len(), 261, "composed fact records");
+    assert_eq!(program.facts.len(), 300, "composed fact records");
     assert_eq!(program.rules.len(), 21, "composed raw rules");
 
     let mut asserts = BTreeSet::new();
@@ -137,8 +137,8 @@ fn dzogchen_slices_compose_without_scope_leaks() {
     let unscoped = unscoped_claims.len();
     assert_eq!(asserted.len(), 80, "asserted-claim ledger");
     assert_eq!(
-        unscoped, 41,
-        "scope-coverage ledger: lower is better; update 0041 when a slice gains a holds fact"
+        unscoped, 2,
+        "the only unscoped claims are the two framing claims"
     );
 
     // Zero orphaned holds: a held claim is projected by the argument that
@@ -167,62 +167,85 @@ fn dzogchen_slices_compose_without_scope_leaks() {
 
     let rows = load_scope_coverage(root);
     assert_eq!(rows.len(), 41, "scope-coverage classification size");
-    let manifest_claims: BTreeSet<String> = rows.iter().map(|row| row.claim.clone()).collect();
+    let framing_claims: BTreeSet<String> = rows
+        .iter()
+        .filter(|row| row.class == "framing")
+        .map(|row| row.claim.clone())
+        .collect();
     assert_eq!(
-        manifest_claims, unscoped_claims,
-        "every unscoped claim is classified and every classified claim is unscoped"
+        framing_claims, unscoped_claims,
+        "framing claims are exactly the unscoped claims"
     );
-    let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut counts: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
     for row in &rows {
         assert!(
             asserted.contains(&row.claim),
             "classified claim is asserted"
         );
-        assert!(
-            !held.contains(&row.claim),
-            "classified claim has no holds fact"
-        );
-        assert!(
-            !projected.contains(&row.claim),
-            "classified claim is not projected"
-        );
         let entry = counts.entry(row.slice.as_str()).or_default();
+        let argument = format!("a_{}", row.slice);
         match row.class.as_str() {
             "framing" => {
                 assert_eq!(row.scope, "-", "framing row has no scope");
+                assert!(
+                    !held.contains(&row.claim),
+                    "framing claim has no holds fact"
+                );
+                assert!(
+                    !projected.contains(&row.claim),
+                    "framing claim is not projected"
+                );
                 entry.0 += 1;
             }
-            "missing" => {
-                let argument = format!("a_{}", row.slice);
+            "scoped" => {
+                assert!(held.contains(&row.claim), "scoped claim has a holds fact");
+                assert!(projected.contains(&row.claim), "scoped claim is projected");
                 assert!(
                     scopes.contains(&(argument, row.scope.clone())),
                     "{}: intended scope {} is not declared",
                     row.claim,
                     row.scope
                 );
+                assert!(
+                    holds.contains(&(row.scope.clone(), row.claim.clone())),
+                    "{}: holds({}, {}) exists",
+                    row.claim,
+                    row.scope,
+                    row.claim
+                );
                 entry.1 += 1;
+            }
+            "missing" => {
+                assert!(
+                    !held.contains(&row.claim),
+                    "missing claim has no holds fact"
+                );
+                entry.2 += 1;
             }
             other => panic!("unknown scope class `{other}` for {}", row.claim),
         }
     }
     for (slice, expected) in [
-        ("argument", (2, 0)),
-        ("intro", (0, 7)),
-        ("continuum", (0, 8)),
-        ("outer_inner", (0, 4)),
-        ("inner", (0, 6)),
-        ("mengagde", (0, 6)),
-        ("paths", (0, 8)),
+        ("argument", (2, 0, 0)),
+        ("intro", (0, 7, 0)),
+        ("continuum", (0, 8, 0)),
+        ("outer_inner", (0, 4, 0)),
+        ("inner", (0, 6, 0)),
+        ("mengagde", (0, 6, 0)),
+        ("paths", (0, 8, 0)),
     ] {
         assert_eq!(
-            counts.get(slice).copied().unwrap_or((0, 0)),
+            counts.get(slice).copied().unwrap_or((0, 0, 0)),
             expected,
-            "{slice} framing/missing partition"
+            "{slice} framing/scoped/missing partition"
         );
     }
     let framing = rows.iter().filter(|row| row.class == "framing").count();
-    let missing = rows.len() - framing;
-    assert_eq!((framing, missing), (2, 39));
+    let scoped = rows.iter().filter(|row| row.class == "scoped").count();
+    let missing = rows.iter().filter(|row| row.class == "missing").count();
+    assert_eq!((framing, scoped, missing), (2, 39, 0));
+    assert_eq!(unscoped, framing, "unscoped claims are the framing claims");
+
     let stats = &knowledge.stats;
     assert_eq!(stats.rules, 3, "three canonical projection rules");
     assert_eq!(stats.raw_rules, 21, "seven copies of three rules");
@@ -269,7 +292,7 @@ fn dzogchen_slices_compose_without_scope_leaks() {
         "composition: declared_facts={} facts={} observed={} inferred={} \
          raw_rules={} canonical_rules={} contradictions=0 scope_leaks=0 \
          orphaned_holds={orphaned} unscoped={unscoped}/{} \
-         framing={framing} missing={missing}",
+         framing={framing} scoped={scoped} missing={missing}",
         program.facts.len(),
         stats.facts,
         stats.observed,

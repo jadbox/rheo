@@ -38,3 +38,9 @@ m35	omission	dz:p45	a	Claims: thodgal is the essence	REFUSE	-
 m36	omission	dz:p45	a	Refutation: the thesis is obvious	REFUSE	-
 m37	omission	dz:p45	a	Scope: universal	REFUSE	-
 m38	omission	dz:p45	a	Reasons: because	REFUSE	-
+m39	scope	dz:p45	s_mengagde	Holds: thregchod trains on naked intrinsic awareness	holds(s_mengagde, c_thregchod_path)	intrinsic awareness
+m40	scope	dz:p45	s_mengagde	Holds: thregchod does not rely on appearances	holds(s_mengagde, c_thregchod_no_appearances)	without relying on the appearances
+m41	scope	dz:p45	s_mengagde	Holds: thregchod liberates without effort	holds(s_mengagde, c_thregchod_effortless)	liberates without efforts
+m42	scope	dz:p45	s_mengagde	Holds: thodgal relies on appearances of clarity	holds(s_mengagde, c_thodgal_appearances)	relying on appearances
+m43	scope	dz:p45	s_mengagde	Holds: thodgal liberates with effort	holds(s_mengagde, c_thodgal_effort)	liberation with efforts
+m44	scope	dz:p46	s_mengagde	Holds: the root of both is naked realization of intrinsic awareness	holds(s_mengagde, c_root_naked)	the root of both thregchod and thodgal is naked realization

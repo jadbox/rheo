@@ -56,7 +56,7 @@ fn dzogchen_inner_argument_is_exact() {
     let program = parse_program(&source).expect("inner corpus parses");
     let knowledge = evaluate(&program).expect("inner corpus evaluates");
 
-    assert_eq!(program.facts.len(), 39, "inner fact records");
+    assert_eq!(program.facts.len(), 45, "inner fact records");
     assert_eq!(program.rules.len(), 3, "inner rules");
     assert_eq!(program.queries.len(), 22, "inner queries");
 
@@ -77,7 +77,7 @@ fn dzogchen_inner_argument_is_exact() {
         );
         span_ok += 1;
     }
-    assert_eq!(span_ok, 42, "every fact/rule record cites a page span");
+    assert_eq!(span_ok, 48, "every fact/rule record cites a page span");
 
     let expected = load_expected(&root.join("tests/gold/dzogchen-inner.expected"));
     let actual_queries: Vec<GroundAtom> = program
@@ -151,7 +151,7 @@ fn dzogchen_inner_argument_is_exact() {
     );
     println!(
         "dzogchen inner: facts={} rules={} queries={} observed={observed} \
-         inferred={inferred} unknown={unknown} contradictions=0 spans={span_ok}/42",
+         inferred={inferred} unknown={unknown} contradictions=0 spans={span_ok}/48",
         program.facts.len(),
         program.rules.len(),
         program.queries.len()
