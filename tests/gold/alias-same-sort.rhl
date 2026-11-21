@@ -1,0 +1,7 @@
+% Valid: both constants are elements; c merges into a.
+sort element.
+pred element(element).
+fact @src("a") element(a).
+fact @src("c") element(c).
+alias @src("ok") a c.
+query element(a).

@@ -24,7 +24,8 @@ undefined refusals and gate P/R **1.0000**. R3.2b full page sharing is measured
 and deferred: 100 affected branches cost **1.925 GB** at **84 ms/query**, while
 the one-at-a-time audit does not need it. Predicate-local retraction is
 measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/pointwise/proof
-hashes equal to a full rebuild. The counterfactual audit demo is end-to-end:
+hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
+at parse time. The counterfactual audit demo is end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
 [`tasks.md`](./tasks.md).
 

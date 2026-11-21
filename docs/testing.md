@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 61 integration**
+A gate is a test with a recorded number. Current: **64 unit + 62 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -55,7 +55,7 @@ Minimum set:
 | `tests/scale.rs` | 10k shallow ingest/query gate; 1k/10k two-body joins; open-query p95. |
 | `tests/query.rs` | Open-query bindings, constant binding, negative atom, tier. |
 | `tests/compaction.rs` | Paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
-| `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance. |
+| `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance, and sort-aware rejection/merge. |
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
 | `tests/retraction.rs` | Predicate-local rederive: from-scratch state/pointwise/proof equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction, and the lazy `BranchView`: affected-predicate closure, unaffected fast path, one-shot materialization, transitive downstream predicates. |
@@ -358,6 +358,23 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Sort-aware aliases (R2)
+
+`tests/aliases.rs` covers the parser gate: constants attested only in disjoint
+model sorts cannot be aliased; same-sort aliases merge. Fixtures:
+`tests/gold/alias-cross-sort.rhl` and `alias-same-sort.rhl`.
+
+```text
+$ rheo-llm tests/gold/alias-cross-sort.rhl
+rheo-llm: ... alias @src("bad") a ~ b crosses sorts: element vs category
+$ rheo-llm tests/gold/alias-same-sort.rhl --stats
+facts: 1 (observed 1, inferred 0, predicted 0)
+aliases: 1 (merged terms 1)
+element(a)  [observed @src("a")]
+```
+
+See [`decisions/0016-sort-aware-aliases.md`](./decisions/0016-sort-aware-aliases.md).
 
 ## Predicate-local retraction (R3.1)
 

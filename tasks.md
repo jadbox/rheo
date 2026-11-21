@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive met; counterfactual audit demo implemented).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive and sort-aware alias rejection met; counterfactual audit demo implemented).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -87,7 +87,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 64 unit tests + 61 integration tests pass; the CLI demo prints a proof tree
+- 64 unit tests + 62 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -95,7 +95,6 @@ The scaffold is a vertical slice, not the R1 gate.
 - **R3.2b (measured, deferred):** full fact/proof page sharing converges the lazy view to the snapshot when every held branch is queried on an affected fact; the one-at-a-time audit does not need it.
 - **Dzogchen corpus (parked):** OCR plus doctrinal argument reconstruction; see
   §Future corpus.
-- Sort-aware alias rejection (needs sort validation).
 - Stratified negation-as-failure in bodies; the parser refuses it.
 
 ## The ladder
@@ -104,7 +103,7 @@ The scaffold is a vertical slice, not the R1 gate.
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
 | **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.7–48.1 MB** peak |
-| **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.11×** join-node reduction (19,283 → 2,117) on a 35-rule fixture; 67/67 proof steps; no tier upgrade |
+| **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, sort-aware aliases, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.11×** join-node reduction (19,283 → 2,117) on a 35-rule fixture; 67/67 proof steps; no tier upgrade; sort-aware aliases reject disjoint sorts |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b measured and deferred** (100 affected branches: **1.925 GB**, **84 ms/query**) |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
@@ -223,9 +222,12 @@ panic; any non-deterministic output.
   **19,283 → 2,117 (9.11×)**, body literals **165 → 33**, pointwise/state
   hashes equal, 67/67 proof steps, no tier upgrade.
 
+- [x] Sort-aware alias rejection: a constant attested only in disjoint sorts is
+  refused at parse time with the alias span; same-sort aliases merge.
+  `tests/gold/alias-cross-sort.rhl` refuses; `alias-same-sort.rhl` merges.
+
 **Open — remaining R2 items**
 
-- [ ] Sort-aware alias rejection (needs sort validation).
 - [ ] Real-text paraphrase corpus (HTML5 reference first).
 
 **Gate.** Compaction: closure hash unchanged on every gold fixture; paraphrase
@@ -442,7 +444,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 64 unit + 61 integration tests pass.
+closure hash unchanged; 64 unit + 62 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -721,7 +723,7 @@ present by construction.
 `tests/branch.rs` has **7** tests: assume/retract hash equality, an unaffected
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
-downstream predicate affected. `cargo test`: **64 unit + 61 integration**.
+downstream predicate affected. `cargo test`: **64 unit + 62 integration**.
 
 **Boundary.** This is deferred materialization, not persistent page sharing.
 A held, unqueried view is cheap; an affected query still pays ~20 MB and ~90 ms.
@@ -987,6 +989,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | Sort-aware alias rejection: parser infers constant sorts from model atoms; disjoint-sort aliases fail with the alias span; same-sort aliases merge. Fixtures `alias-cross-sort.rhl` / `alias-same-sort.rhl`; `tests/aliases.rs` gate. `cargo test`: **64 unit + 62 integration**. |
 | 2026-11-21 | Predicate-local retraction: unaffected facts/proofs retained; only affected-head rules run; canonical structural `proof_hash` (sorted node/premise hashes). 100 retractions on 10k **p95 23–27 ms across runs** (was 36–41 ms); state/pointwise/proof hashes equal a from-scratch rebuild; local join nodes below full. `cargo test`: **64 unit + 61 integration**. |
 | 2026-11-21 | Counterfactual audit demo implemented end-to-end: CLI `branch --assume`, `retract --audit -p`, base/audit/check/tamper sequence; `scripts/demo-audit.sh` and `tests/demo_audit.rs`. Base `link_element`/`interactive_element` inferred at `html5:p15`; `violates(a,a)` unknown; branch predicted; retract 7 facts, proof verify ok, contradictions 0; tamper exits 3; retraction state hash equals a from-scratch rebuild. `cargo test`: **61 unit + 61 integration**. |
 | 2026-11-21 | R3.2b affected-branch benchmark: 100 held branches, affected query on each. Snapshot **1,924,780 KB**; view-affected **1,924,912 KB** (+0.007%), query p50 **84.1 ms** vs **6.8 µs** on the snapshot. Unaffected view stays **4 KB**. Same state/proof hashes. Decision: **full page sharing deferred**; the one-at-a-time audit does not need it. `cargo test`: **121**. |

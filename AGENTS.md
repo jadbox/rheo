@@ -26,6 +26,7 @@ not "the relevant sections".**
 - [`docs/decisions/0013-model-proposer.md`](./docs/decisions/0013-model-proposer.md) — the frozen Qwen3VL-8B proposer, 12/12 proposal recall, and the gate boundary.
 - [`docs/decisions/0014-affected-branch-benchmark.md`](./docs/decisions/0014-affected-branch-benchmark.md) — the affected-all benchmark: 1.925 GB/100 branches, 84 ms/query, and the deferred R3.2b decision.
 - [`docs/decisions/0015-predicate-local-rederive.md`](./docs/decisions/0015-predicate-local-rederive.md) — predicate-local retraction, the canonical structural proof hash, and the 23–27 ms p95.
+- [`docs/decisions/0016-sort-aware-aliases.md`](./docs/decisions/0016-sort-aware-aliases.md) — the parser gate against disjoint-sort alias merges and its fixtures.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

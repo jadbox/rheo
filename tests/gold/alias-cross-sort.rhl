@@ -1,0 +1,8 @@
+% Invalid: a is an element and b is a category; the alias crosses sorts.
+sort element.
+sort category.
+pred element(element).
+pred category(element, category).
+fact @src("a") element(a).
+fact @src("b") category(x, b).
+alias @src("bad") a b.

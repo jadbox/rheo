@@ -23,9 +23,9 @@ The measured failures and open layers are:
 | Order / branches | functional snapshot | persistent sharing (R3.2) |
 
 Predicate-local rederive is measured: 100 retractions on 10k **p95 23–27 ms across runs**,
-with state/pointwise/proof hashes equal to a full rebuild. The remaining small
-items — sort-aware aliases and stratified negation — are not on the critical
-path.
+with state/pointwise/proof hashes equal to a full rebuild. Sort-aware aliases now refuse disjoint-sort merges at parse time. The remaining
+small item is stratified negation, which the parser refuses; it is not on the
+critical path.
 
 ## The decision
 

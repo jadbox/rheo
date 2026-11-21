@@ -647,7 +647,72 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
             return Err(ParseError::new(0, "queries must be ground in v0.1"));
         }
     }
+    validate_alias_sorts(program)?;
     Ok(())
+}
+
+/// Reject an alias whose two constants are attested only in disjoint sorts.
+///
+/// The engine is untyped at runtime; this parser gate keeps a term-level merge
+/// from silently identifying an element with a category, an agent with a
+/// document, and so on. A constant with no model occurrence has no evidence and
+/// is allowed; an intersection is allowed because the constant is already used
+/// in both sorts.
+fn validate_alias_sorts(program: &Program) -> Result<(), ParseError> {
+    if program.aliases.is_empty() {
+        return Ok(());
+    }
+    let mut sorts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for fact in &program.facts {
+        add_constant_sorts(program, &fact.atom, &mut sorts);
+    }
+    for assumed in &program.assumptions {
+        add_constant_sorts(program, &assumed.atom, &mut sorts);
+    }
+    for valid in &program.valids {
+        add_constant_sorts(program, &valid.atom, &mut sorts);
+    }
+    for rule in &program.rules {
+        add_constant_sorts(program, &rule.head, &mut sorts);
+        for atom in &rule.body {
+            add_constant_sorts(program, atom, &mut sorts);
+        }
+    }
+    for alias in &program.aliases {
+        let left = sorts.get(&alias.left);
+        let right = sorts.get(&alias.right);
+        if let (Some(left), Some(right)) = (left, right)
+            && left.is_disjoint(right)
+        {
+            return Err(ParseError::new(
+                0,
+                format!(
+                    "alias @src(\"{}\") {} ~ {} crosses sorts: {} vs {}",
+                    alias.span.source,
+                    alias.left,
+                    alias.right,
+                    left.iter().cloned().collect::<Vec<_>>().join(", "),
+                    right.iter().cloned().collect::<Vec<_>>().join(", "),
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn add_constant_sorts(
+    program: &Program,
+    atom: &Atom,
+    sorts: &mut BTreeMap<String, BTreeSet<String>>,
+) {
+    let Some(decl) = program.pred(&atom.pred) else {
+        return;
+    };
+    for (term, sort) in atom.args.iter().zip(&decl.args) {
+        if let Term::Const(name) = term {
+            sorts.entry(name.clone()).or_default().insert(sort.clone());
+        }
+    }
 }
 
 fn validate_atom(program: &Program, atom: &Atom, what: &str) -> Result<(), ParseError> {

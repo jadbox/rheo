@@ -122,3 +122,23 @@ fn audit_prints_alias_provenance() {
     assert!(stdout.contains("alias: bob ~ robert  [@src(\"x\")]"));
     let _ = std::fs::remove_file(path);
 }
+
+const CROSS_SORT: &str = include_str!("gold/alias-cross-sort.rhl");
+const SAME_SORT: &str = include_str!("gold/alias-same-sort.rhl");
+
+#[test]
+fn alias_sorts_are_rejected_and_same_sort_aliases_merge() {
+    let error = parse_program(CROSS_SORT).unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("crosses sorts"), "{text}");
+    assert!(text.contains("a ~ b"), "{text}");
+
+    let program = parse_program(SAME_SORT).unwrap();
+    assert_eq!(program.aliases.len(), 1);
+    let knowledge = evaluate(&program).unwrap();
+    assert_eq!(knowledge.stats.merged_terms, 1);
+    for name in ["a", "c"] {
+        let query = GroundAtom::new("element", vec![name.to_string()]);
+        assert!(matches!(knowledge.answer(&query), Answer::Proven { .. }));
+    }
+}

@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive and sort-aware alias rejection met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -23,7 +23,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Semi-naive closure + predicate/argument index | Implemented |
 | Dense two-body join | 1k **12–19 ms**, 10k **112–130 ms** (test profile) |
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
-| Entity merge: term aliases, union-find, deterministic representative | Implemented |
+| Entity merge: term aliases, union-find, deterministic representative | Implemented; sort-aware alias gate |
 | General rule subsumption with a proven substitution | Implemented |
 | Unit propagation | Implemented (R2); ground observed guards; **9.11×** join-node reduction, pointwise equal |
 | Open-query table path | Implemented (`Knowledge::query`) |
@@ -466,9 +466,16 @@ alias @src("ch2:p01") bob robert.
 
 Aliases range over **terms, never propositions**. The parser refuses a
 parenthesized predicate, an arity, a variable, or a negated atom as an alias
-term. The union-find builds connected components and picks the lexicographic
-minimum as the representative, so the merge is idempotent, commutative,
-associative, and independent of declaration order.
+term. It also infers each constant's model sorts from its occurrences in facts,
+assumptions, valids, and rules, and refuses an alias whose constants are attested
+only in **disjoint** sorts (`alias a ~ b` where `a` is an element and `b` is a
+category). A constant with no model occurrence is allowed; an intersection is
+allowed because the constant is already used in both sorts. Queries are excluded:
+an observer must not make a valid model alias invalid.
+
+The union-find builds connected components and picks the lexicographic minimum
+as the representative, so the merge is idempotent, commutative, associative, and
+independent of declaration order.
 
 Constants are substituted before grounding facts, valid facts, rules, and
 queries; variables are untouched. The alias declaration spans are retained and
@@ -477,7 +484,10 @@ printed by `audit`.
 **Gate.** No-alias and self-alias state hashes are unchanged; an aliased
 program has the same state hash as the directly canonical program; merge order
 does not change the result; an alias cannot merge a predicate, arity, variable,
-or negated atom. Sort-aware alias rejection waits for sort validation.
+or negated atom. A disjoint-sort alias is refused at parse time with the alias
+span and both sorts; same-sort aliases merge. Fixtures
+`tests/gold/alias-cross-sort.rhl` and `alias-same-sort.rhl`; see
+[`decisions/0016-sort-aware-aliases.md`](./decisions/0016-sort-aware-aliases.md).
 
 ---
 
