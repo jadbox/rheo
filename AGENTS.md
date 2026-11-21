@@ -19,6 +19,7 @@ not "the relevant sections".**
 - [`docs/decisions/0007-retrieval-lazy-falsified.md`](./docs/decisions/0007-retrieval-lazy-falsified.md) — R4.1: the table wins; lazy deleted; BM25/BFS are lab-only.
 - [`docs/brainstorming/2026-11-21-layer-plan.md`](./docs/brainstorming/2026-11-21-layer-plan.md) — the layer order: R4.2 encoding (met), then R6.1 evidence; R2/R3.2 conditional.
 - [`docs/decisions/0008-compact-encoding.md`](./docs/decisions/0008-compact-encoding.md) — the atom/string encoding that met the 50 MB gate.
+- [`docs/decisions/0009-heldout-translator.md`](./docs/decisions/0009-heldout-translator.md) — the held-out translator split, metrics, and R6.2 boundary.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

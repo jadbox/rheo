@@ -12,8 +12,10 @@ scale join, `.rheom` certificates, `check`, JSON/proof output, retrieval control
 and the closed-lexicon translator gold are measured. The materialized table is
 the only query path; R4.1 lazy/BM25/BFS were measured and the lazy path deleted.
 R4.2 is complete: 10k peak RSS is **46.9–47.4 MB** memory-only and **47.7–48.1 MB**
-with the broad query/truth harness; the next layer is the held-out translator.
-Open items are in [`tasks.md`](./tasks.md).
+with the broad query/truth harness. R6.1 held-out translation is measured:
+**P=R=F1=1.0000** on 70 covered atoms, **57/57** refusals, **70/70** spans, and
+**55/55** engine oracle clauses. Open items: R6.2 open-domain induction, R2, R3.2.
+See [`tasks.md`](./tasks.md).
 
 ## Quick start
 
@@ -131,10 +133,10 @@ src/bin/rheo-llm.rs
 src/bin/rheo-bench.rs  reproducible benchmark
 src/bin/rheo-retrieval.rs  retrieval measurement harness
 examples/          small .rhl programs
-tests/             integration tests and gold fixtures
+tests/             integration tests and gold/held-out fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
-scripts/           corpus preparation, gold generation, benchmark/retrieval wrappers
+scripts/           corpus preparation, gold/held-out generation, benchmark wrappers
 corpora/lexicon/   committed translator lexicon (R6)
 corpora/text/      local, git-ignored source text
 ```

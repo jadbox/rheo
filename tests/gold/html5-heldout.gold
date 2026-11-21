@@ -1,0 +1,291 @@
+# R6.1 held-out HTML5 translator gold.
+# Dev supplies the constant vocabulary; held-out records are scored.
+# Coverage: covered | uncovered | refusal. Element names are schema.
+id	kind	split	span	subject	surface	expected	coverage	basis
+h0001	book	dev	html5:p15	a	Categories: Flow content, phrasing content, interactive content, palpable content	category(a,flow_content);category(a,phrasing_content);category(a,interactive_content);category(a,palpable_content)	-	Flow content, phrasing content, interactive content, palpable content
+h0002	book	dev	html5:p15	a	Permitted contexts: Where phrasing content is expected	context(a,phrasing_content_expected)	-	Where phrasing content is expected
+h0003	book	dev	html5:p15	a	Permitted content: Transparent, but may not contain other interactive elements	REFUSE	refusal	Transparent, but may not contain other interactive elements
+h0004	book	dev	html5:p17	abbr	Categories: Flow content, phrasing content, palpable content	category(abbr,flow_content);category(abbr,phrasing_content);category(abbr,palpable_content)	-	Flow content, phrasing content, palpable content
+h0005	book	dev	html5:p17	abbr	Permitted contexts: Where phrasing content is expected	context(abbr,phrasing_content_expected)	-	Where phrasing content is expected
+h0006	book	dev	html5:p17	abbr	Permitted content: Phrasing content	content(abbr,phrasing_content)	-	Phrasing content
+h0007	book	dev	html5:p18	address	Categories: Flow content, palpable content	category(address,flow_content);category(address,palpable_content)	-	Flow content, palpable content
+h0008	book	dev	html5:p18	address	Permitted contexts: Where flow content is expected	context(address,flow_content_expected)	-	Where flow content is expected
+h0009	book	dev	html5:p18	address	Permitted content: Flow content, but may not contain the following elements: h1 through h6, article, aside, nav, section, header, footer, and address	REFUSE	refusal	Flow content, but may not contain the following elements: h1 through h6, article, aside, nav, section, header, footer, and address
+h0010	book	heldout	html5:p21	article	Categories: Flow content, sectioning content, palpable content	category(article,flow_content);category(article,sectioning_content);category(article,palpable_content)	uncovered	Flow content, sectioning content, palpable content
+h0011	book	heldout	html5:p21	article	Permitted contexts: Where flow content is expected	context(article,flow_content_expected)	covered	Where flow content is expected
+h0012	book	heldout	html5:p21	article	Permitted content: Flow content (but no main element descendants)	REFUSE	refusal	Flow content (but no main element descendants)
+h0013	book	heldout	html5:p22	aside	Categories: Flow content, sectioning content, palpable content	category(aside,flow_content);category(aside,sectioning_content);category(aside,palpable_content)	uncovered	Flow content, sectioning content, palpable content
+h0014	book	heldout	html5:p22	aside	Permitted contexts: Where flow content is expected	context(aside,flow_content_expected)	covered	Where flow content is expected
+h0015	book	heldout	html5:p22	aside	Permitted content: Flow content (but with no main descendants)	REFUSE	refusal	Flow content (but with no main descendants)
+h0016	book	dev	html5:p23	audio	Categories: Flow content, phrasing content, embedded content, interactive content (if it has a controls attribute), palpable content (if it has a controls attribute)	REFUSE	refusal	Flow content, phrasing content, embedded content, interactive content (if it has a controls attribute), palpable content (if it has a controls attribute)
+h0017	book	dev	html5:p23	audio	Permitted contexts: Where embedded content is expected	context(audio,embedded_content_expected)	-	Where embedded content is expected
+h0018	book	dev	html5:p23	audio	Permitted content: Transparent content, containing either a src attribute or one or more source elements, followed by either flow content or phrasing content. video or audio elements are not permitted.	REFUSE	refusal	Transparent content, containing either a src attribute or one or more source elements, followed by either flow content or phrasing content. video or audio elements are not permitted.
+h0019	book	dev	html5:p25	b	Categories: Flow content, phrasing content, palpable content	category(b,flow_content);category(b,phrasing_content);category(b,palpable_content)	-	Flow content, phrasing content, palpable content
+h0020	book	dev	html5:p25	b	Permitted contexts: Where phrasing content is expected	context(b,phrasing_content_expected)	-	Where phrasing content is expected
+h0021	book	dev	html5:p25	b	Permitted content: Phrasing content	content(b,phrasing_content)	-	Phrasing content
+h0022	book	dev	html5:p27	bdi	Categories: Flow content, phrasing content, palpable content	category(bdi,flow_content);category(bdi,phrasing_content);category(bdi,palpable_content)	-	Flow content, phrasing content, palpable content
+h0023	book	dev	html5:p27	bdi	Permitted contexts: Where phrasing content is expected	context(bdi,phrasing_content_expected)	-	Where phrasing content is expected
+h0024	book	dev	html5:p27	bdi	Permitted content: Phrasing content	content(bdi,phrasing_content)	-	Phrasing content
+h0025	book	dev	html5:p28	bdo	Categories: Flow content, phrasing content, palpable content	category(bdo,flow_content);category(bdo,phrasing_content);category(bdo,palpable_content)	-	Flow content, phrasing content, palpable content
+h0026	book	dev	html5:p28	bdo	Permitted contexts: Where phrasing content is expected	context(bdo,phrasing_content_expected)	-	Where phrasing content is expected
+h0027	book	dev	html5:p28	bdo	Permitted content: Phrasing content	content(bdo,phrasing_content)	-	Phrasing content
+h0028	book	dev	html5:p28	blockquote	Categories: Flow content, sectioning root, palpable content	category(blockquote,flow_content);category(blockquote,sectioning_root);category(blockquote,palpable_content)	-	Flow content, sectioning root, palpable content
+h0029	book	dev	html5:p28	blockquote	Permitted contexts: Where flow content is expected	context(blockquote,flow_content_expected)	-	Where flow content is expected
+h0030	book	dev	html5:p29	blockquote	Permitted content: Flow content	content(blockquote,flow_content)	-	Flow content
+h0031	book	dev	html5:p29	body	Categories: Sectioning root	category(body,sectioning_root)	-	Sectioning root
+h0032	book	dev	html5:p29	body	Permitted contexts: As the second element in an html element	REFUSE	refusal	As the second element in an html element
+h0033	book	dev	html5:p29	body	Permitted content: Flow content	content(body,flow_content)	-	Flow content
+h0034	book	heldout	html5:p31	button	Categories: Flow content, phrasing content, interactive content, “listed, labelable, and submittable form-associated element”, palpable content	REFUSE	refusal	Flow content, phrasing content, interactive content, “listed, labelable, and submittable form-associated element”, palpable content
+h0035	book	heldout	html5:p31	button	Permitted contexts: Where phrasing content is expected	context(button,phrasing_content_expected)	covered	Where phrasing content is expected
+h0036	book	heldout	html5:p31	button	Permitted content: Phrasing content, but may contain no interactive content	REFUSE	refusal	Phrasing content, but may contain no interactive content
+h0037	book	dev	html5:p34	canvas	Categories: Flow content, phrasing content, embedded content, palpable content	category(canvas,flow_content);category(canvas,phrasing_content);category(canvas,embedded_content);category(canvas,palpable_content)	-	Flow content, phrasing content, embedded content, palpable content
+h0038	book	dev	html5:p34	canvas	Permitted contexts: Where embedded content is expected	context(canvas,embedded_content_expected)	-	Where embedded content is expected
+h0039	book	dev	html5:p34	canvas	Permitted content: Transparent, either phrasing or flow content	REFUSE	refusal	Transparent, either phrasing or flow content
+h0040	book	dev	html5:p35	caption	Categories: None	category(caption,none)	-	None
+h0041	book	dev	html5:p35	caption	Permitted contexts: As the first child of a table element	REFUSE	refusal	As the first child of a table element
+h0042	book	dev	html5:p35	caption	Permitted content: Flow content, but may not contain table elements	REFUSE	refusal	Flow content, but may not contain table elements
+h0043	book	dev	html5:p36	cite	Categories: Flow content, phrasing content, palpable content	category(cite,flow_content);category(cite,phrasing_content);category(cite,palpable_content)	-	Flow content, phrasing content, palpable content
+h0044	book	dev	html5:p36	cite	Permitted contexts: Where phrasing content is expected	context(cite,phrasing_content_expected)	-	Where phrasing content is expected
+h0045	book	dev	html5:p36	cite	Permitted content: Phrasing content	content(cite,phrasing_content)	-	Phrasing content
+h0046	book	dev	html5:p36	code	Categories: Flow content, phrasing content, palpable content	category(code,flow_content);category(code,phrasing_content);category(code,palpable_content)	-	Flow content, phrasing content, palpable content
+h0047	book	dev	html5:p36	code	Permitted contexts: Where phrasing content is expected	context(code,phrasing_content_expected)	-	Where phrasing content is expected
+h0048	book	dev	html5:p37	code	Permitted content: Phrasing content	content(code,phrasing_content)	-	Phrasing content
+h0049	book	dev	html5:p38	colgroup	Categories: None	category(colgroup,none)	-	None
+h0050	book	dev	html5:p38	colgroup	Permitted contexts: As a child of a table element, after any caption elements and before any thead, tbody, tfoot, and tr elements.	REFUSE	refusal	As a child of a table element, after any caption elements and before any thead, tbody, tfoot, and tr elements.
+h0051	book	dev	html5:p39	colgroup	Permitted content: If it has a span attribute, then it is empty. If the span attribute is absent, then it should contain one or more col elements.	REFUSE	refusal	If it has a span attribute, then it is empty. If the span attribute is absent, then it should contain one or more col elements.
+h0052	book	dev	html5:p42	data	Categories: Flow content, phrasing content, palpable content	category(data,flow_content);category(data,phrasing_content);category(data,palpable_content)	-	Flow content, phrasing content, palpable content
+h0053	book	dev	html5:p42	data	Permitted contexts: Where phrasing content is expected	context(data,phrasing_content_expected)	-	Where phrasing content is expected
+h0054	book	dev	html5:p42	data	Permitted content: Phrasing content	content(data,phrasing_content)	-	Phrasing content
+h0055	book	dev	html5:p43	datalist	Categories: Flow content, phrasing content	category(datalist,flow_content);category(datalist,phrasing_content)	-	Flow content, phrasing content
+h0056	book	dev	html5:p43	datalist	Permitted contexts: Where phrasing content is expected	context(datalist,phrasing_content_expected)	-	Where phrasing content is expected
+h0057	book	dev	html5:p43	datalist	Permitted content: Either phrasing content or zero or more option elements	REFUSE	refusal	Either phrasing content or zero or more option elements
+h0058	book	dev	html5:p43	dd	Categories: None	category(dd,none)	-	None
+h0059	book	dev	html5:p43	dd	Permitted contexts: After dt or dd elements inside dl elements	REFUSE	refusal	After dt or dd elements inside dl elements
+h0060	book	dev	html5:p44	dd	Permitted content: Flow content	content(dd,flow_content)	-	Flow content
+h0061	book	dev	html5:p44	del	Categories: Flow content, phrasing content	category(del,flow_content);category(del,phrasing_content)	-	Flow content, phrasing content
+h0062	book	dev	html5:p44	del	Permitted contexts: Where phrasing content is expected	context(del,phrasing_content_expected)	-	Where phrasing content is expected
+h0063	book	dev	html5:p44	del	Permitted content: Transparent (is derived from the content model of its parent)	REFUSE	refusal	Transparent (is derived from the content model of its parent)
+h0064	book	heldout	html5:p46	details	Categories: Flow content, sectioning root, interactive content, palpable content	category(details,flow_content);category(details,sectioning_root);category(details,interactive_content);category(details,palpable_content)	covered	Flow content, sectioning root, interactive content, palpable content
+h0065	book	heldout	html5:p46	details	Permitted contexts: Where flow content is expected	context(details,flow_content_expected)	covered	Where flow content is expected
+h0066	book	heldout	html5:p46	details	Permitted content: One summary element followed by flow content	REFUSE	refusal	One summary element followed by flow content
+h0067	book	dev	html5:p47	dfn	Categories: Flow content, phrasing content, palpable content	category(dfn,flow_content);category(dfn,phrasing_content);category(dfn,palpable_content)	-	Flow content, phrasing content, palpable content
+h0068	book	dev	html5:p47	dfn	Permitted contexts: Where phrasing content is expected	context(dfn,phrasing_content_expected)	-	Where phrasing content is expected
+h0069	book	dev	html5:p47	dfn	Permitted content: Phrasing content, but may not contain dfn descendants	REFUSE	refusal	Phrasing content, but may not contain dfn descendants
+h0070	book	heldout	html5:p48	dialog	Categories: Flow content, sectioning root	category(dialog,flow_content);category(dialog,sectioning_root)	covered	Flow content, sectioning root
+h0071	book	heldout	html5:p48	dialog	Permitted contexts: Where flow content is expected	context(dialog,flow_content_expected)	covered	Where flow content is expected
+h0072	book	heldout	html5:p48	dialog	Permitted content: Flow content	content(dialog,flow_content)	covered	Flow content
+h0073	book	dev	html5:p48	div	Categories: Flow content, palpable content	category(div,flow_content);category(div,palpable_content)	-	Flow content, palpable content
+h0074	book	dev	html5:p49	div	Permitted contexts: Where flow content is expected	context(div,flow_content_expected)	-	Where flow content is expected
+h0075	book	dev	html5:p49	div	Permitted content: Flow content	content(div,flow_content)	-	Flow content
+h0076	book	dev	html5:p49	dl	Categories: Flow content, palpable content (if the element’s children contain at least one name-value pair)	REFUSE	refusal	Flow content, palpable content (if the element’s children contain at least one name-value pair)
+h0077	book	dev	html5:p49	dl	Permitted contexts: Where flow content is expected	context(dl,flow_content_expected)	-	Where flow content is expected
+h0078	book	dev	html5:p49	dl	Permitted content: Zero or more groups, each consisting of one or more dt elements followed by one or more dd elements	REFUSE	refusal	Zero or more groups, each consisting of one or more dt elements followed by one or more dd elements
+h0079	book	dev	html5:p50	dt	Categories: None	category(dt,none)	-	None
+h0080	book	dev	html5:p51	dt	Permitted contexts: Before dd or dt elements inside dl elements	REFUSE	refusal	Before dd or dt elements inside dl elements
+h0081	book	dev	html5:p51	dt	Permitted content: Flow content, but may not contain header, footer, article, aside, nav, section, or h1–h6	REFUSE	refusal	Flow content, but may not contain header, footer, article, aside, nav, section, or h1–h6
+h0082	book	dev	html5:p51	em	Categories: Flow content, phrasing content, palpable content	category(em,flow_content);category(em,phrasing_content);category(em,palpable_content)	-	Flow content, phrasing content, palpable content
+h0083	book	dev	html5:p51	em	Permitted contexts: Where phrasing content is expected	context(em,phrasing_content_expected)	-	Where phrasing content is expected
+h0084	book	dev	html5:p51	em	Permitted content: Phrasing content	content(em,phrasing_content)	-	Phrasing content
+h0085	book	heldout	html5:p54	fieldset	Categories: Flow content, sectioning root, “listed, form-associated element”, palpable content	REFUSE	refusal	Flow content, sectioning root, “listed, form-associated element”, palpable content
+h0086	book	heldout	html5:p54	fieldset	Permitted contexts: Where flow content is expected	context(fieldset,flow_content_expected)	covered	Where flow content is expected
+h0087	book	heldout	html5:p54	fieldset	Permitted content: An optional legend element, followed by flow content	REFUSE	refusal	An optional legend element, followed by flow content
+h0088	book	heldout	html5:p55	figcaption	Categories: None	category(figcaption,none)	covered	None
+h0089	book	heldout	html5:p55	figcaption	Permitted contexts: As the first or last child of a figure element	REFUSE	refusal	As the first or last child of a figure element
+h0090	book	heldout	html5:p55	figcaption	Permitted content: Flow content	content(figcaption,flow_content)	covered	Flow content
+h0091	book	heldout	html5:p56	figure	Categories: Flow content, sectioning root, palpable content	category(figure,flow_content);category(figure,sectioning_root);category(figure,palpable_content)	covered	Flow content, sectioning root, palpable content
+h0092	book	heldout	html5:p56	figure	Permitted contexts: Where flow content is expected	context(figure,flow_content_expected)	covered	Where flow content is expected
+h0093	book	heldout	html5:p56	figure	Permitted content: Flow content, with an optional figcaption element at the beginning or end	REFUSE	refusal	Flow content, with an optional figcaption element at the beginning or end
+h0094	book	heldout	html5:p57	footer	Categories: Flow content, palpable content	category(footer,flow_content);category(footer,palpable_content)	covered	Flow content, palpable content
+h0095	book	heldout	html5:p57	footer	Permitted contexts: Where flow content is expected	context(footer,flow_content_expected)	covered	Where flow content is expected
+h0096	book	heldout	html5:p57	footer	Permitted content: Flow content, but it may not contain header, footer, or main elements	REFUSE	refusal	Flow content, but it may not contain header, footer, or main elements
+h0097	book	heldout	html5:p58	form	Categories: Flow content, palpable content	category(form,flow_content);category(form,palpable_content)	covered	Flow content, palpable content
+h0098	book	heldout	html5:p58	form	Permitted contexts: Where flow content is expected	context(form,flow_content_expected)	covered	Where flow content is expected
+h0099	book	heldout	html5:p58	form	Permitted content: Flow content, but it may not contain other form elements	REFUSE	refusal	Flow content, but it may not contain other form elements
+h0100	book	dev	html5:p61	head	Categories: None	category(head,none)	-	None
+h0101	book	dev	html5:p61	head	Permitted contexts: As the first element in an html element	REFUSE	refusal	As the first element in an html element
+h0102	book	dev	html5:p61	head	Permitted content: Zero or more elements of metadata content (base, command, link, meta, noscript, script, style, title) with exactly one title element. If the document is an iframe srcdoc, the title element is not required.	REFUSE	refusal	Zero or more elements of metadata content (base, command, link, meta, noscript, script, style, title) with exactly one title element. If the document is an iframe srcdoc, the title element is not required.
+h0103	book	heldout	html5:p62	header	Categories: Flow content, palpable content	category(header,flow_content);category(header,palpable_content)	covered	Flow content, palpable content
+h0104	book	heldout	html5:p62	header	Permitted contexts: Where flow content is expected	context(header,flow_content_expected)	covered	Where flow content is expected
+h0105	book	heldout	html5:p62	header	Permitted content: Flow content, but it may not contain header or footer elements	REFUSE	refusal	Flow content, but it may not contain header or footer elements
+h0106	book	heldout	html5:p63	hgroup	Categories: Flow content, heading content, palpable content	category(hgroup,flow_content);category(hgroup,heading_content);category(hgroup,palpable_content)	uncovered	Flow content, heading content, palpable content
+h0107	book	heldout	html5:p63	hgroup	Permitted contexts: Where flow content is expected	context(hgroup,flow_content_expected)	covered	Where flow content is expected
+h0108	book	heldout	html5:p63	hgroup	Permitted content: One or more h1, h2, h3, h4, h5, and/or h6 elements	REFUSE	refusal	One or more h1, h2, h3, h4, h5, and/or h6 elements
+h0109	book	dev	html5:p64	html	Categories: None	category(html,none)	-	None
+h0110	book	dev	html5:p64	html	Permitted contexts: As the root of the document	REFUSE	refusal	As the root of the document
+h0111	book	dev	html5:p64	html	Permitted content: A head element followed by a body element	REFUSE	refusal	A head element followed by a body element
+h0112	book	dev	html5:p66	i	Categories: Flow content, phrasing content, palpable content	category(i,flow_content);category(i,phrasing_content);category(i,palpable_content)	-	Flow content, phrasing content, palpable content
+h0113	book	dev	html5:p66	i	Permitted contexts: Where phrasing content is expected	context(i,phrasing_content_expected)	-	Where phrasing content is expected
+h0114	book	dev	html5:p66	i	Permitted content: Phrasing content	content(i,phrasing_content)	-	Phrasing content
+h0115	book	heldout	html5:p66	iframe	Categories: Flow content, phrasing content, embedded content, interactive content, palpable content	category(iframe,flow_content);category(iframe,phrasing_content);category(iframe,embedded_content);category(iframe,interactive_content);category(iframe,palpable_content)	covered	Flow content, phrasing content, embedded content, interactive content, palpable content
+h0116	book	heldout	html5:p66	iframe	Permitted contexts: Where embedded content is expected	context(iframe,embedded_content_expected)	covered	Where embedded content is expected
+h0117	book	heldout	html5:p67	iframe	Permitted content: Text content. If using an algorithm, the resulting output must be a list of nodes without parsing errors or scripts and may only contain phrasing content.	REFUSE	refusal	Text content. If using an algorithm, the resulting output must be a list of nodes without parsing errors or scripts and may only contain phrasing content.
+h0118	book	dev	html5:p90	ins	Categories: Flow content, phrasing content, palpable content	category(ins,flow_content);category(ins,phrasing_content);category(ins,palpable_content)	-	Flow content, phrasing content, palpable content
+h0119	book	dev	html5:p90	ins	Permitted contexts: Where phrasing content is expected	context(ins,phrasing_content_expected)	-	Where phrasing content is expected
+h0120	book	dev	html5:p90	ins	Permitted content: Transparent (derives from content model of parent element)	REFUSE	refusal	Transparent (derives from content model of parent element)
+h0121	book	dev	html5:p91	kbd	Categories: Flow content, phrasing content, palpable content	category(kbd,flow_content);category(kbd,phrasing_content);category(kbd,palpable_content)	-	Flow content, phrasing content, palpable content
+h0122	book	dev	html5:p91	kbd	Permitted contexts: Where phrasing content is expected	context(kbd,phrasing_content_expected)	-	Where phrasing content is expected
+h0123	book	dev	html5:p91	kbd	Permitted content: Phrasing content	content(kbd,phrasing_content)	-	Phrasing content
+h0124	book	heldout	html5:p93	label	Categories: Flow content, phrasing content, interactive content, form-associated element, palpable content	category(label,flow_content);category(label,phrasing_content);category(label,interactive_content);category(label,form_associated_element);category(label,palpable_content)	uncovered	Flow content, phrasing content, interactive content, form-associated element, palpable content
+h0125	book	heldout	html5:p93	label	Permitted contexts: Where phrasing content is expected	context(label,phrasing_content_expected)	covered	Where phrasing content is expected
+h0126	book	heldout	html5:p93	label	Permitted content: Phrasing content, but may not contain labelable elements unless it is the element’s labeled control and no descendent label elements.	REFUSE	refusal	Phrasing content, but may not contain labelable elements unless it is the element’s labeled control and no descendent label elements.
+h0127	book	heldout	html5:p94	legend	Categories: None	category(legend,none)	covered	None
+h0128	book	heldout	html5:p94	legend	Permitted contexts: As the first child of a fieldset element	REFUSE	refusal	As the first child of a fieldset element
+h0129	book	heldout	html5:p94	legend	Permitted content: Phrasing content	content(legend,phrasing_content)	covered	Phrasing content
+h0130	book	dev	html5:p95	li	Categories: None	category(li,none)	-	None
+h0131	book	dev	html5:p95	li	Permitted contexts: Inside ol, ul, and menu elements.	REFUSE	refusal	Inside ol, ul, and menu elements.
+h0132	book	dev	html5:p95	li	Permitted content: Flow content	content(li,flow_content)	-	Flow content
+h0133	book	heldout	html5:p97	main	Categories: Flow content, palpable content	category(main,flow_content);category(main,palpable_content)	covered	Flow content, palpable content
+h0134	book	heldout	html5:p97	main	Permitted contexts: Where flow content is expected (may not be contained in article, aside, footer, header, or nav elements)	REFUSE	refusal	Where flow content is expected (may not be contained in article, aside, footer, header, or nav elements)
+h0135	book	heldout	html5:p98	main	Permitted content: Flow content	content(main,flow_content)	covered	Flow content
+h0136	book	dev	html5:p98	map	Categories: Flow content, phrasing content, palpable content	category(map,flow_content);category(map,phrasing_content);category(map,palpable_content)	-	Flow content, phrasing content, palpable content
+h0137	book	dev	html5:p98	map	Permitted contexts: Where phrasing content is expected	context(map,phrasing_content_expected)	-	Where phrasing content is expected
+h0138	book	dev	html5:p98	map	Permitted content: Transparent (derived from the content model of its parent)	REFUSE	refusal	Transparent (derived from the content model of its parent)
+h0139	book	dev	html5:p99	mark	Categories: Flow content, phrasing content, palpable content	category(mark,flow_content);category(mark,phrasing_content);category(mark,palpable_content)	-	Flow content, phrasing content, palpable content
+h0140	book	dev	html5:p99	mark	Permitted contexts: Where phrasing content is expected	context(mark,phrasing_content_expected)	-	Where phrasing content is expected
+h0141	book	dev	html5:p99	mark	Permitted content: Phrasing content	content(mark,phrasing_content)	-	Phrasing content
+h0142	book	heldout	html5:p100	menu	Categories: Flow content; if the type element is in the toolbar state, then palpable content.	REFUSE	refusal	Flow content; if the type element is in the toolbar state, then palpable content.
+h0143	book	heldout	html5:p100	menu	Permitted contexts: Where flow content is expected. If the type=popup, then as the child of a menu element that is in the pop-up state.	REFUSE	refusal	Where flow content is expected. If the type=popup, then as the child of a menu element that is in the pop-up state.
+h0144	book	heldout	html5:p101	menu	Permitted content: If type=toolbar, flow content or zero or more li elements. If type=popup, zero or more menuitem elements, zero or more hr elements, and zero or more menu elements with type=popup.	REFUSE	refusal	If type=toolbar, flow content or zero or more li elements. If type=popup, zero or more menuitem elements, zero or more hr elements, and zero or more menu elements with type=popup.
+h0145	book	heldout	html5:p105	meter	Categories: Flow content, phrasing content, labelable element, palpable content	category(meter,flow_content);category(meter,phrasing_content);category(meter,labelable_element);category(meter,palpable_content)	uncovered	Flow content, phrasing content, labelable element, palpable content
+h0146	book	heldout	html5:p105	meter	Permitted contexts: Where phrasing content is expected	context(meter,phrasing_content_expected)	covered	Where phrasing content is expected
+h0147	book	heldout	html5:p105	meter	Permitted content: Phrasing content (may not contain other meter elements)	REFUSE	refusal	Phrasing content (may not contain other meter elements)
+h0148	book	heldout	html5:p106	nav	Categories: Flow content, sectioning content, palpable content	category(nav,flow_content);category(nav,sectioning_content);category(nav,palpable_content)	uncovered	Flow content, sectioning content, palpable content
+h0149	book	heldout	html5:p106	nav	Permitted contexts: Where flow content is expected	context(nav,flow_content_expected)	covered	Where flow content is expected
+h0150	book	heldout	html5:p106	nav	Permitted content: Flow content (may not contain main elements)	REFUSE	refusal	Flow content (may not contain main elements)
+h0151	book	heldout	html5:p107	noscript	Categories: Metadata content, flow content, phrasing content	category(noscript,metadata_content);category(noscript,flow_content);category(noscript,phrasing_content)	uncovered	Metadata content, flow content, phrasing content
+h0152	book	heldout	html5:p107	noscript	Permitted contexts: In a head element if there are no ancestor noscript elements. Where phrasing content is expected if there are no ancestor noscript elements.	REFUSE	refusal	In a head element if there are no ancestor noscript elements. Where phrasing content is expected if there are no ancestor noscript elements.
+h0153	book	heldout	html5:p107	noscript	Permitted content: When scripting is disabled and the element is in a head element, it may contain in any order, zero or more link elements, style elements, and/or meta elements. When scripting is disabled and it is not in a head element, it is transparent (content model is derived from parent element) but it must not contain any noscript elements. Otherwise, it may have text content.	REFUSE	refusal	When scripting is disabled and the element is in a head element, it may contain in any order, zero or more link elements, style elements, and/or meta elements. When scripting is disabled and it is not in a head element, it is transparent (content model is derived from parent element) but it must not contain any noscript elements. Otherwise, it may have text content.
+h0154	book	heldout	html5:p108	object	Categories: Flow content, phrasing content, embedded content, interactive (if it has a usemap attribute), palpable content, “listed, submittable, form-associated element”	REFUSE	refusal	Flow content, phrasing content, embedded content, interactive (if it has a usemap attribute), palpable content, “listed, submittable, form-associated element”
+h0155	book	heldout	html5:p108	object	Permitted contexts: Where embedded content is expected	context(object,embedded_content_expected)	covered	Where embedded content is expected
+h0156	book	heldout	html5:p108	object	Permitted content: Zero or more param elements, then flow content and/or interactive content	REFUSE	refusal	Zero or more param elements, then flow content and/or interactive content
+h0157	book	dev	html5:p110	ol	Categories: Flow content; if its children include at least one li element, then palpable content	REFUSE	refusal	Flow content; if its children include at least one li element, then palpable content
+h0158	book	dev	html5:p110	ol	Permitted contexts: Where flow content is expected	context(ol,flow_content_expected)	-	Where flow content is expected
+h0159	book	dev	html5:p110	ol	Permitted content: Zero or more li elements	REFUSE	refusal	Zero or more li elements
+h0160	book	heldout	html5:p111	optgroup	Categories: None	category(optgroup,none)	covered	None
+h0161	book	heldout	html5:p111	optgroup	Permitted contexts: As a child of a select element	REFUSE	refusal	As a child of a select element
+h0162	book	heldout	html5:p111	optgroup	Permitted content: Zero or more option elements	REFUSE	refusal	Zero or more option elements
+h0163	book	dev	html5:p112	option	Categories: None	category(option,none)	-	None
+h0164	book	dev	html5:p112	option	Permitted contexts: As a child of a select, datalist, or optgroup element	REFUSE	refusal	As a child of a select, datalist, or optgroup element
+h0165	book	dev	html5:p112	option	Permitted content: Text	content(option,text)	-	Text
+h0166	book	heldout	html5:p113	output	Categories: Flow content, phrasing content, palpable content, and “listed, labelable and resettable form-associated content”	REFUSE	refusal	Flow content, phrasing content, palpable content, and “listed, labelable and resettable form-associated content”
+h0167	book	heldout	html5:p113	output	Permitted contexts: Where phrasing content is expected	context(output,phrasing_content_expected)	covered	Where phrasing content is expected
+h0168	book	heldout	html5:p113	output	Permitted content: Phrasing content	content(output,phrasing_content)	covered	Phrasing content
+h0169	book	dev	html5:p114	p	Categories: Flow content, palpable content	category(p,flow_content);category(p,palpable_content)	-	Flow content, palpable content
+h0170	book	dev	html5:p114	p	Permitted contexts: Where flow content is expected	context(p,flow_content_expected)	-	Where flow content is expected
+h0171	book	dev	html5:p114	p	Permitted content: Phrasing content	content(p,phrasing_content)	-	Phrasing content
+h0172	book	dev	html5:p116	pre	Categories: Flow content, palpable content	category(pre,flow_content);category(pre,palpable_content)	-	Flow content, palpable content
+h0173	book	dev	html5:p116	pre	Permitted contexts: Where flow content is expected	context(pre,flow_content_expected)	-	Where flow content is expected
+h0174	book	dev	html5:p116	pre	Permitted content: Phrasing content	content(pre,phrasing_content)	-	Phrasing content
+h0175	book	heldout	html5:p117	progress	Categories: Flow content, phrasing content, labelable element, palpable content	category(progress,flow_content);category(progress,phrasing_content);category(progress,labelable_element);category(progress,palpable_content)	uncovered	Flow content, phrasing content, labelable element, palpable content
+h0176	book	heldout	html5:p117	progress	Permitted contexts: Where phrasing content is expected	context(progress,phrasing_content_expected)	covered	Where phrasing content is expected
+h0177	book	heldout	html5:p117	progress	Permitted content: Phrasing content, but may not contain progress elements	REFUSE	refusal	Phrasing content, but may not contain progress elements
+h0178	book	dev	html5:p118	q	Categories: Flow content, phrasing content, palpable content	category(q,flow_content);category(q,phrasing_content);category(q,palpable_content)	-	Flow content, phrasing content, palpable content
+h0179	book	dev	html5:p118	q	Permitted contexts: Where phrasing content is expected	context(q,phrasing_content_expected)	-	Where phrasing content is expected
+h0180	book	dev	html5:p118	q	Permitted content: Phrasing content	content(q,phrasing_content)	-	Phrasing content
+h0181	book	dev	html5:p119	rp	Categories: None	category(rp,none)	-	None
+h0182	book	dev	html5:p119	rp	Permitted contexts: As a child of a ruby element, either immediately before or immediately after an rt element	REFUSE	refusal	As a child of a ruby element, either immediately before or immediately after an rt element
+h0183	book	dev	html5:p119	rp	Permitted content: Phrasing content	content(rp,phrasing_content)	-	Phrasing content
+h0184	book	dev	html5:p120	rt	Categories: None	category(rt,none)	-	None
+h0185	book	dev	html5:p120	rt	Permitted contexts: As the child of a ruby element	REFUSE	refusal	As the child of a ruby element
+h0186	book	dev	html5:p120	rt	Permitted content: Phrasing content	content(rt,phrasing_content)	-	Phrasing content
+h0187	book	dev	html5:p120	ruby	Categories: Flow content, phrasing content, palpable content	category(ruby,flow_content);category(ruby,phrasing_content);category(ruby,palpable_content)	-	Flow content, phrasing content, palpable content
+h0188	book	dev	html5:p120	ruby	Permitted contexts: Where phrasing content is expected	context(ruby,phrasing_content_expected)	-	Where phrasing content is expected
+h0189	book	dev	html5:p120	ruby	Permitted content: Phrasing content, but may not contain ruby elements. May also contain one or more rt elements, optionally with rp elements before and after the rt element.	REFUSE	refusal	Phrasing content, but may not contain ruby elements. May also contain one or more rt elements, optionally with rp elements before and after the rt element.
+h0190	book	dev	html5:p121	s	Categories: Flow content, phrasing content, palpable content	category(s,flow_content);category(s,phrasing_content);category(s,palpable_content)	-	Flow content, phrasing content, palpable content
+h0191	book	dev	html5:p121	s	Permitted contexts: Where phrasing content is expected	context(s,phrasing_content_expected)	-	Where phrasing content is expected
+h0192	book	dev	html5:p121	s	Permitted content: Phrasing content	content(s,phrasing_content)	-	Phrasing content
+h0193	book	dev	html5:p122	samp	Categories: Flow content, phrasing content, palpable content	category(samp,flow_content);category(samp,phrasing_content);category(samp,palpable_content)	-	Flow content, phrasing content, palpable content
+h0194	book	dev	html5:p122	samp	Permitted contexts: Where phrasing content is expected	context(samp,phrasing_content_expected)	-	Where phrasing content is expected
+h0195	book	dev	html5:p122	samp	Permitted content: Phrasing content	content(samp,phrasing_content)	-	Phrasing content
+h0196	book	heldout	html5:p123	script	Categories: Metadata content, flow content, phrasing content	category(script,metadata_content);category(script,flow_content);category(script,phrasing_content)	uncovered	Metadata content, flow content, phrasing content
+h0197	book	heldout	html5:p123	script	Permitted contexts: Where metadata or phrasing content is expected	context(script,metadata_or_phrasing_content_expected)	uncovered	Where metadata or phrasing content is expected
+h0198	book	heldout	html5:p123	script	Permitted content: If there is no src attribute, the content model depends on the type attribute. If there is a src attribute, the element must be either empty or contain only script documentation.	REFUSE	refusal	If there is no src attribute, the content model depends on the type attribute. If there is a src attribute, the element must be either empty or contain only script documentation.
+h0199	book	heldout	html5:p124	section	Categories: Flow content, sectioning content, palpable content	category(section,flow_content);category(section,sectioning_content);category(section,palpable_content)	uncovered	Flow content, sectioning content, palpable content
+h0200	book	heldout	html5:p124	section	Permitted contexts: Where flow content is expected	context(section,flow_content_expected)	covered	Where flow content is expected
+h0201	book	heldout	html5:p125	section	Permitted content: Flow content	content(section,flow_content)	covered	Flow content
+h0202	book	heldout	html5:p125	select	Categories: Flow content, phrasing content, interactive content, palpable content, and “listed, labelable, submittable, and resettable form-associated element”	REFUSE	refusal	Flow content, phrasing content, interactive content, palpable content, and “listed, labelable, submittable, and resettable form-associated element”
+h0203	book	heldout	html5:p125	select	Permitted contexts: Where phrasing content is expected	context(select,phrasing_content_expected)	covered	Where phrasing content is expected
+h0204	book	heldout	html5:p125	select	Permitted content: Zero or more option or optgroup elements	REFUSE	refusal	Zero or more option or optgroup elements
+h0205	book	dev	html5:p127	small	Categories: Flow content, phrasing content, palpable content	category(small,flow_content);category(small,phrasing_content);category(small,palpable_content)	-	Flow content, phrasing content, palpable content
+h0206	book	dev	html5:p127	small	Permitted contexts: Where phrasing content is expected	context(small,phrasing_content_expected)	-	Where phrasing content is expected
+h0207	book	dev	html5:p127	small	Permitted content: Phrasing content	content(small,phrasing_content)	-	Phrasing content
+h0208	book	dev	html5:p129	span	Categories: Flow content, phrasing content, palpable content	category(span,flow_content);category(span,phrasing_content);category(span,palpable_content)	-	Flow content, phrasing content, palpable content
+h0209	book	dev	html5:p129	span	Permitted contexts: Where phrasing content is expected	context(span,phrasing_content_expected)	-	Where phrasing content is expected
+h0210	book	dev	html5:p129	span	Permitted content: Phrasing content	content(span,phrasing_content)	-	Phrasing content
+h0211	book	dev	html5:p130	strong	Categories: Flow content, phrasing content, palpable content	category(strong,flow_content);category(strong,phrasing_content);category(strong,palpable_content)	-	Flow content, phrasing content, palpable content
+h0212	book	dev	html5:p130	strong	Permitted contexts: Where phrasing content is expected	context(strong,phrasing_content_expected)	-	Where phrasing content is expected
+h0213	book	dev	html5:p130	strong	Permitted content: Phrasing content	content(strong,phrasing_content)	-	Phrasing content
+h0214	book	heldout	html5:p131	style	Categories: Metadata content, flow content (if the scoped attribute is present)	REFUSE	refusal	Metadata content, flow content (if the scoped attribute is present)
+h0215	book	heldout	html5:p131	style	Permitted contexts: Where metadata is expected or in a noscript element that is the child of a head element. If the scoped attribute is present, where flow content is expected, but before any other flow content other than interelement whitespace and not as the child of an element whose content model is transparent.	REFUSE	refusal	Where metadata is expected or in a noscript element that is the child of a head element. If the scoped attribute is present, where flow content is expected, but before any other flow content other than interelement whitespace and not as the child of an element whose content model is transparent.
+h0216	book	heldout	html5:p131	style	Permitted content: Style rules, dependent on the value of the type attribute. HTML5 assumes the styling language to be in CSS syntax.	REFUSE	refusal	Style rules, dependent on the value of the type attribute. HTML5 assumes the styling language to be in CSS syntax.
+h0217	book	dev	html5:p132	sub	Categories: Flow content, phrasing content, palpable content	category(sub,flow_content);category(sub,phrasing_content);category(sub,palpable_content)	-	Flow content, phrasing content, palpable content
+h0218	book	dev	html5:p132	sub	Permitted contexts: Where phrasing content is expected	context(sub,phrasing_content_expected)	-	Where phrasing content is expected
+h0219	book	dev	html5:p132	sub	Permitted content: Phrasing content	content(sub,phrasing_content)	-	Phrasing content
+h0220	book	dev	html5:p133	summary	Categories: None	category(summary,none)	-	None
+h0221	book	dev	html5:p133	summary	Permitted contexts: As the first child of a details element	REFUSE	refusal	As the first child of a details element
+h0222	book	dev	html5:p133	summary	Permitted content: Phrasing content	content(summary,phrasing_content)	-	Phrasing content
+h0223	book	dev	html5:p134	sup	Categories: Flow content, phrasing content, palpable content	category(sup,flow_content);category(sup,phrasing_content);category(sup,palpable_content)	-	Flow content, phrasing content, palpable content
+h0224	book	dev	html5:p134	sup	Permitted contexts: Where phrasing content is expected	context(sup,phrasing_content_expected)	-	Where phrasing content is expected
+h0225	book	dev	html5:p134	sup	Permitted content: Phrasing content	content(sup,phrasing_content)	-	Phrasing content
+h0226	book	dev	html5:p134	table	Categories: Flow content, palpable content	category(table,flow_content);category(table,palpable_content)	-	Flow content, palpable content
+h0227	book	dev	html5:p135	table	Permitted contexts: Where flow content is expected	context(table,flow_content_expected)	-	Where flow content is expected
+h0228	book	dev	html5:p135	table	Permitted content: In this order: optional caption element, then zero or more colgroup elements, followed optionally by a thead element, followed optionally by a tfoot element, followed by either zero or more tbody elements or one or more tr elements, followed optionally by a tfoot element (there may only be one tfoot element total)	REFUSE	refusal	In this order: optional caption element, then zero or more colgroup elements, followed optionally by a thead element, followed optionally by a tfoot element, followed by either zero or more tbody elements or one or more tr elements, followed optionally by a tfoot element (there may only be one tfoot element total)
+h0229	book	dev	html5:p137	tbody	Categories: None	category(tbody,none)	-	None
+h0230	book	dev	html5:p137	tbody	Permitted contexts: As the child of a table element, after any caption, colgroup, and thead elements, but only if there are no tr elements that are children of the table element	REFUSE	refusal	As the child of a table element, after any caption, colgroup, and thead elements, but only if there are no tr elements that are children of the table element
+h0231	book	dev	html5:p137	tbody	Permitted content: Zero or more tr elements	REFUSE	refusal	Zero or more tr elements
+h0232	book	dev	html5:p137	td	Categories: Sectioning root	category(td,sectioning_root)	-	Sectioning root
+h0233	book	dev	html5:p137	td	Permitted contexts: As the child of a tr element	REFUSE	refusal	As the child of a tr element
+h0234	book	dev	html5:p137	td	Permitted content: Flow content	content(td,flow_content)	-	Flow content
+h0235	book	heldout	html5:p139	textarea	Categories: Flow content, phrasing content, interactive content, palpable content, and “listed, labelable, submittable and resettable form-associated element”	REFUSE	refusal	Flow content, phrasing content, interactive content, palpable content, and “listed, labelable, submittable and resettable form-associated element”
+h0236	book	heldout	html5:p139	textarea	Permitted contexts: Where phrasing content is expected	context(textarea,phrasing_content_expected)	covered	Where phrasing content is expected
+h0237	book	heldout	html5:p139	textarea	Permitted content: Text	content(textarea,text)	covered	Text
+h0238	book	dev	html5:p141	tfoot	Categories: None	category(tfoot,none)	-	None
+h0239	book	dev	html5:p141	tfoot	Permitted contexts: As a child of a table element, after any caption, colgroup, and thead elements and before any tbody and tr elements, but only if there are no other tfoot elements in the parent table element. As a child of a table element, after any caption, colgroup, thead, tbody, and tr elements but only if there are no other tfoot elements in the parent table element.	REFUSE	refusal	As a child of a table element, after any caption, colgroup, and thead elements and before any tbody and tr elements, but only if there are no other tfoot elements in the parent table element. As a child of a table element, after any caption, colgroup, thead, tbody, and tr elements but only if there are no other tfoot elements in the parent table element.
+h0240	book	dev	html5:p141	tfoot	Permitted content: Zero or more tr elements	REFUSE	refusal	Zero or more tr elements
+h0241	book	dev	html5:p142	th	Categories: None, unless the th has the sorted attribute and is a sorting interface, then interactive content	REFUSE	refusal	None, unless the th has the sorted attribute and is a sorting interface, then interactive content
+h0242	book	dev	html5:p142	th	Permitted contexts: As the child of a tr element	REFUSE	refusal	As the child of a tr element
+h0243	book	dev	html5:p142	th	Permitted content: Flow content, but may not contain header, footer, sectioning content, or heading content. If the th element is a sorting interface, then it must not contain any interactive content.	REFUSE	refusal	Flow content, but may not contain header, footer, sectioning content, or heading content. If the th element is a sorting interface, then it must not contain any interactive content.
+h0244	book	dev	html5:p143	thead	Categories: None	category(thead,none)	-	None
+h0245	book	dev	html5:p143	thead	Permitted contexts: As a child of a table element, after any caption and colgroup elements and before any tbody, tfoot, and tr elements, but only if there are no other thead elements in the parent table element	REFUSE	refusal	As a child of a table element, after any caption and colgroup elements and before any tbody, tfoot, and tr elements, but only if there are no other thead elements in the parent table element
+h0246	book	dev	html5:p144	thead	Permitted content: Zero or more tr elements	REFUSE	refusal	Zero or more tr elements
+h0247	book	dev	html5:p144	time	Categories: Flow content, phrasing content, palpable content	category(time,flow_content);category(time,phrasing_content);category(time,palpable_content)	-	Flow content, phrasing content, palpable content
+h0248	book	dev	html5:p144	time	Permitted contexts: Where phrasing content is expected	context(time,phrasing_content_expected)	-	Where phrasing content is expected
+h0249	book	dev	html5:p144	time	Permitted content: Phrasing content	content(time,phrasing_content)	-	Phrasing content
+h0250	book	heldout	html5:p145	title	Categories: Metadata content	category(title,metadata_content)	uncovered	Metadata content
+h0251	book	heldout	html5:p145	title	Permitted contexts: In a head element. There may be no more than one title element and it may not contain other elements.	REFUSE	refusal	In a head element. There may be no more than one title element and it may not contain other elements.
+h0252	book	heldout	html5:p146	title	Permitted content: Text	content(title,text)	covered	Text
+h0253	book	dev	html5:p146	tr	Categories: None	category(tr,none)	-	None
+h0254	book	dev	html5:p146	tr	Permitted contexts: As the child of a thead, tbody, or tfoot element. As the child of a table element, after any caption, colgroup, and thead elements, but only if there are no tbody elements.	REFUSE	refusal	As the child of a thead, tbody, or tfoot element. As the child of a table element, after any caption, colgroup, and thead elements, but only if there are no tbody elements.
+h0255	book	dev	html5:p146	tr	Permitted content: Zero or more tr or th elements	REFUSE	refusal	Zero or more tr or th elements
+h0256	book	dev	html5:p149	u	Categories: Flow content, phrasing content, palpable content	category(u,flow_content);category(u,phrasing_content);category(u,palpable_content)	-	Flow content, phrasing content, palpable content
+h0257	book	dev	html5:p149	u	Permitted contexts: Where phrasing content is expected	context(u,phrasing_content_expected)	-	Where phrasing content is expected
+h0258	book	dev	html5:p149	u	Permitted content: Phrasing content	content(u,phrasing_content)	-	Phrasing content
+h0259	book	dev	html5:p149	ul	Categories: Flow content; if it contains at least one li element, then palpable content	REFUSE	refusal	Flow content; if it contains at least one li element, then palpable content
+h0260	book	dev	html5:p149	ul	Permitted contexts: Where flow content is expected	context(ul,flow_content_expected)	-	Where flow content is expected
+h0261	book	dev	html5:p149	ul	Permitted content: Zero or more li elements	REFUSE	refusal	Zero or more li elements
+h0262	book	dev	html5:p150	var	Categories: Flow content, phrasing content, palpable content	category(var,flow_content);category(var,phrasing_content);category(var,palpable_content)	-	Flow content, phrasing content, palpable content
+h0263	book	dev	html5:p150	var	Permitted contexts: Where phrasing content is expected	context(var,phrasing_content_expected)	-	Where phrasing content is expected
+h0264	book	dev	html5:p150	var	Permitted content: Phrasing content	content(var,phrasing_content)	-	Phrasing content
+h0265	book	heldout	html5:p151	video	Categories: Flow content, phrasing content, embedded content, interactive content (if it has a controls attribute), palpable content	REFUSE	refusal	Flow content, phrasing content, embedded content, interactive content (if it has a controls attribute), palpable content
+h0266	book	heldout	html5:p151	video	Permitted contexts: Where embedded content is expected	context(video,embedded_content_expected)	covered	Where embedded content is expected
+h0267	book	heldout	html5:p151	video	Permitted content: If it has a src attribute, then zero or more track elements, then transparent but with no audio or video element descendants. If it does not have a src attribute, then zero or more source elements, then zero or more track elements, then transparent but with no audio or video descendants.	REFUSE	refusal	If it has a src attribute, then zero or more track elements, then transparent but with no audio or video element descendants. If it does not have a src attribute, then zero or more source elements, then zero or more track elements, then transparent but with no audio or video descendants.
+h0268	paraphrase	heldout	html5:p21	-	The article element may appear where flow content is expected.	context(article,flow_content_expected)	covered	Where flow content is expected
+h0269	paraphrase	heldout	html5:p22	-	The aside element may appear where flow content is expected.	context(aside,flow_content_expected)	covered	Where flow content is expected
+h0270	paraphrase	heldout	html5:p31	-	The button element may appear where phrasing content is expected.	context(button,phrasing_content_expected)	covered	Where phrasing content is expected
+h0271	paraphrase	heldout	html5:p46	-	The details element is flow content.	category(details,flow_content)	covered	Flow content, sectioning root, interactive content, palpable content
+h0272	paraphrase	heldout	html5:p46	-	The details element is sectioning root.	category(details,sectioning_root)	covered	Flow content, sectioning root, interactive content, palpable content
+h0273	paraphrase	heldout	html5:p46	-	The details element is interactive content.	category(details,interactive_content)	covered	Flow content, sectioning root, interactive content, palpable content
+h0274	paraphrase	heldout	html5:p46	-	The details element is palpable content.	category(details,palpable_content)	covered	Flow content, sectioning root, interactive content, palpable content
+h0275	paraphrase	heldout	html5:p46	-	The details element may appear where flow content is expected.	context(details,flow_content_expected)	covered	Where flow content is expected
+h0276	paraphrase	heldout	html5:p48	-	The dialog element is flow content.	category(dialog,flow_content)	covered	Flow content, sectioning root
+h0277	paraphrase	heldout	html5:p48	-	The dialog element is sectioning root.	category(dialog,sectioning_root)	covered	Flow content, sectioning root
+h0278	paraphrase	heldout	html5:p48	-	The dialog element may appear where flow content is expected.	context(dialog,flow_content_expected)	covered	Where flow content is expected
+h0279	paraphrase	heldout	html5:p48	-	The permitted content of dialog is flow content.	content(dialog,flow_content)	covered	Flow content
+h0280	paraphrase	heldout	html5:p54	-	The fieldset element may appear where flow content is expected.	context(fieldset,flow_content_expected)	covered	Where flow content is expected
+h0281	paraphrase	heldout	html5:p55	-	The figcaption element is none.	category(figcaption,none)	covered	None
+h0282	paraphrase	heldout	html5:p55	-	The permitted content of figcaption is flow content.	content(figcaption,flow_content)	covered	Flow content
+h0283	undefined	heldout	html5:p46	-	The details element is luminous.	REFUSE	refusal	Flow content, sectioning root, interactive content, palpable content
+h0284	undefined	heldout	html5:p56	-	The figure element has a color.	REFUSE	refusal	Flow content, sectioning root, palpable content
+h0285	undefined	heldout	html5:p124	-	The section element may appear where whimsy is expected.	REFUSE	refusal	Flow content, sectioning content, palpable content
+h0286	undefined	heldout	html5:p57	-	The permitted content of footer is recursive.	REFUSE	refusal	Flow content, palpable content
+h0287	undefined	heldout	html5:p106	-	The nav element contains magical text.	REFUSE	refusal	Flow content, sectioning content, palpable content

@@ -30,7 +30,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 53 integration**
+A gate is a test with a recorded number. Current: **61 unit + 54 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -57,6 +57,7 @@ Minimum set:
 | `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
+| `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
@@ -238,6 +239,29 @@ the broad query and truth set (from 87.6–89.9 MB); the 50 MB gate is met. It
 shares index/proof/root/seed atoms, moves the consumed `Program` via
 `evaluate_owned`, and interns span sources with `Arc<str>`. See
 [`decisions/0008-compact-encoding.md`](./decisions/0008-compact-encoding.md).
+
+## Held-out translator (R6.1)
+
+`scripts/build-html5-heldout.py` writes
+`tests/gold/html5-heldout.gold` from a 58-dev / 31-held-out element split.
+Dev supplies 13 `(predicate, value)` constants; held-out elements are schema
+constants. Held-out-only constants (`sectioning content`, `heading content`,
+`form-associated element`, `labelable element`, `metadata content`) are withheld
+so 12 records must refuse.
+
+```text
+R6.1 heldout: records=287 dev=174 heldout=113 covered=56 positive_atoms=70
+precision=1.0000 recall=1.0000 f1=1.0000 exact=56/56
+refusals: expected=57 correct=57 precision=1.0000 recall=1.0000
+spurious=0 false_accepts=0 ambiguous=0 span=70/70 (1.0000)
+R6.1 paraphrase invariance: 55 atoms, 15 groups with paraphrases
+R6.1 definition sensitivity: direct=Unknown, transitive=Inferred
+R6.1 engine oracle: 55/55 covered clauses observed; end_to_end=1.0000
+```
+
+The 1.0 is a closed-lexicon held-out baseline, not open-domain translation;
+R6.2 is the model/lexicon-induction layer. See
+[`decisions/0009-heldout-translator.md`](./decisions/0009-heldout-translator.md).
 
 ## Certificates and benchmark (R7)
 

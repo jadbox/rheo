@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2 met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2 and R6.1 met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -87,12 +87,12 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 61 unit tests + 53 integration tests pass; the CLI demo prints a proof tree
+- 61 unit tests + 54 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **R6.1:** held-out open-domain translator; current 1.0 is a closed lexicon.
+- **R6.2:** open-domain lexicon induction/model translation; R6.1 held-out split is met.
 - **R2 (conditional):** unit propagation requires a rule-heavy corpus.
 - **R3.2 (conditional):** persistent branch sharing requires a branch benchmark.
 - Predicate-local rederive; the first retraction slice rederives the full
@@ -110,7 +110,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; **R3.2 conditional** on a branch-memory benchmark |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. **R6.1 held-out translator is next** |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. R6.2 open-domain induction open |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -125,7 +125,7 @@ The order follows measured need, not architectural taste.
 | Order | Layer | Work | Gate |
 |---|---|---|---|
 | **1** | Encoding | **R4.2 compact relational encoding** | **Done** — 10k RSS **47.7–48.1 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95/recall unchanged; no entity registry |
-| **2** | Evidence | **R6.1 held-out translator** | **Next** — held-out P/R/F1, refusal precision/recall, span accuracy; no similarity fallback; engine oracle separate |
+| **2** | Evidence | **R6.1 held-out translator** | **Done** — dev/held-out element split; P=R=F1=1.0000; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55 |
 | **3** | Form | **R2 unit propagation** (conditional) | Rule-heavy corpus; ≥2× node reduction; pointwise hash unchanged; proof step per propagation; no tier upgrade |
 | **4** | Order | **R3.2 persistent branches** (conditional) | Branch benchmark shows a win; branch hash equals rebuild; base/proof hashes unchanged |
 
@@ -425,7 +425,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 61 unit + 53 integration tests pass.
+closure hash unchanged; 61 unit + 54 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -602,26 +602,44 @@ Commands: `cargo run --release --quiet --bin rheo-retrieval -- --mode memory --f
 **Falsifier.** A hash/proof/`.rheom`/query regression; a memory win that changes
 display atoms or semantics; a compact encoding that becomes an entity registry.
 
-## Next after R4.2 — R6.1 held-out translator
+## Completed — R6.1 held-out translator
 
-**Goal.** The first translator result that is not circular.
+**Result.** The translator is now measured on a split that can fail:
 
-**Protocol**
+- **Dev:** 58 of 89 non-void entries, 174 records; supplies **13**
+  `(predicate, value)` constants. Element names are schema constants.
+- **Held-out:** 31 entries, 113 records; 41 covered fields, 40 complex
+  refusals, 12 uncovered fields, 15 paraphrases, 5 undefined terms.
+- Withheld constants (held-out-only): `sectioning content`, `heading content`,
+  `form-associated element`, `labelable element`, `metadata content`.
+- Gold: 287 records; generator `scripts/build-html5-heldout.py`; split manifest
+  `tests/gold/html5-heldout-elements.txt`; file
+  `tests/gold/html5-heldout.gold`.
 
-1. Split the HTML5 source by element/page into dev and held-out; author the
-   lexicon only on dev. The 300-record gold remains the regression contract.
-2. Use a small local model or grammar/lexicon induction; a model proposal is
-   not a clause until the schema/definition/span validator accepts it.
-3. Report translator P/R/F1, refusal precision/recall, span accuracy,
-   paraphrase invariance, and definition sensitivity separately from engine
-   oracle accuracy. No string similarity or embedding fallback as truth.
-4. Refuse undefined/ambiguous terms; every clause cites a span.
+**Evidence.** `cargo test --test heldout_translator -- --nocapture`:
 
-**Gate.** Held-out P/R/F1 and refusal/span metrics reported; paraphrase and
-definition gates pass; no similarity fallback; engine oracle accuracy separate.
+```text
+R6.1 heldout: records=287 dev=174 heldout=113 covered=56 positive_atoms=70
+precision=1.0000 recall=1.0000 f1=1.0000 exact=56/56
+refusals: expected=57 correct=57 precision=1.0000 recall=1.0000
+spurious=0 false_accepts=0 ambiguous=0 span=70/70 (1.0000)
+R6.1 paraphrase invariance: 55 atoms, 15 groups with paraphrases
+R6.1 definition sensitivity: direct=Unknown, transitive=Inferred
+R6.1 engine oracle: 55/55 covered clauses observed;
+interactive_element(details)=Inferred; unknown=Unknown;
+accuracy=1.0000; end_to_end=1.0000
+```
 
-**Falsifier.** A score only on authored data; a clause without a span; a term
-mapped by similarity; an answer that changes when only the surface word changes.
+**Caveat.** The relation/constant mapping is still a closed lexicon; this tests
+new elements and held-out vocabulary refusal, not arbitrary English. **R6.2
+open-domain lexicon induction/model translation** remains open.
+
+**Record.** `docs/decisions/0009-heldout-translator.md`.
+
+**Falsifier.** A held-out score only on dev constants; a withheld constant
+mapped by similarity; a clause without the record span; a definition change
+that leaves the schema/answer unchanged; engine accuracy measured on translator
+output instead of gold clauses.
 
 ## Conditional — R2 unit propagation
 
@@ -744,6 +762,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | R6.1 held-out translator split: 58 dev / 31 held-out elements; 287 records; 13 dev constants; **P=R=F1=1.0000** on 70 covered atoms; **57/57** refusals; **70/70** spans; **15** paraphrase groups; definition direct/transitive; engine **55/55**; end-to-end **1.0000**. R6.2 open-domain induction open. `cargo test`: **61 unit + 54 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

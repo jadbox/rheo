@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2 met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2 and R6.1 met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -34,8 +34,9 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
 | Persistent branch page sharing | Conditional (R3.2; needs a branch benchmark) |
-| Translator contract and gold corpus | Baseline (R6); R6.1 held-out next |
+| Translator contract and gold corpus | Baseline + held-out split (R6.1); R6.2 open-domain induction next |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
+| Translator (held-out, 287 records) | **P = R = F1 = 1.0000** on 70 covered atoms; 57/57 refusals; 70/70 spans; engine 55/55 |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 | 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
@@ -272,6 +273,18 @@ definition `violates(a,a)` is `Unknown`; under the transitive definition the
 same query is `Inferred`. The end-to-end exact rate is **1.0000**. This is a
 baseline on a closed schema, not evidence of open-domain translation. See
 [`decisions/0005-translator-gold.md`](./decisions/0005-translator-gold.md).
+
+**R6.1 held-out split.** The translator was scored on 58 dev / 31 held-out
+element entries. Dev supplies **13** `(predicate, value)` constants; held-out
+elements are schema constants, not training. The 287-record gold has 56 covered
+records (70 atoms), 57 expected refusals (complex, uncovered vocabulary, and
+undefined terms), 15 paraphrases, and 5 undefined terms. Results: **P = R = F1 =
+1.0000**, exact **56/56**; refusals **57/57**, precision/recall **1.0000**, no
+false accepts; spans **70/70**; **15** paraphrase groups; definition
+direct/transitive gives `Unknown`/`Inferred`; engine oracle **55/55**; end-to-end
+**1.0000**. The lexicon is still closed; this tests new elements and held-out
+vocabulary refusal, not arbitrary English. See
+[`decisions/0009-heldout-translator.md`](./decisions/0009-heldout-translator.md).
 
 ### Why intervals
 
