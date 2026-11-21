@@ -416,44 +416,76 @@ impl Complex {
     pub fn pointwise_hash(&self) -> u64 {
         let mut points = BTreeSet::new();
         let mut labels: BTreeMap<usize, String> = BTreeMap::new();
-        for support in self.facts.values() {
+        let mut starts: BTreeMap<usize, Vec<(String, u64, u64)>> = BTreeMap::new();
+        let mut ends: BTreeMap<usize, Vec<(String, u64, u64)>> = BTreeMap::new();
+        for (atom, support) in &self.facts {
+            let key = atom.key();
+            let mut salted = Vec::with_capacity(key.len() + 1);
+            salted.extend_from_slice(key.as_bytes());
+            salted.push(0xA5);
+            let digest = (fnv1a64(key.as_bytes()), fnv1a64(&salted));
             for interval in &support.intervals {
                 points.insert(interval.start_order());
                 labels.insert(interval.start.order, interval.start.source.to_string());
+                starts.entry(interval.start_order()).or_default().push((
+                    key.clone(),
+                    digest.0,
+                    digest.1,
+                ));
                 if let Some(end) = &interval.end {
                     points.insert(end.order);
                     labels.insert(end.order, end.source.to_string());
+                    ends.entry(end.order)
+                        .or_default()
+                        .push((key.clone(), digest.0, digest.1));
                 }
             }
         }
+
+        // The active set is a commutative multiset digest: add/remove an atom
+        // once per active interval. This keeps the pointwise projection exact
+        // for set equality changes without re-scanning every fact at every
+        // boundary.
+        let mut active: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+        let (mut sum, mut salt, mut count) = (0u64, 0u64, 0u64);
+        let mut previous: Option<(u64, u64, u64)> = None;
         let mut bytes = Vec::new();
-        let mut previous: Option<Vec<String>> = None;
         for point in points {
-            let mut atoms: Vec<String> = self
-                .facts
-                .iter()
-                .filter(|(_, support)| {
-                    support
-                        .intervals
-                        .iter()
-                        .any(|interval| interval.contains(point))
-                })
-                .map(|(atom, _)| atom.key())
-                .collect();
-            atoms.sort_unstable();
-            // Redundant interval boundaries do not change truth. Emit a region
-            // only when the valid-atom set actually changes.
-            if previous.as_ref() == Some(&atoms) {
+            if let Some(removed) = ends.get(&point) {
+                for (key, one, two) in removed {
+                    if let Some(entry) = active.get_mut(key) {
+                        entry.0 -= 1;
+                        if entry.0 == 0 {
+                            sum = sum.wrapping_sub(*one);
+                            salt = salt.wrapping_sub(*two);
+                            count -= 1;
+                            active.remove(key);
+                        }
+                    }
+                }
+            }
+            if let Some(added) = starts.get(&point) {
+                for (key, one, two) in added {
+                    let entry = active.entry(key.clone()).or_insert((0, *one, *two));
+                    if entry.0 == 0 {
+                        sum = sum.wrapping_add(*one);
+                        salt = salt.wrapping_add(*two);
+                        count += 1;
+                    }
+                    entry.0 += 1;
+                }
+            }
+            let region = (sum, salt, count);
+            if previous == Some(region) {
                 continue;
             }
             let label = labels.get(&point).map(String::as_str).unwrap_or("<start>");
             bytes.extend_from_slice(label.as_bytes());
             bytes.push(0);
-            for atom in &atoms {
-                bytes.extend_from_slice(atom.as_bytes());
-                bytes.push(0);
-            }
-            previous = Some(atoms);
+            bytes.extend_from_slice(&sum.to_le_bytes());
+            bytes.extend_from_slice(&salt.to_le_bytes());
+            bytes.extend_from_slice(&count.to_le_bytes());
+            previous = Some(region);
         }
         fnv1a64(&bytes)
     }
@@ -636,6 +668,39 @@ mod tests {
         assert!(complex.contains(&observed));
         assert!(complex.candidates("p", 1).is_empty());
         assert_eq!(complex.candidates("q", 1).len(), 1);
+    }
+
+    #[test]
+    fn pointwise_hash_changes_when_a_region_changes() {
+        let p = GroundAtom::new("p", vec!["a".to_string()]);
+        let q = GroundAtom::new("q", vec!["a".to_string()]);
+        let mut left = Complex::new();
+        left.insert(
+            p.clone(),
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("c", 2)),
+        );
+        left.insert(
+            q.clone(),
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("c", 2)),
+        );
+        let mut right = Complex::new();
+        right.insert(
+            p,
+            Tier::Observed,
+            Span::at("a", 0),
+            Interval::new(Span::at("a", 0), Span::at("c", 2)),
+        );
+        right.insert(
+            q,
+            Tier::Observed,
+            Span::at("b", 1),
+            Interval::new(Span::at("b", 1), Span::at("c", 2)),
+        );
+        assert_ne!(left.pointwise_hash(), right.pointwise_hash());
     }
 
     #[test]

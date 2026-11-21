@@ -32,7 +32,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
 | Entity merge: term aliases, union-find, deterministic representative | Implemented; sort-aware alias gate |
 | General rule subsumption with a proven substitution | Implemented |
-| Unit propagation | Implemented (R2); ground observed guards; **9.11×** join-node reduction, pointwise equal |
+| Unit propagation | Implemented (R2); ground observed guards; **9.10×** join-node reduction, pointwise equal |
 | Open-query table path | Implemented (`Knowledge::query`) |
 | Lazy/SLG solver | Measured R4.1; lazy deleted, table retained |
 | Geometric PGA bridge | **Falsified and deleted (R5)** |
@@ -40,7 +40,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Hypothesized seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **172 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **173 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -53,7 +53,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen continuum / two stages | **36 facts + 3 rules + 22 queries** over PDF pp. 17–19; **41-record** translator gold, P=R=F1=1.0000, 36/36 spans and basis; page split 25/25 and 11/11; end-to-end 22/22 |
 | Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
-| Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
+| Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
 | Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
@@ -68,8 +68,8 @@ encoding of the same complex, not an entity registry. The **evidence** layer is
 met: R6.1 held-out translator metrics, with the closed 300-record lexicon kept
 as a regression contract, plus the R6.2 deterministic gate and local-model
 proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). The **form** layer is met: R2 unit propagation lifts
-132 ground observed guards from 35 rules and cuts join nodes **19,283 → 2,117
-(9.11×)** at equal pointwise and state hashes; the real-text HTML5 paraphrase
+132 ground observed guards from 35 rules and cuts join nodes **19,283 → 2,119
+(9.10×)** at equal pointwise and state hashes; the real-text HTML5 paraphrase
 corpus preserves state/pointwise under compaction. **Order** is met. `BranchView` holds 100
 branches for **4 KB** instead of **1.84 GiB**, at identical state and proof
 hashes. R3.2b adds shared assumption pages: 100 affected branches cost
@@ -396,7 +396,7 @@ The gate is the proof obligation; the proposer, deterministic or model, is not
 the authority. A rejected candidate leaves no fact. This is the translator's
 version of the engine's rule: an inference is labelled, and a missing premise
 abstains. Evidence: `tests/translator_admission.rs`, **4/4**; the full suite is
-**65 unit + 107 integration**. See
+**66 unit + 107 integration**. See
 [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
 **Argument seed.** Scope is an argument, not a global mode. `scopes(argument,
@@ -517,6 +517,13 @@ truth closure** (`pointwise_hash`, the valid-atom set at every interval
 boundary) is unchanged, and that is the subsumption gate. `state_hash` remains
 the exact interval-state hash.
 
+`pointwise_hash` is a **streaming region digest**. It sweeps interval
+boundaries, maintains a commutative multiset digest (two atom hashes plus the
+active count), and hashes a region only when that digest changes. It does not
+scan every fact at every boundary; the old scan was quadratic and could exceed
+tens of GB at 20k+ facts. The digest is a projection, like the tier order: a
+deliberate truth change changes it, and redundant interval refinement does not.
+
 **Gate (paraphrase corpus).** Pointwise closure identical with compaction on and
 off: **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. The subsumption
 fixture drops 1 of 2 rules, retains both spans, and has equal pointwise hashes
@@ -555,7 +562,7 @@ join, not merely the written body width.
 
 **Gate (rule-heavy fixture).** 35 rules, 132 ground observed guards, 72 observed
 facts, 67 derived facts: join body literals **165 → 33**; join nodes **19,283 →
-2,117 (9.11×)**; pointwise and state hashes equal; 67/67 derived facts carry a
+2,119 (9.10×)**; pointwise and state hashes equal; 67/67 derived facts carry a
 rule proof step citing their guards; no derived fact is `Observed`. The
 reference path (`Propagation::Off`) is retained for the gate. A partially
 guarded rule can choose a different premise order than the reference; the

@@ -1,6 +1,6 @@
 # 2026-11-21 — Engine review: one join, one candidate, one ledger
 
-**Status:** Advisory engineering review; P0, P1, and P2 landed; P3/P4 open.
+**Status:** Advisory engineering review; P0–P2 and P4/P4b landed; P3 open.
 **Method:** Code and tests inspected locally; public profiles retrieved via
 Perplexity search. The dialogue is a reconstruction from documented positions,
 not a claim about what either person would say.
@@ -34,10 +34,10 @@ its proof obligation. Keep the relation prior to the projection.
 4. **Tiers vs roles (not scheduled).** `Tier` is a useful total-order query
    projection, but roles are not rungs. Keep the support relation primary; add
    a read-only role projection only with a failing query/test.
-5. **Scale (P4).** 10k is 47.7–48.1 MB. The 100k memory run is 477 MB, but
-   `pointwise_hash` scans every fact at every boundary and is quadratic at
-   scale; a 20k+ bench can consume tens of GB. Fix the hash before trusting
-   query percentiles at 100k. Intern predicates/constants only after that.
+5. **Scale (P4/P4b, met).** 10k is 47.7–48.1 MB. The 100k memory run is
+   477 MB; parse 144.8 ms, closure 960.8 ms, open p95 249 ns, point p95
+   426 ns. `pointwise_hash` is now a streaming region digest, not a per-boundary
+   full scan. No interning was needed for this budget.
 6. **Test/doc duplication (P3).** Gold loaders and scoring are repeated across
    the Dzogchen tests; gate counts are repeated across five documents. Extract
    `tests/common/gold.rs` and keep `tasks.md` as the count ledger.
@@ -55,5 +55,5 @@ its proof obligation. Keep the relation prior to the projection.
 ## Next
 
 1. P3 shared test harness and count ledger.
-2. P4 100k benchmark.
-3. Dzogchen withheld-vocabulary gate.
+2. Dzogchen withheld-vocabulary gate.
+3. Role projection only with a consumer.

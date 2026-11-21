@@ -9,7 +9,7 @@ R6.2 open-domain induction.
 ## Context
 
 The reasoner is exact through R7. R4.2 holds 10k facts in 47.7–48.1 MB; R2 lifts
-132 ground guards for a **9.11×** join-node reduction; R6.1 is P=R=F1=1.0000 on
+132 ground guards for a **9.10×** join-node reduction; R6.1 is P=R=F1=1.0000 on
 the held-out translator split. The remaining order-layer question was whether the
 functional branch snapshot is good enough.
 

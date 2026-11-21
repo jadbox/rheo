@@ -111,7 +111,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_ablation.rs`: remove five values from the outer/inner
   lexicon; 11 affected records refuse, 29 unaffected stay exact, restored
   baseline 45/45. Safety gate, not vocabulary recovery.
-- 65 unit tests + 107 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 107 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -128,7 +128,7 @@ The scaffold is a vertical slice, not the R1 gate.
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Done** — 20-program gold corpus, **28** answers/tiers; **57** refusal cases over **53** error sites; schema lines tracked |
 | **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.7–48.1 MB** peak |
-| **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, sort-aware aliases, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.11×** join-node reduction (19,283 → 2,117) on a 35-rule fixture; 67/67 proof steps; no tier upgrade; sort-aware aliases reject disjoint sorts; real-text HTML5 compaction state/pointwise equal |
+| **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, sort-aware aliases, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.10×** join-node reduction (19,283 → 2,119) on a 35-rule fixture; 67/67 proof steps; no tier upgrade; sort-aware aliases reject disjoint sorts; real-text HTML5 compaction state/pointwise equal |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **90.41 ms → 0.109 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
@@ -149,7 +149,7 @@ The order follows measured need, not architectural taste.
 | **1** | Encoding | **R4.2 compact relational encoding** | **Done** — 10k RSS **47.7–48.1 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95/recall unchanged; no entity registry |
 | **2** | Evidence | **R6.1 held-out translator** | **Done** — dev/held-out element split; P=R=F1=1.0000; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55 |
 | **2b** | Evidence | **R6.2 definitional gate + model proposer** | **Done** — 16 definitional constants; 12/12 uncovered records exact; 5/5 undefined refusals; gate P/R 1.0000. Model proposer **12/12** under the same gate |
-| **3** | Form | **R2 unit propagation** | **Done** — 132 guards lifted; join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
+| **3** | Form | **R2 unit propagation** | **Done** — 132 guards lifted; join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | **4** | Order | **R3.2 lazy branch view + shared pages** | **Done** — 100 held branches **1.84 GiB → 4 KB**; 0.18 µs/view; 100/100 unaffected queries. **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.3 MB (40.4×)**, creation **90.41 ms → 0.109 µs**, first affected query **5.632 µs**; state/pointwise/proof equal. **Predicate-local rederive** p95 **23–27 ms across runs**. Retraction and negation stay on the snapshot |
 
 No new projection or retrieval path enters the default without a measured win.
@@ -273,7 +273,7 @@ panic; any non-deterministic output.
 - [x] Unit propagation: ground `Observed` body literals become static guards;
   absent or `Inferred` ground literals stay in the join.
 - [x] `tests/unit_propagation.rs`: 35-rule fixture, 132 guards, join nodes
-  **19,283 → 2,117 (9.11×)**, body literals **165 → 33**, pointwise/state
+  **19,283 → 2,119 (9.10×)**, body literals **165 → 33**, pointwise/state
   hashes equal, 67/67 proof steps, no tier upgrade.
 
 - [x] Sort-aware alias rejection: a constant attested only in disjoint sorts is
@@ -745,14 +745,14 @@ lifted, because it may become true later. Guards are observed, so the head stays
 **Evidence.** `cargo test --test unit_propagation -- --nocapture`:
 
 ```text
-R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
-         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=true
+R2 unit: guards=132 join_literals=165->33 nodes=19283->2119 reduction=9.10x
+         pointwise=ea60cf7d859e202b state=ff41488fab8d5c30 proof_equal=true
 R2 proof steps: 67/67 derived facts checked
-R2 certificate: 42379 bytes, independent check ok
+R2 certificate: 182947 bytes, independent check ok
 ```
 
 Fixture: 35 rules, 72 observed facts (64 seeds + 8 gates), 67 derived facts.
-Join body literals **165 → 33**; join nodes **19,283 → 2,117 (9.11×)**;
+Join body literals **165 → 33**; join nodes **19,283 → 2,119 (9.10×)**;
 pointwise and state hashes equal; every derived fact carries a rule proof step
 citing its guards; no derived fact is `Observed`. `Propagation::Off` is the
 reference path for the gate. Premise order can differ on a partially guarded
@@ -936,7 +936,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **65 unit + 107 integration = 172 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 107 integration = 173 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1090,21 +1090,22 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 172 tests.
+  BaseView fact, alias component), not user-input paths. 173 tests.
 - [ ] **P3 — Shared gold/test harness.** Extract `tests/common/gold.rs` for the
   repeated TSV loaders, scoring, page splits, and basis checks. Keep `tasks.md`
   as the single gate-count ledger and link from docs.
-- [ ] **P4 — 100k benchmark before interning.** Measure parse/closure/query
-  p50/p95/p99 and peak RSS at 100k. Memory run: **199,999** complex facts,
-  peak RSS **477,252 KB**, parse **136 ms**, build **1,079 ms**. Query
-  percentiles are blocked by P4b. Intern predicates/constants only if the
-  measured budget fails.
-- [ ] **P4b — pointwise hash scale.** `Complex::pointwise_hash` scans every
-  fact for every interval boundary. At 20k+ facts this is quadratic: the 100k
-  bench reached **~47 GB RSS** and was killed. Replace the per-point scan with
-  a streaming region digest (or skip the hash in the scale report and mark it
-  unavailable). Gate: compaction fixtures still agree; a deliberate truth
-  change changes the digest; document any hash-value change.
+- [x] **P4 — 100k benchmark before interning.** Measured at 100k: **199,999**
+  complex facts, peak RSS **477,252 KB**, parse **144.8 ms**, closure
+  **960.8 ms**; open p50/p95/p99 **238/249/747 ns**, point
+  **395/426/955 ns** (100 samples, release). State `f630d4300c7e4be3`,
+  pointwise `0dd7f17c25639b08`, proof `1a421a32ddec78bb`. No interning.
+- [x] **P4b — pointwise hash scale.** `Complex::pointwise_hash` now sweeps
+  interval boundaries with a commutative multiset digest (two atom hashes plus
+  active count) instead of scanning every fact at every boundary. Compaction
+  fixtures still agree; `pointwise_hash_changes_when_a_region_changes` checks a
+  deliberate truth change. The pointwise literal changed from
+  `5b408d7f141c3a12` to `ea60cf7d859e202b` on the unit fixture and from
+  `d6cdff912df58a03` to `cfc528da67da32c6` at 10k.
 - [ ] **Dzogchen withheld-vocabulary gate.** Replace another exact page split
   with a real withheld-vocabulary split and a source-attested gate. Gate: zero
   false accepts; withheld values are attested or refused; report recovery
@@ -1359,6 +1360,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P4b streaming pointwise hash: boundary sweep + commutative multiset digest replaces the per-boundary fact scan. 100k bench completes: **199,999** complex facts, parse **144.8 ms**, closure **960.8 ms**, open p50/p95/p99 **238/249/747 ns**, point **395/426/955 ns** (100 samples, release); state `f630d4300c7e4be3`, pointwise `0dd7f17c25639b08`, proof `1a421a32ddec78bb`; peak RSS **477,252 KB**. Unit fixture pointwise `ea60cf7d859e202b`; 10k `cfc528da67da32c6`. `complex::pointwise_hash_changes_when_a_region_changes`; **173 tests**. |
 | 2026-11-21 | P0 one join kernel: `src/join.rs` owns `Match`, `Guard`, `extend_match`, `unify`, and `match_body`; `BaseView` and `OverlayView` are the only fact/proof views; overlay's duplicate `match_rule` is deleted. `tests/branch_random.rs`: **60 trials, 24 shared views, 1,732 ground answers**; `tests/branch_shared.rs` 7/7; 1k join **11.98 ms**, 10k join **98.72 ms**, open p95 **395 ns**; full suite **171**. |
 | 2026-11-21 | Dzogchen lexicon ablation: remove five values (`c_outer_purity`, `c_inner_equalness`, `c_outer_vase_empowerment`, `c_inner_secret_empowerment`, `f_five_families`) from every predicate role; **11 affected records refuse**, **29 unaffected stay exact**, **5 original refusals** still refuse, **0 false accepts**, spans **29/29**; restored baseline **45/45**. `tests/dzogchen_ablation.rs`; **171 tests** (64 unit + 107 integration). Safety gate, not vocabulary recovery. |
 | 2026-11-21 | Dzogchen outer/inner tantras: engine **40 facts + 3 rules + 22 queries**, **9 observed / 6 inferred / 7 unknown / 0 contradictions**, **43/43** page spans; translator gold **45 records** (40 positive, 5 refusals), P=R=F1=**1.0000**, exact **40/40**, refusals **5/5**, false accepts **0**, spans **40/40**, basis **40/40** on the cited page; page split dev **6/6** + 4/4, held-out **34/34** + 1/1, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_outer_inner.rs`, `tests/dzogchen_outer_inner_translator.rs`; **170 tests** (64 unit + 106 integration). |
@@ -1406,7 +1408,7 @@ version:
 | 2026-11-21 | R6.2 model proposer: Qwen3VL-8B-Instruct-Q4_K_M (llama.cpp, temp 0, seed 42, prompt v2) proposes the 12 definitional constants; frozen fixture `html5-model-proposals.tsv`; `translate_with_proposer` keeps the gate authoritative. **12/12** proposals; **12/12** gate accepts, **0** false; 12/12 exact; full held-out **68/68** positives, **45/45** refusals, **106/106** spans. Deterministic control remains default. `cargo test`: **61 unit + 60 integration**. |
 | 2026-11-21 | R6.2 deterministic definitional gate: `propose_constant` normalizes category/context values; a 16-row source-attested gate decides. **12/12** unknown atoms proposed and accepted; **12/12** uncovered records exact (P=R=F1=1.0000); **5/5** undefined refusals; **45/45** held-out refusals; **106/106** spans; gate precision/recall **1.0000**. Model proposer open. `cargo test`: **61 unit + 59 integration**. |
 | 2026-11-21 | R3.2 first slice: lazy `BranchView` borrows the base and stores a delta; affected-predicate closure; 100 held branches on 20k facts **1.84 GiB → 4 KB**, creation **81.7 ms → 0.179 µs**, 100/100 unaffected queries, one materialization **20,552 KB / 90.9 ms**, state/proof hashes equal the snapshot. R3.2b full sharing conditional; R6.2 next. `cargo test`: **61 unit + 58 integration**. |
-| 2026-11-21 | R2 unit propagation landed: ground observed guards lifted from the join; 35-rule fixture, 132 guards, body literals **165→33**, join nodes **19,283→2,117 (9.11×)**; pointwise/state equal; 67/67 proof steps; no tier upgrade. `Propagation::Off` reference retained. `cargo test`: **61 unit + 55 integration**. |
+| 2026-11-21 | R2 unit propagation landed: ground observed guards lifted from the join; 35-rule fixture, 132 guards, body literals **165→33**, join nodes **19,283→2,119 (9.10×)**; pointwise/state equal; 67/67 proof steps; no tier upgrade. `Propagation::Off` reference retained. `cargo test`: **61 unit + 55 integration**. |
 | 2026-11-21 | R6.1 held-out translator split: 58 dev / 31 held-out elements; 287 records; 13 dev constants; **P=R=F1=1.0000** on 70 covered atoms; **57/57** refusals; **70/70** spans; **15** paraphrase groups; definition direct/transitive; engine **55/55**; end-to-end **1.0000**. R6.2 open-domain induction open. `cargo test`: **61 unit + 54 integration**. |
 | 2026-11-21 | PDF OCR tool added (`scripts/pdf-to-text.sh`): text layer via `pdftotext`, else Tesseract 5.5 at 300 DPI (`--psm 3`, page markers); EasyOCR optional. Probe: Dzogchen scan (245 image-only pages), pages 30–31 in 4 s; column order correct; transliteration/citations legible. Argument corpus parked. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |

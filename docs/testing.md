@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, typed `EngineError` display/conversion, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **65 unit + 107 integration**
+A gate is a test with a recorded number. Current: **66 unit + 107 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -525,10 +525,10 @@ reduction, a proof step for every derived fact, and that an inferred ground
 literal stays in the join.
 
 ```text
-R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
-         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=true
+R2 unit: guards=132 join_literals=165->33 nodes=19283->2119 reduction=9.10x
+         pointwise=ea60cf7d859e202b state=ff41488fab8d5c30 proof_equal=true
 R2 proof steps: 67/67 derived facts checked
-R2 certificate: 42379 bytes, independent check ok
+R2 certificate: 182947 bytes, independent check ok
 ```
 
 Premise order can differ on a partially guarded rule, so the proof hash may
@@ -768,6 +768,13 @@ It emits one JSON object with `machine`, `command`, `commit`, `state_hash`,
 `pointwise_hash`, `proof_hash`, `parse_ms`, `closure_ms`, and
 `open_*`/`point_*` p50/p95/p99 nanoseconds. Release 10k two-hop:
 **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**.
+
+Release 100k two-hop (P4 scale, 100 samples): **parse 144.8 ms, closure
+960.8 ms, open p50/p95/p99 238/249/747 ns, point 395/426/955 ns**, peak RSS
+**477,252 KB**, 199,999 complex facts. State `f630d4300c7e4be3`, pointwise
+`0dd7f17c25639b08`, proof `1a421a32ddec78bb`. `pointwise_hash` is a streaming
+region digest; the old per-boundary scan was quadratic and is deleted. See
+[`decisions/0036-streaming-pointwise-hash.md`](./decisions/0036-streaming-pointwise-hash.md).
 
 ## Geometric bridge (R5, falsified)
 

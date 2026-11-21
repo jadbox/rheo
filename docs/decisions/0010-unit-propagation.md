@@ -37,18 +37,18 @@ over every body position. It exists for the gate, not for users.
 Command: `cargo test --test unit_propagation -- --nocapture`.
 
 ```text
-R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
-         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=true
+R2 unit: guards=132 join_literals=165->33 nodes=19283->2119 reduction=9.10x
+         pointwise=ea60cf7d859e202b state=ff41488fab8d5c30 proof_equal=true
 R2 proof steps: 67/67 derived facts checked
-R2 certificate: 42379 bytes, independent check ok
+R2 certificate: 182947 bytes, independent check ok
 ```
 
 | Quantity | Reference | Unit | Result |
 |---|---:|---:|---|
 | Ground observed guards lifted | 0 | 132 | — |
 | Join body literals | 165 | 33 | 5.00× narrower |
-| Materialized join nodes | 19,283 | 2,117 | **9.11×** |
-| Pointwise hash | `5b408d7f141c3a12` | same | exact |
+| Materialized join nodes | 19,283 | 2,119 | **9.10×** |
+| Pointwise hash | `ea60cf7d859e202b` | same | exact |
 | State hash | `ff41488fab8d5c30` | same | exact |
 | Derived facts with a rule proof step | 67/67 | 67/67 | complete |
 | Derived facts upgraded to `Observed` | 0 | 0 | none |
@@ -72,7 +72,7 @@ and remains valid. The premise order can differ, but the canonical structural
 `proof_hash` (R3.1, `0015`) sorts premise hashes, so the hash is equal. The
 reported `proof_equal=true` holds for the probe rule as well. `.rheom`
 certificates validate
-premises order-independently: the fixture's 42,379-byte certificate round-trips
+premises order-independently: the fixture's 182,947-byte certificate round-trips
 byte-identically, passes the independent checker, and preserves state, pointwise,
 and proof hashes.
 
