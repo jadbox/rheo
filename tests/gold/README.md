@@ -47,6 +47,7 @@ id  kind  span  subject  surface  expected  basis
   source is present, `tests/translator.rs` verifies the basis on the cited page
   (allowing a wrapped statement to continue onto the next page).
 
-The gold is committed; the book text is not. Do not regenerate it from a
-different edition without re-reading the spans. See
+The gold is committed; the book text is not. The quoted basis phrases are short
+citations for verification, not a substitute for the book. Do not regenerate
+the gold from a different edition without re-reading the spans. See
 [`docs/decisions/0005-translator-gold.md`](../docs/decisions/0005-translator-gold.md).
