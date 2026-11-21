@@ -1332,11 +1332,16 @@ the schema/lexicon decision is
 
 ---
 
-## 16. The agent system (proposed)
+## 16. The agent system (implemented, first slice)
 
 `rheo-agent` is a **harness**, not a second reasoner. It owns conversation,
 execution, and observation. It uses `rheo-llm` for the language boundary and
 `rheo-reason` for the exact closure, proof, fold, and plan validation.
+
+> **The magical vision:** one small law of action, many books as its instances,
+> and a proof that the plan actually works. The agent does not just use tools:
+> Rheo-Agent plans from laws, executes the plan, observes the effects, and folds
+> the observations into new laws.
 
 ```text
 User
@@ -1455,6 +1460,28 @@ plan/proof.
 
 ### Status
 
-Proposed. The first slice is the project-setup planner and validator in
-`rheo-reason`; `rheo-agent` is a thin crate after that API exists. The core is
-not changed by the harness.
+Implemented for one vertical slice: project setup.
+
+- `src/plan.rs` reads an action catalog and plans with a proof.
+- `rheo-agent` runs `plan`, `run`, `ask`, and `learn`.
+- `run` executes only with `--yes`, in a user-provided sandbox root.
+- `ask` maps ten known phrasings to a typed request; unknown phrases refuse.
+- `learn` folds two named traces into three laws and predicts a held-out trace
+  **3/3**.
+
+```text
+law cargo_new_hello: cargo new {name} -> dir:{name},
+  file:{name}/Cargo.toml, file:{name}/src/main.rs  support=2 spans=rust:p12
+law cd_hello: cd {name} -> cwd:{name}  support=2 spans=bash:p55
+law cargo_run_hello: cargo run -> exit:0  support=2 spans=rust:p14
+learn: laws=3 heldout=3/3
+```
+
+The git slice reuses the same `requires`/`creates`/`before` schema with
+`mkdir`, `cd`, and `git init`; the project slice validates `cargo new`,
+`cd`, `cargo run` and observes `Hello, world!`.
+
+Boundary: one bounded planner, one catalog-driven slice, no Rust/shell parser,
+no network sandbox, no model authority. The optional model phrasing and folded
+`.rheom` section are deferred. See
+[`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md).

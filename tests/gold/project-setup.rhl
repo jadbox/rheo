@@ -1,0 +1,97 @@
+% Project setup plan catalog: one small action law, many steps.
+% Sources: The Rust Programming Language, ch. 1 (cargo new/init/run);
+% Learning the bash Shell, p55 (cd). Every action has a command and a span.
+
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+
+% Actions.
+fact @src("rust:p12") action(cargo_new_hello).
+fact @src("rust:p12") command(cargo_new_hello, "cargo new hello_world").
+fact @src("rust:p12") requires(cargo_new_hello, c_tool_cargo).
+fact @src("rust:p12") requires(cargo_new_hello, c_absent_hello).
+fact @src("rust:p12") creates(cargo_new_hello, c_dir_hello).
+fact @src("rust:p12") creates(cargo_new_hello, c_manifest_hello).
+fact @src("rust:p12") creates(cargo_new_hello, c_source_hello).
+fact @src("rust:p12") deletes(cargo_new_hello, c_absent_hello).
+
+fact @src("bash:p55") action(mkdir_hello).
+fact @src("bash:p55") command(mkdir_hello, "mkdir hello_world").
+fact @src("bash:p55") requires(mkdir_hello, c_absent_hello).
+fact @src("bash:p55") creates(mkdir_hello, c_dir_hello).
+fact @src("bash:p55") deletes(mkdir_hello, c_absent_hello).
+
+fact @src("bash:p55") action(cd_hello).
+fact @src("bash:p55") command(cd_hello, "cd hello_world").
+fact @src("bash:p55") requires(cd_hello, c_dir_hello).
+fact @src("bash:p55") creates(cd_hello, c_cwd_hello).
+fact @src("bash:p55") deletes(cd_hello, c_cwd_root).
+
+fact @src("rust:p14") action(cargo_run_hello).
+fact @src("rust:p14") command(cargo_run_hello, "cargo run").
+fact @src("rust:p14") requires(cargo_run_hello, c_tool_cargo).
+fact @src("rust:p14") requires(cargo_run_hello, c_cwd_hello).
+fact @src("rust:p14") requires(cargo_run_hello, c_manifest_hello).
+fact @src("rust:p14") requires(cargo_run_hello, c_source_hello).
+fact @src("rust:p14") creates(cargo_run_hello, c_ran_hello).
+
+fact @src("rust:p12") action(cargo_init_hello).
+fact @src("rust:p12") command(cargo_init_hello, "cargo init").
+fact @src("rust:p12") requires(cargo_init_hello, c_tool_cargo).
+fact @src("rust:p12") requires(cargo_init_hello, c_dir_hello).
+fact @src("rust:p12") requires(cargo_init_hello, c_cwd_hello).
+fact @src("rust:p12") creates(cargo_init_hello, c_manifest_hello).
+fact @src("rust:p12") creates(cargo_init_hello, c_source_hello).
+
+fact @src("rust:p14") action(cargo_build_hello).
+fact @src("rust:p14") command(cargo_build_hello, "cargo build").
+fact @src("rust:p14") requires(cargo_build_hello, c_tool_cargo).
+fact @src("rust:p14") requires(cargo_build_hello, c_cwd_hello).
+fact @src("rust:p14") requires(cargo_build_hello, c_manifest_hello).
+fact @src("rust:p14") creates(cargo_build_hello, c_built_hello).
+
+% Initial state: cargo is installed, cwd is the parent, target is absent.
+fact @src("rust:p12") initial(c_tool_cargo).
+fact @src("bash:p55") initial(c_cwd_root).
+fact @src("rust:p12") initial(c_absent_hello).
+
+% Goals.
+fact @src("rust:p12") goal(init_rust_project, c_dir_hello).
+fact @src("rust:p12") goal(init_rust_project, c_manifest_hello).
+fact @src("rust:p12") goal(init_rust_project, c_source_hello).
+
+fact @src("rust:p14") goal(run_rust_project, c_manifest_hello).
+fact @src("rust:p14") goal(run_rust_project, c_source_hello).
+fact @src("rust:p14") goal(run_rust_project, c_ran_hello).
+
+% Observable effects for the harness.
+fact @src("rust:p12") observe(c_dir_hello, dir, "hello_world").
+fact @src("rust:p12") observe(c_manifest_hello, file, "hello_world/Cargo.toml").
+fact @src("rust:p12") observe(c_source_hello, file, "hello_world/src/main.rs").
+fact @src("bash:p55") observe(c_cwd_hello, cwd, "hello_world").
+fact @src("rust:p14") observe(c_ran_hello, exit, "0").
+fact @src("rust:p14") observe(c_built_hello, dir, "hello_world/target").
+
+query action(cargo_new_hello).
+query action(mkdir_hello).
+query requires(cargo_new_hello, c_tool_cargo).
+query creates(cargo_new_hello, c_manifest_hello).
+query requires(cd_hello, c_dir_hello).
+query creates(cargo_run_hello, c_ran_hello).
+query goal(init_rust_project, c_manifest_hello).
+query goal(run_rust_project, c_ran_hello).
+query observe(c_manifest_hello, file, "hello_world/Cargo.toml").
+query initial(c_tool_cargo).

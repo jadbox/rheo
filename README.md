@@ -83,6 +83,9 @@ cargo test
 # Guided tour: HTML and Dzogchen questions, branch, retraction, certificate.
 ./demo.sh
 
+# Agent: cited plan, confirmation, sandboxed execution, validation.
+cargo run -p rheo-agent -- ask "run a rust project called demo" --root /tmp/rheo-agent-demo
+
 # R7: write a certificate, then verify it independently.
 cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
 cargo run -- check /tmp/sign.rheom --json
@@ -170,6 +173,11 @@ cargo test --test table_optimizer -- --nocapture
 
 # Fold/unfold: rule schemas, cuts, 10k instances.
 cargo test --test fold_view -- --nocapture
+
+# Agent: cited plan, sandbox execution, trace learning.
+cargo test --test project_setup -- --nocapture
+cargo test --test trace_learn -- --nocapture
+cargo test -p rheo-agent --test harness -- --nocapture
 
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
@@ -279,6 +287,7 @@ src/translator.rs  lexicon/schema translator (R6; separate from the engine)
 src/bin/rheo-llm.rs
 src/bin/rheo-bench.rs  reproducible benchmark
 src/bin/rheo-retrieval.rs  retrieval measurement harness
+rheo-agent/        thin sandboxed harness over the planner
 examples/          small .rhl programs
 tests/             integration tests and gold/held-out fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions

@@ -1,0 +1,48 @@
+% Git setup plan catalog: the same action schema, a different tool.
+% Sources: Learning the bash Shell p55 (cd); git CLI (git init).
+
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+
+fact @src("bash:p55") action(mkdir_git).
+fact @src("bash:p55") command(mkdir_git, "mkdir git_demo").
+fact @src("bash:p55") requires(mkdir_git, c_absent_git).
+fact @src("bash:p55") creates(mkdir_git, c_dir_git).
+fact @src("bash:p55") deletes(mkdir_git, c_absent_git).
+
+fact @src("bash:p55") action(cd_git).
+fact @src("bash:p55") command(cd_git, "cd git_demo").
+fact @src("bash:p55") requires(cd_git, c_dir_git).
+fact @src("bash:p55") creates(cd_git, c_cwd_git).
+fact @src("bash:p55") deletes(cd_git, c_cwd_root).
+
+fact @src("git:cli") action(git_init_git).
+fact @src("git:cli") command(git_init_git, "git init").
+fact @src("git:cli") requires(git_init_git, c_tool_git).
+fact @src("git:cli") requires(git_init_git, c_dir_git).
+fact @src("git:cli") requires(git_init_git, c_cwd_git).
+fact @src("git:cli") creates(git_init_git, c_repo_git).
+
+fact @src("git:cli") initial(c_tool_git).
+fact @src("bash:p55") initial(c_cwd_root).
+fact @src("bash:p55") initial(c_absent_git).
+
+fact @src("bash:p55") goal(init_git_repo, c_dir_git).
+fact @src("git:cli") goal(init_git_repo, c_repo_git).
+
+fact @src("bash:p55") observe(c_dir_git, dir, "git_demo").
+fact @src("bash:p55") observe(c_cwd_git, cwd, "git_demo").
+fact @src("git:cli") observe(c_repo_git, dir, "git_demo/.git").

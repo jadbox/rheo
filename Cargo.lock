@@ -41,6 +41,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-agent"
+version = "0.1.0"
+dependencies = [
+ "rheo-reason",
+]
+
+[[package]]
 name = "rheo-algebra"
 version = "0.2.0"
 dependencies = [

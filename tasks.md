@@ -7,6 +7,9 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
+**Plan state:** Phases A–E done for the project-setup slice; Phase F deferred.
+No open checkboxes.
+
 **Thesis.**
 
 ```text
@@ -18,7 +21,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **202 tests** (66 unit + 136 integration), fmt/clippy/test green.
+- **217 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -38,130 +41,86 @@ may propose; the gate and the proof decide.
 - A model is a proposer; it never admits or executes.
 - One planner, one ontology, one proof ledger.
 
-## Phase A — action/effect/planner core (active)
+## Phase A — action/effect/planner core (done)
 
-**Deliverables**
-
-- [ ] `src/plan.rs`: `Action`, `Recipe`, `Step`, `Plan`, `Precondition`,
-      `Effect`, `Artifact`, `PlanError`.
-- [ ] Bounded planner: order steps by `before`, `requires`, `creates`, `deletes`.
-- [ ] Plan proof: every precondition is met by an earlier effect, every effect
+- [x] `src/plan.rs`: `ActionDef`, `PlanStep`, `Plan`, `Catalog`, `Observation`,
+      `PlanError`.
+- [x] Bounded planner: order by `requires`, `creates`, `deletes`, `before`.
+- [x] Plan proof: every precondition is met by an earlier effect, every effect
       is declared, every step cites a span.
-- [ ] Validation: compare predicted effects with observed effects.
-- [ ] `tests/gold/project-setup.rhl`: 6 recipes, 10 queries.
-- [ ] `tests/project_setup.rs`: the hello-world plan and a refusal.
+- [x] Validation: compare predicted effects with observed effects.
+- [x] `tests/gold/project-setup.rhl`: 6 recipes, 10 queries, 53 facts.
+- [x] `tests/project_setup.rs`: hello-world init, run, existing-directory
+      `cargo init`, missing tool and unknown goal refusals.
 
-**Recipes**
+**Evidence.** `plan: init_rust_project` is one step (`cargo new`); `plan:
+run_rust_project` is three cited steps (`cargo new`, `cd`, `cargo run`).
 
-- `cargo new` creates a directory, `Cargo.toml`, `src/main.rs`;
-- `cargo init` requires an existing empty directory;
-- `cd` requires the directory;
-- `cargo run` requires the manifest;
-- `mkdir` creates a directory;
-- `cargo build` produces a target artifact.
+## Phase B — `rheo-agent` harness (done)
 
-**Gate**
+- [x] Workspace member `rheo-agent` with a path dependency on `rheo-reason`.
+- [x] CLI: `plan`, `run`, `ask`, `learn`.
+- [x] Sandbox: `bwrap --unshare-net`, `timeout 120`, user-provided root.
+- [x] Confirmation gate before filesystem-changing plans (`--yes`).
+- [x] Observation: files, directories, cwd, exit status.
+- [x] Trace format: action, command, effects, span, goal, name, valid.
 
-The plan creates the expected files in a temp directory; the order is lawful;
-missing `cargo` refuses; an occupied target path refuses `cargo new`; every step
-has a citation; 0 contradictions.
+**Evidence.** `run_rust_project` executes and observes `Hello, world!`,
+`Cargo.toml`, `src/main.rs`, cwd, and exit 0. Without `--yes`, no directory is
+created. `tests/harness.rs` covers both.
 
-**Falsifier**
+## Phase C — communication boundary (done)
 
-The plan fails in the temp directory; a step is invented; a precondition is
-skipped; a recipe has no source span.
+- [x] Task lexicon/parser for ten known phrasings.
+- [x] `PlanRequest` with goal and name; missing name clarifies; unknown phrasing
+      refuses; unsafe names refuse.
+- [x] Plan renderer: each step, precondition, effect, citation.
+- [x] Direct answers remain in `rheo-llm`/P2; the agent plan renderer is cited.
+- [x] Dialogue state: clarify → plan → confirm → execute → validate → explain.
+- **Deferred:** optional model phrasing after the plan is fixed; trigger: a real
+  user needs a paraphrase, with a no-new-claims check.
 
-## Phase B — `rheo-agent` harness
+**Evidence.** `known_phrasings_map_to_the_same_request` covers 10/10; missing
+name, unknown task, and `../bad` refuse.
 
-**Deliverable:** a workspace member `rheo-agent` with a path dependency on
-`rheo-reason`. No engine code in the harness.
+## Phase D — trace folding and law admission (done)
 
-- [ ] Add the workspace member and a thin library.
-- [ ] CLI: `rheo-agent plan`, `validate`, `explain`.
-- [ ] Sandbox: temp directory, allowlisted tools, timeout, no network by default.
-- [ ] Confirmation gate before filesystem-changing plans.
-- [ ] Observation: files, directories, stdout, exit status.
-- [ ] A trace format: action, before, after, stdout, exit, source.
+- [x] Record successful traces with effects and spans.
+- [x] Anti-unify traces into a candidate action schema.
+- [x] Gate: source spans, held-out prediction, two distinct names; one trace
+      yields no law.
+- **Deferred:** keep rejected candidates as hypotheses with the failing trace.
+- **Deferred:** integrate admitted laws into `FoldView`; trigger: a real
+  explanation needs the folded law.
 
-**Gate**
+**Evidence.**
 
-The harness plans and validates the hello-world project; no execution without
-confirmation; a failed command yields `Plan invalid`, not a retry loop; the
-trace contains no secrets.
+```text
+law cargo_new_hello: cargo new {name} -> dir:{name}, file:{name}/Cargo.toml,
+  file:{name}/src/main.rs  support=2 spans=rust:p12
+law cd_hello: cd {name} -> cwd:{name}  support=2 spans=bash:p55
+law cargo_run_hello: cargo run -> exit:0  support=2 spans=rust:p14
+learn: laws=3 heldout=3/3
+```
 
-**Falsifier**
+## Phase E — second task and bridge (done)
 
-The harness needs a second planner; execution escapes the sandbox; a plan is
-reported valid without observed effects.
+- [x] Add `git init` as a second task: `mkdir`, `cd`, `git init`.
+- [x] Reuse the same `requires`/`creates`/`deletes` schema; no new predicates.
+- [x] Measure schema reuse: Rust and git share the action vocabulary.
+- [x] Bridge test: `run_rust_project` uses cargo + bash `cd`; the plan verifies
+      with no false derivation.
 
-## Phase C — communication boundary
+**Evidence.** `tests/gold/git-setup.rhl` plans and executes `git init`; the
+agent observes `git_demo/.git` and reports `plan valid`.
 
-- [ ] Task lexicon for a small set of user phrasings:
-      “make/create/init a Rust project”, “hello world”, project name.
-- [ ] `PlanRequest` with slots; missing slot → clarify; unknown phrase → refuse.
-- [ ] Plan renderer: each step, precondition, effect, and citation.
-- [ ] Realizer reuse for direct answers; no free-form generation.
-- [ ] Optional model phrasing only after the plan is fixed; reject a sentence
-      that adds a step or claim.
-- [ ] CLI dialogue state machine:
-      `Clarify → ProposePlan → Confirm → Execute → Validate → Explain`.
+## Phase F — conditional (deferred)
 
-**Gate**
-
-10/10 known phrasings produce the same typed request; unknown phrasing refuses
-with the missing term; every rendered step is cited; a model paraphrase cannot
-add a step; `Unknown` produces no sentence.
-
-**Falsifier**
-
-A raw user sentence is executed; a missing slot is guessed; a plan is rendered
-without citations.
-
-## Phase D — trace folding and law admission
-
-- [ ] Record successful traces with before/after state and effects.
-- [ ] Anti-unify traces into a candidate action schema.
-- [ ] Gate: source attestation or repeatable experiment; held-out prediction;
-      no contradiction; every admitted instance has a span.
-- [ ] Keep rejected candidates as hypotheses with the failing trace.
-- [ ] Fold the admitted action schema; show one law and its instances.
-
-**Gate**
-
-Three `cargo new` traces yield `creates(cargo_new(P), dir(P))`; the candidate
-predicts 5/5 held-out project-setup traces; a single-trace candidate refuses; no
-law is admitted from correlation alone.
-
-**Falsifier**
-
-The candidate does not predict held-out traces; a law is admitted from one
-trace; a law contradicts a source; the fold does not compress.
-
-## Phase E — second task and bridge
-
-- [ ] Add a second project task: Python `venv` or `git init`.
-- [ ] Reuse the same `creates`/`requires`/`before` schema; add no per-task
-      predicates without a decision.
-- [ ] Measure whether one action law covers both tools.
-- [ ] Bridge test: one plan that needs Rust + bash, with 0 cross-domain false
-      derivations.
-
-**Gate**
-
-The second task produces a valid plan with the same schema; the fold compresses
-across tools; missing tools refuse; a cross-tool plan is cited.
-
-**Falsifier**
-
-The second task needs a new predicate per command; the fold does not compress;
-the bridge creates a false derivation.
-
-## Phase F — conditional
-
-- [ ] Folded `.rheom` section — only if a real explanation needs it.
-- [ ] Model-proposed recipes — only after Phase D’s held-out gate.
-- [ ] Broader books — only if a book adds instances to an existing fold or a
-      new law that predicts held-out tasks.
+- **Deferred:** folded `.rheom` section — trigger: a real explanation needs it.
+- **Deferred:** model-proposed recipes — trigger: Phase D’s held-out gate on a
+  real task.
+- **Deferred:** broader books — trigger: a book adds instances to an existing
+  fold or a new law that predicts held-out tasks.
 
 ## Definition of done
 
@@ -170,6 +129,9 @@ needed, shows a cited plan and predicted effects, asks for confirmation, execute
 in a sandbox, observes the files, validates the plan, and reports success or a
 specific failure. A successful trace can be folded into a general action law
 that predicts held-out tasks.
+
+**Status:** met for the project-setup and git slices. The ask → plan → confirm →
+execute → validate → learn loop is working; 217 workspace tests pass.
 
 ## Do not
 

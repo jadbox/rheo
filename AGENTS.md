@@ -65,6 +65,7 @@ not "the relevant sections".**
 - [`docs/decisions/0050-fizzbuzz.md`](./docs/decisions/0050-fizzbuzz.md) — naive FizzBuzz has a dead 15 branch; flat reorder costs 47 checks, nested costs 30, both correct.
 - [`docs/decisions/0051-decision-table-optimizer.md`](./docs/decisions/0051-decision-table-optimizer.md) — proof-carrying table optimizer; FizzBuzz 30 checks with proof, access 30 checks on 4 conditions, bounded search.
 - [`docs/decisions/0052-fold-unfold-projection.md`](./docs/decisions/0052-fold-unfold-projection.md) — read-only FoldView and cut; 8 folds/21 rule nodes, 3.28× smaller render, 10k fold in 1.8 ms.
+- [`docs/decisions/0053-agent-system.md`](./docs/decisions/0053-agent-system.md) — first working agent loop: cited plan, sandbox execution, observed effects, trace fold, held-out 3/3; git and Rust slices.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -10,12 +10,14 @@
 //!   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
 //!   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
 //!   rheo-llm check <file.rheom> [--json]
+//!   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
 //!   rheo-llm fold <file.rhl> [--predicate <pred>]
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
+use rheo_reason::plan::Catalog;
 use rheo_reason::realize::realize_answer;
 use rheo_reason::rheom::{parse_rheom, write_rheom};
 use rheo_reason::translator::Lexicon;
@@ -44,6 +46,7 @@ fn run() -> Result<ExitCode, String> {
         Some("rheom") => return rheom_command(&args[1..]),
         Some("check") => return check_command(&args[1..]),
         Some("fold") => return fold_command(&args[1..]),
+        Some("plan") => return plan_command(&args[1..]),
         _ => {}
     }
     if args.is_empty() {
@@ -816,6 +819,58 @@ fn rheom_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn plan_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut path: Option<String> = None;
+    let mut goal: Option<String> = None;
+    let mut max_depth = 6usize;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--goal" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--goal` requires a name".to_string())?;
+                goal = Some(value.clone());
+                index += 2;
+            }
+            "--max-depth" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--max-depth` requires a number".to_string())?;
+                max_depth = value
+                    .parse()
+                    .map_err(|_| "`--max-depth` requires a number".to_string())?;
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`plan` accepts one input file".to_string());
+                }
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`plan` requires a file".to_string())?;
+    let goal = goal.ok_or_else(|| "`plan` requires `--goal`".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
+    let knowledge = evaluate(&program)?;
+    let catalog = Catalog::from_knowledge(&knowledge).map_err(|error| error.to_string())?;
+    let plan = catalog
+        .plan(&goal, max_depth)
+        .map_err(|error| error.to_string())?;
+    print!("{}", plan.render());
+    Ok(ExitCode::SUCCESS)
+}
+
 fn fold_command(args: &[String]) -> Result<ExitCode, String> {
     let mut path: Option<String> = None;
     let mut predicate: Option<String> = None;
@@ -1027,6 +1082,7 @@ Usage:
   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
   rheo-llm check <file.rheom> [--json]
+  rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
 
 Options:
@@ -1038,6 +1094,8 @@ Options:
   --say          emit a cited sentence from a proven atom
   --lexicon      phrase lexicon for --say
   --predicate    fold view: select a head predicate
+  --goal         plan goal name
+  --max-depth    plan search bound
   --assume       branch assumption (ground atom)
   --span         source label for the assumption or retraction
   -o <path>      write the .rheom snapshot

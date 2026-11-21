@@ -1,0 +1,228 @@
+//! Trace learner: fold successful action traces into a candidate law.
+//!
+//! A law is a command template plus observed effect templates. It is admitted
+//! only when at least two distinct project names agree and it predicts a
+//! held-out trace. This is not gradient training; it is schema growth.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedEffect {
+    pub kind: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraceStep {
+    pub action: String,
+    pub command: String,
+    pub effects: Vec<ObservedEffect>,
+    pub span: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trace {
+    pub goal: String,
+    pub name: String,
+    pub valid: bool,
+    pub steps: Vec<TraceStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Law {
+    pub action: String,
+    pub command_template: String,
+    pub effects_template: Vec<ObservedEffect>,
+    pub support: usize,
+    pub spans: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnReport {
+    pub laws: Vec<Law>,
+    pub heldout_ok: usize,
+    pub heldout_total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TraceError {
+    MissingGoal,
+    MissingName,
+    BadLine(String),
+    BadEffect(String),
+}
+
+impl fmt::Display for TraceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingGoal => write!(f, "trace has no goal"),
+            Self::MissingName => write!(f, "trace has no name"),
+            Self::BadLine(line) => write!(f, "bad trace line: {line}"),
+            Self::BadEffect(effect) => write!(f, "bad effect: {effect}"),
+        }
+    }
+}
+
+impl Trace {
+    pub fn parse(input: &str) -> Result<Self, TraceError> {
+        let mut goal = None;
+        let mut name = None;
+        let mut valid = false;
+        let mut steps = Vec::new();
+        for line in input.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            match fields.first().copied() {
+                Some("goal") if fields.len() == 2 => goal = Some(fields[1].to_string()),
+                Some("name") if fields.len() == 2 => name = Some(fields[1].to_string()),
+                Some("valid") if fields.len() == 2 => valid = fields[1] == "1",
+                Some("step") if fields.len() == 5 => {
+                    let effects = fields[3]
+                        .split('|')
+                        .filter(|effect| !effect.is_empty())
+                        .map(|effect| {
+                            let (kind, value) = effect
+                                .split_once(':')
+                                .ok_or_else(|| TraceError::BadEffect(effect.to_string()))?;
+                            Ok(ObservedEffect {
+                                kind: kind.to_string(),
+                                value: value.to_string(),
+                            })
+                        })
+                        .collect::<Result<Vec<_>, TraceError>>()?;
+                    steps.push(TraceStep {
+                        action: fields[1].to_string(),
+                        command: fields[2].to_string(),
+                        effects,
+                        span: fields[4].to_string(),
+                    });
+                }
+                _ => return Err(TraceError::BadLine(line.to_string())),
+            }
+        }
+        Ok(Self {
+            goal: goal.ok_or(TraceError::MissingGoal)?,
+            name: name.ok_or(TraceError::MissingName)?,
+            valid,
+            steps,
+        })
+    }
+
+    pub fn render(&self) -> String {
+        let mut text = format!(
+            "# rheo-agent trace v1\ngoal\t{}\nname\t{}\nvalid\t{}\n",
+            self.goal,
+            self.name,
+            if self.valid { "1" } else { "0" }
+        );
+        for step in &self.steps {
+            let effects = step
+                .effects
+                .iter()
+                .map(|effect| format!("{}:{}", effect.kind, effect.value))
+                .collect::<Vec<_>>()
+                .join("|");
+            text.push_str(&format!(
+                "step\t{}\t{}\t{}\t{}\n",
+                step.action, step.command, effects, step.span
+            ));
+        }
+        text
+    }
+}
+
+fn template(value: &str, name: &str) -> String {
+    value.replace(name, "{name}")
+}
+
+fn step_law(name: &str, step: &TraceStep) -> Law {
+    Law {
+        action: step.action.clone(),
+        command_template: template(&step.command, name),
+        effects_template: step
+            .effects
+            .iter()
+            .map(|effect| ObservedEffect {
+                kind: effect.kind.clone(),
+                value: template(&effect.value, name),
+            })
+            .collect(),
+        support: 0,
+        spans: BTreeSet::new(),
+    }
+}
+
+pub fn learn(traces: &[Trace]) -> Vec<Law> {
+    let mut groups: BTreeMap<String, Vec<(&str, &TraceStep)>> = BTreeMap::new();
+    for trace in traces.iter().filter(|trace| trace.valid) {
+        for step in &trace.steps {
+            groups
+                .entry(step.action.clone())
+                .or_default()
+                .push((&trace.name, step));
+        }
+    }
+    let mut laws = Vec::new();
+    for (action, instances) in groups {
+        let names: BTreeSet<&str> = instances.iter().map(|(name, _)| *name).collect();
+        if names.len() < 2 {
+            continue;
+        }
+        let first = instances[0];
+        let candidate = step_law(first.0, first.1);
+        if instances
+            .iter()
+            .all(|(name, step)| step_law(name, step) == candidate)
+        {
+            let mut law = candidate;
+            law.support = instances.len();
+            law.spans = instances
+                .iter()
+                .map(|(_, step)| step.span.clone())
+                .collect();
+            law.action = action;
+            laws.push(law);
+        }
+    }
+    laws
+}
+
+pub fn predict(law: &Law, name: &str) -> (String, Vec<ObservedEffect>) {
+    let command = law.command_template.replace("{name}", name);
+    let effects = law
+        .effects_template
+        .iter()
+        .map(|effect| ObservedEffect {
+            kind: effect.kind.clone(),
+            value: effect.value.replace("{name}", name),
+        })
+        .collect();
+    (command, effects)
+}
+
+pub fn learn_with_heldout(traces: &[Trace], heldout: &[Trace]) -> LearnReport {
+    let laws = learn(traces);
+    let mut heldout_ok = 0usize;
+    let mut heldout_total = 0usize;
+    for trace in heldout.iter().filter(|trace| trace.valid) {
+        for step in &trace.steps {
+            let Some(law) = laws.iter().find(|law| law.action == step.action) else {
+                continue;
+            };
+            heldout_total += 1;
+            let (command, effects) = predict(law, &trace.name);
+            if command == step.command && effects == step.effects {
+                heldout_ok += 1;
+            }
+        }
+    }
+    LearnReport {
+        laws,
+        heldout_ok,
+        heldout_total,
+    }
+}

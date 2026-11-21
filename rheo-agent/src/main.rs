@@ -1,0 +1,367 @@
+//! `rheo-agent`: a thin, sandboxed harness over the rheo-reason planner.
+//!
+//! The harness does not reason. It asks `rheo-reason` for a plan, shows the
+//! cited steps, executes them in a sandbox after confirmation, and compares the
+//! predicted effects with the observed state.
+
+mod intent;
+
+use rheo_reason::plan::{Catalog, Observation, Plan};
+use rheo_reason::trace::{ObservedEffect, Trace, TraceStep};
+use rheo_reason::{evaluate, parse_program};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const CATALOG: &str = include_str!("../../tests/gold/project-setup.rhl");
+
+fn usage() {
+    println!(
+        "rheo-agent
+Usage:
+  rheo-agent plan <catalog.rhl> --goal <name> [--max-depth <n>]
+  rheo-agent run  <catalog.rhl> --goal <name> --root <dir> --yes [--max-depth <n>]
+  rheo-agent ask  \"<request>\" --root <dir> [--yes] [--max-depth <n>] [--trace <file>]
+  rheo-agent learn <trace...> [--heldout <trace>]
+
+`run` and `ask` execute only with --yes, in the given root directory."
+    );
+}
+
+fn catalog_from_source(source: &str, label: &str) -> Result<Catalog, String> {
+    let program = parse_program(source).map_err(|error| format!("{label}: {error}"))?;
+    let knowledge = evaluate(&program).map_err(|error| error.to_string())?;
+    Catalog::from_knowledge(&knowledge).map_err(|error| error.to_string())
+}
+
+fn load_catalog(path: &str) -> Result<Catalog, String> {
+    let input = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    catalog_from_source(&input, path)
+}
+
+fn observe(
+    root: &Path,
+    observed: &Observation,
+    cwd: &Path,
+    last_exit: Option<i32>,
+) -> Result<bool, String> {
+    match observed.kind.as_str() {
+        "dir" => Ok(root.join(&observed.value).is_dir()),
+        "file" => Ok(root.join(&observed.value).is_file()),
+        "cwd" => Ok(cwd == root.join(&observed.value)),
+        "exit" => Ok(last_exit == observed.value.parse::<i32>().ok()),
+        other => Err(format!("unknown observation kind `{other}`")),
+    }
+}
+
+fn execute(
+    root: &Path,
+    catalog: &Catalog,
+    plan: &Plan,
+    goal: &str,
+    name: &str,
+) -> Result<(bool, Trace), String> {
+    std::fs::create_dir_all(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    let mut cwd = root.to_path_buf();
+    let mut last_exit: Option<i32> = Some(0);
+    let mut valid = true;
+    let mut trace_steps = Vec::new();
+    for (index, step) in plan.steps.iter().enumerate() {
+        println!("{}. {}  [{}]", index + 1, step.command, step.span);
+        if let Some(target) = step.command.strip_prefix("cd ") {
+            cwd = cwd.join(target.trim());
+            if !cwd.is_dir() {
+                println!("   cd target does not exist: {}", cwd.display());
+                valid = false;
+                trace_steps.push(TraceStep {
+                    action: step.action.clone(),
+                    command: step.command.clone(),
+                    effects: Vec::new(),
+                    span: step.span.clone(),
+                });
+                break;
+            }
+            println!("   cwd: {}", cwd.display());
+        } else {
+            let output = Command::new("timeout")
+                .arg("120")
+                .arg("bwrap")
+                .arg("--unshare-net")
+                .arg("--dev-bind")
+                .arg("/")
+                .arg("/")
+                .arg("--chdir")
+                .arg(&cwd)
+                .arg("bash")
+                .arg("-c")
+                .arg(&step.command)
+                .output()
+                .map_err(|error| format!("{}: {error}", step.command))?;
+            let code = output.status.code().unwrap_or(1);
+            last_exit = Some(code);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if !stdout.trim().is_empty() {
+                println!("   stdout: {}", stdout.trim());
+            }
+            if !stderr.trim().is_empty() {
+                println!("   stderr: {}", stderr.trim());
+            }
+            println!("   exit: {code}");
+            if code != 0 {
+                valid = false;
+            }
+        }
+        let mut effects = Vec::new();
+        for condition in &step.creates {
+            let Some(observed) = catalog.observations.get(condition) else {
+                println!("   observe {condition}: no observation declared");
+                valid = false;
+                continue;
+            };
+            let seen = observe(root, observed, &cwd, last_exit)?;
+            println!(
+                "   observe {condition} ({} {}): {}",
+                observed.kind,
+                observed.value,
+                if seen { "yes" } else { "no" }
+            );
+            if seen {
+                effects.push(ObservedEffect {
+                    kind: observed.kind.clone(),
+                    value: observed.value.clone(),
+                });
+            } else {
+                valid = false;
+            }
+        }
+        trace_steps.push(TraceStep {
+            action: step.action.clone(),
+            command: step.command.clone(),
+            effects,
+            span: step.span.clone(),
+        });
+        if !valid {
+            break;
+        }
+    }
+    Ok((
+        valid,
+        Trace {
+            goal: goal.to_string(),
+            name: name.to_string(),
+            valid,
+            steps: trace_steps,
+        },
+    ))
+}
+
+fn learn_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut files = Vec::new();
+    let mut heldout_path: Option<String> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-agent learn <trace...> [--heldout <trace>]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--heldout" => {
+                heldout_path = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--heldout` requires a trace".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                files.push(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    if files.is_empty() {
+        return Err("`learn` requires at least one trace".to_string());
+    }
+    let mut traces = Vec::new();
+    for file in &files {
+        let input = std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+        traces.push(Trace::parse(&input).map_err(|error| error.to_string())?);
+    }
+    let mut heldout = Vec::new();
+    if let Some(path) = &heldout_path {
+        let input = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+        heldout.push(Trace::parse(&input).map_err(|error| error.to_string())?);
+    }
+    let report = rheo_reason::trace::learn_with_heldout(&traces, &heldout);
+    for law in &report.laws {
+        let effects = law
+            .effects_template
+            .iter()
+            .map(|effect| format!("{}:{}", effect.kind, effect.value))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!(
+            "law {}: {} -> {}  support={} spans={}",
+            law.action,
+            law.command_template,
+            effects,
+            law.support,
+            law.spans.iter().cloned().collect::<Vec<_>>().join(",")
+        );
+    }
+    println!(
+        "learn: laws={} heldout={}/{}",
+        report.laws.len(),
+        report.heldout_ok,
+        report.heldout_total
+    );
+    if report.laws.is_empty()
+        || (report.heldout_total > 0 && report.heldout_ok != report.heldout_total)
+    {
+        Ok(ExitCode::from(1))
+    } else {
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("rheo-agent: {message}");
+            ExitCode::from(3)
+        }
+    }
+}
+
+fn run() -> Result<ExitCode, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(mode) = args.first().map(String::as_str) else {
+        usage();
+        return Ok(ExitCode::SUCCESS);
+    };
+    if mode == "-h" || mode == "--help" {
+        usage();
+        return Ok(ExitCode::SUCCESS);
+    }
+    if mode == "learn" {
+        return learn_command(&args[1..]);
+    }
+    if mode != "plan" && mode != "run" && mode != "ask" {
+        return Err(format!("unknown command `{mode}`"));
+    }
+    let mut path: Option<String> = None;
+    let mut goal: Option<String> = None;
+    let mut request: Option<String> = None;
+    let mut root: Option<PathBuf> = None;
+    let mut trace_path: Option<String> = None;
+    let mut confirmed = false;
+    let mut max_depth = 6usize;
+    let mut index = 1usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--goal" => {
+                goal = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--goal` requires a name".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--root" => {
+                root = Some(PathBuf::from(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--root` requires a path".to_string())?,
+                ));
+                index += 2;
+            }
+            "--max-depth" => {
+                max_depth = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--max-depth` requires a number".to_string())?
+                    .parse()
+                    .map_err(|_| "`--max-depth` requires a number".to_string())?;
+                index += 2;
+            }
+            "--trace" => {
+                trace_path = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--trace` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--yes" => {
+                confirmed = true;
+                index += 1;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if mode == "ask" {
+                    if request.is_some() {
+                        return Err("expected one request".to_string());
+                    }
+                    request = Some(value.to_string());
+                } else {
+                    if path.is_some() {
+                        return Err("expected one catalog file".to_string());
+                    }
+                    path = Some(value.to_string());
+                }
+                index += 1;
+            }
+        }
+    }
+    let (catalog, goal, name) = if mode == "ask" {
+        let request = request.ok_or_else(|| "missing request".to_string())?;
+        let request = intent::parse(&request).map_err(|error| match error {
+            intent::IntentError::MissingName => {
+                "I need a project name; try `called hello_world`.".to_string()
+            }
+            intent::IntentError::Unknown => "I do not have a law for that request.".to_string(),
+            intent::IntentError::BadName(name) => {
+                format!(
+                    "invalid project name `{name}`; use lowercase letters, digits, `_`, or `-`."
+                )
+            }
+        })?;
+        let source = CATALOG.replace("hello_world", &request.name);
+        let catalog = catalog_from_source(&source, "project-setup")?;
+        (catalog, request.goal, request.name)
+    } else {
+        let path = path.ok_or_else(|| "missing catalog file".to_string())?;
+        let goal = goal.ok_or_else(|| "missing `--goal`".to_string())?;
+        (load_catalog(&path)?, goal, "hello_world".to_string())
+    };
+    let plan = catalog
+        .plan(&goal, max_depth)
+        .map_err(|error| error.to_string())?;
+    if mode == "plan" {
+        print!("{}", plan.render());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let root = root.ok_or_else(|| "`run` requires `--root`".to_string())?;
+    println!("sandbox: {}", root.display());
+    print!("{}", plan.render());
+    if !confirmed {
+        println!("confirmation required; rerun with --yes");
+        return Ok(ExitCode::from(1));
+    }
+    let (valid, trace) = execute(&root, &catalog, &plan, &goal, &name)?;
+    if let Some(path) = &trace_path {
+        std::fs::write(path, trace.render()).map_err(|error| format!("{path}: {error}"))?;
+        println!("trace: {path}");
+    }
+    if valid {
+        println!("plan valid: all predicted effects observed");
+        Ok(ExitCode::SUCCESS)
+    } else {
+        println!("plan invalid: predicted effects were not observed");
+        Ok(ExitCode::from(2))
+    }
+}

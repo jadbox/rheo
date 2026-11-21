@@ -1,0 +1,148 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/gold/project-setup.rhl")
+}
+
+fn sandbox(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("rheo-agent-test-{name}-{}", std::process::id()))
+}
+
+#[test]
+fn plan_is_cited_and_run_is_validated() {
+    let root = sandbox("run");
+    let _ = std::fs::remove_dir_all(&root);
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let output = Command::new(binary)
+        .arg("run")
+        .arg(fixture())
+        .arg("--goal")
+        .arg("run_rust_project")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("agent runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("cargo new hello_world  [rust:p12]"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("cd hello_world  [bash:p55]"), "{stdout}");
+    assert!(stdout.contains("cargo run  [rust:p14]"), "{stdout}");
+    assert!(
+        stdout.contains("observe c_ran_hello (exit 0): yes"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("plan valid: all predicted effects observed"),
+        "{stdout}"
+    );
+    assert!(root.join("hello_world/Cargo.toml").is_file());
+    assert!(root.join("hello_world/src/main.rs").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn run_without_confirmation_does_not_execute() {
+    let root = sandbox("confirm");
+    let _ = std::fs::remove_dir_all(&root);
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let output = Command::new(binary)
+        .arg("run")
+        .arg(fixture())
+        .arg("--goal")
+        .arg("init_rust_project")
+        .arg("--root")
+        .arg(&root)
+        .output()
+        .expect("agent runs");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!root.join("hello_world").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ask_hello_world_requires_confirmation_then_runs_named_project() {
+    let root = sandbox("ask");
+    let _ = std::fs::remove_dir_all(&root);
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let request =
+        "write a bash command that initializes a new folder for a hello world Rust project";
+    let pending = Command::new(binary)
+        .arg("ask")
+        .arg(request)
+        .arg("--root")
+        .arg(&root)
+        .output()
+        .expect("ask runs");
+    assert_eq!(pending.status.code(), Some(1));
+    assert!(!root.join("hello_world").exists());
+
+    let run = Command::new(binary)
+        .arg("ask")
+        .arg("run a rust project called demo")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("ask run");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("cargo new demo  [rust:p12]"), "{stdout}");
+    assert!(
+        stdout.contains("plan valid: all predicted effects observed"),
+        "{stdout}"
+    );
+    assert!(root.join("demo/Cargo.toml").is_file());
+    assert!(root.join("demo/src/main.rs").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn traces_fold_into_a_law_and_predict_heldout() {
+    let root = sandbox("learn");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("sandbox");
+    let binary = env!("CARGO_BIN_EXE_rheo-agent");
+    let mut traces = Vec::new();
+    for name in ["demo", "alpha", "beta"] {
+        let trace = root.join(format!("{name}.trace"));
+        let output = Command::new(binary)
+            .arg("ask")
+            .arg(format!("run a rust project called {name}"))
+            .arg("--root")
+            .arg(&root)
+            .arg("--yes")
+            .arg("--trace")
+            .arg(&trace)
+            .output()
+            .expect("agent ask");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(trace.is_file());
+        traces.push(trace);
+    }
+    let learn = Command::new(binary)
+        .arg("learn")
+        .arg(&traces[0])
+        .arg(&traces[1])
+        .arg("--heldout")
+        .arg(&traces[2])
+        .output()
+        .expect("agent learn");
+    let stdout = String::from_utf8_lossy(&learn.stdout);
+    assert_eq!(learn.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("law cargo_new_hello: cargo new {name}"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("heldout=3/3"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&root);
+}

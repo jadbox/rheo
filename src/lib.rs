@@ -22,6 +22,7 @@ mod join;
 pub mod json;
 pub mod measure;
 mod overlay;
+pub mod plan;
 pub mod proof;
 pub mod realize;
 pub mod reason;
@@ -29,6 +30,7 @@ pub mod retrieval;
 pub mod rheom;
 pub mod syntax;
 pub mod table;
+pub mod trace;
 pub mod translator;
 
 pub use aliases::TermAliases;

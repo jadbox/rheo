@@ -96,6 +96,10 @@ Minimum set:
 | `tests/fizzbuzz.rs` | FizzBuzz decision logic: 91 facts, 19 rules, 16 queries; naive 15 branch is dead; checks naive 41, flat reorder 47, nested 30; 15/15 equivalence. |
 | `tests/table_optimizer.rs` | Proof-carrying table optimizer: FizzBuzz 30 checks with proof (8 candidates); access 30 on 4 conditions (282 candidates); incomplete and bound-exceeded inputs refuse. |
 | `tests/fold_view.rs` | Fold/unfold proof view: every rule node in exactly one fold; Rust 8 folds/21 nodes, 1280 vs 4201 render bytes; Dzogchen 3 folds/23 nodes; 10k chain 9999 instances in ~1.8 ms; predicate/query cuts verify; CLI cut. |
+| `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
+| `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
+| `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
+| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, and trace learn 3/3. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -711,6 +715,32 @@ rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
 ```
 
 See [`decisions/0048-voice-coverage.md`](./decisions/0048-voice-coverage.md).
+
+## Agent system (Phase A–E)
+
+`rheo-agent` is a workspace member over `rheo-reason`. The first slice is
+project setup: a cited plan, a confirmation gate, sandboxed execution, observed
+effects, and trace folding.
+
+```text
+$ cargo run -p rheo-agent -- ask "run a rust project called demo" --root /tmp/demo --yes
+...
+Hello, world!
+observe c_ran_hello (exit 0): yes
+plan valid: all predicted effects observed
+```
+
+```text
+$ cargo run -p rheo-agent -- learn demo.trace alpha.trace --heldout beta.trace
+law cargo_new_hello: cargo new {name} -> dir:{name}, file:{name}/Cargo.toml,
+  file:{name}/src/main.rs  support=2 spans=rust:p12
+law cd_hello: cd {name} -> cwd:{name}  support=2 spans=bash:p55
+law cargo_run_hello: cargo run -> exit:0  support=2 spans=rust:p14
+learn: laws=3 heldout=3/3
+```
+
+The git slice reuses the same schema with `mkdir`, `cd`, `git init`. See
+[`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md).
 
 ## Fold/unfold view (Phase 9)
 

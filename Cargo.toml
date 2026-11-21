@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "rheo-agent"]
+resolver = "2"
+
 [package]
 name = "rheo-reason"
 default-run = "rheo-llm"
