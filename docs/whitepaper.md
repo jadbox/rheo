@@ -589,8 +589,11 @@ then local), so a base premise and a branch premise resolve in one proof. The
 matcher drives each rule join from the delta and resolves other literals through
 the base or delta index. Answers, open queries, contradictions, state,
 pointwise, and proof hashes merge the two. The base is borrowed immutably, so
-shared pages cannot alias mutable state. `BranchView::materialize()` still
-builds the full snapshot for callers that need one.
+shared pages cannot alias mutable state. The base closure and the overlay share
+`Match`, `Guard`, `extend_match`, and `unify` in `src/join.rs`; the remaining
+duplicate is the matcher loop, guarded by the 1,732-answer differential test.
+`BranchView::materialize()` still builds the full snapshot for callers that
+need one.
 
 Retractions, negative assumptions, and stratified negation stay on the full
 snapshot path: removal and absence repair need tombstones and rederivation,
