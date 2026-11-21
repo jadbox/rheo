@@ -140,7 +140,7 @@ a measured win.
 The atom-sharing slices now cover the fact map, predicate/argument indexes,
 proof nodes/roots, and seeds. 10k peak RSS is **62.8–64.7 MB** (from
 87.6–89.9 MB), with identical state/proof hashes, byte-identical `.rheom`
-round-trips, selective p95 **0.42–0.95 µs**, and broad p95 **9.6–10.0 ms**. The
+round-trips, selective p95 **0.42–1.00 µs**, and broad p95 **9.5–10.0 ms**. The
 50 MB gate is still open; the remaining duplication is in the parsed `Program`
 and per-atom predicate/argument/span strings. This is an encoding change, not a
 semantic one.
