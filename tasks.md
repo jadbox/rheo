@@ -1077,12 +1077,12 @@ One join, one candidate, one ledger.
   are private; `Clause::admitted` is the trusted constructor; `candidate` is
   module-private; `admit` is the only path to `Observed`; accessors are
   read-only. No answer or hash change; 171 tests green.
-- [ ] **P0 — One join kernel.** *Partial:* `Match`, `Guard`, `extend_match`,
-  and `unify` now live in `src/join.rs`; `overlay.rs` no longer has a second
-  `OverlayMatch`/`extend`. The duplicate `match_rule` loop remains. Next:
-  share the loop over base/delta/composite fact indexes; delete `match_rule`.
-  Gate: all state/pointwise/proof hashes equal; the 60-program, 1,732-answer
-  differential stays green.
+- [x] **P0 — One join kernel.** `Match`, `Guard`, `extend_match`, and `unify`
+  live in `src/join.rs`; `join::match_body` is the one loop over a
+  `MatchView`. `overlay.rs` implements the view and no longer has a duplicate
+  `match_rule`. Gate: all state/pointwise/proof hashes equal; the 60-program,
+  **1,732**-answer differential stays green. (The `.rheom` verifier keeps its
+  independent rule check; a verifier is not an execution path.)
 - [ ] **P2 — Typed errors and invariants.** Add `EngineError`; return it from
   evaluation/retraction; audit production `expect`s and convert invariant
   violations to checked errors at the public boundary. Keep `ParseError`
@@ -1347,6 +1347,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P0 one join kernel: `src/join.rs` owns `Match`, `Guard`, `extend_match`, `unify`, and `match_body`; `BaseView` and `OverlayView` are the only fact/proof views; overlay's duplicate `match_rule` is deleted. `tests/branch_random.rs`: **60 trials, 24 shared views, 1,732 ground answers**; `tests/branch_shared.rs` 7/7; 1k join **11.98 ms**, 10k join **98.72 ms**, open p95 **395 ns**; full suite **171**. |
 | 2026-11-21 | Dzogchen lexicon ablation: remove five values (`c_outer_purity`, `c_inner_equalness`, `c_outer_vase_empowerment`, `c_inner_secret_empowerment`, `f_five_families`) from every predicate role; **11 affected records refuse**, **29 unaffected stay exact**, **5 original refusals** still refuse, **0 false accepts**, spans **29/29**; restored baseline **45/45**. `tests/dzogchen_ablation.rs`; **171 tests** (64 unit + 107 integration). Safety gate, not vocabulary recovery. |
 | 2026-11-21 | Dzogchen outer/inner tantras: engine **40 facts + 3 rules + 22 queries**, **9 observed / 6 inferred / 7 unknown / 0 contradictions**, **43/43** page spans; translator gold **45 records** (40 positive, 5 refusals), P=R=F1=**1.0000**, exact **40/40**, refusals **5/5**, false accepts **0**, spans **40/40**, basis **40/40** on the cited page; page split dev **6/6** + 4/4, held-out **34/34** + 1/1, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_outer_inner.rs`, `tests/dzogchen_outer_inner_translator.rs`; **170 tests** (64 unit + 106 integration). |
 | 2026-11-21 | Dzogchen continuum / two stages: engine **36 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **39/39** page spans; translator gold **41 records** (36 positive, 5 refusals), P=R=F1=**1.0000**, exact **36/36**, refusals **5/5**, false accepts **0**, spans **36/36**, basis **36/36** on the cited page; page split dev **25/25** + 1/1, held-out **11/11** + 4/4, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_continuum.rs`, `tests/dzogchen_continuum_translator.rs`; **168 tests** (64 unit + 104 integration). |

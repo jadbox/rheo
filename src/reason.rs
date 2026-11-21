@@ -6,8 +6,8 @@
 use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
-use crate::complex::{Complex, Tier};
-use crate::join::{Guard, Match, extend_match, unify};
+use crate::complex::{Complex, FactSupport, Tier};
+use crate::join::{Guard, Match, MatchView, match_body, unify};
 use crate::overlay::Overlay;
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
 use crate::syntax::{Atom, Interval, Program, Span, Term};
@@ -687,14 +687,11 @@ impl Knowledge {
                         Propagation::On => ground_guards(rule, &complex, &proofs)?,
                         Propagation::Off => Vec::new(),
                     };
-                    let matches = match_body(
-                        &rule.body,
-                        &complex,
-                        &proofs,
-                        None,
-                        &guards,
-                        &mut join_nodes,
-                    )?;
+                    let view = BaseView {
+                        complex: &complex,
+                        proofs: &proofs,
+                    };
+                    let matches = match_body(&rule.body, &view, None, &guards, &mut join_nodes)?;
                     for matched in matches {
                         if apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
                             .is_some()
@@ -1374,8 +1371,11 @@ fn derive(
                 continue;
             };
             join_nodes += 1;
-            let matches = expand_guards(vec![Match::default()], guards, &mut join_nodes);
-            let matches = apply_negatives(matches, &rule.body, &complex)?;
+            let view = BaseView {
+                complex: &complex,
+                proofs: &proofs,
+            };
+            let matches = match_body(&rule.body, &view, None, guards, &mut join_nodes)?;
             for matched in matches {
                 if let Some(item) =
                     apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
@@ -1400,10 +1400,13 @@ fn derive(
                     {
                         continue;
                     }
+                    let view = BaseView {
+                        complex: &complex,
+                        proofs: &proofs,
+                    };
                     let matches = match_body(
                         &rule.body,
-                        &complex,
-                        &proofs,
+                        &view,
                         Some((stratum_delta.as_slice(), position)),
                         guards,
                         &mut join_nodes,
@@ -1538,52 +1541,6 @@ fn apply_rule_match(
     })
 }
 
-fn expand_guards(mut matches: Vec<Match>, guards: &[Guard], nodes: &mut usize) -> Vec<Match> {
-    for guard in guards {
-        if let [(interval, node)] = guard.intervals.as_slice() {
-            // The common case: one support interval. Narrow the existing
-            // binding in place; no new join node is materialized.
-            matches.retain_mut(|state| {
-                let merged = match &state.interval {
-                    None => Some(interval.clone()),
-                    Some(existing) => existing.intersect(interval),
-                };
-                let Some(merged) = merged else {
-                    return false;
-                };
-                state.interval = Some(merged);
-                state.premises.push(*node);
-                true
-            });
-            continue;
-        }
-        let mut next = Vec::with_capacity(matches.len());
-        for state in &matches {
-            for (interval, node) in &guard.intervals {
-                let merged = match &state.interval {
-                    None => Some(interval.clone()),
-                    Some(existing) => existing.intersect(interval),
-                };
-                let Some(merged) = merged else {
-                    continue;
-                };
-                let mut premises = state.premises.clone();
-                premises.push(*node);
-                next.push(Match {
-                    binding: state.binding.clone(),
-                    premises,
-                    interval: Some(merged),
-                    predicted: state.predicted,
-                    hypothetical: state.hypothetical,
-                });
-                *nodes += 1;
-            }
-        }
-        matches = next;
-    }
-    matches
-}
-
 fn candidates_for<'a>(
     complex: &'a Complex,
     atom: &Atom,
@@ -1609,126 +1566,67 @@ fn candidates_for<'a>(
     best.unwrap_or_else(|| complex.candidates(&atom.pred, atom.args.len()))
 }
 
-fn match_body(
-    body: &[Atom],
-    complex: &Complex,
-    proofs: &ProofGraph,
-    delta: Option<(&[(GroundAtom, Interval)], usize)>,
-    guards: &[Guard],
-    nodes: &mut usize,
-) -> Result<Vec<Match>, String> {
-    *nodes += 1;
-    let mut matches = vec![Match::default()];
-    // The delta atom drives the join: put it first so the other atoms are
-    // bound-variable index lookups instead of a delta x predicate cross-product.
-    // Guarded literals are static and never drive a delta.
-    let guard_positions: BTreeSet<usize> = guards.iter().map(|guard| guard.position).collect();
-    let mut order: Vec<usize> = (0..body.len())
-        .filter(|position| !body[*position].negated)
-        .filter(|position| !guard_positions.contains(position))
-        .collect();
-    if let Some((_, delta_position)) = delta {
-        if body[delta_position].negated || guard_positions.contains(&delta_position) {
-            return Ok(Vec::new());
-        }
-        order.retain(|&position| position != delta_position);
-        order.insert(0, delta_position);
-    }
-
-    for position in order {
-        let atom = &body[position];
-        let delta_here = match delta {
-            Some((delta_facts, delta_position)) if delta_position == position => Some(delta_facts),
-            _ => None,
-        };
-        let mut next = Vec::new();
-        for current in &matches {
-            if let Some(delta_facts) = delta_here {
-                for (fact, interval) in delta_facts {
-                    if fact.negated || fact.pred != atom.pred || fact.args.len() != atom.args.len()
-                    {
-                        continue;
-                    }
-                    let Some(binding) = unify(atom, fact, &current.binding) else {
-                        continue;
-                    };
-                    let node = proofs.root(fact, interval).ok_or_else(|| {
-                        format!("no proof root for `{}` at {interval}", fact.key())
-                    })?;
-                    let premise_tier = complex
-                        .get(fact)
-                        .map(|support| support.tier)
-                        .unwrap_or(Tier::Hypothetical);
-                    if let Some(matched) =
-                        extend_match(current, binding, interval, node, premise_tier)
-                    {
-                        next.push(matched);
-                        *nodes += 1;
-                    }
-                }
-            } else {
-                for fact in candidates_for(complex, atom, &current.binding) {
-                    if fact.negated {
-                        continue;
-                    }
-                    let Some(binding) = unify(atom, fact, &current.binding) else {
-                        continue;
-                    };
-                    let support = complex.get(fact).expect("indexed fact exists");
-                    let premise_tier = support.tier;
-                    for interval in &support.intervals {
-                        let node = proofs.root(fact, interval).ok_or_else(|| {
-                            format!("no proof root for `{}` at {interval}", fact.key())
-                        })?;
-                        if let Some(matched) =
-                            extend_match(current, binding.clone(), interval, node, premise_tier)
-                        {
-                            next.push(matched);
-                            *nodes += 1;
-                        }
-                    }
-                }
-            }
-        }
-        matches = next;
-        if matches.is_empty() {
-            break;
-        }
-    }
-    let matches = expand_guards(matches, guards, nodes);
-    apply_negatives(matches, body, complex)
+struct BaseView<'a> {
+    complex: &'a Complex,
+    proofs: &'a ProofGraph,
 }
 
-/// Stratified negation-as-failure. A negative literal holds only when its
-/// positive atom has no support in the lower-stratum complex. The absence is
-/// global to the complex, not a per-interval complement; the derived interval
-/// is the positive premises' intersection.
-fn apply_negatives(
-    matches: Vec<Match>,
-    body: &[Atom],
-    complex: &Complex,
-) -> Result<Vec<Match>, String> {
-    let negatives: Vec<&Atom> = body.iter().filter(|atom| atom.negated).collect();
-    if negatives.is_empty() {
-        return Ok(matches);
-    }
-    let mut out = Vec::with_capacity(matches.len());
-    for matched in matches {
-        let mut keep = true;
-        for atom in negatives.iter().copied() {
-            let grounded = ground(atom, &matched.binding)
-                .ok_or_else(|| format!("negative literal `{}` is not ground", atom.pred))?;
-            let positive = grounded.negated();
-            if complex.get(&positive).is_some() {
-                keep = false;
-                break;
+struct BaseEntries<'a> {
+    support: &'a FactSupport,
+    proofs: &'a ProofGraph,
+    fact: &'a GroundAtom,
+    index: usize,
+}
+
+impl Iterator for BaseEntries<'_> {
+    type Item = (Interval, NodeId, Tier);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some(interval) = self.support.intervals.get(self.index) {
+            self.index += 1;
+            if let Some(node) = self.proofs.root(self.fact, interval) {
+                return Some((interval.clone(), node, self.support.tier));
             }
         }
-        if keep {
-            out.push(matched);
+        None
+    }
+}
+
+impl MatchView for BaseView<'_> {
+    type Candidates<'a>
+        = std::iter::Cloned<std::slice::Iter<'a, Arc<GroundAtom>>>
+    where
+        Self: 'a;
+    type Entries<'a>
+        = BaseEntries<'a>
+    where
+        Self: 'a;
+
+    fn candidates<'a>(
+        &'a self,
+        atom: &Atom,
+        binding: &BTreeMap<String, String>,
+    ) -> Self::Candidates<'a> {
+        candidates_for(self.complex, atom, binding).iter().cloned()
+    }
+
+    fn entries<'a>(&'a self, fact: &'a GroundAtom) -> Self::Entries<'a> {
+        BaseEntries {
+            support: self.complex.get(fact).expect("indexed fact exists"),
+            proofs: self.proofs,
+            fact,
+            index: 0,
         }
     }
-    Ok(out)
+
+    fn entry(&self, fact: &GroundAtom, interval: &Interval) -> Option<(NodeId, Tier)> {
+        let support = self.complex.get(fact)?;
+        Some((self.proofs.root(fact, interval)?, support.tier))
+    }
+
+    fn contains(&self, atom: &GroundAtom) -> bool {
+        self.complex.get(atom).is_some()
+    }
 }
 
 #[cfg(test)]

@@ -590,10 +590,10 @@ matcher drives each rule join from the delta and resolves other literals through
 the base or delta index. Answers, open queries, contradictions, state,
 pointwise, and proof hashes merge the two. The base is borrowed immutably, so
 shared pages cannot alias mutable state. The base closure and the overlay share
-`Match`, `Guard`, `extend_match`, and `unify` in `src/join.rs`; the remaining
-duplicate is the matcher loop, guarded by the 1,732-answer differential test.
-`BranchView::materialize()` still builds the full snapshot for callers that
-need one.
+`Match`, `Guard`, `extend_match`, `unify`, and `match_body` in `src/join.rs`;
+`BaseView` and `OverlayView` supply the facts and proof entries. The
+1,732-answer differential test guards the shared kernel. `BranchView::materialize()`
+still builds the full snapshot for callers that need one.
 
 Retractions, negative assumptions, and stratified negation stay on the full
 snapshot path: removal and absence repair need tombstones and rederivation,

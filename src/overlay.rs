@@ -12,7 +12,7 @@
 use crate::canonical::{GroundAtom, fnv1a64, ground};
 use crate::compaction::CanonicalRule;
 use crate::complex::{Complex, FactSupport, Tier};
-use crate::join::{Match, extend_match, unify};
+use crate::join::{Match, MatchView, match_body, unify};
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support, combine_hashes, hash_node};
 use crate::reason::{Answer, BranchDelta, Knowledge, QueryMatch};
 use crate::syntax::{Atom, Interval, Span, Term};
@@ -69,6 +69,7 @@ impl Overlay {
         }
 
         let mut iterations = 0usize;
+        let mut overlay_nodes = 0usize;
         while !work.is_empty() {
             let mut next: Vec<(GroundAtom, Interval)> = Vec::new();
             for (rule_index, rule) in base.rules().iter().enumerate() {
@@ -79,7 +80,20 @@ impl Overlay {
                     if rule.body[position].negated {
                         continue;
                     }
-                    let matches = match_rule(base, &facts, &proofs, rule, &work, position)?;
+                    let matches = {
+                        let view = OverlayView {
+                            base,
+                            facts: &facts,
+                            proofs: &proofs,
+                        };
+                        match_body(
+                            &rule.body,
+                            &view,
+                            Some((work.as_slice(), position)),
+                            &[],
+                            &mut overlay_nodes,
+                        )?
+                    };
                     for matched in matches {
                         if let Some(item) =
                             apply_match(base, rule, rule_index, matched, &mut facts, &mut proofs)?
@@ -159,7 +173,7 @@ impl Overlay {
     ) -> Result<Vec<QueryMatch>, String> {
         let empty = BTreeMap::new();
         let mut out = Vec::new();
-        for fact in candidates(base, &self.facts, atom, &empty) {
+        for fact in overlay_candidates(base, &self.facts, atom, &empty) {
             let Some(binding) = unify(atom, &fact, &empty) else {
                 continue;
             };
@@ -336,7 +350,7 @@ fn premise_tier(base: &Knowledge, facts: &Complex, atom: &GroundAtom) -> Tier {
     merged_tier(base, facts, atom)
 }
 
-fn candidates(
+fn overlay_candidates(
     base: &Knowledge,
     facts: &Complex,
     atom: &Atom,
@@ -387,7 +401,7 @@ fn candidates(
     })
 }
 
-fn entries(
+fn overlay_entries(
     base: &Knowledge,
     facts: &Complex,
     proofs: &OverlayProofs,
@@ -415,71 +429,42 @@ fn entries(
     out
 }
 
-fn match_rule(
-    base: &Knowledge,
-    facts: &Complex,
-    proofs: &OverlayProofs,
-    rule: &CanonicalRule,
-    delta: &[(GroundAtom, Interval)],
-    delta_position: usize,
-) -> Result<Vec<Match>, String> {
-    let mut matches = vec![Match::default()];
-    let mut order: Vec<usize> = (0..rule.body.len())
-        .filter(|position| !rule.body[*position].negated)
-        .collect();
-    order.retain(|position| *position != delta_position);
-    order.insert(0, delta_position);
+struct OverlayView<'a> {
+    base: &'a Knowledge,
+    facts: &'a Complex,
+    proofs: &'a OverlayProofs,
+}
 
-    for position in order {
-        let atom = &rule.body[position];
-        let mut next = Vec::new();
-        for current in &matches {
-            if position == delta_position {
-                for (fact, interval) in delta {
-                    if fact.negated || fact.pred != atom.pred || fact.args.len() != atom.args.len()
-                    {
-                        continue;
-                    }
-                    let Some(binding) = unify(atom, fact, &current.binding) else {
-                        continue;
-                    };
-                    let root = merged_root(base, proofs, fact, interval).ok_or_else(|| {
-                        format!("no proof root for `{}` at {interval}", fact.key())
-                    })?;
-                    if let Some(matched) = extend_match(
-                        current,
-                        binding,
-                        interval,
-                        root,
-                        premise_tier(base, facts, fact),
-                    ) {
-                        next.push(matched);
-                    }
-                }
-            } else {
-                for fact in candidates(base, facts, atom, &current.binding) {
-                    if fact.negated {
-                        continue;
-                    }
-                    let Some(binding) = unify(atom, &fact, &current.binding) else {
-                        continue;
-                    };
-                    for (interval, root, tier) in entries(base, facts, proofs, &fact) {
-                        if let Some(matched) =
-                            extend_match(current, binding.clone(), &interval, root, tier)
-                        {
-                            next.push(matched);
-                        }
-                    }
-                }
-            }
-        }
-        matches = next;
-        if matches.is_empty() {
-            break;
-        }
+impl MatchView for OverlayView<'_> {
+    type Candidates<'a>
+        = std::vec::IntoIter<Arc<GroundAtom>>
+    where
+        Self: 'a;
+    type Entries<'a>
+        = std::vec::IntoIter<(Interval, NodeId, Tier)>
+    where
+        Self: 'a;
+
+    fn candidates<'a>(
+        &'a self,
+        atom: &Atom,
+        binding: &BTreeMap<String, String>,
+    ) -> Self::Candidates<'a> {
+        overlay_candidates(self.base, self.facts, atom, binding).into_iter()
     }
-    Ok(matches)
+
+    fn entries<'a>(&'a self, fact: &'a GroundAtom) -> Self::Entries<'a> {
+        overlay_entries(self.base, self.facts, self.proofs, fact).into_iter()
+    }
+
+    fn entry(&self, fact: &GroundAtom, interval: &Interval) -> Option<(NodeId, Tier)> {
+        let root = merged_root(self.base, self.proofs, fact, interval)?;
+        Some((root, premise_tier(self.base, self.facts, fact)))
+    }
+
+    fn contains(&self, atom: &GroundAtom) -> bool {
+        self.base.complex.get(atom).is_some() || self.facts.get(atom).is_some()
+    }
 }
 
 fn apply_match(

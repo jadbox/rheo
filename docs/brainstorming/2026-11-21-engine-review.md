@@ -1,6 +1,6 @@
 # 2026-11-21 — Engine review: one join, one candidate, one ledger
 
-**Status:** Advisory engineering review; P1 landed, P0/P2/P3/P4 open.
+**Status:** Advisory engineering review; P0 and P1 landed, P2/P3/P4 open.
 **Method:** Code and tests inspected locally; public profiles retrieved via
 Perplexity search. The dialogue is a reconstruction from documented positions,
 not a claim about what either person would say.
@@ -17,12 +17,12 @@ its proof obligation. Keep the relation prior to the projection.
 
 ## Findings
 
-1. **One join or two (P0, partial).** `reason.rs` and `overlay.rs` carried
-   separate matching kernels. `Match`, `Guard`, `extend_match`, and `unify`
-   now live in `src/join.rs`; the overlay's duplicate `OverlayMatch`/`extend`
-   is gone. The duplicate `match_rule` loop remains. The randomized
-   differential test (60 programs, 1,732 answers) is the gate for the next
-   slice: a shared loop over base/delta/composite fact indexes.
+1. **One join or two (P0, met).** `Match`, `Guard`, `extend_match`, `unify`,
+   and `match_body` live in `src/join.rs`. `reason.rs` supplies a `BaseView`;
+   `overlay.rs` supplies an `OverlayView`. The overlay's duplicate
+   `match_rule` is deleted. The randomized differential test (60 programs,
+   **1,732** answers) stays green. The `.rheom` verifier keeps its own rule
+   check; a verifier is not a third execution path.
 2. **Candidate vs admitted clause (P1, landed).** `Clause.tier` and
    `Clause.basis` are now private; `Clause::admitted` is the trusted
    constructor; `candidate` is module-private; `admit` is the only path to
