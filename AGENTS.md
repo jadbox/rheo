@@ -8,6 +8,7 @@ not "the relevant sections".**
 - [`docs/whitepaper.md`](./docs/whitepaper.md) — the authoritative design.
 - [`docs/philosophy.md`](./docs/philosophy.md) — the inherited ontology.
 - [`docs/testing.md`](./docs/testing.md) — the corpus and gate plan.
+- [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md) — why Datalog, and why `egg`/Scryer are not the engine.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
@@ -81,6 +82,9 @@ This section is the standing review rule for every reasoner change.
    proof, not correct English understanding.
 8. **Every gate is measured.** No "sub-millisecond", "tiny", or "instant"
    without a machine, corpus size, percentile, and falsifier.
+9. **One logic, one algebra.** The fragment is Datalog-shaped; Prolog/Scryer is
+   an oracle, `egg` is a lab experiment, and `rheo-algebra` is the one GA layer.
+   Do not add a second execution model or a second algebra.
 
 ## Working method
 

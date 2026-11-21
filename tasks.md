@@ -123,6 +123,32 @@ RAM <50 MB; two runs byte-identical.
 **Falsifier.** Any unsound answer; any `Unknown` on an answerable query; any
 panic; any non-deterministic output.
 
+## Tooling decisions
+
+The full evaluation is
+[`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md).
+
+- **Accepted:** the `.rhl` fragment is Datalog-shaped (function-free,
+  range-restricted, span-tagged, proof DAG). The engine is ours; no Prolog
+  runtime and no e-graph in the default path.
+- **Accepted:** `rheo-algebra` is the one GA layer. No second `clifford` or
+  `nalgebra` stack. Missing operations are proposed upstream in `dzog3d` first.
+- **Lab only:** `egg` may be tested for term canonicalization (E1) and geometric
+  identities (E3); it does not enter the reasoner unless it beats the hand-written
+  compaction with an unchanged closure hash.
+- **Oracle only:** Scryer Prolog may cross-check small function-free closures
+  (E2); it is not a dependency.
+- **Deferred:** ASP (clingo) if defaults become central (E4); presheaf/sheaf
+  semantics if contextual reasoning becomes a measured need. Hiley's 2012 paper
+  does not formalize a presheaf logic; do not attribute it to him.
+
+| ID | Experiment | Gate | Status |
+|---|---|---|---|
+| E1 | `egg` vs. hand-written hash-consing/subsumption on 10k clauses | Closure hash unchanged; node reduction or time improves | Planned |
+| E2 | Scryer vs. our closure on 20 small function-free programs | Ground closure matches | Planned |
+| E3 | `rheo-algebra` PGA vs. numeric baseline (blocks world + room) | Parity; associative transport; ≥2× faster or simpler | Planned (R5) |
+| E4 | ASP (clingo) vs. our fragment on a defaults fixture | Expresses the case without losing provenance/determinism | Deferred |
+
 ## Testing
 
 The corpus and gate plan is [`docs/testing.md`](./docs/testing.md). The short
@@ -164,6 +190,9 @@ version:
 - Do not edit `../dzog3d` to make this project compile.
 - Do not commit PDFs, ZIM files, extracted text, or `.rheom` models.
 - Do not add `wgpu`, `bevy`, or `rheo-dzog` to the core dependencies.
+- Do not add a second GA stack; `rheo-algebra` is the one algebra.
+- Do not put `egg` or Scryer in the default path; they are an experiment and an
+  oracle.
 - Do not put a Clifford type on the default reasoning path.
 - Do not call spider fusion on propositions, a groupoid on entailment, or PGA
   meet/join on syntactic unification.

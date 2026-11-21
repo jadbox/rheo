@@ -58,6 +58,11 @@ Rules are range-restricted; variables are `?name`; strong negation is allowed
 in facts; facts and rules require `@src("...")`. The scaffold rejects negated
 body literals, nested terms, equality, and aggregates.
 
+The fragment is **Datalog-shaped**, not Prolog: function-free, bottom-up closure,
+span-tagged, with a proof DAG. Prolog is an oracle, `egg` is a lab experiment for
+canonicalization, and `rheo-algebra` is the one geometric algebra. The reasoning
+is in [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md).
+
 ## Design
 
 One complex, two projections, one order, one ledger:

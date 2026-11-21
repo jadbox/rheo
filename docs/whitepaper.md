@@ -157,6 +157,18 @@ Rules:
 
 Anything outside the fragment is a `Refusal`, not a guess.
 
+### Why Datalog
+
+The fragment is Datalog-shaped because the project needs exact closure,
+provenance, retraction, and a checkable proof. Prolog's SLD search and function
+symbols give expressiveness the core cannot audit; `egg`'s equality saturation
+preserves equality, not truth; ASP is the natural extension if defaults become
+central. The comparison, the lab experiments, and the tooling gates are in
+[`decisions/0001-logic-and-tooling.md`](./decisions/0001-logic-and-tooling.md).
+
+The one GA layer is `rheo-algebra`. Do not add a second `clifford` or `nalgebra`
+stack; a missing operation is proposed upstream in `dzog3d` first.
+
 ### Why intervals
 
 A narrative changes state. `unsigned(treaty)` and a later signing are not a
