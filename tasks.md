@@ -133,6 +133,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/realize.rs`: deterministic proof-to-text; eight proven queries produce
   exact cited sentences, root equals the proof node, spans on the page; a
   missing phrase refuses; `Unknown` returns no sentence.
+- `tests/dzogchen_death_temporal.rs`: P3 death boundary; 6 facts, 1 rule, 6
+  queries; alive/body end at `dz:p54`, dissolves/liberated/intermediate begin;
+  `freed` inferred over the liberation interval; certificate round-trip.
 - `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
   schema, scoring, basis/page checks, and query-answer checker. Used by the
   argument and Dzogchen translator tests and the ablation gate.
@@ -142,7 +145,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
   the source-attested gate; **4/4** unattested probes refuse; no-gate control
   refuses **5/5**; zero false accepts.
-- 66 unit tests + 120 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 122 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -965,7 +968,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 120 integration = 186 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 122 integration = 188 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1119,7 +1122,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 186 tests.
+  BaseView fact, alias component), not user-input paths. 188 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1424,13 +1427,22 @@ instant realization of intrinsic awareness.  [@src("dz:p50"), inferred]
 `tests/realize.rs` covers eight proven queries and the missing-phrase/Unknown
 gates. Record: `docs/decisions/0043-proof-to-text.md`.
 
-**P3 — Temporal slice.** Model the death process with `valid` intervals and
-`--as-of`: before/after dissolution, the intermediate state, and the transition.
-Gate: state change is not contradiction; the as-of answer flips at the boundary;
-the certificate interval checks.
+**P3 — Temporal slice (done).** `tests/gold/dzogchen-death-temporal.rhl`
+models the death boundary: `alive`/`mortal_body` hold `dz:p53..dz:p54`;
+`dissolves` holds at `dz:p54`; `liberated`/`intermediate` hold
+`dz:p54..dz:p55`; `freed` inherits the liberation interval by rule.
+
+```text
+alive(yogi) @ dz:p53  observed
+alive(yogi) @ dz:p54  unknown
+freed(yogi) @ dz:p54  inferred, valid dz:p54..dz:p55
+```
+
+State change is not contradiction; the certificate carries the derived interval.
+Record: `docs/decisions/0044-death-boundary.md`.
 
 **Order.** P0 done, P0.1 done, P1 done (model rejected), P2 done (voice), P3
-(time). Do not add a
+done (time). The task list is complete. Do not add a
 retrieval path, a second algebra, or a free-form generator. The model is a
 proposer; the proof is the authority.
 
@@ -1526,6 +1538,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P3 death boundary: **6 facts + 1 rule + 6 queries**; `alive`/`mortal_body` end at `dz:p54`, `dissolves`/`liberated`/`intermediate` begin, `freed` inferred over `dz:p54..dz:p55`; **0 contradictions**; certificate **6 facts / 6 proof nodes**, interval verifies after round-trip. `tests/gold/dzogchen-death-temporal.rhl`, `tests/dzogchen_death_temporal.rs`; **188 tests** (66 unit + 122 integration). `docs/decisions/0044-death-boundary.md`. |
 | 2026-11-21 | P2 proof-to-text: `src/realize.rs` emits one cited sentence from a proven atom, a lexicon phrase, and the proof span; missing phrase/span refuses, `Unknown` is silent; CLI `--say --lexicon`; `tests/realize.rs` **2/2** (eight exact sentences, root equals proof node, missing phrase `MissingPhrase`, Unknown `None`). **186 tests** (66 unit + 120 integration). `docs/decisions/0043-proof-to-text.md`. |
 | 2026-11-21 | P0.1 scope coverage: added **39** `holds(scope, claim)` facts and **39** translator `Holds:` records; `unscoped` **41 → 2** (both framing). Composition **300 declared facts, 439 total, 300 observed, 139 inferred, 0 contradictions, 0 leaks, 0 orphaned holds**; old-rule leak **109 → 70**. Translator golds: intro **51/46**, continuum **52/47**, outer/inner **49/44**, inner **50/45**, Mengagde **44/39**, paths **52/47**, all P=R=F1=1.0000; ablation **49/49 restored**. **184 tests** (66 unit + 118 integration). |
 | 2026-11-21 | P1 model gate (raw pp. 53–54): frozen Qwen3VL-8B proposed **28** clauses; gate accepted **15**, rejected **13** (6 claim term absent, 2 wrong page, 5 unknown claim); **15/63** gold atoms, recall **0.2381**, precision **1.0000**, zero false positives; **4/4** adversarial probes refused; accepted program **15 facts / 15 proof nodes**, `rheom check` ok. No recall gain over the **53/63** deterministic control; model not default. `tests/gold/dzogchen-death-model-proposals.tsv`, `tests/p1_model_gate.rs`; **184 tests** (66 unit + 118 integration). |

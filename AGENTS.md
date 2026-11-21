@@ -56,6 +56,7 @@ not "the relevant sections".**
 - [`docs/decisions/0041-scope-composition.md`](./docs/decisions/0041-scope-composition.md) — scope is held, not ranged over; the composition gate removes 70 false projections after P0.1; 2 framing claims remain unscoped and 39 formerly missing claims are held.
 - [`docs/decisions/0042-dzogchen-death.md`](./docs/decisions/0042-dzogchen-death.md) — 63-fact P1 gold oracle for death and attainment, PDF pp. 53–54; frozen model 15/63 versus 53/63 control, 4/4 probes refused, no default.
 - [`docs/decisions/0043-proof-to-text.md`](./docs/decisions/0043-proof-to-text.md) — deterministic cited sentences from proven atoms; missing phrase or span refuses, `Unknown` is silent.
+- [`docs/decisions/0044-death-boundary.md`](./docs/decisions/0044-death-boundary.md) — the death process as a half-open interval; state change is not contradiction; certificate keeps the derived interval.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

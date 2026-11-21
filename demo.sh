@@ -105,7 +105,18 @@ run "Say the same answer from its proof." \
     --lexicon corpora/lexicon/dzogchen-paths.lex \
     -p "scoped_claim(a, c_five_paths, s_dzogchen)"
 
-section "7. Certificate: write the closed model and check it independently"
+section "7. Dzogchen: death is a boundary, not a contradiction"
+ask "Is the yogi alive before the death boundary?" \
+    tests/gold/dzogchen-death-temporal.rhl \
+    -p "alive(yogi)" --as-of dz:p53
+ask "Alive at the boundary?" \
+    tests/gold/dzogchen-death-temporal.rhl \
+    -p "alive(yogi)" --as-of dz:p54
+ask "Is liberation inferred at the boundary?" \
+    tests/gold/dzogchen-death-temporal.rhl \
+    -p "freed(yogi)" --as-of dz:p54
+
+section "8. Certificate: write the closed model and check it independently"
 "${BIN[@]}" rheom tests/gold/html5-a.rhl -o "$WORK/html5.rheom"
 "${BIN[@]}" check "$WORK/html5.rheom"
 printf '\nThe .rheom file is a deterministic certificate; check verifies its\n'

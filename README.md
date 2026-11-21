@@ -144,6 +144,9 @@ cargo test --test p1_model_gate -- --nocapture
 # Proof-to-text: cited sentences from proven atoms.
 cargo test --test realize -- --nocapture
 
+# Death boundary: state change is an interval, not a contradiction.
+cargo test --test dzogchen_death_temporal -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

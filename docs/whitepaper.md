@@ -57,6 +57,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen five paths | **47 facts + 3 rules + 22 queries** over PDF pp. 50–51; **52-record** translator gold, P=R=F1=1.0000, 47/47 spans and basis; page split 39/39 and 8/8; end-to-end 22/22 |
 | Scope composition | **300 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **70** false projections (509 → 439 facts); **2 framing** claims remain unscoped, **39** formerly missing claims are held |
 | Proof-to-text | `realize` emits one sentence only from a proven atom, a lexicon phrase, and the proof span; missing phrase/span refuses; `Unknown` is silent; 2 tests |
+| Death boundary | **6 facts + 1 rule + 6 queries** over PDF pp. 53–55; `alive` ends at `dz:p54`, `liberated` begins, `freed` inherits the interval; 0 contradictions; certificate verifies |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -461,6 +462,15 @@ missing `holds` facts; **2 of 80** asserted claims remain unscoped, both framing
 claims in `tests/gold/scope-coverage.tsv`. Partial scoping is legitimate, but a
 missing fact is recorded, not forced into a fabricated scope.
 See [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+The **death boundary** slice exercises state change on the discourse clock. On
+PDF pages 53–55, `alive` and `mortal_body` hold over `dz:p53..dz:p54`;
+`dissolves` holds at `dz:p54`; `liberated` and `intermediate` hold over
+`dz:p54..dz:p55`; and `freed` inherits the liberation interval by rule. At
+`dz:p53` the yogi is alive; at `dz:p54` `alive` is `Unknown` and `freed` is
+`Inferred`; at `dz:p55` liberation has ended. The boundary is not a
+contradiction, and the certificate carries the interval. See
+[`decisions/0044-death-boundary.md`](./decisions/0044-death-boundary.md).
 
 The **proof-to-text** surface is deterministic: `asserts(a, c)` becomes “The
 text asserts that …”, `holds(s, c)` becomes “In {scope}, …”, and
@@ -1080,6 +1090,8 @@ cargo run -- examples/sign.rhl -p "sign(bob, treaty)" --json --proof
 cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
 cargo run -- check /tmp/sign.rheom --json
 cargo run -- tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogchen-paths.lex -p "scoped_claim(a, c_five_paths, s_dzogchen)"
+cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p53
+cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p54
 scripts/bench.sh --facts 10000 --samples 1000
 ```
 

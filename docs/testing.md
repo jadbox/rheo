@@ -87,6 +87,7 @@ Minimum set:
 | `tests/p1_control.rs` | P1 deterministic control over raw pp. 53–54: page-specific extraction, 53/63 atoms, recall 0.8413, precision 1.0000, zero false positives; every claim/scope/refutation matched, 0/7 supports and 0/3 entails. |
 | `tests/p1_model_gate.rs` | P1 frozen Qwen3VL-8B gate over raw pp. 53–54: 28 proposals, 15 accepted, 15/63 atoms, recall 0.2381, precision 1.0000, zero false positives; 4/4 adversarial probes refused; accepted program 15 facts / 15 proof nodes, `rheom` check ok; no recall gain over the 53/63 control. |
 | `tests/realize.rs` | Proof-to-text: eight proven queries produce exact cited sentences; each root equals the query proof node and every span is a page; missing phrase returns `MissingPhrase`; `Unknown` returns `None`. |
+| `tests/dzogchen_death_temporal.rs` | P3 death boundary: 6 facts, 1 rule, 6 queries; `alive`/`mortal_body` end at `dz:p54`, `dissolves`/`liberated`/`intermediate` begin; `freed` inherits `dz:p54..dz:p55`; 0 contradictions; certificate round-trip keeps the interval. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -632,6 +633,35 @@ of them false. The strict `asserts ∧ scopes ∧ holds` projection produces
 `scoped_claim(a_outer_inner, c_outer_stages_separate, s_inner)`: proven before,
 `Unknown` now. See
 [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+## Death boundary (P3)
+
+`tests/gold/dzogchen-death-temporal.rhl` models the death process as half-open
+intervals over the discourse clock.
+
+```text
+$ cargo test --test dzogchen_death_temporal -- --nocapture
+dzogchen death temporal: before=alive+boundary=dissolves+liberated+intermediate
+  freed@boundary=inferred contradictions=0
+dzogchen death temporal certificate: facts=6 proof_nodes=6 verify=ok
+```
+
+CLI:
+
+```text
+$ cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p53
+as of @src("dz:p53")
+alive(yogi)  [observed @src("dz:p53") valid @src("dz:p53")..@src("dz:p54")]
+
+$ cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p54
+as of @src("dz:p54")
+alive(yogi)  [unknown]
+  missing: alive(yogi)
+```
+
+State change is not contradiction; the certificate keeps the derived
+`freed` interval. See
+[`decisions/0044-death-boundary.md`](./decisions/0044-death-boundary.md).
 
 ## Proof-to-text (P2)
 
