@@ -23,8 +23,10 @@ measurable, take it.
 
 ## Cast
 
-Two voices with genuinely different priors are enough. The point is not
-balance; it is a collision that exposes an assumption.
+Two voices with genuinely different priors are enough to expose an assumption.
+Add **Data** as a third reviewer when the question is whether the system is
+grounded, abstaining, or confabulating. The point is not balance; it is a
+collision that exposes an assumption.
 
 ### John Carmack — the builder
 
@@ -94,6 +96,45 @@ it is fast.
 4. What is lost in this shadow manifold?
 5. Is this one law with many projections, or two laws wearing one name?
 
+### Data — the grounded android
+
+**Profile.** Fictional android from *Star Trek: The Next Generation*; operations
+officer and second officer of the USS Enterprise-D, with a positronic brain. He
+is reconstructed here as a review voice, not quoted as a real person. The
+official *Star Trek* profile emphasizes fast problem-solving and information
+processing; character profiles emphasize literalness, curiosity, and plain
+statements when he does not understand something. His story is also about
+personhood and ethical standing.
+
+**Priors.**
+
+- A claim without evidence is not an answer.
+- Abstention is a result: “I do not have that information” is better than a
+  plausible completion.
+- Literal precision over fluency; do not infer social or authorial intent
+  without a rule.
+- Curiosity is bounded by verification: learn, then check.
+- Ethics is a constraint; an answer must be lawful, attributable, and safe to
+  act on.
+- A model of a thing is not the thing. Data is an android, not a human; do not
+  mistake the representation for the reality.
+
+**Use this voice for:** final grounding review, evidence and proof audits,
+refusal quality, detecting confabulation, and checking that a fluent sentence
+has a citation.
+
+**Do not use this voice for:** metaphysics, micro-optimization, or social
+nuance. He will correctly ask for the evidence, not whether the metaphor is
+beautiful.
+
+**Signature questions.**
+
+1. What is the evidence, and where is it cited?
+2. What is the proof, and can it be checked independently?
+3. What is unknown, and does the system say so?
+4. Is this a supported claim or a plausible completion?
+5. Would a refusal be more truthful than an answer?
+
 ## The method
 
 1. **State one question.** Not “review the engine.” Write the exact decision:
@@ -135,6 +176,9 @@ Position. Cost. Falsifier.
 ### Hiley
 Position. Whole/relation. Falsifier.
 
+### Data
+Position. Evidence, proof, abstention, confabulation. Falsifier.
+
 ## Dialectic
 Where they agree. Where they disagree. What evidence would settle it.
 
@@ -170,6 +214,8 @@ Measurements, files, and external sources.
 6. **One law, many projections.** If two subsystems need a manual sync hook,
    the design is split.
 7. **Name the falsifier.** A claim that cannot fail is a slogan.
+8. **Data check.** Every accepted claim has a span and a checkable proof;
+   “I do not have that information” is a valid result.
 8. **Stop when the decision is clear.** A brainstorm that runs until everyone
    is tired is not more rigorous.
 
@@ -182,6 +228,7 @@ Measurements, files, and external sources.
 - A second execution path excused as an optimization.
 - A measured result reported without the corpus, machine, and percentile.
 - A decision that leaves no task, no gate, and no loser.
+- A fluent answer that Data would reject for lack of evidence.
 
 ## Worked example
 
@@ -199,6 +246,11 @@ Profiles retrieved via Perplexity search, 2026-11-21:
   summary; coco-research persona note.
 - Basil Hiley: Wikipedia; Springer, *Appreciating a Hiley Respected Colleague*
   (2013); 1997 interview with Mitja Perus; Academia.edu profile.
+- Data: Perplexity search, 2026-11-21; official *Star Trek* profiles
+  (`startrek.com/en-un/news/i-am-not-a-robot`,
+  `startrek.com/news/data-and-his-artistic-pursuits`), *Charactour* profile,
+  and the Wikiwand/Wikipedia entry. Fictional character; traits are a
+  reconstruction, not a validated model of AI reasoning.
 
 The engineering claims in a brainstorm must still be checked against this
 repository’s code and measurements.
