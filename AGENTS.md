@@ -50,6 +50,7 @@ not "the relevant sections".**
 - [`docs/decisions/0035-dzogchen-lexicon-ablation.md`](./docs/decisions/0035-dzogchen-lexicon-ablation.md) — removing five values refuses the 11 affected records; 29 unaffected stay exact; restored baseline 45/45.
 - [`docs/decisions/0036-streaming-pointwise-hash.md`](./docs/decisions/0036-streaming-pointwise-hash.md) — streaming region digest; quadratic per-boundary scan removed; 100k percentiles recorded.
 - [`docs/decisions/0037-dzogchen-withheld-vocabulary.md`](./docs/decisions/0037-dzogchen-withheld-vocabulary.md) — five withheld values recover 5/5 through an attested gate; 4/4 unattested probes refuse; zero false accepts.
+- [`docs/decisions/0038-dzogchen-inner-tantras.md`](./docs/decisions/0038-dzogchen-inner-tantras.md) — 39-fact engine oracle and 44-record translator gold for the three inner tantras, PDF pp. 23–26.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

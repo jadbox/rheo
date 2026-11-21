@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, and lexicon ablation), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, three inner tantras, and lexicon ablation), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -52,6 +52,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen Introduction corpus | **37 facts + 3 rules + 21 queries** over PDF pp. 14–17; **42-record** translator gold, P=R=F1=1.0000, 37/37 spans; page split 25/25 and 12/12; end-to-end 21/21 |
 | Dzogchen continuum / two stages | **36 facts + 3 rules + 22 queries** over PDF pp. 17–19; **41-record** translator gold, P=R=F1=1.0000, 36/36 spans and basis; page split 25/25 and 11/11; end-to-end 22/22 |
 | Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
+| Dzogchen three inner tantras | **39 facts + 3 rules + 22 queries** over PDF pp. 23–26; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 36/36 and 3/3; end-to-end 22/22 |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -80,15 +81,16 @@ state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The **argument corpus** is met:
 **31 facts + 3 rules + 21 queries**, a **36-record** translator gold at
 P=R=F1=1.0000, and end-to-end **21/21**. The **Dzogchen Introduction** is
-measured over PDF pages 14–23: the distinctions slice is engine **21/21**,
+measured over PDF pages 14–26: the distinctions slice is engine **21/21**,
 translator **37/37** exact, page split **25/25** and **12/12**; the continuum /
 two-stages slice is engine **22/22**, translator **36/36** exact, page split
 **25/25** and **11/11**; the outer/inner tantras slice is engine **22/22**,
-translator **40/40** exact, page split **6/6** and **34/34**; the three
-end-to-end results are **21/21**, **22/22**, and **22/22**. The lexicon-ablation
-gate additionally refuses the 11 records affected by five missing values while
-keeping the 29 unaffected records exact. Pages 23–26, the remaining chapters,
-and the full 245-page OCR are the next window. A model must
+translator **40/40** exact, page split **6/6** and **34/34**; the three inner
+tantras slice is engine **22/22**, translator **39/39** exact, page split
+**36/36** and **3/3**. The four end-to-end results are **21/21**, **22/22**,
+**22/22**, and **22/22**. The lexicon-ablation gate additionally refuses the 11
+records affected by five missing values while keeping the 29 unaffected records
+exact. The remaining chapters and the full 245-page OCR are the next window. A model must
 then beat the deterministic proposer on a harder split, not match it. No new projection or
 retrieval path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
@@ -457,6 +459,19 @@ P = R = F1 = **1.0000**, exact **40/40**, refusals **5/5**, zero false accepts,
 held-out **34/34**, both F1 **1.0000**; the end-to-end engine recovers
 **22/22**. See
 [`decisions/0034-dzogchen-outer-inner.md`](./decisions/0034-dzogchen-outer-inner.md).
+
+The **three inner tantras** slice covers PDF pages 23–26. Mahayoga is the
+development stage and gradual visualization; Anuyoga is the perfection stage
+and instant contemplation; Atiyoga is the great perfection and view, with no
+visualization. All three train on the two stages; the nine subdivisions are the
+two stages of basis, path, and result. The engine oracle is **39 facts + 3
+rules + 22 queries**: **11 observed, 5 inferred, 6 unknown, 0 contradictions,
+42/42 page spans**. The translator gold is **44 records** (39 positive, 5
+refusals): P = R = F1 = **1.0000**, exact **39/39**, refusals **5/5**, zero
+false accepts, **39/39** spans and **39/39** basis phrases. The page split is
+dev **36/36** and held-out **3/3**, both F1 **1.0000**; the end-to-end engine
+recovers **22/22**. See
+[`decisions/0038-dzogchen-inner-tantras.md`](./decisions/0038-dzogchen-inner-tantras.md).
 
 The **lexicon ablation** gate removes five values from every predicate role in
 the outer/inner lexicon. The 11 affected records refuse, the 29 unaffected

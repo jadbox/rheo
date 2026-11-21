@@ -76,6 +76,8 @@ Minimum set:
 | `tests/dzogchen_continuum_translator.rs` | Dzogchen continuum translator gold: 41 records (36 positive, 5 refusals), exact 36/36, P=R=F1=1.0000, spans 36/36, basis 36/36; page split dev 25/25 and held-out 11/11; end-to-end engine 22/22 from 36 admitted clauses. |
 | `tests/dzogchen_outer_inner.rs` | Dzogchen outer/inner engine oracle: 40 facts, 3 rules, 22 queries over the three outer tantras, outer/inner two-truth and two-stage distinctions, scope, prasanga refutation, and omission; 9 observed, 6 inferred, 7 unknown, 0 contradictions, 43/43 page spans. |
 | `tests/dzogchen_outer_inner_translator.rs` | Dzogchen outer/inner translator gold: 45 records (40 positive, 5 refusals), exact 40/40, P=R=F1=1.0000, spans 40/40, basis 40/40; page split dev 6/6 and held-out 34/34; end-to-end engine 22/22 from 40 admitted clauses. |
+| `tests/dzogchen_inner.rs` | Dzogchen three-inner-tantras engine oracle: 39 facts, 3 rules, 22 queries over Mahayoga/Anuyoga/Atiyoga, the two stages, the nine subdivisions, scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
+| `tests/dzogchen_inner_translator.rs` | Dzogchen three-inner-tantras translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 36/36 and held-out 3/3; end-to-end engine 22/22 from 39 admitted clauses. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -115,9 +117,10 @@ Dzogchen OCR probe (2026-11-21): front matter pages 1–12 (**29,126 bytes,
 I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
 Column order, transliteration, and citations are legible. The explicit
 sutra/tantra argument on pages 14–17, the continuum/two-stages argument on
-pages 17–19, and the three outer tantras / outer-inner distinctions on pages
-19–23 are modeled as engine oracles and translator golds; pages 23–26 and the
-remaining chapters are the next window. No OCR text is committed.
+pages 17–19, the three outer tantras / outer-inner distinctions on pages 19–23,
+and the three inner tantras on pages 23–26 are modeled as engine oracles and
+translator golds; the remaining chapters are the next window. No OCR text is
+committed.
 
 ### Prepare text
 
@@ -501,6 +504,38 @@ R6.6 dzogchen outer/inner engine: clauses=40 answers=22/22 unknown=7
 
 The split is `dz:p19`–`dz:p21` dev, `dz:p22` held-out. See
 [`decisions/0034-dzogchen-outer-inner.md`](./decisions/0034-dzogchen-outer-inner.md).
+
+## Dzogchen three inner tantras (R6.9)
+
+`tests/gold/dzogchen-inner.rhl` models Mahayoga, Anuyoga, and Atiyoga: the
+development/perfection/view emphases, the two stages, the nine subdivisions,
+and the refutation of Atiyoga having gradual visualization. Source:
+Introduction, PDF pages 23–26 (printed 22–25).
+
+```text
+$ cargo test --test dzogchen_inner -- --nocapture
+dzogchen inner: facts=39 rules=3 queries=22 observed=11 inferred=5
+  unknown=6 contradictions=0 spans=42/42
+```
+
+`corpora/lexicon/dzogchen-inner.lex` and
+`tests/gold/dzogchen-inner-translator.gold` map the same argument through
+admission:
+
+```text
+$ cargo test --test dzogchen_inner_translator -- --nocapture
+R6.9 dzogchen inner translator: records=44 positive=39 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=39/39 refusals_ok=5/5
+  false_accepts=0 spans=39/39
+R6.9 dzogchen inner basis: 39/39 resolve on their cited page
+R6.9 dzogchen inner split: dev records=39 exact=36/36 f1=1.0000
+  refusals=3/3; heldout records=5 exact=3/3 f1=1.0000 refusals=2/2
+  false_accepts=0 spans=3/3
+R6.9 dzogchen inner engine: clauses=39 answers=22/22 unknown=6
+```
+
+The split is `dz:p23`–`dz:p25` dev, `dz:p26` held-out. See
+[`decisions/0038-dzogchen-inner-tantras.md`](./decisions/0038-dzogchen-inner-tantras.md).
 
 ## Dzogchen lexicon ablation (R6.7)
 

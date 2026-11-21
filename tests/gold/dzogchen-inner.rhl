@@ -1,0 +1,109 @@
+% Dzogchen Introduction, fourth argument: the three inner tantras.
+% Source: Introduction, PDF pages 23-26 (printed 22-25). OCR is local and
+% git-ignored.
+%
+% The argument: Mahayoga, Anuyoga, and Atiyoga are the three inner tantras.
+% Mahayoga emphasizes the development stage and gradual visualization;
+% Anuyoga the perfection stage and instant contemplation; Atiyoga the view and
+% freedom from visualization. All three train on the two stages; the nine
+% subdivisions are the two stages of basis, path, and result. The three are not
+% identical, and Atiyoga does not have gradual visualization.
+
+sort claim.
+sort argument.
+sort thesis.
+sort scope.
+sort ground.
+sort path.
+sort fruit.
+
+pred asserts(argument, claim).
+pred supports(argument, claim).
+pred entails(claim, claim).
+pred refutes(argument, thesis).
+pred thesis_claim(thesis, claim).
+pred scopes(argument, scope).
+pred holds(scope, claim).
+pred obscures(argument, claim).
+pred manifests(argument, fruit).
+pred grounds(argument, ground).
+pred paths(argument, path).
+pred scoped_claim(argument, claim, scope).
+pred refuted_claim(argument, claim).
+pred supported_claim(argument, claim).
+
+% Claims.
+fact @src("dz:p23") asserts(a, c_three_inner).
+fact @src("dz:p23") asserts(a, c_maha_development).
+fact @src("dz:p23") asserts(a, c_anu_perfection).
+fact @src("dz:p23") asserts(a, c_ati_quintessence).
+fact @src("dz:p23") asserts(a, c_maha_practice).
+fact @src("dz:p23") asserts(a, c_anu_contemplation).
+fact @src("dz:p23") asserts(a, c_ati_view).
+fact @src("dz:p23") asserts(a, c_maha_gradual).
+fact @src("dz:p23") asserts(a, c_anu_instant).
+fact @src("dz:p23") asserts(a, c_ati_no_visualization).
+fact @src("dz:p23") asserts(a, c_all_train_two_stages).
+fact @src("dz:p26") asserts(a, c_nine_subdivisions).
+
+% Reasons: the three characteristics and the two stages.
+fact @src("dz:p23") supports(a, c_three_inner).
+fact @src("dz:p23") supports(a, c_maha_development).
+fact @src("dz:p23") supports(a, c_anu_perfection).
+fact @src("dz:p23") supports(a, c_ati_quintessence).
+fact @src("dz:p23") supports(a, c_maha_practice).
+fact @src("dz:p23") supports(a, c_anu_contemplation).
+fact @src("dz:p23") supports(a, c_ati_view).
+fact @src("dz:p23") supports(a, c_all_train_two_stages).
+fact @src("dz:p23") entails(c_maha_gradual, c_maha_development).
+fact @src("dz:p23") entails(c_ati_no_visualization, c_ati_view).
+fact @src("dz:p23") grounds(a, g_dorje_sempa).
+fact @src("dz:p23") grounds(a, g_longchen).
+fact @src("dz:p23") paths(a, p_three_inner).
+fact @src("dz:p26") paths(a, p_nine_subdivisions).
+
+% Scope: the three inner tantras share the two stages but not their emphasis.
+fact @src("dz:p23") scopes(a, s_inner).
+fact @src("dz:p23") holds(s_inner, c_three_inner).
+fact @src("dz:p23") holds(s_inner, c_all_train_two_stages).
+fact @src("dz:p26") holds(s_inner, c_nine_subdivisions).
+fact @src("dz:p23") holds(s_inner, c_maha_development).
+fact @src("dz:p23") holds(s_inner, c_anu_perfection).
+fact @src("dz:p23") holds(s_inner, c_ati_quintessence).
+
+% Refutation: Atiyoga is not gradual visualization; the three are not identical.
+fact @src("dz:p23") thesis_claim(t_ati_gradual, c_ati_has_gradual_visualization).
+fact @src("dz:p23") refutes(a, t_ati_gradual).
+fact @src("dz:p23") thesis_claim(t_inner_identical, c_inner_identical).
+fact @src("dz:p23") refutes(a, t_inner_identical).
+
+% Omission and manifestation.
+fact @src("dz:p23") obscures(a, c_ati_has_gradual_visualization).
+fact @src("dz:p25") manifests(a, f_great_perfection).
+
+rule @src("dz:p23") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p23") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
+rule @src("dz:p23") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
+
+query scoped_claim(a, c_maha_development, s_inner).
+query scoped_claim(a, c_ati_quintessence, s_inner).
+query supported_claim(a, c_all_train_two_stages).
+query refuted_claim(a, c_ati_has_gradual_visualization).
+query refuted_claim(a, c_inner_identical).
+query refuted_claim(a, c_ati_no_visualization).
+query asserts(a, c_ati_has_gradual_visualization).
+query asserts(a, c_inner_identical).
+query holds(s_inner, c_maha_development).
+query holds(s_inner, c_anu_perfection).
+query holds(s_inner, c_ati_quintessence).
+query holds(s_inner, c_nine_subdivisions).
+query holds(s_outer, c_ati_quintessence).
+query !asserts(a, c_ati_has_gradual_visualization).
+query !asserts(a, c_inner_identical).
+query refutes(a, t_ati_gradual).
+query thesis_claim(t_ati_gradual, c_ati_has_gradual_visualization).
+query supports(a, c_three_inner).
+query entails(c_maha_gradual, c_maha_development).
+query grounds(a, g_dorje_sempa).
+query paths(a, p_nine_subdivisions).
+query manifests(a, f_great_perfection).

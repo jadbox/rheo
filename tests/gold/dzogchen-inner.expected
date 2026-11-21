@@ -1,0 +1,24 @@
+# Dzogchen inner tantras gold expectations, one row per query.
+# query	status	value
+scoped_claim(a, c_maha_development, s_inner)	proven	inferred
+scoped_claim(a, c_ati_quintessence, s_inner)	proven	inferred
+supported_claim(a, c_all_train_two_stages)	proven	inferred
+refuted_claim(a, c_ati_has_gradual_visualization)	proven	inferred
+refuted_claim(a, c_inner_identical)	proven	inferred
+refuted_claim(a, c_ati_no_visualization)	unknown	refuted_claim(a,c_ati_no_visualization)
+asserts(a, c_ati_has_gradual_visualization)	unknown	asserts(a,c_ati_has_gradual_visualization)
+asserts(a, c_inner_identical)	unknown	asserts(a,c_inner_identical)
+holds(s_inner, c_maha_development)	proven	observed
+holds(s_inner, c_anu_perfection)	proven	observed
+holds(s_inner, c_ati_quintessence)	proven	observed
+holds(s_inner, c_nine_subdivisions)	proven	observed
+holds(s_outer, c_ati_quintessence)	unknown	holds(s_outer,c_ati_quintessence)
+!asserts(a, c_ati_has_gradual_visualization)	unknown	!asserts(a,c_ati_has_gradual_visualization)
+!asserts(a, c_inner_identical)	unknown	!asserts(a,c_inner_identical)
+refutes(a, t_ati_gradual)	proven	observed
+thesis_claim(t_ati_gradual, c_ati_has_gradual_visualization)	proven	observed
+supports(a, c_three_inner)	proven	observed
+entails(c_maha_gradual, c_maha_development)	proven	observed
+grounds(a, g_dorje_sempa)	proven	observed
+paths(a, p_nine_subdivisions)	proven	observed
+manifests(a, f_great_perfection)	proven	observed
