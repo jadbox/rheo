@@ -162,6 +162,9 @@ cargo test --test voice_coverage -- --nocapture
 # Rust voice: 20/20 public verdicts speak.
 cargo test --test rust_voice_coverage -- --nocapture
 
+# FizzBuzz: dead naive branch, correct nested version, 30 vs 47 checks.
+cargo test --test fizzbuzz -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

@@ -93,6 +93,7 @@ Minimum set:
 | `tests/rust_ownership_boundary.rs` | Rust boundary: 20 facts, 9 rules, 7 adversarial snippets; 7/7 rustc agreement (4 accept, 3 reject), 29/29 spans; one new general rule, 0 per-snippet rules. |
 | `tests/voice_coverage.rs` | Data voice coverage over six Dzogchen slices: 95/95 proven answers speak with a proof root and page span; 36/36 unknown answers stay silent. |
 | `tests/rust_voice_coverage.rs` | Rust voice coverage over the base and boundary probes: 20/20 public verdicts speak (10 accepted, 10 rejected) with `rust:p…` spans. |
+| `tests/fizzbuzz.rs` | FizzBuzz decision logic: 91 facts, 19 rules, 16 queries; naive 15 branch is dead; checks naive 41, flat reorder 47, nested 30; 15/15 equivalence. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -708,6 +709,21 @@ rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
 ```
 
 See [`decisions/0048-voice-coverage.md`](./decisions/0048-voice-coverage.md).
+
+## FizzBuzz logic (Phase 7)
+
+`tests/gold/fizzbuzz.rhl` hand-lowers three FizzBuzz decision tables over 15
+residue classes.
+
+```text
+$ cargo test --test fizzbuzz -- --nocapture
+fizzbuzz: residues=15 naive_total=41 reordered_total=47 nested_total=30
+  dead_naive_fizzbuzz=yes equivalent=15/15 contradictions=0
+```
+
+The naive `%15` branch is dead; the flat reorder is correct but more expensive;
+nesting `%5` inside `%3` is correct and cheaper. See
+[`decisions/0050-fizzbuzz.md`](./decisions/0050-fizzbuzz.md).
 
 ## Death boundary (P3)
 

@@ -61,6 +61,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Rust ownership probe | **31 facts + 8 rules + 13 snippets** over Rust Book pp. 84–206; **13/13** rustc agreement (8 dev, 5 held-out), **39/39** spans, **7/7** cited rejections; 0 per-snippet rules |
 | Rust boundary | **20 facts + 9 rules + 7 adversarial snippets**; **7/7** rustc agreement (4 accept, 3 reject), **29/29** spans; one new general rule, 0 per-snippet rules |
 | Voice coverage | **95/95** proven answers speak with a proof root and page span; **36/36** unknown answers stay silent across six slices; Rust **20/20** public verdicts speak |
+| FizzBuzz logic | Naive **dead 15 branch**; flat reorder **47** checks, nested **30**, both correct; **15/15** residue equivalence |
 | Two-domain composition | Rust + Dzogchen: **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
@@ -499,6 +500,14 @@ The boundary is now **7/7** with **9 rules** and **29/29** spans; rustc agrees
 on 4 accepts and 3 rejects. The rule count grew by one for seven combinations;
 no rule names a snippet. See
 [`decisions/0047-rust-boundary.md`](./decisions/0047-rust-boundary.md).
+
+The **FizzBuzz** decision probe is a familiar Rust test with a real branch-order
+bug. The naive order checks `%3` before `%15`, so the FizzBuzz branch is dead.
+The obvious fix — `%15` first — is correct but costs **47** checks per 15
+residues; nesting `%5` inside `%3` is correct and costs **30**. The engine proves
+the dead branch, the 15/15 equivalence, and the check counts. This is hand-lowered
+decision logic, not code rewriting. See
+[`decisions/0050-fizzbuzz.md`](./decisions/0050-fizzbuzz.md).
 
 A real Rust AST-to-facts lowering is **deferred**. It needs a parser or rustc
 front-end, fields, `Copy`, liveness, macros, generics, traits, and unsafe — a

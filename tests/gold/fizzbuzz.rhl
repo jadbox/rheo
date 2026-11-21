@@ -1,0 +1,164 @@
+% FizzBuzz decision logic: naive, reordered, and nested.
+% A real Rust programming problem, hand-lowered to residue facts.
+% No arithmetic: divisibility is enumerated over 0..14.
+
+sort residue.
+sort divisor.
+sort program.
+sort branch.
+sort output.
+sort count.
+
+pred residue(residue).
+pred multiple_of(residue, divisor).
+pred program(program).
+pred branch(branch).
+pred branch_output(branch, output).
+pred output(output).
+pred selected(program, residue, output).
+pred checks(program, residue, count).
+pred total_checks(program, count).
+pred reachable(program, branch).
+pred dead(program, branch).
+pred same_output(output, output).
+pred diff(residue).
+pred equivalent(residue).
+
+fact @src("rust:fizzbuzz") residue(r0).
+fact @src("rust:fizzbuzz") residue(r1).
+fact @src("rust:fizzbuzz") residue(r2).
+fact @src("rust:fizzbuzz") residue(r3).
+fact @src("rust:fizzbuzz") residue(r4).
+fact @src("rust:fizzbuzz") residue(r5).
+fact @src("rust:fizzbuzz") residue(r6).
+fact @src("rust:fizzbuzz") residue(r7).
+fact @src("rust:fizzbuzz") residue(r8).
+fact @src("rust:fizzbuzz") residue(r9).
+fact @src("rust:fizzbuzz") residue(r10).
+fact @src("rust:fizzbuzz") residue(r11).
+fact @src("rust:fizzbuzz") residue(r12).
+fact @src("rust:fizzbuzz") residue(r13).
+fact @src("rust:fizzbuzz") residue(r14).
+
+fact @src("rust:fizzbuzz") multiple_of(r0, d3).
+fact @src("rust:fizzbuzz") multiple_of(r0, d5).
+fact @src("rust:fizzbuzz") multiple_of(r0, d15).
+fact @src("rust:fizzbuzz") multiple_of(r3, d3).
+fact @src("rust:fizzbuzz") multiple_of(r5, d5).
+fact @src("rust:fizzbuzz") multiple_of(r6, d3).
+fact @src("rust:fizzbuzz") multiple_of(r9, d3).
+fact @src("rust:fizzbuzz") multiple_of(r10, d5).
+fact @src("rust:fizzbuzz") multiple_of(r12, d3).
+
+fact @src("rust:fizzbuzz") program(naive).
+fact @src("rust:fizzbuzz") program(reordered).
+fact @src("rust:fizzbuzz") program(nested).
+fact @src("rust:fizzbuzz") branch(b_fizz).
+fact @src("rust:fizzbuzz") branch(b_buzz).
+fact @src("rust:fizzbuzz") branch(b_fizzbuzz).
+fact @src("rust:fizzbuzz") branch(b_number).
+fact @src("rust:fizzbuzz") output(o_fizz).
+fact @src("rust:fizzbuzz") same_output(o_fizz, o_fizz).
+fact @src("rust:fizzbuzz") output(o_buzz).
+fact @src("rust:fizzbuzz") same_output(o_buzz, o_buzz).
+fact @src("rust:fizzbuzz") output(o_fizzbuzz).
+fact @src("rust:fizzbuzz") same_output(o_fizzbuzz, o_fizzbuzz).
+fact @src("rust:fizzbuzz") output(o_number).
+fact @src("rust:fizzbuzz") same_output(o_number, o_number).
+
+fact @src("rust:fizzbuzz") branch_output(b_fizz, o_fizz).
+fact @src("rust:fizzbuzz") branch_output(b_buzz, o_buzz).
+fact @src("rust:fizzbuzz") branch_output(b_fizzbuzz, o_fizzbuzz).
+fact @src("rust:fizzbuzz") branch_output(b_number, o_number).
+
+fact @src("rust:fizzbuzz") checks(naive, r0, n1).
+fact @src("rust:fizzbuzz") checks(reordered, r0, n1).
+fact @src("rust:fizzbuzz") checks(nested, r0, n2).
+fact @src("rust:fizzbuzz") checks(naive, r1, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r1, n4).
+fact @src("rust:fizzbuzz") checks(nested, r1, n2).
+fact @src("rust:fizzbuzz") checks(naive, r2, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r2, n4).
+fact @src("rust:fizzbuzz") checks(nested, r2, n2).
+fact @src("rust:fizzbuzz") checks(naive, r3, n1).
+fact @src("rust:fizzbuzz") checks(reordered, r3, n2).
+fact @src("rust:fizzbuzz") checks(nested, r3, n2).
+fact @src("rust:fizzbuzz") checks(naive, r4, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r4, n4).
+fact @src("rust:fizzbuzz") checks(nested, r4, n2).
+fact @src("rust:fizzbuzz") checks(naive, r5, n2).
+fact @src("rust:fizzbuzz") checks(reordered, r5, n3).
+fact @src("rust:fizzbuzz") checks(nested, r5, n2).
+fact @src("rust:fizzbuzz") checks(naive, r6, n1).
+fact @src("rust:fizzbuzz") checks(reordered, r6, n2).
+fact @src("rust:fizzbuzz") checks(nested, r6, n2).
+fact @src("rust:fizzbuzz") checks(naive, r7, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r7, n4).
+fact @src("rust:fizzbuzz") checks(nested, r7, n2).
+fact @src("rust:fizzbuzz") checks(naive, r8, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r8, n4).
+fact @src("rust:fizzbuzz") checks(nested, r8, n2).
+fact @src("rust:fizzbuzz") checks(naive, r9, n1).
+fact @src("rust:fizzbuzz") checks(reordered, r9, n2).
+fact @src("rust:fizzbuzz") checks(nested, r9, n2).
+fact @src("rust:fizzbuzz") checks(naive, r10, n2).
+fact @src("rust:fizzbuzz") checks(reordered, r10, n3).
+fact @src("rust:fizzbuzz") checks(nested, r10, n2).
+fact @src("rust:fizzbuzz") checks(naive, r11, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r11, n4).
+fact @src("rust:fizzbuzz") checks(nested, r11, n2).
+fact @src("rust:fizzbuzz") checks(naive, r12, n1).
+fact @src("rust:fizzbuzz") checks(reordered, r12, n2).
+fact @src("rust:fizzbuzz") checks(nested, r12, n2).
+fact @src("rust:fizzbuzz") checks(naive, r13, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r13, n4).
+fact @src("rust:fizzbuzz") checks(nested, r13, n2).
+fact @src("rust:fizzbuzz") checks(naive, r14, n4).
+fact @src("rust:fizzbuzz") checks(reordered, r14, n4).
+fact @src("rust:fizzbuzz") checks(nested, r14, n2).
+fact @src("rust:fizzbuzz") total_checks(naive, n41).
+fact @src("rust:fizzbuzz") total_checks(reordered, n47).
+fact @src("rust:fizzbuzz") total_checks(nested, n30).
+
+closed multiple_of/2.
+closed same_output/2.
+closed reachable/2.
+closed diff/1.
+
+rule @src("rust:fizzbuzz") selected(naive, ?r, o_fizz) :- residue(?r), multiple_of(?r, d3).
+rule @src("rust:fizzbuzz") selected(naive, ?r, o_buzz) :- residue(?r), multiple_of(?r, d5), !multiple_of(?r, d3).
+rule @src("rust:fizzbuzz") selected(naive, ?r, o_fizzbuzz) :- residue(?r), multiple_of(?r, d15), !multiple_of(?r, d3), !multiple_of(?r, d5).
+rule @src("rust:fizzbuzz") selected(naive, ?r, o_number) :- residue(?r), !multiple_of(?r, d3), !multiple_of(?r, d5), !multiple_of(?r, d15).
+rule @src("rust:fizzbuzz") selected(reordered, ?r, o_fizzbuzz) :- residue(?r), multiple_of(?r, d15).
+rule @src("rust:fizzbuzz") selected(reordered, ?r, o_fizz) :- residue(?r), multiple_of(?r, d3), !multiple_of(?r, d15).
+rule @src("rust:fizzbuzz") selected(reordered, ?r, o_buzz) :- residue(?r), multiple_of(?r, d5), !multiple_of(?r, d15), !multiple_of(?r, d3).
+rule @src("rust:fizzbuzz") selected(reordered, ?r, o_number) :- residue(?r), !multiple_of(?r, d15), !multiple_of(?r, d3), !multiple_of(?r, d5).
+rule @src("rust:fizzbuzz") selected(nested, ?r, o_fizzbuzz) :- residue(?r), multiple_of(?r, d3), multiple_of(?r, d5).
+rule @src("rust:fizzbuzz") selected(nested, ?r, o_fizz) :- residue(?r), multiple_of(?r, d3), !multiple_of(?r, d5).
+rule @src("rust:fizzbuzz") selected(nested, ?r, o_buzz) :- residue(?r), multiple_of(?r, d5), !multiple_of(?r, d3).
+rule @src("rust:fizzbuzz") selected(nested, ?r, o_number) :- residue(?r), !multiple_of(?r, d3), !multiple_of(?r, d5).
+
+rule @src("rust:fizzbuzz") reachable(?p, b_fizz) :- selected(?p, ?r, o_fizz).
+rule @src("rust:fizzbuzz") reachable(?p, b_buzz) :- selected(?p, ?r, o_buzz).
+rule @src("rust:fizzbuzz") reachable(?p, b_fizzbuzz) :- selected(?p, ?r, o_fizzbuzz).
+rule @src("rust:fizzbuzz") reachable(?p, b_number) :- selected(?p, ?r, o_number).
+rule @src("rust:fizzbuzz") dead(?p, ?b) :- program(?p), branch(?b), !reachable(?p, ?b).
+rule @src("rust:fizzbuzz") diff(?r) :- residue(?r), selected(reordered, ?r, ?a), selected(nested, ?r, ?b), !same_output(?a, ?b).
+rule @src("rust:fizzbuzz") equivalent(?r) :- residue(?r), !diff(?r).
+
+query dead(naive, b_fizzbuzz).
+query dead(reordered, b_fizzbuzz).
+query dead(nested, b_fizzbuzz).
+query selected(naive, r0, o_fizz).
+query selected(naive, r0, o_fizzbuzz).
+query selected(reordered, r0, o_fizzbuzz).
+query selected(nested, r0, o_fizzbuzz).
+query selected(naive, r3, o_fizz).
+query selected(nested, r3, o_fizz).
+query selected(naive, r5, o_buzz).
+query selected(nested, r5, o_buzz).
+query selected(naive, r1, o_number).
+query selected(nested, r1, o_number).
+query total_checks(naive, n41).
+query total_checks(reordered, n47).
+query total_checks(nested, n30).

@@ -4,12 +4,12 @@
 The archive carries the full R0–R7 history, the Dzogchen corpus, scope
 composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 
-**Status:** v0.1 measured baseline. **193 tests** (66 unit + 127 integration),
+**Status:** v0.1 measured baseline. **194 tests** (66 unit + 128 integration),
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** complete at the measured boundary. Phase 1, 2, 4, 5 done;
+**Plan state:** complete at the measured boundary. Phase 1, 2, 4, 5, 7 done;
 Phase 3 (GA) and Phase 6 (Rust parser) deferred with named triggers.
 
 ## Recommendation: one experiment, two conditional branches
@@ -166,6 +166,20 @@ rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
 `docs/decisions/0048-voice-coverage.md`. This is a coverage gate, not a prose
 quality claim.
 
+### Phase 7 (done) — FizzBuzz decision logic
+
+A naive Rust FizzBuzz is hand-lowered to 15 residue classes. The engine proves:
+
+```text
+fizzbuzz: residues=15 naive_total=41 reordered_total=47 nested_total=30
+  dead_naive_fizzbuzz=yes equivalent=15/15 contradictions=0
+```
+
+The naive `%15` branch is dead; the flat reorder is correct but costs **47**
+checks; nesting `%5` inside `%3` is correct and costs **30**. This is decision
+logic, not code rewriting. `tests/gold/fizzbuzz.rhl`, `tests/fizzbuzz.rs`; record
+`docs/decisions/0050-fizzbuzz.md`.
+
 ### Phase 6 (deferred) — real Rust lowering
 
 The hand-lowered fragment passed 13/13 and 7/7, with one general rule added for
@@ -215,6 +229,7 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | Two domains | 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations |
 | Rust boundary | 20 facts, 9 rules, 29/29 spans; 7/7 rustc agreement (4 accept, 3 reject); one new general rule; 0 per-snippet rules |
 | Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; Rust 20/20 verdicts speak; every sentence has a proof root and page span |
+| FizzBuzz | 91 facts, 19 rules, 16 queries; naive dead 15 branch; checks naive 41, flat 47, nested 30; 15/15 equivalence |
 
 ## Do not
 
