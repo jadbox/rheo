@@ -9,8 +9,8 @@ composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** Phase 1, 2, 4, and 5 done; Phase 3 deferred (no named
-geometric consumer).
+**Plan state:** complete at the measured boundary. Phase 1, 2, 4, 5 done;
+Phase 3 (GA) and Phase 6 (Rust parser) deferred with named triggers.
 
 ## Recommendation: one experiment, two conditional branches
 
@@ -165,6 +165,17 @@ rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
 `tests/voice_coverage.rs`, `tests/rust_voice_coverage.rs`; record
 `docs/decisions/0048-voice-coverage.md`. This is a coverage gate, not a prose
 quality claim.
+
+### Phase 6 (deferred) — real Rust lowering
+
+The hand-lowered fragment passed 13/13 and 7/7, with one general rule added for
+the boundary. A real AST-to-facts lowering is a separate front-end: `syn` or a
+rustc front-end, fields, `Copy`, liveness, macros, generics, traits, and unsafe.
+
+**Deferred** until a real user snippet outside the fragment makes the
+hand-lowered explanation useful enough to justify the cost. At that point,
+evaluate the lowering against the 20-snippet probe before adding it.
+`docs/decisions/0049-rust-lowering-deferred.md`.
 
 ### Phase 3 (deferred) — geometric consumer
 

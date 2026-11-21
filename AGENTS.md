@@ -61,6 +61,7 @@ not "the relevant sections".**
 - [`docs/decisions/0046-two-domain-composition.md`](./docs/decisions/0046-two-domain-composition.md) — Rust and Dzogchen share one complex: 331 declared facts, 11 canonical rules, 0 contradictions, 0 cross-derivations.
 - [`docs/decisions/0047-rust-boundary.md`](./docs/decisions/0047-rust-boundary.md) — seven adversarial snippets; one new general rule covers move-while-borrowed, 7/7 rustc agreement, 9 rules, 29/29 spans.
 - [`docs/decisions/0048-voice-coverage.md`](./docs/decisions/0048-voice-coverage.md) — every public proven answer speaks (95/95) and every unknown is silent (36/36) across six slices.
+- [`docs/decisions/0049-rust-lowering-deferred.md`](./docs/decisions/0049-rust-lowering-deferred.md) — the hand-lowered Rust fragment stops before a parser; revisit on a real user snippet.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

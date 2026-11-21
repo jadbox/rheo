@@ -500,6 +500,13 @@ on 4 accepts and 3 rejects. The rule count grew by one for seven combinations;
 no rule names a snippet. See
 [`decisions/0047-rust-boundary.md`](./decisions/0047-rust-boundary.md).
 
+A real Rust AST-to-facts lowering is **deferred**. It needs a parser or rustc
+front-end, fields, `Copy`, liveness, macros, generics, traits, and unsafe — a
+separate front-end, not a small layer. The trigger is a real user snippet
+outside the fragment whose hand-lowered explanation is useful enough to justify
+the cost. Until then, the hand-lowered probe is the measured artifact. See
+[`decisions/0049-rust-lowering-deferred.md`](./decisions/0049-rust-lowering-deferred.md).
+
 The **two-domain composition** merges Rust ownership and the Dzogchen corpus:
 **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0
 cross-derivations**. Rust predicates and Dzogchen predicates stay disjoint; no
