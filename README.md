@@ -276,7 +276,8 @@ The root wrapper runs the CLI from this checkout:
 #   explicit deaths (source-attested): Namri p151, Duncan Idaho p167,
 #     Javid p167, Agarves p180, Paul Atreides p183, Alia p185
 #   of the main characters: Duncan Idaho, Paul Atreides, Alia
-#   caveats: "main" is a proxy; absence of a death is not survival.
+#   caveats: "main" is a proxy; absence is not evidence of absence.
+#   validation: ok (narrative.rhl)
 
 # Claims pilot: exact facts + lexicon phrases + spans.
 ./rheo-llm ask tests/gold/hiley-claims.rhl \

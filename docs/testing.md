@@ -104,6 +104,7 @@ Minimum set:
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
 | `tests/ask.rs` | Ask pilot: profile-driven entity proxy and attested events; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, and bad-attestation refusals; profile intents; Hiley claims list/filter and spans; `ask --help`. |
 | `rheo-read/tests/hiley.rs` | K1 held-out reader: WordNet/VerbNet cue expansion, noun-phrase candidates, exact gate on Hiley pages 6–10; 11/11 recall, admission precision 1.0, spans 12/12; skips when local resources/text are absent. |
+| `tests/dune_narrative.rs` | Full Dune narrative corpus: 312 facts, 17 entities, 63 scenes, 6 events, all event fields, coverage 17/63/6. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -932,11 +933,13 @@ caveats: "main" is a proxy; absence is not survival.
 ```
 
 The Dune profile is `corpora/profiles/dune/profile.tsv`; it names
-`characters.tsv`, `deaths.tsv`, and `scenes.tsv`. Event attestations are
-verified on their cited pages; a missing quote refuses. Entity ranking is the
-profile's mention proxy, not an objective judgment. `--profile`, `--limit`,
-`--through-page`, and `--through-scope` are the generic controls; domain
-concepts are not CLI flags.
+`characters.tsv`, `deaths.tsv`, `scenes.tsv`, and `narrative.rhl`. The narrative
+corpus has 312 facts: 17 entities, 63 scenes, 6 explicit events, and coverage
+17/63/6. Event attestations are verified on their cited pages; a missing quote
+refuses. Entity ranking is the profile's mention proxy, not an objective
+judgment. `--profile`, `--limit`, `--through-page`, and `--through-scope` are
+the generic controls; domain concepts are not CLI flags. Ask validates against
+`narrative.rhl` automatically; a mismatch refuses.
 
 Claims mode uses exact engine facts and a lexicon:
 

@@ -73,6 +73,7 @@ not "the relevant sections".**
 - [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) — root `./rheo-llm` wrapper, grouped help/version, repeatable `-p`, and `pdf` extraction through `scripts/pdf-to-text.sh`.
 - [`docs/decisions/0059-end-user-ask.md`](./docs/decisions/0059-end-user-ask.md) — `rheo-llm ask`: profile-driven entity/event rows, candidate gate, Dune scenes/end scope, and Hiley claims; no hard-coded domain flags.
 - [`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md) — K1 `rheo-read`: WordNet/VerbNet cue expansion, Hiley held-out 11/11 recall, admission precision 1.0, spans 12/12.
+- [`docs/decisions/0061-dune-narrative-corpus.md`](./docs/decisions/0061-dune-narrative-corpus.md) — full Dune `.rhl` narrative corpus: 17 entities, 63 scenes, 6 events, coverage; ask validates against it including page/scene scope.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

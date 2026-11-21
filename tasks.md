@@ -7,11 +7,11 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–J done. **Phase L pilot done**: one-command
-`rheo-llm ask`, Hiley claims, Dune narrative, scene order, candidate gate, and
-end-scoped deaths. **K0/K1 done**: candidate protocol in the library and an
-offline WordNet/VerbNet reader with an 11/11 Hiley held-out gate. K2+ is planned.
-Full `.rhl` narrative facts and full roster coverage remain deferred.
+**Plan state:** Phases A–J done. **Phase L done** for the Dune profile:
+`rheo-llm ask`, Hiley claims, full `.rhl` narrative corpus (17 entities, 63
+scenes, 6 events), scene order, candidate gate, end-scoped deaths, and
+`--against` validation. **K0/K1 done**: candidate protocol and WordNet/VerbNet
+reader with an 11/11 Hiley gate. K2+ is planned.
 
 **Thesis.**
 
@@ -24,7 +24,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **271 tests** (workspace), fmt/clippy/test green.
+- **273 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -505,6 +505,11 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
 - [x] **L2 — narrative pilot.** *Children of Dune*; entity/alias TSV;
       event attestations; profile salience proxy; fixed question tests;
       real-PDF smoke; open-world event caveat.
+- [x] **L2 full — narrative corpus.** `corpora/profiles/dune/narrative.rhl`:
+      312 facts, **17 entities**, **63 scenes**, **6 explicit events**, mention
+      counts, coverage counts; ask validates against it with `--against` (and
+      automatically via the profile), including `--through-page` and
+      `--through-scope` scopes.
 - [x] **L3 — salience view.** The profile declares `mentions`; method and
       counts are printed; importance is never claimed as objective.
 - [x] **L4 — temporal/coverage (pilot).** Attested event rows are labeled
@@ -518,8 +523,6 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
       has 63 ordered scenes with page bounds; `--through-page` and
       `--through-scope` scope events; the answer includes scope/order and gate
       counts.
-- **Deferred:** full `.rhl` narrative facts and full roster/coverage. Trigger:
-  a question needs engine proofs over scenes or a character not in the lexicon.
 
 **Evidence.**
 
@@ -560,6 +563,8 @@ claims:
 ```
 
 ```text
+$ cargo test --test dune_narrative -- --nocapture
+dune narrative: entities=17 scenes=63 events=6 facts=312
 $ cargo test --test ask
 17 passed
 $ cargo test -p rheo-read --test hiley -- --nocapture
@@ -567,7 +572,7 @@ hiley reader: pages=5 sentences=75 gold=11 candidates=1276 recall=11/11
   candidate_precision=0.0094 admitted_candidates=12 admitted_claims=11
   admission_precision=1.0000 spans=12/12 span_coverage=1.0000
 $ cargo test --workspace
-271 passed
+273 passed
 ```
 
 **Gate:** one command works end to end on a real PDF; every answer row has a
@@ -591,7 +596,7 @@ that predicts held-out tasks.
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes, an observed execution boundary, and checked
 admission. The ask → probe → plan → confirm → execute → validate → learn →
-admit → plan loop is working; 271 workspace tests pass.
+admit → plan loop is working; 273 workspace tests pass.
 
 ## Do not
 

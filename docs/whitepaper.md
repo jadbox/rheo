@@ -1202,7 +1202,10 @@ The Dune profile is `corpora/profiles/dune/profile.tsv`; it names
 `characters.tsv`, `deaths.tsv`, and `scenes.tsv`. `--profile <dir>` selects a
 profile; otherwise the CLI auto-detects by the document title. `--limit`,
 `--through-page`, and `--through-scope` are generic; there are no
-`--characters`, `--deaths`, or `--top` flags. The Hiley pilot uses
+`--characters`, `--deaths`, or `--top` flags. The Dune narrative corpus
+`narrative.rhl` carries 312 facts — 17 entities, 63 scenes, 6 explicit events,
+and coverage — and ask validates its cited rows against the corpus, including
+page and scene scope. The Hiley pilot uses
 `tests/gold/hiley-claims.rhl` and `corpora/lexicon/hiley.lex`. Every answer row
 has a page or source span. Unsupported questions refuse; the answer is not a
 free-form model paragraph.

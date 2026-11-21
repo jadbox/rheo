@@ -5,10 +5,12 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const TEXT: &str = "=== page 1 ===\nTest Book\nLeto and Ghanima are the twins. Alia watches Paul. Paul is dead.\n\u{c}=== page 2 ===\nNamri's body hit him. Duncan Idaho sagged onto the blade.\n\u{c}=== page 3 ===\nAlia struck the steps far below.\n";
-const CHARACTERS: &str = "leto\tLeto\tLeto\nghanima\tGhanima\tGhanima\nalia\tAlia\tAlia\npaul\tPaul\tPaul\nnamri\tNamri\tNamri\nduncan\tDuncan Idaho\tDuncan Idaho|Duncan|Idaho\n";
+const CHARACTERS: &str = "leto\tLeto\tLeto\nghanima\tGhanima\tGhanima\nalia\tAlia\tAlia\npaul\tPaul\tPaul\nnamri\tNamri\tNamri|Namri's\nduncan\tDuncan Idaho\tDuncan Idaho|Duncan|Idaho\n";
 const EVENTS: &str = "paul\tdeath\t1\tPaul is dead\nnamri\tdeath\t2\tNamri's body hit him\nduncan\tdeath\t2\tIdaho sagged onto the blade\nalia\tdeath\t3\tAlia struck the steps far below\n";
 const SCENES: &str = "a\t1\t1\t1\nb\t2\t2\t2\nc\t3\t3\t3\n";
-const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nentities\tcharacters.tsv\nevents\tevents.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nevent_label\texplicit deaths\nintersection_label\tof the main characters\nintent\tmain\tmain character|central character|protagonist\tentities:salience\nintent\tdeaths\tdied|dies|dead|death\tevents:death\nintent\tleads\twho leads|leading\tentities:salience\nevent\tdeath\tdied|dead|killed|body|struck|blade|sagged\n";
+const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_entity(event, entity).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(leto).\nfact @src(\"test:profile\") display(leto, \"Leto\").\nfact @src(\"test:mentions\") mention(leto, \"1\").\nfact @src(\"test:profile\") entity(ghanima).\nfact @src(\"test:profile\") display(ghanima, \"Ghanima\").\nfact @src(\"test:mentions\") mention(ghanima, \"1\").\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"2\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"2\").\nfact @src(\"test:profile\") entity(namri).\nfact @src(\"test:profile\") display(namri, \"Namri\").\nfact @src(\"test:mentions\") mention(namri, \"1\").\nfact @src(\"test:profile\") entity(duncan).\nfact @src(\"test:profile\") display(duncan, \"Duncan Idaho\").\nfact @src(\"test:mentions\") mention(duncan, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:profile\") scene(b).\nfact @src(\"test:profile\") scene_order(b, \"2\").\nfact @src(\"test:profile\") scene_pages(b, \"2\", \"2\").\nfact @src(\"test:profile\") scene(c).\nfact @src(\"test:profile\") scene_order(c, \"3\").\nfact @src(\"test:profile\") scene_pages(c, \"3\", \"3\").\nfact @src(\"test:p1\") event(e_paul).\nfact @src(\"test:p1\") event_entity(e_paul, paul).\nfact @src(\"test:p1\") event_kind(e_paul, death).\nfact @src(\"test:p1\") event_page(e_paul, \"1\").\nfact @src(\"test:p1\") event_scene(e_paul, a).\nfact @src(\"test:p1\") event_order(e_paul, \"1\").\nfact @src(\"test:p1\") event_quote(e_paul, \"Paul is dead\").\nfact @src(\"test:p2\") event(e_namri).\nfact @src(\"test:p2\") event_entity(e_namri, namri).\nfact @src(\"test:p2\") event_kind(e_namri, death).\nfact @src(\"test:p2\") event_page(e_namri, \"2\").\nfact @src(\"test:p2\") event_scene(e_namri, b).\nfact @src(\"test:p2\") event_order(e_namri, \"2\").\nfact @src(\"test:p2\") event_quote(e_namri, \"Namri's body hit him\").\nfact @src(\"test:p2\") event(e_duncan).\nfact @src(\"test:p2\") event_entity(e_duncan, duncan).\nfact @src(\"test:p2\") event_kind(e_duncan, death).\nfact @src(\"test:p2\") event_page(e_duncan, \"2\").\nfact @src(\"test:p2\") event_scene(e_duncan, b).\nfact @src(\"test:p2\") event_order(e_duncan, \"2\").\nfact @src(\"test:p2\") event_quote(e_duncan, \"Idaho sagged onto the blade\").\nfact @src(\"test:p3\") event(e_alia).\nfact @src(\"test:p3\") event_entity(e_alia, alia).\nfact @src(\"test:p3\") event_kind(e_alia, death).\nfact @src(\"test:p3\") event_page(e_alia, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia, c).\nfact @src(\"test:p3\") event_order(e_alia, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia, \"Alia struck the steps far below\").\nfact @src(\"test:profile\") coverage(entity, \"6\").\nfact @src(\"test:profile\") coverage(scene, \"3\").\nfact @src(\"test:profile\") coverage(event, \"4\").\n";
+
+const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nevent_label\texplicit deaths\nintersection_label\tof the main characters\nintent\tmain\tmain character|central character|protagonist\tentities:salience\nintent\tdeaths\tdied|dies|dead|death\tevents:death\nintent\tleads\twho leads|leading\tentities:salience\nevent\tdeath\tdied|dead|killed|body|struck|blade|sagged\n";
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo-llm")
@@ -29,6 +31,7 @@ fn setup(name: &str) -> (PathBuf, PathBuf) {
     fs::write(profile.join("events.tsv"), EVENTS).expect("events");
     fs::write(profile.join("scenes.tsv"), SCENES).expect("scenes");
     fs::write(profile.join("profile.tsv"), PROFILE).expect("profile");
+    fs::write(profile.join("narrative.rhl"), NARRATIVE).expect("narrative");
     (text, profile)
 }
 
@@ -335,4 +338,31 @@ fn claims_json_has_spans() {
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("\"claims\""), "{stdout}");
     assert!(stdout.contains("\"span\":\"hiley:p5\""), "{stdout}");
+}
+
+#[test]
+fn narrative_mismatch_refuses() {
+    let (text, profile) = setup("narrative-mismatch");
+    let path = profile.join("narrative.rhl");
+    let source = fs::read_to_string(&path).expect("narrative");
+    fs::write(
+        &path,
+        source.replace("mention(alia, \"2\")", "mention(alia, \"99\")"),
+    )
+    .expect("narrative");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who are the main characters?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("mention mismatch for `alia`"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }

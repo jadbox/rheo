@@ -46,7 +46,7 @@ sources: pattern=783 wordnet=41 verbnet=452
   gate is the filter.
 - **Sources:** 41 WordNet candidates and 452 VerbNet candidates; the rest are
   seed patterns.
-- **Suite:** `cargo test --workspace` → **271 passed**; the K1 test is
+- **Suite:** `cargo test --workspace` → **273 passed**; the K1 test is
   `rheo-read/tests/hiley.rs`.
 
 ## Commands

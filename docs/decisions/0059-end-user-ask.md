@@ -131,7 +131,7 @@ are the cited deaths; refused candidates appear only under `--explain`/`--json`.
 $ cargo test --test ask
 17 passed
 $ cargo test --workspace
-271 passed
+273 passed
 ```
 
 ## Hiley claims pilot
@@ -165,7 +165,7 @@ $ ./rheo-llm ask tests/gold/hiley-claims.rhl \
 $ cargo test --test ask
 17 passed
 $ cargo test --workspace
-271 passed
+273 passed
 ```
 
 The real Dune PDF was extracted through the tesseract/poppler script and queried

@@ -37,6 +37,7 @@ struct Options {
     lexicon: Option<String>,
     through_page: Option<usize>,
     through_scope: Option<String>,
+    against: Option<String>,
 }
 
 struct Entity {
@@ -105,6 +106,7 @@ struct Profile {
     entities: PathBuf,
     events: Option<PathBuf>,
     scopes: Option<PathBuf>,
+    narrative: Option<PathBuf>,
     salience: String,
     limit: usize,
     entity_label: String,
@@ -123,6 +125,7 @@ struct Answer<'a> {
     intersection: &'a [&'a EventRow],
     candidates: &'a [Candidate],
     scope: &'a Scope,
+    validation: Option<&'a str>,
 }
 
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
@@ -252,30 +255,29 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if limit == 0 {
         return Err("`--limit` requires a positive number".to_string());
     }
-    let entity_rows = if wants_entities {
-        let tokens = tokens(&full_text);
-        let counts = mention_counts(&tokens, &alias_index);
-        let mut rows: Vec<EntityRow> = counts
-            .iter()
-            .filter_map(|(id, count)| {
-                let entity = entity_map.get(id)?;
-                Some(EntityRow {
-                    id: id.clone(),
-                    display: entity.display.clone(),
-                    mentions: *count,
-                })
+    let tokens = tokens(&full_text);
+    let counts = mention_counts(&tokens, &alias_index);
+    let mut all_entity_rows: Vec<EntityRow> = counts
+        .iter()
+        .filter_map(|(id, count)| {
+            let entity = entity_map.get(id)?;
+            Some(EntityRow {
+                id: id.clone(),
+                display: entity.display.clone(),
+                mentions: *count,
             })
-            .collect();
-        rows.sort_by(|left, right| {
-            right
-                .mentions
-                .cmp(&left.mentions)
-                .then_with(|| left.display.cmp(&right.display))
-        });
-        rows.truncate(limit);
-        rows
+        })
+        .collect();
+    all_entity_rows.sort_by(|left, right| {
+        right
+            .mentions
+            .cmp(&left.mentions)
+            .then_with(|| left.display.cmp(&right.display))
+    });
+    let entity_rows = if wants_entities {
+        &all_entity_rows[..limit.min(all_entity_rows.len())]
     } else {
-        Vec::new()
+        &[]
     };
 
     let intersection: Vec<&EventRow> = if wants_entities {
@@ -294,15 +296,35 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         refused: refused.len(),
         out_of_scope,
     };
+    let against = options
+        .against
+        .as_ref()
+        .map(PathBuf::from)
+        .or_else(|| profile.narrative.clone());
+    let validation = if let Some(path) = against {
+        validate_narrative(
+            &path,
+            &all_entity_rows,
+            &entities,
+            &event_rows,
+            scenes.as_deref(),
+            &scope,
+            &event_types,
+        )?;
+        Some("ok".to_string())
+    } else {
+        None
+    };
     let answer = Answer {
         options: &options,
         queries: &queries,
         profile: &profile,
-        entity_rows: &entity_rows,
+        entity_rows,
         event_rows: &event_rows,
         intersection: &intersection,
         candidates: &refused,
         scope: &scope,
+        validation: validation.as_deref(),
     };
     if options.json {
         print_json(&answer);
@@ -324,6 +346,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut lexicon: Option<String> = None;
     let mut through_page: Option<usize> = None;
     let mut through_scope: Option<String> = None;
+    let mut against: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -385,6 +408,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--against" => {
+                against = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--against` requires a narrative .rhl".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
@@ -432,6 +463,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         lexicon,
         through_page,
         through_scope,
+        against,
     })
 }
 
@@ -533,6 +565,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
     let mut entities = None;
     let mut events = None;
     let mut scopes = None;
+    let mut narrative = None;
     let mut salience = "mentions".to_string();
     let mut limit = DEFAULT_LIMIT;
     let mut entity_label = "entities".to_string();
@@ -560,6 +593,9 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
             }
             Some("scopes") if fields.len() == 2 => {
                 scopes = Some(resolve_path(dir, fields[1]));
+            }
+            Some("narrative") if fields.len() == 2 => {
+                narrative = Some(resolve_path(dir, fields[1]));
             }
             Some("salience") if fields.len() == 2 => salience = fields[1].to_string(),
             Some("limit") if fields.len() == 2 => {
@@ -651,6 +687,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
         entities,
         events,
         scopes,
+        narrative,
         salience,
         limit,
         entity_label,
@@ -680,6 +717,7 @@ salience method, scope table, and labels. The CLI does not hard-code "main" or
 
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)
+      --against FILE     Validate the answer against a narrative .rhl
       --limit N          Entity proxy size (default: profile limit)
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
@@ -1190,6 +1228,215 @@ fn determine_end_page(
         .unwrap_or(last_page))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn validate_narrative(
+    path: &Path,
+    entities: &[EntityRow],
+    characters: &[Entity],
+    event_rows: &[EventRow],
+    scenes: Option<&[Scene]>,
+    scope: &Scope,
+    event_types: &[String],
+) -> Result<(), String> {
+    let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let program = parse_program(&input).map_err(|error| format!("{}: {error}", path.display()))?;
+    let knowledge = evaluate(&program)?;
+    let mut roster = BTreeSet::new();
+    let mut displays = BTreeMap::new();
+    let mut mentions = BTreeMap::new();
+    let mut scene_order = BTreeMap::new();
+    let mut scene_pages = BTreeMap::new();
+    let mut coverage = BTreeMap::new();
+    let mut events: BTreeMap<String, (String, String, usize, String, usize, String)> =
+        BTreeMap::new();
+    for (atom, _) in knowledge.complex.iter() {
+        match atom.pred.as_str() {
+            "entity" if atom.args.len() == 1 => {
+                roster.insert(atom.args[0].clone());
+            }
+            "display" if atom.args.len() == 2 => {
+                displays.insert(atom.args[0].clone(), atom.args[1].clone());
+            }
+            "mention" if atom.args.len() == 2 => {
+                let count = parse_count(&atom.args[1], path)?;
+                mentions.insert(atom.args[0].clone(), count);
+            }
+            "scene" if atom.args.len() == 1 => {
+                scene_order.entry(atom.args[0].clone()).or_insert(0);
+            }
+            "scene_order" if atom.args.len() == 2 => {
+                let order = parse_count(&atom.args[1], path)?;
+                scene_order.insert(atom.args[0].clone(), order);
+            }
+            "scene_pages" if atom.args.len() == 3 => {
+                let start = parse_count(&atom.args[1], path)?;
+                let end = parse_count(&atom.args[2], path)?;
+                scene_pages.insert(atom.args[0].clone(), (start, end));
+            }
+            "event" if atom.args.len() == 1 => {
+                events.entry(atom.args[0].clone()).or_insert_with(|| {
+                    (
+                        String::new(),
+                        String::new(),
+                        0,
+                        String::new(),
+                        0,
+                        String::new(),
+                    )
+                });
+            }
+            "event_entity" if atom.args.len() == 2 => {
+                events.entry(atom.args[0].clone()).or_default().0 = atom.args[1].clone();
+            }
+            "event_kind" if atom.args.len() == 2 => {
+                events.entry(atom.args[0].clone()).or_default().1 = atom.args[1].clone();
+            }
+            "event_page" if atom.args.len() == 2 => {
+                events.entry(atom.args[0].clone()).or_default().2 =
+                    parse_count(&atom.args[1], path)?;
+            }
+            "event_scene" if atom.args.len() == 2 => {
+                events.entry(atom.args[0].clone()).or_default().3 = atom.args[1].clone();
+            }
+            "event_order" if atom.args.len() == 2 => {
+                events.entry(atom.args[0].clone()).or_default().4 =
+                    parse_count(&atom.args[1], path)?;
+            }
+            "event_quote" if atom.args.len() == 2 => {
+                events.entry(atom.args[0].clone()).or_default().5 = atom.args[1].clone();
+            }
+            "coverage" if atom.args.len() == 2 => {
+                coverage.insert(atom.args[0].clone(), parse_count(&atom.args[1], path)?);
+            }
+            _ => {}
+        }
+    }
+
+    expect_count(&coverage, "entity", characters.len(), path)?;
+    expect_count(&coverage, "event", events.len(), path)?;
+    if let Some(scenes) = scenes {
+        expect_count(&coverage, "scene", scenes.len(), path)?;
+    }
+    if roster.len() != characters.len() {
+        return Err(format!(
+            "{}: roster has {} entities, profile has {}",
+            path.display(),
+            roster.len(),
+            characters.len()
+        ));
+    }
+    for character in characters {
+        if !roster.contains(&character.id) {
+            return Err(format!(
+                "{}: roster is missing entity `{}`",
+                path.display(),
+                character.id
+            ));
+        }
+        if displays.get(&character.id) != Some(&character.display) {
+            return Err(format!(
+                "{}: display mismatch for `{}`",
+                path.display(),
+                character.id
+            ));
+        }
+        let expected = entities
+            .iter()
+            .find(|row| row.id == character.id)
+            .map(|row| row.mentions)
+            .unwrap_or(0);
+        let actual = mentions.get(&character.id).copied().unwrap_or(0);
+        if actual != expected {
+            return Err(format!(
+                "{}: mention mismatch for `{}`: corpus {actual}, ask {expected}",
+                path.display(),
+                character.id
+            ));
+        }
+    }
+    if let Some(scenes) = scenes {
+        if scene_order.len() != scenes.len() {
+            return Err(format!(
+                "{}: scene count mismatch: corpus {}, profile {}",
+                path.display(),
+                scene_order.len(),
+                scenes.len()
+            ));
+        }
+        for scene in scenes {
+            if scene_order.get(&scene.id) != Some(&scene.order) {
+                return Err(format!(
+                    "{}: scene order mismatch for `{}`",
+                    path.display(),
+                    scene.id
+                ));
+            }
+            if scene_pages.get(&scene.id) != Some(&(scene.start, scene.end)) {
+                return Err(format!(
+                    "{}: scene pages mismatch for `{}`",
+                    path.display(),
+                    scene.id
+                ));
+            }
+        }
+    }
+    if !event_types.is_empty() {
+        let expected: BTreeSet<(String, String, usize, String, usize, String)> = events
+            .values()
+            .filter(|(_, kind, page, _, _, _)| {
+                event_types.contains(kind) && *page <= scope.end_page
+            })
+            .cloned()
+            .collect();
+        let actual: BTreeSet<(String, String, usize, String, usize, String)> = event_rows
+            .iter()
+            .map(|row| {
+                (
+                    row.id.clone(),
+                    row.event.clone(),
+                    row.page,
+                    row.scene.clone(),
+                    row.order,
+                    row.quote.clone(),
+                )
+            })
+            .collect();
+        if actual != expected {
+            let missing: Vec<_> = expected.difference(&actual).collect();
+            let extra: Vec<_> = actual.difference(&expected).collect();
+            return Err(format!(
+                "{}: event mismatch; missing {:?}; extra {:?}",
+                path.display(),
+                missing,
+                extra
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn parse_count(value: &str, path: &Path) -> Result<usize, String> {
+    value
+        .parse()
+        .map_err(|_| format!("{}: invalid count `{value}`", path.display()))
+}
+
+fn expect_count(
+    coverage: &BTreeMap<String, usize>,
+    kind: &str,
+    expected: usize,
+    path: &Path,
+) -> Result<(), String> {
+    match coverage.get(kind) {
+        Some(actual) if *actual == expected => Ok(()),
+        Some(actual) => Err(format!(
+            "{}: coverage {kind}={actual}, expected {expected}",
+            path.display()
+        )),
+        None => Err(format!("{}: missing coverage({kind})", path.display())),
+    }
+}
+
 fn scene_for_page(scenes: &[Scene], page: usize) -> Option<&Scene> {
     scenes
         .iter()
@@ -1562,6 +1809,12 @@ fn print_text(answer: &Answer<'_>) {
         );
         println!("  - scope is through {scope_label}; later pages are out of scope.");
     }
+    if let Some(status) = answer.validation {
+        println!(
+            "
+validation: {status}"
+        );
+    }
 }
 
 fn print_json(answer: &Answer<'_>) {
@@ -1652,6 +1905,10 @@ fn print_json(answer: &Answer<'_>) {
                         scope.end_scope.as_ref().map_or(Json::Null, Json::string)
                     ),
                 ])
+            ),
+            (
+                "validation",
+                answer.validation.map_or(Json::Null, Json::string)
             ),
             (
                 "gate",

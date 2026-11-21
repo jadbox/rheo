@@ -284,6 +284,6 @@ cues; the CLI has no `--characters`, `--deaths`, or `--top`. The Dune answer
 cites pages, maps events to ordered scopes, and states the proxy/open-world
 caveats. The candidate gate admits only source-attested events. The Hiley claims
 pilot has 13 source-attested claims. 17 ask tests, 3 candidate-gate tests, and
-271 workspace tests pass. The WordNet/VerbNet reader (K1) is measured in `0060`.
+273 workspace tests pass. The WordNet/VerbNet reader (K1) is measured in `0060`.
 Record:
 [`decisions/0059-end-user-ask.md`](../decisions/0059-end-user-ask.md).
