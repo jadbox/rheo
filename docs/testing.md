@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 60 integration**
+A gate is a test with a recorded number. Current: **61 unit + 61 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -63,6 +63,7 @@ Minimum set:
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
 | `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
+| `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
@@ -357,6 +358,26 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Demo audit
+
+`scripts/demo-audit.sh` and `tests/demo_audit.rs` run the counterfactual audit
+through the CLI: base `link_element`/`interactive_element` proofs, the unknown
+`violates(a,a)`, the branch assumption, span retraction with `--audit`, the base
+`audit`, and the `.rheom` certificate check.
+
+```text
+link_element(a)         inferred, html5:p15
+interactive_element(a)  inferred, html5:p15
+violates(a,a)           unknown
+branch violates(a,a)    predicted, @src("branch") + html5:p15
+retract p15             retracted 7, proof verify ok, contradictions 0
+audit                   proof verify ok, contradictions 0
+check                   certificate ok; tampered state hash exits 3
+```
+
+The retraction's state hash equals a from-scratch rebuild without the p15
+facts. See [`demo.md`](./demo.md).
 
 ## Certificates and benchmark (R7)
 

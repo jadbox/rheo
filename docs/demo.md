@@ -60,6 +60,22 @@ in the base and `Predicted`/`Inferred` in the branch according to its support.
 **Executable check:** `tests/branch.rs::html5_anchor_cannot_contain_itself`,
 using `tests/gold/html5-a.rhl`.
 
+**End-to-end CLI check (2026-11-21).** `scripts/demo-audit.sh` and
+`tests/demo_audit.rs` run the full sequence through the CLI: base queries,
+branch, span retraction with audit, certificate save/check, tamper rejection,
+and citation checks. The retraction state hash equals a from-scratch rebuild
+without the p15 facts.
+
+```text
+link_element(a)         inferred, html5:p15
+interactive_element(a)  inferred, html5:p15
+violates(a,a)           unknown
+branch violates(a,a)    predicted, @src("branch") + html5:p15
+retract p15             retracted 7, proof verify ok, contradictions 0
+audit                   proof verify ok, contradictions 0
+check                   certificate ok; tampered state hash exits 3
+```
+
 **Certificate check.** Save and independently verify the closed model:
 
 ```bash

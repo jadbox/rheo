@@ -33,6 +33,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView`) |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **122 tests** |
 | Persistent branch page sharing | First slice: lazy view; full sharing **measured and deferred** (R3.2b) |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -691,6 +692,8 @@ cargo run -- examples/contradiction.rhl
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
 cargo run -- audit examples/temporal.rhl --json
 cargo run -- retract examples/subsumption.rhl --span a
+cargo run -- branch tests/gold/html5-a.rhl --assume "contains(a, a)" --span branch -p "violates(a, a)" --proof
+cargo run -- retract tests/gold/html5-a.rhl --span html5:p15 --audit -p "link_element(a)"
 cargo run -- examples/branch.rhl --stats   # Predicted seeds and derivations
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)" --json --proof
 cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
@@ -712,9 +715,13 @@ Implemented: `--as-of <span>` resolves a span label to its discourse order and
 answers at that boundary; `audit <file>` verifies every proof node and scans
 interval-overlap contradictions; `retract <file> --span <src>` removes every
 observed fact/valid at that span, over-deletes the affected predicate slice,
-and rederives. `assume @src("branch") ...` marks a Predicted seed; the branch
-API is library-only. `rheom` writes a certificate; `check` verifies one
-independently; `--json` is machine-readable and `--proof` adds rendered trees.
+and rederives; `--audit` verifies the rederived proof. `branch <file>
+--assume <atom>` creates a Predicted seed and answers a query against the
+branch without mutating the base. `rheom` writes a certificate; `check`
+verifies one independently; `--json` is machine-readable and `--proof` adds
+rendered trees. `scripts/demo-audit.sh` runs the full `<a>` counterfactual
+audit: base proofs, unknown violation, branch, span retraction, audit, and a
+tampered-certificate rejection.
 `rheo-bench` emits machine, command, commit, hashes, and p50/p95/p99 timings. Planned:
 `whatif`, `ingest`, and a REPL. The REPL is cheap once the engine is exact; it
 is not the risk.

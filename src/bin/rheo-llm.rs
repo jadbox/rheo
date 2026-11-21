@@ -6,7 +6,8 @@
 //!   rheo-llm <file.rhl> --stats [--json]
 //!   rheo-llm <file.rhl>            # answers the `query` lines
 //!   rheo-llm audit <file.rhl> [--json]
-//!   rheo-llm retract <file.rhl> --span <src> [--json]
+//!   rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
+//!   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
 //!   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
 //!   rheo-llm check <file.rheom> [--json]
 //!
@@ -14,7 +15,9 @@
 
 use rheo_llm::json::Json;
 use rheo_llm::rheom::{parse_rheom, write_rheom};
-use rheo_llm::{Answer, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program};
+use rheo_llm::{
+    Answer, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
+};
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 
@@ -32,6 +35,7 @@ fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("audit") => return audit_command(&args[1..]),
+        Some("branch") => return branch_command(&args[1..]),
         Some("retract") => return retract_command(&args[1..]),
         Some("rheom") => return rheom_command(&args[1..]),
         Some("check") => return check_command(&args[1..]),
@@ -169,27 +173,32 @@ fn run() -> Result<ExitCode, String> {
 
     let mut exit = 0u8;
     for query in &queries {
-        match knowledge.answer_at(query, as_of) {
-            Answer::Proven { tier: _, root } => {
-                // The proof root already carries the atom, tier, and span.
-                print!("{}", knowledge.proofs.render(root));
-            }
-            Answer::Unknown { missing } => {
-                println!("{}  [unknown]", query.key());
-                println!("  missing: {}", missing.key());
-                exit = exit.max(1);
-            }
-            Answer::Contradiction { positive, negative } => {
-                println!("{}  [contradiction]", query.key());
-                println!("  positive:");
-                print!("{}", knowledge.proofs.render(positive));
-                println!("  negative:");
-                print!("{}", knowledge.proofs.render(negative));
-                exit = exit.max(2);
-            }
-        }
+        exit = exit.max(print_answer(&knowledge, query, as_of));
     }
     Ok(ExitCode::from(exit))
+}
+
+fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize) -> u8 {
+    match knowledge.answer_at(query, as_of) {
+        Answer::Proven { tier: _, root } => {
+            // The proof root already carries the atom, tier, and span.
+            print!("{}", knowledge.proofs.render(root));
+            0
+        }
+        Answer::Unknown { missing } => {
+            println!("{}  [unknown]", query.key());
+            println!("  missing: {}", missing.key());
+            1
+        }
+        Answer::Contradiction { positive, negative } => {
+            println!("{}  [contradiction]", query.key());
+            println!("  positive:");
+            print!("{}", knowledge.proofs.render(positive));
+            println!("  negative:");
+            print!("{}", knowledge.proofs.render(negative));
+            2
+        }
+    }
 }
 
 fn answer_json(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, proof: bool) -> (Json, u8) {
@@ -274,6 +283,108 @@ fn stats_json(knowledge: &Knowledge) -> Json {
             Json::string(format!("{:016x}", knowledge.proof_hash())),
         ),
     ])
+}
+
+fn branch_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut json = false;
+    let mut proof = false;
+    let mut path: Option<String> = None;
+    let mut assume: Option<String> = None;
+    let mut span_label = "branch".to_string();
+    let mut query: Option<String> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "usage: rheo-llm branch <file.rhl> --assume \"<atom>\" \
+                     [--span <src>] -p \"<query>\" [--json] [--proof]"
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--proof" => {
+                proof = true;
+                index += 1;
+            }
+            "--assume" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--assume` requires a ground atom".to_string())?;
+                assume = Some(value.clone());
+                index += 2;
+            }
+            "--span" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--span` requires a source label".to_string())?;
+                span_label = value.clone();
+                index += 2;
+            }
+            "-p" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`-p` requires a query".to_string())?;
+                query = Some(value.clone());
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`branch` accepts one file".to_string());
+                }
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`branch` requires a file".to_string())?;
+    let assume = assume.ok_or_else(|| "`branch` requires `--assume`".to_string())?;
+    let query = query.ok_or_else(|| "`branch` requires `-p`".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
+    let base = evaluate(&program)?;
+    let atom = ground_query(&assume)?;
+    let span = base.fresh_span(span_label.clone());
+    let knowledge = base.branch(&BranchDelta::new().assume(atom.clone(), span))?;
+    let query = ground_query(&query)?;
+
+    if json {
+        let (value, code) = answer_json(&knowledge, &query, usize::MAX, proof);
+        println!(
+            "{}",
+            Json::object(vec![
+                ("mode", Json::string("branch")),
+                ("file", Json::string(&path)),
+                ("assume", Json::string(atom.key())),
+                ("span", Json::string(&span_label)),
+                (
+                    "base_state_hash",
+                    Json::string(format!("{:016x}", base.state_hash()))
+                ),
+                (
+                    "branch_state_hash",
+                    Json::string(format!("{:016x}", knowledge.state_hash()))
+                ),
+                (
+                    "branch_proof_hash",
+                    Json::string(format!("{:016x}", knowledge.proof_hash()))
+                ),
+                ("results", Json::Array(vec![value])),
+            ])
+            .render()
+        );
+        return Ok(ExitCode::from(code));
+    }
+
+    println!("branch: assume {} @src(\"{}\")", atom.key(), span_label);
+    let code = print_answer(&knowledge, &query, usize::MAX);
+    Ok(ExitCode::from(code))
 }
 
 fn audit_command(args: &[String]) -> Result<ExitCode, String> {
@@ -403,17 +514,31 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
 
 fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     let mut json = false;
+    let mut proof = false;
+    let mut audit = false;
     let mut path: Option<String> = None;
     let mut span: Option<String> = None;
+    let mut query: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "-h" | "--help" => {
-                println!("usage: rheo-llm retract <file.rhl> --span <src> [--json]");
+                println!(
+                    "usage: rheo-llm retract <file.rhl> --span <src> \
+                     [-p \"<query>\"] [--audit] [--json] [--proof]"
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             "--json" => {
                 json = true;
+                index += 1;
+            }
+            "--proof" => {
+                proof = true;
+                index += 1;
+            }
+            "--audit" => {
+                audit = true;
                 index += 1;
             }
             "--span" => {
@@ -421,6 +546,13 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
                     .get(index + 1)
                     .ok_or_else(|| "`--span` requires a source label".to_string())?;
                 span = Some(value.clone());
+                index += 2;
+            }
+            "-p" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`-p` requires a query".to_string())?;
+                query = Some(value.clone());
                 index += 2;
             }
             value if value.starts_with('-') => {
@@ -441,46 +573,64 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
     let mut knowledge = evaluate(&program)?;
     let retraction = knowledge.retract_span(&span)?;
+    let query = query.map(|query| ground_query(&query)).transpose()?;
+    let contradictions = if audit {
+        knowledge
+            .proofs
+            .verify()
+            .map_err(|error| format!("proof audit failed: {error}"))?;
+        knowledge.complex.contradictions().len()
+    } else {
+        0
+    };
+    let audit_code = if audit && contradictions > 0 { 2 } else { 0 };
 
     if json {
-        println!(
-            "{}",
-            Json::object(vec![
-                ("ok", Json::Bool(true)),
-                ("file", Json::string(&path)),
-                ("span", Json::string(&span)),
-                ("retracted", Json::number(retraction.retracted)),
-                (
-                    "affected_predicates",
-                    Json::Array(
-                        retraction
-                            .affected_predicates
-                            .iter()
-                            .map(Json::string)
-                            .collect()
-                    )
+        let mut fields = vec![
+            ("ok", Json::Bool(true)),
+            ("file", Json::string(&path)),
+            ("span", Json::string(&span)),
+            ("retracted", Json::number(retraction.retracted)),
+            (
+                "affected_predicates",
+                Json::Array(
+                    retraction
+                        .affected_predicates
+                        .iter()
+                        .map(Json::string)
+                        .collect(),
                 ),
-                (
-                    "deleted_inferred",
-                    Json::number(retraction.deleted_inferred)
-                ),
-                ("facts", Json::number(knowledge.stats.facts)),
-                ("observed", Json::number(knowledge.stats.observed)),
-                ("inferred", Json::number(knowledge.stats.inferred)),
-                ("predicted", Json::number(knowledge.stats.predicted)),
-                (
-                    "state_hash",
-                    Json::string(format!("{:016x}", knowledge.state_hash()))
-                ),
-                (
-                    "pointwise_hash",
-                    Json::string(format!("{:016x}", knowledge.pointwise_hash()))
-                ),
-                ("elapsed_ms", Json::float(retraction.elapsed_ms)),
-            ])
-            .render()
-        );
-        return Ok(ExitCode::SUCCESS);
+            ),
+            (
+                "deleted_inferred",
+                Json::number(retraction.deleted_inferred),
+            ),
+            ("facts", Json::number(knowledge.stats.facts)),
+            ("observed", Json::number(knowledge.stats.observed)),
+            ("inferred", Json::number(knowledge.stats.inferred)),
+            ("predicted", Json::number(knowledge.stats.predicted)),
+            (
+                "state_hash",
+                Json::string(format!("{:016x}", knowledge.state_hash())),
+            ),
+            (
+                "pointwise_hash",
+                Json::string(format!("{:016x}", knowledge.pointwise_hash())),
+            ),
+            ("elapsed_ms", Json::float(retraction.elapsed_ms)),
+        ];
+        if audit {
+            fields.push(("proof_verify", Json::Bool(true)));
+            fields.push(("contradictions", Json::number(contradictions)));
+        }
+        let mut code = audit_code;
+        if let Some(query) = &query {
+            let (value, answer_code) = answer_json(&knowledge, query, usize::MAX, proof);
+            fields.push(("results", Json::Array(vec![value])));
+            code = answer_code;
+        }
+        println!("{}", Json::object(fields).render());
+        return Ok(ExitCode::from(code));
     }
 
     println!("retract: {path} @src(\"{span}\")");
@@ -500,7 +650,15 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     println!("state hash: {:016x}", knowledge.state_hash());
     println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
     println!("retraction: {:.2} ms", retraction.elapsed_ms);
-    Ok(ExitCode::SUCCESS)
+    if audit {
+        println!("proof verify: ok");
+        println!("contradictions: {contradictions}");
+    }
+    let code = query
+        .as_ref()
+        .map(|query| print_answer(&knowledge, query, usize::MAX))
+        .unwrap_or(audit_code);
+    Ok(ExitCode::from(code.max(audit_code)))
 }
 
 fn rheom_command(args: &[String]) -> Result<ExitCode, String> {
@@ -738,7 +896,8 @@ Usage:
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
   rheo-llm audit <file.rhl> [--json]
-  rheo-llm retract <file.rhl> --span <src> [--json]
+  rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
+  rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
   rheo-llm check <file.rheom> [--json]
 
@@ -748,6 +907,8 @@ Options:
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output
   --proof        include rendered proofs in JSON output
+  --assume       branch assumption (ground atom)
+  --span         source label for the assumption or retraction
   -o <path>      write the .rheom snapshot
   -h, --help     show this help
 

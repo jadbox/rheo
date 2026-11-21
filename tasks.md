@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 first slice met; R3.2b measured and deferred).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 first slice met; R3.2b measured and deferred; counterfactual audit demo implemented).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -87,7 +87,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 61 unit tests + 60 integration tests pass; the CLI demo prints a proof tree
+- 61 unit tests + 61 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -439,7 +439,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 61 unit + 60 integration tests pass.
+closure hash unchanged; 61 unit + 61 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -716,7 +716,7 @@ present by construction.
 `tests/branch.rs` has **7** tests: assume/retract hash equality, an unaffected
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
-downstream predicate affected. `cargo test`: **61 unit + 60 integration**.
+downstream predicate affected. `cargo test`: **61 unit + 61 integration**.
 
 **Boundary.** This is deferred materialization, not persistent page sharing.
 A held, unqueried view is cheap; an affected query still pays ~20 MB and ~90 ms.
@@ -883,8 +883,8 @@ Reference, pages 14–16.
 **Session.**
 
 1. `link_element(a)` and `interactive_element(a)` prove with page citations.
-2. Branch: assume `href` is removed; `link_element(a)` becomes `Unknown` or
-   `Predicted`, while the base answer remains.
+2. Branch: assume `contains(a, a)`; `violates(a, a)` becomes `Predicted`,
+   while the base remains `Unknown`; `interactive_element(a)` stays `Inferred`.
 3. Retract a misparsed attribute fact by span; rederive; audit the proof.
 4. `audit` reports zero contradictions and resolves every span.
 
@@ -892,6 +892,14 @@ Reference, pages 14–16.
 page citations; the branch/retract/audit sequence is the thing an LLM+RAG stack
 cannot do reliably. It exercises parser, aliases, compaction, subsumption,
 intervals, retraction, branches, provenance, and audit in one session.
+
+**Status.** Implemented. `scripts/demo-audit.sh` and `tests/demo_audit.rs` run
+the full CLI sequence; the retraction state hash equals a from-scratch rebuild
+without the p15 facts. Measured: `link_element(a)` inferred at `html5:p15`;
+`interactive_element(a)` inferred at `html5:p15`; `violates(a,a)` unknown;
+branch `violates(a,a)` predicted with `@src("branch")`; retraction removes 7
+facts, proof verify ok, contradictions 0; certificate ok; tampered state hash
+exits 3.
 
 **Gate.** Base answers unchanged after the branch; branch-only answers are
 `Predicted`/`Unknown`; the retraction rederives; audit is clean; every citation
@@ -974,6 +982,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | Counterfactual audit demo implemented end-to-end: CLI `branch --assume`, `retract --audit -p`, base/audit/check/tamper sequence; `scripts/demo-audit.sh` and `tests/demo_audit.rs`. Base `link_element`/`interactive_element` inferred at `html5:p15`; `violates(a,a)` unknown; branch predicted; retract 7 facts, proof verify ok, contradictions 0; tamper exits 3; retraction state hash equals a from-scratch rebuild. `cargo test`: **61 unit + 61 integration**. |
 | 2026-11-21 | R3.2b affected-branch benchmark: 100 held branches, affected query on each. Snapshot **1,924,780 KB**; view-affected **1,924,912 KB** (+0.007%), query p50 **84.1 ms** vs **6.8 µs** on the snapshot. Unaffected view stays **4 KB**. Same state/proof hashes. Decision: **full page sharing deferred**; the one-at-a-time audit does not need it. `cargo test`: **121**. |
 | 2026-11-21 | R6.2 model proposer: Qwen3VL-8B-Instruct-Q4_K_M (llama.cpp, temp 0, seed 42, prompt v2) proposes the 12 definitional constants; frozen fixture `html5-model-proposals.tsv`; `translate_with_proposer` keeps the gate authoritative. **12/12** proposals; **12/12** gate accepts, **0** false; 12/12 exact; full held-out **68/68** positives, **45/45** refusals, **106/106** spans. Deterministic control remains default. `cargo test`: **61 unit + 60 integration**. |
 | 2026-11-21 | R6.2 deterministic definitional gate: `propose_constant` normalizes category/context values; a 16-row source-attested gate decides. **12/12** unknown atoms proposed and accepted; **12/12** uncovered records exact (P=R=F1=1.0000); **5/5** undefined refusals; **45/45** held-out refusals; **106/106** spans; gate precision/recall **1.0000**. Model proposer open. `cargo test`: **61 unit + 59 integration**. |
