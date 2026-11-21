@@ -74,10 +74,11 @@ creation **90.41 ms → 0.109 µs** and the first affected query at **5.632 µs*
 state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The **argument corpus** is met:
 **31 facts + 3 rules + 21 queries**, a **36-record** translator gold at
-P=R=F1=1.0000, and end-to-end **21/21**. The next evidence gate is the Dzogchen
-OCR window; a model must then beat the deterministic proposer on a harder split,
-not match it. No new projection or retrieval path enters the default without a
-measured win. The argument is in
+P=R=F1=1.0000, and end-to-end **21/21**. The Dzogchen OCR probe is done:
+Introduction pages 14–26 (printed pages 4–16) are page-marked and legible; the
+next evidence gate is an argument gold over that chapter. A model must then beat
+the deterministic proposer on a harder split, not match it. No new projection or
+retrieval path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
 ---

@@ -100,8 +100,8 @@ The scaffold is a vertical slice, not the R1 gate.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **Dzogchen corpus (parked):** full OCR plus doctrinal argument
-  reconstruction; see §Future corpus.
+- **Dzogchen corpus (next):** Introduction OCR probe done; argument gold,
+  lexicon, and held-out split pending. See §Next — Dzogchen OCR window.
 
 ## The ladder
 
@@ -1046,7 +1046,7 @@ with the lexicon author's wording rather than the text.
 **Status.** Met for the seed: engine and translator gold, section split, and
 end-to-end oracle. The next evidence gate is the Dzogchen OCR window.
 
-## Future corpus — Dzogchen argument reconstruction (parked)
+## Next — Dzogchen argument reconstruction (OCR window)
 
 **Why.** The HTML5 corpus tests a technical lexicon. A Dzogchen text tests a
 harder provenance problem: doctrinal terms are ambiguous, claims are scoped
@@ -1068,29 +1068,48 @@ Arch install is less certain. Evidence: OmniDocBench v1.6,
 [`paddleocr.dev/compare`](https://paddleocr.dev/compare), and the 2026
 local-OCR comparison at [`vdf.ai`](https://vdf.ai/blog/best-local-ocr-models/).
 
-**Experiment, when the next evidence window opens**
+**OCR probe (2026-11-21).** Front matter pages 1–12 and Introduction pages
+14–26 (printed pages 4–16) were OCR'd to
+`/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored):
 
-1. OCR one coherent chapter or section; keep PDF page markers.
-2. Hand-author a 30–50 record gold over one explicit argument: claims, reasons,
-   refutations, and scope. Every record cites a span and a section.
-3. Closed lexicon: sorts `claim`, `argument`, `thesis`, `scope`, `ground`,
-   `path`, `fruit`; predicates `asserts`, `entails`, `refutes`, `scope`,
-   `obscures`, `manifests`. Scope is an argument, `holds(scope, claim)`, not a
-   global mode, so provisional and definitive claims cannot collide as a
-   contradiction. Prasaṅga is `refutes(argument, thesis)`, not `!thesis`.
-4. Hold out one section. Report clause P/R/F1, span coverage, refusal
-   precision/recall, and argument-edge fidelity separately from engine oracle
-   accuracy. Undefined terms refuse; no similarity fallback.
-5. Gate: dev exact 1.0000; held-out F1 ≥0.90 with zero false accepts; 100% of
-   emitted clauses span-cited; every authored entailment/refutation edge
-   reproduced or explicitly refused.
+```text
+front.txt          29,126 bytes   23 s   pages 1–12
+introduction.txt   48,010 bytes   33 s   pages 14–26
+```
+
+The TOC identifies Part I / Introduction at PDF page 12 (printed page 1); the
+chapter text begins at PDF page 14 (printed page 4). The column order,
+transliteration, and inline citations are legible enough to correct against the
+page image. This is an OCR probe, not a gold corpus.
+
+**Tasks**
+
+- [x] OCR one coherent section with page markers: Introduction, PDF pages
+  14–26.
+- [ ] Choose one explicit argument in the OCR (for example the four
+  distinctions between sutra and tantra) and hand-author a 30–50 record gold:
+  claims, reasons, refutations, and scope. Every record cites a page/section.
+- [ ] Closed lexicon: sorts `claim`, `argument`, `thesis`, `scope`, `ground`,
+  `path`, `fruit`; predicates `asserts`, `supports`, `entails`, `refutes`,
+  `thesis_claim`, `scopes`, `holds`, `obscures`, `manifests`, `grounds`,
+  `paths`. Scope is an argument, `holds(scope, claim)`, not a global mode.
+  Prasaṅga is `refutes(argument, thesis)`, not `!thesis`.
+- [ ] Hold out one section; author nothing on the held-out split.
+- [ ] Run the translator through the admission path: candidates
+  `Hypothesized`, gate-admitted clauses `Observed`, refusals with page spans.
+- [ ] Measure clause P/R/F1, span coverage, refusal precision/recall, and
+  argument-edge fidelity separately from engine oracle accuracy.
+- [ ] Gate: dev exact **1.0000**; held-out F1 **≥0.90** with zero false accepts;
+  **100%** of emitted clauses page-span-cited; every authored
+  entailment/refutation edge reproduced or explicitly refused.
+- [ ] Record the OCR/gold decision and the next window in `tasks.md`.
 
 **Falsifier.** A contradiction that only disappears by confusing provisional
 and definitive scope; a claim accepted from undefined vocabulary; a clause
 without a page span; a graph edge the engine cannot explain; a score that
 measures agreement with the lexicon author's wording rather than the text.
 
-**Status.** Parked. No OCR text, gold, or lexicon is committed yet.
+**Status.** OCR probe done; gold, lexicon, and split pending.
 
 ## Demo target — counterfactual compliance audit
 
@@ -1182,6 +1201,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Dzogchen OCR probe: front matter pages 1–12 (**29,126 bytes, 23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) to `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part I / Introduction at PDF p12 (printed p1); column order, transliteration, and citations legible. Gold, lexicon, and split pending. |
 | 2026-11-21 | Argument corpus (translator + engine): `tests/gold/argument-translator.gold` **36 records** (31 positive, 5 refusals), exact **31/31**, P=R=F1=**1.0000**, refusals **5/5**, false accepts **0**, spans **31/31**; section split dev **18/18**, held-out **13/13**, F1 **1.0000**; end-to-end engine **21/21** answers from the 31 admitted clauses. `tests/argument_translator.rs`; **164 tests** (64 unit + 100 integration). |
 | 2026-11-21 | Argument seed (engine oracle): `tests/gold/argument.rhl` **31 facts + 3 rules + 21 queries** over claim, reason, scope, omission, and refutation; **8 observed, 5 inferred, 8 unknown, 0 contradictions, 34/34 spans**; `tests/argument.rs`. Provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` both `Unknown`; prasaṅga is `refutes`, not `!claim`. **163 tests** (64 unit + 99 integration); translator gold followed in the next row. |
 | 2026-11-21 | Translator admission: candidates `Hypothesized` with `ClauseBasis` (`Lexicon`/`Definitional`); `admit` validates the clause and discharges the definitional gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses`. `tests/translator_admission.rs` **4/4**; **162 tests** (64 unit + 98 integration); fmt/clippy/test green. |

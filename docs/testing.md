@@ -100,6 +100,13 @@ The books are local references; never commit them.
 | `The_Undivided_universe.pdf` | 407 | **Image scan**; `pdftotext` yields form feeds | Dense multi-hop; OCR first. |
 | `Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf` | 184 | Text extractable (261 KB) | Structured facts/rules; start here. |
 
+Dzogchen OCR probe (2026-11-21): front matter pages 1–12 (**29,126 bytes,
+23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) are in
+`/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part
+I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
+Column order, transliteration, and citations are legible. The argument gold over
+this chapter is the next gate; no OCR text is committed.
+
 ### Prepare text
 
 ```bash

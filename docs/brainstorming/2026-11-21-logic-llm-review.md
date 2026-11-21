@@ -236,6 +236,7 @@ decisions. Hypothesis and prediction are separate labels.
 Explicit closure, canonical roots, the hypothesis/prediction split, translator
 admission, and the **small argument corpus** are met. The argument corpus adds
 scope, omission, and prasanga refutation; the engine and translator are measured
-separately. The next evidence gate is the Dzogchen OCR window. Branch page
-sharing is already a measured win on its narrow pattern; it should not expand
-until a real many-branch consumer appears.
+separately. The Dzogchen Introduction OCR probe is done; the next evidence gate
+is an argument gold over that chapter. Branch page sharing is already a measured
+win on its narrow pattern; it should not expand until a real many-branch consumer
+appears.
