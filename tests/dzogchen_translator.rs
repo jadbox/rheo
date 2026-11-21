@@ -21,6 +21,7 @@ struct Record {
     subject: String,
     surface: String,
     expected: Vec<Clause>,
+    basis: String,
     refuse: bool,
 }
 
@@ -50,6 +51,7 @@ fn load_gold() -> Vec<Record> {
                 subject: fields[3].to_string(),
                 surface: fields[4].to_string(),
                 expected,
+                basis: fields[6].to_string(),
                 refuse,
             }
         })
@@ -153,6 +155,45 @@ fn score_records(
 
 fn atom(text: &str) -> GroundAtom {
     ground(&parse_atom(text).expect("atom parses"), &BTreeMap::new()).expect("atom is ground")
+}
+
+/// Lowercase, join hyphenated line breaks, and collapse whitespace.
+fn normalize_source(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '-' {
+            while chars.peek().is_some_and(|next| next.is_whitespace()) {
+                chars.next();
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn page_map(source: &str) -> BTreeMap<u32, String> {
+    let mut pages = BTreeMap::new();
+    for chunk in source.split("=== page ").skip(1) {
+        let Some((number, rest)) = chunk.split_once(" ===") else {
+            continue;
+        };
+        let Ok(page) = number.trim().parse::<u32>() else {
+            continue;
+        };
+        pages.insert(page, normalize_source(rest));
+    }
+    pages
+}
+
+fn page_of(span: &str) -> u32 {
+    span.strip_prefix("dz:p")
+        .and_then(|page| page.parse().ok())
+        .expect("dzogchen span is a page")
 }
 
 #[derive(Debug)]
@@ -289,6 +330,35 @@ fn dzogchen_introduction_translator_gold_and_engine_oracle() {
     assert_eq!(precision, 1.0);
     assert_eq!(recall, 1.0);
     assert_eq!(f1, 1.0);
+
+    // When the local OCR is present, every positive basis phrase must resolve
+    // on its cited page. A fresh checkout skips this check; the page span is
+    // still asserted on every clause.
+    let ocr = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("corpora/text/dzogchen-introduction.txt"),
+    )
+    .ok();
+    if let Some(source) = ocr.as_deref() {
+        let pages = page_map(source);
+        let mut checked = 0usize;
+        for record in records.iter().filter(|record| !record.refuse) {
+            let page = page_of(&record.span);
+            let text = pages
+                .get(&page)
+                .unwrap_or_else(|| panic!("{}: missing OCR page {page}", record.id));
+            let basis = normalize_source(&record.basis);
+            assert!(
+                text.contains(&basis),
+                "{}: basis `{}` not on dz:p{page}",
+                record.id,
+                record.basis
+            );
+            checked += 1;
+        }
+        println!("R6.4 dzogchen basis: {checked}/37 resolve on their cited page");
+    } else {
+        eprintln!("local Dzogchen OCR absent; page spans are the committed manifest");
+    }
 
     // Page split: p14-p15 dev, p16-p17 held-out. The lexicon is a schema, so
     // this is a page holdout, not a withheld-vocabulary holdout.

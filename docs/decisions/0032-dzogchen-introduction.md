@@ -53,6 +53,7 @@ Command: `cargo test --test dzogchen_translator -- --nocapture`.
 R6.4 dzogchen translator: records=42 positive=37 refusals=5 precision=1.0000
   recall=1.0000 f1=1.0000 exact=37/37 refusals_ok=5/5 false_accepts=0
   spans=37/37
+R6.4 dzogchen basis: 37/37 resolve on their cited page
 R6.4 dzogchen split: dev records=27 exact=25/25 f1=1.0000 refusals=2/2;
   heldout records=15 exact=12/12 f1=1.0000 refusals=3/3 false_accepts=0
   spans=12/12

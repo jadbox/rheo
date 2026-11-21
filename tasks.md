@@ -1128,6 +1128,7 @@ dzogchen introduction: facts=37 rules=3 queries=21 observed=10 inferred=6
 R6.4 dzogchen translator: records=42 positive=37 refusals=5 precision=1.0000
   recall=1.0000 f1=1.0000 exact=37/37 refusals_ok=5/5 false_accepts=0
   spans=37/37
+R6.4 dzogchen basis: 37/37 resolve on their cited page
 R6.4 dzogchen split: dev records=27 exact=25/25 f1=1.0000 refusals=2/2;
   heldout records=15 exact=12/12 f1=1.0000 refusals=3/3 false_accepts=0
   spans=12/12
@@ -1232,7 +1233,7 @@ version:
 
 | Date | Evidence |
 |---|---|
-| 2026-11-21 | Dzogchen Introduction corpus: engine **37 facts + 3 rules + 21 queries**, **10 observed / 6 inferred / 5 unknown / 0 contradictions**, **40/40** page spans; translator gold **42 records** (37 positive, 5 refusals), P=R=F1=**1.0000**, exact **37/37**, refusals **5/5**, false accepts **0**, spans **37/37**; page split dev **25/25** + 2/2, held-out **12/12** + 3/3, F1 **1.0000**; end-to-end **21/21**. `tests/dzogchen_introduction.rs`, `tests/dzogchen_translator.rs`; **166 tests** (64 unit + 102 integration). |
+| 2026-11-21 | Dzogchen Introduction corpus: engine **37 facts + 3 rules + 21 queries**, **10 observed / 6 inferred / 5 unknown / 0 contradictions**, **40/40** page spans; translator gold **42 records** (37 positive, 5 refusals), P=R=F1=**1.0000**, exact **37/37**, refusals **5/5**, false accepts **0**, spans **37/37**, basis **37/37** on the cited page; page split dev **25/25** + 2/2, held-out **12/12** + 3/3, F1 **1.0000**; end-to-end **21/21**. `tests/dzogchen_introduction.rs`, `tests/dzogchen_translator.rs`; **166 tests** (64 unit + 102 integration). |
 | 2026-11-21 | Dzogchen OCR probe: front matter pages 1–12 (**29,126 bytes, 23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) to `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part I / Introduction at PDF p12 (printed p1); column order, transliteration, and citations legible. Gold, lexicon, and split pending. |
 | 2026-11-21 | Argument corpus (translator + engine): `tests/gold/argument-translator.gold` **36 records** (31 positive, 5 refusals), exact **31/31**, P=R=F1=**1.0000**, refusals **5/5**, false accepts **0**, spans **31/31**; section split dev **18/18**, held-out **13/13**, F1 **1.0000**; end-to-end engine **21/21** answers from the 31 admitted clauses. `tests/argument_translator.rs`; **164 tests** (64 unit + 100 integration). |
 | 2026-11-21 | Argument seed (engine oracle): `tests/gold/argument.rhl` **31 facts + 3 rules + 21 queries** over claim, reason, scope, omission, and refutation; **8 observed, 5 inferred, 8 unknown, 0 contradictions, 34/34 spans**; `tests/argument.rs`. Provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` both `Unknown`; prasaṅga is `refutes`, not `!claim`. **163 tests** (64 unit + 99 integration); translator gold followed in the next row. |

@@ -416,7 +416,8 @@ argument, *The Practice of Dzogchen*, Introduction, PDF pages 14–17 (printed
 4–10). The engine oracle is **37 facts + 3 rules + 21 queries**: **10 observed,
 6 inferred, 5 unknown, 0 contradictions, 40/40 page spans**. The translator gold
 is **42 records** (37 positive, 5 refusals): P = R = F1 = **1.0000**, exact
-**37/37**, refusals **5/5**, zero false accepts, **37/37** spans. The page split
+**37/37**, refusals **5/5**, zero false accepts, **37/37** spans, and **37/37**
+basis phrases resolve on their cited page when the local OCR is present. The page split
 is dev **25/25** and held-out **12/12**, both F1 **1.0000**; the end-to-end
 engine recovers **21/21**. The argument models the shared goal, the four
 distinctions, cause/result indivisibility, the iron-into-gold refutation, and the

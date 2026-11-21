@@ -89,5 +89,7 @@ spans, scope, omission, and prasanga refutation.
 `dzogchen-introduction-translator.gold` — **42 records** (37 positive, 5
 refusals) with `corpora/lexicon/dzogchen.lex`. `tests/dzogchen_translator.rs`
 checks P/R/F1, page spans, the page split (`dz:p14`–`dz:p15` dev,
-`dz:p16`–`dz:p17` held-out), and the end-to-end engine answers. See
+`dz:p16`–`dz:p17` held-out), and the end-to-end engine answers. When the local
+OCR is present at `corpora/text/dzogchen-introduction.txt` (git-ignored), it
+also checks that all 37 basis phrases resolve on their cited page. See
 [`docs/decisions/0032-dzogchen-introduction.md`](../docs/decisions/0032-dzogchen-introduction.md).
