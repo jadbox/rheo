@@ -268,7 +268,7 @@ or upgrades a tier.
 - [x] Delta-first join: the semi-naive delta atom drives the join, removing the
   delta × predicate cross-product.
 - [x] `Knowledge::query` open-atom table path; materialized closure is the table.
-- [x] **1k two-body join 12–19 ms; 10k two-body join 112–122 ms** (was 141 ms at 1k).
+- [x] **1k two-body join 12–19 ms; 10k two-body join 112–130 ms** (was 141 ms at 1k).
 - [x] 10k shallow query p95 0.64 µs; open-query p95 0.42 µs.
 - [x] Closure hash unchanged; `tests/query.rs`, `tests/scale.rs`.
 
@@ -408,7 +408,7 @@ branch hash differs from the rebuild.
 ## Completed — R4 scale and table query
 
 **Result.** The predicate/argument index and delta-first join cut the 1k
-two-body join from 141 ms to **12–19 ms** and measure **112–122 ms at 10k**.
+two-body join from 141 ms to **12–19 ms** and measure **112–130 ms at 10k**.
 `Knowledge::query` resolves open atoms against the materialized closure; the
 closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
@@ -529,7 +529,7 @@ version:
 | 2026-11-20 | R2.2 general rule subsumption landed: one-way `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)` matching; only proven subsumed rules dropped; all spans retained. `examples/subsumption.rhl`: raw 2 → canonical 1; pointwise hash equal; exact state hashes differ by design. `cargo test`: **45 unit + 17 integration** pass. |
 | 2026-11-20 | R3 retraction landed: observed-support removal, affected-predicate BFS, over-delete, full inferred rederive, source-label hashes, CLI `retract --span`. **100 retractions on 10k: p95 41.16 ms latest strict run (36–41 ms across runs)**; state hash equals rebuild. `cargo test`: **46 unit + 21 integration** pass. |
 | 2026-11-20 | R3.1 branches landed: `assume` Predicted seeds, `BranchDelta`/`Knowledge::branch` functional snapshot, Predicted tier propagation, proof-node tiers. Branch state/pointwise hashes equal a from-scratch `assume` program; base hash unchanged; Observed never downgrades. `cargo test`: **47 unit + 25 integration** pass. |
-| 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–122 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
+| 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–130 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

@@ -21,7 +21,7 @@ measured gates live in [`tasks.md`](../tasks.md).
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
 | Semi-naive closure + predicate/argument index | Implemented |
-| Dense two-body join | 1k **12–19 ms**, 10k **112–122 ms** (test profile) |
+| Dense two-body join | 1k **12–19 ms**, 10k **112–130 ms** (test profile) |
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
 | Entity merge: term aliases, union-find, deterministic representative | Implemented |
 | General rule subsumption with a proven substitution | Implemented |
@@ -345,9 +345,9 @@ or negated atom. Sort-aware alias rejection waits for sort validation.
 **Closure.** The fragment is function-free, so the least fixpoint is finite.
 The scaffold uses semi-naive delta evaluation with a predicate/argument index;
 the delta atom drives each join, so the other atoms are bound-variable lookups.
-The test profile measures **parse 9–18 ms, closure 38–42 ms, 10k shallow facts,
-query p95 0.62–0.64 µs**. The dense two-body join measures **12–19 ms at 1k**
-and **112–122 ms at 10k** (was 141 ms at 1k before the index/delta-first join). R1
+The test profile measures **parse 9–18 ms, closure 38–50 ms, 10k shallow facts,
+query p95 0.62–0.71 µs**. The dense two-body join measures **12–19 ms at 1k**
+and **112–130 ms at 10k** (was 141 ms at 1k before the index/delta-first join). R1
 checks stratification before evaluation; the scaffold rejects negated body
 literals, so there is nothing to stratify yet.
 

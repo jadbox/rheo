@@ -36,9 +36,9 @@ queries must be answered before the full fixpoint exists.
 | Measurement | Result |
 |---|---|
 | 1k two-body join | **12–19 ms** (was 141 ms before the argument index + delta-first join) |
-| 10k two-body join | **112–122 ms** |
+| 10k two-body join | **112–130 ms** |
 | 10k open query p95 | **0.42–0.50 µs** |
-| 10k shallow query p95 | **0.62–0.64 µs** |
+| 10k shallow query p95 | **0.62–0.71 µs** |
 | 1k/10k closure hash | unchanged for the same program |
 | 10k facts | 19,999 facts, 19,999 proof nodes |
 
