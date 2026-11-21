@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate, R2, and the R3.2 first slice met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -34,10 +34,11 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView`) |
 | Persistent branch page sharing | First slice: lazy view; full sharing conditional (R3.2b) |
-| Translator contract and gold corpus | Baseline + held-out split (R6.1) + deterministic definitional gate (R6.2); model proposer open |
+| Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Translator (held-out, 287 records) | **P = R = F1 = 1.0000** on 70 covered atoms; 57/57 refusals; 70/70 spans; engine 55/55 |
 | Translator (R6.2 definitional gate, 12 uncovered) | **12/12** proposals accepted; exact **12/12**, P=R=F1=1.0000; 5/5 undefined refusals; 106/106 spans; gate P/R 1.0000 |
+| Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.5 MB / 90.9 ms**; state/proof equal to the snapshot |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
@@ -50,17 +51,16 @@ memory-only and **47.7–48.1 MB** with the broad query/truth harness at 10k, wi
 state/pointwise/proof hashes, `.rheom` bytes, and query p95 unchanged. It is an
 encoding of the same complex, not an entity registry. The **evidence** layer is
 met: R6.1 held-out translator metrics, with the closed 300-record lexicon kept
-as a regression contract, plus the R6.2 deterministic definitional gate
-(**12/12** previously uncovered records, 5/5 undefined refusals). The model
-proposer remains open. The **form** layer is met: R2 unit propagation lifts
+as a regression contract, plus the R6.2 deterministic gate and local-model
+proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). The **form** layer is met: R2 unit propagation lifts
 132 ground observed guards from 35 rules and cuts join nodes **19,283 → 2,117
 (9.11×)** at equal pointwise and state hashes. **Order** has its first measured
 slice: `BranchView` holds 100 branches for **4 KB** instead of **1.84 GiB**, at
 identical state and proof hashes, and pays the **20.5 MB / 90.9 ms** closure only
 when an affected branch is used. Full page sharing (R3.2b) remains conditional.
-The next evidence step is the **R6.2 model proposer** under the same
-definitional gate. No new projection or retrieval path enters the default
-without a measured win. The argument is in
+The next evidence step is a harder translator corpus, where the model must beat
+the deterministic proposer rather than match it. No new projection or retrieval
+path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
 ---
@@ -311,8 +311,15 @@ On the 12 previously uncovered held-out records: **12/12** unknown atoms are
 proposed and accepted; exact **12/12**, P = R = F1 = 1.0000; the 5 undefined
 terms refuse; all **45/45** held-out refusals hold; **106/106** spans. Gate
 precision and recall are **1.0000**. This is definitional attestation, not
-similarity or a model vote. See
-[`decisions/0012-definitional-gate.md`](./decisions/0012-definitional-gate.md).
+similarity or a model vote.
+
+A local `Qwen3VL-8B-Instruct` proposer (frozen fixture, temperature 0, seed 42,
+prompt `html5-proposer-v2`) proposes the same 12 constants: **12/12** proposal
+recall, **12/12** gate accepts, **0** false, **12/12** exact; the full held-out
+split is **68/68** positives and **45/45** refusals. The deterministic proposer
+remains the control. See
+[`decisions/0012-definitional-gate.md`](./decisions/0012-definitional-gate.md)
+and [`decisions/0013-model-proposer.md`](./decisions/0013-model-proposer.md).
 
 ### Why intervals
 

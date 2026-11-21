@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 59 integration**
+A gate is a test with a recorded number. Current: **61 unit + 60 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -62,6 +62,7 @@ Minimum set:
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
+| `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
@@ -289,6 +290,26 @@ R6.2 heldout: positives=68 exact=68/68 refusals=45/45
 This is deterministic normalization plus source-attested evidence, not
 open-domain model translation; `content` values remain closed. See
 [`decisions/0012-definitional-gate.md`](./decisions/0012-definitional-gate.md).
+
+## Model proposer (R6.2)
+
+`tests/model_proposer.rs` reads `tests/gold/html5-model-proposals.tsv`, a frozen
+Qwen3VL-8B-Instruct run (llama.cpp, temperature 0, seed 42, prompt
+`html5-proposer-v2`). The test does not load the model; `translate_with_proposer`
+injects the candidates and the definitional gate still decides. The
+deterministic proposer is the control.
+
+```text
+R6.2 model: Qwen3VL-8B-Instruct-Q4_K_M.gguf (html5-proposer-v2) proposals=12
+            unknown_atoms=12 correct=12 recall=1.0000
+R6.2 model gate: accepts=12 correct=12 false=0 precision=1.0000 recall=1.0000
+R6.2 model uncovered: records=12 exact=12/12 precision=1.0000 recall=1.0000 f1=1.0000
+R6.2 model heldout: positives=68 exact=68/68 refusals=45/45
+                    false_accepts=0 spans=106/106
+```
+
+Regenerate the fixture with `scripts/propose-html5-model.py`. See
+[`decisions/0013-model-proposer.md`](./decisions/0013-model-proposer.md).
 
 ## Unit propagation (R2)
 

@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R3.2 first slice, and R6.2 deterministic gate met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R3.2 first slice, and R6.2 deterministic gate + model proposer met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -87,12 +87,11 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 61 unit tests + 58 integration tests pass; the CLI demo prints a proof tree
+- 61 unit tests + 60 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **R6.2 (model proposer open):** the deterministic proposer + definitional gate is done; a local model must use the same gate.
 - **R3.2b (conditional):** full fact/proof page sharing; the lazy view is done.
 - **Dzogchen corpus (parked):** OCR plus doctrinal argument reconstruction; see
   §Future corpus.
@@ -111,7 +110,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView` (R3.2 first slice); **R3.2b conditional** on an affected-branch benchmark |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposer open |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -127,7 +126,7 @@ The order follows measured need, not architectural taste.
 |---|---|---|---|
 | **1** | Encoding | **R4.2 compact relational encoding** | **Done** — 10k RSS **47.7–48.1 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95/recall unchanged; no entity registry |
 | **2** | Evidence | **R6.1 held-out translator** | **Done** — dev/held-out element split; P=R=F1=1.0000; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55 |
-| **2b** | Evidence | **R6.2 deterministic definitional gate** | **Done** — 16 definitional constants; 12/12 uncovered records exact; 5/5 undefined refusals; gate P/R 1.0000. Model proposer open |
+| **2b** | Evidence | **R6.2 definitional gate + model proposer** | **Done** — 16 definitional constants; 12/12 uncovered records exact; 5/5 undefined refusals; gate P/R 1.0000. Model proposer **12/12** under the same gate |
 | **3** | Form | **R2 unit propagation** | **Done** — 132 guards lifted; join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | **4** | Order | **R3.2 lazy branch view** | **First slice done** — 100 held branches **1.84 GiB → 4 KB**; 0.18 µs/view; 100/100 unaffected queries; one materialization 20.5 MB/90.9 ms; state/proof hashes equal the snapshot. Full page sharing (R3.2b) conditional on an affected-branch benchmark |
 
@@ -438,7 +437,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 61 unit + 59 integration tests pass.
+closure hash unchanged; 61 unit + 60 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -645,8 +644,8 @@ accuracy=1.0000; end_to_end=1.0000
 
 **Caveat.** The relation/constant mapping is still a closed lexicon; this tests
 new elements and held-out vocabulary refusal, not arbitrary English. The
-**R6.2 deterministic definitional gate** is measured; the model proposer remains
-open.
+**R6.2 deterministic gate and model proposer** are measured; the next evidence
+corpus is the parked Dzogchen text.
 
 **Record.** `docs/decisions/0009-heldout-translator.md`.
 
@@ -715,7 +714,7 @@ present by construction.
 `tests/branch.rs` has **7** tests: assume/retract hash equality, an unaffected
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
-downstream predicate affected. `cargo test`: **61 unit + 59 integration**.
+downstream predicate affected. `cargo test`: **61 unit + 60 integration**.
 
 **Boundary.** This is deferred materialization, not persistent page sharing.
 A held, unqueried view is cheap; an affected query still pays ~20 MB and ~90 ms.
@@ -734,7 +733,7 @@ held branches shows the view no better than the snapshot.
 **Falsifier.** No measured win on the affected-branch pattern; a hash change; a
 base mutation; a branch-only fact labelled `Observed`.
 
-## R6.2 — deterministic definitional gate (first slice)
+## R6.2 — definitional gate + model proposer
 
 **Result.** The exact lexicon is consulted first. On a miss, a deterministic
 proposer normalizes the surface value (`sectioning content` →
@@ -768,21 +767,41 @@ R6.2 heldout: positives=68 exact=68/68 refusals=45/45
   (40 complex book fields + 5 undefined), all refused.
 - Every emitted clause cites the record span.
 
-**Record.** `docs/decisions/0012-definitional-gate.md`.
+**Model proposer.** A local `Qwen3VL-8B-Instruct-Q4_K_M` run (llama.cpp,
+temperature 0, seed 42, prompt `html5-proposer-v2`) proposes the same 12
+constants. The fixture `tests/gold/html5-model-proposals.tsv` freezes the run;
+`cargo test` does not load the model. The model sees the definitional field and
+the phrase, never the expected constant. `scripts/propose-html5-model.py`
+regenerates the fixture; `translate_with_proposer` injects it.
 
-**Boundary.** This is deterministic normalization plus definitional attestation,
-not open-domain model translation. A proposal is never a vote, and `content`
-values are out of scope for this slice.
+```text
+R6.2 model: Qwen3VL-8B-Instruct-Q4_K_M.gguf (html5-proposer-v2) proposals=12
+            unknown_atoms=12 correct=12 recall=1.0000
+R6.2 model gate: accepts=12 correct=12 false=0 precision=1.0000 recall=1.0000
+R6.2 model uncovered: records=12 exact=12/12 precision=1.0000 recall=1.0000 f1=1.0000
+R6.2 model heldout: positives=68 exact=68/68 refusals=45/45
+                    false_accepts=0 spans=106/106
+```
 
-**Open — R6.2 model proposer.** A local model may propose candidates from the
-definitional passage; the same gate decides. Measure proposal recall, gate
-precision/recall, and end-to-end separately. The deterministic gate is the
-control.
+Proposal recall **12/12**; gate **12/12** accepted and correct, no false
+accepts; end-to-end **12/12** and full held-out **68/68** positives,
+**45/45** refusals. The deterministic proposer is the control. The model adds no
+coverage on this split; its value is the measured interface for a harder corpus.
+
+**Record.** `docs/decisions/0012-definitional-gate.md` and
+`docs/decisions/0013-model-proposer.md`.
+
+**Boundary.** The model is a proposer, not a truth source; every candidate
+passes the definitional gate, and a rejected candidate refuses. `content`
+values remain out of scope for this slice. The next model experiment must show
+a proposal-recall gain over the deterministic control on a harder split, with
+gate precision unchanged.
 
 **Falsifier.** Any false accept on an undefined term; a proposal accepted
 without a `(predicate, constant)` row in the gate; a gain from the dev split,
-the expected clauses, or the full lexicon rather than the definitional text; a
-content value accepted from structural prose.
+the expected clauses, the full lexicon, or the model's prompt rather than the
+definitional text; a content value accepted from structural prose; a model gain
+that disappears when the gate is removed.
 
 ## Future corpus — Dzogchen argument reconstruction (parked)
 
@@ -806,7 +825,7 @@ Arch install is less certain. Evidence: OmniDocBench v1.6,
 [`paddleocr.dev/compare`](https://paddleocr.dev/compare), and the 2026
 local-OCR comparison at [`vdf.ai`](https://vdf.ai/blog/best-local-ocr-models/).
 
-**Experiment, when the R6.2 model proposer/R3.2b allow**
+**Experiment, when the next evidence window opens**
 
 1. OCR one coherent chapter or section; keep PDF page markers.
 2. Hand-author a 30–50 record gold over one explicit argument: claims, reasons,
@@ -902,7 +921,7 @@ version:
 1. **Synthetic** `.rhl` programs with known closures (now).
 2. **Hand-authored gold fragments** for the HTML5 Pocket Reference. The
    Dzogchen scan is OCR-ready through `scripts/pdf-to-text.sh`; its argument
-   corpus stays parked until the R6.2 model proposer/R3.2b.
+   corpus stays parked until the next evidence window.
 3. **Kiwix ZIM** `wikipedia_en_top_nopic` (about **2.75 GB**) for scale and
    translator robustness, not truth gold.
 4. **Baselines**: flat Datalog (this engine), BM25, graph BFS; an LLM only as an
@@ -931,6 +950,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | R6.2 model proposer: Qwen3VL-8B-Instruct-Q4_K_M (llama.cpp, temp 0, seed 42, prompt v2) proposes the 12 definitional constants; frozen fixture `html5-model-proposals.tsv`; `translate_with_proposer` keeps the gate authoritative. **12/12** proposals; **12/12** gate accepts, **0** false; 12/12 exact; full held-out **68/68** positives, **45/45** refusals, **106/106** spans. Deterministic control remains default. `cargo test`: **61 unit + 60 integration**. |
 | 2026-11-21 | R6.2 deterministic definitional gate: `propose_constant` normalizes category/context values; a 16-row source-attested gate decides. **12/12** unknown atoms proposed and accepted; **12/12** uncovered records exact (P=R=F1=1.0000); **5/5** undefined refusals; **45/45** held-out refusals; **106/106** spans; gate precision/recall **1.0000**. Model proposer open. `cargo test`: **61 unit + 59 integration**. |
 | 2026-11-21 | R3.2 first slice: lazy `BranchView` borrows the base and stores a delta; affected-predicate closure; 100 held branches on 20k facts **1.84 GiB → 4 KB**, creation **81.7 ms → 0.179 µs**, 100/100 unaffected queries, one materialization **20,552 KB / 90.9 ms**, state/proof hashes equal the snapshot. R3.2b full sharing conditional; R6.2 next. `cargo test`: **61 unit + 58 integration**. |
 | 2026-11-21 | R2 unit propagation landed: ground observed guards lifted from the join; 35-rule fixture, 132 guards, body literals **165→33**, join nodes **19,283→2,117 (9.11×)**; pointwise/state equal; 67/67 proof steps; no tier upgrade. `Propagation::Off` reference retained. `cargo test`: **61 unit + 55 integration**. |
@@ -947,7 +967,7 @@ version:
    coordinated change in `dzog3d`; do it only with the graphics gates green.
 3. **Corpora.** The HTML5 reference remains the first gold corpus. The
    Dzogchen scan now has an OCR path; its argument reconstruction is parked
-   until the R6.2 model proposer/R3.2b. OCR any other scanned book only when a task needs it.
+   until the next evidence window. OCR any other scanned book only when a task needs it.
 4. **ZIM.** Download the full 2.75 GB top_nopic, or start with a small topical
    ZIM? Recommended: no download until the synthetic and book gates are green.
 5. **Format.** `.rheom` v1 is a deterministic line protocol, not `serde` JSON;

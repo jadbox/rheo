@@ -151,8 +151,10 @@ order layer has its first measured slice: `BranchView` holds 100 branches for
 **4 KB** instead of **1.84 GiB**, at identical state/proof hashes, and pays
 **20.5 MB / 90.9 ms** only when an affected branch is used. Full page sharing
 (R3.2b) remains conditional on an affected-branch benchmark. The deterministic
-R6.2 gate covers **12/12** previously uncovered records and refuses **5/5**
-undefined terms; the next evidence step is the R6.2 model proposer under the
-same gate. See [`2026-11-21-branch-view.md`](./2026-11-21-branch-view.md) and
-[`../decisions/0012-definitional-gate.md`](../decisions/0012-definitional-gate.md).
+R6.2 gate and the frozen Qwen3VL-8B proposer each cover **12/12** previously
+uncovered records and refuse **5/5** undefined terms; the next evidence step is
+a harder corpus where the model must beat deterministic normalization, not
+match it. See [`2026-11-21-branch-view.md`](./2026-11-21-branch-view.md),
+[`../decisions/0012-definitional-gate.md`](../decisions/0012-definitional-gate.md),
+and [`../decisions/0013-model-proposer.md`](../decisions/0013-model-proposer.md).
 

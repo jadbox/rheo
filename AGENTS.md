@@ -23,6 +23,7 @@ not "the relevant sections".**
 - [`docs/decisions/0010-unit-propagation.md`](./docs/decisions/0010-unit-propagation.md) — the ground-guard join plan, its 9.11× node gate, and the `Propagation::Off` reference.
 - [`docs/decisions/0011-lazy-branch-view.md`](./docs/decisions/0011-lazy-branch-view.md) — the lazy branch view: affected-predicate closure, 1.84 GiB → 4 KB held-branch memory, and the R3.2b boundary.
 - [`docs/decisions/0012-definitional-gate.md`](./docs/decisions/0012-definitional-gate.md) — the R6.2 deterministic proposer + source-attested gate and its 12/12 / 5-of-5 evidence.
+- [`docs/decisions/0013-model-proposer.md`](./docs/decisions/0013-model-proposer.md) — the frozen Qwen3VL-8B proposer, 12/12 proposal recall, and the gate boundary.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -462,7 +462,7 @@ pub fn translate(
     text: &str,
     span: &str,
 ) -> Translation {
-    translate_with(schema, lexicon, None, subject, text, span)
+    translate_with(schema, lexicon, None, &|_, _| None, subject, text, span)
 }
 
 /// Translate with a definitional gate. An unknown surface value may be proposed
@@ -476,13 +476,45 @@ pub fn translate_open(
     text: &str,
     span: &str,
 ) -> Translation {
-    translate_with(schema, lexicon, Some(gate), subject, text, span)
+    translate_with(
+        schema,
+        lexicon,
+        Some(gate),
+        &|_, surface| propose_constant(surface),
+        subject,
+        text,
+        span,
+    )
+}
+
+/// Translate with a caller-supplied proposer. The gate still decides; a
+/// proposer can be a local model, a deterministic normalizer, or a frozen
+/// fixture. Returning `None` means "no proposal"; it is not a refusal by
+/// itself, but the gate cannot accept it.
+pub fn translate_with_proposer(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: &DefinitionalGate,
+    propose: &dyn Fn(&str, &str) -> Option<String>,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
+    translate_with(schema, lexicon, Some(gate), propose, subject, text, span)
+}
+
+struct Context<'a> {
+    schema: &'a Schema,
+    lexicon: &'a Lexicon,
+    gate: Option<&'a DefinitionalGate>,
+    propose: &'a dyn Fn(&str, &str) -> Option<String>,
 }
 
 fn translate_with(
     schema: &Schema,
     lexicon: &Lexicon,
     gate: Option<&DefinitionalGate>,
+    propose: &dyn Fn(&str, &str) -> Option<String>,
     subject: Option<&str>,
     text: &str,
     span: &str,
@@ -500,18 +532,21 @@ fn translate_with(
             reason: RefusalReason::UndefinedRelation(text),
         };
     }
-
-    let relations = lexicon.relation_label(&text);
+    let context = Context {
+        schema,
+        lexicon,
+        gate,
+        propose,
+    };
+    let relations = context.lexicon.relation_label(&text);
     if !relations.is_empty() {
-        return translate_labeled(schema, lexicon, gate, subject, &text, span, &relations);
+        return translate_labeled(&context, subject, &text, span, &relations);
     }
-    translate_frames(schema, lexicon, gate, &text, span)
+    translate_frames(&context, &text, span)
 }
 
 fn translate_labeled(
-    schema: &Schema,
-    lexicon: &Lexicon,
-    gate: Option<&DefinitionalGate>,
+    context: &Context<'_>,
     subject: Option<&str>,
     text: &str,
     span: &str,
@@ -533,7 +568,7 @@ fn translate_labeled(
             reason: RefusalReason::MissingSubject,
         };
     };
-    if !lexicon.elements.contains(&subject) || !is_ident(&subject) {
+    if !context.lexicon.elements.contains(&subject) || !is_ident(&subject) {
         return Translation::Refusal {
             span: span.to_string(),
             reason: RefusalReason::UnknownSubject(subject),
@@ -551,11 +586,11 @@ fn translate_labeled(
 
     let mut clauses = BTreeSet::new();
     for value in values {
-        match choose_constant(&relation.pred, &value, lexicon, gate) {
+        match choose_constant(context, &relation.pred, &value) {
             Ok(ConstantChoice::One(constant)) => {
                 let clause =
                     Clause::new(relation.pred.clone(), vec![subject.clone(), constant], span);
-                if let Err(reason) = validate_clause(schema, lexicon, &clause) {
+                if let Err(reason) = validate_clause(context.schema, context.lexicon, &clause) {
                     return Translation::Refusal {
                         span: span.to_string(),
                         reason,
@@ -580,17 +615,11 @@ fn translate_labeled(
     Translation::Clauses(clauses.into_iter().collect())
 }
 
-fn translate_frames(
-    schema: &Schema,
-    lexicon: &Lexicon,
-    gate: Option<&DefinitionalGate>,
-    text: &str,
-    span: &str,
-) -> Translation {
+fn translate_frames(context: &Context<'_>, text: &str, span: &str) -> Translation {
     let mut clauses = BTreeSet::new();
     let mut matched_frame = false;
     let mut unknown: Option<RefusalReason> = None;
-    for frame in &lexicon.frames {
+    for frame in &context.lexicon.frames {
         let Some(parts) = parse_template(&frame.template) else {
             continue;
         };
@@ -598,13 +627,13 @@ fn translate_frames(
             continue;
         };
         matched_frame = true;
-        if !lexicon.elements.contains(&subject) || !is_ident(&subject) {
+        if !context.lexicon.elements.contains(&subject) || !is_ident(&subject) {
             continue;
         }
-        match choose_constant(&frame.pred, &value, lexicon, gate) {
+        match choose_constant(context, &frame.pred, &value) {
             Ok(ConstantChoice::One(constant)) => {
                 let clause = Clause::new(frame.pred.clone(), vec![subject.clone(), constant], span);
-                if let Err(reason) = validate_clause(schema, lexicon, &clause) {
+                if let Err(reason) = validate_clause(context.schema, context.lexicon, &clause) {
                     return Translation::Refusal {
                         span: span.to_string(),
                         reason,
@@ -652,16 +681,15 @@ enum ConstantChoice {
 /// Exact lexicon first. On a miss, deterministic normalization proposes a
 /// constant and the definitional gate decides; a proposal is never a vote.
 fn choose_constant(
+    context: &Context<'_>,
     pred: &str,
     value: &str,
-    lexicon: &Lexicon,
-    gate: Option<&DefinitionalGate>,
 ) -> Result<ConstantChoice, RefusalReason> {
-    let candidates = lexicon.constants_for(pred, value);
+    let candidates = context.lexicon.constants_for(pred, value);
     match candidates.as_slice() {
         [] => {
-            if let Some(gate) = gate
-                && let Some(candidate) = propose_constant(value)
+            if let Some(gate) = context.gate
+                && let Some(candidate) = (context.propose)(pred, value)
                 && gate.supports(pred, &candidate)
             {
                 return Ok(ConstantChoice::One(candidate));
