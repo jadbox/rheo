@@ -135,13 +135,13 @@ The order is **encoding → evidence → form → order**. The table stays the q
 path; the proof stays the ledger; no new projection enters the default without
 a measured win.
 
-## Update after the first slice
+## Update after the atom-sharing slices
 
-The first encoding slice shares canonical `Arc<GroundAtom>` values between the
-fact map and the predicate/argument indexes. 10k peak RSS is now
-**69.4–71.4 MB** (from 87.6–89.9 MB), with identical state/proof hashes,
-byte-identical `.rheom` round-trips, selective p95 **0.52–0.95 µs**, and broad
-p95 **9.58 ms**. The 50 MB gate is still open; the remaining duplication is in
-proof nodes/roots, seeds, and the parsed `Program`. This is an encoding change,
-not a semantic one.
+The atom-sharing slices now cover the fact map, predicate/argument indexes,
+proof nodes/roots, and seeds. 10k peak RSS is **62.8–64.7 MB** (from
+87.6–89.9 MB), with identical state/proof hashes, byte-identical `.rheom`
+round-trips, selective p95 **0.42–0.95 µs**, and broad p95 **9.6–10.0 ms**. The
+50 MB gate is still open; the remaining duplication is in the parsed `Program`
+and per-atom predicate/argument/span strings. This is an encoding change, not a
+semantic one.
 

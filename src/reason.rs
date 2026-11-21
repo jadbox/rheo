@@ -88,7 +88,7 @@ pub struct Knowledge {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SeedFact {
-    pub(crate) atom: GroundAtom,
+    pub(crate) atom: Arc<GroundAtom>,
     pub(crate) span: Span,
     pub(crate) interval: Interval,
     pub(crate) tier: Tier,
@@ -294,12 +294,12 @@ impl Knowledge {
         let mut seeds = self.seeds.clone();
         for atom in &delta.retractions {
             let atom = self.aliases.canonical_ground_atom(atom);
-            seeds.retain(|seed| seed.atom != atom);
+            seeds.retain(|seed| seed.atom.as_ref() != &atom);
         }
         for (atom, span) in &delta.assumptions {
             let atom = self.aliases.canonical_ground_atom(atom);
             seeds.push(SeedFact {
-                atom,
+                atom: Arc::new(atom),
                 span: span.clone(),
                 interval: Interval::open(span.clone()),
                 tier: Tier::Predicted,
@@ -336,15 +336,15 @@ impl Knowledge {
         let roots: Vec<NodeId> = self
             .seeds
             .iter()
-            .filter(|fact| fact.atom == atom)
-            .filter_map(|fact| self.proofs.root(&fact.atom, &fact.interval))
+            .filter(|fact| fact.atom.as_ref() == &atom)
+            .filter_map(|fact| self.proofs.root(fact.atom.as_ref(), &fact.interval))
             .collect();
         if roots.is_empty() {
             return Err(format!("`{}` has no observed support", atom.key()));
         }
         let affected = self.affected_predicates(&roots);
         let before = self.seeds.len();
-        self.seeds.retain(|fact| fact.atom != atom);
+        self.seeds.retain(|fact| fact.atom.as_ref() != &atom);
         let retracted = before - self.seeds.len();
         self.rebuild(retracted, affected)
     }
@@ -355,7 +355,7 @@ impl Knowledge {
             .seeds
             .iter()
             .filter(|fact| fact.span.source == source)
-            .filter_map(|fact| self.proofs.root(&fact.atom, &fact.interval))
+            .filter_map(|fact| self.proofs.root(fact.atom.as_ref(), &fact.interval))
             .collect();
         if roots.is_empty() {
             return Err(format!("no observed fact at `@src(\"{source}\")`"));
@@ -463,7 +463,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         let atom = ground(&aliases.canonical_atom(&fact.atom), &BTreeMap::new())
             .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
         seeds.push(SeedFact {
-            atom,
+            atom: Arc::new(atom),
             span: fact.span.clone(),
             interval: Interval::open(fact.span.clone()),
             tier: Tier::Observed,
@@ -474,7 +474,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         let atom = ground(&aliases.canonical_atom(&valid.atom), &BTreeMap::new())
             .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
         seeds.push(SeedFact {
-            atom,
+            atom: Arc::new(atom),
             span: valid.start.clone(),
             interval: Interval::new(valid.start.clone(), valid.end.clone()),
             tier: Tier::Observed,
@@ -485,7 +485,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         let atom = ground(&aliases.canonical_atom(&assumed.atom), &BTreeMap::new())
             .ok_or_else(|| format!("assumed fact `{}` is not ground", assumed.atom.pred))?;
         seeds.push(SeedFact {
-            atom,
+            atom: Arc::new(atom),
             span: assumed.span.clone(),
             interval: Interval::open(assumed.span.clone()),
             tier: Tier::Predicted,
@@ -536,20 +536,16 @@ fn derive(
     let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
 
     for fact in observed {
-        if complex.insert(
-            fact.atom.clone(),
+        let (inserted, atom) = complex.insert_shared(
+            Arc::clone(&fact.atom),
             fact.tier,
             fact.span.clone(),
             fact.interval.clone(),
-        ) {
-            delta.push((fact.atom.clone(), fact.interval.clone()));
-        }
-        proofs.add_fact(
-            fact.atom.clone(),
-            fact.span.clone(),
-            fact.interval.clone(),
-            fact.tier,
         );
+        if inserted {
+            delta.push((atom.as_ref().clone(), fact.interval.clone()));
+        }
+        proofs.add_fact(atom, fact.span.clone(), fact.interval.clone(), fact.tier);
     }
 
     let mut iterations = 0usize;
@@ -578,22 +574,34 @@ fn derive(
                         Tier::Inferred
                     };
                     let mut inserted = false;
+                    let mut head_atom = None;
                     for rule_span in &rule.spans {
-                        if complex.insert(head.clone(), tier, rule_span.clone(), interval.clone()) {
+                        let (changed, atom) = complex.insert_shared(
+                            Arc::new(head.clone()),
+                            tier,
+                            rule_span.clone(),
+                            interval.clone(),
+                        );
+                        if changed {
                             inserted = true;
+                        }
+                        if head_atom.is_none() {
+                            head_atom = Some(atom);
                         }
                     }
                     if inserted {
-                        next_delta.push((head.clone(), interval.clone()));
+                        next_delta.push((head, interval.clone()));
                     }
-                    proofs.add_rule(
-                        head,
-                        rule_index,
-                        matched.premises,
-                        display_span.clone(),
-                        interval,
-                        tier,
-                    );
+                    if let Some(atom) = head_atom {
+                        proofs.add_rule(
+                            atom,
+                            rule_index,
+                            matched.premises,
+                            display_span.clone(),
+                            interval,
+                            tier,
+                        );
+                    }
                 }
             }
         }

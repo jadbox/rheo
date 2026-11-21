@@ -18,6 +18,7 @@ use crate::reason::{Knowledge, SeedFact, Stats};
 use crate::syntax::{Alias, Atom, Interval, Span, Term, parse_atom};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::sync::Arc;
 
 const MAGIC: &str = "rheom 1";
 
@@ -213,15 +214,20 @@ pub fn write_rheom(knowledge: &Knowledge) -> Result<String, String> {
         }
     }
 
-    let _ = writeln!(out, "roots {}", knowledge.proofs.roots.len());
-    for ((atom, interval), id) in &knowledge.proofs.roots {
-        let _ = writeln!(
-            out,
-            "root {} {} {}",
-            atom.key(),
-            format_interval(interval, &spans)?,
-            id
-        );
+    let root_count: usize = knowledge.proofs.roots.values().map(Vec::len).sum();
+    let _ = writeln!(out, "roots {root_count}");
+    for (atom, intervals) in &knowledge.proofs.roots {
+        let mut sorted: Vec<_> = intervals.iter().collect();
+        sorted.sort_by_key(|(interval, _)| interval);
+        for (interval, id) in sorted {
+            let _ = writeln!(
+                out,
+                "root {} {} {}",
+                atom.key(),
+                format_interval(interval, &spans)?,
+                id
+            );
+        }
     }
     let _ = writeln!(out, "end");
     Ok(out)
@@ -308,7 +314,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
                 let atom = parse_ground(fields[4], line_no)?;
                 let interval = interval_from(start, end);
                 seeds.push(SeedFact {
-                    atom,
+                    atom: Arc::new(atom),
                     span,
                     interval,
                     tier,
@@ -431,9 +437,11 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
         ..ProofGraph::default()
     };
     for ((atom, interval), id) in roots {
-        if proofs.roots.insert((atom.clone(), interval), id).is_some() {
+        let entry = proofs.roots.entry(Arc::new(atom.clone())).or_default();
+        if entry.iter().any(|(candidate, _)| candidate == &interval) {
             return Err(format!("duplicate proof root for `{}`", atom.key()));
         }
+        entry.push((interval, id));
     }
     let stats = stats_for(&complex, &aliases, &seeds, &rules)?;
     let knowledge = Knowledge::from_snapshot(complex, proofs, aliases, stats, seeds, rules);
@@ -487,7 +495,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
             ));
         }
         seed_tiers
-            .entry(seed.atom.clone())
+            .entry(seed.atom.as_ref().clone())
             .and_modify(|tier| *tier = tier.join(seed.tier))
             .or_insert(seed.tier);
     }
@@ -513,7 +521,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         .proofs
         .roots
         .values()
-        .copied()
+        .flat_map(|intervals| intervals.iter().map(|(_, id)| *id))
         .collect::<BTreeSet<_>>();
     if rooted.len() != knowledge.proofs.nodes.len() {
         return Err("proof graph has an unrooted node".to_string());
@@ -582,7 +590,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
     let mut proof_tiers: BTreeMap<GroundAtom, Tier> = BTreeMap::new();
     for node in &knowledge.proofs.nodes {
         proof_tiers
-            .entry(node.atom.clone())
+            .entry(node.atom.as_ref().clone())
             .and_modify(|tier| *tier = tier.join(node.tier))
             .or_insert(node.tier);
     }
@@ -666,11 +674,9 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                 }
                 let mut tier = None;
                 let mut span_matched = false;
-                for seed in knowledge
-                    .seeds()
-                    .iter()
-                    .filter(|seed| seed.atom == node.atom && seed.interval == node.interval)
-                {
+                for seed in knowledge.seeds().iter().filter(|seed| {
+                    seed.atom.as_ref() == node.atom.as_ref() && seed.interval == node.interval
+                }) {
                     tier = Some(tier.map_or(seed.tier, |tier: Tier| tier.join(seed.tier)));
                     if seed.span == *span {
                         span_matched = true;
@@ -720,9 +726,9 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
                     {
                         predicted = true;
                     }
-                    premise_atoms.push(premise_node.atom.clone());
+                    premise_atoms.push(premise_node.atom.as_ref().clone());
                 }
-                match_rule(rule_def, &node.atom, &premise_atoms)
+                match_rule(rule_def, node.atom.as_ref(), &premise_atoms)
                     .map_err(|error| format!("proof node {id}: {error}"))?;
                 let expected = if predicted {
                     Tier::Predicted
@@ -928,8 +934,10 @@ fn collect_spans(knowledge: &Knowledge) -> Result<SpanTable, String> {
         }
         add_interval(&mut table, &node.interval)?;
     }
-    for interval in knowledge.proofs.roots.keys().map(|(_, interval)| interval) {
-        add_interval(&mut table, interval)?;
+    for intervals in knowledge.proofs.roots.values() {
+        for (interval, _) in intervals {
+            add_interval(&mut table, interval)?;
+        }
     }
     Ok(table)
 }
@@ -1095,7 +1103,7 @@ fn parse_node(
             let span = span_at(spans, parse_order(fields[3], line)?, line)?;
             let interval = parse_interval(fields[4], spans, line)?;
             Ok(ProofNode {
-                atom,
+                atom: Arc::new(atom),
                 support: Support::Fact(span),
                 interval,
                 tier,
@@ -1119,7 +1127,7 @@ fn parse_node(
             let span = span_at(spans, parse_order(fields[5], line)?, line)?;
             let interval = parse_interval(fields[6], spans, line)?;
             Ok(ProofNode {
-                atom,
+                atom: Arc::new(atom),
                 support: Support::Rule {
                     rule,
                     premises,

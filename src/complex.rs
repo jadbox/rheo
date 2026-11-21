@@ -155,32 +155,45 @@ impl Complex {
     /// atom joins its tier and appends the span/interval; it never creates a
     /// duplicate.
     pub fn insert(&mut self, atom: GroundAtom, tier: Tier, span: Span, interval: Interval) -> bool {
-        match self.facts.get_mut(&atom) {
-            Some(support) => {
-                support.tier = support.tier.join(tier);
-                if !support.spans.contains(&span) {
-                    support.spans.push(span);
-                }
-                if !support.intervals.contains(&interval) {
-                    support.intervals.push(interval);
-                    return true;
-                }
-                false
+        self.insert_shared(Arc::new(atom), tier, span, interval).0
+    }
+
+    /// Insert an already-shared atom and return the canonical allocation.
+    /// `derive` uses this to give the proof graph and seeds the same atom as
+    /// the fact map instead of cloning it.
+    pub(crate) fn insert_shared(
+        &mut self,
+        atom: Arc<GroundAtom>,
+        tier: Tier,
+        span: Span,
+        interval: Interval,
+    ) -> (bool, Arc<GroundAtom>) {
+        if let Some((key, _)) = self.facts.get_key_value(atom.as_ref()) {
+            let key = Arc::clone(key);
+            let support = self
+                .facts
+                .get_mut(atom.as_ref())
+                .expect("fact key exists while mutating support");
+            support.tier = support.tier.join(tier);
+            if !support.spans.contains(&span) {
+                support.spans.push(span);
             }
-            None => {
-                let atom = Arc::new(atom);
-                self.index_atom(&atom);
-                self.facts.insert(
-                    atom,
-                    FactSupport {
-                        tier,
-                        spans: vec![span],
-                        intervals: vec![interval],
-                    },
-                );
-                true
+            if support.intervals.contains(&interval) {
+                return (false, key);
             }
+            support.intervals.push(interval);
+            return (true, key);
         }
+        self.index_atom(&atom);
+        self.facts.insert(
+            Arc::clone(&atom),
+            FactSupport {
+                tier,
+                spans: vec![span],
+                intervals: vec![interval],
+            },
+        );
+        (true, atom)
     }
 
     /// Replace a fact's support as a unit. Used by the `.rheom` reader; the

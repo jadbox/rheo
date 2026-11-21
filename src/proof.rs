@@ -9,6 +9,7 @@ use crate::complex::Tier;
 use crate::syntax::{Interval, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::Arc;
 
 pub type NodeId = usize;
 
@@ -24,7 +25,7 @@ pub enum Support {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProofNode {
-    pub atom: GroundAtom,
+    pub atom: Arc<GroundAtom>,
     pub support: Support,
     pub interval: Interval,
     pub tier: Tier,
@@ -33,7 +34,10 @@ pub struct ProofNode {
 #[derive(Debug, Clone, Default)]
 pub struct ProofGraph {
     pub nodes: Vec<ProofNode>,
-    pub roots: BTreeMap<(GroundAtom, Interval), NodeId>,
+    /// Root index by canonical atom. The interval list is usually one entry;
+    /// a flat Vec avoids a BTreeMap allocation per atom while sharing the
+    /// atom with the node and the complex.
+    pub roots: BTreeMap<Arc<GroundAtom>, Vec<(Interval, NodeId)>>,
 }
 
 impl ProofGraph {
@@ -54,20 +58,29 @@ impl ProofGraph {
     }
 
     pub fn root(&self, atom: &GroundAtom, interval: &Interval) -> Option<NodeId> {
-        self.roots.get(&(atom.clone(), interval.clone())).copied()
+        self.roots
+            .get(atom)?
+            .iter()
+            .find(|(candidate, _)| candidate == interval)
+            .map(|(_, id)| *id)
     }
 
     /// Add an observed fact. If the `(atom, interval)` pair already has a root,
     /// return it.
     pub fn add_fact(
         &mut self,
-        atom: GroundAtom,
+        atom: impl Into<Arc<GroundAtom>>,
         span: Span,
         interval: Interval,
         tier: Tier,
     ) -> NodeId {
-        let key = (atom.clone(), interval.clone());
-        if let Some(&id) = self.roots.get(&key) {
+        let atom = atom.into();
+        if let Some(intervals) = self.roots.get(atom.as_ref())
+            && let Some((_, id)) = intervals
+                .iter()
+                .find(|(candidate, _)| candidate == &interval)
+        {
+            let id = *id;
             if tier > self.nodes[id].tier {
                 self.nodes[id].tier = tier;
             }
@@ -75,12 +88,12 @@ impl ProofGraph {
         }
         let id = self.nodes.len();
         self.nodes.push(ProofNode {
-            atom,
+            atom: Arc::clone(&atom),
             support: Support::Fact(span),
-            interval,
+            interval: interval.clone(),
             tier,
         });
-        self.roots.insert(key, id);
+        self.roots.entry(atom).or_default().push((interval, id));
         id
     }
 
@@ -88,15 +101,20 @@ impl ProofGraph {
     /// root, return it. Premises must already exist and have smaller ids.
     pub fn add_rule(
         &mut self,
-        atom: GroundAtom,
+        atom: impl Into<Arc<GroundAtom>>,
         rule: usize,
         premises: Vec<NodeId>,
         span: Span,
         interval: Interval,
         tier: Tier,
     ) -> NodeId {
-        let key = (atom.clone(), interval.clone());
-        if let Some(&id) = self.roots.get(&key) {
+        let atom = atom.into();
+        if let Some(intervals) = self.roots.get(atom.as_ref())
+            && let Some((_, id)) = intervals
+                .iter()
+                .find(|(candidate, _)| candidate == &interval)
+        {
+            let id = *id;
             let node = &mut self.nodes[id];
             if tier > node.tier {
                 node.support = Support::Rule {
@@ -111,16 +129,16 @@ impl ProofGraph {
         }
         let id = self.nodes.len();
         self.nodes.push(ProofNode {
-            atom,
+            atom: Arc::clone(&atom),
             support: Support::Rule {
                 rule,
                 premises,
                 span,
             },
-            interval,
+            interval: interval.clone(),
             tier,
         });
-        self.roots.insert(key, id);
+        self.roots.entry(atom).or_default().push((interval, id));
         id
     }
 
@@ -202,27 +220,30 @@ impl ProofGraph {
                 }
             }
         }
-        for ((atom, interval), &id) in &self.roots {
-            let Some(node) = self.nodes.get(id) else {
-                return Err(format!(
-                    "root `{}` references missing node {id}",
-                    atom.key()
-                ));
-            };
-            if &node.atom != atom {
-                return Err(format!(
-                    "root `{}` points at `{}`",
-                    atom.key(),
-                    node.atom.key()
-                ));
-            }
-            if &node.interval != interval {
-                return Err(format!(
-                    "root `{}` interval {} points at {}",
-                    atom.key(),
-                    interval,
-                    node.interval
-                ));
+        for (atom, intervals) in &self.roots {
+            for (interval, id) in intervals {
+                let id = *id;
+                let Some(node) = self.nodes.get(id) else {
+                    return Err(format!(
+                        "root `{}` references missing node {id}",
+                        atom.key()
+                    ));
+                };
+                if &node.atom != atom {
+                    return Err(format!(
+                        "root `{}` points at `{}`",
+                        atom.key(),
+                        node.atom.key()
+                    ));
+                }
+                if &node.interval != interval {
+                    return Err(format!(
+                        "root `{}` interval {} points at {}",
+                        atom.key(),
+                        interval,
+                        node.interval
+                    ));
+                }
             }
         }
         Ok(())

@@ -233,9 +233,9 @@ is comparable.
 `peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
 The table is the only engine path. Lazy was deleted; BM25/BFS are lab controls.
-The first R4.2 slice shares complex index atoms and reduces 10k peak RSS to
-**69.4–71.4 MB**; the 50 MB target is still open. Remaining duplication is in
-proof nodes/roots, seeds, and the parsed `Program`. See
+The R4.2 atom-sharing slices reduce 10k peak RSS to **62.8–64.7 MB** (from
+87.6–89.9 MB); the 50 MB target is still open. Remaining duplication is in the
+parsed `Program` and per-atom predicate/argument/span strings. See
 [`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
 ## Certificates and benchmark (R7)

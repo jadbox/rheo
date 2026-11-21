@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7); R4.2 first slice.** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7); R4.2 in progress (62.8–64.7 MB).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -92,7 +92,7 @@ The scaffold is a vertical slice, not the R1 gate.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **R4.2:** 10k peak RSS below 50 MB; current **69.4–71.4 MB** after sharing index atoms.
+- **R4.2:** 10k peak RSS below 50 MB; current **62.8–64.7 MB** after sharing index, proof, root, and seed atoms.
 - **R6.1:** held-out open-domain translator; current 1.0 is a closed lexicon.
 - **R2 (conditional):** unit propagation requires a rule-heavy corpus.
 - **R3.2 (conditional):** persistent branch sharing requires a branch benchmark.
@@ -106,10 +106,10 @@ The scaffold is a vertical slice, not the R1 gate.
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table/certificate met; 50 MB peak RSS open (**69.4–71.4 MB** after the first R4.2 slice) |
+| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table/certificate met; 50 MB peak RSS open (**62.8–64.7 MB** after the R4.2 atom-sharing slices) |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — alpha/subsumption/entity merge met; unit propagation is **conditional** until a rule-heavy corpus exists |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; **R3.2 conditional** on a branch-memory benchmark |
-| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — table met; R4.1 controls lab-only/lazy deleted; **R4.2 first slice: 69.4–71.4 MB, 50 MB open** |
+| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — table met; R4.1 controls lab-only/lazy deleted; **R4.2 atom sharing: 62.8–64.7 MB, 50 MB open** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. **R6.1 held-out translator is next after R4.2** |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
@@ -568,12 +568,17 @@ a retrieval candidate treated as truth without unification.
 
 ## Next experiment — R4.2 compact relational encoding
 
-**First slice (2026-11-21).** `Complex` indexes now share `Arc<GroundAtom>` with
-the canonical fact map instead of cloning atoms into `by_pred`/`by_arg`.
-10k table peak RSS: **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes
-unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**.
-Remaining duplication is in proof nodes/roots, seeds, and the parsed `Program`.
-The 50 MB gate is still open.
+**Slices (2026-11-21).**
+
+1. `Complex` indexes share `Arc<GroundAtom>` with the canonical fact map:
+   10k peak **69.4–71.4 MB** (was 87.6–89.9 MB).
+2. `ProofGraph` nodes/roots and `SeedFact` share the canonical atom, and roots
+   use a flat `Vec<(Interval, NodeId)>` per atom: 10k peak **62.8–64.7 MB**.
+   State/proof hashes unchanged; `.rheom` tests pass; selective p95
+   **0.42–0.95 µs**, broad **9.6–10.0 ms**.
+
+Remaining duplication is in the parsed `Program` and per-atom predicate/argument/
+span strings. The 50 MB gate is still open.
 
 **Goal.** Reach the 50 MB 10k target without changing the complex's form or the
 ledger.
@@ -737,6 +742,7 @@ version:
 | 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
 | 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.3–12.0 ms**, recall **1.000**, peak RSS **87.6–89.9 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
+| 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–0.95 µs**, broad **9.6–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

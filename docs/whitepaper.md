@@ -38,7 +38,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
-| 10k retrieval/RSS | table selective p95 **0.52–0.95 µs**, broad **9.58 ms**, **69.4–71.4 MB** after the first R4.2 slice; lazy deleted; BM25/BFS lab-only |
+| 10k retrieval/RSS | table selective p95 **0.42–0.95 µs**, broad **9.6–10.0 ms**, **62.8–64.7 MB** after the R4.2 atom-sharing slices; lazy deleted; BM25/BFS lab-only |
 
 **Layer order (2026-11-21).** The exact symbol and ledger foundation is complete
 through R7. The next layer is **encoding**: R4.2 compact relational ids must
@@ -402,11 +402,13 @@ path; it was deleted. BM25/BFS are lab-only controls: mean recall **0.805/0.800*
 selective p95 **2.0–3.5 ms**. See
 [`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
-**R4.2 first slice.** `Complex` indexes share `Arc<GroundAtom>` with the
-canonical map. The 10k table now peaks at **69.4–71.4 MB** (was 87.6–89.9 MB),
-with the same state/proof hashes, byte-identical `.rheom` round-trips, selective
-p95 **0.52–0.95 µs**, and broad **9.58 ms**. The 50 MB target is still open;
-remaining duplication is in proof nodes/roots, seeds, and the parsed `Program`.
+**R4.2 atom sharing.** `Complex` indexes, `ProofGraph` nodes/roots, and
+`SeedFact` now share the canonical `Arc<GroundAtom>`; roots use a flat `Vec`
+per atom. The 10k table peaks at **62.8–64.7 MB** (from 87.6–89.9 MB), with the
+same state/proof hashes, byte-identical `.rheom` round-trips, selective p95
+**0.42–0.95 µs**, and broad **9.6–10.0 ms**. The 50 MB target is still open;
+remaining duplication is in the parsed `Program` and per-atom predicate,
+argument, and span strings.
 
 **Answer.**
 
