@@ -28,12 +28,12 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Unit propagation | Open (needs a sound interval-aware formulation) |
 | Open-query table path | Implemented (`Knowledge::query`) |
 | Lazy/SLG solver | Deferred (R4.1; the finite closure is the table) |
+| Geometric PGA bridge | **Falsified and deleted (R5)** |
 | `check`/`--json` serialized certificates | Planned (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
 | Persistent branch page sharing | Planned (R3.2) |
 | Translator contract and gold corpus | Planned (R6) |
-| Geometric feature | Planned (R5) |
 
 ---
 
@@ -146,9 +146,11 @@ ontology.
 
 The default engine is `Q = 0`. Its implementation is an incidence complex over
 integer ids and bitsets, not a multivector: the Clifford reading is the
-justification, not a runtime cost. The geometric stratum is a **feature**, not
-the foundation. If it does not beat a numeric baseline, it can be deleted
-without touching the reasoner.
+justification, not a runtime cost. The geometric stratum is a **research
+projection**, not the foundation. The first R5 bridge was measured and deleted
+(§9): parity and rotor associativity passed, but PGA was 2.2× slower for
+`inside` and about 268× slower for 20k transports, with no simplicity win. No
+geometric type is on the default path.
 
 What this forbids, by construction:
 
@@ -475,28 +477,38 @@ verifier and the certificate format.
 
 ---
 
-## 9. The geometric stratum (optional)
+## 9. The geometric stratum (falsified experiment)
 
-The geometric feature is a bridge, not the foundation. A small, closed set of
-schema predicates has geometric semantics:
+The first R5 bridge tried a small, closed set of geometric predicates:
 
 ```text
-inside(x, region)      left_of(a, b)      before(t1, t2)
-occludes(a, b)         distance(a, b, d)
+inside(point, plane)     left_of(a, b, point)     before(t1, t2)
+occludes(observer, target, plane)                 distance(point, plane)
 ```
 
-Each compiles to a PGA/Cl4 constraint over region or frame vectors. Meet is
-conjunction (intersection of solution sets), join is disjunction (span), and a
-rotor transports a constraint from one frame to another. The symbolic stratum
-never depends on a blade.
+It stored planes as PGA grade-1 vectors, used `Pga3` rotors/translators for
+transport, and compared against direct numeric formulas on the same inputs.
 
-The bridge may query a `HolonComplex` through a small adapter. It does not make
-the reasoner depend on `rheo-dzog`; the core stays CPU-only.
+**Result: deleted.** Parity and associativity passed:
 
-**Gate.** On a blocks-world and a room fixture, the PGA path matches a numeric
-baseline on every answer; transport is associative; no NaN or degenerate case;
-the PGA path is at least 2× faster or materially simpler. If it is not, delete
-the feature.
+- every predicate matched the numeric baseline;
+- rotor/translator transport was associative within `1e-4`;
+- degenerate planes, lines, and rotors were refused.
+
+The performance/simplicity gate failed:
+
+| Measurement | PGA | Numeric | Result |
+|---|---:|---:|---|
+| `inside`, 100k points | **341 µs** | **158 µs** | 2.2× slower |
+| transport, 20k planes | **10.70 ms** | **39.96 µs** | ~268× slower |
+
+The PGA wrapper was not materially simpler than the direct formulas. The
+feature was removed; the symbolic path never depended on it. `rheo-algebra`'s
+`Pga3`/`Line3` remain available for a future case where spatial composition
+beats a numeric baseline on a measured metric.
+
+**Standing falsifier.** A geometric bridge that is slower and not simpler than
+the numeric baseline is deleted, not kept as decoration.
 
 ---
 

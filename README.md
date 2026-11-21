@@ -89,8 +89,8 @@ is in [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-a
 One complex, two projections, one order, one ledger:
 
 - **One complex:** terms, facts, rule applications, and a proof DAG.
-- **Two projections:** `Q = 0` symbolic incidence (the default) and `Q = g`
-  geometric PGA (feature-gated).
+- **Two projections in principle:** `Q = 0` symbolic incidence is the engine;
+  the `Q = g` geometric bridge was measured and deleted (R5).
 - **One order:** the discourse span, with validity intervals.
 - **One ledger:** tier, support set, and a checkable certificate.
 

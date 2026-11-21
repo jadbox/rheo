@@ -115,7 +115,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table query met; retrieval/SLG R4.1 |
-| **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
+| **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | Planned |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | Planned |
 
@@ -419,27 +419,54 @@ closure hash unchanged; 47 unit + 27 integration tests pass.
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
 
-## Next experiment — R5 geometric projection
+## Falsified — R5 geometric bridge
 
-**Goal.** A feature-gated geometric stratum for spatial/temporal predicates:
-`inside`, `left_of`, `before`, `occludes`, `distance`. The symbolic stratum
-never depends on a blade.
+**What was tested.** A feature-gated PGA bridge for `inside`, `left_of`,
+`before`, `occludes`, `distance`, using `rheo-algebra` `Pga3` rotors and
+`Line3`; numeric baseline on the same inputs.
+
+**Passed:** predicate parity, rotor/translator associativity, degenerate-input
+refusal.
+
+**Failed:** the speed/simplicity gate.
+
+| Measurement | PGA | Numeric |
+|---|---:|---:|
+| `inside`, 100k points | **341 µs** | **158 µs** |
+| transport, 20k planes | **10.70 ms** | **39.96 µs** |
+
+The wrapper was not materially simpler. The feature was deleted; no default
+path depended on it. Record:
+`docs/decisions/0004-geometric-bridge-falsified.md`.
+
+**Falsifier for any future attempt.** A geometric bridge that is slower and not
+simpler is deleted, not kept as decoration.
+
+## Next experiment — R6 translator/schema gold set
+
+**Goal.** A measured sentence-to-`.rhl` translator contract and gold set. The
+reasoner is already English-blind; test the translator separately.
 
 **Steps**
 
-1. Add a `geometric` feature in `rheo-llm` using `rheo-algebra` `Pga3`/`Cl4_0`;
-   no new GA dependency.
-2. Compile bridge predicates to PGA constraints; meet = conjunction, join =
-   disjunction, rotor = frame transport.
-3. Numeric baseline on a blocks world and a room fixture; compare answers,
-   associativity, NaN/degenerate cases, and code/speed.
-4. Keep the default reasoner unchanged; the feature must be deletable.
+1. Build a 100–300 sentence gold set from the HTML5 Pocket Reference, with
+   clauses and spans.
+2. Define the lexicon/definition record: surface form, schema predicate,
+   definition id, span, confidence, refusal reason.
+3. Test paraphrase invariance, definition sensitivity, refusal on undefined
+   terms, and span resolution.
+4. Report translator precision/recall/F1 and engine accuracy on oracle clauses
+   separately; end-to-end is the product.
+5. Use `training/` WordNet/OEWN/VerbNet for candidate senses; FrameNet/SemLink
+   manual; no ZIM yet.
 
-**Gate.** Answer parity with the numeric baseline; associative transport; no
-NaN; ≥2× faster or materially simpler. The symbolic closure hash is unchanged.
+**Gate.** Translator P/R/F1 and refusal rate reported; paraphrase variance
+passes; a changed definition changes the schema/answer; undefined terms refuse;
+every clause cites a span.
 
-**Falsifier.** Any answer mismatch; the geometric path is slower or more code;
-a symbolic rule needs a blade.
+**Falsifier.** A string-similarity fallback; an answer that changes only because
+the surface word changed; a definition change that does not change the schema;
+a clause without a span.
 
 ## Demo target — counterfactual compliance audit
 
@@ -498,7 +525,7 @@ The full evaluation is
 |---|---|---|---|
 | E1 | `egg` vs. hand-written hash-consing/subsumption on 10k clauses | Closure hash unchanged; node reduction or time improves | Planned |
 | E2 | Scryer vs. our closure on 20 small function-free programs | Ground closure matches | Planned |
-| E3 | `rheo-algebra` PGA vs. numeric baseline (blocks world + room) | Parity; associative transport; ≥2× faster or simpler | Planned (R5) |
+| E3 | `rheo-algebra` PGA vs. numeric baseline | Parity and associativity passed; speed failed | **Falsified (R5)** |
 | E4 | ASP (clingo) vs. our fragment on a defaults fixture | Expresses the case without losing provenance/determinism | Deferred |
 
 ## Testing
@@ -530,6 +557,7 @@ version:
 | 2026-11-20 | R3 retraction landed: observed-support removal, affected-predicate BFS, over-delete, full inferred rederive, source-label hashes, CLI `retract --span`. **100 retractions on 10k: p95 41.16 ms latest strict run (36–41 ms across runs)**; state hash equals rebuild. `cargo test`: **46 unit + 21 integration** pass. |
 | 2026-11-20 | R3.1 branches landed: `assume` Predicted seeds, `BranchDelta`/`Knowledge::branch` functional snapshot, Predicted tier propagation, proof-node tiers. Branch state/pointwise hashes equal a from-scratch `assume` program; base hash unchanged; Observed never downgrades. `cargo test`: **47 unit + 25 integration** pass. |
 | 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–130 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
+| 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

@@ -188,6 +188,15 @@ Downloaded lexical resources live under
 [`training/`](../training/README.md); WordNet 3.1, Open English WordNet, and
 VerbNet are scripted, while FrameNet and SemLink are manual.
 
+## Geometric bridge (R5, falsified)
+
+The feature-gated PGA bridge passed numeric parity and rotor/translator
+associativity, but failed the speed/simplicity gate: `inside` 100k was
+**341 µs PGA vs 158 µs numeric**; transport 20k planes was **10.70 ms vs
+39.96 µs**. The feature was deleted. Do not reintroduce it without a measured
+win over the numeric baseline; see
+[`decisions/0004-geometric-bridge-falsified.md`](./decisions/0004-geometric-bridge-falsified.md).
+
 ## What not to test yet
 
 Full natural-language understanding; defaults and "usually"; aggregates;

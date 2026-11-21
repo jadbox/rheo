@@ -1,8 +1,8 @@
 //! Rheo-LLM: exact, provenance-native reasoning over a discourse complex.
 //!
 //! The core is a function-free Datalog engine with a proof DAG, discourse
-//! spans, and a three-level provenance tier. The geometric Clifford stratum is
-//! optional and lives behind a feature gate.
+//! spans, and a three-level provenance tier. The geometric Clifford bridge was
+//! measured and deleted (R5); the symbolic path is the engine.
 //!
 //! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.

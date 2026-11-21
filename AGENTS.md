@@ -13,6 +13,7 @@ not "the relevant sections".**
 - [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md) — why Datalog, and why `egg`/Scryer are not the engine.
 - [`docs/decisions/0002-schema-and-lexicon.md`](./docs/decisions/0002-schema-and-lexicon.md) — predicates are schema-defined; unknown terms refuse.
 - [`docs/decisions/0003-materialized-table.md`](./docs/decisions/0003-materialized-table.md) — the finite closure is the table; SLG is deferred.
+- [`docs/decisions/0004-geometric-bridge-falsified.md`](./docs/decisions/0004-geometric-bridge-falsified.md) — R5 measured and deleted; do not revive without a win.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
@@ -69,8 +70,9 @@ missing link.
 
 This section is the standing review rule for every reasoner change.
 
-1. **The symbolic stratum is the default.** The geometric Clifford stratum is a
-   feature gate, not the foundation. A symbolic rule never needs a blade.
+1. **The symbolic stratum is the engine.** The geometric Clifford bridge was
+   measured and deleted (R5); reintroduce it only with a measured win. A
+   symbolic rule never needs a blade.
 2. **Spiders live on terms, not truth.** Copy/merge entity wires; compact
    propositions by canonical identity and subsumption, with a proof obligation.
 3. **Entailment is a category, not a groupoid.** Proofs are a DAG/free category.
