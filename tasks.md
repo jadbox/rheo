@@ -7,9 +7,10 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–J done; folded `.rheom`, model-proposed recipes,
-`--replace` admission, PDF-to-`.rhl` generation, and symlink observations
-remain deferred. No open checkboxes.
+**Plan state:** Phases A–J done. **Phase K planned, not started** (fuzzy reader):
+a high-recall candidate stage in front of the exact admission gate. Folded
+`.rheom`, model-proposed recipes, `--replace` admission, and symlink
+observations remain deferred.
 
 **Thesis.**
 
@@ -442,6 +443,46 @@ supported command. Record: `docs/decisions/0058-cli.md`. Design:
   a checkout.
 - **Deferred:** `--keep`/`--work-dir` in the PDF CLI. Trigger: a user needs OCR
   page images; use the script directly for now.
+
+## Phase K — fuzzy reader (planned, not started)
+
+The reader is allowed to be uncertain; the ledger is not. Candidates are
+`Hypothesized` and carry a span and a source. The exact gate admits only what
+the schema, a book definition, or a source-attested pair supports. WordNet and
+VerbNet are candidate resources, not truth. Plan:
+`docs/brainstorming/2026-11-21-fuzzy-reader.md`.
+
+- [ ] **K0 — candidate protocol and baseline.** Define `Candidate`,
+      `CandidateSource`, `CandidateSet`, and `GateDecision`; add a `rheo-read`
+      crate/binary that depends on `rheo-reason` (no cycle; the core stays
+      pure); emit candidates, admitted `.rhl`, and refusals; build a 20–40
+      record source-attested gold from Hiley pages 1–10; measure the exact
+      baseline.
+- [ ] **K1 — WordNet.** Local lemma index, morphology, synset/synonym/sort
+      candidates; gate each against a book definition or attested pair; measure
+      the delta over K0.
+- [ ] **K2 — VerbNet.** Offline TSV index of classes/frames/roles; propose
+      predicate/role mappings; gate on schema arity/sort plus book attestation;
+      measure the delta.
+- [ ] **K3 — pattern grammar.** Definitions, claims, relations, and explicit
+      negation; keep multiple parses/senses; disable patterns that produce false
+      accepts.
+- [ ] **K4 — optional parser/model.** Only after a measured recall gap; gated,
+      ablated, never the default.
+- [ ] **K5 — review loop.** Accept/reject candidates with spans; accepted entries
+      become lexicon/gold; re-read and measure coverage per page.
+- [ ] **K6 — second book.** Repeat on a chapter of *The Undivided Universe* or
+      *Counterexamples in Topology* to test transfer.
+
+**Gate:** candidate recall improves over the exact lexicon; admission precision
+is reported separately; zero false accepts on held-out pages; every admitted
+clause has a span and a source; every refusal names the missing link. The first
+slice is Hiley pages 1–10, dev 1–5, held-out 6–10.
+
+**Falsifier:** any false accept; a candidate without a span or evidence; a
+WordNet/VerbNet/pattern candidate admitted without book attestation; gold
+authored by the same reader; a model enabled by default; a reader that works on
+only one book.
 
 ## Definition of done
 
