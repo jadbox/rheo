@@ -7,6 +7,7 @@
 
 use crate::canonical::GroundAtom;
 use crate::complex::Tier;
+use crate::error::EngineError;
 use crate::proof::NodeId;
 use crate::syntax::{Atom, Interval, Term};
 use std::collections::{BTreeMap, BTreeSet};
@@ -83,7 +84,7 @@ pub(crate) fn match_body<V: MatchView>(
     delta: Option<(&[(GroundAtom, Interval)], usize)>,
     guards: &[Guard],
     nodes: &mut usize,
-) -> Result<Vec<Match>, String> {
+) -> Result<Vec<Match>, EngineError> {
     *nodes += 1;
     let mut matches = vec![Match::default()];
     let guard_positions: BTreeSet<usize> = guards.iter().map(|guard| guard.position).collect();
@@ -117,7 +118,10 @@ pub(crate) fn match_body<V: MatchView>(
                         continue;
                     };
                     let Some((node, premise_tier)) = view.entry(fact, interval) else {
-                        return Err(format!("no proof root for `{}` at {interval}", fact.key()));
+                        return Err(EngineError::NoProofRoot(format!(
+                            "no proof root for `{}` at {interval}",
+                            fact.key()
+                        )));
                     };
                     if let Some(matched) =
                         extend_match(current, binding, interval, node, premise_tier)
@@ -207,7 +211,7 @@ fn apply_negatives<V: MatchView>(
     matches: Vec<Match>,
     body: &[Atom],
     view: &V,
-) -> Result<Vec<Match>, String> {
+) -> Result<Vec<Match>, EngineError> {
     let negatives: Vec<&Atom> = body.iter().filter(|atom| atom.negated).collect();
     if negatives.is_empty() {
         return Ok(matches);
@@ -216,8 +220,9 @@ fn apply_negatives<V: MatchView>(
     for matched in matches {
         let mut keep = true;
         for atom in negatives.iter().copied() {
-            let grounded = crate::canonical::ground(atom, &matched.binding)
-                .ok_or_else(|| format!("negative literal `{}` is not ground", atom.pred))?;
+            let grounded = crate::canonical::ground(atom, &matched.binding).ok_or_else(|| {
+                EngineError::NotGround(format!("negative literal `{}` is not ground", atom.pred))
+            })?;
             let positive = grounded.negated();
             if view.contains(&positive) {
                 keep = false;

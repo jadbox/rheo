@@ -1,6 +1,6 @@
 # 2026-11-21 — Engine review: one join, one candidate, one ledger
 
-**Status:** Advisory engineering review; P0 and P1 landed, P2/P3/P4 open.
+**Status:** Advisory engineering review; P0, P1, and P2 landed; P3/P4 open.
 **Method:** Code and tests inspected locally; public profiles retrieved via
 Perplexity search. The dialogue is a reconstruction from documented positions,
 not a claim about what either person would say.
@@ -27,9 +27,10 @@ its proof obligation. Keep the relation prior to the projection.
    `Clause.basis` are now private; `Clause::admitted` is the trusted
    constructor; `candidate` is module-private; `admit` is the only path to
    `Observed`. Accessors are read-only.
-3. **Errors and invariants (P2).** Evaluation and retraction return
-   `Result<_, String>`; several production `expect`s encode invariants. Add a
-   small `EngineError` enum and audit production `expect`s.
+3. **Errors and invariants (P2, met).** `EngineError` lives in `src/error.rs`;
+   evaluation, retraction, query, branch, and `strata` return it; `join` and
+   `overlay` use it; the CLI converts through `From<EngineError> for String`.
+   The remaining production `expect`s are ledger invariants, not input paths.
 4. **Tiers vs roles (not scheduled).** `Tier` is a useful total-order query
    projection, but roles are not rungs. Keep the support relation primary; add
    a read-only role projection only with a failing query/test.
@@ -51,8 +52,6 @@ its proof obligation. Keep the relation prior to the projection.
 
 ## Next
 
-1. P0 shared matcher.
-2. P2 typed errors.
-3. P3 shared test harness and count ledger.
-4. P4 100k benchmark.
-5. Dzogchen withheld-vocabulary gate.
+1. P3 shared test harness and count ledger.
+2. P4 100k benchmark.
+3. Dzogchen withheld-vocabulary gate.

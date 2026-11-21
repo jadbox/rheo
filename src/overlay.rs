@@ -12,6 +12,7 @@
 use crate::canonical::{GroundAtom, fnv1a64, ground};
 use crate::compaction::CanonicalRule;
 use crate::complex::{Complex, FactSupport, Tier};
+use crate::error::EngineError;
 use crate::join::{Match, MatchView, match_body, unify};
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support, combine_hashes, hash_node};
 use crate::reason::{Answer, BranchDelta, Knowledge, QueryMatch};
@@ -30,7 +31,7 @@ pub(crate) struct Overlay {
 }
 
 impl Overlay {
-    pub(crate) fn build(base: &Knowledge, delta: &BranchDelta) -> Result<Self, String> {
+    pub(crate) fn build(base: &Knowledge, delta: &BranchDelta) -> Result<Self, EngineError> {
         let mut facts = Complex::new();
         let mut proofs = OverlayProofs::new(base.proofs.len());
         let mut assumptions: BTreeMap<Arc<GroundAtom>, Vec<Interval>> = BTreeMap::new();
@@ -38,13 +39,15 @@ impl Overlay {
         for (atom, span) in delta.assumptions() {
             let atom = base.aliases.canonical_ground_atom(atom);
             if atom.negated {
-                return Err("a shared branch requires positive assumptions".to_string());
+                return Err(EngineError::Branch(
+                    "a shared branch requires positive assumptions".to_string(),
+                ));
             }
             if base.complex.get(&atom).is_some() {
-                return Err(
+                return Err(EngineError::Branch(
                     "a shared branch requires assumption atoms that are new to the base"
                         .to_string(),
-                );
+                ));
             }
             let interval = Interval::open(span.clone());
             assumptions
@@ -74,7 +77,9 @@ impl Overlay {
             let mut next: Vec<(GroundAtom, Interval)> = Vec::new();
             for (rule_index, rule) in base.rules().iter().enumerate() {
                 if rule.body.iter().any(|atom| atom.negated) || rule.spans.is_empty() {
-                    return Err("a shared branch requires positive rules with spans".to_string());
+                    return Err(EngineError::Branch(
+                        "a shared branch requires positive rules with spans".to_string(),
+                    ));
                 }
                 for position in 0..rule.body.len() {
                     if rule.body[position].negated {
@@ -105,7 +110,7 @@ impl Overlay {
             }
             iterations += 1;
             if iterations > 10_000 {
-                return Err("shared branch did not converge after 10000 iterations".to_string());
+                return Err(EngineError::ClosureDidNotConverge { local: false });
             }
             work = next;
         }
@@ -170,7 +175,7 @@ impl Overlay {
         base: &Knowledge,
         atom: &Atom,
         as_of: usize,
-    ) -> Result<Vec<QueryMatch>, String> {
+    ) -> Result<Vec<QueryMatch>, EngineError> {
         let empty = BTreeMap::new();
         let mut out = Vec::new();
         for fact in overlay_candidates(base, &self.facts, atom, &empty) {
@@ -181,7 +186,7 @@ impl Overlay {
                 continue;
             };
             let root = merged_root(base, &self.proofs, &fact, interval)
-                .ok_or_else(|| format!("no proof root for `{}`", fact.key()))?;
+                .ok_or_else(|| EngineError::Query(format!("no proof root for `{}`", fact.key())))?;
             out.push(QueryMatch {
                 atom: fact.as_ref().clone(),
                 binding,
@@ -252,7 +257,7 @@ impl Overlay {
             .unwrap_or_else(|| combine_hashes(base_hashes))
     }
 
-    pub(crate) fn verify(&self, base: &Knowledge) -> Result<(), String> {
+    pub(crate) fn verify(&self, base: &Knowledge) -> Result<(), EngineError> {
         self.proofs.verify(&base.proofs)
     }
 
@@ -474,9 +479,9 @@ fn apply_match(
     matched: Match,
     facts: &mut Complex,
     proofs: &mut OverlayProofs,
-) -> Result<Option<(GroundAtom, Interval)>, String> {
+) -> Result<Option<(GroundAtom, Interval)>, EngineError> {
     let head = ground(&rule.head, &matched.binding)
-        .ok_or_else(|| format!("rule #{rule_index} head is not ground"))?;
+        .ok_or_else(|| EngineError::NotGround(format!("rule #{rule_index} head is not ground")))?;
     let Some(interval) = matched.interval else {
         return Ok(None);
     };
@@ -488,19 +493,19 @@ fn apply_match(
         Tier::Inferred
     };
     if base.complex.get(&head).is_some() {
-        return Err(format!(
+        return Err(EngineError::Branch(format!(
             "a shared branch would add support to existing atom `{}`",
             head.key()
-        ));
+        )));
     }
     if facts
         .get(&head)
         .is_some_and(|support| support.intervals.contains(&interval))
     {
-        return Err(format!(
+        return Err(EngineError::Branch(format!(
             "a shared branch has two derivations for `{}` at {interval}",
             head.key()
-        ));
+        )));
     }
     let Some(display_span) = rule.spans.first().cloned() else {
         return Ok(None);
@@ -713,7 +718,7 @@ impl OverlayProofs {
         Some(combine_hashes(hashes))
     }
 
-    fn verify(&self, base: &ProofGraph) -> Result<(), String> {
+    fn verify(&self, base: &ProofGraph) -> Result<(), EngineError> {
         for (index, node) in self.nodes.iter().enumerate() {
             let id = self.offset + index;
             if let Support::Rule { premises, .. } = &node.support {
@@ -721,25 +726,29 @@ impl OverlayProofs {
                     if premise < id {
                         if premise < self.offset {
                             let premise_node = base.get(premise).ok_or_else(|| {
-                                format!("node {id} references missing base premise {premise}")
+                                EngineError::Internal(format!(
+                                    "node {id} references missing base premise {premise}"
+                                ))
                             })?;
                             if !premise_node.interval.contains_interval(&node.interval) {
-                                return Err(format!(
+                                return Err(EngineError::Internal(format!(
                                     "node {id} interval {} escapes premise {premise} interval {}",
                                     node.interval, premise_node.interval
-                                ));
+                                )));
                             }
                         } else {
                             let premise_node = &self.nodes[premise - self.offset];
                             if !premise_node.interval.contains_interval(&node.interval) {
-                                return Err(format!(
+                                return Err(EngineError::Internal(format!(
                                     "node {id} interval {} escapes premise {premise} interval {}",
                                     node.interval, premise_node.interval
-                                ));
+                                )));
                             }
                         }
                     } else {
-                        return Err(format!("node {id} has a non-topological premise {premise}"));
+                        return Err(EngineError::Internal(format!(
+                            "node {id} has a non-topological premise {premise}"
+                        )));
                     }
                 }
             }
@@ -747,20 +756,23 @@ impl OverlayProofs {
         for (atom, entry) in &self.roots {
             for (interval, id) in entry.pairs() {
                 let Some(node) = self.nodes.get(id - self.offset) else {
-                    return Err(format!(
+                    return Err(EngineError::Internal(format!(
                         "root `{}` references missing node {id}",
                         atom.key()
-                    ));
+                    )));
                 };
                 if &node.atom != atom {
-                    return Err(format!(
+                    return Err(EngineError::Internal(format!(
                         "root `{}` points at `{}`",
                         atom.key(),
                         node.atom.key()
-                    ));
+                    )));
                 }
                 if &node.interval != interval {
-                    return Err(format!("root `{}` interval mismatch", atom.key()));
+                    return Err(EngineError::Internal(format!(
+                        "root `{}` interval mismatch",
+                        atom.key()
+                    )));
                 }
             }
         }

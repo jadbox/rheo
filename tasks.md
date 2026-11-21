@@ -111,7 +111,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_ablation.rs`: remove five values from the outer/inner
   lexicon; 11 affected records refuse, 29 unaffected stay exact, restored
   baseline 45/45. Safety gate, not vocabulary recovery.
-- 64 unit tests + 107 integration tests pass; the CLI demo prints a proof tree
+- 65 unit tests + 107 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -936,7 +936,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **64 unit + 107 integration = 171 tests**; `cargo fmt --check`,
+The full suite is **65 unit + 107 integration = 172 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1076,17 +1076,21 @@ One join, one candidate, one ledger.
 - [x] **P1 — Candidate vs admitted clause.** `Clause.tier` and `Clause.basis`
   are private; `Clause::admitted` is the trusted constructor; `candidate` is
   module-private; `admit` is the only path to `Observed`; accessors are
-  read-only. No answer or hash change; 171 tests green.
+  read-only. No answer or hash change; 171 tests green at that slice.
 - [x] **P0 — One join kernel.** `Match`, `Guard`, `extend_match`, and `unify`
   live in `src/join.rs`; `join::match_body` is the one loop over a
   `MatchView`. `overlay.rs` implements the view and no longer has a duplicate
   `match_rule`. Gate: all state/pointwise/proof hashes equal; the 60-program,
   **1,732**-answer differential stays green. (The `.rheom` verifier keeps its
   independent rule check; a verifier is not an execution path.)
-- [ ] **P2 — Typed errors and invariants.** Add `EngineError`; return it from
-  evaluation/retraction; audit production `expect`s and convert invariant
-  violations to checked errors at the public boundary. Keep `ParseError`
-  separate.
+- [x] **P2 — Typed errors and invariants.** `src/error.rs` defines
+  `EngineError` (`NoObservedSupport`, `NoObservedSpan`, `NegativeCycle`,
+  `ClosureDidNotConverge`, `NotGround`, `NoProofRoot`, `Branch`, `Query`,
+  `Internal`). Evaluation, retraction, query, branch, and `strata` return it;
+  `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
+  the parser remains `ParseError`. Production `expect`s were audited: the
+  remaining ones are ledger invariants (support key, answer roots, indexed
+  BaseView fact, alias component), not user-input paths. 172 tests.
 - [ ] **P3 — Shared gold/test harness.** Extract `tests/common/gold.rs` for the
   repeated TSV loaders, scoring, page splits, and basis checks. Keep `tasks.md`
   as the single gate-count ledger and link from docs.

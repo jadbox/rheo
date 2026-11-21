@@ -31,9 +31,9 @@ cargo test
 Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
-output, and the benchmark harness.
+output, typed `EngineError` display/conversion, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 107 integration**
+A gate is a test with a recorded number. Current: **65 unit + 107 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)

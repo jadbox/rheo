@@ -16,6 +16,7 @@ pub mod aliases;
 pub mod canonical;
 pub mod compaction;
 pub mod complex;
+pub mod error;
 mod join;
 pub mod json;
 pub mod measure;
@@ -31,6 +32,7 @@ pub use aliases::TermAliases;
 pub use canonical::{GroundAtom, fnv1a64, ground};
 pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
+pub use error::EngineError;
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use reason::{
     Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,

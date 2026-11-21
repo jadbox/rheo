@@ -7,6 +7,7 @@ use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
 use crate::complex::{Complex, FactSupport, Tier};
+use crate::error::EngineError;
 use crate::join::{Guard, Match, MatchView, match_body, unify};
 use crate::overlay::Overlay;
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
@@ -275,11 +276,11 @@ impl Knowledge {
     /// Open-query table path: resolve an atom with variables against the
     /// materialized closure. The closure is the table; no separate SLG solver
     /// is needed while the closure is finite and fully materialized.
-    pub fn query(&self, atom: &Atom) -> Result<Vec<QueryMatch>, String> {
+    pub fn query(&self, atom: &Atom) -> Result<Vec<QueryMatch>, EngineError> {
         self.query_at(atom, usize::MAX)
     }
 
-    pub fn query_at(&self, atom: &Atom, as_of: usize) -> Result<Vec<QueryMatch>, String> {
+    pub fn query_at(&self, atom: &Atom, as_of: usize) -> Result<Vec<QueryMatch>, EngineError> {
         let empty = BTreeMap::new();
         let mut out = Vec::new();
         for fact in candidates_for(&self.complex, atom, &empty) {
@@ -289,14 +290,13 @@ impl Knowledge {
             let Some(interval) = self.complex.interval_at(fact, as_of) else {
                 continue;
             };
-            let root = self
-                .proofs
-                .root(fact, interval)
-                .ok_or_else(|| format!("no proof root for `{}`", fact.key()))?;
+            let root = self.proofs.root(fact, interval).ok_or_else(|| {
+                EngineError::NoProofRoot(format!("no proof root for `{}`", fact.key()))
+            })?;
             let support = self
                 .complex
                 .get(fact)
-                .ok_or_else(|| format!("no support for `{}`", fact.key()))?;
+                .ok_or_else(|| EngineError::Internal(format!("no support for `{}`", fact.key())))?;
             out.push(QueryMatch {
                 atom: fact.as_ref().clone(),
                 binding,
@@ -352,7 +352,7 @@ impl Knowledge {
     /// Build a counterfactual branch. The base state is not mutated; assumptions
     /// enter as `Hypothesized` seeds and rule consequences under them are
     /// `Hypothetical`. Observed facts never downgrade.
-    pub fn branch(&self, delta: &BranchDelta) -> Result<Knowledge, String> {
+    pub fn branch(&self, delta: &BranchDelta) -> Result<Knowledge, EngineError> {
         let started = Instant::now();
         let mut seeds = self.seeds.clone();
         for atom in &delta.retractions {
@@ -394,7 +394,10 @@ impl Knowledge {
         stats.propagated_guards = propagated_guards;
         stats.join_body_literals = join_body_literals;
         stats.join_nodes = join_nodes;
-        stats.term_components = complex.term_graph()?.component_count();
+        stats.term_components = complex
+            .term_graph()
+            .map_err(EngineError::Internal)?
+            .component_count();
         stats.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         Ok(Knowledge {
             complex,
@@ -410,7 +413,7 @@ impl Knowledge {
 
     /// Retract every observed support for `atom`, over-delete the affected
     /// predicate slice, and rederive the slice.
-    pub fn retract_atom(&mut self, atom: &GroundAtom) -> Result<Retraction, String> {
+    pub fn retract_atom(&mut self, atom: &GroundAtom) -> Result<Retraction, EngineError> {
         self.retract_atom_mode(atom, RebuildMode::Local)
     }
 
@@ -418,7 +421,7 @@ impl Knowledge {
         &mut self,
         atom: &GroundAtom,
         mode: RebuildMode,
-    ) -> Result<Retraction, String> {
+    ) -> Result<Retraction, EngineError> {
         let atom = self.aliases.canonical_ground_atom(atom);
         let roots: Vec<NodeId> = self
             .seeds
@@ -427,7 +430,7 @@ impl Knowledge {
             .filter_map(|fact| self.proofs.root(fact.atom.as_ref(), &fact.interval))
             .collect();
         if roots.is_empty() {
-            return Err(format!("`{}` has no observed support", atom.key()));
+            return Err(EngineError::NoObservedSupport(atom.key()));
         }
         let affected = self.affected_predicates(&roots);
         let before = self.seeds.len();
@@ -440,11 +443,15 @@ impl Knowledge {
     }
 
     /// Retract every observed fact/valid that cites `source`.
-    pub fn retract_span(&mut self, source: &str) -> Result<Retraction, String> {
+    pub fn retract_span(&mut self, source: &str) -> Result<Retraction, EngineError> {
         self.retract_span_mode(source, RebuildMode::Local)
     }
 
-    fn retract_span_mode(&mut self, source: &str, mode: RebuildMode) -> Result<Retraction, String> {
+    fn retract_span_mode(
+        &mut self,
+        source: &str,
+        mode: RebuildMode,
+    ) -> Result<Retraction, EngineError> {
         let roots: Vec<NodeId> = self
             .seeds
             .iter()
@@ -452,7 +459,7 @@ impl Knowledge {
             .filter_map(|fact| self.proofs.root(fact.atom.as_ref(), &fact.interval))
             .collect();
         if roots.is_empty() {
-            return Err(format!("no observed fact at `@src(\"{source}\")`"));
+            return Err(EngineError::NoObservedSpan(source.to_string()));
         }
         let affected = self.affected_predicates(&roots);
         let before = self.seeds.len();
@@ -507,7 +514,11 @@ impl Knowledge {
         }
     }
 
-    fn rebuild(&mut self, retracted: usize, affected: Vec<String>) -> Result<Retraction, String> {
+    fn rebuild(
+        &mut self,
+        retracted: usize,
+        affected: Vec<String>,
+    ) -> Result<Retraction, EngineError> {
         let started = Instant::now();
         let affected_set: BTreeSet<String> = affected.iter().cloned().collect();
         let deleted_inferred = self.complex.remove_inferred_predicates(&affected_set);
@@ -535,7 +546,11 @@ impl Knowledge {
         self.stats.propagated_guards = propagated_guards;
         self.stats.join_body_literals = join_body_literals;
         self.stats.join_nodes = join_nodes;
-        self.stats.term_components = self.complex.term_graph()?.component_count();
+        self.stats.term_components = self
+            .complex
+            .term_graph()
+            .map_err(EngineError::Internal)?
+            .component_count();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         self.stats.elapsed_ms = elapsed_ms;
         Ok(Retraction {
@@ -553,7 +568,7 @@ impl Knowledge {
         &mut self,
         retracted: usize,
         affected: Vec<String>,
-    ) -> Result<Retraction, String> {
+    ) -> Result<Retraction, EngineError> {
         let started = Instant::now();
         let affected_set: BTreeSet<String> = affected.iter().cloned().collect();
         let deleted_inferred = self
@@ -610,11 +625,11 @@ impl Knowledge {
                     let mut mapped = Vec::with_capacity(premises.len());
                     for premise in premises {
                         let Some(new) = remap.get(premise) else {
-                            return Err(format!(
+                            return Err(EngineError::Internal(format!(
                                 "unaffected proof node {} has an affected premise {}",
                                 node.atom.key(),
                                 premise
-                            ));
+                            )));
                         };
                         mapped.push(*new);
                     }
@@ -705,11 +720,11 @@ impl Knowledge {
                     break;
                 }
                 if iterations > 10_000 {
-                    return Err("local closure did not converge after 10000 iterations".to_string());
+                    return Err(EngineError::ClosureDidNotConverge { local: true });
                 }
             }
         }
-        proofs.verify()?;
+        proofs.verify().map_err(EngineError::Internal)?;
 
         self.complex = complex;
         self.proofs = proofs;
@@ -727,7 +742,11 @@ impl Knowledge {
         self.stats.join_body_literals = join_body_literals;
         self.stats.propagated_guards = propagated_guards;
         self.stats.join_nodes = join_nodes;
-        self.stats.term_components = self.complex.term_graph()?.component_count();
+        self.stats.term_components = self
+            .complex
+            .term_graph()
+            .map_err(EngineError::Internal)?
+            .component_count();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         self.stats.elapsed_ms = elapsed_ms;
         Ok(Retraction {
@@ -749,8 +768,8 @@ pub struct BranchView<'a> {
     base: &'a Knowledge,
     delta: BranchDelta,
     affected: BTreeSet<String>,
-    materialized: OnceLock<Result<Knowledge, String>>,
-    shared: OnceLock<Result<Overlay, String>>,
+    materialized: OnceLock<Result<Knowledge, EngineError>>,
+    shared: OnceLock<Result<Overlay, EngineError>>,
     shareable: bool,
 }
 
@@ -798,11 +817,11 @@ impl<'a> BranchView<'a> {
             .get_or_init(|| Overlay::build(self.base, &self.delta))
         {
             Ok(_) => None,
-            Err(error) => Some(error.clone()),
+            Err(error) => Some(error.to_string()),
         }
     }
 
-    fn shared(&self) -> Result<&Overlay, String> {
+    fn shared(&self) -> Result<&Overlay, EngineError> {
         match self
             .shared
             .get_or_init(|| Overlay::build(self.base, &self.delta))
@@ -814,7 +833,7 @@ impl<'a> BranchView<'a> {
 
     /// Materialize the full branch closure, reusing it on later calls. This is
     /// the snapshot path; shared branches answer without it.
-    pub fn materialize(&self) -> Result<&Knowledge, String> {
+    pub fn materialize(&self) -> Result<&Knowledge, EngineError> {
         match self
             .materialized
             .get_or_init(|| self.base.branch(&self.delta))
@@ -824,7 +843,7 @@ impl<'a> BranchView<'a> {
         }
     }
 
-    pub fn answer(&self, query: &GroundAtom) -> Result<Answer, String> {
+    pub fn answer(&self, query: &GroundAtom) -> Result<Answer, EngineError> {
         if !self.affected.contains(&query.pred) {
             return Ok(self.base.answer(query));
         }
@@ -836,7 +855,7 @@ impl<'a> BranchView<'a> {
         Ok(self.materialize()?.answer(query))
     }
 
-    pub fn answer_at(&self, query: &GroundAtom, as_of: usize) -> Result<Answer, String> {
+    pub fn answer_at(&self, query: &GroundAtom, as_of: usize) -> Result<Answer, EngineError> {
         if !self.affected.contains(&query.pred) {
             return Ok(self.base.answer_at(query, as_of));
         }
@@ -848,7 +867,7 @@ impl<'a> BranchView<'a> {
         Ok(self.materialize()?.answer_at(query, as_of))
     }
 
-    pub fn query(&self, atom: &Atom) -> Result<Vec<QueryMatch>, String> {
+    pub fn query(&self, atom: &Atom) -> Result<Vec<QueryMatch>, EngineError> {
         if !self.affected.contains(&atom.pred) {
             return self.base.query(atom);
         }
@@ -860,7 +879,7 @@ impl<'a> BranchView<'a> {
         self.materialize()?.query(atom)
     }
 
-    pub fn state_hash(&self) -> Result<u64, String> {
+    pub fn state_hash(&self) -> Result<u64, EngineError> {
         if self.shareable
             && let Ok(overlay) = self.shared()
         {
@@ -869,7 +888,7 @@ impl<'a> BranchView<'a> {
         Ok(self.materialize()?.state_hash())
     }
 
-    pub fn pointwise_hash(&self) -> Result<u64, String> {
+    pub fn pointwise_hash(&self) -> Result<u64, EngineError> {
         if self.shareable
             && let Ok(overlay) = self.shared()
         {
@@ -878,7 +897,7 @@ impl<'a> BranchView<'a> {
         Ok(self.materialize()?.pointwise_hash())
     }
 
-    pub fn proof_hash(&self) -> Result<u64, String> {
+    pub fn proof_hash(&self) -> Result<u64, EngineError> {
         if self.shareable
             && let Ok(overlay) = self.shared()
         {
@@ -887,7 +906,7 @@ impl<'a> BranchView<'a> {
         Ok(self.materialize()?.proof_hash())
     }
 
-    pub fn fact_count(&self) -> Result<usize, String> {
+    pub fn fact_count(&self) -> Result<usize, EngineError> {
         if self.shareable
             && let Ok(overlay) = self.shared()
         {
@@ -896,7 +915,7 @@ impl<'a> BranchView<'a> {
         Ok(self.materialize()?.complex.len())
     }
 
-    pub fn proof_count(&self) -> Result<usize, String> {
+    pub fn proof_count(&self) -> Result<usize, EngineError> {
         if self.shareable
             && let Ok(overlay) = self.shared()
         {
@@ -917,13 +936,16 @@ impl<'a> BranchView<'a> {
         self.base.proofs.render(root)
     }
 
-    pub fn verify_shared(&self) -> Result<(), String> {
+    pub fn verify_shared(&self) -> Result<(), EngineError> {
         if self.shareable
             && let Ok(overlay) = self.shared()
         {
             return overlay.verify(self.base);
         }
-        self.materialize()?.proofs.verify()
+        self.materialize()?
+            .proofs
+            .verify()
+            .map_err(EngineError::Internal)
     }
 }
 
@@ -953,20 +975,20 @@ fn affected_predicates(base: &Knowledge, delta: &BranchDelta) -> BTreeSet<String
 /// Evaluate the program to a fixpoint. The closure is finite because the
 /// fragment is function-free; the iteration bound is a guard against a future
 /// extension that forgets that.
-pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
+pub fn evaluate(program: &Program) -> Result<Knowledge, EngineError> {
     evaluate_with(program, Compaction::On)
 }
 
 /// Evaluate an owned program. Facts, valids, and assumptions move their
 /// predicate/argument strings into the seeds; the parsed Program is consumed
 /// instead of remaining as a second copy of the input.
-pub fn evaluate_owned(program: Program) -> Result<Knowledge, String> {
+pub fn evaluate_owned(program: Program) -> Result<Knowledge, EngineError> {
     evaluate_owned_with_plan(program, Compaction::On, Propagation::On)
 }
 
 /// Evaluate with or without canonical compaction. `Compaction::Off` is the
 /// reference path for the closure-hash gate.
-pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowledge, String> {
+pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowledge, EngineError> {
     evaluate_with_plan(program, compaction, Propagation::On)
 }
 
@@ -975,7 +997,7 @@ pub fn evaluate_with_plan(
     program: &Program,
     compaction: Compaction,
     propagation: Propagation,
-) -> Result<Knowledge, String> {
+) -> Result<Knowledge, EngineError> {
     let started = Instant::now();
     let aliases = TermAliases::from_aliases(&program.aliases);
     let canonical_rules: Vec<_> = program
@@ -996,8 +1018,10 @@ pub fn evaluate_with_plan(
     let mut seeds = Vec::new();
 
     for fact in &program.facts {
-        let atom = ground(&aliases.canonical_atom(&fact.atom), &BTreeMap::new())
-            .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
+        let atom =
+            ground(&aliases.canonical_atom(&fact.atom), &BTreeMap::new()).ok_or_else(|| {
+                EngineError::NotGround(format!("fact `{}` is not ground", fact.atom.pred))
+            })?;
         seeds.push(SeedFact {
             atom: Arc::new(atom),
             span: fact.span.clone(),
@@ -1007,8 +1031,10 @@ pub fn evaluate_with_plan(
     }
 
     for valid in &program.valids {
-        let atom = ground(&aliases.canonical_atom(&valid.atom), &BTreeMap::new())
-            .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
+        let atom =
+            ground(&aliases.canonical_atom(&valid.atom), &BTreeMap::new()).ok_or_else(|| {
+                EngineError::NotGround(format!("valid fact `{}` is not ground", valid.atom.pred))
+            })?;
         seeds.push(SeedFact {
             atom: Arc::new(atom),
             span: valid.start.clone(),
@@ -1018,8 +1044,13 @@ pub fn evaluate_with_plan(
     }
 
     for assumed in &program.assumptions {
-        let atom = ground(&aliases.canonical_atom(&assumed.atom), &BTreeMap::new())
-            .ok_or_else(|| format!("assumed fact `{}` is not ground", assumed.atom.pred))?;
+        let atom =
+            ground(&aliases.canonical_atom(&assumed.atom), &BTreeMap::new()).ok_or_else(|| {
+                EngineError::NotGround(format!(
+                    "assumed fact `{}` is not ground",
+                    assumed.atom.pred
+                ))
+            })?;
         seeds.push(SeedFact {
             atom: Arc::new(atom),
             span: assumed.span.clone(),
@@ -1048,7 +1079,10 @@ pub fn evaluate_with_plan(
 }
 
 /// Owned variant of [`evaluate_with`].
-pub fn evaluate_owned_with(program: Program, compaction: Compaction) -> Result<Knowledge, String> {
+pub fn evaluate_owned_with(
+    program: Program,
+    compaction: Compaction,
+) -> Result<Knowledge, EngineError> {
     evaluate_owned_with_plan(program, compaction, Propagation::On)
 }
 
@@ -1057,7 +1091,7 @@ pub fn evaluate_owned_with_plan(
     program: Program,
     compaction: Compaction,
     propagation: Propagation,
-) -> Result<Knowledge, String> {
+) -> Result<Knowledge, EngineError> {
     let started = Instant::now();
     let Program {
         facts,
@@ -1086,8 +1120,8 @@ pub fn evaluate_owned_with_plan(
     let mut seeds = Vec::with_capacity(facts.len() + valids.len() + assumptions.len());
 
     for fact in facts {
-        let atom =
-            take_ground(&aliases, fact.atom).ok_or_else(|| "fact is not ground".to_string())?;
+        let atom = take_ground(&aliases, fact.atom)
+            .ok_or_else(|| EngineError::NotGround("fact is not ground".to_string()))?;
         let span = fact.span;
         let interval = Interval::open(span.clone());
         seeds.push(SeedFact {
@@ -1100,7 +1134,7 @@ pub fn evaluate_owned_with_plan(
 
     for valid in valids {
         let atom = take_ground(&aliases, valid.atom)
-            .ok_or_else(|| "valid fact is not ground".to_string())?;
+            .ok_or_else(|| EngineError::NotGround("valid fact is not ground".to_string()))?;
         let start = valid.start;
         let interval = Interval::new(start.clone(), valid.end);
         seeds.push(SeedFact {
@@ -1113,7 +1147,7 @@ pub fn evaluate_owned_with_plan(
 
     for assumed in assumptions {
         let atom = take_ground(&aliases, assumed.atom)
-            .ok_or_else(|| "assumed fact is not ground".to_string())?;
+            .ok_or_else(|| EngineError::NotGround("assumed fact is not ground".to_string()))?;
         let span = assumed.span;
         let interval = Interval::open(span.clone());
         seeds.push(SeedFact {
@@ -1171,7 +1205,7 @@ struct Build {
     propagation: Propagation,
 }
 
-fn finish(build: Build, started: Instant) -> Result<Knowledge, String> {
+fn finish(build: Build, started: Instant) -> Result<Knowledge, EngineError> {
     let Build {
         seeds,
         rules,
@@ -1190,7 +1224,10 @@ fn finish(build: Build, started: Instant) -> Result<Knowledge, String> {
         join_body_literals,
         join_nodes,
     } = derive(&seeds, &rules, propagation)?;
-    let term_components = complex.term_graph()?.component_count();
+    let term_components = complex
+        .term_graph()
+        .map_err(EngineError::Internal)?
+        .component_count();
     let observed_count = complex.observed_count();
     let inferred = complex.inferred_count();
     let canonical_body_literals = rules.iter().map(|rule| rule.body.len()).sum();
@@ -1255,7 +1292,7 @@ enum Plan {
 /// body edge requires `stratum(head) > stratum(body)`. Relaxing the edges to a
 /// fixpoint terminates unless a negative dependency cycle exists. The error
 /// names the predicates that still violate their edge after `n` passes.
-pub fn strata(rules: &[CanonicalRule]) -> Result<BTreeMap<String, usize>, String> {
+pub fn strata(rules: &[CanonicalRule]) -> Result<BTreeMap<String, usize>, EngineError> {
     let mut predicates = BTreeSet::new();
     let mut edges = Vec::new();
     for rule in rules {
@@ -1287,9 +1324,8 @@ pub fn strata(rules: &[CanonicalRule]) -> Result<BTreeMap<String, usize>, String
             cycle.insert(body.clone());
         }
     }
-    Err(format!(
-        "negative dependency cycle among: {}",
-        cycle.into_iter().collect::<Vec<_>>().join(", ")
+    Err(EngineError::NegativeCycle(
+        cycle.into_iter().collect::<Vec<_>>(),
     ))
 }
 
@@ -1297,7 +1333,7 @@ fn derive(
     observed: &[SeedFact],
     rules: &[CanonicalRule],
     propagation: Propagation,
-) -> Result<Derivation, String> {
+) -> Result<Derivation, EngineError> {
     let strata = strata(rules)?;
     let max_stratum = strata.values().copied().max().unwrap_or(0);
     let mut complex = Complex::new();
@@ -1426,14 +1462,14 @@ fn derive(
             }
             stratum_delta = next_delta;
             if iterations > 10_000 {
-                return Err("closure did not converge after 10000 iterations".to_string());
+                return Err(EngineError::ClosureDidNotConverge { local: false });
             }
         }
     }
 
     proofs.normalize_tiers(&complex);
     proofs.canonicalize_roots();
-    proofs.verify()?;
+    proofs.verify().map_err(EngineError::Internal)?;
     Ok(Derivation {
         complex,
         proofs,
@@ -1451,14 +1487,15 @@ fn ground_guards(
     rule: &CanonicalRule,
     complex: &Complex,
     proofs: &ProofGraph,
-) -> Result<Vec<Guard>, String> {
+) -> Result<Vec<Guard>, EngineError> {
     let mut guards = Vec::new();
     for (position, atom) in rule.body.iter().enumerate() {
         if atom.negated || atom.args.iter().any(Term::is_var) {
             continue;
         }
-        let guard_atom = ground(atom, &BTreeMap::new())
-            .ok_or_else(|| format!("guard `{}` is not ground", atom.pred))?;
+        let guard_atom = ground(atom, &BTreeMap::new()).ok_or_else(|| {
+            EngineError::NotGround(format!("guard `{}` is not ground", atom.pred))
+        })?;
         let Some(support) = complex.get(&guard_atom) else {
             continue;
         };
@@ -1491,9 +1528,9 @@ fn apply_rule_match(
     matched: &Match,
     complex: &mut Complex,
     proofs: &mut ProofGraph,
-) -> Result<Option<(GroundAtom, Interval)>, String> {
+) -> Result<Option<(GroundAtom, Interval)>, EngineError> {
     let head = ground(&rule.head, &matched.binding)
-        .ok_or_else(|| format!("rule #{rule_index} head is not ground"))?;
+        .ok_or_else(|| EngineError::NotGround(format!("rule #{rule_index} head is not ground")))?;
     let Some(interval) = matched.interval.clone() else {
         return Ok(None);
     };

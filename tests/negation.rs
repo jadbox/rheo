@@ -68,7 +68,10 @@ fn stratified_negation_fails_closed() {
 #[test]
 fn negative_dependency_cycles_are_rejected() {
     let error = evaluate(&parse_program(CYCLE).unwrap()).unwrap_err();
-    assert!(error.contains("negative dependency cycle"), "{error}");
+    assert!(
+        error.to_string().contains("negative dependency cycle"),
+        "{error}"
+    );
 
     let self_cycle = r#"
         sort agent.
@@ -79,7 +82,10 @@ fn negative_dependency_cycles_are_rejected() {
         rule @src("rp") p(?x) :- q(?x), !p(?x).
     "#;
     let error = evaluate(&parse_program(self_cycle).unwrap()).unwrap_err();
-    assert!(error.contains("negative dependency cycle"), "{error}");
+    assert!(
+        error.to_string().contains("negative dependency cycle"),
+        "{error}"
+    );
 }
 
 #[test]
