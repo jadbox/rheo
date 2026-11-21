@@ -80,6 +80,8 @@ Minimum set:
 | `tests/dzogchen_inner_translator.rs` | Dzogchen three-inner-tantras translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 36/36 and held-out 3/3; end-to-end engine 22/22 from 39 admitted clauses. |
 | `tests/dzogchen_mengagde.rs` | Dzogchen Mengagde engine oracle: 33 facts, 3 rules, 22 queries over Thregchod/Thodgal, effort/effortlessness, essence/innermost scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 36/36 page spans. |
 | `tests/dzogchen_mengagde_translator.rs` | Dzogchen Mengagde translator gold: 38 records (33 positive, 5 refusals), exact 33/33, P=R=F1=1.0000, spans 33/33, basis 33/33; page split dev 22/22 and held-out 11/11; end-to-end engine 22/22 from 33 admitted clauses. |
+| `tests/dzogchen_paths.rs` | Dzogchen five-paths engine oracle: 39 facts, 3 rules, 22 queries over the five paths, instant perfection, refutation of despising virtue, scope, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
+| `tests/dzogchen_paths_translator.rs` | Dzogchen five-paths translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 31/31 and held-out 8/8; end-to-end engine 22/22 from 39 admitted clauses. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -120,9 +122,9 @@ I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
 Column order, transliteration, and citations are legible. The explicit
 sutra/tantra argument on pages 14–17, the continuum/two-stages argument on
 pages 17–19, the three outer tantras / outer-inner distinctions on pages 19–23,
-the three inner tantras on pages 23–26, and the Mengagde trainings on pages
-45–46 are modeled as engine oracles and translator golds; the remaining
-chapters are the next window. No OCR text is committed.
+the three inner tantras on pages 23–26, the Mengagde trainings on pages 45–46,
+and the five paths on pages 50–51 are modeled as engine oracles and translator
+golds; the remaining chapters are the next window. No OCR text is committed.
 
 ### Prepare text
 
@@ -571,6 +573,39 @@ R6.10 dzogchen mengagde engine: clauses=33 answers=22/22 unknown=6
 
 The split is `dz:p45` dev, `dz:p46` held-out. See
 [`decisions/0039-dzogchen-mengagde-trainings.md`](./decisions/0039-dzogchen-mengagde-trainings.md).
+
+## Dzogchen five paths (R6.11)
+
+`tests/gold/dzogchen-paths.rhl` models Dzogpa Chenpo attaining the paths and
+stages: the five paths (accumulation, application, seeing, meditation, no more
+training) perfected in the instant realization of intrinsic awareness, the
+refutation of despising virtuous activities, and the natural six perfections.
+Source: Three Divisions of Atiyoga, PDF pages 50–51 (printed 77–78).
+
+```text
+$ cargo test --test dzogchen_paths -- --nocapture
+dzogchen paths: facts=39 rules=3 queries=22 observed=11 inferred=5
+  unknown=6 contradictions=0 spans=42/42
+```
+
+`corpora/lexicon/dzogchen-paths.lex` and
+`tests/gold/dzogchen-paths-translator.gold` map the same argument through
+admission:
+
+```text
+$ cargo test --test dzogchen_paths_translator -- --nocapture
+R6.11 dzogchen paths translator: records=44 positive=39 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=39/39 refusals_ok=5/5
+  false_accepts=0 spans=39/39
+R6.11 dzogchen paths basis: 39/39 resolve on their cited page
+R6.11 dzogchen paths split: dev records=34 exact=31/31 f1=1.0000
+  refusals=3/3; heldout records=10 exact=8/8 f1=1.0000 refusals=2/2
+  false_accepts=0 spans=8/8
+R6.11 dzogchen paths engine: clauses=39 answers=22/22 unknown=6
+```
+
+The split is `dz:p50` dev, `dz:p51` held-out. See
+[`decisions/0040-dzogchen-paths.md`](./decisions/0040-dzogchen-paths.md).
 
 ## Dzogchen lexicon ablation (R6.7)
 

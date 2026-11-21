@@ -52,6 +52,7 @@ not "the relevant sections".**
 - [`docs/decisions/0037-dzogchen-withheld-vocabulary.md`](./docs/decisions/0037-dzogchen-withheld-vocabulary.md) — five withheld values recover 5/5 through an attested gate; 4/4 unattested probes refuse; zero false accepts.
 - [`docs/decisions/0038-dzogchen-inner-tantras.md`](./docs/decisions/0038-dzogchen-inner-tantras.md) — 39-fact engine oracle and 44-record translator gold for the three inner tantras, PDF pp. 23–26.
 - [`docs/decisions/0039-dzogchen-mengagde-trainings.md`](./docs/decisions/0039-dzogchen-mengagde-trainings.md) — 33-fact engine oracle and 38-record translator gold for the two Mengagde trainings, PDF pp. 45–46.
+- [`docs/decisions/0040-dzogchen-paths.md`](./docs/decisions/0040-dzogchen-paths.md) — 39-fact engine oracle and 44-record translator gold for Dzogpa Chenpo and the five paths, PDF pp. 50–51.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

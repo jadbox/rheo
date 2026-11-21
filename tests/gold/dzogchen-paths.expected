@@ -1,0 +1,24 @@
+# Dzogchen paths gold expectations, one row per query.
+# query	status	value
+scoped_claim(a, c_five_paths, s_dzogchen)	proven	inferred
+scoped_claim(a, c_six_perfections, s_dzogchen)	proven	inferred
+supported_claim(a, c_no_renunciation)	proven	inferred
+refuted_claim(a, c_despises_virtue)	proven	inferred
+refuted_claim(a, c_not_pure)	proven	inferred
+refuted_claim(a, c_no_renunciation)	unknown	refuted_claim(a,c_no_renunciation)
+asserts(a, c_despises_virtue)	unknown	asserts(a,c_despises_virtue)
+asserts(a, c_not_pure)	unknown	asserts(a,c_not_pure)
+holds(s_dzogchen, c_dzogchen_paths)	proven	observed
+holds(s_dzogchen, c_five_paths)	proven	observed
+holds(s_dzogchen, c_no_renunciation)	proven	observed
+holds(s_dzogchen, c_effortless)	proven	observed
+holds(s_outer, c_five_paths)	unknown	holds(s_outer,c_five_paths)
+!asserts(a, c_despises_virtue)	unknown	!asserts(a,c_despises_virtue)
+!asserts(a, c_not_pure)	unknown	!asserts(a,c_not_pure)
+refutes(a, t_despises)	proven	observed
+thesis_claim(t_despises, c_despises_virtue)	proven	observed
+supports(a, c_five_paths)	proven	observed
+entails(c_five_paths, c_dzogchen_paths)	proven	observed
+grounds(a, g_paltul)	proven	observed
+paths(a, p_five_paths)	proven	observed
+manifests(a, f_buddhahood)	proven	observed

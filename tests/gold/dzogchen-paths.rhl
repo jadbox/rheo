@@ -1,0 +1,109 @@
+% Dzogchen Introduction, sixth argument: Dzogpa Chenpo and the five paths.
+% Source: Three Divisions of Atiyoga, PDF pages 50-51 (printed 77-78). OCR is
+% local and git-ignored.
+%
+% The argument: Dzogpa Chenpo attains and perfects the paths and stages; the
+% five paths are completed in the instant realization of intrinsic awareness.
+% It does not despise virtuous activities; those who say so slander the
+% doctrine. Direct realization frees attachment and anger, and the six
+% perfections arise naturally. The effortless state is the path of no more
+% training.
+
+sort claim.
+sort argument.
+sort thesis.
+sort scope.
+sort ground.
+sort path.
+sort fruit.
+
+pred asserts(argument, claim).
+pred supports(argument, claim).
+pred entails(claim, claim).
+pred refutes(argument, thesis).
+pred thesis_claim(thesis, claim).
+pred scopes(argument, scope).
+pred holds(scope, claim).
+pred obscures(argument, claim).
+pred manifests(argument, fruit).
+pred grounds(argument, ground).
+pred paths(argument, path).
+pred scoped_claim(argument, claim, scope).
+pred refuted_claim(argument, claim).
+pred supported_claim(argument, claim).
+
+% Claims.
+fact @src("dz:p50") asserts(a, c_dzogchen_paths).
+fact @src("dz:p50") asserts(a, c_five_paths).
+fact @src("dz:p50") asserts(a, c_path_accumulation).
+fact @src("dz:p50") asserts(a, c_path_application).
+fact @src("dz:p50") asserts(a, c_path_seeing).
+fact @src("dz:p50") asserts(a, c_path_meditation).
+fact @src("dz:p50") asserts(a, c_path_no_more_training).
+fact @src("dz:p50") asserts(a, c_no_renunciation).
+fact @src("dz:p50") asserts(a, c_slander).
+fact @src("dz:p50") asserts(a, c_texts_teach).
+fact @src("dz:p50") asserts(a, c_direct_realization).
+fact @src("dz:p51") asserts(a, c_six_perfections).
+fact @src("dz:p51") asserts(a, c_effortless).
+
+% Reasons.
+fact @src("dz:p50") supports(a, c_dzogchen_paths).
+fact @src("dz:p50") supports(a, c_five_paths).
+fact @src("dz:p50") supports(a, c_no_renunciation).
+fact @src("dz:p50") supports(a, c_slander).
+fact @src("dz:p50") supports(a, c_texts_teach).
+fact @src("dz:p50") supports(a, c_direct_realization).
+fact @src("dz:p51") supports(a, c_six_perfections).
+fact @src("dz:p51") supports(a, c_effortless).
+fact @src("dz:p50") entails(c_five_paths, c_dzogchen_paths).
+fact @src("dz:p51") entails(c_six_perfections, c_no_renunciation).
+fact @src("dz:p50") grounds(a, g_paltul).
+fact @src("dz:p50") grounds(a, g_longchen).
+fact @src("dz:p50") paths(a, p_five_paths).
+fact @src("dz:p50") paths(a, p_dzogchen).
+
+% Scope.
+fact @src("dz:p50") scopes(a, s_dzogchen).
+fact @src("dz:p50") holds(s_dzogchen, c_dzogchen_paths).
+fact @src("dz:p50") holds(s_dzogchen, c_five_paths).
+fact @src("dz:p50") holds(s_dzogchen, c_no_renunciation).
+fact @src("dz:p51") holds(s_dzogchen, c_six_perfections).
+fact @src("dz:p51") holds(s_dzogchen, c_effortless).
+
+% Refutation: Dzogpa Chenpo does not despise virtue, nor is it impure doctrine.
+fact @src("dz:p50") thesis_claim(t_despises, c_despises_virtue).
+fact @src("dz:p50") refutes(a, t_despises).
+fact @src("dz:p50") thesis_claim(t_not_pure, c_not_pure).
+fact @src("dz:p50") refutes(a, t_not_pure).
+
+% Omission and manifestation.
+fact @src("dz:p50") obscures(a, c_despises_virtue).
+fact @src("dz:p51") manifests(a, f_buddhahood).
+
+rule @src("dz:p50") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p50") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
+rule @src("dz:p51") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
+
+query scoped_claim(a, c_five_paths, s_dzogchen).
+query scoped_claim(a, c_six_perfections, s_dzogchen).
+query supported_claim(a, c_no_renunciation).
+query refuted_claim(a, c_despises_virtue).
+query refuted_claim(a, c_not_pure).
+query refuted_claim(a, c_no_renunciation).
+query asserts(a, c_despises_virtue).
+query asserts(a, c_not_pure).
+query holds(s_dzogchen, c_dzogchen_paths).
+query holds(s_dzogchen, c_five_paths).
+query holds(s_dzogchen, c_no_renunciation).
+query holds(s_dzogchen, c_effortless).
+query holds(s_outer, c_five_paths).
+query !asserts(a, c_despises_virtue).
+query !asserts(a, c_not_pure).
+query refutes(a, t_despises).
+query thesis_claim(t_despises, c_despises_virtue).
+query supports(a, c_five_paths).
+query entails(c_five_paths, c_dzogchen_paths).
+query grounds(a, g_paltul).
+query paths(a, p_five_paths).
+query manifests(a, f_buddhahood).

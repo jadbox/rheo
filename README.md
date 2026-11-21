@@ -59,7 +59,10 @@ translator gold at P=R=F1=1.0000, **39/39** spans and basis, page split 36/36
 and 3/3, end-to-end **22/22**. The Mengagde trainings slice (pages 45–46) is
 **33 facts + 3 rules + 22 queries** with a **38-record** translator gold at
 P=R=F1=1.0000, **33/33** spans and basis, page split 22/22 and 11/11,
-end-to-end **22/22**. A lexicon-ablation safety gate removes five values: 11 affected records refuse, 29 unaffected stay exact,
+end-to-end **22/22**. The five-paths slice (pages 50–51) is **39 facts + 3 rules
++ 22 queries** with a **44-record** translator gold at P=R=F1=1.0000, **39/39**
+spans and basis, page split 31/31 and 8/8, end-to-end **22/22**. A
+lexicon-ablation safety gate removes five values: 11 affected records refuse, 29 unaffected stay exact,
 and the restored baseline is **45/45**; no false accepts. A withheld-vocabulary
 gate then recovers **5/5** source-only values through a source-attested gate,
 refuses **4/4** unattested probes, and has zero false accepts. The
@@ -116,6 +119,10 @@ cargo test --test dzogchen_inner_translator -- --nocapture
 # Dzogchen Mengagde trainings: engine oracle and 38-record translator gold.
 cargo test --test dzogchen_mengagde -- --nocapture
 cargo test --test dzogchen_mengagde_translator -- --nocapture
+
+# Dzogchen five paths: engine oracle and 44-record translator gold.
+cargo test --test dzogchen_paths -- --nocapture
+cargo test --test dzogchen_paths_translator -- --nocapture
 
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
