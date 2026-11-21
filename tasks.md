@@ -9,9 +9,18 @@ composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** Phase 1, 2, 4, 5, 7, 8 done; Phase 3 (GA) and Phase 6 (Rust
-parser) deferred with named triggers. The current plan is complete at the
-measured boundary.
+**Plan state:** complete at the measured boundary. No open checkboxes.
+
+| Phase | Status | Trigger / record |
+|---|---|---|
+| 1 Rust ownership | Done | 13/13 rustc; `0045` |
+| 2 Two domains | Done | 0 cross-derivations; `0046` |
+| 4 Rust boundary | Done | 7/7 rustc; `0047` |
+| 5 Voice coverage | Done | 95/95 + 36/36 + 20/20; `0048` |
+| 7 FizzBuzz | Done | dead naive branch; 30 vs 47; `0050` |
+| 8 Table optimizer | Done | 30 checks with proof; `0051` |
+| 6 Rust parser | Deferred | real user snippet; `0049` |
+| 3 GA projection | Deferred | named geometric consumer; `0004` |
 
 ## Recommendation: one experiment, two conditional branches
 
@@ -23,7 +32,7 @@ patterns?*
 Rust is the right second domain because it has an external oracle — rustc — and
 a small, explicit law. Dzogchen has no oracle; GA has no current consumer.
 
-### Phase 1 (active) — Rust ownership probe
+### Phase 1 (done) — Rust ownership probe
 
 **Deliverables**
 
@@ -201,7 +210,10 @@ bound.
 - [x] Add a second table (4 conditions, 16 classes) and measure search growth:
       **8** candidates FizzBuzz, **282** access.
 - [x] Refuse incomplete classes and search-bound overflow.
-- [ ] Revisit the Rust parser as a front-end to the optimizer (deferred).
+- [x] Revisit the Rust parser as a front-end to the optimizer: **deferred**
+      to Phase 6. Trigger: a real user table outside the hand-lowered fragment;
+      then evaluate a lowering against the 20-snippet probe. Recorded in
+      `docs/decisions/0049-rust-lowering-deferred.md`.
 
 ```text
 table optimizer: fizzbuzz classes=15 total=30 max=2 candidates=8
@@ -219,7 +231,7 @@ returns a table that disagrees on a class; the proof is larger than the benefit;
 or search explodes beyond four conditions. Record:
 `docs/brainstorming/2026-11-21-decision-table-optimizer.md`.
 
-### Phase 6 (deferred) — real Rust lowering
+### Phase 6 (deferred, closed) — real Rust lowering
 
 The hand-lowered fragment passed 13/13 and 7/7, with one general rule added for
 the boundary. A real AST-to-facts lowering is a separate front-end: `syn` or a
@@ -230,7 +242,7 @@ hand-lowered explanation useful enough to justify the cost. At that point,
 evaluate the lowering against the 20-snippet probe before adding it.
 `docs/decisions/0049-rust-lowering-deferred.md`.
 
-### Phase 3 (deferred) — geometric consumer
+### Phase 3 (deferred, closed) — geometric consumer
 
 GA returns only with a **named geometric consumer**: a query where the symbolic
 engine is wrong or materially worse. Candidates: spatial layout, incidence,
