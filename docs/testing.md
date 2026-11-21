@@ -29,7 +29,7 @@ Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, and `audit`.
 
-A gate is a test with a recorded number. Current: **47 unit + 25 integration**
+A gate is a test with a recorded number. Current: **47 unit + 27 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -48,7 +48,8 @@ Minimum set:
 | `cycle.rhl` | A cyclic rule set reaches a fixpoint. |
 | `alias.rhl` | Entity merge is idempotent and order-independent (R2). |
 | `temporal.rhl` (`examples/temporal.rhl`, `tests/temporal.rs`) | `unsigned` → `signed` is an interval boundary, not a contradiction; derived facts inherit the intersection (R3). |
-| `tests/scale.rs` | 10k shallow ingest/query gate; 1k two-body join probe. |
+| `tests/scale.rs` | 10k shallow ingest/query gate; 1k/10k two-body joins; open-query p95. |
+| `tests/query.rs` | Open-query bindings, constant binding, negative atom, tier. |
 | `tests/compaction.rs` | Paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
 | `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance. |
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
@@ -183,6 +184,9 @@ translator separately:
 The `<a>` containment example is in
 [`demo.md`](./demo.md) and
 [`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md).
+Downloaded lexical resources live under
+[`training/`](../training/README.md); WordNet 3.1, Open English WordNet, and
+VerbNet are scripted, while FrameNet and SemLink are manual.
 
 ## What not to test yet
 

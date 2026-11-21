@@ -20,18 +20,19 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
-| Semi-naive closure + predicate/arity index | Implemented |
+| Semi-naive closure + predicate/argument index | Implemented |
+| Dense two-body join | 1k **12–19 ms**, 10k **112–122 ms** (test profile) |
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
 | Entity merge: term aliases, union-find, deterministic representative | Implemented |
 | General rule subsumption with a proven substitution | Implemented |
 | Unit propagation | Open (needs a sound interval-aware formulation) |
-| Tabled queries | Deferred (R4; ground lookup is fast) |
+| Open-query table path | Implemented (`Knowledge::query`) |
+| Lazy/SLG solver | Deferred (R4.1; the finite closure is the table) |
 | `check`/`--json` serialized certificates | Planned (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
 | Persistent branch page sharing | Planned (R3.2) |
-| Canonical compaction and entity merge | Planned (R2) |
-| Translator contract and gold corpus | Planned (R0.1 / R6) |
+| Translator contract and gold corpus | Planned (R6) |
 | Geometric feature | Planned (R5) |
 
 ---
@@ -342,18 +343,22 @@ or negated atom. Sort-aware alias rejection waits for sort validation.
 ## 6. The reasoner
 
 **Closure.** The fragment is function-free, so the least fixpoint is finite.
-The scaffold uses semi-naive delta evaluation with a predicate/arity index.
-On the 10k shallow corpus the test profile measures **parse 8 ms, closure 26 ms,
-10k facts, query p95 0.6 µs**. A dense two-body join over 1k facts measures
-about **141 ms**; an argument/hash join is R4. R1 checks stratification before
-evaluation; the scaffold rejects negated body literals, so there is nothing to
-stratify yet.
+The scaffold uses semi-naive delta evaluation with a predicate/argument index;
+the delta atom drives each join, so the other atoms are bound-variable lookups.
+The test profile measures **parse 9–18 ms, closure 38–42 ms, 10k shallow facts,
+query p95 0.62–0.64 µs**. The dense two-body join measures **12–19 ms at 1k**
+and **112–122 ms at 10k** (was 141 ms at 1k before the index/delta-first join). R1
+checks stratification before evaluation; the scaffold rejects negated body
+literals, so there is nothing to stratify yet.
 
 **Query.** v0.1 answers a ground query by closure lookup and returns the stored
-proof. That is exact and fast on the 10k corpus. Tabled backward chaining is
-deferred to R4; it is needed for goal-directed search over much larger models,
-not for the current gate. A query for a negative atom does not prove the
-positive atom; the two orientations are separate.
+proof. Open atoms use `Knowledge::query`, an indexed scan of the **materialized
+closure**: the closure is the table. A separate SLG solver is deferred to R4.1;
+it becomes relevant only for lazy/streaming ingest where the closure is not
+fully materialized. See
+[`decisions/0003-materialized-table.md`](./decisions/0003-materialized-table.md).
+A query for a negative atom does not prove the positive atom; the two
+orientations are separate.
 
 **Answer.**
 
@@ -605,6 +610,10 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
 
 The full evaluation is
 [`decisions/0001-logic-and-tooling.md`](./decisions/0001-logic-and-tooling.md).
+The materialized-table decision is
+[`decisions/0003-materialized-table.md`](./decisions/0003-materialized-table.md);
+the schema/lexicon decision is
+[`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md).
 
 - The fragment is Datalog-shaped; the engine is ours. No Prolog runtime and no
   e-graph in the default path.

@@ -31,7 +31,11 @@ The scaffold is a vertical slice, not the R1 gate.
 - `docs/decisions/0002-schema-and-lexicon.md`: predicates are schema-defined;
   definitions are rules/facts with spans; unknown/ambiguous terms refuse; no
   string-similarity fallback.
+- `docs/decisions/0003-materialized-table.md`: the finite closure is the table;
+  open queries are indexed table scans; SLG is deferred to R4.1.
 - `docs/demo.md`: the HTML5 `<a>` counterfactual audit and translator boundary.
+- `training/README.md`: downloaded lexical resources (WordNet, Open English
+  WordNet, VerbNet; FrameNet/SemLink manual). The reasoner is not trained.
 
 **Implemented**
 
@@ -57,18 +61,20 @@ The scaffold is a vertical slice, not the R1 gate.
   constant substitution, alias provenance.
 - `src/compaction.rs` `subsume_rules`: one-way head/body matching with a proven
   substitution; drops only subsumed rules and retains their spans.
-- `src/complex.rs`: order-independent, source-label-based `state_hash` and
-  boundary-collapsed `pointwise_hash`.
+- `src/complex.rs`: order-independent, source-label-based `state_hash`,
+  boundary-collapsed `pointwise_hash`, predicate/argument index.
 - `src/reason.rs`: `retract_atom` / `retract_span`, affected-predicate BFS,
   over-delete, rederive, `Retraction`, `BranchDelta`, `Knowledge::branch`,
-  `fresh_span`, and Predicted tier propagation.
+  `fresh_span`, Predicted tier propagation, delta-first join, and
+  `Knowledge::query` open-table path.
 - `src/bin/rheo-llm.rs`: `retract <file> --span <src>`, Predicted counts in
   stats.
 - `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`,
   `examples/aliases.rhl`, `examples/subsumption.rhl`, `examples/branch.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
-- `tests/scale.rs`: 10k shallow ingest/query gate and a 1k two-body join probe.
+- `tests/scale.rs`: 10k shallow ingest/query gate, 1k and 10k two-body joins,
+  open-query p95.
 - `tests/compaction.rs`: paraphrase corpus with closure-hash equality and
   fact/rule/body/clause ratios.
 - `tests/aliases.rs`: no-alias/self-alias identity, direct-program equivalence,
@@ -78,8 +84,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/retraction.rs`: from-scratch hash equality, only-support removal, CLI
   span retraction, and 100 retractions on 10k.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
-  non-downgrade, and branch retraction.
-- 47 unit tests + 25 integration tests pass; the CLI demo prints a proof tree
+  non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
+- `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
+- 47 unit tests + 27 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet**
@@ -92,9 +99,10 @@ The scaffold is a vertical slice, not the R1 gate.
 - Schema/lexicon and definition matching for the translator; unknown terms
   refuse rather than map by string similarity (R6).
 - Stratified negation-as-failure in bodies; the parser refuses it.
-- Tabled query search (deferred to R4; ground lookup is fast).
-- Certificate `check` command; retraction; `--json`; `--proof`.
-- Dense-join index: the 1k two-body join measures ~141 ms in the test profile.
+- Lazy/SLG query path for streaming ingest (R4.1); the finite closure is the
+  table.
+- BM25/BFS retrieval controls and peak-RSS measurement (R4.1).
+- Certificate `check` command; `--json`; `--proof`.
 - Translator contract and gold corpus.
 - Geometric feature.
 
@@ -103,12 +111,12 @@ The scaffold is a vertical slice, not the R1 gate.
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k met; tabling R4; serialized check R7; retraction R3 |
+| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table query met; serialized check R7; lazy SLG R4.1 |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
-| **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
+| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table query met; retrieval/SLG R4.1 |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span | Planned |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | Planned |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | Planned |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -162,7 +170,7 @@ any non-terminating program accepted by the fragment.
 
 **Open**
 
-- [ ] Tabled backward chaining for queries (R4; ground lookup is fast).
+- [x] Open-query table path (R4); lazy/SLG deferred to R4.1.
 - [ ] Dense-join index: 1k two-body join is ~141 ms in the test profile.
 - [ ] `rheo-llm check <certificate>` independent verifier (R7).
 - [ ] Retraction: over-delete + rederive; state hash equality (R3).
@@ -251,6 +259,32 @@ retractions on 10k equal a rebuild with p95 <50 ms; branch hash equals
 **Falsifier.** A dependent fact survives; the state hash differs from the
 rebuild; a retraction changes an unrelated predicate; a branch mutates the base
 or upgrades a tier.
+
+## R4 details
+
+**Done — scale and table query**
+
+- [x] Predicate/argument index in `Complex`; bound-variable candidates.
+- [x] Delta-first join: the semi-naive delta atom drives the join, removing the
+  delta × predicate cross-product.
+- [x] `Knowledge::query` open-atom table path; materialized closure is the table.
+- [x] **1k two-body join 12–19 ms; 10k two-body join 112–122 ms** (was 141 ms at 1k).
+- [x] 10k shallow query p95 0.64 µs; open-query p95 0.42 µs.
+- [x] Closure hash unchanged; `tests/query.rs`, `tests/scale.rs`.
+
+**Open — R4.1**
+
+- [ ] BM25/BFS retrieval controls; report p50/p95/p99 and peak RSS.
+- [ ] Lazy/SLG query path for streaming ingest where the closure is not
+  materialized.
+- [ ] A dense-join hash index if the argument index stops scaling.
+
+**Gate.** 1k/10k join latency measured and improved; open-query results match a
+brute-force scan; closure hash unchanged; no query path re-derives the table
+without a measured benefit.
+
+**Falsifier.** A closure too large to materialize, a slower join, or a query
+path that changes the closure.
 
 ## Completed — R0.1/R3 temporal intervals
 
@@ -371,27 +405,41 @@ branch retraction equals a rebuild. `examples/branch.rhl` reports
 **Falsifier.** The base mutates; a branch-only fact is labelled Observed; the
 branch hash differs from the rebuild.
 
-## Next experiment — R4 scale: dense joins and tabled queries
+## Completed — R4 scale and table query
 
-**Goal.** Remove the dense-join limit (1k two-body join ≈141 ms) and add tabled
-backward chaining for goal-directed queries over larger corpora.
+**Result.** The predicate/argument index and delta-first join cut the 1k
+two-body join from 141 ms to **12–19 ms** and measure **112–122 ms at 10k**.
+`Knowledge::query` resolves open atoms against the materialized closure; the
+closure is the table, so an SLG solver is deferred until lazy/streaming ingest
+(`docs/decisions/0003-materialized-table.md`).
+
+**Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
+closure hash unchanged; 47 unit + 27 integration tests pass.
+
+**Falsifier.** Any closure change; a slower join; a query path that re-derives
+the table without a measured benefit.
+
+## Next experiment — R5 geometric projection
+
+**Goal.** A feature-gated geometric stratum for spatial/temporal predicates:
+`inside`, `left_of`, `before`, `occludes`, `distance`. The symbolic stratum
+never depends on a blade.
 
 **Steps**
 
-1. Add an argument/hash index for bound variables; keep the predicate/arity
-   index as the first cut.
-2. Implement tabled backward chaining for ground queries; compare against the
-   current closure lookup.
-3. Benchmark 1k/10k two-body joins and a 10k ground-query mix; report
-   p50/p95/p99, cold/warm, peak RSS.
-4. Keep BM25/BFS controls for term retrieval; do not add spectral retrieval
-   without a gate.
+1. Add a `geometric` feature in `rheo-llm` using `rheo-algebra` `Pga3`/`Cl4_0`;
+   no new GA dependency.
+2. Compile bridge predicates to PGA constraints; meet = conjunction, join =
+   disjunction, rotor = frame transport.
+3. Numeric baseline on a blocks world and a room fixture; compare answers,
+   associativity, NaN/degenerate cases, and code/speed.
+4. Keep the default reasoner unchanged; the feature must be deletable.
 
-**Gate.** A 1k two-body join beats the current 141 ms by a measured margin; 10k
-query p95 <10 ms; closure hash unchanged; RAM <50 MB.
+**Gate.** Answer parity with the numeric baseline; associative transport; no
+NaN; ≥2× faster or materially simpler. The symbolic closure hash is unchanged.
 
-**Falsifier.** Any closure change; a slower join; >50 MB; a retrieval path that
-only works on one corpus.
+**Falsifier.** Any answer mismatch; the geometric path is slower or more code;
+a symbolic rule needs a blade.
 
 ## Demo target — counterfactual compliance audit
 
@@ -420,9 +468,11 @@ resolves to a real span.
 **Translator material.** The reasoner is not trained. The demo uses a
 hand-authored oracle fragment. A separate 1B–3B local translator, if used, is
 evaluated on a 100–300 sentence-to-`.rhl` gold set from the HTML5 reference;
-the Kiwix ZIM is for later scale, and the two scanned books need OCR first.
-Predicates are schema-defined: “contain” maps to the book's defined relation,
-not an English similarity search. See [`docs/demo.md`](./docs/demo.md) and
+WordNet/Open English WordNet/VerbNet provide candidate senses, frames, and verb
+classes (`training/README.md`); FrameNet and SemLink are manual. The Kiwix ZIM
+is for later scale, and the two scanned books need OCR first. Predicates are
+schema-defined: “contain” maps to the book's defined relation, not an English
+similarity search. See [`docs/demo.md`](./docs/demo.md) and
 [`docs/decisions/0002-schema-and-lexicon.md`](./docs/decisions/0002-schema-and-lexicon.md).
 
 ## Tooling decisions
@@ -479,6 +529,7 @@ version:
 | 2026-11-20 | R2.2 general rule subsumption landed: one-way `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)` matching; only proven subsumed rules dropped; all spans retained. `examples/subsumption.rhl`: raw 2 → canonical 1; pointwise hash equal; exact state hashes differ by design. `cargo test`: **45 unit + 17 integration** pass. |
 | 2026-11-20 | R3 retraction landed: observed-support removal, affected-predicate BFS, over-delete, full inferred rederive, source-label hashes, CLI `retract --span`. **100 retractions on 10k: p95 41.16 ms latest strict run (36–41 ms across runs)**; state hash equals rebuild. `cargo test`: **46 unit + 21 integration** pass. |
 | 2026-11-20 | R3.1 branches landed: `assume` Predicted seeds, `BranchDelta`/`Knowledge::branch` functional snapshot, Predicted tier propagation, proof-node tiers. Branch state/pointwise hashes equal a from-scratch `assume` program; base hash unchanged; Observed never downgrades. `cargo test`: **47 unit + 25 integration** pass. |
+| 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–122 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

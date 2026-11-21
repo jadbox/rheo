@@ -110,6 +110,7 @@ src/bin/rheo-llm.rs
 examples/          small .rhl programs
 tests/             integration tests
 docs/              whitepaper, testing plan, philosophy, demo, decisions
+training/          downloaded lexical resources (git-ignored; see README)
 scripts/           corpus preparation
 corpora/           local, git-ignored data (empty in the repo)
 ```

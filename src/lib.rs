@@ -21,7 +21,8 @@ pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use reason::{
-    Answer, BranchDelta, Compaction, Knowledge, Retraction, Stats, evaluate, evaluate_with,
+    Answer, BranchDelta, Compaction, Knowledge, QueryMatch, Retraction, Stats, evaluate,
+    evaluate_with,
 };
 pub use syntax::{
     Alias, Atom, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term, ValidFact,

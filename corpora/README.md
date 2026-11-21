@@ -38,6 +38,12 @@ not required for the scaffold.
 
 The ZIM is for scale and translator robustness. It is not a truth gold set.
 
+## Lexical resources
+
+Downloaded WordNet/VerbNet/FrameNet/SemLink material lives under
+[`../training/`](../training/README.md), not here. This folder is for the local
+book text and the optional Kiwix ZIM.
+
 ## Manifest
 
 Copy `manifest.example.toml` to `manifest.toml` and fill in the paths and

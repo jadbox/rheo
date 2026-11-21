@@ -101,6 +101,14 @@ pub struct Retraction {
     pub elapsed_ms: f64,
 }
 
+#[derive(Debug, Clone)]
+pub struct QueryMatch {
+    pub atom: GroundAtom,
+    pub binding: BTreeMap<String, String>,
+    pub tier: Tier,
+    pub root: NodeId,
+}
+
 /// A branch delta: assumptions become `Predicted` seeds; retractions remove
 /// seeds from the branch copy. The base `Knowledge` is never mutated.
 #[derive(Debug, Clone, Default)]
@@ -181,6 +189,41 @@ impl Knowledge {
         Answer::Unknown {
             missing: query.clone(),
         }
+    }
+
+    /// Open-query table path: resolve an atom with variables against the
+    /// materialized closure. The closure is the table; no separate SLG solver
+    /// is needed while the closure is finite and fully materialized.
+    pub fn query(&self, atom: &Atom) -> Result<Vec<QueryMatch>, String> {
+        self.query_at(atom, usize::MAX)
+    }
+
+    pub fn query_at(&self, atom: &Atom, as_of: usize) -> Result<Vec<QueryMatch>, String> {
+        let empty = BTreeMap::new();
+        let mut out = Vec::new();
+        for fact in candidates_for(&self.complex, atom, &empty) {
+            let Some(binding) = unify(atom, fact, &empty) else {
+                continue;
+            };
+            let Some(interval) = self.complex.interval_at(fact, as_of) else {
+                continue;
+            };
+            let root = self
+                .proofs
+                .root(fact, interval)
+                .ok_or_else(|| format!("no proof root for `{}`", fact.key()))?;
+            let support = self
+                .complex
+                .get(fact)
+                .ok_or_else(|| format!("no support for `{}`", fact.key()))?;
+            out.push(QueryMatch {
+                atom: fact.clone(),
+                binding,
+                tier: support.tier,
+                root,
+            });
+        }
+        Ok(out)
     }
 
     pub fn state_hash(&self) -> u64 {
@@ -539,6 +582,31 @@ fn derive(
     Ok((complex, proofs, iterations))
 }
 
+fn candidates_for<'a>(
+    complex: &'a Complex,
+    atom: &Atom,
+    binding: &BTreeMap<String, String>,
+) -> &'a [GroundAtom] {
+    let mut best: Option<&'a [GroundAtom]> = None;
+    for (index, term) in atom.args.iter().enumerate() {
+        let value = match term {
+            Term::Const(value) => Some(value.as_str()),
+            Term::Var(name) => binding.get(name).map(String::as_str),
+        };
+        let Some(value) = value else {
+            continue;
+        };
+        let bucket = complex.candidates_arg(&atom.pred, atom.args.len(), index, value);
+        if bucket.is_empty() {
+            return bucket;
+        }
+        if best.is_none_or(|current| bucket.len() < current.len()) {
+            best = Some(bucket);
+        }
+    }
+    best.unwrap_or_else(|| complex.candidates(&atom.pred, atom.args.len()))
+}
+
 fn match_body(
     body: &[Atom],
     complex: &Complex,
@@ -551,7 +619,16 @@ fn match_body(
         interval: None,
         predicted: false,
     }];
-    for (position, atom) in body.iter().enumerate() {
+    // The delta atom drives the join: put it first so the other atoms are
+    // bound-variable index lookups instead of a delta x predicate cross-product.
+    let mut order: Vec<usize> = (0..body.len()).collect();
+    if let Some((_, delta_position)) = delta {
+        order.retain(|&position| position != delta_position);
+        order.insert(0, delta_position);
+    }
+
+    for position in order {
+        let atom = &body[position];
         if atom.negated {
             return Err("negated body literals are not implemented in v0.1".to_string());
         }
@@ -582,7 +659,7 @@ fn match_body(
                     }
                 }
             } else {
-                for fact in complex.candidates(&atom.pred, atom.args.len()) {
+                for fact in candidates_for(complex, atom, &current.binding) {
                     if fact.negated {
                         continue;
                     }
@@ -638,7 +715,10 @@ fn unify(
     fact: &GroundAtom,
     binding: &BTreeMap<String, String>,
 ) -> Option<BTreeMap<String, String>> {
-    if pattern.pred != fact.pred || pattern.args.len() != fact.args.len() {
+    if pattern.pred != fact.pred
+        || pattern.args.len() != fact.args.len()
+        || pattern.negated != fact.negated
+    {
         return None;
     }
     let mut out = binding.clone();

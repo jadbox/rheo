@@ -1,0 +1,69 @@
+# Copy to manifest.toml; manifest.toml is git-ignored.
+
+[[resource]]
+name = "wordnet-3.1"
+kind = "lexicon"
+use = "synsets, glosses, lexical relations"
+url = "https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz"
+path = "training/lexicons/wordnet-3.1"
+bytes = 16358468
+license = "WordNet License"
+status = "scripted"
+retrieved = ""
+
+[[resource]]
+name = "open-english-wordnet"
+kind = "lexicon"
+use = "modern WordNet release; candidate senses"
+url = "https://github.com/globalwordnet/english-wordnet"
+path = "training/lexicons/english-wordnet"
+license = "CC BY 4.0"
+status = "scripted-git"
+retrieved = ""
+
+[[resource]]
+name = "verbnet-3.3"
+kind = "lexicon"
+use = "verb classes, roles, alternations"
+url = "http://verbs.colorado.edu/verb-index/vn/verbnet-3.3.tar.gz"
+path = "training/lexicons/verbnet-3.3"
+bytes = 271777
+license = "VerbNet license"
+status = "scripted"
+retrieved = ""
+
+[[resource]]
+name = "framenet-1.7"
+kind = "lexicon"
+use = "frames and frame relations; predicate/role candidates"
+path = "training/lexicons/framenet"
+license = "FrameNet license"
+status = "manual"
+notes = "Registration required at framenet.icsi.berkeley.edu."
+
+[[resource]]
+name = "semlink-2.0"
+kind = "lexicon"
+use = "VerbNet/FrameNet/PropBank/WordNet alignment"
+path = "training/lexicons/semlink"
+license = "check the project license"
+status = "manual"
+
+[[resource]]
+name = "html5-pocket-reference"
+kind = "book"
+use = "first technical gold corpus; <a> compliance demo"
+path = "training/books/html5-pocket-reference.txt"
+source = "/home/jdunlap/Downloads/books/Oreilly.HTML5.Pocket.Reference.5th.Edition[A4].pdf"
+pages = 184
+license = "local reference; do not redistribute"
+status = "local-text"
+
+[[resource]]
+name = "wikipedia-en-top-nopic"
+kind = "zim"
+use = "scale and translator robustness; not truth gold"
+path = "/mnt/storage/opencode/rheo-llm/zim/wikipedia_en_top_nopic_2026-09.zim"
+bytes = 2745850723
+status = "optional-heavy"
+notes = "Never commit; use scripts/fetch-zim.sh."

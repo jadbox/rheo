@@ -50,12 +50,17 @@ pub struct Contradiction {
     pub negative: Interval,
 }
 
+type ArgIndex = BTreeMap<usize, BTreeMap<usize, BTreeMap<String, Vec<GroundAtom>>>>;
+
 #[derive(Debug, Clone, Default)]
 pub struct Complex {
     facts: BTreeMap<GroundAtom, FactSupport>,
     /// Predicate/arity index for the semi-naive join. Insertion order is
     /// deterministic; the map's canonical order remains `facts`.
     by_pred: BTreeMap<String, BTreeMap<usize, Vec<GroundAtom>>>,
+    /// Predicate -> arity -> argument position -> value -> facts. This is the
+    /// bound-variable index that turns dense joins into lookups.
+    by_arg: BTreeMap<String, ArgIndex>,
 }
 
 impl Complex {
@@ -93,6 +98,44 @@ impl Complex {
             .unwrap_or(&[])
     }
 
+    /// Facts with `pred/arity` whose argument `index` equals `value`.
+    pub fn candidates_arg(
+        &self,
+        pred: &str,
+        arity: usize,
+        index: usize,
+        value: &str,
+    ) -> &[GroundAtom] {
+        self.by_arg
+            .get(pred)
+            .and_then(|by_arity| by_arity.get(&arity))
+            .and_then(|by_index| by_index.get(&index))
+            .and_then(|by_value| by_value.get(value))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    fn index_atom(&mut self, atom: &GroundAtom) {
+        self.by_pred
+            .entry(atom.pred.clone())
+            .or_default()
+            .entry(atom.args.len())
+            .or_default()
+            .push(atom.clone());
+        for (index, value) in atom.args.iter().enumerate() {
+            self.by_arg
+                .entry(atom.pred.clone())
+                .or_default()
+                .entry(atom.args.len())
+                .or_default()
+                .entry(index)
+                .or_default()
+                .entry(value.clone())
+                .or_default()
+                .push(atom.clone());
+        }
+    }
+
     /// Insert a fact with a validity interval. Returns true when the complex
     /// changed: a new atom or a new interval on an existing atom. An existing
     /// atom joins its tier and appends the span/interval; it never creates a
@@ -111,12 +154,7 @@ impl Complex {
                 false
             }
             None => {
-                self.by_pred
-                    .entry(atom.pred.clone())
-                    .or_default()
-                    .entry(atom.args.len())
-                    .or_default()
-                    .push(atom.clone());
+                self.index_atom(&atom);
                 self.facts.insert(
                     atom,
                     FactSupport {
@@ -205,13 +243,10 @@ impl Complex {
 
     fn rebuild_index(&mut self) {
         self.by_pred.clear();
-        for atom in self.facts.keys() {
-            self.by_pred
-                .entry(atom.pred.clone())
-                .or_default()
-                .entry(atom.args.len())
-                .or_default()
-                .push(atom.clone());
+        self.by_arg.clear();
+        let atoms: Vec<GroundAtom> = self.facts.keys().cloned().collect();
+        for atom in &atoms {
+            self.index_atom(atom);
         }
     }
 

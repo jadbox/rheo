@@ -57,3 +57,10 @@ colmap/
 
 # OCR page images
 /corpora/tmp/
+
+# Downloaded training assets (keep README and the example manifest)
+/training/lexicons/
+/training/books/
+/training/zim/
+/training/synthetic/
+/training/manifest.toml
