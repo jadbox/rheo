@@ -99,7 +99,8 @@ Minimum set:
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, and tool-probe inertness. |
+| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, tool-probe inertness, and checked admission refusals. |
+| `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -860,6 +861,53 @@ probe c_tool (tool cargo; touch /tmp/rheo-agent-probe-injection): no
 
 See
 [`decisions/0056-execution-boundary.md`](./decisions/0056-execution-boundary.md).
+
+### Checked admission (Phase I)
+
+Admission is a transaction: load the base, refuse an existing action, build the
+candidate, optionally plan `--goal`, and write only after the checks.
+
+The audit that motivated it:
+
+```text
+command(venv_py, "python3 -m venv .venv2").
+command(venv_py, "python3 -m venv .venv").
+$ rheo-llm plan learned.rhl --goal init_python_venv
+  1. python3 -m venv .venv2  [python:cli]
+```
+
+The agent had said “admitted” but planned the base command. After the change:
+
+```text
+$ rheo-agent learn one.trace two.trace --heldout held.trace \
+    --admit base.rhl --out learned.rhl --action venv_py --goal init_python_venv
+rheo-agent: action `venv_py` already exists in base.rhl
+$ test -f learned.rhl || echo "no output"
+no output
+```
+
+Duplicate keys refuse:
+
+```text
+action `make` declares more than one command
+condition `c_done` declares more than one observation
+condition `c_done` declares more than one probe
+```
+
+A bad goal refuses after the build:
+
+```text
+rheo-agent: admitted catalog does not plan `missing_goal`: unknown goal `missing_goal`
+```
+
+Incomplete option groups refuse:
+
+```text
+rheo-agent: `--admit` and `--out` must be used together
+```
+
+See
+[`decisions/0057-checked-admission.md`](./decisions/0057-checked-admission.md).
 
 ## Fold/unfold view (Phase 9)
 

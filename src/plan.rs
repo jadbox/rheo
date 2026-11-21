@@ -57,6 +57,9 @@ pub enum PlanError {
     NoPlan,
     ActionMissingCommand(String),
     ActionMissingSpan(String),
+    DuplicateCommand(String),
+    DuplicateObservation(String),
+    DuplicateProbe(String),
     InvalidStep { step: usize, condition: String },
     GoalNotReached,
 }
@@ -68,6 +71,18 @@ impl fmt::Display for PlanError {
             Self::NoPlan => write!(f, "no plan within the search bound"),
             Self::ActionMissingCommand(action) => write!(f, "action `{action}` has no command"),
             Self::ActionMissingSpan(action) => write!(f, "action `{action}` has no source span"),
+            Self::DuplicateCommand(action) => {
+                write!(f, "action `{action}` declares more than one command")
+            }
+            Self::DuplicateObservation(condition) => {
+                write!(
+                    f,
+                    "condition `{condition}` declares more than one observation"
+                )
+            }
+            Self::DuplicateProbe(condition) => {
+                write!(f, "condition `{condition}` declares more than one probe")
+            }
             Self::InvalidStep { step, condition } => {
                 write!(f, "step {step} is missing precondition `{condition}`")
             }
@@ -90,8 +105,8 @@ impl Catalog {
         let mut actions: BTreeMap<String, ActionBuilder> = BTreeMap::new();
         let mut initial = BTreeSet::new();
         let mut goals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut observations = BTreeMap::new();
-        let mut probes = BTreeMap::new();
+        let mut observations: BTreeMap<String, Observation> = BTreeMap::new();
+        let mut probes: BTreeMap<String, Observation> = BTreeMap::new();
         for (atom, support) in knowledge.complex.iter() {
             let span = support.spans.first().map(|span| span.source.to_string());
             match atom.pred.as_str() {
@@ -100,8 +115,14 @@ impl Catalog {
                     builder.span = span;
                 }
                 "command" => {
-                    actions.entry(atom.args[0].clone()).or_default().command =
-                        Some(atom.args[1].clone());
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    if let Some(existing) = &builder.command {
+                        if existing != &atom.args[1] {
+                            return Err(PlanError::DuplicateCommand(atom.args[0].clone()));
+                        }
+                    } else {
+                        builder.command = Some(atom.args[1].clone());
+                    }
                 }
                 "requires" => {
                     actions
@@ -134,24 +155,33 @@ impl Catalog {
                         .insert(atom.args[1].clone());
                 }
                 "observe" => {
-                    observations.insert(
-                        atom.args[0].clone(),
-                        Observation {
-                            kind: atom.args[1].clone(),
-                            value: atom.args[2].clone(),
-                            span: span.unwrap_or_default(),
-                        },
-                    );
+                    let observation = Observation {
+                        kind: atom.args[1].clone(),
+                        value: atom.args[2].clone(),
+                        span: span.unwrap_or_default(),
+                    };
+                    if let Some(existing) = observations.get(&atom.args[0]) {
+                        if existing.kind != observation.kind || existing.value != observation.value
+                        {
+                            return Err(PlanError::DuplicateObservation(atom.args[0].clone()));
+                        }
+                    } else {
+                        observations.insert(atom.args[0].clone(), observation);
+                    }
                 }
                 "probe" => {
-                    probes.insert(
-                        atom.args[0].clone(),
-                        Observation {
-                            kind: atom.args[1].clone(),
-                            value: atom.args[2].clone(),
-                            span: span.unwrap_or_default(),
-                        },
-                    );
+                    let probe = Observation {
+                        kind: atom.args[1].clone(),
+                        value: atom.args[2].clone(),
+                        span: span.unwrap_or_default(),
+                    };
+                    if let Some(existing) = probes.get(&atom.args[0]) {
+                        if existing.kind != probe.kind || existing.value != probe.value {
+                            return Err(PlanError::DuplicateProbe(atom.args[0].clone()));
+                        }
+                    } else {
+                        probes.insert(atom.args[0].clone(), probe);
+                    }
                 }
                 _ => {}
             }

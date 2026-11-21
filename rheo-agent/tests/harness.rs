@@ -152,7 +152,7 @@ fn traces_fold_into_a_law_and_predict_heldout() {
 }
 
 #[test]
-fn learned_action_is_admitted_and_plans_a_third_task() {
+fn learned_action_is_admitted_and_a_conflict_refuses() {
     let root = sandbox("python");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("sandbox");
@@ -199,6 +199,8 @@ fn learned_action_is_admitted_and_plans_a_third_task() {
         .arg("venv_py")
         .arg("--name")
         .arg("py_demo")
+        .arg("--goal")
+        .arg("init_python_venv")
         .output()
         .expect("learn");
     let stdout = String::from_utf8_lossy(&learn.stdout);
@@ -229,6 +231,96 @@ fn learned_action_is_admitted_and_plans_a_third_task() {
     );
     assert!(stdout.contains("plan valid"), "{stdout}");
     assert!(run_root.join(".venv").is_dir());
+
+    let conflicting_base = root.join("conflicting-base.rhl");
+    let conflicting_source = std::fs::read_to_string(&seed)
+        .expect("python seed")
+        .replace(".venv", ".venv2");
+    std::fs::write(&conflicting_base, conflicting_source).expect("conflicting base");
+    let refused_out = root.join("conflicting.rhl");
+    let refused = Command::new(binary)
+        .arg("learn")
+        .arg(&traces[0])
+        .arg(&traces[1])
+        .arg("--heldout")
+        .arg(&traces[2])
+        .arg("--admit")
+        .arg(&conflicting_base)
+        .arg("--out")
+        .arg(&refused_out)
+        .arg("--action")
+        .arg("venv_py")
+        .arg("--name")
+        .arg("py_demo")
+        .arg("--goal")
+        .arg("init_python_venv")
+        .output()
+        .expect("conflicting learn");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("already exists"), "{stderr}");
+    assert!(!refused_out.exists());
+
+    let readmitted_out = root.join("readmitted.rhl");
+    let readmitted = Command::new(binary)
+        .arg("learn")
+        .arg(&traces[0])
+        .arg(&traces[1])
+        .arg("--heldout")
+        .arg(&traces[2])
+        .arg("--admit")
+        .arg(&learned)
+        .arg("--out")
+        .arg(&readmitted_out)
+        .arg("--action")
+        .arg("venv_py")
+        .arg("--name")
+        .arg("py_demo")
+        .arg("--goal")
+        .arg("init_python_venv")
+        .output()
+        .expect("readmitted learn");
+    let stderr = String::from_utf8_lossy(&readmitted.stderr);
+    assert_eq!(readmitted.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("already exists"), "{stderr}");
+    assert!(!readmitted_out.exists());
+
+    let bad_goal_out = root.join("bad-goal.rhl");
+    let bad_goal = Command::new(binary)
+        .arg("learn")
+        .arg(&traces[0])
+        .arg(&traces[1])
+        .arg("--heldout")
+        .arg(&traces[2])
+        .arg("--admit")
+        .arg(&base)
+        .arg("--out")
+        .arg(&bad_goal_out)
+        .arg("--action")
+        .arg("venv_py")
+        .arg("--name")
+        .arg("py_demo")
+        .arg("--goal")
+        .arg("missing_goal")
+        .output()
+        .expect("bad goal learn");
+    let stderr = String::from_utf8_lossy(&bad_goal.stderr);
+    assert_eq!(bad_goal.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("does not plan `missing_goal`"), "{stderr}");
+    assert!(!bad_goal_out.exists());
+
+    let incomplete_out = root.join("incomplete.rhl");
+    let incomplete = Command::new(binary)
+        .arg("learn")
+        .arg(&traces[0])
+        .arg("--out")
+        .arg(&incomplete_out)
+        .output()
+        .expect("incomplete learn");
+    let stderr = String::from_utf8_lossy(&incomplete.stderr);
+    assert_eq!(incomplete.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("must be used together"), "{stderr}");
+    assert!(!incomplete_out.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -280,6 +372,8 @@ fn html5_cookbook_law_is_admitted_and_plans_the_page() {
         .arg("write_video")
         .arg("--name")
         .arg("site")
+        .arg("--goal")
+        .arg("html5_video_page")
         .output()
         .expect("learn");
     let stdout = String::from_utf8_lossy(&learn.stdout);

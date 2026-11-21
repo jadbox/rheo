@@ -23,7 +23,7 @@ Usage:
   rheo-agent plan <catalog.rhl> --goal <name> [--max-depth <n>]
   rheo-agent run  <catalog.rhl> --goal <name> --root <dir> --yes [--max-depth <n>]
   rheo-agent ask  \"<request>\" --root <dir> [--yes] [--max-depth <n>] [--trace <file>]
-  rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> --action <name> --name <project>]
+  rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> [--action <name>] [--name <project>] [--goal <name>]]
 
 `run` and `ask` execute only with --yes, in the given root directory."
     );
@@ -259,13 +259,14 @@ fn learn_command(args: &[String]) -> Result<ExitCode, String> {
     let mut admit_base: Option<String> = None;
     let mut admit_out: Option<String> = None;
     let mut admit_action: Option<String> = None;
-    let mut admit_name = "hello_world".to_string();
+    let mut admit_goal: Option<String> = None;
+    let mut admit_name: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> --action <name> --name <project>]"
+                    "usage: rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> [--action <name>] [--name <project>] [--goal <name>]]"
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -302,10 +303,19 @@ fn learn_command(args: &[String]) -> Result<ExitCode, String> {
                 index += 2;
             }
             "--name" => {
-                admit_name = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--name` requires a project name".to_string())?
-                    .clone();
+                admit_name = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--name` requires a project name".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--goal" => {
+                admit_goal = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--goal` requires a goal name".to_string())?
+                        .clone(),
+                );
                 index += 2;
             }
             value if value.starts_with('-') => {
@@ -319,6 +329,14 @@ fn learn_command(args: &[String]) -> Result<ExitCode, String> {
     }
     if files.is_empty() {
         return Err("`learn` requires at least one trace".to_string());
+    }
+    let admit_requested = admit_base.is_some()
+        || admit_out.is_some()
+        || admit_action.is_some()
+        || admit_goal.is_some()
+        || admit_name.is_some();
+    if admit_requested && (admit_base.is_none() || admit_out.is_none()) {
+        return Err("`--admit` and `--out` must be used together".to_string());
     }
     let mut traces = Vec::new();
     for file in &files {
@@ -371,7 +389,22 @@ fn learn_command(args: &[String]) -> Result<ExitCode, String> {
         if !catalog.ends_with('\n') {
             catalog.push('\n');
         }
-        catalog.push_str(&law.catalog_facts(&admit_name));
+        let base_catalog = load_catalog(&base)?;
+        if base_catalog
+            .actions
+            .iter()
+            .any(|existing| existing.name == law.action)
+        {
+            return Err(format!("action `{}` already exists in {base}", law.action));
+        }
+        let name = admit_name.unwrap_or_else(|| "hello_world".to_string());
+        catalog.push_str(&law.catalog_facts(&name));
+        let admitted = catalog_from_source(&catalog, &format!("{base} + {}", law.action))?;
+        if let Some(goal) = &admit_goal {
+            admitted
+                .plan(goal, 6)
+                .map_err(|error| format!("admitted catalog does not plan `{goal}`: {error}"))?;
+        }
         std::fs::write(&out, catalog).map_err(|error| format!("{out}: {error}"))?;
         println!("admitted {} into {out}", law.action);
     }

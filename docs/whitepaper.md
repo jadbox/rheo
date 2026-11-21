@@ -1502,8 +1502,9 @@ A candidate that fails stays a hypothesis. Correlation is not a bridge; “both
 books mention path” is not `creates`.
 
 **Admission.** A learned law can be written into a catalog:
-`rheo-agent learn ... --admit <base> --out <catalog> --action <name>`. The base
-contains no hand-authored action. The Python venv slice demonstrates the loop:
+`rheo-agent learn ... --admit <base> --out <catalog> --action <name>
+[--goal <name>]`. The base contains no hand-authored action. The Python venv
+slice demonstrates the loop:
 
 ```text
 law venv_py: python3 -m venv .venv -> dir:.venv  support=2 spans=python:cli
@@ -1543,6 +1544,22 @@ The learned law is also admitted into the **FoldView** as an action fold:
 `FoldView::admit(law)` records the action, command template, requires, effects,
 instances, support, and spans. The view now has both proof folds and action
 folds.
+
+**Checked admission.** Admission is a catalog transaction, not text
+concatenation. The base is loaded; an existing action refuses. The candidate is
+parsed, evaluated, and built; an optional `--goal` must plan; only then is the
+output written. Conflicting keys refuse:
+
+```text
+rheo-agent: action `venv_py` already exists in base.rhl
+action `make` declares more than one command
+condition `c_done` declares more than one observation
+condition `c_done` declares more than one probe
+rheo-agent: admitted catalog does not plan `missing_goal`: unknown goal `missing_goal`
+```
+
+A refusal leaves no output file. `requires`, `creates`, `deletes`, `initial`,
+and goals remain sets; identical facts deduplicate as one atom.
 
 ### Safety and authority
 

@@ -7,8 +7,8 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–H done; folded `.rheom`, model-proposed recipes,
-checked admission, and duplicate-catalog detection remain deferred. No open
+**Plan state:** Phases A–I done; folded `.rheom`, model-proposed recipes,
+`--replace` admission, and symlink observations remain deferred. No open
 checkboxes.
 
 **Thesis.**
@@ -22,7 +22,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **231 tests** (workspace), fmt/clippy/test green.
+- **234 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -302,6 +302,76 @@ executes a shell fragment; an existing task fails. Record:
 `docs/decisions/0056-execution-boundary.md`. Design:
 `docs/brainstorming/2026-11-21-execution-boundary.md`.
 
+## Phase I — checked admission (done)
+
+`learn --admit` appended facts as text. A conflicting re-admission silently
+wrote two commands for one action; `Catalog::from_knowledge` then picked one by
+atom order. Admission is now a checked transaction.
+
+- [x] `Catalog::from_knowledge` refuses conflicting `command`, `observe`, and
+      `probe` values with distinct `PlanError` variants.
+- [x] `learn --admit` refuses an action already declared in the base, builds the
+      candidate catalog in memory, and optionally plans `--goal` before writing.
+- [x] Refuse incomplete option groups: `--admit`/`--out`/`--action`/`--goal`.
+- [x] Tests: conflicting re-admission writes nothing; identical re-admission
+      refuses; duplicate catalog keys refuse; valid Python/HTML5 admission still
+      plans and executes.
+- [x] Docs: whitepaper §16 admission boundary, decision 0057, testing, tasks.
+
+**Gate:** the conflicting audit below exits 3, names the existing action, and
+writes no output; the valid Python and HTML5 admissions still plan and execute;
+the plan uses the learned command, not the base's old command.
+
+Audit before the phase:
+
+```text
+law venv_py: python3 -m venv .venv -> dir:.venv  support=2 spans=python:cli
+learn: laws=1 heldout=1/1
+admitted venv_py into learned.rhl
+$ grep 'command(venv_py' learned.rhl
+command(venv_py, "python3 -m venv .venv2").
+command(venv_py, "python3 -m venv .venv").
+$ rheo-llm plan learned.rhl --goal init_python_venv
+  1. python3 -m venv .venv2  [python:cli]
+```
+
+After the phase:
+
+```text
+$ rheo-agent learn one.trace two.trace --heldout held.trace \
+    --admit base.rhl --out learned.rhl --action venv_py --goal init_python_venv
+rheo-agent: action `venv_py` already exists in base.rhl
+$ test -f learned.rhl || echo "no output"
+no output
+```
+
+Duplicate catalog keys refuse:
+
+```text
+action `make` declares more than one command
+condition `c_done` declares more than one observation
+condition `c_done` declares more than one probe
+```
+
+A bad goal refuses after the catalog builds:
+
+```text
+rheo-agent: admitted catalog does not plan `missing_goal`: unknown goal `missing_goal`
+```
+
+Incomplete option groups refuse:
+
+```text
+rheo-agent: `--admit` and `--out` must be used together
+```
+
+Record: `docs/decisions/0057-checked-admission.md`. Design:
+`docs/brainstorming/2026-11-21-checked-admission.md`.
+
+**Falsifier:** admission succeeds with two commands; the plan uses the base
+command; an invalid or unplanned catalog is written; a duplicate observation
+silently overwrites.
+
 ## Definition of done
 
 A user can ask for a hello-world Rust project; the agent clarifies the name if
@@ -311,9 +381,9 @@ specific failure. A successful trace can be folded into a general action law
 that predicts held-out tasks.
 
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
-slices, with environment probes and an observed execution boundary. The ask →
-probe → plan → confirm → execute → validate → learn → admit → plan loop is
-working; 231 workspace tests pass.
+slices, with environment probes, an observed execution boundary, and checked
+admission. The ask → probe → plan → confirm → execute → validate → learn →
+admit → plan loop is working; 234 workspace tests pass.
 
 ## Do not
 
