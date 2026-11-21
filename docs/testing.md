@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 94 integration**
+A gate is a test with a recorded number. Current: **64 unit + 98 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -66,6 +66,7 @@ Minimum set:
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
 | `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
+| `tests/translator_admission.rs` | Translator admission: candidates are `Hypothesized` with `Lexicon` or `Definitional` basis; `admit` discharges the gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses` (4 tests). |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -323,6 +324,27 @@ R6.2 model heldout: positives=68 exact=68/68 refusals=45/45
 
 Regenerate the fixture with `scripts/propose-html5-model.py`. See
 [`decisions/0013-model-proposer.md`](./decisions/0013-model-proposer.md).
+
+## Translator admission (R6.2 boundary)
+
+`tests/translator_admission.rs` separates proposal from admission. Candidate
+helpers return `Translation::Candidates`, every clause `Hypothesized` with a
+`ClauseBasis`. `admit` validates the clause and discharges the gate; a
+`Definitional` candidate without a `(predicate, constant)` row or evidence
+refuses with `GateRefused`. Accepted clauses become `Observed`. Direct
+`translate`/`translate_open` and `translate_with_proposer` still return
+`Translation::Clauses`.
+
+```text
+$ cargo test --test translator_admission
+test exact_lexicon_candidate_is_hypothesized_until_admitted ... ok
+test proposal_is_a_candidate_and_the_gate_admits_it ... ok
+test an_unsupported_proposal_is_refused_at_admission ... ok
+test direct_translation_still_returns_admitted_observed_clauses ... ok
+test result: ok. 4 passed
+```
+
+See [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
 ## Unit propagation (R2)
 

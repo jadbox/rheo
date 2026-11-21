@@ -1,14 +1,14 @@
 # Logic LLM review: the proof ledger and its Cartesian residues
 
 **Date:** 2026-11-21
-**Status:** Advisory review; naming accepted; explicit closure (0027), canonical roots (0028), and hypothesis labels (0029) implemented.
+**Status:** Advisory review; naming accepted; explicit closure (0027), canonical roots (0028), hypothesis labels (0029), and translator admission (0030) implemented.
 **Naming:** The engine crate is `rheo-reason`; `rheo-llm` is the interface.
 **Question:** Is the engine becoming an elegant logic LLM, or a fast Datalog
 engine with a philosophy wrapper?
 
 ## Context
 
-- The engine has **158 tests** (64 unit + 94 integration), R0–R7 gates met.
+- The engine has **162 tests** (64 unit + 98 integration), R0–R7 gates met.
 - R3.2b shared assumption pages: 100 affected branches on 20k facts cost
   **0–16 KB** live and **49.3 MB** peak instead of **1.946 GB / 1.99 GB**;
   creation **90.41 ms → 0.109 µs**, first affected query **5.632 µs**.
@@ -197,9 +197,10 @@ cannot show why it refused is only half a ledger.
    support is kept; the answer root is chosen by highest tier, then lowest
    structural node hash. Gate: reverse rule order; state, pointwise, proof, and
    root signature equal. Met in `0028`.
-4. **Translator admission.** Represent a candidate clause as `Hypothesized` with
-   its span and basis; the definitional gate is its proof obligation. Accepted
-   clauses enter as `Observed`; rejected candidates leave no fact.
+4. **Translator admission (implemented 2026-11-21).** Represent a candidate
+   clause as `Hypothesized` with its span and basis; the definitional gate is its
+   proof obligation. Accepted clauses enter as `Observed`; rejected candidates
+   leave no fact. Met in `0030`.
 5. **Evidence order.** A 30–50 record argument/abduction corpus (claim, reason,
    scope, omission, refutation) precedes the full Dzogchen OCR. The Dzogchen
    chapter is the hard test once scope and hypothesis have a semantics.
@@ -232,9 +233,8 @@ Cartesian residues were elsewhere: absence was treated as denial and a proof
 root followed insertion history. Both are now explicit schema/canonical-root
 decisions. Hypothesis is still called prediction.
 
-Explicit closure, canonical roots, and the hypothesis/prediction split are met.
-The next semantic move is **translator admission** through the same ledger,
-followed by a small argument corpus testing scope, omission, and refutation
-before the Dzogchen OCR window. Branch page sharing is
-already a measured win on its narrow pattern; it should not expand until a real
-many-branch consumer appears.
+Explicit closure, canonical roots, the hypothesis/prediction split, and
+translator admission are met. The next semantic move is a **small argument
+corpus** testing scope, omission, and refutation before the Dzogchen OCR window.
+Branch page sharing is already a measured win on its narrow pattern; it should
+not expand until a real many-branch consumer appears.

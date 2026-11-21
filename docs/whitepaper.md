@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -40,13 +40,14 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Hypothesized seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **158 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **162 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Translator (held-out, 287 records) | **P = R = F1 = 1.0000** on 70 covered atoms; 57/57 refusals; 70/70 spans; engine 55/55 |
 | Translator (R6.2 definitional gate, 12 uncovered) | **12/12** proposals accepted; exact **12/12**, P=R=F1=1.0000; 5/5 undefined refusals; 106/106 spans; gate P/R 1.0000 |
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
+| Translator admission | Candidates `Hypothesized` with `Lexicon` or `Definitional` basis; gate obligation; admitted clauses `Observed`; 4/4 tests |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
 | Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **90.41 ms**/branch; shared **0–16 KB**, peak **49.3 MB**, creation **0.109 µs**, first query **5.632 µs**; state/pointwise/proof equal |
@@ -355,6 +356,33 @@ split is **68/68** positives and **45/45** refusals. The deterministic proposer
 remains the control. See
 [`decisions/0012-definitional-gate.md`](./decisions/0012-definitional-gate.md)
 and [`decisions/0013-model-proposer.md`](./decisions/0013-model-proposer.md).
+
+**Translator admission.** A translator result is a claim before it is a clause.
+A candidate carries its span and a basis:
+
+```text
+Translation = Clauses(Vec<Clause>) | Candidates(Vec<Clause>) | Ambiguous | Refusal
+Clause      = { pred, args, span, tier, basis }
+Basis       = Lexicon | Definitional { pred, constant, evidence }
+```
+
+`translate_candidates`, `translate_open_candidates`, and
+`translate_with_proposer_candidates` return `Candidates`, every clause
+`Hypothesized`. `admit` validates the predicate, arity, constants, and subject
+against the schema/lexicon. A `Lexicon` candidate is exact evidence. A
+`Definitional` candidate is admitted only when the gate attests the same
+`(predicate, constant)` and supplies non-empty evidence; otherwise `admit`
+refuses with `GateRefused` at the candidate's span. Admission promotes the
+clause to `Observed`. Direct `translate`, `translate_open`, and
+`translate_with_proposer` compose translation and admission, so their result
+remains `Clauses`.
+
+The gate is the proof obligation; the proposer, deterministic or model, is not
+the authority. A rejected candidate leaves no fact. This is the translator's
+version of the engine's rule: an inference is labelled, and a missing premise
+abstains. Evidence: `tests/translator_admission.rs`, **4/4**; the full suite is
+**64 unit + 98 integration**. See
+[`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
 ### Why intervals
 
@@ -711,8 +739,8 @@ accuracy is the product of the two and both are reported.
 
 ### Semantic residues in v0.1
 
-All three collapsed distinctions are resolved. They remain named here so a
-passing gate cannot hide them:
+The review's collapsed distinctions and the translator boundary are resolved.
+They remain named here so a passing gate cannot hide them:
 
 1. **Absence is not denial — resolved.** Stratified negation-as-failure treats a
    missing lower-stratum atom as false only when the predicate/arity is declared
@@ -727,6 +755,10 @@ passing gate cannot hide them:
    rule support is kept. The displayed root is chosen by highest tier, then
    lowest structural node hash; rule order cannot change the projection. See
    [`decisions/0028-canonical-proof-roots.md`](./decisions/0028-canonical-proof-roots.md).
+4. **A proposal is not a clause — resolved.** A translator candidate is
+   `Hypothesized` with its span and basis; the definitional gate is its proof
+   obligation; admission is the only path to `Observed`. See
+   [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
 These are semantic gates, not field rewrites. The review is
 [`brainstorming/2026-11-21-logic-llm-review.md`](./brainstorming/2026-11-21-logic-llm-review.md).

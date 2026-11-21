@@ -35,6 +35,10 @@ undeclared predicate sorts and cross-sort constants/variables. Quoted constants
 with escapes round-trip through canonical keys and `.rheom`. Schema errors cite
 their physical source lines. The 20-program R0 gold corpus checks 28 query
 answers and tiers, and 51 parser-refusal cases cover all 47 `ParseError` sites.
+Translator admission is explicit: candidate clauses are `Hypothesized` with a
+`Lexicon` or `Definitional` basis; the definitional gate is the proof obligation,
+unsupported proposals refuse with `GateRefused`, and only admitted clauses become
+`Observed`. Direct `translate`/`translate_open` still return admitted clauses.
 The counterfactual audit demo is end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
 
@@ -56,6 +60,9 @@ cargo test --test retraction -- --nocapture
 
 # R6 translator: 300-record gold, P/R/F1 plus refusals and spans.
 cargo test --test translator -- --nocapture
+
+# Translator admission: candidate tiers/basis, gate refusal, admitted clauses.
+cargo test --test translator_admission
 
 # Reproducible scale report: machine, command, hashes, percentiles.
 scripts/bench.sh --facts 10000 --samples 1000

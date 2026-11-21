@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met; counterfactual audit demo implemented).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, and the counterfactual audit demo met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -90,13 +90,20 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 64 unit tests + 94 integration tests pass; the CLI demo prints a proof tree
+- `src/translator.rs` admission: candidates carry `Tier::Hypothesized` and a
+  `ClauseBasis` (`Lexicon` or `Definitional { pred, constant, evidence }`);
+  `admit` validates the clause and discharges the definitional gate before
+  promoting to `Tier::Observed`. Direct `translate`/`translate_open` still
+  return admitted `Translation::Clauses`. `tests/translator_admission.rs`.
+- 64 unit tests + 98 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **Dzogchen corpus (parked):** OCR plus doctrinal argument reconstruction; see
-  §Future corpus.
+- **Small argument corpus (next):** 30–50 records with claim, reason, scope,
+  omission, and refutation; see §Next — small argument corpus.
+- **Dzogchen corpus (parked):** full OCR plus doctrinal argument reconstruction;
+  see §Future corpus. It follows the small argument corpus.
 
 ## The ladder
 
@@ -108,7 +115,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **90.41 ms → 0.109 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12 |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -885,10 +892,47 @@ the expected clauses, the full lexicon, or the model's prompt rather than the
 definitional text; a content value accepted from structural prose; a model gain
 that disappears when the gate is removed.
 
+## Completed — Translator admission (2026-11-21)
+
+**Result.** A clause now carries its admission provenance. Candidate translation
+helpers (`translate_candidates`, `translate_open_candidates`,
+`translate_with_proposer_candidates`) return `Translation::Candidates`, every
+clause `Tier::Hypothesized`, with `ClauseBasis::Lexicon` or
+`ClauseBasis::Definitional { pred, constant, evidence }`. `admit` validates the
+clause against the schema/lexicon and discharges the gate: a `Definitional`
+candidate is accepted only when the gate attests the same `(predicate, constant)`
+and evidence is non-empty; otherwise it refuses with
+`RefusalReason::GateRefused` at the clause span. Accepted clauses become
+`Tier::Observed`. Direct `translate`/`translate_open`/`translate_with_proposer`
+compose translation and admission, so they still return `Translation::Clauses`.
+
+**Evidence.** `cargo test --test translator_admission`:
+
+```text
+test exact_lexicon_candidate_is_hypothesized_until_admitted ... ok
+test proposal_is_a_candidate_and_the_gate_admits_it ... ok
+test an_unsupported_proposal_is_refused_at_admission ... ok
+test direct_translation_still_returns_admitted_observed_clauses ... ok
+```
+
+The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
+`Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
+`html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
+candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
+The full suite is **64 unit + 98 integration = 162 tests**; `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
+
+**Record.** `docs/decisions/0030-translator-admission.md`.
+
+**Falsifier.** A candidate labelled `Observed` before admission; a
+`Definitional` clause admitted without a gate row or evidence; an unsupported
+proposal that still returns a clause; a direct translation that returns
+`Candidates`; an admitted clause with no span or basis.
+
 ## Next semantic gates (proposed 2026-11-21)
 
 The review [`docs/brainstorming/2026-11-21-logic-llm-review.md`](./docs/brainstorming/2026-11-21-logic-llm-review.md)
-names three collapsed distinctions that the current gates do not expose.
+names the collapsed distinctions and the next evidence step.
 
 - [x] **Explicit closure.** `closed predicate/arity.` is required for NAF;
   undeclared absence refuses at the rule line. Strong negative facts are exempt;
@@ -900,21 +944,65 @@ names three collapsed distinctions that the current gates do not expose.
   chosen by highest tier, then lowest structural node hash. Reversing rule order
   leaves state, pointwise, proof hash, and root signature equal; fact order is
   the discourse clock and is held fixed.
-- [ ] **Translator admission.** A candidate clause is `Hypothesized` with its
+- [x] **Translator admission.** A candidate clause is `Hypothesized` with its
   span and basis; the definitional gate is its proof obligation; only accepted
-  clauses enter as `Observed`.
+  clauses enter as `Observed`. `tests/translator_admission.rs`; 4/4;
+  `docs/decisions/0030-translator-admission.md`.
 - [ ] **Small argument corpus.** 30–50 records with claim, reason, scope,
   omission, and refutation before the full Dzogchen OCR window.
 
 **Gate.** An open predicate with a missing fact cannot produce a
 negative-derived `Inferred` answer; a branch assertion is never labelled
 `Predicted`; reversing clause order leaves state, pointwise, proof hash, and
-answer root equal. **Closure, canonical-root, and hypothesis gates met**;
-translator admission and the argument corpus remain.
+answer root equal. **Closure, canonical-root, hypothesis, and
+translator-admission gates met**; the argument corpus remains. Its gate is in
+§Next — small argument corpus.
 
 **Falsifier.** `allowed(?x) :- user(?x), !blocked(?x)` with no `blocked` fact
 returns `allowed(alice)` as `Inferred` without a `closed blocked/1` declaration;
 or a two-support atom changes its answer root when rule order changes.
+
+## Next — small argument corpus (30–50 records)
+
+The next evidence gate is smaller than the Dzogchen OCR window: one explicit
+argument, hand-authored, with the distinctions the engine now has but the HTML5
+corpus does not exercise. It tests scope, omission, and refutation before a
+245-page scan can hide a schema error in OCR noise.
+
+**Corpus shape.** 30–50 records; each record is one of:
+
+- **claim:** what the argument asserts, with a section/span;
+- **reason:** the premise that supports a claim, with the entailment edge;
+- **scope:** provisional versus definitive, modelled as
+  `holds(scope, claim)` rather than a global mode;
+- **omission:** an explicit absence or unstated premise, not a silent negation;
+- **refutation:** prasaṅga or direct refutation, modelled as
+  `refutes(argument, thesis)`, not `!thesis`.
+
+**Tasks**
+
+- [ ] Fix the closed lexicon and sorts for the corpus: `claim`, `argument`,
+  `thesis`, `scope`, `ground`, `path`, `fruit`; predicates `asserts`, `entails`,
+  `refutes`, `scope`, `obscures`, `manifests`.
+- [ ] Hand-author 30–50 records over one argument; every record cites a span and
+  a section. Keep the source local and git-ignored.
+- [ ] Split dev/held-out by section; author nothing on the held-out split.
+- [ ] Run the translator through the admission path: candidates
+  `Hypothesized`, gate-admitted clauses `Observed`, refusals with spans.
+- [ ] Measure clause P/R/F1, span coverage, refusal precision/recall, and
+  argument-edge fidelity separately from engine oracle accuracy.
+- [ ] Gate: dev exact **1.0000**; held-out F1 **≥0.90** with zero false accepts;
+  **100%** of emitted clauses span-cited; every authored entailment/refutation
+  edge reproduced or explicitly refused.
+- [ ] Record the result and the next decision in `tasks.md`; only then open the
+  Dzogchen OCR window.
+
+**Falsifier.** A contradiction that only disappears by confusing provisional and
+definitive scope; a claim accepted from undefined vocabulary; a clause without a
+span; an argument edge the engine cannot explain; a score that measures agreement
+with the lexicon author's wording rather than the text.
+
+**Status.** Proposed; no records or lexicon committed yet.
 
 ## Future corpus — Dzogchen argument reconstruction (parked)
 
@@ -1052,6 +1140,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Translator admission: candidates `Hypothesized` with `ClauseBasis` (`Lexicon`/`Definitional`); `admit` validates the clause and discharges the definitional gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses`. `tests/translator_admission.rs` **4/4**; **162 tests** (64 unit + 98 integration); fmt/clippy/test green. |
 | 2026-11-20 | Path dependency compiles `rheo-algebra v0.2.0` from `../dzog3d/crates/rheo-algebra`. |
 | 2026-11-20 | `cargo test`: **20 unit + 4 integration** pass (pre-temporal). |
 | 2026-11-20 | CLI demo: `sign(bob,treaty)` inferred with a two-premise proof; unknown exits 1; contradiction exits 2. |

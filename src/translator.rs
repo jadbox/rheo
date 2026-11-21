@@ -11,22 +11,57 @@
 //! set; the engine is measured separately on oracle clauses.
 
 use crate::canonical::constant_key;
+use crate::complex::Tier;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One ground clause with its citation.
+/// Why a clause was proposed. A lexicon entry is exact evidence; a
+/// definitional proposal must be discharged by the gate at admission.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ClauseBasis {
+    Lexicon,
+    Definitional {
+        pred: String,
+        constant: String,
+        evidence: String,
+    },
+}
+
+/// One ground clause with its citation and admission provenance.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Clause {
     pub pred: String,
     pub args: Vec<String>,
     pub span: String,
+    /// `Observed` after admission; `Hypothesized` while a candidate.
+    pub tier: Tier,
+    pub basis: ClauseBasis,
 }
 
 impl Clause {
+    /// An admitted lexicon clause. `Observed` is the default for direct
+    /// construction; the translator uses [`Self::candidate`] for proposals.
     pub fn new(pred: impl Into<String>, args: Vec<String>, span: impl Into<String>) -> Self {
         Self {
             pred: pred.into(),
             args,
             span: span.into(),
+            tier: Tier::Observed,
+            basis: ClauseBasis::Lexicon,
+        }
+    }
+
+    pub fn candidate(
+        pred: impl Into<String>,
+        args: Vec<String>,
+        span: impl Into<String>,
+        basis: ClauseBasis,
+    ) -> Self {
+        Self {
+            pred: pred.into(),
+            args,
+            span: span.into(),
+            tier: Tier::Hypothesized,
+            basis,
         }
     }
 
@@ -397,6 +432,10 @@ pub enum RefusalReason {
         pred: String,
         value: String,
     },
+    GateRefused {
+        pred: String,
+        constant: String,
+    },
     Ambiguous {
         key: String,
         options: Vec<String>,
@@ -419,6 +458,7 @@ impl RefusalReason {
             Self::UnknownSubject(_) => "unknown_subject",
             Self::UndefinedRelation(_) => "undefined_relation",
             Self::UnknownConstant { .. } => "unknown_constant",
+            Self::GateRefused { .. } => "gate_refused",
             Self::Ambiguous { .. } => "ambiguous",
             Self::UndeclaredPredicate(_) => "undeclared_predicate",
             Self::ArityMismatch { .. } => "arity_mismatch",
@@ -431,14 +471,29 @@ impl RefusalReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Translation {
     Clauses(Vec<Clause>),
-    Ambiguous { span: String, options: Vec<String> },
-    Refusal { span: String, reason: RefusalReason },
+    /// Candidate clauses, all `Hypothesized`, awaiting admission.
+    Candidates(Vec<Clause>),
+    Ambiguous {
+        span: String,
+        options: Vec<String>,
+    },
+    Refusal {
+        span: String,
+        reason: RefusalReason,
+    },
 }
 
 impl Translation {
     pub fn clauses(&self) -> Option<&[Clause]> {
         match self {
             Self::Clauses(clauses) => Some(clauses),
+            _ => None,
+        }
+    }
+
+    pub fn candidates(&self) -> Option<&[Clause]> {
+        match self {
+            Self::Candidates(clauses) => Some(clauses),
             _ => None,
         }
     }
@@ -453,13 +508,15 @@ impl Translation {
 
     pub fn span(&self) -> Option<&str> {
         match self {
-            Self::Clauses(clauses) => clauses.first().map(|clause| clause.span.as_str()),
+            Self::Clauses(clauses) | Self::Candidates(clauses) => {
+                clauses.first().map(|clause| clause.span.as_str())
+            }
             Self::Ambiguous { span, .. } | Self::Refusal { span, .. } => Some(span),
         }
     }
 }
 
-/// Translate one surface statement.
+/// Translate one surface statement and admit its lexicon clauses.
 ///
 /// `subject` is the section subject for a labeled book field such as
 /// `Categories: ...`; paraphrase frames carry their own subject and pass
@@ -471,12 +528,26 @@ pub fn translate(
     text: &str,
     span: &str,
 ) -> Translation {
-    translate_with(schema, lexicon, None, &|_, _| None, subject, text, span)
+    let candidates = Context::closed(schema, lexicon).translate(subject, text, span);
+    admit(schema, lexicon, None, candidates)
 }
 
-/// Translate with a definitional gate. An unknown surface value may be proposed
-/// by deterministic normalization, but it is accepted only when the gate
-/// attests the `(predicate, constant)` in the source's definitions.
+/// Translate without admitting: every clause is `Hypothesized` and carries its
+/// basis. Direct lexicon matches are already evidence; definitional proposals
+/// remain obligations for [`admit`].
+pub fn translate_candidates(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
+    Context::closed(schema, lexicon).translate(subject, text, span)
+}
+
+/// Translate with a definitional gate and admit accepted clauses as
+/// `Observed`. An unknown surface value is proposed only when the gate attests
+/// the `(predicate, constant)` pair.
 pub fn translate_open(
     schema: &Schema,
     lexicon: &Lexicon,
@@ -485,21 +556,39 @@ pub fn translate_open(
     text: &str,
     span: &str,
 ) -> Translation {
-    translate_with(
+    let candidates = Context::gated(
         schema,
         lexicon,
-        Some(gate),
+        gate,
         &|_, surface| propose_constant(surface),
-        subject,
-        text,
-        span,
+        true,
     )
+    .translate(subject, text, span);
+    admit(schema, lexicon, Some(gate), candidates)
 }
 
-/// Translate with a caller-supplied proposer. The gate still decides; a
-/// proposer can be a local model, a deterministic normalizer, or a frozen
-/// fixture. Returning `None` means "no proposal"; it is not a refusal by
-/// itself, but the gate cannot accept it.
+/// Candidate form of [`translate_open`]. A proposal becomes a
+/// `Definitional` candidate even when the gate does not support it; `admit`
+/// then refuses it.
+pub fn translate_open_candidates(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: &DefinitionalGate,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
+    Context::gated(
+        schema,
+        lexicon,
+        gate,
+        &|_, surface| propose_constant(surface),
+        false,
+    )
+    .translate(subject, text, span)
+}
+
+/// Translate with a caller-supplied proposer and admit accepted clauses.
 pub fn translate_with_proposer(
     schema: &Schema,
     lexicon: &Lexicon,
@@ -509,7 +598,72 @@ pub fn translate_with_proposer(
     text: &str,
     span: &str,
 ) -> Translation {
-    translate_with(schema, lexicon, Some(gate), propose, subject, text, span)
+    let candidates =
+        Context::gated(schema, lexicon, gate, propose, true).translate(subject, text, span);
+    admit(schema, lexicon, Some(gate), candidates)
+}
+
+/// Candidate form of [`translate_with_proposer`]. The proposer supplies a
+/// value; the gate is discharged later by [`admit`].
+pub fn translate_with_proposer_candidates(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: &DefinitionalGate,
+    propose: &dyn Fn(&str, &str) -> Option<String>,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
+    Context::gated(schema, lexicon, gate, propose, false).translate(subject, text, span)
+}
+
+/// Admit candidate clauses. Lexicon candidates are exact evidence. A
+/// `Definitional` candidate is admitted only when the gate attests its
+/// `(predicate, constant)` pair; otherwise the translation refuses.
+pub fn admit(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: Option<&DefinitionalGate>,
+    translation: Translation,
+) -> Translation {
+    let Translation::Candidates(candidates) = translation else {
+        return translation;
+    };
+    let mut admitted = BTreeSet::new();
+    for mut clause in candidates {
+        if let Err(reason) = validate_clause(schema, lexicon, &clause) {
+            return Translation::Refusal {
+                span: clause.span,
+                reason,
+            };
+        }
+        if let ClauseBasis::Definitional {
+            pred,
+            constant,
+            evidence,
+        } = &clause.basis
+        {
+            let supported = gate.is_some_and(|gate| gate.supports(pred, constant));
+            if !supported || evidence.is_empty() {
+                return Translation::Refusal {
+                    span: clause.span,
+                    reason: RefusalReason::GateRefused {
+                        pred: pred.clone(),
+                        constant: constant.clone(),
+                    },
+                };
+            }
+        }
+        clause.tier = Tier::Observed;
+        admitted.insert(clause);
+    }
+    if admitted.is_empty() {
+        return Translation::Refusal {
+            span: String::new(),
+            reason: RefusalReason::Unsupported("no admitted clauses".to_string()),
+        };
+    }
+    Translation::Clauses(admitted.into_iter().collect())
 }
 
 struct Context<'a> {
@@ -517,41 +671,56 @@ struct Context<'a> {
     lexicon: &'a Lexicon,
     gate: Option<&'a DefinitionalGate>,
     propose: &'a dyn Fn(&str, &str) -> Option<String>,
+    enforce_gate: bool,
 }
 
-fn translate_with(
-    schema: &Schema,
-    lexicon: &Lexicon,
-    gate: Option<&DefinitionalGate>,
-    propose: &dyn Fn(&str, &str) -> Option<String>,
-    subject: Option<&str>,
-    text: &str,
-    span: &str,
-) -> Translation {
-    if span.trim().is_empty() {
-        return Translation::Refusal {
-            span: span.to_string(),
-            reason: RefusalReason::MissingSpan,
-        };
+impl<'a> Context<'a> {
+    fn closed(schema: &'a Schema, lexicon: &'a Lexicon) -> Self {
+        Self {
+            schema,
+            lexicon,
+            gate: None,
+            propose: &|_, _| None,
+            enforce_gate: false,
+        }
     }
-    let text = normalize(text);
-    if text.is_empty() {
-        return Translation::Refusal {
-            span: span.to_string(),
-            reason: RefusalReason::UndefinedRelation(text),
-        };
+
+    fn gated(
+        schema: &'a Schema,
+        lexicon: &'a Lexicon,
+        gate: &'a DefinitionalGate,
+        propose: &'a dyn Fn(&str, &str) -> Option<String>,
+        enforce_gate: bool,
+    ) -> Self {
+        Self {
+            schema,
+            lexicon,
+            gate: Some(gate),
+            propose,
+            enforce_gate,
+        }
     }
-    let context = Context {
-        schema,
-        lexicon,
-        gate,
-        propose,
-    };
-    let relations = context.lexicon.relation_label(&text);
-    if !relations.is_empty() {
-        return translate_labeled(&context, subject, &text, span, &relations);
+
+    fn translate(&self, subject: Option<&str>, text: &str, span: &str) -> Translation {
+        if span.trim().is_empty() {
+            return Translation::Refusal {
+                span: span.to_string(),
+                reason: RefusalReason::MissingSpan,
+            };
+        }
+        let text = normalize(text);
+        if text.is_empty() {
+            return Translation::Refusal {
+                span: span.to_string(),
+                reason: RefusalReason::UndefinedRelation(text),
+            };
+        }
+        let relations = self.lexicon.relation_label(&text);
+        if !relations.is_empty() {
+            return translate_labeled(self, subject, &text, span, &relations);
+        }
+        translate_frames(self, &text, span)
     }
-    translate_frames(&context, &text, span)
 }
 
 fn translate_labeled(
@@ -596,9 +765,13 @@ fn translate_labeled(
     let mut clauses = BTreeSet::new();
     for value in values {
         match choose_constant(context, &relation.pred, &value) {
-            Ok(ConstantChoice::One(constant)) => {
-                let clause =
-                    Clause::new(relation.pred.clone(), vec![subject.clone(), constant], span);
+            Ok(ConstantChoice::One { value, basis }) => {
+                let clause = Clause::candidate(
+                    relation.pred.clone(),
+                    vec![subject.clone(), value],
+                    span,
+                    basis,
+                );
                 if let Err(reason) = validate_clause(context.schema, context.lexicon, &clause) {
                     return Translation::Refusal {
                         span: span.to_string(),
@@ -621,7 +794,7 @@ fn translate_labeled(
             }
         }
     }
-    Translation::Clauses(clauses.into_iter().collect())
+    Translation::Candidates(clauses.into_iter().collect())
 }
 
 fn translate_frames(context: &Context<'_>, text: &str, span: &str) -> Translation {
@@ -640,8 +813,13 @@ fn translate_frames(context: &Context<'_>, text: &str, span: &str) -> Translatio
             continue;
         }
         match choose_constant(context, &frame.pred, &value) {
-            Ok(ConstantChoice::One(constant)) => {
-                let clause = Clause::new(frame.pred.clone(), vec![subject.clone(), constant], span);
+            Ok(ConstantChoice::One { value, basis }) => {
+                let clause = Clause::candidate(
+                    frame.pred.clone(),
+                    vec![subject.clone(), value],
+                    span,
+                    basis,
+                );
                 if let Err(reason) = validate_clause(context.schema, context.lexicon, &clause) {
                     return Translation::Refusal {
                         span: span.to_string(),
@@ -679,11 +857,11 @@ fn translate_frames(context: &Context<'_>, text: &str, span: &str) -> Translatio
             options: clauses.iter().map(|clause| clause.key()).collect(),
         };
     }
-    Translation::Clauses(clauses.into_iter().collect())
+    Translation::Candidates(clauses.into_iter().collect())
 }
 
 enum ConstantChoice {
-    One(String),
+    One { value: String, basis: ClauseBasis },
     Many(Vec<String>),
 }
 
@@ -699,16 +877,34 @@ fn choose_constant(
         [] => {
             if let Some(gate) = context.gate
                 && let Some(candidate) = (context.propose)(pred, value)
-                && gate.supports(pred, &candidate)
             {
-                return Ok(ConstantChoice::One(candidate));
+                if context.enforce_gate && !gate.supports(pred, &candidate) {
+                    return Err(RefusalReason::UnknownConstant {
+                        pred: pred.to_string(),
+                        value: value.to_string(),
+                    });
+                }
+                return Ok(ConstantChoice::One {
+                    value: candidate.clone(),
+                    basis: ClauseBasis::Definitional {
+                        pred: pred.to_string(),
+                        constant: candidate.clone(),
+                        evidence: gate
+                            .evidence(pred, &candidate)
+                            .unwrap_or_default()
+                            .to_string(),
+                    },
+                });
             }
             Err(RefusalReason::UnknownConstant {
                 pred: pred.to_string(),
                 value: value.to_string(),
             })
         }
-        [one] => Ok(ConstantChoice::One((*one).to_string())),
+        [one] => Ok(ConstantChoice::One {
+            value: (*one).to_string(),
+            basis: ClauseBasis::Lexicon,
+        }),
         many => Ok(ConstantChoice::Many(
             many.iter().map(|value| (*value).to_string()).collect(),
         )),

@@ -79,4 +79,5 @@ expects `contains(a,a)` `Hypothesized` and `violates(a,a)` `Hypothetical`.
 
 - The second proposed semantic gate in
   `docs/brainstorming/2026-11-21-logic-llm-review.md` is met.
-- Remaining proposed work: translator admission and the small argument corpus.
+- Translator admission followed in `0030`. Remaining proposed work: the small
+  argument corpus.
