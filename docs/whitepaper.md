@@ -509,6 +509,16 @@ the dead branch, the 15/15 equivalence, and the check counts. This is hand-lower
 decision logic, not code rewriting. See
 [`decisions/0050-fizzbuzz.md`](./decisions/0050-fizzbuzz.md).
 
+The next consumer is a **decision-table optimizer** for pure finite conditions.
+Given a reference table, it searches bounded ordered lists and binary decision
+trees, keeps only candidates with the same output on every class and no dead
+branch, and minimizes unit condition evaluations. FizzBuzz is the first gate:
+the optimizer must find the 30-check nested table, not merely check it. Unit
+checks are a proxy, not wall-clock time; impure or incomplete inputs refuse.
+The Rust parser is deferred until this optimizer proves useful on FizzBuzz plus
+one more table. See
+[`brainstorming/2026-11-21-decision-table-optimizer.md`](./brainstorming/2026-11-21-decision-table-optimizer.md).
+
 A real Rust AST-to-facts lowering is **deferred**. It needs a parser or rustc
 front-end, fields, `Copy`, liveness, macros, generics, traits, and unsafe — a
 separate front-end, not a small layer. The trigger is a real user snippet

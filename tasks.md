@@ -9,8 +9,8 @@ composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** complete at the measured boundary. Phase 1, 2, 4, 5, 7 done;
-Phase 3 (GA) and Phase 6 (Rust parser) deferred with named triggers.
+**Plan state:** Phase 1, 2, 4, 5, 7 done; **Phase 8 active** (decision-table
+optimizer); Phase 3 (GA) and Phase 6 (Rust parser) deferred with named triggers.
 
 ## Recommendation: one experiment, two conditional branches
 
@@ -179,6 +179,33 @@ The naive `%15` branch is dead; the flat reorder is correct but costs **47**
 checks; nesting `%5` inside `%3` is correct and costs **30**. This is decision
 logic, not code rewriting. `tests/gold/fizzbuzz.rhl`, `tests/fizzbuzz.rs`; record
 `docs/decisions/0050-fizzbuzz.md`.
+
+### Phase 8 (active) — decision-table optimizer
+
+The next consumer is a proof-carrying optimizer for pure finite decision tables,
+not a Rust parser. FizzBuzz is the existence proof; the optimizer must propose a
+better table, not just check one.
+
+**Input:** classes, condition truth values, outputs, unit check cost.
+**Search:** bounded ordered lists and binary decision trees for 3 conditions.
+**Proof:** same output on every class, no dead branch, measured check count.
+**Refusal:** incomplete classes, impure/unknown conditions, or search beyond the
+bound.
+
+- [ ] Define the table format: classes, conditions, outputs, cost.
+- [ ] Implement bounded candidate search for 3 conditions.
+- [ ] Prove equivalence over every class; reject dead branches.
+- [ ] Reproduce FizzBuzz: naive dead, flat 47, nested 30; optimizer returns 30
+      with a proof.
+- [ ] Add a second table (4 conditions or a non-FizzBuzz decision) and measure
+      search growth.
+- [ ] Refuse incomplete classes and impure/unknown conditions.
+- [ ] Only then revisit the Rust parser as a front-end to the optimizer.
+
+Falsifier: no candidate beats the hand-written nested table; the optimizer
+returns a table that disagrees on a class; the proof is larger than the benefit;
+or search explodes beyond four conditions. Record:
+`docs/brainstorming/2026-11-21-decision-table-optimizer.md`.
 
 ### Phase 6 (deferred) — real Rust lowering
 
