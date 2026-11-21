@@ -8,7 +8,7 @@ engine with a philosophy wrapper?
 
 ## Context
 
-- The engine has **164 tests** (64 unit + 100 integration), R0–R7 gates met.
+- The engine has **166 tests** (64 unit + 102 integration), R0–R7 gates met.
 - R3.2b shared assumption pages: 100 affected branches on 20k facts cost
   **0–16 KB** live and **49.3 MB** peak instead of **1.946 GB / 1.99 GB**;
   creation **90.41 ms → 0.109 µs**, first affected query **5.632 µs**.
@@ -234,9 +234,10 @@ root followed insertion history. Both are now explicit schema/canonical-root
 decisions. Hypothesis and prediction are separate labels.
 
 Explicit closure, canonical roots, the hypothesis/prediction split, translator
-admission, and the **small argument corpus** are met. The argument corpus adds
-scope, omission, and prasanga refutation; the engine and translator are measured
-separately. The Dzogchen Introduction OCR probe is done; the next evidence gate
-is an argument gold over that chapter. Branch page sharing is already a measured
-win on its narrow pattern; it should not expand until a real many-branch consumer
-appears.
+admission, the **small argument corpus**, and the **Dzogchen Introduction**
+corpus are met. The argument corpus adds scope, omission, and prasanga
+refutation; the Introduction applies the same model to a real doctrinal text.
+The engine and translator are measured separately. The next evidence gate is the
+remaining chapters and the full 245-page OCR. Branch page sharing is already a
+measured win on its narrow pattern; it should not expand until a real
+many-branch consumer appears.

@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), and the counterfactual audit demo met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (engine + translator page split), and the counterfactual audit demo met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -95,13 +95,20 @@ The scaffold is a vertical slice, not the R1 gate.
   `admit` validates the clause and discharges the definitional gate before
   promoting to `Tier::Observed`. Direct `translate`/`translate_open` still
   return admitted `Translation::Clauses`. `tests/translator_admission.rs`.
-- 64 unit tests + 100 integration tests pass; the CLI demo prints a proof tree
+- `tests/argument.rs` and `tests/argument_translator.rs`: 31-fact engine oracle
+  and 36-record translator gold over claim, reason, scope, omission, and
+  refutation; section split; end-to-end 21/21.
+- `tests/dzogchen_introduction.rs` and `tests/dzogchen_translator.rs`: 37-fact
+  engine oracle and 42-record translator gold from the Dzogchen Introduction,
+  PDF pages 14–17; page split; end-to-end 21/21.
+- 64 unit tests + 102 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **Dzogchen corpus (next):** Introduction OCR probe done; argument gold,
-  lexicon, and held-out split pending. See §Next — Dzogchen OCR window.
+- **Dzogchen corpus (next):** Introduction pages 14–17 are modeled and
+  measured; the remaining chapters and the full 245-page OCR window are next.
+  See §Dzogchen argument reconstruction.
 
 ## The ladder
 
@@ -113,7 +120,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **90.41 ms → 0.109 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 36 records, 31/31 exact, held-out 13/13, end-to-end 21/21 |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 36 records, 31/31 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 42 records, 37/37 exact, page split 25/25 and 12/12, end-to-end 21/21 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -917,7 +924,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **64 unit + 100 integration = 164 tests**; `cargo fmt --check`,
+The full suite is **64 unit + 102 integration = 166 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1046,7 +1053,7 @@ with the lexicon author's wording rather than the text.
 **Status.** Met for the seed: engine and translator gold, section split, and
 end-to-end oracle. The next evidence gate is the Dzogchen OCR window.
 
-## Next — Dzogchen argument reconstruction (OCR window)
+## Dzogchen argument reconstruction (Introduction done; full window next)
 
 **Why.** The HTML5 corpus tests a technical lexicon. A Dzogchen text tests a
 harder provenance problem: doctrinal terms are ambiguous, claims are scoped
@@ -1086,30 +1093,54 @@ page image. This is an OCR probe, not a gold corpus.
 
 - [x] OCR one coherent section with page markers: Introduction, PDF pages
   14–26.
-- [ ] Choose one explicit argument in the OCR (for example the four
-  distinctions between sutra and tantra) and hand-author a 30–50 record gold:
-  claims, reasons, refutations, and scope. Every record cites a page/section.
-- [ ] Closed lexicon: sorts `claim`, `argument`, `thesis`, `scope`, `ground`,
+- [x] Choose one explicit argument in the OCR (the four distinctions between
+  sutra and tantra) and hand-author a 30–50 record gold: claims, reasons,
+  refutations, and scope. Every record cites a page. **37 facts + 3 rules + 21
+  queries**, `tests/gold/dzogchen-introduction.rhl`.
+- [x] Closed lexicon: sorts `claim`, `argument`, `thesis`, `scope`, `ground`,
   `path`, `fruit`; predicates `asserts`, `supports`, `entails`, `refutes`,
   `thesis_claim`, `scopes`, `holds`, `obscures`, `manifests`, `grounds`,
   `paths`. Scope is an argument, `holds(scope, claim)`, not a global mode.
   Prasaṅga is `refutes(argument, thesis)`, not `!thesis`.
-- [ ] Hold out one section; author nothing on the held-out split.
-- [ ] Run the translator through the admission path: candidates
-  `Hypothesized`, gate-admitted clauses `Observed`, refusals with page spans.
-- [ ] Measure clause P/R/F1, span coverage, refusal precision/recall, and
+  `corpora/lexicon/dzogchen.lex`.
+- [x] Split dev/held-out by page: `dz:p14`–`dz:p15` dev, `dz:p16`–`dz:p17`
+  held-out. `tests/gold/dzogchen-introduction-translator.gold`.
+- [x] Run the translator through the admission path: every positive clause is
+  `Observed` with `Lexicon` basis; refusals carry page spans.
+- [x] Measure clause P/R/F1, span coverage, refusal precision/recall, and
   argument-edge fidelity separately from engine oracle accuracy.
-- [ ] Gate: dev exact **1.0000**; held-out F1 **≥0.90** with zero false accepts;
-  **100%** of emitted clauses page-span-cited; every authored
-  entailment/refutation edge reproduced or explicitly refused.
-- [ ] Record the OCR/gold decision and the next window in `tasks.md`.
+- [x] Gate: dev exact **1.0000**; held-out F1 **1.0000** (≥0.90) with zero false
+  accepts; **100%** of emitted clauses page-cited; every authored
+  entailment/refutation edge reproduced.
+- [x] Record the OCR/gold decision and the next window in `tasks.md`:
+  `docs/decisions/0032-dzogchen-introduction.md`.
+
+**Evidence.** `cargo test --test dzogchen_introduction -- --nocapture`:
+
+```text
+dzogchen introduction: facts=37 rules=3 queries=21 observed=10 inferred=6
+  unknown=5 contradictions=0 spans=40/40
+```
+
+`cargo test --test dzogchen_translator -- --nocapture`:
+
+```text
+R6.4 dzogchen translator: records=42 positive=37 refusals=5 precision=1.0000
+  recall=1.0000 f1=1.0000 exact=37/37 refusals_ok=5/5 false_accepts=0
+  spans=37/37
+R6.4 dzogchen split: dev records=27 exact=25/25 f1=1.0000 refusals=2/2;
+  heldout records=15 exact=12/12 f1=1.0000 refusals=3/3 false_accepts=0
+  spans=12/12
+R6.4 dzogchen engine: clauses=37 answers=21/21 unknown=5
+```
 
 **Falsifier.** A contradiction that only disappears by confusing provisional
 and definitive scope; a claim accepted from undefined vocabulary; a clause
 without a page span; a graph edge the engine cannot explain; a score that
 measures agreement with the lexicon author's wording rather than the text.
 
-**Status.** OCR probe done; gold, lexicon, and split pending.
+**Status.** Introduction gate met. The remaining chapters and the full 245-page
+OCR are the next window.
 
 ## Demo target — counterfactual compliance audit
 
@@ -1201,6 +1232,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Dzogchen Introduction corpus: engine **37 facts + 3 rules + 21 queries**, **10 observed / 6 inferred / 5 unknown / 0 contradictions**, **40/40** page spans; translator gold **42 records** (37 positive, 5 refusals), P=R=F1=**1.0000**, exact **37/37**, refusals **5/5**, false accepts **0**, spans **37/37**; page split dev **25/25** + 2/2, held-out **12/12** + 3/3, F1 **1.0000**; end-to-end **21/21**. `tests/dzogchen_introduction.rs`, `tests/dzogchen_translator.rs`; **166 tests** (64 unit + 102 integration). |
 | 2026-11-21 | Dzogchen OCR probe: front matter pages 1–12 (**29,126 bytes, 23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) to `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part I / Introduction at PDF p12 (printed p1); column order, transliteration, and citations legible. Gold, lexicon, and split pending. |
 | 2026-11-21 | Argument corpus (translator + engine): `tests/gold/argument-translator.gold` **36 records** (31 positive, 5 refusals), exact **31/31**, P=R=F1=**1.0000**, refusals **5/5**, false accepts **0**, spans **31/31**; section split dev **18/18**, held-out **13/13**, F1 **1.0000**; end-to-end engine **21/21** answers from the 31 admitted clauses. `tests/argument_translator.rs`; **164 tests** (64 unit + 100 integration). |
 | 2026-11-21 | Argument seed (engine oracle): `tests/gold/argument.rhl` **31 facts + 3 rules + 21 queries** over claim, reason, scope, omission, and refutation; **8 observed, 5 inferred, 8 unknown, 0 contradictions, 34/34 spans**; `tests/argument.rs`. Provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` both `Unknown`; prasaṅga is `refutes`, not `!claim`. **163 tests** (64 unit + 99 integration); translator gold followed in the next row. |

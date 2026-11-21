@@ -1,0 +1,45 @@
+# Dzogchen Introduction translator gold. Source: Introduction, PDF pages
+# 14-17 (printed pages 4-10). Columns: id kind span subject surface expected basis
+# `expected` is a semicolon-separated ground-atom list, or REFUSE.
+d01	claim	dz:p14	a	Claims: the goal is the same	asserts(a, c_same_goal)	the goal is the same
+d02	claim	dz:p14	a	Claims: the same path of training	asserts(a, c_same_path)	the same path of training
+d03	claim	dz:p14	a	Claims: the tantrayana is superior	asserts(a, c_tantra_superior)	the tantrayana is superior
+d04	claim	dz:p15	a	Claims: free from ignorance	asserts(a, c_view_free)	free from ignorance
+d05	claim	dz:p15	a	Claims: many skillful means	asserts(a, c_meditation_skillful)	many skillful means
+d06	claim	dz:p15	a	Claims: activities with no hardship	asserts(a, c_activity_easy)	activities with no hardship
+d07	claim	dz:p15	a	Claims: people of sharp intellect	asserts(a, c_sharp_intellect)	people of sharp intellect
+d08	claim	dz:p15	a	Claims: cause and result are indivisible	asserts(a, c_cause_result_indivisible)	cause and result are indivisible
+d09	claim	dz:p15	a	Claims: not a transformation of something into something else	asserts(a, c_transformation_not_iron_gold)	not a transformation of something into something else
+d10	claim	dz:p16	a	Claims: the buddha essence is naturally present	asserts(a, c_buddha_essence_natural)	the Buddha-essence is naturally present
+d11	claim	dz:p17	a	Claims: great differences between the views of sutras and tantras	asserts(a, c_appearance_difference)	great differences between the views of sutras and tantras
+d12	claim	dz:p16	a	Claims: do not differ regarding the view of emptiness	asserts(a, c_emptiness_same)	do not differ regarding the view of emptiness
+d13	reason	dz:p14	a	Reasons: the tantrayana is superior	supports(a, c_tantra_superior)	the tantrayana is superior
+d14	reason	dz:p15	a	Reasons: free from ignorance	supports(a, c_view_free)	free from ignorance
+d15	reason	dz:p15	a	Reasons: many skillful means	supports(a, c_meditation_skillful)	many skillful means
+d16	reason	dz:p15	a	Reasons: activities with no hardship	supports(a, c_activity_easy)	activities with no hardship
+d17	reason	dz:p15	a	Reasons: people of sharp intellect	supports(a, c_sharp_intellect)	people of sharp intellect
+d18	reason	dz:p15	a	Reasons: cause and result are indivisible	supports(a, c_cause_result_indivisible)	cause and result are indivisible
+d19	reason	dz:p15	a	Reasons: not a transformation of something into something else	supports(a, c_transformation_not_iron_gold)	not a transformation of something into something else
+d20	reason	dz:p16	a	Reasons: the buddha essence is naturally present	supports(a, c_buddha_essence_natural)	the Buddha-essence is naturally present
+d21	reason	dz:p17	a	Reasons: great differences between the views of sutras and tantras	supports(a, c_appearance_difference)	great differences between the views of sutras and tantras
+d22	reason	dz:p15	c_view_free	Entails: the tantrayana is superior	entails(c_view_free, c_tantra_superior)	the tantrayana is superior
+d23	reason	dz:p14	a	Grounds: tshulsum dronme	grounds(a, g_scripture)	Tshulsum Dronme
+d24	reason	dz:p14	a	Paths: the four distinctions	paths(a, p_four_distinctions)	superiority of view free from ignorance
+d25	scope	dz:p14	a	Scope: sutric and tantric traditions	scopes(a, s_sutra_tantra)	sutric and tantric traditions
+d26	scope	dz:p14	s_sutra_tantra	Holds: the goal is the same	holds(s_sutra_tantra, c_same_goal)	the goal is the same
+d27	scope	dz:p14	s_sutra_tantra	Holds: the tantrayana is superior	holds(s_sutra_tantra, c_tantra_superior)	the tantrayana is superior
+d28	scope	dz:p15	s_sutra_tantra	Holds: free from ignorance	holds(s_sutra_tantra, c_view_free)	free from ignorance
+d29	scope	dz:p17	s_relative	Holds: great differences between the views of sutras and tantras	holds(s_relative, c_appearance_difference)	great differences between the views of sutras and tantras
+d30	scope	dz:p16	s_absolute	Holds: do not differ regarding the view of emptiness	holds(s_absolute, c_emptiness_same)	do not differ regarding the view of emptiness
+d31	scope	dz:p17	s_sutra_tantra	Holds: great differences between the views of sutras and tantras	holds(s_sutra_tantra, c_appearance_difference)	great differences between the views of sutras and tantras
+d32	refutation	dz:p14	t_goal_differs	Thesis: leads to different goals	thesis_claim(t_goal_differs, c_goal_differs)	leads to different goals
+d33	refutation	dz:p14	a	Refutation: leads to different goals	refutes(a, t_goal_differs)	leads to different goals
+d34	refutation	dz:p16	t_iron_gold	Thesis: a transformation of something into something else	thesis_claim(t_iron_gold, c_transformation_into_other)	a transformation of something into something else
+d35	refutation	dz:p16	a	Refutation: a transformation of something into something else	refutes(a, t_iron_gold)	not a transformation of something into something else
+d36	omission	dz:p16	a	Obscures: iron into gold	obscures(a, c_transformation_into_other)	iron into gold
+d37	omission	dz:p16	a	Manifests: fully enlightened buddhahood	manifests(a, f_buddhahood)	fully enlightened Buddhahood
+d38	omission	dz:p14	a	Claims: the goal is different	REFUSE	-
+d39	omission	dz:p15	a	Claims: tantra is magic	REFUSE	-
+d40	omission	dz:p16	a	Refutation: the thesis is obvious	REFUSE	-
+d41	omission	dz:p17	a	Scope: universal	REFUSE	-
+d42	omission	dz:p16	a	Reasons: because	REFUSE	-

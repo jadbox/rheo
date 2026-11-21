@@ -44,7 +44,11 @@ The argument corpus is measured on the engine and the translator: **31 facts +
 refusals) at P=R=F1=1.0000 with **31/31** spans. Dev/held-out section split is
 18/18 and 13/13; the end-to-end engine recovers **21/21** answers. Provisional
 and definitive scope do not collide, and both `empty(room)` and `!empty(room)`
-are `Unknown`. The counterfactual audit demo is end-to-end:
+are `Unknown`. The Dzogchen Introduction slice is measured over PDF pages
+14–17: **37 facts + 3 rules + 21 queries**, and a **42-record** translator gold
+(37 positive, 5 refusals) at P=R=F1=1.0000 with **37/37** spans; page split
+25/25 and 12/12, end-to-end **21/21**. The counterfactual audit demo is
+end-to-end:
 `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See [`tasks.md`](./tasks.md).
 
 ## Quick start
@@ -74,6 +78,10 @@ cargo test --test argument -- --nocapture
 
 # Argument translator gold: 36 records, section split, end-to-end 21/21.
 cargo test --test argument_translator -- --nocapture
+
+# Dzogchen Introduction: engine oracle and 42-record translator gold.
+cargo test --test dzogchen_introduction -- --nocapture
+cargo test --test dzogchen_translator -- --nocapture
 
 # Reproducible scale report: machine, command, hashes, percentiles.
 scripts/bench.sh --facts 10000 --samples 1000

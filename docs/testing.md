@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 100 integration**
+A gate is a test with a recorded number. Current: **64 unit + 102 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -69,6 +69,8 @@ Minimum set:
 | `tests/translator_admission.rs` | Translator admission: candidates are `Hypothesized` with `Lexicon` or `Definitional` basis; `admit` discharges the gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses` (4 tests). |
 | `tests/argument.rs` | Argument seed: 31 facts, 3 rules, 21 queries over claim, reason, scope, omission, and refutation; provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` are both `Unknown`; prasaṅga is `refutes`, not strong negation. |
 | `tests/argument_translator.rs` | Argument translator gold: 36 records (31 positive, 5 refusals), exact 31/31, P=R=F1=1.0000, spans 31/31; section split dev 18/18 and held-out 13/13; end-to-end engine 21/21 from 31 admitted clauses. |
+| `tests/dzogchen_introduction.rs` | Dzogchen Introduction engine oracle: 37 facts, 3 rules, 21 queries over sutra/tantra scope, four distinctions, prasanga refutation, and omission; 10 observed, 6 inferred, 5 unknown, 0 contradictions, 40/40 page spans. |
+| `tests/dzogchen_translator.rs` | Dzogchen Introduction translator gold: 42 records (37 positive, 5 refusals), exact 37/37, P=R=F1=1.0000, spans 37/37; page split dev 25/25 and held-out 12/12; end-to-end engine 21/21 from 37 admitted clauses. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
@@ -104,8 +106,10 @@ Dzogchen OCR probe (2026-11-21): front matter pages 1–12 (**29,126 bytes,
 23 s**) and Introduction pages 14–26 (**48,010 bytes, 33 s**) are in
 `/mnt/storage/opencode/rheo-llm/dzogchen/` (local, git-ignored). TOC places Part
 I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
-Column order, transliteration, and citations are legible. The argument gold over
-this chapter is the next gate; no OCR text is committed.
+Column order, transliteration, and citations are legible. The explicit
+sutra/tantra argument on pages 14–17 is modeled as an engine oracle and a
+translator gold; the remaining chapters are the next window. No OCR text is
+committed.
 
 ### Prepare text
 
@@ -390,6 +394,40 @@ R6.3 argument engine: clauses=31 answers=21/21 unknown=8
 
 The split is by section, not withheld vocabulary; R6.1 remains the vocabulary
 holdout. See [`decisions/0031-argument-corpus.md`](./decisions/0031-argument-corpus.md).
+
+## Dzogchen Introduction (R6.4)
+
+`tests/gold/dzogchen-introduction.rhl` models the explicit sutra/tantra
+argument from *The Practice of Dzogchen*, Introduction, PDF pages 14–17
+(printed 4–10). The OCR text is local and git-ignored; the gold records short
+basis phrases and page spans. The argument covers the shared goal, the four
+distinctions, cause/result indivisibility, the iron-into-gold refutation, and
+the emptiness/appearances scope split.
+
+```text
+$ cargo test --test dzogchen_introduction -- --nocapture
+dzogchen introduction: facts=37 rules=3 queries=21 observed=10 inferred=6
+  unknown=5 contradictions=0 spans=40/40
+```
+
+`corpora/lexicon/dzogchen.lex` and
+`tests/gold/dzogchen-introduction-translator.gold` map the same argument through
+admission:
+
+```text
+$ cargo test --test dzogchen_translator -- --nocapture
+R6.4 dzogchen translator: records=42 positive=37 refusals=5 precision=1.0000
+  recall=1.0000 f1=1.0000 exact=37/37 refusals_ok=5/5 false_accepts=0
+  spans=37/37
+R6.4 dzogchen split: dev records=27 exact=25/25 f1=1.0000 refusals=2/2;
+  heldout records=15 exact=12/12 f1=1.0000 refusals=3/3 false_accepts=0
+  spans=12/12
+R6.4 dzogchen engine: clauses=37 answers=21/21 unknown=5
+```
+
+The split is by page (`dz:p14`–`dz:p15` dev, `dz:p16`–`dz:p17` held-out), not
+withheld vocabulary. See
+[`decisions/0032-dzogchen-introduction.md`](./decisions/0032-dzogchen-introduction.md).
 
 ## Unit propagation (R2)
 

@@ -76,6 +76,7 @@ from the 31 translated clauses and recovers all 21 answers.
 
 - The small argument gate is met: engine 21/21, translator 31/31 exact, dev and
   held-out section F1 1.0000, zero false accepts.
-- `tasks.md` moves the next evidence gate to the Dzogchen OCR window.
+- The Dzogchen Introduction followed in `0032`; the remaining chapters are the
+  next evidence window.
 - The translator remains a separate, measured stage; admission is the same
   candidate -> gate -> `Observed` path as `0030`.

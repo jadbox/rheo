@@ -80,3 +80,14 @@ the exact lexicon. `tests/argument_translator.rs` checks P/R/F1, spans, the
 section split (`arg:s1`–`arg:s3` dev, `arg:s4`–`arg:s5` held-out), and the
 end-to-end engine answers. See
 [`docs/decisions/0031-argument-corpus.md`](../docs/decisions/0031-argument-corpus.md).
+
+`dzogchen-introduction.rhl` — **37 facts + 3 rules + 21 queries** over the
+sutra/tantra argument in *The Practice of Dzogchen*, Introduction, PDF pages
+14–17. `tests/dzogchen_introduction.rs` checks every answer/tier, the page
+spans, scope, omission, and prasanga refutation.
+
+`dzogchen-introduction-translator.gold` — **42 records** (37 positive, 5
+refusals) with `corpora/lexicon/dzogchen.lex`. `tests/dzogchen_translator.rs`
+checks P/R/F1, page spans, the page split (`dz:p14`–`dz:p15` dev,
+`dz:p16`–`dz:p17` held-out), and the end-to-end engine answers. See
+[`docs/decisions/0032-dzogchen-introduction.md`](../docs/decisions/0032-dzogchen-introduction.md).
