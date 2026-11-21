@@ -10,6 +10,7 @@
 //! General rule subsumption and entity merge are deliberately **not** here.
 //! They need their own soundness proof and closure-hash gate.
 
+use crate::canonical::constant_key;
 use crate::syntax::{Atom, Rule, Span, Term};
 use std::collections::BTreeMap;
 
@@ -219,7 +220,7 @@ pub fn atom_key(atom: &Atom) -> String {
         .args
         .iter()
         .map(|term| match term {
-            Term::Const(name) => name.clone(),
+            Term::Const(name) => constant_key(name),
             Term::Var(name) => format!("?{name}"),
         })
         .collect::<Vec<_>>()

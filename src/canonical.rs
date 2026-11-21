@@ -29,7 +29,11 @@ impl GroundAtom {
             "{}{}({})",
             if self.negated { "!" } else { "" },
             self.pred,
-            self.args.join(",")
+            self.args
+                .iter()
+                .map(|arg| constant_key(arg))
+                .collect::<Vec<_>>()
+                .join(",")
         )
     }
 
@@ -39,6 +43,38 @@ impl GroundAtom {
         out.negated = !out.negated;
         out
     }
+}
+
+/// Format a constant for a canonical key. A plain identifier stays bare;
+/// anything with whitespace, punctuation, or a non-ASCII character is quoted
+/// and escaped, so a comma or quote cannot make the key ambiguous.
+pub fn constant_key(value: &str) -> String {
+    if is_plain_constant(value) {
+        return value.to_string();
+    }
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn is_plain_constant(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// Ground an atom with a variable binding. Returns `None` if a variable is

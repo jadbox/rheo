@@ -1,0 +1,4 @@
+% Invalid: a quoted constant cannot be empty.
+sort thing.
+pred p(thing).
+fact @src("a") p("").

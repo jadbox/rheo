@@ -73,6 +73,6 @@ positions is refused by the constant check.
 ## Consequences
 
 - R0 declared-sort validation is met.
-- Remaining small R0 items: quoted constants with escapes, line numbers for
-  schema errors, the gold fixture set, and parser-refusal coverage.
+- Remaining small R0 items: line numbers for schema errors, the gold fixture
+  set, and parser-refusal coverage.
 - R3.2b remains measured and deferred; the Dzogchen corpus remains parked.

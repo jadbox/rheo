@@ -1,0 +1,4 @@
+% Invalid: \q is not a supported escape.
+sort thing.
+pred p(thing).
+fact @src("a") p("bad\q").

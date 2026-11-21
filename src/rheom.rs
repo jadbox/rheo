@@ -10,7 +10,7 @@
 //! in canonical order, so `write(read(write(k))) == write(k)`.
 
 use crate::aliases::TermAliases;
-use crate::canonical::{GroundAtom, ground};
+use crate::canonical::{GroundAtom, constant_key, ground};
 use crate::compaction::{CanonicalRule, atom_key};
 use crate::complex::{Complex, FactSupport, Tier};
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
@@ -77,8 +77,8 @@ pub fn write_rheom(knowledge: &Knowledge) -> Result<String, String> {
         let _ = writeln!(
             out,
             "alias {} {} {}",
-            alias.left,
-            alias.right,
+            constant_key(&alias.left),
+            constant_key(&alias.right),
             spans.order(&alias.span)?
         );
     }
@@ -325,7 +325,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
                 if rest.is_empty() {
                     return Err(format!("line {line_no}: rule needs fields"));
                 }
-                let mut parts = rest.split_whitespace();
+                let mut parts = tokens(rest).into_iter();
                 let raw = parse_order(
                     parts
                         .next()
@@ -1116,8 +1116,54 @@ fn set_count(
     Ok(())
 }
 
+/// Split a `.rheom` line into fields. A field may be a quoted alias term or an
+/// atom whose quoted constants contain spaces, commas, or parentheses; those
+/// are kept in one field.
+fn tokens(rest: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, ch) in rest.char_indices() {
+        if start.is_none() {
+            if ch.is_whitespace() {
+                continue;
+            }
+            start = Some(index);
+        }
+        if in_string {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ch if ch.is_whitespace() && depth == 0 => {
+                if let Some(field_start) = start.take() {
+                    out.push(&rest[field_start..index]);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(field_start) = start {
+        out.push(&rest[field_start..]);
+    }
+    out
+}
+
 fn fields(rest: &str, expected: usize, line: usize) -> Result<Vec<&str>, String> {
-    let fields: Vec<&str> = rest.split_whitespace().collect();
+    let fields = tokens(rest);
     if fields.len() != expected {
         return Err(format!(
             "line {line}: expected {expected} fields, found {}",
@@ -1128,7 +1174,7 @@ fn fields(rest: &str, expected: usize, line: usize) -> Result<Vec<&str>, String>
 }
 
 fn fields_at_least(rest: &str, minimum: usize, line: usize) -> Result<Vec<&str>, String> {
-    let fields: Vec<&str> = rest.split_whitespace().collect();
+    let fields = tokens(rest);
     if fields.len() < minimum {
         return Err(format!(
             "line {line}: expected at least {minimum} fields, found {}",

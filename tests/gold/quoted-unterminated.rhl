@@ -1,0 +1,4 @@
+% Invalid: the quoted constant has no closing quote.
+sort thing.
+pred p(thing).
+fact @src("a") p("unterminated).

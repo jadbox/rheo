@@ -135,3 +135,10 @@ Rule bodies may carry negative atoms (`0018-stratified-negation.md`). A proof
 node stores only positive premises; `check` recomputes stratification, expects
 one premise per positive body literal, and verifies each negative atom is absent
 from the complex.
+
+## R0 quoted-constant follow-up
+
+Quoted constants with escapes are supported (`0020-quoted-constants.md`). The
+line tokenizer keeps a quoted atom or alias term in one field; atom and alias
+keys use the canonical quoted encoding. Existing bare-constant snapshots are
+unchanged.

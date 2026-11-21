@@ -10,6 +10,7 @@
 //! subjects. The translator's precision and recall are measured on the gold
 //! set; the engine is measured separately on oracle clauses.
 
+use crate::canonical::constant_key;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One ground clause with its citation.
@@ -31,7 +32,15 @@ impl Clause {
 
     /// Canonical identity without the span, for precision/recall comparisons.
     pub fn key(&self) -> String {
-        format!("{}({})", self.pred, self.args.join(","))
+        format!(
+            "{}({})",
+            self.pred,
+            self.args
+                .iter()
+                .map(|arg| constant_key(arg))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
     }
 }
 
@@ -920,7 +929,18 @@ pub fn is_ident(value: &str) -> bool {
 pub fn render(clauses: &[Clause]) -> String {
     clauses
         .iter()
-        .map(|clause| format!("{}({}).", clause.pred, clause.args.join(", ")))
+        .map(|clause| {
+            format!(
+                "{}({}).",
+                clause.pred,
+                clause
+                    .args
+                    .iter()
+                    .map(|arg| constant_key(arg))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

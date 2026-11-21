@@ -1,0 +1,11 @@
+% Valid: quoted constants with spaces, punctuation, and escapes.
+sort person.
+sort place.
+pred lives(person, place).
+pred known(person).
+fact @src("a") lives("Ada Lovelace", "New York").
+fact @src("b") lives("O'Reilly", "St. John's").
+fact @src("c") lives("back\\slash", "quote\"inside").
+rule @src("r") known(?p) :- lives(?p, "New York").
+query lives("Ada Lovelace", "New York").
+query known("Ada Lovelace").

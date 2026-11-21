@@ -385,32 +385,50 @@ fn parse_alias(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Alias, 
     let (source, rest) = parse_src_str(rest, line)?;
     let span = spans.intern(source);
     let rest = expect_dot(rest, line)?;
-    let parts: Vec<&str> = rest.split_whitespace().collect();
-    if parts.len() != 2 {
+    let (left, rest) = parse_alias_term(rest, line)?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return Err(ParseError::new(
+            line,
+            "expected whitespace between alias terms",
+        ));
+    }
+    let (right, rest) = parse_alias_term(rest, line)?;
+    if !rest.trim().is_empty() {
         return Err(ParseError::new(
             line,
             "expected two ground constants: `alias @src(\"...\") left right.`",
         ));
     }
-    for part in &parts {
-        if part.starts_with('?')
-            || part.starts_with('!')
-            || part.contains('(')
-            || part.contains(')')
-            || part.contains('/')
-        {
-            return Err(ParseError::new(
-                line,
-                "alias terms must be ground constants; predicates, arities, variables, and negations are refused",
-            ));
+    Ok(Alias { left, right, span })
+}
+
+fn parse_alias_term(value: &str, line: usize) -> Result<(String, &str), ParseError> {
+    let value = value.trim_start();
+    if value.starts_with('"') {
+        let (name, rest) = parse_quoted(value, line, "alias term")?;
+        if name.is_empty() {
+            return Err(ParseError::new(line, "alias term is empty"));
         }
-        validate_ident(part, line)?;
+        return Ok((name, rest));
     }
-    Ok(Alias {
-        left: parts[0].to_string(),
-        right: parts[1].to_string(),
-        span,
-    })
+    let end = value.find(char::is_whitespace).unwrap_or(value.len());
+    let name = &value[..end];
+    if name.is_empty() {
+        return Err(ParseError::new(line, "expected an alias term"));
+    }
+    if name.starts_with('?')
+        || name.starts_with('!')
+        || name.contains('(')
+        || name.contains(')')
+        || name.contains('/')
+    {
+        return Err(ParseError::new(
+            line,
+            "alias terms must be ground constants; predicates, arities, variables, and negations are refused",
+        ));
+    }
+    validate_ident(name, line)?;
+    Ok((name.to_string(), &value[end..]))
 }
 
 fn parse_rule(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Rule, ParseError> {
@@ -472,12 +490,62 @@ fn parse_term(value: &str, line: usize) -> Result<Term, ParseError> {
     if let Some(name) = value.strip_prefix('?') {
         validate_ident(name, line)?;
         Ok(Term::Var(name.to_string()))
-    } else if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
-        Ok(Term::Const(value[1..value.len() - 1].to_string()))
+    } else if value.starts_with('"') {
+        let (name, rest) = parse_quoted(value, line, "quoted constant")?;
+        if !rest.trim().is_empty() {
+            return Err(ParseError::new(line, "trailing text after quoted constant"));
+        }
+        if name.is_empty() {
+            return Err(ParseError::new(line, "quoted constant is empty"));
+        }
+        Ok(Term::Const(name))
     } else {
         validate_ident(value, line)?;
         Ok(Term::Const(value.to_string()))
     }
+}
+
+/// Parse a double-quoted string with `\\`, `\"`, `\n`, `\r`, and `\t`
+/// escapes. Returns the unescaped contents and the remainder after the closing
+/// quote.
+fn parse_quoted<'a>(
+    value: &'a str,
+    line: usize,
+    what: &str,
+) -> Result<(String, &'a str), ParseError> {
+    let Some(rest) = value.strip_prefix('"') else {
+        return Err(ParseError::new(line, format!("expected a quoted {what}")));
+    };
+    let mut out = String::new();
+    let mut chars = rest.char_indices().peekable();
+    while let Some((index, ch)) = chars.next() {
+        match ch {
+            '"' => return Ok((out, &rest[index + 1..])),
+            '\\' => {
+                let Some((_, escaped)) = chars.next() else {
+                    return Err(ParseError::new(
+                        line,
+                        format!("unterminated escape in {what}"),
+                    ));
+                };
+                match escaped {
+                    '\\' => out.push('\\'),
+                    '"' => out.push('"'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    other => {
+                        return Err(ParseError::new(
+                            line,
+                            format!("invalid escape `\\{other}` in {what}"),
+                        ));
+                    }
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    Err(ParseError::new(line, format!("unterminated {what}")))
 }
 
 fn parse_src_str(rest: &str, line: usize) -> Result<(String, &str), ParseError> {
@@ -489,15 +557,9 @@ fn parse_src_str(rest: &str, line: usize) -> Result<(String, &str), ParseError> 
         .trim_start()
         .strip_prefix('(')
         .ok_or_else(|| ParseError::new(line, "expected `(` after @src"))?;
-    let rest = rest
-        .trim_start()
-        .strip_prefix('"')
-        .ok_or_else(|| ParseError::new(line, "expected a quoted span after `@src(`"))?;
-    let end = rest
-        .find('"')
-        .ok_or_else(|| ParseError::new(line, "unterminated span"))?;
-    let source = rest[..end].to_string();
-    let rest = rest[end + 1..].trim_start();
+    let rest = rest.trim_start();
+    let (source, rest) = parse_quoted(rest, line, "span")?;
+    let rest = rest.trim_start();
     let rest = rest
         .strip_prefix(')')
         .ok_or_else(|| ParseError::new(line, "expected `)` after the span"))?;
@@ -549,7 +611,16 @@ fn validate_ident(value: &str, line: usize) -> Result<(), ParseError> {
 
 fn strip_comment(line: &str) -> &str {
     let mut in_string = false;
+    let mut escaped = false;
     for (index, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_string && ch == '\\' {
+            escaped = true;
+            continue;
+        }
         match ch {
             '"' => in_string = !in_string,
             '%' if !in_string => return &line[..index],
@@ -572,7 +643,16 @@ fn split_top_level(value: &str, separator: char) -> Vec<&str> {
     let mut start = 0;
     let mut depth = 0usize;
     let mut in_string = false;
+    let mut escaped = false;
     for (index, ch) in value.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_string && ch == '\\' {
+            escaped = true;
+            continue;
+        }
         match ch {
             '"' => in_string = !in_string,
             '(' if !in_string => depth += 1,
