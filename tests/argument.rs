@@ -170,6 +170,30 @@ fn argument_seed_covers_claim_reason_scope_omission_and_refutation() {
         Answer::Unknown { .. }
     ));
 
+    // Retracting one reason edge removes only the claim that depends on it.
+    let mut retracted = knowledge.clone();
+    retracted
+        .retract_atom(&atom("refutes(a_prasanga, t_always_answer)"))
+        .expect("refutation edge retracts");
+    assert!(matches!(
+        retracted.answer(&atom("refuted_claim(a_prasanga, c_always_answer)")),
+        Answer::Unknown { .. }
+    ));
+    assert!(matches!(
+        retracted.answer(&atom("refuted_claim(a_prasanga, c_room_empty)")),
+        Answer::Proven {
+            tier: Tier::Inferred,
+            ..
+        }
+    ));
+    assert!(matches!(
+        retracted.answer(&atom("holds(s_provisional, c_always_answer_untrusted)")),
+        Answer::Proven {
+            tier: Tier::Observed,
+            ..
+        }
+    ));
+
     assert!(
         knowledge.complex.contradictions().is_empty(),
         "no contradiction"

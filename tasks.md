@@ -1016,7 +1016,9 @@ argument seed: facts=31 rules=3 queries=21 observed=8 inferred=5 unknown=8
 The seed proves the five distinctions the engine already has: a claim is
 asserted; a reason is a `supports`/`entails` edge; provisional and definitive
 scope do not collide; an omitted room is `Unknown` for both `empty(room)` and
-`!empty(room)`; and prasaṅga is `refutes(argument, thesis)`, not `!claim`.
+`!empty(room)`; prasaṅga is `refutes(argument, thesis)`, not `!claim`; and
+retracting one `refutes` edge removes only the dependent `refuted_claim`, not
+the independent scope fact.
 
 **Falsifier.** A contradiction that only disappears by confusing provisional and
 definitive scope; a claim accepted from undefined vocabulary; a clause without a
