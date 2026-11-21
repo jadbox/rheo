@@ -136,6 +136,9 @@ cargo test --test dzogchen_death -- --nocapture
 # P1 deterministic control: 53/63 atoms, recall 0.8413.
 cargo test --test p1_control -- --nocapture
 
+# P1 frozen model gate: 15/63 atoms, 4/4 probes refused.
+cargo test --test p1_model_gate -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

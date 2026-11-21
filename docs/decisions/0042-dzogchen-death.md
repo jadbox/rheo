@@ -1,6 +1,6 @@
 # 0042 — Death and attainment: the P1 gold oracle
 
-**Status:** Gold oracle accepted (2026-11-21). Model admission open.
+**Status:** Gold oracle and model gate measured (2026-11-21). The model does not enter the default path.
 **Context:** P1 tests model-proposed clauses on unseen raw OCR. The selected
 slice is *The Practice of Dzogchen*, Atiyoga, PDF pages 53–54 (printed 82–83):
 the signs of attainment and the death process.
@@ -64,7 +64,39 @@ P1 control: gold=63 proposed=53 matched=53 recall=0.8413 precision=1.0000
 
 It gets every claim, scope, and refutation, but no support or entailment edge.
 This is the ceiling the general proposer must approach without the page table.
-The model arm has not run.
+
+## Model arm
+
+Frozen Qwen3VL-8B-Instruct-Q4_K_M (SHA-256
+`67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2`),
+temperature 0, seed 42, prompt `dzogchen-death-proposer-v1`. The frozen
+proposal TSV is `tests/gold/dzogchen-death-model-proposals.tsv`.
+
+```text
+P1 model: proposals=28 accepted=15 rejected=13 matched=15/63
+  recall=0.2381 precision=1.0000 false_positives=0
+P1 probes: refused=4/4
+P1 rheom: check ok facts=15 proof_nodes=15
+```
+
+Rejections: **6** claim term absent from the quote, **2** quote not on the
+cited page, **5** unknown claim. The model emitted only `asserts`; it proposed
+no holds, scopes, grounds, paths, supports, or entailments. It matched **15/63**
+against **53/63** for the deterministic control, so it does not earn a place in
+the default path.
+
+The four probes — unattested, wrong page, Thregchod/Thodgal scope swap, and the
+refuted basis/result identity posed as an assertion — were all refused. The
+accepted program passes `rheo-llm check`:
+
+```text
+check: /tmp/opencode/p1-model-accepted.rheom
+format: rheom 3
+facts: 15
+proof nodes: 15
+proof verify: ok
+certificate: ok
+```
 
 ## Boundary
 
@@ -75,7 +107,7 @@ The model arm has not run.
 - The page split for the model gate is p53 dev, p54 held-out; the engine oracle
   covers both.
 - The deterministic control is measured at **53/63** atoms; the frozen proposer
-  has not run. See
+  at **15/63**. See
   [`brainstorming/2026-11-21-p1-model-admission.md`](../brainstorming/2026-11-21-p1-model-admission.md)
   for the arms, probes, metrics, and falsifiers.
 

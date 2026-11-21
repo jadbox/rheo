@@ -466,8 +466,13 @@ the page, not from model output, and carries the two probes a quote-only gate
 misses: a Thregchod/Thodgal scope swap and the refuted basis/result identity.
 The deterministic control is measured at **53/63** atoms (**recall 0.8413**,
 precision 1.0000, zero false positives); it gets every claim, hold, scope, and
-refutation but **0/7 support** and **0/3 entailment** edges. The frozen proposer
-has not run; the gold is the target, not the evidence. See
+refutation but **0/7 support** and **0/3 entailment** edges. The frozen
+Qwen3VL-8B proposer is measured at **15/63** atoms (recall **0.2381**, precision
+1.0000, zero false positives): 28 proposals, 15 admitted, 13 rejected, and
+**4/4** adversarial probes refused. The accepted program passes `rheom check`
+at 15 facts / 15 proof nodes. There is **no recall gain over the control**, so
+the model does not enter the default path. The gold is still the target; the
+model arm is a measured negative. See
 [`decisions/0042-dzogchen-death.md`](./decisions/0042-dzogchen-death.md).
 
 The **Dzogchen Introduction** slice applies the same model to a real doctrinal

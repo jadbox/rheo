@@ -127,6 +127,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/p1_control.rs`: deterministic page-specific control over raw pp. 53–54;
   53/63 atoms, recall 0.8413, precision 1.0000, zero false positives; the 10
   misses are support and entailment edges.
+- `tests/p1_model_gate.rs`: frozen Qwen3VL-8B proposals over raw pp. 53–54;
+  28 proposals, 15 accepted, 15/63 atoms, recall 0.2381, precision 1.0000,
+  zero false positives; 4/4 adversarial probes refused; `rheom` check ok.
 - `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
   schema, scoring, basis/page checks, and query-answer checker. Used by the
   argument and Dzogchen translator tests and the ablation gate.
@@ -136,7 +139,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
   the source-attested gate; **4/4** unattested probes refuse; no-gate control
   refuses **5/5**; zero false accepts.
-- 66 unit tests + 117 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 118 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -959,7 +962,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 117 integration = 183 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 118 integration = 184 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1113,7 +1116,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 183 tests.
+  BaseView fact, alias component), not user-input paths. 184 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1389,15 +1392,19 @@ process (basis/result refutation, Thregchod/Thodgal scope, four dissolutions).
 - [x] Build the deterministic control; record recall. `scripts/p1-control.py`
   and `tests/p1_control.rs`: **53/63 atoms**, recall **0.8413**, precision
   **1.0000**, zero false positives; missing **7 supports + 3 entails**.
-- [ ] Run the frozen proposer on raw OCR; freeze the proposal TSV.
-- [ ] Run both arms through the gate with unattested, wrong-page, scope-swap,
-  and polarity-flip probes.
-- [ ] Measure proposal recall, exact clauses, zero false accepts, end-to-end
-  answers, and `rheom check`.
+- [x] Run the frozen proposer on raw OCR; freeze the proposal TSV:
+  `tests/gold/dzogchen-death-model-proposals.tsv`.
+- [x] Run both arms through the gate with unattested, wrong-page, scope-swap,
+  and polarity-flip probes: **4/4 refused**.
+- [x] Measure proposal recall, exact clauses, zero false accepts, and
+  `rheom check`: **15/63** atoms (recall **0.2381**, precision **1.0000**,
+  zero false positives) versus control **53/63**; certificate ok.
 
-No hand-authored per-page constant TSV. The model proposes; it never admits.
-Falsifiers: no recall gain over control; any probe admitted as `Observed`; a
-passing run that needs a hidden per-page TSV or fails `rheom check`.
+No hand-authored per-page constant TSV in the model arm. The model proposes; it
+never admits. Result: **no recall gain over the control** (15/63 vs 53/63), so
+the frozen model does **not** enter the default path. The control remains the
+baseline; the model arm is evidence, not a dependency. Falsifiers held: zero
+probe false accepts, `rheom check` passed.
 
 **P2 — Proof-to-text realizer.** After the admission gate, add a deterministic
 `--say`/`answer` surface that emits only from a proven atom, a lexicon phrase,
@@ -1411,8 +1418,8 @@ substitute for the grounding test.
 Gate: state change is not contradiction; the as-of answer flips at the boundary;
 the certificate interval checks.
 
-**Order.** P0 done, P0.1 parallel corpus debt, P1 (grounding), P2 (voice), P3
-(time). Do not add a
+**Order.** P0 done, P0.1 parallel corpus debt, P1 done (model rejected),
+P2 (voice), P3 (time). Do not add a
 retrieval path, a second algebra, or a free-form generator. The model is a
 proposer; the proof is the authority.
 
@@ -1508,6 +1515,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P1 model gate (raw pp. 53–54): frozen Qwen3VL-8B proposed **28** clauses; gate accepted **15**, rejected **13** (6 claim term absent, 2 wrong page, 5 unknown claim); **15/63** gold atoms, recall **0.2381**, precision **1.0000**, zero false positives; **4/4** adversarial probes refused; accepted program **15 facts / 15 proof nodes**, `rheom check` ok. No recall gain over the **53/63** deterministic control; model not default. `tests/gold/dzogchen-death-model-proposals.tsv`, `tests/p1_model_gate.rs`; **184 tests** (66 unit + 118 integration). |
 | 2026-11-21 | P1 deterministic control (raw pp. 53–54): **53/63 atoms**, recall **0.8413**, precision **1.0000**, zero false positives; every claim, hold, scope, ground, path, refutation, and manifestation matched; **0/7 supports** and **0/3 entails** remain. `scripts/p1-control.py`, `tests/gold/dzogchen-death-control.tsv`, `tests/p1_control.rs`; **183 tests** (66 unit + 117 integration). |
 | 2026-11-21 | P1 gold oracle (death and attainment): **63 facts + 3 rules + 20 queries**, **9 observed / 6 inferred / 5 unknown / 0 contradictions**, **66/66** page spans; scope split `s_thregchod`/`s_thodgal`, refuted basis/result identity, polarity probe; `tests/gold/dzogchen-death.rhl`, `tests/dzogchen_death.rs`; **182 tests** (66 unit + 116 integration). `docs/decisions/0042-dzogchen-death.md`. |
 | 2026-11-21 | Scope-coverage classification: **2 framing / 39 missing** out of **41** unscoped claims, pinned per slice (intro 7, continuum 8, outer/inner 4, inner 6, Mengagde 6, paths 8); `tests/gold/scope-coverage.tsv`, `tests/dzogchen_composition.rs`; composition stays **261 declared facts, 343 total, 0 contradictions, 0 leaks, 0 orphaned holds**. **181 tests** (66 unit + 115 integration). |

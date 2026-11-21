@@ -97,6 +97,31 @@ The control gets every claim, scope, and refutation, but no support or
 entailment edge. That is the baseline: the model must approach 53/63 without
 the page table and with zero probe false accepts.
 
+## Model result (2026-11-21)
+
+Frozen Qwen3VL-8B-Instruct-Q4_K_M, temperature 0, seed 42, max_tokens 4096,
+prompt `dzogchen-death-proposer-v1`, SHA-256
+`67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2`.
+
+The raw-OCR run produced **28 proposals**. The gate accepted **15** and rejected
+**13**:
+
+```text
+rejected 6: claim term absent from quote
+rejected 2: quote not on cited page
+rejected 5: unknown claim
+P1 model: proposals=28 accepted=15 rejected=13 matched=15/63 recall=0.2381
+  precision=1.0000 false_positives=0
+P1 probes: refused=4/4
+P1 rheom: check ok facts=15 proof_nodes=15
+```
+
+The model matched **15 of 63** atoms, versus **53 of 63** for the deterministic
+control. Precision was perfect on what it admitted, and the four adversarial
+probes were refused, but it emitted only `asserts`: no holds, scopes, grounds,
+paths, or argument edges. It does not approach the control, so it does not earn
+a place in the default path. The deterministic table remains the baseline.
+
 ## Metrics
 
 Reported separately, never as one score:
@@ -120,6 +145,9 @@ Reported separately, never as one score:
 
 1. [x] Author the engine oracle and expected answers for pp. 53–54.
 2. [x] Build the deterministic control and record its recall: 53/63, precision 1.0.
-3. [ ] Run the frozen proposer on the raw OCR; freeze the proposal TSV.
-4. [ ] Run both through the gate; record the probe matrix.
-5. [ ] Only then decide whether the model earns a place in the default path.
+3. [x] Run the frozen proposer on the raw OCR; freeze the proposal TSV:
+   `tests/gold/dzogchen-death-model-proposals.tsv`.
+4. [x] Run both through the gate; record the probe matrix: **4/4 refused**,
+   zero false positives, `rheom check` ok.
+5. [x] Decide: the model does **not** earn a place in the default path. It
+   matched 15/63 atoms versus 53/63 for the control.

@@ -85,6 +85,7 @@ Minimum set:
 | `tests/dzogchen_composition.rs` | Composition gate: namespaced union of the argument seed and six Dzogchen slices, 261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions, 0 scope leaks, 0 orphaned holds; every held claim is projected; the 41 unscoped claims are classified as 2 framing and 39 missing, with per-slice counts pinned. |
 | `tests/dzogchen_death.rs` | P1 gold oracle for death and attainment, PDF pp. 53–54: 63 facts, 3 rules, 20 queries over the two deaths, five signs, basis/result refutation, Rainbow Body/Light Body, and the four dissolutions; 9 observed, 6 inferred, 5 unknown, 0 contradictions, 66/66 page spans. |
 | `tests/p1_control.rs` | P1 deterministic control over raw pp. 53–54: page-specific extraction, 53/63 atoms, recall 0.8413, precision 1.0000, zero false positives; every claim/scope/refutation matched, 0/7 supports and 0/3 entails. |
+| `tests/p1_model_gate.rs` | P1 frozen Qwen3VL-8B gate over raw pp. 53–54: 28 proposals, 15 accepted, 15/63 atoms, recall 0.2381, precision 1.0000, zero false positives; 4/4 adversarial probes refused; accepted program 15 facts / 15 proof nodes, `rheom` check ok; no recall gain over the 53/63 control. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -654,8 +655,27 @@ P1 control: gold=63 proposed=53 matched=53 recall=0.8413 precision=1.0000
   manifests: 1/1
 ```
 
-The ten misses are the seven support edges and three entailments. The model arm
-is open.
+The ten misses are the seven support edges and three entailments.
+
+## P1 frozen model gate (raw OCR)
+
+`scripts/propose-dzogchen-death.py` freezes Qwen3VL-8B proposals from raw
+pp. 53–54; `tests/p1_model_gate.rs` applies the same gate and the four probes.
+
+```text
+$ cargo test --test p1_model_gate -- --nocapture
+  rejected 6: claim term absent from quote
+  rejected 2: quote not on cited page
+  rejected 5: unknown claim
+P1 model: proposals=28 accepted=15 rejected=13 matched=15/63
+  recall=0.2381 precision=1.0000 false_positives=0
+P1 probes: refused=4/4
+P1 rheom: check ok facts=15 proof_nodes=15
+```
+
+The model matched **15/63** atoms versus **53/63** for the control. It emitted
+only `asserts`; no holds, scopes, grounds, paths, or argument edges. It does not
+enter the default path.
 
 ## Dzogchen death and attainment (P1 gold)
 
