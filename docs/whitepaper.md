@@ -1454,6 +1454,31 @@ plan valid: all predicted effects observed
 The action was learned from two named traces, predicted a held-out trace, and
 planned a third task without a hand-authored `venv_py` in the base catalog.
 
+The HTML5 Cookbook adds a third book-backed instance. The Native Video recipe
+provides `write_video`, learned from traces and admitted into a base catalog
+that has no write action:
+
+```text
+law write_video: printf '<video controls src=movie.mp4></video>' > index.html
+  -> file:site/index.html  support=2 spans=cookbook:p103
+learn: laws=4 heldout=4/4
+admitted write_video into html5-learned.rhl
+
+plan: html5_video_page
+  1. mkdir site [cookbook:p103]
+  2. cd site [cookbook:p103]
+  3. printf ... > index.html [cookbook:p103]
+  4. grep -q '<video' index.html [cookbook:p103]
+observe c_file_index (file site/index.html): yes
+observe c_has_video (exit 0): yes
+plan valid: all predicted effects observed
+```
+
+The learned law is also admitted into the **FoldView** as an action fold:
+`FoldView::admit(law)` records the action, command template, requires, effects,
+instances, support, and spans. The view now has both proof folds and action
+folds.
+
 ### Safety and authority
 
 - `rheo-reason` remains CPU-only and does not execute processes.

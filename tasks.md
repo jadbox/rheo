@@ -7,8 +7,9 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–F done for the project-setup, git, and Python venv
-slices; broader books and folded `.rheom` remain deferred. No open checkboxes.
+**Plan state:** Phases A–F done for the project-setup, git, Python venv, and
+HTML5 Cookbook slices; folded `.rheom` and model-proposed recipes remain
+deferred. No open checkboxes.
 
 **Thesis.**
 
@@ -21,7 +22,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **218 tests** (workspace), fmt/clippy/test green.
+- **222 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -122,6 +123,11 @@ agent observes `git_demo/.git` and reports `plan valid`.
 - [x] `rheo-agent learn ... --admit <base> --out <catalog> --action venv_py`
       writes the learned action, requires, creates, and observe facts.
 - [x] Plan and execute the admitted action in a fresh sandbox; observe `.venv`.
+- [x] `tests/gold/html5-video-seed.rhl` / `-base.rhl`: HTML5 Cookbook Native
+      Video recipe as the third book-backed corpus.
+- [x] Learn `write_video` from two traces, held-out 4/4, admit into the base.
+- [x] `FoldView::admit(law)` records the learned action, instances, support, and
+      spans; `tests/fold_view.rs` verifies it.
 
 **Evidence.**
 
@@ -136,7 +142,31 @@ plan valid: all predicted effects observed
 venv: yes
 ```
 
-Record: `docs/decisions/0054-learned-action.md`.
+HTML5 Cookbook:
+
+```text
+law write_video: printf '<video controls src=movie.mp4></video>' > index.html
+  -> file:site/index.html  support=2 spans=cookbook:p103
+learn: laws=4 heldout=4/4
+admitted write_video into html5-learned.rhl
+plan: html5_video_page
+  1. mkdir site [cookbook:p103]
+  2. cd site [cookbook:p103]
+  3. printf ... > index.html [cookbook:p103]
+  4. grep -q '<video' index.html [cookbook:p103]
+observe c_file_index (file site/index.html): yes
+observe c_has_video (exit 0): yes
+plan valid: all predicted effects observed
+```
+
+FoldView action fold:
+
+```text
+fold view action: venv_py instances=2 support=2
+```
+
+Records: `docs/decisions/0054-learned-action.md` and
+`docs/decisions/0053-agent-system.md`.
 
 - **Deferred:** folded `.rheom` section — trigger: a real explanation needs it.
 - **Deferred:** model-proposed recipes — trigger: a real task needs a law the
@@ -152,9 +182,9 @@ in a sandbox, observes the files, validates the plan, and reports success or a
 specific failure. A successful trace can be folded into a general action law
 that predicts held-out tasks.
 
-**Status:** met for the project-setup, git, and Python venv slices. The ask →
-plan → confirm → execute → validate → learn → admit → plan loop is working; 218
-workspace tests pass.
+**Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
+slices. The ask → plan → confirm → execute → validate → learn → admit → plan
+loop is working; 222 workspace tests pass.
 
 ## Do not
 

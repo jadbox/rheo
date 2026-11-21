@@ -39,6 +39,7 @@ pub struct Law {
     pub effects_template: Vec<ObservedEffect>,
     pub support: usize,
     pub spans: BTreeSet<String>,
+    pub instances: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,6 +178,7 @@ fn step_law(name: &str, step: &TraceStep) -> Law {
             .collect(),
         support: 0,
         spans: BTreeSet::new(),
+        instances: Vec::new(),
     }
 }
 
@@ -208,6 +210,7 @@ pub fn learn(traces: &[Trace]) -> Vec<Law> {
                 .iter()
                 .map(|(_, step)| step.span.clone())
                 .collect();
+            law.instances = names.iter().map(|name| (*name).to_string()).collect();
             law.action = action;
             laws.push(law);
         }

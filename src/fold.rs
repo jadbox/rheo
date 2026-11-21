@@ -9,6 +9,7 @@ use crate::canonical::GroundAtom;
 use crate::proof::{NodeId, Support};
 use crate::reason::{Answer, Knowledge};
 use crate::syntax::{Atom, Term};
+use crate::trace::Law;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -24,8 +25,20 @@ pub struct Fold {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionFold {
+    pub action: String,
+    pub command_template: String,
+    pub requires: Vec<String>,
+    pub effects: Vec<String>,
+    pub instances: Vec<String>,
+    pub support: usize,
+    pub spans: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoldView {
     pub folds: Vec<Fold>,
+    pub actions: Vec<ActionFold>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,7 +159,29 @@ impl FoldView {
                 partial: false,
             });
         }
-        Ok(Self { folds })
+        Ok(Self {
+            folds,
+            actions: Vec::new(),
+        })
+    }
+
+    /// Admit a learned action law alongside the proof folds. The action fold
+    /// records the trace instances, support, and spans.
+    pub fn admit(mut self, law: &Law) -> Self {
+        self.actions.push(ActionFold {
+            action: law.action.clone(),
+            command_template: law.command_template.clone(),
+            requires: law.requires_template.clone(),
+            effects: law
+                .effects_template
+                .iter()
+                .map(|effect| format!("{}:{}:{}", effect.condition, effect.kind, effect.value))
+                .collect(),
+            instances: law.instances.clone(),
+            support: law.support,
+            spans: law.spans.clone(),
+        });
+        self
     }
 
     pub fn rule_nodes(&self) -> BTreeSet<NodeId> {
@@ -174,6 +209,17 @@ impl FoldView {
                     .join(", ");
                 text.push_str(&format!("  node {node}: {values}\n"));
             }
+        }
+        for action in &self.actions {
+            text.push_str(&format!(
+                "action {}: {} -> {}  support={} instances={} spans={}\n",
+                action.action,
+                action.command_template,
+                action.effects.join(", "),
+                action.support,
+                action.instances.join(","),
+                action.spans.iter().cloned().collect::<Vec<_>>().join(",")
+            ));
         }
         text
     }

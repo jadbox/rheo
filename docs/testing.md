@@ -95,11 +95,12 @@ Minimum set:
 | `tests/rust_voice_coverage.rs` | Rust voice coverage over the base and boundary probes: 20/20 public verdicts speak (10 accepted, 10 rejected) with `rust:p…` spans. |
 | `tests/fizzbuzz.rs` | FizzBuzz decision logic: 91 facts, 19 rules, 16 queries; naive 15 branch is dead; checks naive 41, flat reorder 47, nested 30; 15/15 equivalence. |
 | `tests/table_optimizer.rs` | Proof-carrying table optimizer: FizzBuzz 30 checks with proof (8 candidates); access 30 on 4 conditions (282 candidates); incomplete and bound-exceeded inputs refuse. |
-| `tests/fold_view.rs` | Fold/unfold proof view: every rule node in exactly one fold; Rust 8 folds/21 nodes, 1280 vs 4201 render bytes; Dzogchen 3 folds/23 nodes; 10k chain 9999 instances in ~1.8 ms; predicate/query cuts verify; CLI cut. |
+| `tests/fold_view.rs` | Fold/unfold proof view: every rule node in exactly one fold; Rust 8 folds/21 nodes, 1280 vs 4201 render bytes; Dzogchen 3 folds/23 nodes; 10k chain 9999 instances in ~1.8 ms; predicate/query cuts verify; learned action fold admitted. |
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, and learned `venv_py` admission/plan/validation. |
+| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, actual `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, and HTML5 Cookbook `write_video` admission/plan/validation. |
+| `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -752,7 +753,26 @@ observe c_venv_py (dir .venv): yes
 plan valid: all predicted effects observed
 ```
 
-See [`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md) and
+The HTML5 Cookbook adds a third book-backed instance:
+
+```text
+law write_video: printf '<video controls src=movie.mp4></video>' > index.html
+  -> file:site/index.html  support=2 spans=cookbook:p103
+learn: laws=4 heldout=4/4
+admitted write_video into html5-learned.rhl
+plan: html5_video_page
+  1. mkdir site [cookbook:p103]
+  2. cd site [cookbook:p103]
+  3. printf ... > index.html [cookbook:p103]
+  4. grep -q '<video' index.html [cookbook:p103]
+observe c_file_index (file site/index.html): yes
+observe c_has_video (exit 0): yes
+plan valid: all predicted effects observed
+```
+
+The learned law is also admitted into `FoldView` as an action fold
+(`tests/fold_view.rs`). See
+[`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md) and
 [`decisions/0054-learned-action.md`](./decisions/0054-learned-action.md).
 
 ## Fold/unfold view (Phase 9)

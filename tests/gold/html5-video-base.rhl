@@ -1,0 +1,43 @@
+% HTML5 Cookbook base: no write_video action; the learned law is admitted here.
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+
+fact @src("cookbook:p103") action(mkdir_site).
+fact @src("cookbook:p103") command(mkdir_site, "mkdir site").
+fact @src("cookbook:p103") requires(mkdir_site, c_absent_site).
+fact @src("cookbook:p103") creates(mkdir_site, c_dir_site).
+fact @src("cookbook:p103") deletes(mkdir_site, c_absent_site).
+
+fact @src("cookbook:p103") action(cd_site).
+fact @src("cookbook:p103") command(cd_site, "cd site").
+fact @src("cookbook:p103") requires(cd_site, c_dir_site).
+fact @src("cookbook:p103") creates(cd_site, c_cwd_site).
+fact @src("cookbook:p103") deletes(cd_site, c_cwd_root).
+
+fact @src("cookbook:p103") action(check_video).
+fact @src("cookbook:p103") command(check_video, "grep -q '<video' index.html").
+fact @src("cookbook:p103") requires(check_video, c_cwd_site).
+fact @src("cookbook:p103") requires(check_video, c_file_index).
+fact @src("cookbook:p103") creates(check_video, c_has_video).
+
+fact @src("cookbook:p103") initial(c_absent_site).
+fact @src("cookbook:p103") initial(c_cwd_root).
+fact @src("cookbook:p103") goal(html5_video_page, c_dir_site).
+fact @src("cookbook:p103") goal(html5_video_page, c_file_index).
+fact @src("cookbook:p103") goal(html5_video_page, c_has_video).
+fact @src("cookbook:p103") observe(c_dir_site, dir, "site").
+fact @src("cookbook:p103") observe(c_cwd_site, cwd, "site").
+fact @src("cookbook:p103") observe(c_file_index, file, "site/index.html").
+fact @src("cookbook:p103") observe(c_has_video, exit, "0").

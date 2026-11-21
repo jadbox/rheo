@@ -7,6 +7,7 @@ mod common;
 use common::gold::atom;
 use rheo_reason::fold::FoldView;
 use rheo_reason::proof::Support;
+use rheo_reason::trace::{ObservedEffect, Trace, learn};
 use rheo_reason::{Answer, evaluate, parse_program};
 use std::path::Path;
 use std::process::Command;
@@ -157,4 +158,43 @@ fn fold_cli_prints_the_selected_cut() {
     assert!(stdout.contains("cut roots=13"), "{stdout}");
     assert!(stdout.contains("scoped_claim"), "{stdout}");
     assert!(stdout.contains("(partial)"), "{stdout}");
+}
+
+#[test]
+fn a_learned_action_law_is_admitted_into_the_fold_view() {
+    let trace = |name: &str| {
+        format!(
+            "goal\tinit_python_venv\nname\t{name}\nvalid\t1\nstep\tvenv_py\tpython3 -m venv .venv\tc_cwd_py,c_tool_python\tc_venv_py:dir:.venv\tpython:cli\n"
+        )
+    };
+    let traces = vec![
+        Trace::parse(&trace("one")).unwrap(),
+        Trace::parse(&trace("two")).unwrap(),
+    ];
+    let laws = learn(&traces);
+    assert_eq!(laws.len(), 1);
+    assert_eq!(
+        laws[0].instances,
+        vec!["one".to_string(), "two".to_string()]
+    );
+    let rust = evaluate_fixture("tests/gold/rust-ownership.rhl");
+    let view = FoldView::build(&rust).unwrap().admit(&laws[0]);
+    assert_eq!(view.actions.len(), 1);
+    assert_eq!(view.actions[0].action, "venv_py");
+    assert_eq!(view.actions[0].support, 2);
+    assert!(view.render().contains("action venv_py"));
+    // Keep the type visible in this test: the learned effect is a directory.
+    let effect = ObservedEffect {
+        condition: "c_venv_py".to_string(),
+        kind: "dir".to_string(),
+        value: ".venv".to_string(),
+    };
+    assert_eq!(view.actions[0].effects, vec!["c_venv_py:dir:.venv"]);
+    assert_eq!(effect.kind, "dir");
+    println!(
+        "fold view action: {} instances={} support={}",
+        view.actions[0].action,
+        view.actions[0].instances.len(),
+        view.actions[0].support
+    );
 }

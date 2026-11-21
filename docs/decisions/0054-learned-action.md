@@ -60,6 +60,24 @@ plan valid: all predicted effects observed
 venv: yes
 ```
 
+## HTML5 Cookbook: a third book-backed instance
+
+`tests/gold/html5-video-seed.rhl` / `-base.rhl` use the Native Video recipe
+(p103). The learned `write_video` law is admitted into a base without that
+action:
+
+```text
+law write_video: printf '<video controls src=movie.mp4></video>' > index.html
+  -> file:site/index.html  support=2 spans=cookbook:p103
+learn: laws=4 heldout=4/4
+admitted write_video into html5-learned.rhl
+```
+
+The planned page executes in a sandbox, writes `site/index.html`, and observes
+the file and the `grep` exit. The learned law is also admitted into `FoldView`
+as an action fold with two instances; `tests/fold_view.rs` verifies the action,
+support, and spans.
+
 ## Gate
 
 - two distinct training traces are required;
