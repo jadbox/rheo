@@ -72,6 +72,7 @@ not "the relevant sections".**
 - [`docs/decisions/0057-checked-admission.md`](./docs/decisions/0057-checked-admission.md) — admission refuses existing actions, builds the candidate, and optionally plans `--goal`; duplicate command/observe/probe keys refuse.
 - [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) — root `./rheo-llm` wrapper, grouped help/version, repeatable `-p`, and `pdf` extraction through `scripts/pdf-to-text.sh`.
 - [`docs/decisions/0059-end-user-ask.md`](./docs/decisions/0059-end-user-ask.md) — `rheo-llm ask`: profile-driven entity/event rows, candidate gate, Dune scenes/end scope, and Hiley claims; no hard-coded domain flags.
+- [`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md) — K1 `rheo-read`: WordNet/VerbNet cue expansion, Hiley held-out 11/11 recall, admission precision 1.0, spans 12/12.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

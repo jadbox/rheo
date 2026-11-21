@@ -8,6 +8,8 @@
 pub enum CandidateSource {
     Attestation,
     Pattern(String),
+    WordNet(String),
+    VerbNet(String),
 }
 
 impl CandidateSource {
@@ -15,6 +17,8 @@ impl CandidateSource {
         match self {
             Self::Attestation => "attestation".to_string(),
             Self::Pattern(name) => format!("pattern:{name}"),
+            Self::WordNet(name) => format!("wordnet:{name}"),
+            Self::VerbNet(name) => format!("verbnet:{name}"),
         }
     }
 }

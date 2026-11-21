@@ -13,6 +13,7 @@
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
 
 pub mod aliases;
+pub mod candidates;
 pub mod canonical;
 pub mod compaction;
 pub mod complex;

@@ -328,6 +328,26 @@ cargo run -p rheo-agent -- learn /tmp/one.trace /tmp/two.trace \
     --action venv_py --name py_demo --goal init_python_venv
 ```
 
+### rheo-read (K1)
+
+The offline candidate reader uses local WordNet 3.1 and VerbNet 3.3:
+
+```bash
+cargo test -p rheo-read --test hiley -- --nocapture
+
+cargo run -p rheo-read --bin rheo-read -- \
+    --text /tmp/hiley-pages-6-10.txt \
+    --gold tests/gold/hiley-heldout.tsv \
+    --wordnet training/lexicons/wordnet-3.1/dict \
+    --verbnet training/lexicons/verbnet-3.3/verbnet3.3
+```
+
+It generates noun-phrase candidates with WordNet/VerbNet cue expansion and sends
+them through `rheo_reason::candidates::gate`. Hiley pages 6–10 are held out:
+11/11 recall, admission precision 1.0000, spans 12/12. Candidate precision is
+0.0094 by design: high recall, exact gate. See
+[`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md).
+
 See [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) for the CLI
 boundary.
 
@@ -394,6 +414,7 @@ src/bin/rheo-llm.rs
 src/bin/rheo-bench.rs  reproducible benchmark
 src/bin/rheo-retrieval.rs  retrieval measurement harness
 rheo-agent/        thin sandboxed harness over the planner
+rheo-read/         offline WordNet/VerbNet candidate reader
 rheo-llm          root wrapper for the CLI
 examples/          small .rhl programs
 tests/             integration tests and gold/held-out fixtures

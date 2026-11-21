@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "rheo-agent"]
+members = [".", "rheo-agent", "rheo-read"]
 resolver = "2"
 
 [package]

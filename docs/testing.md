@@ -103,6 +103,7 @@ Minimum set:
 | `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
 | `tests/ask.rs` | Ask pilot: profile-driven entity proxy and attested events; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, and bad-attestation refusals; profile intents; Hiley claims list/filter and spans; `ask --help`. |
+| `rheo-read/tests/hiley.rs` | K1 held-out reader: WordNet/VerbNet cue expansion, noun-phrase candidates, exact gate on Hiley pages 6–10; 11/11 recall, admission precision 1.0, spans 12/12; skips when local resources/text are absent. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -948,6 +949,27 @@ claims:
 
 See
 [`decisions/0059-end-user-ask.md`](./decisions/0059-end-user-ask.md).
+
+### WordNet/VerbNet reader (K1)
+
+`rheo-read` is a separate offline crate. It loads WordNet 3.1 and VerbNet 3.3,
+expands seed relation cues through synsets and VerbNet classes, extracts
+noun-phrase n-grams, and sends every candidate through
+`rheo_reason::candidates::gate`.
+
+```text
+$ cargo test -p rheo-read --test hiley -- --nocapture
+hiley reader: pages=5 sentences=75 gold=11 candidates=1276 recall=11/11
+  candidate_matches=12 candidate_precision=0.0094 admitted_candidates=12
+  admitted_claims=11 admission_precision=1.0000 spans=12/12 span_coverage=1.0000
+wordnet: lemmas=147982 noun_synsets=82192 verb_synsets=13789 cues=498
+verbnet: classes=329 verbs=4577 cues=1632
+sources: pattern=783 wordnet=41 verbnet=452
+```
+
+The reader is high-recall; the gate is exact. Candidate ids are n-gram keys, not
+predicate/role mappings yet (K2). See
+[`decisions/0060-wordnet-verbnet-reader.md`](./decisions/0060-wordnet-verbnet-reader.md).
 
 ### CLI (Phase J)
 

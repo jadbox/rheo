@@ -244,3 +244,12 @@ K0's candidate protocol is implemented in `src/bin/rheo-llm/candidates.rs`:
 Dune death candidates are generated from text and gated by source attestations;
 the ask report shows admitted/refused/out-of-scope counts. The separate
 `rheo-read` crate and WordNet/VerbNet sources (K1+) remain planned.
+
+
+## Outcome (K1)
+
+`rheo-read` now loads WordNet 3.1 and VerbNet 3.3, expands relation cues, and
+proposes noun-phrase candidates. Held-out Hiley pages 6–10: **11/11 recall**,
+admission precision **1.0000**, spans **12/12**, candidate precision **0.0094**.
+WordNet contributes 41 candidates and VerbNet 452. K1 is done; K2 role mapping
+remains.

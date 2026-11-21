@@ -9,9 +9,9 @@ plan, and folds successful traces into new action laws.
 
 **Plan state:** Phases A–J done. **Phase L pilot done**: one-command
 `rheo-llm ask`, Hiley claims, Dune narrative, scene order, candidate gate, and
-end-scoped deaths. **Phase K0 done**: candidate protocol in
-`src/bin/rheo-llm/candidates.rs`; K1+ (WordNet/VerbNet reader) is planned. Full
-`.rhl` narrative facts and full roster coverage remain deferred.
+end-scoped deaths. **K0/K1 done**: candidate protocol in the library and an
+offline WordNet/VerbNet reader with an 11/11 Hiley held-out gate. K2+ is planned.
+Full `.rhl` narrative facts and full roster coverage remain deferred.
 
 **Thesis.**
 
@@ -24,7 +24,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **269 tests** (workspace), fmt/clippy/test green.
+- **271 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -453,17 +453,19 @@ the schema, a book definition, or a source-attested pair supports. WordNet and
 VerbNet are candidate resources, not truth. Plan:
 `docs/brainstorming/2026-11-21-fuzzy-reader.md`.
 
-- [x] **K0 — candidate protocol and Dune death gate.** `Candidate`,
-      `CandidateSource`, `GateDecision`, and `gate` in
-      `src/bin/rheo-llm/candidates.rs`; text death candidates are gated against
-      source attestations; admitted/refused/out-of-scope counts are reported.
-      A separate `rheo-read` crate and Hiley candidate gold move to K1.
-- [ ] **K1 — WordNet.** Local lemma index, morphology, synset/synonym/sort
-      candidates; gate each against a book definition or attested pair; measure
-      the delta over K0.
-- [ ] **K2 — VerbNet.** Offline TSV index of classes/frames/roles; propose
-      predicate/role mappings; gate on schema arity/sort plus book attestation;
-      measure the delta.
+- [x] **K0 — candidate protocol and Dune event gate.** `Candidate`,
+      `CandidateSource`, `GateDecision`, and `gate` in the library
+      (`src/candidates.rs`); text event candidates are gated against source
+      attestations; admitted/refused/out-of-scope counts are reported.
+- [x] **K1 — WordNet/VerbNet reader.** `rheo-read` loads WordNet 3.1 and
+      VerbNet 3.3; seed relation cues expand through synsets and VerbNet classes;
+      noun-phrase n-grams become candidates; the exact gate admits only
+      source-attested rows. Hiley held-out pages 6–10: **11/11 recall**,
+      admission precision **1.0000**, spans **12/12**, candidate precision
+      **0.0094**. Sources: pattern 783, WordNet 41, VerbNet 452.
+- [ ] **K2 — predicate/role mapping.** Use VerbNet frames/roles to map verbs to
+      schema arity/sorts, not only cue membership. Trigger: a held-out claim
+      needs a role distinction that n-grams cannot express.
 - [ ] **K3 — pattern grammar.** Definitions, claims, relations, and explicit
       negation; keep multiple parses/senses; disable patterns that produce false
       accepts.
@@ -474,10 +476,9 @@ VerbNet are candidate resources, not truth. Plan:
 - [ ] **K6 — second book.** Repeat on a chapter of *The Undivided Universe* or
       *Counterexamples in Topology* to test transfer.
 
-**Gate:** candidate recall improves over the exact lexicon; admission precision
-is reported separately; zero false accepts on held-out pages; every admitted
-clause has a span and a source; every refusal names the missing link. The first
-slice is Hiley pages 1–10, dev 1–5, held-out 6–10.
+**Gate (met for K1):** Hiley pages 6–10 held-out; 11/11 candidate recall;
+admission precision 1.0000; spans 12/12; zero false accepts. The reader uses
+WordNet/VerbNet; the gate remains attestation-based.
 
 **Falsifier:** any false accept; a candidate without a span or evidence; a
 WordNet/VerbNet/pattern candidate admitted without book attestation; gold
@@ -498,6 +499,9 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
 - [x] **L1 — manual/book claims pilot.** Hiley pages 1–5; 13 source-attested
       claims; `corpora/lexicon/hiley.lex`; claims mode and term filter; rows
       carry `@src`.
+- [x] **L1+ — K1 held-out reader.** Hiley pages 6–10; WordNet/VerbNet candidate
+      reader; 11/11 recall; admission precision 1.0000; spans 12/12. See
+      `docs/decisions/0060-wordnet-verbnet-reader.md`.
 - [x] **L2 — narrative pilot.** *Children of Dune*; entity/alias TSV;
       event attestations; profile salience proxy; fixed question tests;
       real-PDF smoke; open-world event caveat.
@@ -558,10 +562,12 @@ claims:
 ```text
 $ cargo test --test ask
 17 passed
-$ cargo test --bin rheo-llm
-3 passed
+$ cargo test -p rheo-read --test hiley -- --nocapture
+hiley reader: pages=5 sentences=75 gold=11 candidates=1276 recall=11/11
+  candidate_precision=0.0094 admitted_candidates=12 admitted_claims=11
+  admission_precision=1.0000 spans=12/12 span_coverage=1.0000
 $ cargo test --workspace
-269 passed
+271 passed
 ```
 
 **Gate:** one command works end to end on a real PDF; every answer row has a
@@ -585,7 +591,7 @@ that predicts held-out tasks.
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes, an observed execution boundary, and checked
 admission. The ask → probe → plan → confirm → execute → validate → learn →
-admit → plan loop is working; 269 workspace tests pass.
+admit → plan loop is working; 271 workspace tests pass.
 
 ## Do not
 

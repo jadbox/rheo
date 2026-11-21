@@ -1,0 +1,584 @@
+//! Claim candidate reader: WordNet/VerbNet cues and noun-phrase n-grams.
+
+use crate::verbnet::VerbNet;
+use crate::wordnet::WordNet;
+use rheo_reason::candidates::{
+    Attestation, Candidate, CandidateSource, GateDecision, gate, normalize,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+pub struct Reader {
+    wordnet: WordNet,
+    verbnet: VerbNet,
+    cues: BTreeMap<String, CandidateSource>,
+    seed_cues: usize,
+    wordnet_cues: usize,
+    verbnet_cues: usize,
+}
+
+pub struct ReaderStats {
+    pub pages: usize,
+    pub sentences: usize,
+    pub candidates: usize,
+    pub seed_cues: usize,
+    pub wordnet_cues: usize,
+    pub verbnet_cues: usize,
+    pub pattern_candidates: usize,
+    pub wordnet_candidates: usize,
+    pub verbnet_candidates: usize,
+}
+
+pub struct ReaderReport {
+    pub candidates: Vec<Candidate>,
+    pub stats: ReaderStats,
+}
+
+pub struct Metrics {
+    pub gold: usize,
+    pub candidates: usize,
+    pub recall: usize,
+    pub candidate_matches: usize,
+    pub candidate_precision: f64,
+    pub admitted_candidates: usize,
+    pub admitted: usize,
+    pub admission_precision: f64,
+    pub spans: usize,
+    pub span_coverage: f64,
+}
+
+impl Reader {
+    pub fn new(wordnet: WordNet, verbnet: VerbNet) -> Self {
+        let seeds = seed_verbs();
+        let mut cues: BTreeMap<String, CandidateSource> = BTreeMap::new();
+        for seed in &seeds {
+            cues.entry(wordnet.lemmatize(seed))
+                .or_insert_with(|| CandidateSource::Pattern((*seed).to_string()));
+        }
+        for form in ["is", "are", "was", "were", "be", "been", "being"] {
+            cues.entry(form.to_string())
+                .or_insert_with(|| CandidateSource::Pattern("be".to_string()));
+        }
+        for form in ["has", "have", "had"] {
+            cues.entry(form.to_string())
+                .or_insert_with(|| CandidateSource::Pattern("have".to_string()));
+        }
+        // VerbNet expands seed classes to member verbs.
+        for seed in &seeds {
+            for (member, class) in verbnet.expand(&[seed]) {
+                cues.entry(wordnet.lemmatize(&member))
+                    .or_insert_with(|| CandidateSource::VerbNet(class.clone()));
+            }
+        }
+        // WordNet expands seed synsets to synonyms.
+        for seed in &seeds {
+            for synonym in wordnet.synonyms(seed) {
+                cues.entry(wordnet.lemmatize(&synonym))
+                    .or_insert_with(|| CandidateSource::WordNet((*seed).to_string()));
+            }
+        }
+        let seed_cues = cues
+            .values()
+            .filter(|source| matches!(source, CandidateSource::Pattern(_)))
+            .count();
+        let wordnet_cues = cues
+            .values()
+            .filter(|source| matches!(source, CandidateSource::WordNet(_)))
+            .count();
+        let verbnet_cues = cues
+            .values()
+            .filter(|source| matches!(source, CandidateSource::VerbNet(_)))
+            .count();
+        Self {
+            wordnet,
+            verbnet,
+            cues,
+            seed_cues,
+            wordnet_cues,
+            verbnet_cues,
+        }
+    }
+
+    pub fn wordnet(&self) -> &WordNet {
+        &self.wordnet
+    }
+
+    pub fn verbnet(&self) -> &VerbNet {
+        &self.verbnet
+    }
+
+    pub fn read(&self, text: &str) -> ReaderReport {
+        let pages = pages(text);
+        let mut candidates = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut sentences_seen = 0usize;
+        let mut pattern_candidates = 0usize;
+        let mut wordnet_candidates = 0usize;
+        let mut verbnet_candidates = 0usize;
+        for page in &pages {
+            for sentence in sentences(&page.text) {
+                sentences_seen += 1;
+                let tokens = tokenize(&sentence);
+                let lemmas: Vec<String> = tokens
+                    .iter()
+                    .map(|token| self.wordnet.lemmatize(token))
+                    .collect();
+                let Some((source, _cue)) = lemmas
+                    .iter()
+                    .find_map(|lemma| self.cues.get(lemma).map(|source| (source.clone(), lemma)))
+                else {
+                    continue;
+                };
+                let mut content = Vec::new();
+                for lemma in &lemmas {
+                    if stopword(lemma)
+                        || lemma.len() < 2
+                        || lemma.chars().all(|ch| ch.is_ascii_digit())
+                    {
+                        continue;
+                    }
+                    let technical = lemma.chars().all(|ch| ch.is_alphabetic()) && lemma.len() >= 3;
+                    if self.wordnet.is_content(lemma) || technical {
+                        content.push(lemma.clone());
+                    }
+                }
+                if content.is_empty() {
+                    continue;
+                }
+                let mut sentence_candidates = 0usize;
+                for start in 0..content.len() {
+                    for length in 1..=4 {
+                        let end = start + length;
+                        if end > content.len() {
+                            break;
+                        }
+                        if length == 1 && content[start].len() < 5 {
+                            continue;
+                        }
+                        let slug = content[start..end].join("_");
+                        if slug.is_empty() {
+                            continue;
+                        }
+                        let id = format!("c_{slug}");
+                        let key = (id.clone(), page.number, sentence.clone());
+                        if !seen.insert(key) {
+                            continue;
+                        }
+                        match &source {
+                            CandidateSource::WordNet(_) => wordnet_candidates += 1,
+                            CandidateSource::VerbNet(_) => verbnet_candidates += 1,
+                            _ => pattern_candidates += 1,
+                        }
+                        candidates.push(Candidate {
+                            id,
+                            event: "claim".to_string(),
+                            display: sentence.clone(),
+                            page: page.number,
+                            sentence: sentence.clone(),
+                            source: source.clone(),
+                            evidence: sentence.clone(),
+                        });
+                        sentence_candidates += 1;
+                        if sentence_candidates >= 60 {
+                            break;
+                        }
+                    }
+                    if sentence_candidates >= 60 {
+                        break;
+                    }
+                }
+            }
+        }
+        let stats = ReaderStats {
+            pages: pages.len(),
+            sentences: sentences_seen,
+            candidates: candidates.len(),
+            seed_cues: self.seed_cues,
+            wordnet_cues: self.wordnet_cues,
+            verbnet_cues: self.verbnet_cues,
+            pattern_candidates,
+            wordnet_candidates,
+            verbnet_candidates,
+        };
+        ReaderReport { candidates, stats }
+    }
+}
+
+fn seed_verbs() -> Vec<&'static str> {
+    vec![
+        "be",
+        "have",
+        "contain",
+        "include",
+        "generate",
+        "produce",
+        "introduce",
+        "yield",
+        "depend",
+        "support",
+        "entail",
+        "induce",
+        "convert",
+        "form",
+        "represent",
+        "identify",
+        "call",
+        "give",
+        "achieve",
+        "construct",
+        "emerge",
+        "arise",
+        "lead",
+        "require",
+        "define",
+        "describe",
+        "follow",
+        "become",
+        "remain",
+        "correspond",
+        "transform",
+        "turn",
+        "map",
+        "make",
+        "create",
+        "show",
+        "establish",
+        "find",
+        "use",
+        "need",
+        "occur",
+        "appear",
+        "hold",
+        "relate",
+        "connect",
+        "associate",
+        "express",
+        "imply",
+        "involve",
+        "consist",
+        "compose",
+        "derive",
+        "obtain",
+        "write",
+        "consider",
+        "suppose",
+        "let",
+        "note",
+        "recall",
+        "see",
+        "lie",
+        "rotate",
+    ]
+}
+
+pub fn load_gold(path: &Path) -> Result<Vec<Attestation>, String> {
+    let input = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut gold = Vec::new();
+    for (index, raw) in input.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != 3 {
+            return Err(format!(
+                "{}:{}: expected id, page, quote",
+                path.display(),
+                index + 1
+            ));
+        }
+        let page: usize = fields[1]
+            .trim()
+            .parse()
+            .map_err(|_| format!("{}:{}: invalid page", path.display(), index + 1))?;
+        gold.push(Attestation {
+            id: fields[0].trim().to_string(),
+            event: "claim".to_string(),
+            page,
+            quote: fields[2].trim().to_string(),
+        });
+    }
+    Ok(gold)
+}
+
+pub fn evaluate(candidates: &[Candidate], gold: &[Attestation]) -> Metrics {
+    let end_page = candidates
+        .iter()
+        .map(|candidate| candidate.page)
+        .max()
+        .unwrap_or(0)
+        .max(
+            gold.iter()
+                .map(|attestation| attestation.page)
+                .max()
+                .unwrap_or(0),
+        );
+    let matches = |candidate: &Candidate| {
+        gold.iter().any(|attestation| {
+            candidate.id == attestation.id
+                && candidate.event == attestation.event
+                && candidate.page == attestation.page
+                && normalize(&candidate.sentence).contains(&normalize(&attestation.quote))
+        })
+    };
+    let recall = gold
+        .iter()
+        .filter(|attestation| {
+            candidates.iter().any(|candidate| {
+                candidate.id == attestation.id
+                    && candidate.event == attestation.event
+                    && candidate.page == attestation.page
+                    && normalize(&candidate.sentence).contains(&normalize(&attestation.quote))
+            })
+        })
+        .count();
+    let candidate_matches = candidates
+        .iter()
+        .filter(|candidate| matches(candidate))
+        .count();
+    let mut admitted_candidates = Vec::new();
+    let mut admitted_claims = BTreeSet::new();
+    for candidate in candidates {
+        if let GateDecision::Admitted { .. } = gate(candidate, gold, end_page) {
+            admitted_candidates.push(candidate);
+            if let Some(attestation) = gold.iter().find(|attestation| {
+                candidate.id == attestation.id
+                    && candidate.event == attestation.event
+                    && candidate.page == attestation.page
+                    && normalize(&candidate.sentence).contains(&normalize(&attestation.quote))
+            }) {
+                admitted_claims.insert((
+                    attestation.id.clone(),
+                    attestation.page,
+                    attestation.quote.clone(),
+                ));
+            }
+        }
+    }
+    let admitted_correct = admitted_candidates
+        .iter()
+        .filter(|candidate| matches(candidate))
+        .count();
+    let spans = admitted_candidates
+        .iter()
+        .filter(|candidate| candidate.page > 0 && !candidate.sentence.trim().is_empty())
+        .count();
+    Metrics {
+        gold: gold.len(),
+        candidates: candidates.len(),
+        recall,
+        candidate_matches,
+        candidate_precision: if candidates.is_empty() {
+            0.0
+        } else {
+            candidate_matches as f64 / candidates.len() as f64
+        },
+        admitted_candidates: admitted_candidates.len(),
+        admitted: admitted_claims.len(),
+        admission_precision: if admitted_candidates.is_empty() {
+            0.0
+        } else {
+            admitted_correct as f64 / admitted_candidates.len() as f64
+        },
+        spans,
+        span_coverage: if admitted_candidates.is_empty() {
+            0.0
+        } else {
+            spans as f64 / admitted_candidates.len() as f64
+        },
+    }
+}
+
+struct Page {
+    number: usize,
+    text: String,
+}
+
+fn pages(text: &str) -> Vec<Page> {
+    let mut pages = Vec::new();
+    let mut next = 1usize;
+    for chunk in text.split('\u{c}') {
+        let chunk = chunk.trim_start_matches('\n');
+        let (number, body) = match chunk.strip_prefix("=== page ") {
+            Some(rest) => match rest.find(" ===") {
+                Some(end) => {
+                    let number = rest[..end].trim().parse().unwrap_or(next);
+                    (number, &rest[end + 4..])
+                }
+                None => (next, chunk),
+            },
+            None => (next, chunk),
+        };
+        let body = body
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("file:///"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !body.trim().is_empty() {
+            pages.push(Page { number, text: body });
+            next = number + 1;
+        }
+    }
+    pages
+}
+
+fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut iter = text.char_indices().peekable();
+    while let Some((index, ch)) = iter.next() {
+        if matches!(ch, '.' | '!' | '?') {
+            let next = iter.peek().map(|(_, next)| *next);
+            if next.is_none() || next.is_some_and(char::is_whitespace) {
+                let sentence = text[start..=index].trim();
+                if !sentence.is_empty() {
+                    out.push(sentence.to_string());
+                }
+                start = index + ch.len_utf8();
+            }
+        }
+    }
+    let tail = text[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail.to_string());
+    }
+    out
+}
+
+fn tokenize(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        let ch = if ch == '’' { '\'' } else { ch };
+        if ch.is_alphanumeric() || ch == '\'' {
+            for lower in ch.to_lowercase() {
+                current.push(lower);
+            }
+        } else if !current.is_empty() {
+            out.push(current.trim_matches('\'').to_string());
+            current.clear();
+        }
+    }
+    if !current.is_empty() {
+        out.push(current.trim_matches('\'').to_string());
+    }
+    out.into_iter().filter(|token| !token.is_empty()).collect()
+}
+
+fn stopword(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "the"
+            | "and"
+            | "or"
+            | "but"
+            | "if"
+            | "then"
+            | "than"
+            | "as"
+            | "of"
+            | "to"
+            | "in"
+            | "on"
+            | "at"
+            | "by"
+            | "for"
+            | "from"
+            | "with"
+            | "into"
+            | "through"
+            | "this"
+            | "that"
+            | "these"
+            | "those"
+            | "it"
+            | "its"
+            | "we"
+            | "our"
+            | "you"
+            | "they"
+            | "their"
+            | "which"
+            | "what"
+            | "when"
+            | "where"
+            | "how"
+            | "can"
+            | "will"
+            | "would"
+            | "could"
+            | "should"
+            | "may"
+            | "might"
+            | "must"
+            | "not"
+            | "no"
+            | "so"
+            | "such"
+            | "also"
+            | "only"
+            | "more"
+            | "most"
+            | "some"
+            | "any"
+            | "all"
+            | "each"
+            | "every"
+            | "both"
+            | "either"
+            | "neither"
+            | "while"
+            | "here"
+            | "there"
+            | "now"
+            | "thus"
+            | "hence"
+            | "clearly"
+            | "suppose"
+            | "let"
+            | "us"
+            | "recall"
+            | "note"
+            | "see"
+            | "consider"
+            | "following"
+            | "given"
+            | "using"
+            | "used"
+            | "make"
+            | "makes"
+            | "made"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "been"
+            | "being"
+            | "has"
+            | "have"
+            | "had"
+            | "do"
+            | "does"
+            | "did"
+            | "one"
+            | "two"
+            | "three"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stopwords_and_slugs_are_stable() {
+        assert!(stopword("the"));
+        assert_eq!(
+            tokenize("Clifford-group, e21!"),
+            vec!["clifford", "group", "e21"]
+        );
+    }
+}

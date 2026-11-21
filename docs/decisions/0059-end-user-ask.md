@@ -130,10 +130,8 @@ are the cited deaths; refused candidates appear only under `--explain`/`--json`.
 ```text
 $ cargo test --test ask
 17 passed
-$ cargo test --bin rheo-llm
-3 passed
 $ cargo test --workspace
-269 passed
+271 passed
 ```
 
 ## Hiley claims pilot
@@ -166,10 +164,8 @@ $ ./rheo-llm ask tests/gold/hiley-claims.rhl \
 ```text
 $ cargo test --test ask
 17 passed
-$ cargo test --bin rheo-llm
-3 passed
 $ cargo test --workspace
-269 passed
+271 passed
 ```
 
 The real Dune PDF was extracted through the tesseract/poppler script and queried
@@ -203,12 +199,11 @@ grades its own gold.
 - Scene order and end-scoped deaths are implemented for the Dune pilot; full
   `.rhl` narrative facts and full-roster coverage remain deferred.
 - The candidate gate is exact against attestations; the WordNet/VerbNet reader
-  (Phase K1+) is not built.
+  is recorded in `0060-wordnet-verbnet-reader.md`.
 - The Hiley claims corpus is hand-authored gold, not a fuzzy reader.
 
 ## Consequences
 
 - The end-user surface exists: point at a document, ask, get cited rows.
 - The Dune example is a working acceptance test for the pilot.
-- The next work is Phase K1: a candidate reader that can propose facts and
-  deaths beyond the current lexical patterns, then the same gate verifies them.
+- The next work is K2: VerbNet frame/role mapping; K1 is measured in `0060`.

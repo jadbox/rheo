@@ -1205,9 +1205,17 @@ profile; otherwise the CLI auto-detects by the document title. `--limit`,
 `--characters`, `--deaths`, or `--top` flags. The Hiley pilot uses
 `tests/gold/hiley-claims.rhl` and `corpora/lexicon/hiley.lex`. Every answer row
 has a page or source span. Unsupported questions refuse; the answer is not a
-free-form model paragraph. Full `.rhl` narrative facts and the Phase K reader
-remain planned. `rheo-agent` remains a separate impure harness for action plans,
-sandbox execution, observations, and trace learning.
+free-form model paragraph.
+
+**Candidate reader (K1).** `rheo-read` loads local WordNet 3.1 and VerbNet 3.3,
+expands relation cues through synsets and classes, and proposes noun-phrase
+n-grams. On held-out Hiley pages 6–10 it reaches **11/11 candidate recall**;
+the exact gate admits only source-attested rows with **admission precision
+1.0000** and **spans 12/12**. Candidate precision is 0.0094 by design: high
+recall, exact gate. WordNet contributes 41 candidates and VerbNet 452 in the
+measured run. Full `.rhl` narrative facts and K2 role mapping remain planned.
+`rheo-agent` remains a separate impure harness for action plans, sandbox
+execution, observations, and trace learning.
 
 Output is a proof tree with spans:
 

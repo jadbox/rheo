@@ -4,7 +4,9 @@
 //! questions declared by a document profile. Every row carries a page or a
 //! method. The answer is a table plus caveats, not a free-form paragraph.
 
-use crate::candidates::{Attestation, Candidate, CandidateSource, GateDecision, gate, normalize};
+use rheo_reason::candidates::{
+    Attestation, Candidate, CandidateSource, GateDecision, gate, normalize,
+};
 use rheo_reason::json::Json;
 use rheo_reason::realize::realize_answer;
 use rheo_reason::translator::Lexicon;

@@ -17,8 +17,6 @@
 
 #[path = "rheo-llm/ask.rs"]
 mod ask;
-#[path = "rheo-llm/candidates.rs"]
-mod candidates;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
