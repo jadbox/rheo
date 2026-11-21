@@ -60,6 +60,13 @@ in the base and `Predicted`/`Inferred` in the branch according to its support.
 **Executable check:** `tests/branch.rs::html5_anchor_cannot_contain_itself`,
 using `tests/gold/html5-a.rhl`.
 
+**Certificate check.** Save and independently verify the closed model:
+
+```bash
+rheo-llm rheom tests/gold/html5-a.rhl -o /tmp/html5-a.rheom
+rheo-llm check /tmp/html5-a.rheom
+```
+
 ## Why this is the pragmatic demo
 
 - Real technical prose with exact page citations.
@@ -134,4 +141,5 @@ contract, not open-domain English. See
 - Branch `violates(a, a)` is `Predicted`, never `Observed`.
 - Retraction by span rederives and matches a from-scratch rebuild.
 - `audit` reports zero unresolved spans and explicit contradictions only.
+- `check` accepts the saved `.rheom`; a tampered step or hash fails.
 - The proof cites `html5:p15` for the interactive-content rule.

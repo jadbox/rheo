@@ -13,8 +13,10 @@ pub mod aliases;
 pub mod canonical;
 pub mod compaction;
 pub mod complex;
+pub mod json;
 pub mod proof;
 pub mod reason;
+pub mod rheom;
 pub mod syntax;
 pub mod translator;
 

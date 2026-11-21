@@ -8,7 +8,7 @@ use crate::canonical::GroundAtom;
 use crate::syntax::{Alias, Atom, Rule, Term};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TermAliases {
     canonical: BTreeMap<String, String>,
     edges: Vec<Alias>,

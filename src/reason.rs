@@ -86,11 +86,11 @@ pub struct Knowledge {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SeedFact {
-    atom: GroundAtom,
-    span: Span,
-    interval: Interval,
-    tier: Tier,
+pub(crate) struct SeedFact {
+    pub(crate) atom: GroundAtom,
+    pub(crate) span: Span,
+    pub(crate) interval: Interval,
+    pub(crate) tier: Tier,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +141,34 @@ pub enum Answer {
 }
 
 impl Knowledge {
+    pub(crate) fn seeds(&self) -> &[SeedFact] {
+        &self.seeds
+    }
+
+    pub(crate) fn rules(&self) -> &[CanonicalRule] {
+        &self.rules
+    }
+
+    /// Rebuild a knowledge snapshot from serialized parts. Used by `.rheom`;
+    /// the caller has already verified structure and hashes.
+    pub(crate) fn from_snapshot(
+        complex: Complex,
+        proofs: ProofGraph,
+        aliases: TermAliases,
+        stats: Stats,
+        seeds: Vec<SeedFact>,
+        rules: Vec<CanonicalRule>,
+    ) -> Self {
+        Self {
+            complex,
+            proofs,
+            aliases,
+            stats,
+            seeds,
+            rules,
+        }
+    }
+
     /// Answer after the discourse, where open facts still hold and bounded
     /// intervals have expired.
     pub fn answer(&self, query: &GroundAtom) -> Answer {

@@ -1,7 +1,7 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and scaffold (2026-11-20). This is the authoritative
-design for `rheo-llm`. The current code implements the measured R0–R6 baseline;
+**Status:** v0.1 design and measured baseline (2026-11-21). This is the authoritative
+design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
 > **One complex, two projections, one order, one ledger.**
@@ -29,13 +29,15 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Open-query table path | Implemented (`Knowledge::query`) |
 | Lazy/SLG solver | Deferred (R4.1; the finite closure is the table) |
 | Geometric PGA bridge | **Falsified and deleted (R5)** |
-| `check`/`--json` serialized certificates | Planned (R7) |
+| `.rheom` certificate round-trip | Implemented (R7); byte-identical, tamper-tested |
+| `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
 | Persistent branch page sharing | Planned (R3.2) |
 | Translator contract and gold corpus | Implemented baseline (R6) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
+| Release benchmark, 10k two-hop | parse **8.2–8.5 ms**, closure **100.6–105.9 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 
 ---
 
@@ -391,11 +393,10 @@ Answer = Proven { tier, certificate, spans }
 `Unknown` is an outcome, not a fact label. A stale observed fact is still
 observed.
 
-The scaffold implements `Proven`, `Unknown`, `Contradiction`, intervals,
-`--as-of`, `audit`, semi-naive closure, and a structural proof DAG. It does
-**not** yet implement `check`, retraction, or tabled query search (R4). The
-scaffold's `Unknown` names the missing atom; naming the rules that would have
-used it is R1.
+The engine implements `Proven`, `Unknown`, `Contradiction`, intervals,
+`--as-of`, `audit`, semi-naive closure, retraction, branches, a structural proof
+DAG, and the R7 `check` verifier. The scaffold's `Unknown` names the missing
+atom; naming the rules that would have used it is R1. Tabled query search is R4.1.
 
 **Contradiction.** A point query returns `Contradiction` only when both
 orientations are valid at the query span. The same atom at different intervals
@@ -415,7 +416,8 @@ chosen in canonical order. Two runs on the same input produce byte-identical
 output and the same `state_hash` and `proof_hash`. Span ordinals are a runtime
 query index; state, pointwise, and proof hashes use the stable **source labels**,
 so a retraction and a fresh rebuild with renumbered spans compare equal. FNV-1a
-is the current hash; BLAKE3 is the R7 format decision.
+is the current hash and the `.rheom` snapshot hash. BLAKE3 is a later hardening
+decision, not an R7 requirement.
 
 The term co-occurrence graph (`Adjacency`) is a retrieval index over terms. It
 is not a second knowledge graph and it carries no truth; the complex is the
@@ -464,34 +466,46 @@ support set grows. A score never overrides an observed contradiction.
 
 ## 8. Proof certificates
 
-Every derived atom carries one canonical certificate:
+A certificate is a deterministic `.rheom` snapshot of the closed model. The
+format carries spans, aliases, seeds, canonical rules, facts, proof nodes, roots,
+tiers, intervals, and the declared `state_hash`, `pointwise_hash`, and
+`proof_hash`. The full line grammar is in
+[`decisions/0006-rheom-format.md`](./decisions/0006-rheom-format.md).
 
 ```text
-Certificate {
-  conclusion: AtomId,
-  rule: RuleId,
-  bindings: [(VarId, TermId)],
-  premises: [CertificateId],
+ProofNode {
+  atom: GroundAtom,
+  support: Fact(span) | Rule { rule, premises, span },
   interval: Interval,
-  spans: [Span],
-  hash: u64,          // BLAKE3 when the format lands (R7)
+  tier: Observed | Inferred | Predicted,
 }
 ```
 
-The R7 verifier `rheo-llm check <certificate>` re-runs every step against the
-rule schema and the premise set. A tampered certificate fails. An answer without
-a certificate is not an answer. The proof DAG is acyclic by construction: a
-premise is always added before the conclusion, so verification is one pass.
+The R7 verifier `rheo-llm check <snapshot>` checks:
+
+1. the proof DAG is topological, every premise exists, and every conclusion
+   interval is contained in every premise interval;
+2. each rule step matches the rule head and body under one consistent
+   substitution, with a bijection between body literals and premises;
+3. each fact node matches a seed, and its tier is the join of those seeds;
+4. each rule-node tier is `Predicted` iff a premise support is `Predicted`,
+   otherwise `Inferred`;
+5. every complex interval has a root, and every atom is alias-canonical;
+6. the declared state, pointwise, and proof hashes match the recomputed values.
+
+A tampered step fails even when the header hashes are recomputed to match; a
+different valid proof with matching hashes is accepted as an alternate
+certificate. An answer without a certificate is not an answer. The proof DAG is
+acyclic by construction: a premise is always added before the conclusion, so
+structural verification is one pass.
 
 **Interval containment.** A rule's conclusion interval must be a subset of
 every premise's interval. If a premise is valid only on `[a, b)` and the
 conclusion claims validity outside it, the certificate is invalid. This is the
 temporal analogue of the acyclic check, and it is a standing gate for R3.
 
-The scaffold's `ProofGraph` is a structural DAG with a tree renderer, a
-topological verifier, and the interval-containment check. It does not yet
-serialize a certificate or expose a `check` command; R7 adds the independent
-verifier and the certificate format.
+The snapshot is not a source dump: `check` does not re-run the closure or read
+the book. It verifies the claimed ledger.
 
 ---
 
@@ -539,9 +553,13 @@ cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
 cargo run -- examples/sign.rhl --stats
 cargo run -- examples/contradiction.rhl
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
-cargo run -- audit examples/temporal.rhl
+cargo run -- audit examples/temporal.rhl --json
 cargo run -- retract examples/subsumption.rhl --span a
 cargo run -- examples/branch.rhl --stats   # Predicted seeds and derivations
+cargo run -- examples/sign.rhl -p "sign(bob, treaty)" --json --proof
+cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
+cargo run -- check /tmp/sign.rheom --json
+scripts/bench.sh --facts 10000 --samples 1000
 ```
 
 Output is a proof tree with spans:
@@ -559,8 +577,11 @@ answers at that boundary; `audit <file>` verifies every proof node and scans
 interval-overlap contradictions; `retract <file> --span <src>` removes every
 observed fact/valid at that span, over-deletes the affected predicate slice,
 and rederives. `assume @src("branch") ...` marks a Predicted seed; the branch
-API is library-only. Planned: `whatif`, `ingest`, `--json`, `--proof`, `check`,
-and a REPL. The REPL is cheap once the engine is exact; it is not the risk.
+API is library-only. `rheom` writes a certificate; `check` verifies one
+independently; `--json` is machine-readable and `--proof` adds rendered trees.
+`rheo-bench` emits machine, command, commit, hashes, and p50/p95/p99 timings. Planned:
+`whatif`, `ingest`, and a REPL. The REPL is cheap once the engine is exact; it
+is not the risk.
 
 ---
 
@@ -594,9 +615,13 @@ The project is revised or rejected if any of these fails:
     its premise intervals, or a lawful update is reported as a contradiction.
 14. **Translator budget collapse.** An end-to-end accuracy number is reported
     without separating translator precision/recall from engine accuracy.
-15. **Refusal coercion.** A clause outside the fragment is coerced into a guess
+15. **Certificate theater.** A `check` that only compares a hash to itself, or a
+    snapshot that loses a span, tier, or rule step, is not a certificate. `check`
+    must re-verify the rule steps and supports; a tampered step must fail even
+    when the header is recomputed.
+16. **Refusal coercion.** A clause outside the fragment is coerced into a guess
     instead of being refused with a span and a reason.
-16. **Counterfactual contamination.** A branch mutates the base, or a branch-only
+17. **Counterfactual contamination.** A branch mutates the base, or a branch-only
     fact is labelled `Observed`.
 
 The corpus and the R-ladder are in [`testing.md`](./testing.md) and

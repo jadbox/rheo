@@ -15,6 +15,7 @@ not "the relevant sections".**
 - [`docs/decisions/0003-materialized-table.md`](./docs/decisions/0003-materialized-table.md) — the finite closure is the table; SLG is deferred.
 - [`docs/decisions/0004-geometric-bridge-falsified.md`](./docs/decisions/0004-geometric-bridge-falsified.md) — R5 measured and deleted; do not revive without a win.
 - [`docs/decisions/0005-translator-gold.md`](./docs/decisions/0005-translator-gold.md) — the translator is exact, lexicon-driven, and measured on a 300-record gold; unknown terms refuse.
+- [`docs/decisions/0006-rheom-format.md`](./docs/decisions/0006-rheom-format.md) — `.rheom` v1, the independent checker, and the tamper model.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
@@ -96,6 +97,10 @@ This section is the standing review rule for every reasoner change.
 10. **One logic, one algebra.** The fragment is Datalog-shaped; Prolog/Scryer is
    an oracle, `egg` is a lab experiment, and `rheo-algebra` is the one GA layer.
    Do not add a second execution model or a second algebra.
+11. **A certificate is checked, not trusted.** `.rheom` carries the closed
+   model and its hashes. `check` verifies every rule step, support, tier,
+   interval, root, and hash without re-running the closure. A tampered step
+   must fail even when the header is recomputed.
 
 ## Working method
 

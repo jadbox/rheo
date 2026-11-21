@@ -102,20 +102,19 @@ The scaffold is a vertical slice, not the R1 gate.
 - Lazy/SLG query path for streaming ingest (R4.1); the finite closure is the
   table.
 - BM25/BFS retrieval controls and peak-RSS measurement (R4.1).
-- Certificate `check` command; `--json`; `--proof`.
 
 ## The ladder
 
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table query met; serialized check R7; lazy SLG R4.1 |
+| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table query/certificate check met; lazy SLG and peak RSS R4.1 |
 | **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table query met; retrieval/SLG R4.1 |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
 | **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. Open-domain model R6.1 |
-| **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | Planned |
+| **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
 stop; the algebraic superstructure will not save it.
@@ -169,10 +168,10 @@ any non-terminating program accepted by the fragment.
 **Open**
 
 - [x] Open-query table path (R4); lazy/SLG deferred to R4.1.
-- [ ] Dense-join index: 1k two-body join is ~141 ms in the test profile.
-- [ ] `rheo-llm check <certificate>` independent verifier (R7).
-- [ ] Retraction: over-delete + rederive; state hash equality (R3).
-- [ ] `--json` output.
+- [x] Dense-join index: 1k two-body join 12–19 ms (R4).
+- [x] `rheo-llm check <certificate>` independent verifier (R7).
+- [x] Retraction: over-delete + rederive; state hash equality (R3).
+- [x] `--json` output and `--proof` query rendering.
 - [ ] Peak-RSS measurement for the 10k corpus.
 
 **Gate.** Gold closure exact; 100% `Unknown` on queries whose only support is
@@ -412,7 +411,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 54 unit + 34 integration tests pass.
+closure hash unchanged; 58 unit + 50 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -475,21 +474,61 @@ maps; a changed definition that leaves the schema/answer unchanged; a paraphrase
 that changes the predicate; a silently dropped qualifier; any similarity
 fallback.
 
-## Next experiment — R7 format and certificate check
+## Completed — R7 certificate format and checker
 
-**Goal.** `.rheom` round-trip, `check`, `--json`/`--proof`, and a reproducible
-benchmark harness.
+**Result.** `.rheom` v1 is a deterministic line snapshot of spans, aliases,
+seeds, canonical rules, facts, proof nodes, roots, tiers, and intervals. It does
+not re-emit the source. `rheo-llm rheom` writes it; `rheo-llm check` verifies it
+without re-running the closure. `--json` and `--proof` cover query, audit,
+retract, rheom, and check output. `rheo-bench` emits machine, command, commit, hashes,
+and p50/p95/p99 timings.
+
+**Verifier.** `check` validates the topological DAG, interval containment, rule
+head/body matching under one substitution with a premise bijection, fact-seed
+tiers, rule-node tiers, root completeness, alias canonicality, and the declared
+state/pointwise/proof hashes. A tampered rule, span, tier, or hash fails even
+when the header is recomputed to match the tampered body; a different valid
+proof with matching hashes is accepted as an alternate certificate.
+
+**Evidence.**
+
+- `tests/rheom.rs`: **12** tests — byte-identical round-trips for sign, aliases,
+  temporal, subsumption, contradiction, a mixed Predicted/Inferred branch, a
+  retraction, duplicate supports, and a 1k-fact snapshot; loaded snapshots
+  answer and query the same; tampered rule/span/tier/hash failures; malformed
+  counts and missing `end`; CLI write/check.
+- `tests/smoke.rs`: `--json` proven/unknown results, `--proof`, stats hashes.
+- `tests/audit.rs`: clean and contradictory JSON audits.
+- `tests/benchmark.rs`: machine/commit/hash/percentile fields; deterministic
+  hashes across runs.
+- Release 10k two-hop: **parse 8.2–8.5 ms, closure 100.6–105.9 ms, open p95
+  359–474 ns, point p95 554–702 ns**; `state_hash d0b5182dc2fb997a`,
+  `pointwise_hash d6cdff912df58a03`, `proof_hash 2421a08a6d488c0a`.
+- `cargo test`: **58 unit + 50 integration** pass.
+
+**Record.** `docs/decisions/0006-rheom-format.md`.
+
+**Falsifier.** A round-trip that changes the hash or loses a span; a certificate
+that cannot be checked; a tampered step that passes; a benchmark without the
+machine, command, or hashes.
+
+## Next experiment — R4.1 retrieval and lazy SLG
+
+**Goal.** Choose a retrieval/lazy path by measurement, not by preference.
 
 **Steps**
 
-1. Serialize the complex, proof DAG, spans, aliases, and tiers to `.rheom`;
-   reload byte-identically and re-verify every proof.
-2. Add `check` and `--json` output; keep the human proof tree.
-3. Add the benchmark harness with machine, command, hash, and p50/p95/p99.
-4. Gate: round-trip hash; every certificate checks; reproducible benchmark.
+1. Add BM25 over clause text and graph BFS as controls on a fixed query set.
+2. Add a lazy/streaming query path for query-first ingest; compare against the
+   materialized table on p50/p95/p99, recall, and peak RSS.
+3. Keep the table path for finite closures; keep a lazy path only where it
+   Pareto-improves (latency, recall, or memory).
+4. Gate: no closure-hash change on the table path; report p50/p95/p99, recall,
+   and peak RSS with the machine and command.
 
-**Falsifier.** A round-trip that changes the hash or loses a span; a certificate
-that cannot be checked; a benchmark without the machine and command.
+**Falsifier.** A retrieval path that is slower or lower-recall without a memory
+win; a lazy path that duplicates the table with no measured benefit; an
+unreported peak RSS.
 
 ## Demo target — counterfactual compliance audit
 
@@ -582,6 +621,7 @@ version:
 | 2026-11-20 | R4 scale/table landed: predicate/argument index, delta-first join, `Knowledge::query` open table. **1k join 12–19 ms; 10k join 112–130 ms; open-query p95 0.42–0.50 µs**; closure hash unchanged. `cargo test`: **47 unit + 27 integration** pass. |
 | 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
 | 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity: `violates(a,a)` is `Unknown` under `direct`, `Inferred` under `transitive`. `cargo test`: **54 unit + 34 integration** pass. |
+| 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 8.2–8.5 ms, closure 100.6–105.9 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 
@@ -595,8 +635,8 @@ version:
    synthetic corpora? Recommended: start with the HTML5 reference; OCR later.
 4. **ZIM.** Download the full 2.75 GB top_nopic, or start with a small topical
    ZIM? Recommended: no download until the synthetic and book gates are green.
-5. **Format.** Start with a deterministic JSON/`serde` `.rheom`; mmap only if a
-   measured load-time gate demands it.
+5. **Format.** `.rheom` v1 is a deterministic line protocol, not `serde` JSON;
+   mmap and BLAKE3 wait for a measured need.
 
 ## Do not
 

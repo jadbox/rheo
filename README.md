@@ -8,8 +8,9 @@ answers multi-hop queries with a checkable proof and source spans, and returns
 has no learned weights and no next-token distribution.
 
 **Status:** v0.1 baseline. The flat reasoner, intervals, retraction, branches,
-scale join, and the closed-lexicon translator gold are measured; R7
-certificates and the open items are in [`tasks.md`](./tasks.md).
+scale join, `.rheom` certificates, `check`, JSON/proof output, the benchmark, and
+the closed-lexicon translator gold are measured. Open items are in
+[`tasks.md`](./tasks.md).
 
 ## Quick start
 
@@ -17,8 +18,15 @@ certificates and the open items are in [`tasks.md`](./tasks.md).
 cd ~/github/jadbox/implicate_order/rheo-llm
 cargo test
 
+# R7: write a certificate, then verify it independently.
+cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
+cargo run -- check /tmp/sign.rheom --json
+
 # R6 translator: 300-record gold, P/R/F1 plus refusals and spans.
 cargo test --test translator -- --nocapture
+
+# Reproducible scale report: machine, command, hashes, percentiles.
+scripts/bench.sh --facts 10000 --samples 1000
 
 cargo run -- examples/sign.rhl
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
@@ -95,7 +103,7 @@ One complex, two projections, one order, one ledger:
 - **Two projections in principle:** `Q = 0` symbolic incidence is the engine;
   the `Q = g` geometric bridge was measured and deleted (R5).
 - **One order:** the discourse span, with validity intervals.
-- **One ledger:** tier, support set, and a checkable certificate.
+- **One ledger:** tier, support set, and a checkable `.rheom` certificate.
 
 Read [`docs/whitepaper.md`](./docs/whitepaper.md) for the full design,
 [`docs/philosophy.md`](./docs/philosophy.md) for the inherited ontology, and
@@ -109,13 +117,16 @@ src/canonical.rs   ground atoms, canonical keys, stable hashes
 src/complex.rs     fact set, tiers, spans, term graph
 src/proof.rs       proof DAG, renderer, verifier
 src/reason.rs      closure and answers
+src/rheom.rs       deterministic .rheom certificate writer/parser/verifier
+src/json.rs        dependency-free JSON writer for --json
 src/translator.rs  lexicon/schema translator (R6; separate from the engine)
 src/bin/rheo-llm.rs
+src/bin/rheo-bench.rs  reproducible benchmark
 examples/          small .rhl programs
 tests/             integration tests and gold fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
-scripts/           corpus preparation and gold generation
+scripts/           corpus preparation, gold generation, benchmark wrapper
 corpora/lexicon/   committed translator lexicon (R6)
 corpora/text/      local, git-ignored source text
 ```

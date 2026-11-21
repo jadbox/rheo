@@ -1,6 +1,6 @@
 # Testing plan
 
-**Status:** v0.1 (2026-11-20). Start synthetic; add books when the flat reasoner
+**Status:** v0.1 (2026-11-21). Start synthetic; add books when the flat reasoner
 is exact; add the ZIM only for scale. A corpus never becomes a gate by being
 large.
 
@@ -27,9 +27,10 @@ cargo test
 
 Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,
-determinism, CLI exit codes, `--as-of`, and `audit`.
+determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
+output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **54 unit + 34 integration**
+A gate is a test with a recorded number. Current: **58 unit + 50 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -56,6 +57,8 @@ Minimum set:
 | `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
+| `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
+| `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
 | `spans.rhl` | Every fact/rule cites a source span. |
@@ -212,6 +215,33 @@ page footer.
 Downloaded lexical resources live under
 [`training/`](../training/README.md); WordNet 3.1, Open English WordNet, and
 VerbNet are scripted, while FrameNet and SemLink are manual.
+
+## Certificates and benchmark (R7)
+
+`.rheom` v1 is a deterministic line snapshot of the closed model, not the source.
+`rheo-llm check` verifies:
+
+- the topological proof DAG and interval containment;
+- each rule step against its canonical head/body with a premise bijection;
+- fact nodes against seeds, seed tiers, and rule-node tiers;
+- root completeness, alias canonicality, and support spans/intervals;
+- the declared `state_hash`, `pointwise_hash`, and `proof_hash`.
+
+A tampered rule, span, tier, or hash fails even when the header is recomputed to
+match the tampered body. `tests/rheom.rs` covers twelve cases, including branch/retraction snapshots,
+loaded answer/query parity, and a 1k-fact round-trip. The full format and tamper model are in
+[`decisions/0006-rheom-format.md`](./decisions/0006-rheom-format.md).
+
+`rheo-bench` is the reproducible harness:
+
+```bash
+scripts/bench.sh --facts 10000 --samples 1000
+```
+
+It emits one JSON object with `machine`, `command`, `commit`, `state_hash`,
+`pointwise_hash`, `proof_hash`, `parse_ms`, `closure_ms`, and
+`open_*`/`point_*` p50/p95/p99 nanoseconds. Release 10k two-hop:
+**parse 8.2–8.5 ms, closure 100.6–105.9 ms, open p95 359–474 ns, point p95 554–702 ns**.
 
 ## Geometric bridge (R5, falsified)
 

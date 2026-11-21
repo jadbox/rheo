@@ -25,6 +25,15 @@ impl Tier {
         self.max(other)
     }
 
+    pub fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "predicted" => Some(Self::Predicted),
+            "inferred" => Some(Self::Inferred),
+            "observed" => Some(Self::Observed),
+            _ => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Predicted => "predicted",
@@ -166,6 +175,17 @@ impl Complex {
                 true
             }
         }
+    }
+
+    /// Replace a fact's support as a unit. Used by the `.rheom` reader; the
+    /// caller has already validated the support vectors.
+    pub(crate) fn insert_support(
+        &mut self,
+        atom: GroundAtom,
+        support: FactSupport,
+    ) -> Option<FactSupport> {
+        self.index_atom(&atom);
+        self.facts.insert(atom, support)
     }
 
     /// The interval on which `atom` is valid at `as_of`, if any.

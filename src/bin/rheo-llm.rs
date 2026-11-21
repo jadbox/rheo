@@ -3,11 +3,17 @@
 //! v0.1:
 //!   rheo-llm <file.rhl> -p "sign(bob, treaty)"
 //!   rheo-llm <file.rhl> -p "unsigned(treaty)" --as-of ch1:p14
-//!   rheo-llm <file.rhl> --stats
+//!   rheo-llm <file.rhl> --stats [--json]
 //!   rheo-llm <file.rhl>            # answers the `query` lines
+//!   rheo-llm audit <file.rhl> [--json]
+//!   rheo-llm retract <file.rhl> --span <src> [--json]
+//!   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
+//!   rheo-llm check <file.rheom> [--json]
 //!
-//! Exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error.
+//! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
+use rheo_llm::json::Json;
+use rheo_llm::rheom::{parse_rheom, write_rheom};
 use rheo_llm::{Answer, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program};
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -24,11 +30,12 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("audit") {
-        return audit_command(&args[1..]);
-    }
-    if args.first().map(String::as_str) == Some("retract") {
-        return retract_command(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("audit") => return audit_command(&args[1..]),
+        Some("retract") => return retract_command(&args[1..]),
+        Some("rheom") => return rheom_command(&args[1..]),
+        Some("check") => return check_command(&args[1..]),
+        _ => {}
     }
     if args.is_empty() {
         print_help();
@@ -39,6 +46,8 @@ fn run() -> Result<ExitCode, String> {
     let mut query: Option<String> = None;
     let mut as_of_source: Option<String> = None;
     let mut stats = false;
+    let mut json = false;
+    let mut proof = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -48,6 +57,14 @@ fn run() -> Result<ExitCode, String> {
             }
             "--stats" => {
                 stats = true;
+                index += 1;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--proof" => {
+                proof = true;
                 index += 1;
             }
             "-p" => {
@@ -96,13 +113,6 @@ fn run() -> Result<ExitCode, String> {
         usize::MAX
     };
 
-    if stats {
-        print_stats(&knowledge);
-    }
-    if let Some(source) = &as_of_source {
-        println!("as of @src(\"{source}\")");
-    }
-
     let queries: Vec<GroundAtom> = if let Some(query) = query {
         vec![ground_query(&query)?]
     } else {
@@ -117,6 +127,38 @@ fn run() -> Result<ExitCode, String> {
         }
         out
     };
+
+    if json {
+        let mut fields = vec![
+            ("file", Json::string(&path)),
+            (
+                "as_of",
+                as_of_source.as_ref().map_or(Json::Null, Json::string),
+            ),
+        ];
+        let mut exit = 0u8;
+        let mut results = Vec::new();
+        for query in &queries {
+            let (value, code) = answer_json(&knowledge, query, as_of, proof);
+            results.push(value);
+            exit = exit.max(code);
+        }
+        if stats || queries.is_empty() {
+            fields.push(("stats", stats_json(&knowledge)));
+        }
+        if !queries.is_empty() {
+            fields.push(("results", Json::Array(results)));
+        }
+        println!("{}", Json::object(fields).render());
+        return Ok(ExitCode::from(exit));
+    }
+
+    if stats {
+        print_stats(&knowledge);
+    }
+    if let Some(source) = &as_of_source {
+        println!("as of @src(\"{source}\")");
+    }
 
     if queries.is_empty() {
         if !stats {
@@ -150,25 +192,164 @@ fn run() -> Result<ExitCode, String> {
     Ok(ExitCode::from(exit))
 }
 
+fn answer_json(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, proof: bool) -> (Json, u8) {
+    match knowledge.answer_at(query, as_of) {
+        Answer::Proven { tier, root } => {
+            let mut fields = vec![
+                ("query", Json::string(query.key())),
+                ("status", Json::string("proven")),
+                ("tier", Json::string(tier.label())),
+                ("root", Json::number(root)),
+            ];
+            if proof {
+                fields.push(("proof", Json::string(knowledge.proofs.render(root))));
+            }
+            (Json::object(fields), 0)
+        }
+        Answer::Unknown { missing } => (
+            Json::object(vec![
+                ("query", Json::string(query.key())),
+                ("status", Json::string("unknown")),
+                ("missing", Json::string(missing.key())),
+            ]),
+            1,
+        ),
+        Answer::Contradiction { positive, negative } => {
+            let mut fields = vec![
+                ("query", Json::string(query.key())),
+                ("status", Json::string("contradiction")),
+                ("positive", Json::number(positive)),
+                ("negative", Json::number(negative)),
+            ];
+            if proof {
+                fields.push((
+                    "positive_proof",
+                    Json::string(knowledge.proofs.render(positive)),
+                ));
+                fields.push((
+                    "negative_proof",
+                    Json::string(knowledge.proofs.render(negative)),
+                ));
+            }
+            (Json::object(fields), 2)
+        }
+    }
+}
+
+fn stats_json(knowledge: &Knowledge) -> Json {
+    let stats = &knowledge.stats;
+    Json::object(vec![
+        ("facts", Json::number(stats.facts)),
+        ("observed", Json::number(stats.observed)),
+        ("inferred", Json::number(stats.inferred)),
+        ("predicted", Json::number(stats.predicted)),
+        ("rules", Json::number(stats.rules)),
+        ("raw_rules", Json::number(stats.raw_rules)),
+        ("subsumed_rules", Json::number(stats.subsumed_rules)),
+        ("declared_facts", Json::number(stats.declared_facts)),
+        ("observed_atoms", Json::number(stats.observed_atoms)),
+        ("raw_body_literals", Json::number(stats.raw_body_literals)),
+        (
+            "canonical_body_literals",
+            Json::number(stats.canonical_body_literals),
+        ),
+        ("alias_edges", Json::number(stats.alias_edges)),
+        ("merged_terms", Json::number(stats.merged_terms)),
+        ("iterations", Json::number(stats.iterations)),
+        ("term_components", Json::number(stats.term_components)),
+        ("elapsed_ms", Json::float(stats.elapsed_ms)),
+        (
+            "state_hash",
+            Json::string(format!("{:016x}", knowledge.state_hash())),
+        ),
+        (
+            "pointwise_hash",
+            Json::string(format!("{:016x}", knowledge.pointwise_hash())),
+        ),
+        (
+            "proof_hash",
+            Json::string(format!("{:016x}", knowledge.proof_hash())),
+        ),
+    ])
+}
+
 fn audit_command(args: &[String]) -> Result<ExitCode, String> {
-    if args.iter().any(|value| value == "-h" || value == "--help") {
-        println!("usage: rheo-llm audit <file.rhl>");
-        return Ok(ExitCode::SUCCESS);
+    let mut json = false;
+    let mut path: Option<String> = None;
+    for value in args {
+        match value.as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm audit <file.rhl> [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--json" => json = true,
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`audit` accepts one file".to_string());
+                }
+                path = Some(value.to_string());
+            }
+        }
     }
-    let path = args
-        .first()
-        .ok_or_else(|| "`audit` requires a file".to_string())?;
-    if args.len() > 1 {
-        return Err("`audit` accepts one file".to_string());
-    }
-    let input = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let path = path.ok_or_else(|| "`audit` requires a file".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
     let knowledge = evaluate(&program)?;
-    knowledge
-        .proofs
-        .verify()
-        .map_err(|error| format!("proof audit failed: {error}"))?;
+    if let Err(error) = knowledge.proofs.verify() {
+        let message = format!("proof audit failed: {error}");
+        if json {
+            println!(
+                "{}",
+                Json::object(vec![
+                    ("ok", Json::Bool(false)),
+                    ("file", Json::string(&path)),
+                    ("error", Json::string(message)),
+                ])
+                .render()
+            );
+            return Ok(ExitCode::from(3));
+        }
+        return Err(message);
+    }
     let contradictions = knowledge.complex.contradictions();
+
+    if json {
+        let contradiction_json = contradictions
+            .iter()
+            .map(|contradiction| {
+                Json::object(vec![
+                    ("atom", Json::string(contradiction.atom.key())),
+                    ("positive", Json::string(contradiction.positive.to_string())),
+                    ("negative", Json::string(contradiction.negative.to_string())),
+                ])
+            })
+            .collect();
+        println!(
+            "{}",
+            Json::object(vec![
+                ("ok", Json::Bool(contradictions.is_empty())),
+                ("file", Json::string(&path)),
+                ("facts", Json::number(knowledge.stats.facts)),
+                ("observed", Json::number(knowledge.stats.observed)),
+                ("inferred", Json::number(knowledge.stats.inferred)),
+                ("predicted", Json::number(knowledge.stats.predicted)),
+                ("rules", Json::number(knowledge.stats.rules)),
+                ("proof_nodes", Json::number(knowledge.proofs.len())),
+                ("aliases", Json::number(knowledge.stats.alias_edges)),
+                ("merged_terms", Json::number(knowledge.stats.merged_terms)),
+                ("contradictions", Json::Array(contradiction_json)),
+            ])
+            .render()
+        );
+        return Ok(if contradictions.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(2)
+        });
+    }
 
     println!("audit: {path}");
     println!(
@@ -218,15 +399,20 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn retract_command(args: &[String]) -> Result<ExitCode, String> {
-    if args.iter().any(|value| value == "-h" || value == "--help") {
-        println!("usage: rheo-llm retract <file.rhl> --span <src>");
-        return Ok(ExitCode::SUCCESS);
-    }
+    let mut json = false;
     let mut path: Option<String> = None;
     let mut span: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm retract <file.rhl> --span <src> [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
             "--span" => {
                 let value = args
                     .get(index + 1)
@@ -253,6 +439,47 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     let mut knowledge = evaluate(&program)?;
     let retraction = knowledge.retract_span(&span)?;
 
+    if json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("ok", Json::Bool(true)),
+                ("file", Json::string(&path)),
+                ("span", Json::string(&span)),
+                ("retracted", Json::number(retraction.retracted)),
+                (
+                    "affected_predicates",
+                    Json::Array(
+                        retraction
+                            .affected_predicates
+                            .iter()
+                            .map(Json::string)
+                            .collect()
+                    )
+                ),
+                (
+                    "deleted_inferred",
+                    Json::number(retraction.deleted_inferred)
+                ),
+                ("facts", Json::number(knowledge.stats.facts)),
+                ("observed", Json::number(knowledge.stats.observed)),
+                ("inferred", Json::number(knowledge.stats.inferred)),
+                ("predicted", Json::number(knowledge.stats.predicted)),
+                (
+                    "state_hash",
+                    Json::string(format!("{:016x}", knowledge.state_hash()))
+                ),
+                (
+                    "pointwise_hash",
+                    Json::string(format!("{:016x}", knowledge.pointwise_hash()))
+                ),
+                ("elapsed_ms", Json::float(retraction.elapsed_ms)),
+            ])
+            .render()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+
     println!("retract: {path} @src(\"{span}\")");
     println!("retracted: {}", retraction.retracted);
     println!(
@@ -271,6 +498,183 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
     println!("retraction: {:.2} ms", retraction.elapsed_ms);
     Ok(ExitCode::SUCCESS)
+}
+
+fn rheom_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut json = false;
+    let mut path: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "-o" | "--output" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`-o` requires a path".to_string())?;
+                output = Some(value.clone());
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`rheom` accepts one input file".to_string());
+                }
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`rheom` requires a file".to_string())?;
+    if json && output.is_none() {
+        return Err("`rheom --json` requires `-o`".to_string());
+    }
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
+    let knowledge = evaluate(&program)?;
+    let encoded = write_rheom(&knowledge)?;
+    if let Some(output) = output {
+        std::fs::write(&output, &encoded).map_err(|error| format!("{output}: {error}"))?;
+        if json {
+            println!(
+                "{}",
+                Json::object(vec![
+                    ("ok", Json::Bool(true)),
+                    ("file", Json::string(&path)),
+                    ("output", Json::string(&output)),
+                    ("bytes", Json::number(encoded.len())),
+                    ("facts", Json::number(knowledge.stats.facts)),
+                    ("proof_nodes", Json::number(knowledge.proofs.len())),
+                    (
+                        "state_hash",
+                        Json::string(format!("{:016x}", knowledge.state_hash()))
+                    ),
+                    (
+                        "proof_hash",
+                        Json::string(format!("{:016x}", knowledge.proof_hash()))
+                    ),
+                ])
+                .render()
+            );
+        } else {
+            println!(
+                "rheom: {path} -> {output} ({} bytes, {} facts, {} proof nodes)",
+                encoded.len(),
+                knowledge.stats.facts,
+                knowledge.proofs.len()
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    print!("{encoded}");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn check_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut json = false;
+    let mut path: Option<String> = None;
+    for value in args {
+        match value.as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm check <file.rheom> [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--json" => json = true,
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`check` accepts one file".to_string());
+                }
+                path = Some(value.to_string());
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`check` requires a file".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    match parse_rheom(&input) {
+        Ok(rheom) => match rheom.verify() {
+            Ok(()) => {
+                if json {
+                    println!(
+                        "{}",
+                        Json::object(vec![
+                            ("ok", Json::Bool(true)),
+                            ("file", Json::string(&path)),
+                            ("facts", Json::number(rheom.knowledge.stats.facts)),
+                            ("proof_nodes", Json::number(rheom.knowledge.proofs.len())),
+                            (
+                                "state_hash",
+                                Json::string(format!("{:016x}", rheom.state_hash))
+                            ),
+                            (
+                                "pointwise_hash",
+                                Json::string(format!("{:016x}", rheom.pointwise_hash))
+                            ),
+                            (
+                                "proof_hash",
+                                Json::string(format!("{:016x}", rheom.proof_hash))
+                            ),
+                        ])
+                        .render()
+                    );
+                } else {
+                    println!("check: {path}");
+                    println!("format: rheom 1");
+                    println!("facts: {}", rheom.knowledge.stats.facts);
+                    println!("proof nodes: {}", rheom.knowledge.proofs.len());
+                    println!("state hash: {:016x}", rheom.state_hash);
+                    println!("pointwise hash: {:016x}", rheom.pointwise_hash);
+                    println!("proof hash: {:016x}", rheom.proof_hash);
+                    println!("proof verify: ok");
+                    println!("certificate: ok");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(error) => {
+                if json {
+                    println!(
+                        "{}",
+                        Json::object(vec![
+                            ("ok", Json::Bool(false)),
+                            ("file", Json::string(&path)),
+                            ("error", Json::string(error)),
+                        ])
+                        .render()
+                    );
+                } else {
+                    eprintln!("check: {error}");
+                }
+                Ok(ExitCode::from(3))
+            }
+        },
+        Err(error) => {
+            if json {
+                println!(
+                    "{}",
+                    Json::object(vec![
+                        ("ok", Json::Bool(false)),
+                        ("file", Json::string(&path)),
+                        ("error", Json::string(error)),
+                    ])
+                    .render()
+                );
+            } else {
+                eprintln!("check: {error}");
+            }
+            Ok(ExitCode::from(3))
+        }
+    }
 }
 
 fn ground_query(input: &str) -> Result<GroundAtom, String> {
@@ -319,22 +723,28 @@ fn print_stats(knowledge: &Knowledge) {
 }
 
 fn print_help() {
-    println!(
-        "rheo-llm — exact, provenance-native reasoning over a discourse complex\n\
-         \n\
-         Usage:\n\
-           rheo-llm <file.rhl> -p \"<ground query>\"\n\
-           rheo-llm <file.rhl> --stats\n\
-           rheo-llm <file.rhl>\n\
-           rheo-llm audit <file.rhl>\n\
-           rheo-llm retract <file.rhl> --span <src>\n\
-         \n\
-         Options:\n\
-           -p <query>     answer one ground query\n\
-           --as-of <span> answer at a discourse span\n\
-           --stats        print fact, rule, timing, and hash counts\n\
-           -h, --help     show this help\n\
-         \n\
-         Exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error."
+    print!(
+        r#"rheo-llm — exact, provenance-native reasoning over a discourse complex
+
+Usage:
+  rheo-llm <file.rhl> -p "<ground query>" [--json] [--proof]
+  rheo-llm <file.rhl> --stats [--json]
+  rheo-llm <file.rhl>
+  rheo-llm audit <file.rhl> [--json]
+  rheo-llm retract <file.rhl> --span <src> [--json]
+  rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
+  rheo-llm check <file.rheom> [--json]
+
+Options:
+  -p <query>     answer one ground query
+  --as-of <span> answer at a discourse span
+  --stats        print fact, rule, timing, and hash counts
+  --json         machine-readable output
+  --proof        include rendered proofs in JSON output
+  -o <path>      write the .rheom snapshot
+  -h, --help     show this help
+
+Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
+"#
     );
 }

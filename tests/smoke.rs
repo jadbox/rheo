@@ -82,3 +82,73 @@ fn cli_exit_codes_and_proofs() {
     let _ = std::fs::remove_file(sign_path);
     let _ = std::fs::remove_file(contradiction_path);
 }
+
+#[test]
+fn cli_json_queries_and_proofs() {
+    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let sign_path = temp_path("json-sign");
+    std::fs::write(&sign_path, SIGN).unwrap();
+
+    let proven = Command::new(binary)
+        .arg(&sign_path)
+        .arg("-p")
+        .arg("sign(bob, treaty)")
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert_eq!(proven.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&proven.stdout);
+    assert!(stdout.contains("\"status\":\"proven\""), "{stdout}");
+    assert!(stdout.contains("\"tier\":\"inferred\""), "{stdout}");
+    assert!(!stdout.contains("[inferred"), "{stdout}");
+
+    let with_proof = Command::new(binary)
+        .arg(&sign_path)
+        .arg("-p")
+        .arg("sign(bob, treaty)")
+        .arg("--json")
+        .arg("--proof")
+        .output()
+        .unwrap();
+    assert_eq!(with_proof.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&with_proof.stdout);
+    assert!(stdout.contains("\"proof\":\"sign(bob,treaty)"), "{stdout}");
+    assert!(stdout.contains("possess(bob,seal)"), "{stdout}");
+
+    let unknown = Command::new(binary)
+        .arg(&sign_path)
+        .arg("-p")
+        .arg("sign(alice, treaty)")
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert_eq!(unknown.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&unknown.stdout);
+    assert!(stdout.contains("\"status\":\"unknown\""), "{stdout}");
+    assert!(
+        stdout.contains("\"missing\":\"sign(alice,treaty)\""),
+        "{stdout}"
+    );
+
+    let _ = std::fs::remove_file(sign_path);
+}
+
+#[test]
+fn cli_stats_json_has_hashes() {
+    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let sign_path = temp_path("json-stats");
+    std::fs::write(&sign_path, SIGN).unwrap();
+    let output = Command::new(binary)
+        .arg(&sign_path)
+        .arg("--stats")
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"facts\":3"), "{stdout}");
+    assert!(stdout.contains("\"observed\":2"), "{stdout}");
+    assert!(stdout.contains("\"state_hash\":\""), "{stdout}");
+    assert!(stdout.contains("\"proof_hash\":\""), "{stdout}");
+    let _ = std::fs::remove_file(sign_path);
+}
