@@ -228,6 +228,15 @@ answer accuracy are measured on oracle clauses. End-to-end accuracy is the
 product of the two, and both are reported. A refusal is a result, not a
 failure.
 
+**Predicate names are schema-defined.** A definition is a rule/fact with a
+span; the book's own wording is the authority. A paraphrase maps to the same
+predicate only when the definition matches; a different definition needs a
+different predicate. If a relation is absent or ambiguous, the translator
+refuses and the engine returns `Unknown` with the missing predicate. It never
+falls back to string similarity or embeddings. See
+[`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md)
+for the `<a>` containment example.
+
 ### Why intervals
 
 A narrative changes state. `unsigned(treaty)` and a later signing are not a

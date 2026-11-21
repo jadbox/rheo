@@ -28,6 +28,10 @@ The scaffold is a vertical slice, not the R1 gate.
   a clearer current-vs-target split.
 - `docs/decisions/0001-logic-and-tooling.md`: Datalog accepted; `egg` and
   Scryer are lab/oracle only; `rheo-algebra` is the one GA layer.
+- `docs/decisions/0002-schema-and-lexicon.md`: predicates are schema-defined;
+  definitions are rules/facts with spans; unknown/ambiguous terms refuse; no
+  string-similarity fallback.
+- `docs/demo.md`: the HTML5 `<a>` counterfactual audit and translator boundary.
 
 **Implemented**
 
@@ -85,6 +89,8 @@ The scaffold is a vertical slice, not the R1 gate.
   inferred closure after the slice over-delete.
 - Unit propagation (needs a sound interval-aware formulation).
 - Sort-aware alias rejection (needs sort validation).
+- Schema/lexicon and definition matching for the translator; unknown terms
+  refuse rather than map by string similarity (R6).
 - Stratified negation-as-failure in bodies; the parser refuses it.
 - Tabled query search (deferred to R4; ground lookup is fast).
 - Certificate `check` command; retraction; `--json`; `--proof`.
@@ -102,7 +108,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
 | **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; refusal rate on out-of-fragment; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span | Planned |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span | Planned |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | Planned |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -415,7 +421,9 @@ resolves to a real span.
 hand-authored oracle fragment. A separate 1B–3B local translator, if used, is
 evaluated on a 100–300 sentence-to-`.rhl` gold set from the HTML5 reference;
 the Kiwix ZIM is for later scale, and the two scanned books need OCR first.
-See [`docs/demo.md`](./docs/demo.md).
+Predicates are schema-defined: “contain” maps to the book's defined relation,
+not an English similarity search. See [`docs/demo.md`](./docs/demo.md) and
+[`docs/decisions/0002-schema-and-lexicon.md`](./docs/decisions/0002-schema-and-lexicon.md).
 
 ## Tooling decisions
 

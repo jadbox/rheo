@@ -10,6 +10,7 @@ not "the relevant sections".**
 - [`docs/testing.md`](./docs/testing.md) — the corpus and gate plan.
 - [`docs/demo.md`](./docs/demo.md) — the counterfactual compliance demo and translator boundary.
 - [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md) — why Datalog, and why `egg`/Scryer are not the engine.
+- [`docs/decisions/0002-schema-and-lexicon.md`](./docs/decisions/0002-schema-and-lexicon.md) — predicates are schema-defined; unknown terms refuse.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

@@ -65,6 +65,30 @@ using `tests/gold/html5-a.rhl`.
 - It is the inverse of an LLM/RAG answer: the prose is not memorized; the proof
   is the product.
 
+## What if the book doesn't say “contain”?
+
+The answer is conditional on the **book's definition**, not on the English word.
+The engine is English-blind; `contains` is a schema predicate with a definition
+and a span. See
+[`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md).
+
+- If the book says “no interactive content ... contained in an `a` element”,
+  map that to `contains(parent, child)` as **direct content-model nesting** and
+  apply the `violates` rule.
+- If it says “an `<a>` may not contain another `<a>`” directly, the translator
+  can emit `violates(a, a)` as a fact with the same span; the rule is redundant
+  but the answer is the same.
+- If it uses “contain” for a transitive descendant relation, add a separate
+  `descendant_contains` predicate and a transitive rule. Do not reuse the direct
+  containment rule.
+- If the book never defines the relation, the translator refuses; the engine
+  returns `Unknown` with the missing predicate. It never maps by string
+  similarity or embeddings.
+
+So the demo's answer is: **No, under the book's content-model definition of
+containment**, because `<a>` is interactive content. Without that definition,
+the honest answer is `Unknown`.
+
 ## Translator material (separate stage)
 
 The reasoner has no weights. If a translator is used, it is a **separate,

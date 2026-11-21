@@ -162,6 +162,28 @@ verdict: pass | fail | not run
 
 No aggregate score that hides a failing partition.
 
+## Translator and schema gates (R6)
+
+The reasoner is English-blind; predicates are schema-defined. Test the
+translator separately:
+
+- **Paraphrase invariance.** Different surface words with the same definition
+  produce the same schema predicate and the same engine answer.
+- **Definition sensitivity.** A changed definition (direct vs. transitive
+  containment) produces a different schema/answer; the old answer is not
+  silently retained.
+- **Refusal.** A relation with no schema predicate/definition produces a
+  refusal, not a guessed predicate.
+- **Definition citation.** Every definition and emitted clause cites a span
+  that resolves.
+- **Gold set.** 100–300 sentence-to-`.rhl` pairs from the HTML5 reference;
+  report precision, recall, span accuracy, and refusal rate. ZIM later; OCR the
+  two scanned books first.
+
+The `<a>` containment example is in
+[`demo.md`](./demo.md) and
+[`decisions/0002-schema-and-lexicon.md`](./decisions/0002-schema-and-lexicon.md).
+
 ## What not to test yet
 
 Full natural-language understanding; defaults and "usually"; aggregates;
