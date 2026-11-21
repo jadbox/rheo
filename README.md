@@ -11,7 +11,9 @@ has no learned weights and no next-token distribution.
 scale join, `.rheom` certificates, `check`, JSON/proof output, retrieval controls,
 and the closed-lexicon translator gold are measured. The materialized table is
 the only query path; R4.1 lazy/BM25/BFS were measured and the lazy path deleted.
-Open items are in [`tasks.md`](./tasks.md).
+R4.2 has landed its first atom-sharing slice (10k peak RSS **69.4–71.4 MB**); the
+50 MB target and held-out translator are next. Open items are in
+[`tasks.md`](./tasks.md).
 
 ## Quick start
 

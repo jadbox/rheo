@@ -12,6 +12,7 @@ use crate::complex::{Complex, Tier};
 use crate::proof::{NodeId, ProofGraph, Support};
 use crate::syntax::{Atom, Interval, Program, Span, Term};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -245,7 +246,7 @@ impl Knowledge {
                 .get(fact)
                 .ok_or_else(|| format!("no support for `{}`", fact.key()))?;
             out.push(QueryMatch {
-                atom: fact.clone(),
+                atom: fact.as_ref().clone(),
                 binding,
                 tier: support.tier,
                 root,
@@ -614,8 +615,8 @@ fn candidates_for<'a>(
     complex: &'a Complex,
     atom: &Atom,
     binding: &BTreeMap<String, String>,
-) -> &'a [GroundAtom] {
-    let mut best: Option<&'a [GroundAtom]> = None;
+) -> &'a [Arc<GroundAtom>] {
+    let mut best: Option<&'a [Arc<GroundAtom>]> = None;
     for (index, term) in atom.args.iter().enumerate() {
         let value = match term {
             Term::Const(value) => Some(value.as_str()),

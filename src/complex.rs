@@ -8,6 +8,7 @@ use crate::canonical::{GroundAtom, fnv1a64};
 use crate::syntax::{Interval, Span};
 use rheo_algebra::Adjacency;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
@@ -59,16 +60,18 @@ pub struct Contradiction {
     pub negative: Interval,
 }
 
-type ArgIndex = BTreeMap<usize, BTreeMap<usize, BTreeMap<String, Vec<GroundAtom>>>>;
+type ArgIndex = BTreeMap<usize, BTreeMap<usize, BTreeMap<String, Vec<Arc<GroundAtom>>>>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Complex {
-    facts: BTreeMap<GroundAtom, FactSupport>,
+    facts: BTreeMap<Arc<GroundAtom>, FactSupport>,
     /// Predicate/arity index for the semi-naive join. Insertion order is
-    /// deterministic; the map's canonical order remains `facts`.
-    by_pred: BTreeMap<String, BTreeMap<usize, Vec<GroundAtom>>>,
+    /// deterministic; the map's canonical order remains `facts`. Index entries
+    /// share the atom allocation with the canonical key.
+    by_pred: BTreeMap<String, BTreeMap<usize, Vec<Arc<GroundAtom>>>>,
     /// Predicate -> arity -> argument position -> value -> facts. This is the
-    /// bound-variable index that turns dense joins into lookups.
+    /// bound-variable index that turns dense joins into lookups; entries share
+    /// the canonical atom.
     by_arg: BTreeMap<String, ArgIndex>,
 }
 
@@ -94,12 +97,14 @@ impl Complex {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&GroundAtom, &FactSupport)> {
-        self.facts.iter()
+        self.facts
+            .iter()
+            .map(|(atom, support)| (atom.as_ref(), support))
     }
 
     /// Facts with this predicate and arity, in insertion order. Negative atoms
     /// are included; the matcher skips them for positive body literals.
-    pub fn candidates(&self, pred: &str, arity: usize) -> &[GroundAtom] {
+    pub fn candidates(&self, pred: &str, arity: usize) -> &[Arc<GroundAtom>] {
         self.by_pred
             .get(pred)
             .and_then(|by_arity| by_arity.get(&arity))
@@ -114,7 +119,7 @@ impl Complex {
         arity: usize,
         index: usize,
         value: &str,
-    ) -> &[GroundAtom] {
+    ) -> &[Arc<GroundAtom>] {
         self.by_arg
             .get(pred)
             .and_then(|by_arity| by_arity.get(&arity))
@@ -124,13 +129,13 @@ impl Complex {
             .unwrap_or(&[])
     }
 
-    fn index_atom(&mut self, atom: &GroundAtom) {
+    fn index_atom(&mut self, atom: &Arc<GroundAtom>) {
         self.by_pred
             .entry(atom.pred.clone())
             .or_default()
             .entry(atom.args.len())
             .or_default()
-            .push(atom.clone());
+            .push(Arc::clone(atom));
         for (index, value) in atom.args.iter().enumerate() {
             self.by_arg
                 .entry(atom.pred.clone())
@@ -141,7 +146,7 @@ impl Complex {
                 .or_default()
                 .entry(value.clone())
                 .or_default()
-                .push(atom.clone());
+                .push(Arc::clone(atom));
         }
     }
 
@@ -163,6 +168,7 @@ impl Complex {
                 false
             }
             None => {
+                let atom = Arc::new(atom);
                 self.index_atom(&atom);
                 self.facts.insert(
                     atom,
@@ -184,6 +190,7 @@ impl Complex {
         atom: GroundAtom,
         support: FactSupport,
     ) -> Option<FactSupport> {
+        let atom = Arc::new(atom);
         self.index_atom(&atom);
         self.facts.insert(atom, support)
     }
@@ -238,7 +245,7 @@ impl Complex {
                         && negative.start_order() < positive.end_order()
                     {
                         out.push(Contradiction {
-                            atom: atom.clone(),
+                            atom: atom.as_ref().clone(),
                             positive: positive.clone(),
                             negative: negative.clone(),
                         });
@@ -264,7 +271,7 @@ impl Complex {
     fn rebuild_index(&mut self) {
         self.by_pred.clear();
         self.by_arg.clear();
-        let atoms: Vec<GroundAtom> = self.facts.keys().cloned().collect();
+        let atoms: Vec<Arc<GroundAtom>> = self.facts.keys().cloned().collect();
         for atom in &atoms {
             self.index_atom(atom);
         }

@@ -38,7 +38,19 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
-| 10k retrieval/RSS | table selective p95 **0.61–1.09 µs**, broad **9.3–12.0 ms**, **87.6–89.9 MB**; lazy deleted; BM25/BFS lab-only |
+| 10k retrieval/RSS | table selective p95 **0.52–0.95 µs**, broad **9.58 ms**, **69.4–71.4 MB** after the first R4.2 slice; lazy deleted; BM25/BFS lab-only |
+
+**Layer order (2026-11-21).** The exact symbol and ledger foundation is complete
+through R7. The next layer is **encoding**: R4.2 compact relational ids must
+reach **<50 MB at 10k** without changing state/pointwise/proof hashes, the
+`.rheom` bytes, or query p95. It is an encoding of the same complex, not an
+entity registry. The next layer is **evidence**: R6.1 held-out translator
+metrics, with the closed 300-record lexicon kept as a regression contract.
+**Form** (R2 unit propagation) and **order** (R3.2 persistent branches) are
+conditional on a rule-heavy corpus and a branch benchmark respectively. No new
+projection or retrieval path enters the default without a measured win. The
+argument is in
+[`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
 ---
 
@@ -387,8 +399,14 @@ selective p95 (**0.61–1.09 µs**) and broad p95 (**9.3–12.0 ms**) with recal
 1.000. Lazy builds 5× faster (**21 ms vs 103–114 ms**) and uses ~3–5% less peak
 RSS (**85.0 MB vs 87.6–89.9 MB**), but is 6–8× slower per query and has no proof
 path; it was deleted. BM25/BFS are lab-only controls: mean recall **0.805/0.800**,
-selective p95 **2.0–3.5 ms**. The 50 MB RSS target remains open. See
+selective p95 **2.0–3.5 ms**. See
 [`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
+
+**R4.2 first slice.** `Complex` indexes share `Arc<GroundAtom>` with the
+canonical map. The 10k table now peaks at **69.4–71.4 MB** (was 87.6–89.9 MB),
+with the same state/proof hashes, byte-identical `.rheom` round-trips, selective
+p95 **0.52–0.95 µs**, and broad **9.58 ms**. The 50 MB target is still open;
+remaining duplication is in proof nodes/roots, seeds, and the parsed `Program`.
 
 **Answer.**
 

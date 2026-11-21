@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-20): v0.1 scaffold.** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7); R4.2 first slice.** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -90,34 +90,48 @@ The scaffold is a vertical slice, not the R1 gate.
 - 61 unit tests + 52 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
-**Not implemented yet**
+**Not implemented yet (layer order in §Layer order)**
 
-- Persistent branch page sharing; the first branch slice is clone-and-rebuild.
+- **R4.2:** 10k peak RSS below 50 MB; current **69.4–71.4 MB** after sharing index atoms.
+- **R6.1:** held-out open-domain translator; current 1.0 is a closed lexicon.
+- **R2 (conditional):** unit propagation requires a rule-heavy corpus.
+- **R3.2 (conditional):** persistent branch sharing requires a branch benchmark.
 - Predicate-local rederive; the first retraction slice rederives the full
   inferred closure after the slice over-delete.
-- Unit propagation (needs a sound interval-aware formulation).
 - Sort-aware alias rejection (needs sort validation).
-- Open-domain translator evaluation; the R6 baseline is a closed lexicon, so
-  the 1.0 does not generalize to arbitrary English (R6.1).
 - Stratified negation-as-failure in bodies; the parser refuses it.
-- Peak RSS below 50 MB: the 10k table measures ~87.6 MB; compact fact
-  representation is R4.2.
 
 ## The ladder
 
 | Phase | Deliverable | Gate | Status |
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
-| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table query/certificate check met; 50 MB peak RSS open (87.6 MB measured, R4.2) |
-| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe compaction, entity merge, and subsumption met; unit propagation open |
-| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; persistent sharing R3.2 |
-| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — dense index/table met; R4.1 measured: table default, BM25/BFS lab-only, lazy deleted; 50 MB RSS R4.2 |
+| **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k/table/certificate met; 50 MB peak RSS open (**69.4–71.4 MB** after the first R4.2 slice) |
+| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — alpha/subsumption/entity merge met; unit propagation is **conditional** until a rule-heavy corpus exists |
+| **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; **R3.2 conditional** on a branch-memory benchmark |
+| **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Partial** — table met; R4.1 controls lab-only/lazy deleted; **R4.2 first slice: 69.4–71.4 MB, 50 MB open** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. Open-domain model R6.1 |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Baseline done** — 300-record closed lexicon: P=R=F1=1.0000; 97/97 refusals; 308/308 spans; engine 285/285 oracle. **R6.1 held-out translator is next after R4.2** |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
 stop; the algebraic superstructure will not save it.
+
+## Layer order (2026-11-21)
+
+The argument is in
+[`docs/brainstorming/2026-11-21-layer-plan.md`](./docs/brainstorming/2026-11-21-layer-plan.md).
+The order follows measured need, not architectural taste.
+
+| Order | Layer | Work | Gate |
+|---|---|---|---|
+| **1** | Encoding | **R4.2 compact relational encoding** | 10k RSS **<50 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95 no regression; no entity registry |
+| **2** | Evidence | **R6.1 held-out translator** | Held-out P/R/F1, refusal precision/recall, span accuracy; no similarity fallback; engine oracle separate |
+| **3** | Form | **R2 unit propagation** (conditional) | Rule-heavy corpus; ≥2× node reduction; pointwise hash unchanged; proof step per propagation; no tier upgrade |
+| **4** | Order | **R3.2 persistent branches** (conditional) | Branch benchmark shows a win; branch hash equals rebuild; base/proof hashes unchanged |
+
+No new projection or retrieval path enters the default without a measured win.
+The table remains the query path; the proof remains the ledger.
 
 ## R0 details
 
@@ -552,24 +566,82 @@ the path was deleted.
 BM25/BFS in the default path; a memory claim without `VmHWM` and the command;
 a retrieval candidate treated as truth without unification.
 
-## Next experiment — R2 unit propagation
+## Next experiment — R4.2 compact relational encoding
 
-**Goal.** Add sound interval-aware unit propagation without changing the
-pointwise closure.
+**First slice (2026-11-21).** `Complex` indexes now share `Arc<GroundAtom>` with
+the canonical fact map instead of cloning atoms into `by_pred`/`by_arg`.
+10k table peak RSS: **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes
+unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**.
+Remaining duplication is in proof nodes/roots, seeds, and the parsed `Program`.
+The 50 MB gate is still open.
+
+**Goal.** Reach the 50 MB 10k target without changing the complex's form or the
+ledger.
 
 **Steps**
 
-1. Define the interval-aware unit clause: a rule with one unresolved body
-   literal plus a premise set that already implies the rest.
-2. Propagate the implied literal only when the interval intersection is
-   non-empty and the tier join is sound.
-3. Gate: pointwise hash unchanged; state hash unchanged or a strictly smaller
-   canonical state; proof certificates still check; no `Observed` downgrade.
-4. Report the node reduction separately from the existing alpha/subsumption/
-   entity-merge ratios.
+1. Intern predicates, constants, and span labels; use deterministic ids inside
+   the fact/proof indexes. Do not add an entity registry.
+2. Share atom/support storage between the complex, indexes, seeds, and proof
+   roots where the public boundary allows; reconstruct display atoms at the API
+   edge.
+3. Preserve `GroundAtom::key()` and `.rheom` display; state/pointwise/proof
+   hashes must remain unchanged; `.rheom` round-trip byte-identical.
+4. Measure `VmHWM` at 10k; report table selective/broad p95 and closure time.
+
+**Gate.** 10k peak RSS **<50 MB**; state/pointwise/proof hashes unchanged;
+`.rheom` byte-identical; query p95 no regression; no entity registry; no new
+default projection.
+
+**Falsifier.** A hash, proof, `.rheom`, or query regression; a memory win that
+requires changing displayed atoms or semantics; a compact encoding that becomes
+an entity/type registry.
+
+## Next after R4.2 — R6.1 held-out translator
+
+**Goal.** The first translator result that is not circular.
+
+**Protocol**
+
+1. Split the HTML5 source by element/page into dev and held-out; author the
+   lexicon only on dev. The 300-record gold remains the regression contract.
+2. Use a small local model or grammar/lexicon induction; a model proposal is
+   not a clause until the schema/definition/span validator accepts it.
+3. Report translator P/R/F1, refusal precision/recall, span accuracy,
+   paraphrase invariance, and definition sensitivity separately from engine
+   oracle accuracy. No string similarity or embedding fallback as truth.
+4. Refuse undefined/ambiguous terms; every clause cites a span.
+
+**Gate.** Held-out P/R/F1 and refusal/span metrics reported; paraphrase and
+definition gates pass; no similarity fallback; engine oracle accuracy separate.
+
+**Falsifier.** A score only on authored data; a clause without a span; a term
+mapped by similarity; an answer that changes when only the surface word changes.
+
+## Conditional — R2 unit propagation
+
+**Trigger.** A rule-heavy corpus (for example, translator output) shows a ≥2×
+node-reduction opportunity. The current 10k workload is mostly facts and one
+rule, so unit propagation has little to do.
+
+**Gate.** ≥2× node reduction; pointwise hash unchanged; every propagated fact
+has a proof step; no tier upgrade; query p95 no regression. Report the ratio
+separately from alpha, subsumption, and entity merge.
 
 **Falsifier.** A closure/pointwise change; a propagated fact without a proof
 step; a tier upgrade; an unmeasured node reduction.
+
+## Conditional — R3.2 persistent branch sharing
+
+**Trigger.** A branch-count or branch-memory benchmark on a realistic base shows
+a win over the functional snapshot.
+
+**Gate.** Branch state/pointwise hashes equal a rebuild; base unchanged;
+`Observed` never downgrades; proof hashes unchanged; shared pages do not alias
+mutable seed/rule state.
+
+**Falsifier.** A hash change; a base mutation; a branch-only fact labelled
+`Observed`; no measured memory or latency win.
 
 ## Demo target — counterfactual compliance audit
 
@@ -664,6 +736,7 @@ version:
 | 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity: `violates(a,a)` is `Unknown` under `direct`, `Inferred` under `transitive`. `cargo test`: **54 unit + 34 integration** pass. |
 | 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
 | 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.3–12.0 ms**, recall **1.000**, peak RSS **87.6–89.9 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
+| 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

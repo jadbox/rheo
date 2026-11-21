@@ -233,8 +233,9 @@ is comparable.
 `peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
 The table is the only engine path. Lazy was deleted; BM25/BFS are lab controls.
-The 10k peak RSS (~87.6 MB) is still above the 50 MB target; compact facts are
-R4.2. See
+The first R4.2 slice shares complex index atoms and reduces 10k peak RSS to
+**69.4–71.4 MB**; the 50 MB target is still open. Remaining duplication is in
+proof nodes/roots, seeds, and the parsed `Program`. See
 [`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
 ## Certificates and benchmark (R7)
