@@ -14,7 +14,7 @@
 use rheo_llm::json::Json;
 use rheo_llm::retrieval::{BfsIndex, Bm25Index};
 use rheo_llm::{
-    Answer, Atom, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
+    Answer, Atom, GroundAtom, Knowledge, Term, evaluate_owned, ground, parse_atom, parse_program,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
@@ -30,6 +30,7 @@ struct QuerySpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Truth,
+    Memory,
     Table,
     Bm25,
     Bfs,
@@ -60,6 +61,7 @@ fn run() -> Result<(), String> {
                 let value = args.get(index + 1).ok_or("`--mode` requires a value")?;
                 mode = match value.as_str() {
                     "truth" => Mode::Truth,
+                    "memory" => Mode::Memory,
                     "table" => Mode::Table,
                     "bm25" => Mode::Bm25,
                     "bfs" => Mode::Bfs,
@@ -93,7 +95,7 @@ fn run() -> Result<(), String> {
             }
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo-retrieval --mode <truth|table|bm25|bfs> \
+                    "usage: rheo-retrieval --mode <truth|memory|table|bm25|bfs> \
                      [--facts N] [--samples N] [--top-k N] [--depth N] [--truth PATH]"
                 );
                 return Ok(());
@@ -109,10 +111,11 @@ fn run() -> Result<(), String> {
     let build_started = Instant::now();
     let program = parse_program(&input).map_err(|error| error.to_string())?;
     let parse_ms = ms(build_started);
+    drop(input);
     let queries = queries(facts)?;
 
     if mode == Mode::Truth {
-        let knowledge = evaluate(&program)?;
+        let knowledge = evaluate_owned(program)?;
         let build_ms = ms(build_started);
         let path = truth_path.ok_or("truth mode requires `--truth PATH`")?;
         let truth = exact_answers(&knowledge, &queries)?;
@@ -141,6 +144,40 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
+    if mode == Mode::Memory {
+        let knowledge = evaluate_owned(program)?;
+        let build_ms = ms(build_started);
+        println!(
+            "{}",
+            Json::object(vec![
+                ("mode", Json::string("memory")),
+                ("facts", Json::number(facts)),
+                ("parse_ms", Json::float(parse_ms)),
+                ("build_ms", Json::float(build_ms)),
+                ("peak_rss_kb", Json::number(peak_rss_kb())),
+                ("current_rss_kb", Json::number(current_rss_kb())),
+                (
+                    "state_hash",
+                    Json::string(format!("{:016x}", knowledge.state_hash()))
+                ),
+                (
+                    "proof_hash",
+                    Json::string(format!("{:016x}", knowledge.proof_hash()))
+                ),
+                ("complex_facts", Json::number(knowledge.complex.len())),
+                ("proof_nodes", Json::number(knowledge.proofs.len())),
+                (
+                    "command",
+                    Json::string(format!("rheo-retrieval {}", args.join(" ")))
+                ),
+                ("commit", Json::string(git_commit())),
+                ("machine", machine_json()),
+            ])
+            .render()
+        );
+        return Ok(());
+    }
+
     let truth_path = truth_path.ok_or("measurement modes require `--truth PATH`")?;
     let truth = read_truth(&truth_path)?;
 
@@ -154,7 +191,7 @@ fn run() -> Result<(), String> {
 
     match mode {
         Mode::Table => {
-            let knowledge = evaluate(&program)?;
+            let knowledge = evaluate_owned(program)?;
             build_ms = ms(build_started);
             state_hash = Some(knowledge.state_hash());
             proof_hash = Some(knowledge.proof_hash());
@@ -177,7 +214,7 @@ fn run() -> Result<(), String> {
             }
         }
         Mode::Bm25 => {
-            let knowledge = evaluate(&program)?;
+            let knowledge = evaluate_owned(program)?;
             let index = Bm25Index::build(&knowledge);
             build_ms = ms(build_started);
             state_hash = Some(knowledge.state_hash());
@@ -201,7 +238,7 @@ fn run() -> Result<(), String> {
             }
         }
         Mode::Bfs => {
-            let knowledge = evaluate(&program)?;
+            let knowledge = evaluate_owned(program)?;
             let index = BfsIndex::build(&knowledge)?;
             build_ms = ms(build_started);
             state_hash = Some(knowledge.state_hash());
@@ -224,7 +261,7 @@ fn run() -> Result<(), String> {
                 samples_by_query.push(query_samples);
             }
         }
-        Mode::Truth => return Ok(()),
+        Mode::Truth | Mode::Memory => return Ok(()),
     }
 
     let mut all_samples: Vec<Duration> = Vec::new();
@@ -431,6 +468,7 @@ fn percentile(samples: &[Duration], p: f64) -> u64 {
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::Truth => "truth",
+        Mode::Memory => "memory",
         Mode::Table => "table",
         Mode::Bm25 => "bm25",
         Mode::Bfs => "bfs",
@@ -454,6 +492,18 @@ fn peak_rss_kb() -> u64 {
         .and_then(|text| {
             text.lines()
                 .find_map(|line| line.strip_prefix("VmHWM:"))
+                .and_then(|line| line.split_whitespace().next())
+                .and_then(|kb| kb.parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+fn current_rss_kb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("VmRSS:"))
                 .and_then(|line| line.split_whitespace().next())
                 .and_then(|kb| kb.parse().ok())
         })

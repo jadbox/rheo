@@ -348,10 +348,10 @@ impl Complex {
         for support in self.facts.values() {
             for interval in &support.intervals {
                 points.insert(interval.start_order());
-                labels.insert(interval.start.order, interval.start.source.clone());
+                labels.insert(interval.start.order, interval.start.source.to_string());
                 if let Some(end) = &interval.end {
                     points.insert(end.order);
-                    labels.insert(end.order, end.source.clone());
+                    labels.insert(end.order, end.source.to_string());
                 }
             }
         }
@@ -397,7 +397,7 @@ impl Complex {
             let mut spans: Vec<&str> = support
                 .spans
                 .iter()
-                .map(|span| span.source.as_str())
+                .map(|span| span.source.as_ref())
                 .collect();
             spans.sort_unstable();
             for span in spans {
@@ -409,8 +409,8 @@ impl Complex {
                 .iter()
                 .map(|interval| {
                     (
-                        interval.start.source.as_str(),
-                        interval.end.as_ref().map(|end| end.source.as_str()),
+                        interval.start.source.as_ref(),
+                        interval.end.as_ref().map(|end| end.source.as_ref()),
                     )
                 })
                 .collect();

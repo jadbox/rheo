@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2 met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -25,7 +25,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
 | Entity merge: term aliases, union-find, deterministic representative | Implemented |
 | General rule subsumption with a proven substitution | Implemented |
-| Unit propagation | Open (needs a sound interval-aware formulation) |
+| Unit propagation | Conditional (R2; needs a rule-heavy corpus) |
 | Open-query table path | Implemented (`Knowledge::query`) |
 | Lazy/SLG solver | Measured R4.1; lazy deleted, table retained |
 | Geometric PGA bridge | **Falsified and deleted (R5)** |
@@ -33,23 +33,23 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
-| Persistent branch page sharing | Planned (R3.2) |
-| Translator contract and gold corpus | Implemented baseline (R6) |
+| Persistent branch page sharing | Conditional (R3.2; needs a branch benchmark) |
+| Translator contract and gold corpus | Baseline (R6); R6.1 held-out next |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
-| 10k retrieval/RSS | table selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**, **62.8–64.7 MB** after the R4.2 atom-sharing slices; lazy deleted; BM25/BFS lab-only |
+| 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.8 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
 
 **Layer order (2026-11-21).** The exact symbol and ledger foundation is complete
-through R7. The next layer is **encoding**: R4.2 compact relational ids must
-reach **<50 MB at 10k** without changing state/pointwise/proof hashes, the
-`.rheom` bytes, or query p95. It is an encoding of the same complex, not an
-entity registry. The next layer is **evidence**: R6.1 held-out translator
-metrics, with the closed 300-record lexicon kept as a regression contract.
-**Form** (R2 unit propagation) and **order** (R3.2 persistent branches) are
-conditional on a rule-heavy corpus and a branch benchmark respectively. No new
-projection or retrieval path enters the default without a measured win. The
-argument is in
+through R7. The **encoding** layer is complete: R4.2 reaches **46.9–47.2 MB**
+memory-only and **47.8 MB** with the broad query/truth harness at 10k, with
+state/pointwise/proof hashes, `.rheom` bytes, and query p95 unchanged. It is an
+encoding of the same complex, not an entity registry. The next layer is
+**evidence**: R6.1 held-out translator metrics, with the closed 300-record
+lexicon kept as a regression contract. **Form** (R2 unit propagation) and
+**order** (R3.2 persistent branches) are conditional on a rule-heavy corpus and
+a branch benchmark respectively. No new projection or retrieval path enters the
+default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
 ---
@@ -402,13 +402,14 @@ path; it was deleted. BM25/BFS are lab-only controls: mean recall **0.805/0.800*
 selective p95 **2.0–3.5 ms**. See
 [`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
-**R4.2 atom sharing.** `Complex` indexes, `ProofGraph` nodes/roots, and
-`SeedFact` now share the canonical `Arc<GroundAtom>`; roots use a flat `Vec`
-per atom. The 10k table peaks at **62.8–64.7 MB** (from 87.6–89.9 MB), with the
-same state/proof hashes, byte-identical `.rheom` round-trips, selective p95
-**0.42–1.00 µs**, and broad **9.5–10.0 ms**. The 50 MB target is still open;
-remaining duplication is in the parsed `Program` and per-atom predicate,
-argument, and span strings.
+**R4.2 compact encoding.** `Complex` indexes, `ProofGraph` nodes/roots, and
+`SeedFact` share the canonical `Arc<GroundAtom>`; `evaluate_owned` moves the
+consumed `Program` strings into seeds; span sources are `Arc<str>` interned by
+the parser; `RootEntry` avoids a Vec for the common single interval. The 10k
+table peaks at **46.9–47.2 MB** memory-only and **47.8 MB** with the broad query
+and truth set (from 87.6–89.9 MB), with the same state/proof hashes,
+byte-identical `.rheom` round-trips, selective p95 **0.36–1.15 µs**, and broad
+**8.7–10.0 ms**. The 50 MB gate is met.
 
 **Answer.**
 

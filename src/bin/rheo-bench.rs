@@ -9,7 +9,7 @@
 //! Usage: rheo-bench [--facts N] [--samples N]
 
 use rheo_llm::json::Json;
-use rheo_llm::{evaluate, parse_atom, parse_program};
+use rheo_llm::{evaluate_owned, parse_atom, parse_program};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -66,7 +66,8 @@ fn run() -> Result<(), String> {
     let parse_started = Instant::now();
     let program = parse_program(&input).map_err(|error| error.to_string())?;
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
-    let knowledge = evaluate(&program)?;
+    drop(input);
+    let knowledge = evaluate_owned(program)?;
     let closure_ms = knowledge.stats.elapsed_ms;
 
     let open = parse_atom("two_hop(n0, ?z)").map_err(|error| error.to_string())?;

@@ -30,6 +30,25 @@ fn retrieval_modes_report_recall_hashes_and_peak_rss() {
     let truth_text = std::fs::read_to_string(&truth).unwrap();
     assert!(truth_text.lines().count() > 100);
 
+    let memory = Command::new(binary)
+        .arg("--mode")
+        .arg("memory")
+        .arg("--facts")
+        .arg("128")
+        .output()
+        .unwrap();
+    assert_eq!(memory.status.code(), Some(0));
+    let stdout = String::from_utf8(memory.stdout).unwrap();
+    for key in [
+        "peak_rss_kb",
+        "current_rss_kb",
+        "complex_facts",
+        "state_hash",
+        "proof_hash",
+    ] {
+        assert!(stdout.contains(&format!("\"{key}\"")), "{stdout}");
+    }
+
     for mode in ["table", "bm25", "bfs"] {
         let output = Command::new(binary)
             .arg("--mode")

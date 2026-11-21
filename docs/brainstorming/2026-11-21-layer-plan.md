@@ -4,7 +4,7 @@
 
 The exact symbol layer is no longer the risk. R0–R7 are measured:
 
-- 61 unit + 52 integration tests pass.
+- 61 unit + 53 integration tests pass.
 - 10k two-hop: table build **103–114 ms**, selective p95 **0.61–1.09 µs**,
   broad p95 **9.3–12.0 ms**, recall **1.000**.
 - `.rheom` round-trips byte-identically; tampered steps fail.
@@ -137,11 +137,12 @@ a measured win.
 
 ## Update after the atom-sharing slices
 
-The atom-sharing slices now cover the fact map, predicate/argument indexes,
-proof nodes/roots, and seeds. 10k peak RSS is **62.8–64.7 MB** (from
-87.6–89.9 MB), with identical state/proof hashes, byte-identical `.rheom`
-round-trips, selective p95 **0.42–1.00 µs**, and broad p95 **9.5–10.0 ms**. The
-50 MB gate is still open; the remaining duplication is in the parsed `Program`
-and per-atom predicate/argument/span strings. This is an encoding change, not a
+The encoding layer is complete. The fact map, indexes, proof nodes/roots, and
+seeds share canonical atoms; `evaluate_owned` moves the consumed `Program`
+strings; span sources are `Arc<str>`; roots use a one-or-many entry. 10k peak
+RSS is **46.9–47.2 MB** memory-only and **47.8 MB** with the broad query/truth
+harness (from 87.6–89.9 MB), with identical state/proof hashes, byte-identical
+`.rheom` round-trips, selective p95 **0.36–1.15 µs**, and broad p95
+**8.7–10.0 ms**. The 50 MB gate is met. This is an encoding change, not a
 semantic one.
 

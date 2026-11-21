@@ -13,7 +13,7 @@ use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, atom_key};
 use crate::complex::{Complex, FactSupport, Tier};
-use crate::proof::{NodeId, ProofGraph, ProofNode, Support};
+use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
 use crate::reason::{Knowledge, SeedFact, Stats};
 use crate::syntax::{Alias, Atom, Interval, Span, Term, parse_atom};
 use std::collections::{BTreeMap, BTreeSet};
@@ -214,11 +214,11 @@ pub fn write_rheom(knowledge: &Knowledge) -> Result<String, String> {
         }
     }
 
-    let root_count: usize = knowledge.proofs.roots.values().map(Vec::len).sum();
+    let root_count: usize = knowledge.proofs.roots.values().map(RootEntry::len).sum();
     let _ = writeln!(out, "roots {root_count}");
-    for (atom, intervals) in &knowledge.proofs.roots {
-        let mut sorted: Vec<_> = intervals.iter().collect();
-        sorted.sort_by_key(|(interval, _)| interval);
+    for (atom, entry) in &knowledge.proofs.roots {
+        let mut sorted = entry.pairs();
+        sorted.sort_by_key(|(interval, _)| *interval);
         for (interval, id) in sorted {
             let _ = writeln!(
                 out,
@@ -437,11 +437,17 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
         ..ProofGraph::default()
     };
     for ((atom, interval), id) in roots {
-        let entry = proofs.roots.entry(Arc::new(atom.clone())).or_default();
-        if entry.iter().any(|(candidate, _)| candidate == &interval) {
-            return Err(format!("duplicate proof root for `{}`", atom.key()));
+        match proofs.roots.entry(Arc::new(atom.clone())) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(RootEntry::One(interval, id));
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                if entry.get().find(&interval).is_some() {
+                    return Err(format!("duplicate proof root for `{}`", atom.key()));
+                }
+                entry.get_mut().push(interval, id);
+            }
         }
-        entry.push((interval, id));
     }
     let stats = stats_for(&complex, &aliases, &seeds, &rules)?;
     let knowledge = Knowledge::from_snapshot(complex, proofs, aliases, stats, seeds, rules);
@@ -521,7 +527,7 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         .proofs
         .roots
         .values()
-        .flat_map(|intervals| intervals.iter().map(|(_, id)| *id))
+        .flat_map(|entry| entry.pairs().into_iter().map(|(_, id)| id))
         .collect::<BTreeSet<_>>();
     if rooted.len() != knowledge.proofs.nodes.len() {
         return Err("proof graph has an unrooted node".to_string());
@@ -873,14 +879,14 @@ struct SpanTable {
 impl SpanTable {
     fn add(&mut self, span: &Span) -> Result<(), String> {
         if let Some(existing) = self.by_order.get(&span.order)
-            && existing != &span.source
+            && existing.as_str() != span.source.as_ref()
         {
             return Err(format!(
                 "span order {} names both `{existing}` and `{}`",
                 span.order, span.source
             ));
         }
-        if let Some(existing) = self.by_source.get(&span.source)
+        if let Some(existing) = self.by_source.get(span.source.as_ref())
             && *existing != span.order
         {
             return Err(format!(
@@ -888,13 +894,13 @@ impl SpanTable {
                 span.source, span.order
             ));
         }
-        self.by_order.insert(span.order, span.source.clone());
-        self.by_source.insert(span.source.clone(), span.order);
+        self.by_order.insert(span.order, span.source.to_string());
+        self.by_source.insert(span.source.to_string(), span.order);
         Ok(())
     }
 
     fn order(&self, span: &Span) -> Result<usize, String> {
-        match self.by_source.get(&span.source) {
+        match self.by_source.get(span.source.as_ref()) {
             Some(order) if *order == span.order => Ok(*order),
             Some(order) => Err(format!(
                 "span `{}` is stored at order {order}, not {}",
@@ -934,8 +940,8 @@ fn collect_spans(knowledge: &Knowledge) -> Result<SpanTable, String> {
         }
         add_interval(&mut table, &node.interval)?;
     }
-    for intervals in knowledge.proofs.roots.values() {
-        for (interval, _) in intervals {
+    for entry in knowledge.proofs.roots.values() {
+        for (interval, _) in entry.pairs() {
             add_interval(&mut table, interval)?;
         }
     }

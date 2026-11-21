@@ -31,13 +31,72 @@ pub struct ProofNode {
     pub tier: Tier,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RootEntry {
+    One(Interval, NodeId),
+    Many(Vec<(Interval, NodeId)>),
+}
+
+impl RootEntry {
+    pub fn find(&self, interval: &Interval) -> Option<NodeId> {
+        match self {
+            Self::One(candidate, id) if candidate == interval => Some(*id),
+            Self::One(_, _) => None,
+            Self::Many(roots) => roots
+                .iter()
+                .find(|(candidate, _)| candidate == interval)
+                .map(|(_, id)| *id),
+        }
+    }
+
+    pub fn push(&mut self, interval: Interval, id: NodeId) {
+        match self {
+            Self::One(existing, existing_id) => {
+                if *existing == interval {
+                    *existing_id = id;
+                    return;
+                }
+                let first = (existing.clone(), *existing_id);
+                *self = Self::Many(vec![first, (interval, id)]);
+            }
+            Self::Many(roots) => {
+                if let Some((_, existing)) = roots
+                    .iter_mut()
+                    .find(|(candidate, _)| candidate == &interval)
+                {
+                    *existing = id;
+                } else {
+                    roots.push((interval, id));
+                }
+            }
+        }
+    }
+
+    pub fn pairs(&self) -> Vec<(&Interval, NodeId)> {
+        match self {
+            Self::One(interval, id) => vec![(interval, *id)],
+            Self::Many(roots) => roots.iter().map(|(interval, id)| (interval, *id)).collect(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Self::One(_, _) => 1,
+            Self::Many(roots) => roots.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ProofGraph {
     pub nodes: Vec<ProofNode>,
-    /// Root index by canonical atom. The interval list is usually one entry;
-    /// a flat Vec avoids a BTreeMap allocation per atom while sharing the
-    /// atom with the node and the complex.
-    pub roots: BTreeMap<Arc<GroundAtom>, Vec<(Interval, NodeId)>>,
+    /// Root index by canonical atom. One root is the common case, so the
+    /// entry avoids a Vec allocation until a second interval appears.
+    pub roots: BTreeMap<Arc<GroundAtom>, RootEntry>,
 }
 
 impl ProofGraph {
@@ -58,11 +117,7 @@ impl ProofGraph {
     }
 
     pub fn root(&self, atom: &GroundAtom, interval: &Interval) -> Option<NodeId> {
-        self.roots
-            .get(atom)?
-            .iter()
-            .find(|(candidate, _)| candidate == interval)
-            .map(|(_, id)| *id)
+        self.roots.get(atom)?.find(interval)
     }
 
     /// Add an observed fact. If the `(atom, interval)` pair already has a root,
@@ -75,12 +130,9 @@ impl ProofGraph {
         tier: Tier,
     ) -> NodeId {
         let atom = atom.into();
-        if let Some(intervals) = self.roots.get(atom.as_ref())
-            && let Some((_, id)) = intervals
-                .iter()
-                .find(|(candidate, _)| candidate == &interval)
+        if let Some(entry) = self.roots.get(atom.as_ref())
+            && let Some(id) = entry.find(&interval)
         {
-            let id = *id;
             if tier > self.nodes[id].tier {
                 self.nodes[id].tier = tier;
             }
@@ -93,7 +145,14 @@ impl ProofGraph {
             interval: interval.clone(),
             tier,
         });
-        self.roots.entry(atom).or_default().push((interval, id));
+        match self.roots.entry(atom) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(RootEntry::One(interval, id));
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().push(interval, id);
+            }
+        }
         id
     }
 
@@ -109,12 +168,9 @@ impl ProofGraph {
         tier: Tier,
     ) -> NodeId {
         let atom = atom.into();
-        if let Some(intervals) = self.roots.get(atom.as_ref())
-            && let Some((_, id)) = intervals
-                .iter()
-                .find(|(candidate, _)| candidate == &interval)
+        if let Some(entry) = self.roots.get(atom.as_ref())
+            && let Some(id) = entry.find(&interval)
         {
-            let id = *id;
             let node = &mut self.nodes[id];
             if tier > node.tier {
                 node.support = Support::Rule {
@@ -138,7 +194,14 @@ impl ProofGraph {
             interval: interval.clone(),
             tier,
         });
-        self.roots.entry(atom).or_default().push((interval, id));
+        match self.roots.entry(atom) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(RootEntry::One(interval, id));
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().push(interval, id);
+            }
+        }
         id
     }
 
@@ -220,9 +283,8 @@ impl ProofGraph {
                 }
             }
         }
-        for (atom, intervals) in &self.roots {
-            for (interval, id) in intervals {
-                let id = *id;
+        for (atom, entry) in &self.roots {
+            for (interval, id) in entry.pairs() {
                 let Some(node) = self.nodes.get(id) else {
                     return Err(format!(
                         "root `{}` references missing node {id}",

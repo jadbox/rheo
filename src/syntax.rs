@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Term {
@@ -52,21 +53,21 @@ impl Atom {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
-    pub source: String,
+    pub source: Arc<str>,
     /// Position in the discourse order. Assigned by the parser on first
     /// appearance; the source string is the stable label.
     pub order: usize,
 }
 
 impl Span {
-    pub fn new(source: impl Into<String>) -> Self {
+    pub fn new(source: impl Into<Arc<str>>) -> Self {
         Self {
             source: source.into(),
             order: 0,
         }
     }
 
-    pub fn at(source: impl Into<String>, order: usize) -> Self {
+    pub fn at(source: impl Into<Arc<str>>, order: usize) -> Self {
         Self {
             source: source.into(),
             order,
@@ -84,18 +85,22 @@ impl fmt::Display for Span {
 /// clock; no wall time and no per-fact timer.
 #[derive(Default)]
 struct SpanTable {
-    sources: Vec<String>,
+    sources: Vec<Arc<str>>,
     index: BTreeMap<String, usize>,
 }
 
 impl SpanTable {
     fn intern(&mut self, source: String) -> Span {
         if let Some(&order) = self.index.get(&source) {
-            return Span { source, order };
+            return Span {
+                source: Arc::clone(&self.sources[order]),
+                order,
+            };
         }
         let order = self.sources.len();
-        self.sources.push(source.clone());
-        self.index.insert(source.clone(), order);
+        let source: Arc<str> = source.into();
+        self.sources.push(Arc::clone(&source));
+        self.index.insert(source.to_string(), order);
         Span { source, order }
     }
 }
@@ -224,7 +229,7 @@ pub struct Program {
     pub rules: Vec<Rule>,
     pub queries: Vec<Atom>,
     /// Span labels in first-appearance order. The discourse clock.
-    pub spans: Vec<String>,
+    pub spans: Vec<Arc<str>>,
 }
 
 impl Program {
@@ -233,7 +238,9 @@ impl Program {
     }
 
     pub fn span_order(&self, source: &str) -> Option<usize> {
-        self.spans.iter().position(|candidate| candidate == source)
+        self.spans
+            .iter()
+            .position(|candidate| candidate.as_ref() == source)
     }
 }
 
@@ -729,8 +736,8 @@ mod tests {
         let program = parse_program(input).unwrap();
         assert_eq!(program.valids.len(), 1);
         let valid = &program.valids[0];
-        assert_eq!(valid.start.source, "a");
-        assert_eq!(valid.end.source, "b");
+        assert_eq!(valid.start.source.as_ref(), "a");
+        assert_eq!(valid.end.source.as_ref(), "b");
         assert!(valid.start.order < valid.end.order);
         assert_eq!(program.span_order("b"), Some(1));
     }
@@ -751,7 +758,7 @@ mod tests {
         let input = "pred p(agent).\nassume @src(\"branch\") p(bob).";
         let program = parse_program(input).unwrap();
         assert_eq!(program.assumptions.len(), 1);
-        assert_eq!(program.assumptions[0].span.source, "branch");
+        assert_eq!(program.assumptions[0].span.source.as_ref(), "branch");
     }
 
     #[test]
@@ -764,7 +771,7 @@ mod tests {
         assert_eq!(program.aliases.len(), 1);
         assert_eq!(program.aliases[0].left, "bob");
         assert_eq!(program.aliases[0].right, "robert");
-        assert_eq!(program.aliases[0].span.source, "ch2:p01");
+        assert_eq!(program.aliases[0].span.source.as_ref(), "ch2:p01");
     }
 
     #[test]

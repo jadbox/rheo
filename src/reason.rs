@@ -270,7 +270,7 @@ impl Knowledge {
     }
 
     /// Allocate a branch span after every existing seed/rule span.
-    pub fn fresh_span(&self, source: impl Into<String>) -> Span {
+    pub fn fresh_span(&self, source: impl Into<Arc<str>>) -> Span {
         let mut max = 0usize;
         for seed in &self.seeds {
             max = max.max(seed.interval.start_order());
@@ -354,7 +354,7 @@ impl Knowledge {
         let roots: Vec<NodeId> = self
             .seeds
             .iter()
-            .filter(|fact| fact.span.source == source)
+            .filter(|fact| fact.span.source.as_ref() == source)
             .filter_map(|fact| self.proofs.root(fact.atom.as_ref(), &fact.interval))
             .collect();
         if roots.is_empty() {
@@ -362,7 +362,8 @@ impl Knowledge {
         }
         let affected = self.affected_predicates(&roots);
         let before = self.seeds.len();
-        self.seeds.retain(|fact| fact.span.source != source);
+        self.seeds
+            .retain(|fact| fact.span.source.as_ref() != source);
         let retracted = before - self.seeds.len();
         self.rebuild(retracted, affected)
     }
@@ -439,6 +440,13 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
     evaluate_with(program, Compaction::On)
 }
 
+/// Evaluate an owned program. Facts, valids, and assumptions move their
+/// predicate/argument strings into the seeds; the parsed Program is consumed
+/// instead of remaining as a second copy of the input.
+pub fn evaluate_owned(program: Program) -> Result<Knowledge, String> {
+    evaluate_owned_with(program, Compaction::On)
+}
+
 /// Evaluate with or without canonical compaction. `Compaction::Off` is the
 /// reference path for the closure-hash gate.
 pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowledge, String> {
@@ -457,6 +465,8 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         }
         Compaction::Off => (raw_rules(&canonical_rules), 0),
     };
+    let raw_rule_count = program.rules.len();
+    let raw_body_literals = program.rules.iter().map(|rule| rule.body.len()).sum();
     let mut seeds = Vec::new();
 
     for fact in &program.facts {
@@ -492,11 +502,126 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         });
     }
 
+    finish(
+        seeds,
+        rules,
+        aliases,
+        subsumed_rules,
+        raw_rule_count,
+        raw_body_literals,
+        started,
+    )
+}
+
+/// Owned variant of [`evaluate_with`].
+pub fn evaluate_owned_with(program: Program, compaction: Compaction) -> Result<Knowledge, String> {
+    let started = Instant::now();
+    let Program {
+        facts,
+        assumptions,
+        valids,
+        aliases: alias_decls,
+        rules: raw_rule_vec,
+        ..
+    } = program;
+    let aliases = TermAliases::from_aliases(&alias_decls);
+    let canonical_rules: Vec<_> = raw_rule_vec
+        .iter()
+        .map(|rule| aliases.canonical_rule(rule))
+        .collect();
+    let (rules, subsumed_rules): (Vec<CanonicalRule>, usize) = match compaction {
+        Compaction::On => {
+            let mut rules = canonicalize_rules(&canonical_rules);
+            let dropped = subsume_rules(&mut rules);
+            (rules, dropped)
+        }
+        Compaction::Off => (raw_rules(&canonical_rules), 0),
+    };
+    let raw_rule_count = raw_rule_vec.len();
+    let raw_body_literals = raw_rule_vec.iter().map(|rule| rule.body.len()).sum();
+    let mut seeds = Vec::with_capacity(facts.len() + valids.len() + assumptions.len());
+
+    for fact in facts {
+        let atom =
+            take_ground(&aliases, fact.atom).ok_or_else(|| "fact is not ground".to_string())?;
+        let span = fact.span;
+        let interval = Interval::open(span.clone());
+        seeds.push(SeedFact {
+            atom: Arc::new(atom),
+            span,
+            interval,
+            tier: Tier::Observed,
+        });
+    }
+
+    for valid in valids {
+        let atom = take_ground(&aliases, valid.atom)
+            .ok_or_else(|| "valid fact is not ground".to_string())?;
+        let start = valid.start;
+        let interval = Interval::new(start.clone(), valid.end);
+        seeds.push(SeedFact {
+            atom: Arc::new(atom),
+            span: start,
+            interval,
+            tier: Tier::Observed,
+        });
+    }
+
+    for assumed in assumptions {
+        let atom = take_ground(&aliases, assumed.atom)
+            .ok_or_else(|| "assumed fact is not ground".to_string())?;
+        let span = assumed.span;
+        let interval = Interval::open(span.clone());
+        seeds.push(SeedFact {
+            atom: Arc::new(atom),
+            span,
+            interval,
+            tier: Tier::Predicted,
+        });
+    }
+
+    finish(
+        seeds,
+        rules,
+        aliases,
+        subsumed_rules,
+        raw_rule_count,
+        raw_body_literals,
+        started,
+    )
+}
+
+fn take_ground(aliases: &TermAliases, atom: Atom) -> Option<GroundAtom> {
+    if !aliases.is_empty() {
+        return ground(&aliases.canonical_atom(&atom), &BTreeMap::new());
+    }
+    let mut args = Vec::with_capacity(atom.args.len());
+    for term in atom.args {
+        match term {
+            Term::Const(value) => args.push(value),
+            Term::Var(_) => return None,
+        }
+    }
+    Some(GroundAtom {
+        pred: atom.pred,
+        args,
+        negated: atom.negated,
+    })
+}
+
+fn finish(
+    seeds: Vec<SeedFact>,
+    rules: Vec<CanonicalRule>,
+    aliases: TermAliases,
+    subsumed_rules: usize,
+    raw_rules: usize,
+    raw_body_literals: usize,
+    started: Instant,
+) -> Result<Knowledge, String> {
     let (complex, proofs, iterations) = derive(&seeds, &rules)?;
     let term_components = complex.term_graph()?.component_count();
     let observed_count = complex.observed_count();
     let inferred = complex.inferred_count();
-    let raw_body_literals = program.rules.iter().map(|rule| rule.body.len()).sum();
     let canonical_body_literals = rules.iter().map(|rule| rule.body.len()).sum();
     let merged_terms = aliases.merged_terms();
     let stats = Stats {
@@ -505,13 +630,13 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         inferred,
         predicted: complex.predicted_count(),
         rules: rules.len(),
-        raw_rules: program.rules.len(),
+        raw_rules,
         subsumed_rules,
         declared_facts: seeds.len(),
         observed_atoms: observed_count,
         raw_body_literals,
         canonical_body_literals,
-        alias_edges: program.aliases.len(),
+        alias_edges: aliases.len(),
         merged_terms,
         iterations,
         term_components,

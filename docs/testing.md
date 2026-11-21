@@ -30,7 +30,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 52 integration**
+A gate is a test with a recorded number. Current: **61 unit + 53 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -57,7 +57,7 @@ Minimum set:
 | `tests/retraction.rs` | From-scratch hash equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
-| `tests/retrieval.rs` | R4.1 controls: truth generation plus table/BM25/BFS JSON with recall, build time, and `peak_rss_kb`. |
+| `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
@@ -233,10 +233,11 @@ is comparable.
 `peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
 The table is the only engine path. Lazy was deleted; BM25/BFS are lab controls.
-The R4.2 atom-sharing slices reduce 10k peak RSS to **62.8–64.7 MB** (from
-87.6–89.9 MB); the 50 MB target is still open. Remaining duplication is in the
-parsed `Program` and per-atom predicate/argument/span strings. See
-[`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
+R4.2 reduces 10k peak RSS to **46.9–47.2 MB** memory-only and **47.8 MB** with
+the broad query and truth set (from 87.6–89.9 MB); the 50 MB gate is met. It
+shares index/proof/root/seed atoms, moves the consumed `Program` via
+`evaluate_owned`, and interns span sources with `Arc<str>`. See
+[`decisions/0008-compact-encoding.md`](./decisions/0008-compact-encoding.md).
 
 ## Certificates and benchmark (R7)
 

@@ -24,7 +24,7 @@ fn subsumption_preserves_pointwise_truth_and_drops_the_specific_rule() {
     let spans: Vec<&str> = support
         .spans
         .iter()
-        .map(|span| span.source.as_str())
+        .map(|span| span.source.as_ref())
         .collect();
     assert!(spans.contains(&"r-general"));
     assert!(spans.contains(&"s-specific"));

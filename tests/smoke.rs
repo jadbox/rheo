@@ -1,8 +1,10 @@
-use rheo_llm::{Answer, GroundAtom, Tier, evaluate, parse_program};
+use rheo_llm::{Answer, GroundAtom, Tier, evaluate, evaluate_owned, parse_program};
 use std::process::Command;
 
 const SIGN: &str = include_str!("../examples/sign.rhl");
 const CONTRADICTION: &str = include_str!("../examples/contradiction.rhl");
+const ALIASES: &str = include_str!("../examples/aliases.rhl");
+const TEMPORAL: &str = include_str!("../examples/temporal.rhl");
 
 fn temp_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
@@ -151,4 +153,18 @@ fn cli_stats_json_has_hashes() {
     assert!(stdout.contains("\"state_hash\":\""), "{stdout}");
     assert!(stdout.contains("\"proof_hash\":\""), "{stdout}");
     let _ = std::fs::remove_file(sign_path);
+}
+
+#[test]
+fn owned_evaluation_matches_the_borrowed_path() {
+    for input in [SIGN, CONTRADICTION, ALIASES, TEMPORAL] {
+        let program = parse_program(input).unwrap();
+        let borrowed = evaluate(&program).unwrap();
+        let owned = evaluate_owned(program).unwrap();
+        assert_eq!(borrowed.state_hash(), owned.state_hash());
+        assert_eq!(borrowed.pointwise_hash(), owned.pointwise_hash());
+        assert_eq!(borrowed.proof_hash(), owned.proof_hash());
+        assert_eq!(borrowed.stats.facts, owned.stats.facts);
+        assert_eq!(borrowed.stats.rules, owned.stats.rules);
+    }
 }

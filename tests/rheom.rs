@@ -177,7 +177,7 @@ fn a_tampered_fact_span_fails_even_with_a_recomputed_header() {
         .expect("a fact proof node");
     if let rheo_llm::Support::Fact(span) = &mut node.support {
         span.order = 99;
-        span.source = "tampered:99".to_string();
+        span.source = "tampered:99".into();
     }
     let encoded = write_rheom(&tampered).expect("tampered snapshot serializes");
     let parsed = parse_rheom(&encoded).expect("tampered snapshot parses");
