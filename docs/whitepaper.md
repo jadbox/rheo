@@ -222,7 +222,8 @@ stack; a missing operation is proposed upstream in `dzog3d` first.
 The translator is a separate, measured stage. Its interface is:
 
 ```text
-translate(text, span, schema) -> Clause | Ambiguous(options) | Refusal(span, reason)
+translate(schema, lexicon, subject, text, span)
+    -> Clauses | Ambiguous(options) | Refusal(span, reason)
 ```
 
 It never asserts a clause without a span and never guesses. The validator
