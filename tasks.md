@@ -51,7 +51,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
 - `tests/scale.rs`: 10k shallow ingest/query gate and a 1k two-body join probe.
-- 28 unit tests + 8 integration tests pass; the CLI demo prints a proof tree
+- 28 unit tests + 9 integration tests pass; the CLI demo prints a proof tree
   with the interval that bounds it.
 
 **Not implemented yet**
@@ -175,7 +175,7 @@ in stats, and `tests/scale.rs`.
 
 **Evidence.** 10k shallow corpus: **parse 8 ms, closure 26 ms, 10,002 facts,
 query p95 0.6 µs** in the optimized test profile. A 1k two-body join measures
-**141 ms**; an argument/hash join is R4. 28 unit + 8 integration tests pass.
+**141 ms**; an argument/hash join is R4. 28 unit + 9 integration tests pass.
 
 **Falsifier.** Any closure change on the gold fixtures; 10k ingest >1 s; query
 p95 >10 ms.
@@ -249,7 +249,7 @@ version:
 | 2026-11-20 | CLI demo: `sign(bob,treaty)` inferred with a two-premise proof; unknown exits 1; contradiction exits 2. |
 | 2026-11-20 | Temporal intervals landed: `valid`, span orders, `--as-of`, derived interval intersection, proof containment. `cargo test`: **27 unit + 6 integration** pass. CLI: `unsigned` observed before `ch4:p21`, unknown after; `sign` inferred before, unknown after; `signed` observed after; no contradiction. |
 | 2026-11-20 | `audit` landed: `audit examples/temporal.rhl` → proof verify ok, `contradictions: 0`, exit 0; `audit examples/contradiction.rhl` → `contradictions: 1`, both intervals/proofs, exit 2. `cargo test`: **28 unit + 7 integration** pass. |
-| 2026-11-20 | Semi-naive + predicate index landed. 10k shallow gate: **parse 8 ms, closure 26 ms, 10,002 facts, query p95 0.6 µs** (optimized test profile). 1k two-body join: **141 ms**; dense-join index is R4. `cargo test`: **28 unit + 8 integration** pass. |
+| 2026-11-20 | Semi-naive + predicate index landed. 10k shallow gate: **parse 8 ms, closure 26 ms, 10,002 facts, query p95 0.6 µs** (optimized test profile). 1k two-body join: **141 ms**; dense-join index is R4. `cargo test`: **28 unit + 9 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

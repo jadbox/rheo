@@ -17,7 +17,7 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Path dependency on `rheo-algebra` | Implemented |
 | `.rhl` parser: sorts, predicates, facts, rules, queries | Implemented (R0 scaffold) |
 | Mandatory spans, strong negation in facts, range restriction | Implemented |
-| Naive closure, proof DAG, tiers, CLI | Implemented (R1 scaffold) |
+| Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
 | Semi-naive closure + predicate/arity index | Implemented |
@@ -360,7 +360,7 @@ Certificate {
 }
 ```
 
-The R1 verifier `rheo-llm check <certificate>` re-runs every step against the
+The R7 verifier `rheo-llm check <certificate>` re-runs every step against the
 rule schema and the premise set. A tampered certificate fails. An answer without
 a certificate is not an answer. The proof DAG is acyclic by construction: a
 premise is always added before the conclusion, so verification is one pass.
@@ -372,7 +372,7 @@ temporal analogue of the acyclic check, and it is a standing gate for R3.
 
 The scaffold's `ProofGraph` is a structural DAG with a tree renderer, a
 topological verifier, and the interval-containment check. It does not yet
-serialize a certificate or expose a `check` command; R1 adds the independent
+serialize a certificate or expose a `check` command; R7 adds the independent
 verifier and the certificate format.
 
 ---
