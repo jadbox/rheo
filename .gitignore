@@ -37,9 +37,25 @@ docs/papers/
 # Local game-IP toy app and assets: never commit
 demo/smb3_toy/
 screenshots/
+# Model weights can be hundreds of GB; keep them on /mnt/storage, never in git.
 *.gguf
+*.ggml
 *.bin
 *.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.tflite
+*.mlmodel
+*.pkl
+*.joblib
+*.npy
+*.npz
+/models/
+/weights/
+/.cache/huggingface/
 *_ignore/
 *_tmp/
 
