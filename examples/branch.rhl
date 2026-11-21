@@ -1,0 +1,13 @@
+% A counterfactual seed: q(bob) is assumed, not observed.
+% The rule-derived h(bob) inherits Predicted, not Observed.
+
+sort agent.
+
+pred q(agent).
+pred h(agent).
+
+assume @src("branch") q(bob).
+
+rule @src("r") h(?x) :- q(?x).
+
+query h(bob).

@@ -38,6 +38,9 @@ cargo run -- examples/subsumption.rhl --stats
 
 # Retract the sentence at span "a"; rederive and report the affected slice.
 cargo run -- retract examples/subsumption.rhl --span a
+
+# Predicted seeds: assume q(bob); the rule-derived h(bob) is Predicted.
+cargo run -- examples/branch.rhl --stats
 ```
 
 Example output:
@@ -91,8 +94,9 @@ One complex, two projections, one order, one ledger:
 - **One order:** the discourse span, with validity intervals.
 - **One ledger:** tier, support set, and a checkable certificate.
 
-Read [`docs/whitepaper.md`](./docs/whitepaper.md) for the full design and
-[`docs/philosophy.md`](./docs/philosophy.md) for the inherited ontology.
+Read [`docs/whitepaper.md`](./docs/whitepaper.md) for the full design,
+[`docs/philosophy.md`](./docs/philosophy.md) for the inherited ontology, and
+[`docs/demo.md`](./docs/demo.md) for the counterfactual compliance demo.
 
 ## Layout
 
@@ -105,7 +109,7 @@ src/reason.rs      closure and answers
 src/bin/rheo-llm.rs
 examples/          small .rhl programs
 tests/             integration tests
-docs/              whitepaper, testing plan, philosophy
+docs/              whitepaper, testing plan, philosophy, demo, decisions
 scripts/           corpus preparation
 corpora/           local, git-ignored data (empty in the repo)
 ```

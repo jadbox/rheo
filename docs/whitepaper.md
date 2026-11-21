@@ -28,7 +28,8 @@ measured gates live in [`tasks.md`](../tasks.md).
 | Tabled queries | Deferred (R4; ground lookup is fast) |
 | `check`/`--json` serialized certificates | Planned (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
-| Counterfactual branches | Planned (R3.1) |
+| Counterfactual branches: Predicted seeds, base untouched | Implemented (functional snapshot) |
+| Persistent branch page sharing | Planned (R3.2) |
 | Canonical compaction and entity merge | Planned (R2) |
 | Translator contract and gold corpus | Planned (R0.1 / R6) |
 | Geometric feature | Planned (R5) |
@@ -288,6 +289,22 @@ live in [`tasks.md`](../tasks.md),
 [`../tests/compaction.rs`](../tests/compaction.rs), and
 [`../tests/subsumption.rs`](../tests/subsumption.rs).
 
+### Counterfactual branches
+
+`assume @src("branch") ...` creates a **Predicted** seed. The library call
+`Knowledge::branch(&BranchDelta)` clones the seeds and rules, applies branch
+assumptions and retractions, and derives a new `Knowledge`; the base is never
+mutated. A rule-derived fact is **Predicted** when any premise was matched on a
+Predicted support, **Inferred** when all premises are observed/inferred, and
+**Observed** wins the join if the fact already has observed support.
+
+The first slice is a functional snapshot: clone, apply the delta, rebuild. It is
+copy-on-write in semantics, not yet persistent page sharing (R3.2).
+
+**Gate.** Branch state/pointwise hashes equal a from-scratch `assume` program;
+the base hash is unchanged; no branch-only fact is labelled Observed; a branch
+retraction matches a from-scratch rebuild.
+
 ### Entity merge (term aliases)
 
 An alias declares that two ground constants are the same term:
@@ -480,6 +497,7 @@ cargo run -- examples/contradiction.rhl
 cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
 cargo run -- audit examples/temporal.rhl
 cargo run -- retract examples/subsumption.rhl --span a
+cargo run -- examples/branch.rhl --stats   # Predicted seeds and derivations
 ```
 
 Output is a proof tree with spans:
@@ -496,8 +514,9 @@ Implemented: `--as-of <span>` resolves a span label to its discourse order and
 answers at that boundary; `audit <file>` verifies every proof node and scans
 interval-overlap contradictions; `retract <file> --span <src>` removes every
 observed fact/valid at that span, over-deletes the affected predicate slice,
-and rederives. Planned: `ingest`, `--json`, `--proof`, `check`, and a REPL. The
-REPL is cheap once the engine is exact; it is not the risk.
+and rederives. `assume @src("branch") ...` marks a Predicted seed; the branch
+API is library-only. Planned: `whatif`, `ingest`, `--json`, `--proof`, `check`,
+and a REPL. The REPL is cheap once the engine is exact; it is not the risk.
 
 ---
 
@@ -533,6 +552,8 @@ The project is revised or rejected if any of these fails:
     without separating translator precision/recall from engine accuracy.
 15. **Refusal coercion.** A clause outside the fragment is coerced into a guess
     instead of being refused with a span and a reason.
+16. **Counterfactual contamination.** A branch mutates the base, or a branch-only
+    fact is labelled `Observed`.
 
 The corpus and the R-ladder are in [`testing.md`](./testing.md) and
 [`tasks.md`](../tasks.md).

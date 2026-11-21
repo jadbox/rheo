@@ -218,6 +218,7 @@ pub struct Program {
     pub sorts: Vec<String>,
     pub preds: Vec<PredDecl>,
     pub facts: Vec<Fact>,
+    pub assumptions: Vec<Fact>,
     pub valids: Vec<ValidFact>,
     pub aliases: Vec<Alias>,
     pub rules: Vec<Rule>,
@@ -278,6 +279,9 @@ pub fn parse_program(input: &str) -> Result<Program, ParseError> {
             "sort" => program.sorts.push(parse_name_dot(rest, line_no)?),
             "pred" => program.preds.push(parse_pred_decl(rest, line_no)?),
             "fact" => program.facts.push(parse_fact(rest, line_no, &mut spans)?),
+            "assume" => program
+                .assumptions
+                .push(parse_fact(rest, line_no, &mut spans)?),
             "valid" => program.valids.push(parse_valid(rest, line_no, &mut spans)?),
             "alias" => program
                 .aliases
@@ -591,6 +595,12 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
             return Err(ParseError::new(0, "facts must be ground"));
         }
     }
+    for assumed in &program.assumptions {
+        validate_atom(program, &assumed.atom, "assumed fact")?;
+        if assumed.atom.args.iter().any(Term::is_var) {
+            return Err(ParseError::new(0, "assumed facts must be ground"));
+        }
+    }
     for valid in &program.valids {
         validate_atom(program, &valid.atom, "valid fact")?;
         if valid.atom.args.iter().any(Term::is_var) {
@@ -734,6 +744,14 @@ mod tests {
         "#;
         let error = parse_program(input).unwrap_err();
         assert!(error.to_string().contains("valid interval end"));
+    }
+
+    #[test]
+    fn parses_an_assumption() {
+        let input = "pred p(agent).\nassume @src(\"branch\") p(bob).";
+        let program = parse_program(input).unwrap();
+        assert_eq!(program.assumptions.len(), 1);
+        assert_eq!(program.assumptions[0].span.source, "branch");
     }
 
     #[test]

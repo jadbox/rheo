@@ -1,0 +1,99 @@
+# Demo: counterfactual compliance audit of `<a>`
+
+**Question.** *Can an `<a>` element contain another `<a>`?*
+
+**Source.** HTML5 Pocket Reference, pages 14–16. The relevant sentence is on
+page 14:
+
+> HTML5 permits flow content (block elements) within `a` elements. There must be
+> no interactive content (`a`, `audio` with controls, `button`, `details`,
+> `embed`, `iframe`, `img` with `usemap`, `input`, `keygen`, `label`, `object`
+> with `usemap`, `select`, `textarea`, and `video` with controls) contained in
+> an `a` element.
+
+The entry also says `a` is **interactive content**. So the answer is no: nesting
+`<a>` inside `<a>` would put interactive content inside an `<a>`.
+
+## Oracle fragment
+
+The reasoner is **not trained**. The demo uses a hand-authored `.rhl` fragment
+with page spans, so the engine is tested independently of any translator.
+
+```prolog
+sort element.
+sort category.
+
+pred element(element).
+pred category(element, category).
+pred interactive_element(element).
+pred contains(element, element).
+pred violates(element, element).
+
+fact @src("html5:p14") element(a).
+fact @src("html5:p14") category(a, flow_content).
+fact @src("html5:p14") category(a, phrasing_content).
+fact @src("html5:p14") category(a, interactive_content).
+fact @src("html5:p14") content(a, transparent).
+
+rule @src("html5:p14") interactive_element(?e) :- element(?e), category(?e, interactive_content).
+rule @src("html5:p14") violates(?parent, ?child) :- element(?parent), element(?child), interactive_element(?child), contains(?parent, ?child).
+
+query interactive_element(a).       % Proven, Observed/Inferred
+query violates(a, a).      % Unknown: nesting is not asserted
+```
+
+A branch asserts the hypothetical nesting:
+
+```text
+assume @src("branch") contains(a, a).
+```
+
+Then `violates(a, a)` is **Predicted** with the branch proof, while the base
+model remains `Unknown` for `violates(a, a)`. `interactive_element(a)` stays `Inferred`
+in the base and `Predicted`/`Inferred` in the branch according to its support.
+
+**Executable check:** `tests/branch.rs::html5_anchor_cannot_contain_itself`,
+using `tests/gold/html5-a.rhl`.
+
+## Why this is the pragmatic demo
+
+- Real technical prose with exact page citations.
+- Multi-hop: element → category → interactive → containment → violation.
+- Branch: assume the nesting; derive the violation without mutating the source.
+- Retract: remove a misparsed attribute/category by span; rederive; audit.
+- Audit: every proof checks; every citation resolves; contradictions are explicit.
+- It is the inverse of an LLM/RAG answer: the prose is not memorized; the proof
+  is the product.
+
+## Translator material (separate stage)
+
+The reasoner has no weights. If a translator is used, it is a **separate,
+measured stage**:
+
+1. **Base model:** a small local 1B–3B instruct model via `llama.cpp`/Ollama,
+   already pretrained on general English. It is not asked to answer questions
+   or store the book.
+2. **Translation target:** a constrained `.rhl` schema (sorts, predicates,
+   facts, rules, `assume`, `@src`). Grammar-constrained decoding or a strict
+   JSON schema.
+3. **Training/evaluation material:** a sentence-level gold set built from the
+   HTML5 reference (and later the other technical books): each sentence paired
+   with its intended clauses and span. Start with 100–300 sentences; measure
+   precision, recall, span accuracy, and refusal rate.
+4. **No ZIM yet.** The Kiwix `wikipedia_en_top_nopic` corpus is for scale and
+   translator robustness after the book gates. It is not training data for this
+   demo.
+5. **Scanned books wait.** *The Practice of Dzogchen* and *The Undivided
+   Universe* are image scans; OCR them before using them as gold corpora.
+
+**Error budget.** End-to-end accuracy = translator precision/recall × engine
+accuracy on oracle clauses. Report both. A refusal is a valid result; a silent
+guess is not.
+
+## Gate
+
+- Base answers unchanged after the branch.
+- Branch `violates(a, a)` is `Predicted`, never `Observed`.
+- Retraction by span rederives and matches a from-scratch rebuild.
+- `audit` reports zero unresolved spans and explicit contradictions only.
+- The proof cites `html5:p14` for the interactive-content rule.

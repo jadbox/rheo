@@ -20,7 +20,9 @@ pub use canonical::{GroundAtom, fnv1a64, ground};
 pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
-pub use reason::{Answer, Compaction, Knowledge, Retraction, Stats, evaluate, evaluate_with};
+pub use reason::{
+    Answer, BranchDelta, Compaction, Knowledge, Retraction, Stats, evaluate, evaluate_with,
+};
 pub use syntax::{
     Alias, Atom, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term, ValidFact,
     parse_atom, parse_program,

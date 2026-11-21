@@ -14,6 +14,8 @@ pred context(element, context).
 pred content(element, content).
 pred link_element(element).
 pred interactive_element(element).
+pred contains(element, element).
+pred violates(element, element).
 
 fact @src("html5:p14") element(a).
 fact @src("html5:p15") attr(a, href).
@@ -26,6 +28,9 @@ fact @src("html5:p14") content(a, transparent).
 
 rule @src("html5:p15") link_element(?e) :- element(?e), attr(?e, href).
 rule @src("html5:p14") interactive_element(?e) :- element(?e), category(?e, interactive_content).
+
+% HTML5 Pocket Reference, p. 14: no interactive content inside an <a>.
+rule @src("html5:p14") violates(?parent, ?child) :- element(?parent), element(?child), interactive_element(?child), contains(?parent, ?child).
 
 query link_element(a).
 query interactive_element(a).

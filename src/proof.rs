@@ -5,6 +5,7 @@
 //! verification is a single pass. The renderer is a tree view of the DAG.
 
 use crate::canonical::{GroundAtom, fnv1a64};
+use crate::complex::Tier;
 use crate::syntax::{Interval, Span};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -26,6 +27,7 @@ pub struct ProofNode {
     pub atom: GroundAtom,
     pub support: Support,
     pub interval: Interval,
+    pub tier: Tier,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -57,9 +59,18 @@ impl ProofGraph {
 
     /// Add an observed fact. If the `(atom, interval)` pair already has a root,
     /// return it.
-    pub fn add_fact(&mut self, atom: GroundAtom, span: Span, interval: Interval) -> NodeId {
+    pub fn add_fact(
+        &mut self,
+        atom: GroundAtom,
+        span: Span,
+        interval: Interval,
+        tier: Tier,
+    ) -> NodeId {
         let key = (atom.clone(), interval.clone());
         if let Some(&id) = self.roots.get(&key) {
+            if tier > self.nodes[id].tier {
+                self.nodes[id].tier = tier;
+            }
             return id;
         }
         let id = self.nodes.len();
@@ -67,6 +78,7 @@ impl ProofGraph {
             atom,
             support: Support::Fact(span),
             interval,
+            tier,
         });
         self.roots.insert(key, id);
         id
@@ -81,9 +93,20 @@ impl ProofGraph {
         premises: Vec<NodeId>,
         span: Span,
         interval: Interval,
+        tier: Tier,
     ) -> NodeId {
         let key = (atom.clone(), interval.clone());
         if let Some(&id) = self.roots.get(&key) {
+            let node = &mut self.nodes[id];
+            if tier > node.tier {
+                node.support = Support::Rule {
+                    rule,
+                    premises,
+                    span,
+                };
+                node.interval = interval;
+                node.tier = tier;
+            }
             return id;
         }
         let id = self.nodes.len();
@@ -95,6 +118,7 @@ impl ProofGraph {
                 span,
             },
             interval,
+            tier,
         });
         self.roots.insert(key, id);
         id
@@ -127,8 +151,9 @@ impl ProofGraph {
             Support::Fact(span) => {
                 let _ = writeln!(
                     out,
-                    "{indent}{}  [observed {span}{interval_note}]",
-                    node.atom.key()
+                    "{indent}{}  [{} {span}{interval_note}]",
+                    node.atom.key(),
+                    node.tier.label()
                 );
             }
             Support::Rule {
@@ -138,8 +163,9 @@ impl ProofGraph {
             } => {
                 let _ = writeln!(
                     out,
-                    "{indent}{}  [inferred by rule #{rule} {span}{interval_note}]",
-                    node.atom.key()
+                    "{indent}{}  [{} by rule #{rule} {span}{interval_note}]",
+                    node.atom.key(),
+                    node.tier.label()
                 );
                 if path.contains(&id) {
                     let _ = writeln!(out, "{indent}  ...");
@@ -234,6 +260,7 @@ impl ProofGraph {
                 }
                 None => bytes.push(1),
             }
+            bytes.push(node.tier as u8);
             bytes.push(0);
         }
         fnv1a64(&bytes)
@@ -251,19 +278,26 @@ mod tests {
     #[test]
     fn proof_dag_renders_and_verifies() {
         let mut graph = ProofGraph::new();
-        let fact = graph.add_fact(atom("p"), Span::new("a"), Interval::open(Span::new("a")));
+        let fact = graph.add_fact(
+            atom("p"),
+            Span::new("a"),
+            Interval::open(Span::new("a")),
+            Tier::Observed,
+        );
         let derived = graph.add_rule(
             atom("q"),
             0,
             vec![fact],
             Span::new("r"),
             Interval::open(Span::new("r")),
+            Tier::Inferred,
         );
         assert!(graph.verify().is_ok());
         let text = graph.render(derived);
         assert!(text.contains("q(bob)"));
         assert!(text.contains("p(bob)"));
         assert!(text.contains("observed"));
+        assert!(text.contains("inferred"));
     }
 
     #[test]
@@ -275,6 +309,7 @@ mod tests {
             vec![99],
             Span::new("r"),
             Interval::open(Span::new("r")),
+            Tier::Inferred,
         );
         assert!(graph.verify().is_err());
     }
@@ -286,6 +321,7 @@ mod tests {
             atom("p"),
             Span::at("a", 0),
             Interval::new(Span::at("a", 0), Span::at("b", 1)),
+            Tier::Observed,
         );
         graph.add_rule(
             atom("q"),
@@ -293,6 +329,7 @@ mod tests {
             vec![fact],
             Span::at("r", 2),
             Interval::new(Span::at("a", 0), Span::at("c", 3)),
+            Tier::Inferred,
         );
         assert!(graph.verify().is_err());
     }

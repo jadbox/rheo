@@ -172,8 +172,11 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
 
     println!("audit: {path}");
     println!(
-        "facts: {} (observed {}, inferred {})",
-        knowledge.stats.facts, knowledge.stats.observed, knowledge.stats.inferred
+        "facts: {} (observed {}, inferred {}, predicted {})",
+        knowledge.stats.facts,
+        knowledge.stats.observed,
+        knowledge.stats.inferred,
+        knowledge.stats.predicted
     );
     println!("rules: {}", knowledge.stats.rules);
     println!("proof nodes: {}", knowledge.proofs.len());
@@ -258,8 +261,11 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     );
     println!("deleted inferred: {}", retraction.deleted_inferred);
     println!(
-        "facts: {} (observed {}, inferred {})",
-        knowledge.stats.facts, knowledge.stats.observed, knowledge.stats.inferred
+        "facts: {} (observed {}, inferred {}, predicted {})",
+        knowledge.stats.facts,
+        knowledge.stats.observed,
+        knowledge.stats.inferred,
+        knowledge.stats.predicted
     );
     println!("state hash: {:016x}", knowledge.state_hash());
     println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
@@ -278,8 +284,8 @@ fn ground_query(input: &str) -> Result<GroundAtom, String> {
 fn print_stats(knowledge: &Knowledge) {
     let stats = &knowledge.stats;
     println!(
-        "facts: {} (observed {}, inferred {})",
-        stats.facts, stats.observed, stats.inferred
+        "facts: {} (observed {}, inferred {}, predicted {})",
+        stats.facts, stats.observed, stats.inferred, stats.predicted
     );
     println!(
         "rules: {} (raw {}, subsumed {})",

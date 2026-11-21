@@ -19,6 +19,7 @@ pub struct Stats {
     pub facts: usize,
     pub observed: usize,
     pub inferred: usize,
+    pub predicted: usize,
     /// Canonical rules used by the closure (raw count in `raw_rules`).
     pub rules: usize,
     pub raw_rules: usize,
@@ -80,15 +81,16 @@ pub struct Knowledge {
     pub proofs: ProofGraph,
     pub aliases: TermAliases,
     pub stats: Stats,
-    observed: Vec<ObservedFact>,
+    seeds: Vec<SeedFact>,
     rules: Vec<CanonicalRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ObservedFact {
+struct SeedFact {
     atom: GroundAtom,
     span: Span,
     interval: Interval,
+    tier: Tier,
 }
 
 #[derive(Debug, Clone)]
@@ -97,6 +99,30 @@ pub struct Retraction {
     pub affected_predicates: Vec<String>,
     pub deleted_inferred: usize,
     pub elapsed_ms: f64,
+}
+
+/// A branch delta: assumptions become `Predicted` seeds; retractions remove
+/// seeds from the branch copy. The base `Knowledge` is never mutated.
+#[derive(Debug, Clone, Default)]
+pub struct BranchDelta {
+    assumptions: Vec<(GroundAtom, Span)>,
+    retractions: Vec<GroundAtom>,
+}
+
+impl BranchDelta {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn assume(mut self, atom: GroundAtom, span: Span) -> Self {
+        self.assumptions.push((atom, span));
+        self
+    }
+
+    pub fn retract(mut self, atom: GroundAtom) -> Self {
+        self.retractions.push(atom);
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,12 +197,72 @@ impl Knowledge {
         self.proofs.proof_hash()
     }
 
+    /// Allocate a branch span after every existing seed/rule span.
+    pub fn fresh_span(&self, source: impl Into<String>) -> Span {
+        let mut max = 0usize;
+        for seed in &self.seeds {
+            max = max.max(seed.interval.start_order());
+            if let Some(end) = &seed.interval.end {
+                max = max.max(end.order);
+            }
+        }
+        for rule in &self.rules {
+            for span in &rule.spans {
+                max = max.max(span.order);
+            }
+        }
+        Span::at(source, max + 1)
+    }
+
+    /// Build a counterfactual branch. The base state is not mutated; assumptions
+    /// enter as `Predicted` seeds and derived facts inherit `Predicted` when any
+    /// premise is predicted. Observed facts never downgrade.
+    pub fn branch(&self, delta: &BranchDelta) -> Result<Knowledge, String> {
+        let started = Instant::now();
+        let mut seeds = self.seeds.clone();
+        for atom in &delta.retractions {
+            let atom = self.aliases.canonical_ground_atom(atom);
+            seeds.retain(|seed| seed.atom != atom);
+        }
+        for (atom, span) in &delta.assumptions {
+            let atom = self.aliases.canonical_ground_atom(atom);
+            seeds.push(SeedFact {
+                atom,
+                span: span.clone(),
+                interval: Interval::open(span.clone()),
+                tier: Tier::Predicted,
+            });
+        }
+        let (complex, proofs, iterations) = derive(&seeds, &self.rules)?;
+        let observed = complex.observed_count();
+        let inferred = complex.inferred_count();
+        let predicted = complex.predicted_count();
+        let mut stats = self.stats.clone();
+        stats.facts = complex.len();
+        stats.observed = observed;
+        stats.inferred = inferred;
+        stats.predicted = predicted;
+        stats.observed_atoms = observed;
+        stats.declared_facts = seeds.len();
+        stats.iterations = iterations;
+        stats.term_components = complex.term_graph()?.component_count();
+        stats.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        Ok(Knowledge {
+            complex,
+            proofs,
+            aliases: self.aliases.clone(),
+            stats,
+            seeds,
+            rules: self.rules.clone(),
+        })
+    }
+
     /// Retract every observed support for `atom`, over-delete the affected
     /// predicate slice, and rederive from the remaining observed facts.
     pub fn retract_atom(&mut self, atom: &GroundAtom) -> Result<Retraction, String> {
         let atom = self.aliases.canonical_ground_atom(atom);
         let roots: Vec<NodeId> = self
-            .observed
+            .seeds
             .iter()
             .filter(|fact| fact.atom == atom)
             .filter_map(|fact| self.proofs.root(&fact.atom, &fact.interval))
@@ -185,16 +271,16 @@ impl Knowledge {
             return Err(format!("`{}` has no observed support", atom.key()));
         }
         let affected = self.affected_predicates(&roots);
-        let before = self.observed.len();
-        self.observed.retain(|fact| fact.atom != atom);
-        let retracted = before - self.observed.len();
+        let before = self.seeds.len();
+        self.seeds.retain(|fact| fact.atom != atom);
+        let retracted = before - self.seeds.len();
         self.rebuild(retracted, affected)
     }
 
     /// Retract every observed fact/valid that cites `source`.
     pub fn retract_span(&mut self, source: &str) -> Result<Retraction, String> {
         let roots: Vec<NodeId> = self
-            .observed
+            .seeds
             .iter()
             .filter(|fact| fact.span.source == source)
             .filter_map(|fact| self.proofs.root(&fact.atom, &fact.interval))
@@ -203,9 +289,9 @@ impl Knowledge {
             return Err(format!("no observed fact at `@src(\"{source}\")`"));
         }
         let affected = self.affected_predicates(&roots);
-        let before = self.observed.len();
-        self.observed.retain(|fact| fact.span.source != source);
-        let retracted = before - self.observed.len();
+        let before = self.seeds.len();
+        self.seeds.retain(|fact| fact.span.source != source);
+        let retracted = before - self.seeds.len();
         self.rebuild(retracted, affected)
     }
 
@@ -242,7 +328,7 @@ impl Knowledge {
         let started = Instant::now();
         let affected_set: BTreeSet<String> = affected.iter().cloned().collect();
         let deleted_inferred = self.complex.remove_inferred_predicates(&affected_set);
-        let (complex, proofs, iterations) = derive(&self.observed, &self.rules)?;
+        let (complex, proofs, iterations) = derive(&self.seeds, &self.rules)?;
         self.complex = complex;
         self.proofs = proofs;
         let observed = self.complex.observed_count();
@@ -250,8 +336,9 @@ impl Knowledge {
         self.stats.facts = self.complex.len();
         self.stats.observed = observed;
         self.stats.inferred = inferred;
+        self.stats.predicted = self.complex.predicted_count();
         self.stats.observed_atoms = observed;
-        self.stats.declared_facts = self.observed.len();
+        self.stats.declared_facts = self.seeds.len();
         self.stats.iterations = iterations;
         self.stats.term_components = self.complex.term_graph()?.component_count();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -270,6 +357,7 @@ struct Match {
     binding: BTreeMap<String, String>,
     premises: Vec<NodeId>,
     interval: Option<Interval>,
+    predicted: bool,
 }
 
 /// Evaluate the program to a fixpoint. The closure is finite because the
@@ -297,29 +385,42 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         }
         Compaction::Off => (raw_rules(&canonical_rules), 0),
     };
-    let mut observed = Vec::new();
+    let mut seeds = Vec::new();
 
     for fact in &program.facts {
         let atom = ground(&aliases.canonical_atom(&fact.atom), &BTreeMap::new())
             .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
-        observed.push(ObservedFact {
+        seeds.push(SeedFact {
             atom,
             span: fact.span.clone(),
             interval: Interval::open(fact.span.clone()),
+            tier: Tier::Observed,
         });
     }
 
     for valid in &program.valids {
         let atom = ground(&aliases.canonical_atom(&valid.atom), &BTreeMap::new())
             .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
-        observed.push(ObservedFact {
+        seeds.push(SeedFact {
             atom,
             span: valid.start.clone(),
             interval: Interval::new(valid.start.clone(), valid.end.clone()),
+            tier: Tier::Observed,
         });
     }
 
-    let (complex, proofs, iterations) = derive(&observed, &rules)?;
+    for assumed in &program.assumptions {
+        let atom = ground(&aliases.canonical_atom(&assumed.atom), &BTreeMap::new())
+            .ok_or_else(|| format!("assumed fact `{}` is not ground", assumed.atom.pred))?;
+        seeds.push(SeedFact {
+            atom,
+            span: assumed.span.clone(),
+            interval: Interval::open(assumed.span.clone()),
+            tier: Tier::Predicted,
+        });
+    }
+
+    let (complex, proofs, iterations) = derive(&seeds, &rules)?;
     let term_components = complex.term_graph()?.component_count();
     let observed_count = complex.observed_count();
     let inferred = complex.inferred_count();
@@ -330,10 +431,11 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         facts: complex.len(),
         observed: observed_count,
         inferred,
+        predicted: complex.predicted_count(),
         rules: rules.len(),
         raw_rules: program.rules.len(),
         subsumed_rules,
-        declared_facts: observed.len(),
+        declared_facts: seeds.len(),
         observed_atoms: observed_count,
         raw_body_literals,
         canonical_body_literals,
@@ -348,13 +450,13 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         proofs,
         aliases,
         stats,
-        observed,
+        seeds,
         rules,
     })
 }
 
 fn derive(
-    observed: &[ObservedFact],
+    observed: &[SeedFact],
     rules: &[CanonicalRule],
 ) -> Result<(Complex, ProofGraph, usize), String> {
     let mut complex = Complex::new();
@@ -364,13 +466,18 @@ fn derive(
     for fact in observed {
         if complex.insert(
             fact.atom.clone(),
-            Tier::Observed,
+            fact.tier,
             fact.span.clone(),
             fact.interval.clone(),
         ) {
             delta.push((fact.atom.clone(), fact.interval.clone()));
         }
-        proofs.add_fact(fact.atom.clone(), fact.span.clone(), fact.interval.clone());
+        proofs.add_fact(
+            fact.atom.clone(),
+            fact.span.clone(),
+            fact.interval.clone(),
+            fact.tier,
+        );
     }
 
     let mut iterations = 0usize;
@@ -393,14 +500,14 @@ fn derive(
                     let Some(interval) = matched.interval else {
                         continue;
                     };
+                    let tier = if matched.predicted {
+                        Tier::Predicted
+                    } else {
+                        Tier::Inferred
+                    };
                     let mut inserted = false;
                     for rule_span in &rule.spans {
-                        if complex.insert(
-                            head.clone(),
-                            Tier::Inferred,
-                            rule_span.clone(),
-                            interval.clone(),
-                        ) {
+                        if complex.insert(head.clone(), tier, rule_span.clone(), interval.clone()) {
                             inserted = true;
                         }
                     }
@@ -413,6 +520,7 @@ fn derive(
                         matched.premises,
                         display_span.clone(),
                         interval,
+                        tier,
                     );
                 }
             }
@@ -441,6 +549,7 @@ fn match_body(
         binding: BTreeMap::new(),
         premises: Vec::new(),
         interval: None,
+        predicted: false,
     }];
     for (position, atom) in body.iter().enumerate() {
         if atom.negated {
@@ -464,7 +573,11 @@ fn match_body(
                     let node = proofs.root(fact, interval).ok_or_else(|| {
                         format!("no proof root for `{}` at {interval}", fact.key())
                     })?;
-                    if let Some(matched) = extend_match(current, binding, interval, node) {
+                    let predicted = complex
+                        .get(fact)
+                        .is_some_and(|support| support.tier == Tier::Predicted);
+                    if let Some(matched) = extend_match(current, binding, interval, node, predicted)
+                    {
                         next.push(matched);
                     }
                 }
@@ -477,12 +590,13 @@ fn match_body(
                         continue;
                     };
                     let support = complex.get(fact).expect("indexed fact exists");
+                    let predicted = support.tier == Tier::Predicted;
                     for interval in &support.intervals {
                         let node = proofs.root(fact, interval).ok_or_else(|| {
                             format!("no proof root for `{}` at {interval}", fact.key())
                         })?;
                         if let Some(matched) =
-                            extend_match(current, binding.clone(), interval, node)
+                            extend_match(current, binding.clone(), interval, node, predicted)
                         {
                             next.push(matched);
                         }
@@ -503,6 +617,7 @@ fn extend_match(
     binding: BTreeMap<String, String>,
     interval: &Interval,
     node: NodeId,
+    premise_predicted: bool,
 ) -> Option<Match> {
     let candidate = match &current.interval {
         None => interval.clone(),
@@ -514,6 +629,7 @@ fn extend_match(
         binding,
         premises,
         interval: Some(candidate),
+        predicted: current.predicted || premise_predicted,
     })
 }
 

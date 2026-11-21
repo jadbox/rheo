@@ -223,7 +223,17 @@ impl Complex {
     }
 
     pub fn inferred_count(&self) -> usize {
-        self.facts.len() - self.observed_count()
+        self.facts
+            .values()
+            .filter(|support| support.tier == Tier::Inferred)
+            .count()
+    }
+
+    pub fn predicted_count(&self) -> usize {
+        self.facts
+            .values()
+            .filter(|support| support.tier == Tier::Predicted)
+            .count()
     }
 
     /// Build the term-co-occurrence graph with the shared algebra primitive.
