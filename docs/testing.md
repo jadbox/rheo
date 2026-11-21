@@ -477,7 +477,7 @@ contradiction/unknown, negative facts, aliases, quoted constants, stratified
 negation, assumptions, multi-sort, repeated variables, constant heads, and
 two-support rules. See
 [`decisions/0022-r0-gold.md`](./decisions/0022-r0-gold.md) and
-[`gold/README.md`](./gold/README.md).
+[`gold/README.md`](../tests/gold/README.md).
 
 ## Schema line numbers (R0)
 
