@@ -8,8 +8,8 @@ into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
 **Plan state:** Phases A–J done. **Phase L pilot done**: one-command
-`rheo-llm ask`, the Hiley claims pilot, and the Dune narrative pilot. **Phase K**
-(fuzzy reader) and the full scene/chapter narrative schema remain planned.
+`rheo-llm ask`, the Hiley claims pilot, and the Dune narrative pilot. Full
+scene/chapter coverage is deferred. **Phase K** (fuzzy reader) is planned.
 Folded `.rheom`, model-proposed recipes, `--replace` admission, and symlink
 observations remain deferred.
 
@@ -511,13 +511,13 @@ returns explicit unknown. It is not a free-form RAG answer. Plan:
 - [x] **L6 — evaluation (pilot).** `tests/ask.rs` covers both question shapes,
       claims, JSON, refusals, missing lexicons, and bad attestations; the real
       Dune PDF is a manual smoke.
-- [ ] **L2+ — full narrative schema.** Scene/chapter/order facts in `.rhl`;
-      automatic death candidates through Phase K with zero false accepts; full
-      roster/coverage. Trigger: the pilot misses a question the lexicon cannot
-      answer.
-- [ ] **L4+ — full temporal coverage.** Chapter-scoped “by the end”; explicit
-      end boundary; unknown roster. Trigger: a question needs an interval or a
-      chapter scope.
+- **Deferred:** full narrative schema — scene/chapter/order facts in `.rhl`;
+  automatic death candidates through Phase K with zero false accepts; full
+  roster/coverage. Trigger: the pilot misses a question the lexicon cannot
+  answer.
+- **Deferred:** full temporal coverage — chapter-scoped “by the end”; explicit
+  end boundary; unknown roster. Trigger: a question needs an interval or a
+  chapter scope.
 
 **Evidence.**
 
