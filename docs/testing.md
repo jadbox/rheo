@@ -81,9 +81,11 @@ Do not translate a whole book first. Take one chapter, write a `.rhl` fragment
 by hand, and list 10–30 queries with expected answers, tiers, and spans. This
 tests the engine independently of the translator.
 
-Start with the HTML5 Pocket Reference, chapters 1–3: it has short, declarative
-sections with clear terms and few coreference chains. Then OCR one chapter of
-each scanned book. The goal is 30 questions per book, not full coverage.
+Start with the HTML5 Pocket Reference's Alphabetical List of Elements: it has
+short, declarative entries with clear terms and few coreference chains. The
+first fixture is `tests/gold/html5-a.rhl` (the `<a>` element, pages 14–16).
+Then add a few chapters and OCR one chapter of each scanned book. The goal is 30
+questions per book, not full coverage.
 
 Gold format:
 

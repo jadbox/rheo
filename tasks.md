@@ -35,6 +35,8 @@ The scaffold is a vertical slice, not the R1 gate.
 - `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--stats`, exit
   codes 0/1/2/3.
 - `examples/sign.rhl`, `examples/contradiction.rhl`.
+- `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
+  observed, inferred, and `Unknown` queries.
 - 20 unit tests + 4 integration tests pass; the CLI demo prints a proof tree.
 
 **Not implemented yet**
