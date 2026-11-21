@@ -47,15 +47,21 @@ The scaffold is a vertical slice, not the R1 gate.
 - `src/bin/rheo-llm.rs`: `rheo-llm <file.rhl> -p "<query>"`, `--as-of <span>`,
   `--stats`, `audit <file>`, exit codes 0/1/2/3.
 - `src/complex.rs` `contradictions()`: interval-overlap scan for audit.
+- `src/compaction.rs`: alpha-rule canonicalization, body-order normalization,
+  exact duplicate body-literal removal, exact rule dedup, all spans retained.
+- `src/complex.rs` `state_hash`: order-independent span/interval hashing.
 - `examples/sign.rhl`, `examples/contradiction.rhl`, `examples/temporal.rhl`.
 - `tests/gold/html5-a.rhl`: a hand-authored `<a>` element fragment with
   observed, inferred, and `Unknown` queries.
 - `tests/scale.rs`: 10k shallow ingest/query gate and a 1k two-body join probe.
-- 28 unit tests + 9 integration tests pass; the CLI demo prints a proof tree
+- `tests/compaction.rs`: paraphrase corpus with closure-hash equality and
+  fact/rule/body/clause ratios.
+- 32 unit tests + 10 integration tests pass; the CLI demo prints a proof tree
   with the interval that bounds it.
 
 **Not implemented yet**
 
+- General rule subsumption, unit propagation, and entity merge (R2.1).
 - Stratified negation-as-failure in bodies; the parser refuses it.
 - Tabled query search (deferred to R4; ground lookup is fast).
 - Certificate `check` command; retraction; `--json`; `--proof`.
@@ -69,7 +75,7 @@ The scaffold is a vertical slice, not the R1 gate.
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
 | **R1** | Flat exact reasoner: semi-naive closure, tabling, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Partial** — closure/audit/10k met; tabling R4; serialized check R7; retraction R3 |
-| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | Planned |
+| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — safe alpha/duplicate slice met; general subsumption/entity merge R2.1 |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | Temporal **done**; retraction/branches planned |
 | **R4** | Query retrieval and scale: predicate/term index, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | Planned |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline on blocks world + room; associative transport; no NaN; ≥2× faster or materially simpler | Planned |
@@ -141,6 +147,33 @@ RAM <50 MB; two runs byte-identical.
 **Falsifier.** Any unsound answer; any `Unknown` on an answerable query; any
 panic; any non-deterministic output.
 
+## R2 details
+
+**Done — safe slice**
+
+- [x] Alpha-renaming and canonical rule keys.
+- [x] Body-order normalization and exact duplicate body-literal removal.
+- [x] Exact canonical-rule dedup; all contributing spans retained in support.
+- [x] Fact hash-consing (already the `Complex` set).
+- [x] Order-independent `state_hash` for spans and intervals.
+- [x] Paraphrase corpus: closure hash equal with compaction on/off; fact 2.50×,
+  rule 3.00×, body 3.33×, clause 2.52×.
+- [x] `tests/compaction.rs` and compaction unit tests.
+
+**Open — R2.1**
+
+- [ ] General rule subsumption (head/body subset with a sound substitution).
+- [ ] Unit propagation in bodies.
+- [ ] Entity merge: a term-level union-find, not a proposition merge.
+- [ ] Real-text paraphrase corpus (HTML5 reference first).
+
+**Gate.** Closure hash unchanged on every gold fixture; ≥2× node reduction on
+the paraphrase corpus with the four ratios reported separately; query p95 no
+worse than R1.
+
+**Falsifier.** Any answer change; any fused opposite predicate; merge order
+changes the result; a source span disappears from the support set.
+
 ## Completed — R0.1/R3 temporal intervals
 
 **Result.** `valid ... @src("start") .. @src("end")`, span orders, interval-aware
@@ -180,26 +213,44 @@ query p95 0.6 µs** in the optimized test profile. A 1k two-body join measures
 **Falsifier.** Any closure change on the gold fixtures; 10k ingest >1 s; query
 p95 >10 ms.
 
-## Next experiment — R2 canonical compaction
+## Completed — R2 safe canonical compaction
 
-**Goal.** Hash-consing, rule canonicalization, and safe duplicate/subsumed body
-removal; measure node reduction with an unchanged closure hash.
+**Result.** `src/compaction.rs` alpha-canonicalizes rules, normalizes body order,
+removes exact duplicate body literals, and merges exact canonical rules while
+retaining every source span in the support set. `state_hash` now sorts spans and
+intervals, so it is insertion-order independent.
+
+**Evidence.** `tests/compaction.rs`: closure hash identical with compaction on
+and off; **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×** on the paraphrase
+corpus. 32 unit + 10 integration tests pass.
+
+**Falsifier.** Any answer change; any fused opposite predicate; a source span
+disappears from the support set.
+
+## Next experiment — R2.1 entity merge
+
+**Goal.** A term-level alias union-find: merge names, never propositions. The
+merge must be idempotent, commutative, and associative; query results must be
+independent of merge order.
 
 **Steps**
 
-1. Rule canonicalization: alpha-renaming and a body-multiset canonical id.
-2. Duplicate clause count; body-literal dedup; a safe subsumption pass.
-3. Paraphrase corpus generator: three surface variants with the same closure.
-4. Compare node counts, closure hash, query p95, and memory.
-5. Entity merge (union-find) is a separate slice; do not mix it with
-   hash-consing.
+1. Add an `alias`/`same_as` declaration for ground constants; reject predicates,
+   arities, variables, and negative atoms.
+2. Union-find with provenance spans; canonical representative selection is
+   deterministic (lexicographic minimum).
+3. Substitute canonical terms when grounding facts, rules, and queries.
+4. Reject an alias that would merge terms of different sorts once sort
+   validation lands.
+5. Test the no-alias closure hash is unchanged; test the declared-alias gold
+   answers; test merge-order independence.
 
-**Gate.** Closure hash unchanged on every gold fixture; ≥2× node reduction on
-the paraphrase corpus (report duplicates vs. subsumption separately); query p95
-≤ R1; no merge-order dependence.
+**Gate.** Merge laws hold; no-alias closure hash unchanged; declared aliases
+change only the expected answers; order-independent; no predicate or negated
+atom is merged.
 
-**Falsifier.** Any answer change; any fused opposite predicate; merge order
-changes the result.
+**Falsifier.** An alias changes an unrelated answer; merge order changes the
+result; an alias merges a predicate, an arity, or a negative atom.
 
 ## Tooling decisions
 
@@ -250,6 +301,7 @@ version:
 | 2026-11-20 | Temporal intervals landed: `valid`, span orders, `--as-of`, derived interval intersection, proof containment. `cargo test`: **27 unit + 6 integration** pass. CLI: `unsigned` observed before `ch4:p21`, unknown after; `sign` inferred before, unknown after; `signed` observed after; no contradiction. |
 | 2026-11-20 | `audit` landed: `audit examples/temporal.rhl` → proof verify ok, `contradictions: 0`, exit 0; `audit examples/contradiction.rhl` → `contradictions: 1`, both intervals/proofs, exit 2. `cargo test`: **28 unit + 7 integration** pass. |
 | 2026-11-20 | Semi-naive + predicate index landed. 10k shallow gate: **parse 8 ms, closure 26 ms, 10,002 facts, query p95 0.6 µs** (optimized test profile). 1k two-body join: **141 ms**; dense-join index is R4. `cargo test`: **28 unit + 9 integration** pass. |
+| 2026-11-20 | R2 safe compaction landed: alpha rules, body order, exact duplicate body literals, exact rule dedup, all spans retained; `state_hash` order-independent. Paraphrase closure equal; **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. `cargo test`: **32 unit + 10 integration** pass. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

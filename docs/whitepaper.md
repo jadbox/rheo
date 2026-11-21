@@ -21,6 +21,8 @@ measured gates live in [`tasks.md`](../tasks.md).
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
 | Semi-naive closure + predicate/arity index | Implemented |
+| Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
+| General subsumption, unit propagation, entity merge | Planned (R2.1) |
 | Tabled queries | Deferred (R4; ground lookup is fast) |
 | `check`/`--json` serialized certificates | Planned (R7) |
 | Retraction | Planned (R3) |
@@ -249,6 +251,26 @@ expires with it; the later `signed` fact does not conflict.
 This is the reasoner's "one clock": reading order. Diegetic time (`before`,
 `after`) is a predicate in the geometric stratum, not a second clock.
 
+### Compaction (safe slice)
+
+Fact hash-consing is already the `Complex`: one atom/interval with a support
+set, no duplicate rows. Rule compaction does only what is true by construction:
+
+- alpha-renaming (variables are rule-local);
+- body-order normalization (positive conjunction is commutative);
+- exact duplicate body-literal removal (conjunction is idempotent);
+- exact canonical-rule deduplication; **all** contributing spans are retained
+  in the fact support set.
+
+It does **not** do general rule subsumption, unit propagation, or entity merge.
+Those change which facts are derived or which terms are equal; they need their
+own soundness proof and closure-hash gate.
+
+**Gate (paraphrase corpus).** Closure hash identical with compaction on and off:
+**fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. The measured numbers and
+the test fixture live in [`tasks.md`](../tasks.md) and
+[`../tests/compaction.rs`](../tests/compaction.rs).
+
 ---
 
 ## 6. The reasoner
@@ -438,7 +460,8 @@ The project is revised or rejected if any of these fails:
 
 1. **Closure exactness.** On the gold corpus, the engine's closure differs from
    the gold closure by one atom.
-2. **Unsound compaction.** A compaction step changes the closure hash.
+2. **Unsound compaction.** A compaction step changes the closure hash or drops
+   a source span from the support set.
 3. **Unsound merge.** An entity merge changes a gold answer or depends on merge
    order.
 4. **Unattributed assertion.** A fact or rule exists without a span.

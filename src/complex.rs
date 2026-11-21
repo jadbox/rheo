@@ -227,19 +227,32 @@ impl Complex {
         Ok(graph)
     }
 
-    /// Stable hash over canonical atoms, tiers, spans, and intervals.
+    /// Stable hash over canonical atoms, tiers, spans, and intervals. Spans and
+    /// intervals are sorted so the hash is independent of insertion order.
     pub fn state_hash(&self) -> u64 {
         let mut bytes = Vec::new();
         for (atom, support) in &self.facts {
             bytes.extend_from_slice(atom.key().as_bytes());
             bytes.push(support.tier as u8);
-            for span in &support.spans {
-                bytes.extend_from_slice(span.source.as_bytes());
+            let mut spans: Vec<&str> = support
+                .spans
+                .iter()
+                .map(|span| span.source.as_str())
+                .collect();
+            spans.sort_unstable();
+            for span in spans {
+                bytes.extend_from_slice(span.as_bytes());
                 bytes.push(0);
             }
-            for interval in &support.intervals {
-                bytes.extend_from_slice(&(interval.start_order() as u64).to_le_bytes());
-                bytes.extend_from_slice(&(interval.end_order() as u64).to_le_bytes());
+            let mut intervals: Vec<(usize, usize)> = support
+                .intervals
+                .iter()
+                .map(|interval| (interval.start_order(), interval.end_order()))
+                .collect();
+            intervals.sort_unstable();
+            for (start, end) in intervals {
+                bytes.extend_from_slice(&(start as u64).to_le_bytes());
+                bytes.extend_from_slice(&(end as u64).to_le_bytes());
             }
         }
         fnv1a64(&bytes)

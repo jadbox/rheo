@@ -29,7 +29,7 @@ Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, and `audit`.
 
-A gate is a test with a recorded number. Current: **28 unit + 9 integration**
+A gate is a test with a recorded number. Current: **32 unit + 10 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -49,6 +49,7 @@ Minimum set:
 | `alias.rhl` | Entity merge is idempotent and order-independent (R2). |
 | `temporal.rhl` (`examples/temporal.rhl`, `tests/temporal.rs`) | `unsigned` → `signed` is an interval boundary, not a contradiction; derived facts inherit the intersection (R3). |
 | `tests/scale.rs` | 10k shallow ingest/query gate; 1k two-body join probe. |
+| `tests/compaction.rs` | Paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
 | `retract.rhl` | Removing a premise removes exactly its dependents (R3). |
 | `paraphrase.rhl` | Duplicate/subsumed clauses compact with the same closure (R2). |
 | `spans.rhl` | Every fact/rule cites a source span. |

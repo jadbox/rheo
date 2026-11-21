@@ -8,15 +8,17 @@
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
 
 pub mod canonical;
+pub mod compaction;
 pub mod complex;
 pub mod proof;
 pub mod reason;
 pub mod syntax;
 
 pub use canonical::{GroundAtom, fnv1a64, ground};
+pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
-pub use reason::{Answer, Knowledge, Stats, evaluate};
+pub use reason::{Answer, Compaction, Knowledge, Stats, evaluate, evaluate_with};
 pub use syntax::{
     Atom, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term, ValidFact, parse_atom,
     parse_program,

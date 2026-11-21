@@ -218,7 +218,22 @@ fn print_stats(knowledge: &Knowledge) {
         "facts: {} (observed {}, inferred {})",
         stats.facts, stats.observed, stats.inferred
     );
-    println!("rules: {}", stats.rules);
+    println!("rules: {} (raw {})", stats.rules, stats.raw_rules);
+    println!(
+        "body literals: {} (raw {})",
+        stats.canonical_body_literals, stats.raw_body_literals
+    );
+    println!(
+        "declared facts: {} (observed atoms {})",
+        stats.declared_facts, stats.observed_atoms
+    );
+    println!(
+        "compaction: {:.2}x (fact {:.2}x, rule {:.2}x, body {:.2}x)",
+        stats.clause_reduction(),
+        stats.fact_reduction(),
+        stats.rule_reduction(),
+        stats.body_reduction()
+    );
     println!("iterations: {}", stats.iterations);
     println!("term components: {}", stats.term_components);
     println!("elapsed: {:.2} ms", stats.elapsed_ms);

@@ -6,6 +6,7 @@
 //! without changing the public `evaluate`/`answer` contract.
 
 use crate::canonical::{GroundAtom, ground};
+use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules};
 use crate::complex::{Complex, Tier};
 use crate::proof::{NodeId, ProofGraph};
 use crate::syntax::{Atom, Interval, Program, Term};
@@ -17,10 +18,56 @@ pub struct Stats {
     pub facts: usize,
     pub observed: usize,
     pub inferred: usize,
+    /// Canonical rules used by the closure (raw count in `raw_rules`).
     pub rules: usize,
+    pub raw_rules: usize,
+    pub declared_facts: usize,
+    pub observed_atoms: usize,
+    pub raw_body_literals: usize,
+    pub canonical_body_literals: usize,
     pub iterations: usize,
     pub term_components: usize,
     pub elapsed_ms: f64,
+}
+
+impl Stats {
+    pub fn clause_nodes_raw(&self) -> usize {
+        self.declared_facts + self.raw_rules + self.raw_body_literals
+    }
+
+    pub fn clause_nodes_canonical(&self) -> usize {
+        self.observed_atoms + self.rules + self.canonical_body_literals
+    }
+
+    pub fn clause_reduction(&self) -> f64 {
+        ratio(self.clause_nodes_raw(), self.clause_nodes_canonical())
+    }
+
+    pub fn fact_reduction(&self) -> f64 {
+        ratio(self.declared_facts, self.observed_atoms)
+    }
+
+    pub fn rule_reduction(&self) -> f64 {
+        ratio(self.raw_rules, self.rules)
+    }
+
+    pub fn body_reduction(&self) -> f64 {
+        ratio(self.raw_body_literals, self.canonical_body_literals)
+    }
+}
+
+fn ratio(raw: usize, canonical: usize) -> f64 {
+    if canonical == 0 {
+        1.0
+    } else {
+        raw as f64 / canonical as f64
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Compaction {
+    Off,
+    On,
 }
 
 #[derive(Debug, Clone)]
@@ -107,7 +154,17 @@ struct Match {
 /// fragment is function-free; the iteration bound is a guard against a future
 /// extension that forgets that.
 pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
+    evaluate_with(program, Compaction::On)
+}
+
+/// Evaluate with or without canonical compaction. `Compaction::Off` is the
+/// reference path for the closure-hash gate.
+pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowledge, String> {
     let started = Instant::now();
+    let rules: Vec<CanonicalRule> = match compaction {
+        Compaction::On => canonicalize_rules(&program.rules),
+        Compaction::Off => raw_rules(&program.rules),
+    };
     let mut complex = Complex::new();
     let mut proofs = ProofGraph::new();
     let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
@@ -145,7 +202,10 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
     let mut iterations = 0usize;
     loop {
         let mut next_delta: Vec<(GroundAtom, Interval)> = Vec::new();
-        for (rule_index, rule) in program.rules.iter().enumerate() {
+        for (rule_index, rule) in rules.iter().enumerate() {
+            let Some(display_span) = rule.spans.first().cloned() else {
+                continue;
+            };
             for position in 0..rule.body.len() {
                 let matches = match_body(
                     &rule.body,
@@ -159,19 +219,25 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
                     let Some(interval) = matched.interval else {
                         continue;
                     };
-                    if complex.insert(
-                        head.clone(),
-                        Tier::Inferred,
-                        rule.span.clone(),
-                        interval.clone(),
-                    ) {
+                    let mut inserted = false;
+                    for rule_span in &rule.spans {
+                        if complex.insert(
+                            head.clone(),
+                            Tier::Inferred,
+                            rule_span.clone(),
+                            interval.clone(),
+                        ) {
+                            inserted = true;
+                        }
+                    }
+                    if inserted {
                         next_delta.push((head.clone(), interval.clone()));
                     }
                     proofs.add_rule(
                         head,
                         rule_index,
                         matched.premises,
-                        rule.span.clone(),
+                        display_span.clone(),
                         interval,
                     );
                 }
@@ -191,11 +257,18 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
     let term_components = complex.term_graph()?.component_count();
     let observed = complex.observed_count();
     let inferred = complex.inferred_count();
+    let raw_body_literals = program.rules.iter().map(|rule| rule.body.len()).sum();
+    let canonical_body_literals = rules.iter().map(|rule| rule.body.len()).sum();
     let stats = Stats {
         facts: complex.len(),
         observed,
         inferred,
-        rules: program.rules.len(),
+        rules: rules.len(),
+        raw_rules: program.rules.len(),
+        declared_facts: program.facts.len() + program.valids.len(),
+        observed_atoms: observed,
+        raw_body_literals,
+        canonical_body_literals,
         iterations,
         term_components,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
