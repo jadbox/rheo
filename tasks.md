@@ -4,7 +4,7 @@
 The archive carries the full R0–R7 history, the Dzogchen corpus, scope
 composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 
-**Status:** v0.1 measured baseline. **192 tests** (66 unit + 126 integration),
+**Status:** v0.1 measured baseline. **193 tests** (66 unit + 127 integration),
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
@@ -155,7 +155,14 @@ voice coverage: slices=6 proven=95/95 unknown_silent=36/36
 ```
 
 Every proven public answer has a proof root and a `dz:p…` sentence; every
-unknown stays silent. `tests/voice_coverage.rs`; record
+unknown stays silent. The Rust probes add **20/20** public verdicts
+(10 accepted, 10 rejected) with `rust:p…` spans:
+
+```text
+rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
+```
+
+`tests/voice_coverage.rs`, `tests/rust_voice_coverage.rs`; record
 `docs/decisions/0048-voice-coverage.md`. This is a coverage gate, not a prose
 quality claim.
 
@@ -196,7 +203,7 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | Rust probe | 31 facts, 8 rules, 39/39 spans; 13/13 rustc agreement, 8/8 dev, 5/5 held-out; 7/7 cited rejections |
 | Two domains | 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations |
 | Rust boundary | 20 facts, 9 rules, 29/29 spans; 7/7 rustc agreement (4 accept, 3 reject); one new general rule; 0 per-snippet rules |
-| Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; every sentence has a proof root and page span |
+| Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; Rust 20/20 verdicts speak; every sentence has a proof root and page span |
 
 ## Do not
 

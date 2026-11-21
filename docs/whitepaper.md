@@ -60,7 +60,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Death boundary | **6 facts + 1 rule + 6 queries** over PDF pp. 53–55; `alive` ends at `dz:p54`, `liberated` begins, `freed` inherits the interval; 0 contradictions; certificate verifies |
 | Rust ownership probe | **31 facts + 8 rules + 13 snippets** over Rust Book pp. 84–206; **13/13** rustc agreement (8 dev, 5 held-out), **39/39** spans, **7/7** cited rejections; 0 per-snippet rules |
 | Rust boundary | **20 facts + 9 rules + 7 adversarial snippets**; **7/7** rustc agreement (4 accept, 3 reject), **29/29** spans; one new general rule, 0 per-snippet rules |
-| Voice coverage | **95/95** proven answers speak with a proof root and page span; **36/36** unknown answers stay silent across six slices |
+| Voice coverage | **95/95** proven answers speak with a proof root and page span; **36/36** unknown answers stay silent across six slices; Rust **20/20** public verdicts speak |
 | Two-domain composition | Rust + Dzogchen: **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
@@ -515,7 +515,8 @@ translation lexicon; no second word list. Eight proven queries are covered by
 `tests/realize.rs`, plus a missing-phrase refusal and an `Unknown` silence. The
 whole-corpus gate, `tests/voice_coverage.rs`, covers **95/95** proven answers
 and **36/36** silent unknowns across six slices; every sentence has a proof
-root and a `dz:p…` span. See
+root and a `dz:p…` span. The Rust probes add **20/20** public verdicts
+(10 accepted, 10 rejected) with `rust:p…` spans. See
 [`decisions/0043-proof-to-text.md`](./decisions/0043-proof-to-text.md).
 
 The **P1 gold** for model admission covers the signs of attainment and the death

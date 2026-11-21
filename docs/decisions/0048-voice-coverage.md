@@ -28,12 +28,18 @@ Six slices, 131 expected queries: **95** proven answers all speak with a proof
 and a page span; **36** unknowns all stay silent. No sentence is generated for
 an unproven atom.
 
+The Rust corpus has its own coverage test: **20/20** public verdicts speak
+(10 accepted, 10 rejected) across the base and boundary probes.
+
+```text
+rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
+```
+
 ## Boundary
 
 - This covers the public answer predicates, not internal join facts.
 - It does not prove prose quality or paraphrase; the templates are fixed.
-- The Rust corpus has its own voice test (`tests/rust_ownership*.rs`); this gate
-  is the Dzogchen corpus.
+- Both corpora are covered: six Dzogchen slices and the two Rust probes.
 - A missing phrase still refuses; the gate would fail if a proven answer could
   not be phrased.
 

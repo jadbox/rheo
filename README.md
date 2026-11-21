@@ -159,6 +159,9 @@ cargo test --test rust_ownership_boundary -- --nocapture
 # Voice coverage: 95/95 proven answers speak, 36/36 unknown silent.
 cargo test --test voice_coverage -- --nocapture
 
+# Rust voice: 20/20 public verdicts speak.
+cargo test --test rust_voice_coverage -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 
