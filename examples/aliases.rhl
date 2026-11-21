@@ -1,0 +1,11 @@
+% Aliases merge ground terms, never propositions.
+% The representative is the lexicographic minimum: bob.
+
+sort agent.
+
+pred p(agent).
+
+fact @src("a") p(robert).
+alias @src("x") bob robert.
+
+query p(robert).

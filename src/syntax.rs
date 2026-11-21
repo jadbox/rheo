@@ -190,6 +190,16 @@ pub struct ValidFact {
     pub end: Span,
 }
 
+/// A term-level identity declaration: `alias @src("...") left right.`
+/// Aliases range over ground constants only; predicates, arities, variables,
+/// and negated atoms are refused by the parser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alias {
+    pub left: String,
+    pub right: String,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub head: Atom,
@@ -209,6 +219,7 @@ pub struct Program {
     pub preds: Vec<PredDecl>,
     pub facts: Vec<Fact>,
     pub valids: Vec<ValidFact>,
+    pub aliases: Vec<Alias>,
     pub rules: Vec<Rule>,
     pub queries: Vec<Atom>,
     /// Span labels in first-appearance order. The discourse clock.
@@ -268,6 +279,9 @@ pub fn parse_program(input: &str) -> Result<Program, ParseError> {
             "pred" => program.preds.push(parse_pred_decl(rest, line_no)?),
             "fact" => program.facts.push(parse_fact(rest, line_no, &mut spans)?),
             "valid" => program.valids.push(parse_valid(rest, line_no, &mut spans)?),
+            "alias" => program
+                .aliases
+                .push(parse_alias(rest, line_no, &mut spans)?),
             "rule" => program.rules.push(parse_rule(rest, line_no, &mut spans)?),
             "query" => {
                 let atom = parse_atom_at(expect_dot(rest, line_no)?, line_no)?;
@@ -354,6 +368,38 @@ fn parse_valid(rest: &str, line: usize, spans: &mut SpanTable) -> Result<ValidFa
         ));
     }
     Ok(ValidFact { atom, start, end })
+}
+
+fn parse_alias(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Alias, ParseError> {
+    let (source, rest) = parse_src_str(rest, line)?;
+    let span = spans.intern(source);
+    let rest = expect_dot(rest, line)?;
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() != 2 {
+        return Err(ParseError::new(
+            line,
+            "expected two ground constants: `alias @src(\"...\") left right.`",
+        ));
+    }
+    for part in &parts {
+        if part.starts_with('?')
+            || part.starts_with('!')
+            || part.contains('(')
+            || part.contains(')')
+            || part.contains('/')
+        {
+            return Err(ParseError::new(
+                line,
+                "alias terms must be ground constants; predicates, arities, variables, and negations are refused",
+            ));
+        }
+        validate_ident(part, line)?;
+    }
+    Ok(Alias {
+        left: parts[0].to_string(),
+        right: parts[1].to_string(),
+        span,
+    })
 }
 
 fn parse_rule(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Rule, ParseError> {
@@ -688,6 +734,42 @@ mod tests {
         "#;
         let error = parse_program(input).unwrap_err();
         assert!(error.to_string().contains("valid interval end"));
+    }
+
+    #[test]
+    fn parses_an_alias() {
+        let input = r#"
+            sort agent.
+            alias @src("ch2:p01") bob robert.
+        "#;
+        let program = parse_program(input).unwrap();
+        assert_eq!(program.aliases.len(), 1);
+        assert_eq!(program.aliases[0].left, "bob");
+        assert_eq!(program.aliases[0].right, "robert");
+        assert_eq!(program.aliases[0].span.source, "ch2:p01");
+    }
+
+    #[test]
+    fn alias_requires_a_span() {
+        let input = "sort agent.\nalias bob robert.";
+        let error = parse_program(input).unwrap_err();
+        assert!(error.to_string().contains("@src"));
+    }
+
+    #[test]
+    fn alias_rejects_predicates_arities_variables_and_negations() {
+        for input in [
+            "alias @src(\"x\") p(a,b) q.",
+            "alias @src(\"x\") p/2 q.",
+            "alias @src(\"x\") ?a b.",
+            "alias @src(\"x\") !a b.",
+        ] {
+            let error = parse_program(&format!("sort agent.\n{input}")).unwrap_err();
+            assert!(
+                error.to_string().contains("ground constants"),
+                "{input}: {error}"
+            );
+        }
     }
 
     #[test]

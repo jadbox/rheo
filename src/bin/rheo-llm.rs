@@ -175,6 +175,13 @@ fn audit_command(args: &[String]) -> Result<ExitCode, String> {
     println!("rules: {}", knowledge.stats.rules);
     println!("proof nodes: {}", knowledge.proofs.len());
     println!("proof verify: ok");
+    println!(
+        "aliases: {} (merged terms {})",
+        knowledge.stats.alias_edges, knowledge.stats.merged_terms
+    );
+    for alias in knowledge.aliases.edges() {
+        println!("alias: {} ~ {}  [{}]", alias.left, alias.right, alias.span);
+    }
     println!("contradictions: {}", contradictions.len());
     for contradiction in &contradictions {
         println!(
@@ -226,6 +233,10 @@ fn print_stats(knowledge: &Knowledge) {
     println!(
         "declared facts: {} (observed atoms {})",
         stats.declared_facts, stats.observed_atoms
+    );
+    println!(
+        "aliases: {} (merged terms {})",
+        stats.alias_edges, stats.merged_terms
     );
     println!(
         "compaction: {:.2}x (fact {:.2}x, rule {:.2}x, body {:.2}x)",

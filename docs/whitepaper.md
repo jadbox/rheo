@@ -22,7 +22,8 @@ measured gates live in [`tasks.md`](../tasks.md).
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
 | Semi-naive closure + predicate/arity index | Implemented |
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
-| General subsumption, unit propagation, entity merge | Planned (R2.1) |
+| Entity merge: term aliases, union-find, deterministic representative | Implemented |
+| General rule subsumption and unit propagation | Planned (R2.2) |
 | Tabled queries | Deferred (R4; ground lookup is fast) |
 | `check`/`--json` serialized certificates | Planned (R7) |
 | Retraction | Planned (R3) |
@@ -187,6 +188,8 @@ Rules:
   scaffold rejects it.
 - **No equality, no aggregates, no defaults** in v0.1. Aliases are a union-find
   over terms, not equality axioms.
+- **Aliases are term-level.** `alias @src("...") a b.` merges ground constants;
+  predicates, arities, variables, and negated atoms are refused.
 - **Every fact and rule has a span.** A clause without a span is refused.
 - **A derived fact's interval is the intersection of its premises' intervals.**
   An empty intersection derives nothing.
@@ -270,6 +273,29 @@ own soundness proof and closure-hash gate.
 **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. The measured numbers and
 the test fixture live in [`tasks.md`](../tasks.md) and
 [`../tests/compaction.rs`](../tests/compaction.rs).
+
+### Entity merge (term aliases)
+
+An alias declares that two ground constants are the same term:
+
+```prolog
+alias @src("ch2:p01") bob robert.
+```
+
+Aliases range over **terms, never propositions**. The parser refuses a
+parenthesized predicate, an arity, a variable, or a negated atom as an alias
+term. The union-find builds connected components and picks the lexicographic
+minimum as the representative, so the merge is idempotent, commutative,
+associative, and independent of declaration order.
+
+Constants are substituted before grounding facts, valid facts, rules, and
+queries; variables are untouched. The alias declaration spans are retained and
+printed by `audit`.
+
+**Gate.** No-alias and self-alias state hashes are unchanged; an aliased
+program has the same state hash as the directly canonical program; merge order
+does not change the result; an alias cannot merge a predicate, arity, variable,
+or negated atom. Sort-aware alias rejection waits for sort validation.
 
 ---
 
@@ -462,8 +488,8 @@ The project is revised or rejected if any of these fails:
    the gold closure by one atom.
 2. **Unsound compaction.** A compaction step changes the closure hash or drops
    a source span from the support set.
-3. **Unsound merge.** An entity merge changes a gold answer or depends on merge
-   order.
+3. **Unsound merge.** An entity merge changes a gold answer, depends on merge
+   order, or merges a predicate, arity, variable, or negated atom.
 4. **Unattributed assertion.** A fact or rule exists without a span.
 5. **State-change contradiction.** A lawful update produces a contradiction
    instead of an interval boundary.

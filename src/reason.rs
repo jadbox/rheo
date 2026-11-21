@@ -5,6 +5,7 @@
 //! join over the current fact set; semi-naive evaluation and tabling replace it
 //! without changing the public `evaluate`/`answer` contract.
 
+use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules};
 use crate::complex::{Complex, Tier};
@@ -25,6 +26,8 @@ pub struct Stats {
     pub observed_atoms: usize,
     pub raw_body_literals: usize,
     pub canonical_body_literals: usize,
+    pub alias_edges: usize,
+    pub merged_terms: usize,
     pub iterations: usize,
     pub term_components: usize,
     pub elapsed_ms: f64,
@@ -74,6 +77,7 @@ pub enum Compaction {
 pub struct Knowledge {
     pub complex: Complex,
     pub proofs: ProofGraph,
+    pub aliases: TermAliases,
     pub stats: Stats,
 }
 
@@ -95,9 +99,10 @@ impl Knowledge {
     /// symmetric: a query for `p` or `!p` returns both proofs when both
     /// orientations are valid at the point.
     pub fn answer_at(&self, query: &GroundAtom, as_of: usize) -> Answer {
+        let query = self.aliases.canonical_ground_atom(query);
         let queried = query.clone();
         if let Some((positive_interval, negative_interval)) =
-            self.complex.contradiction_at(query, as_of)
+            self.complex.contradiction_at(&query, as_of)
         {
             let positive_atom = if query.negated {
                 query.negated()
@@ -161,16 +166,22 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
 /// reference path for the closure-hash gate.
 pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowledge, String> {
     let started = Instant::now();
+    let aliases = TermAliases::from_aliases(&program.aliases);
+    let canonical_rules: Vec<_> = program
+        .rules
+        .iter()
+        .map(|rule| aliases.canonical_rule(rule))
+        .collect();
     let rules: Vec<CanonicalRule> = match compaction {
-        Compaction::On => canonicalize_rules(&program.rules),
-        Compaction::Off => raw_rules(&program.rules),
+        Compaction::On => canonicalize_rules(&canonical_rules),
+        Compaction::Off => raw_rules(&canonical_rules),
     };
     let mut complex = Complex::new();
     let mut proofs = ProofGraph::new();
     let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
 
     for fact in &program.facts {
-        let atom = ground(&fact.atom, &BTreeMap::new())
+        let atom = ground(&aliases.canonical_atom(&fact.atom), &BTreeMap::new())
             .ok_or_else(|| format!("fact `{}` is not ground", fact.atom.pred))?;
         let interval = Interval::open(fact.span.clone());
         if complex.insert(
@@ -185,7 +196,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
     }
 
     for valid in &program.valids {
-        let atom = ground(&valid.atom, &BTreeMap::new())
+        let atom = ground(&aliases.canonical_atom(&valid.atom), &BTreeMap::new())
             .ok_or_else(|| format!("valid fact `{}` is not ground", valid.atom.pred))?;
         let interval = Interval::new(valid.start.clone(), valid.end.clone());
         if complex.insert(
@@ -259,6 +270,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
     let inferred = complex.inferred_count();
     let raw_body_literals = program.rules.iter().map(|rule| rule.body.len()).sum();
     let canonical_body_literals = rules.iter().map(|rule| rule.body.len()).sum();
+    let merged_terms = aliases.merged_terms();
     let stats = Stats {
         facts: complex.len(),
         observed,
@@ -269,6 +281,8 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
         observed_atoms: observed,
         raw_body_literals,
         canonical_body_literals,
+        alias_edges: program.aliases.len(),
+        merged_terms,
         iterations,
         term_components,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
@@ -276,6 +290,7 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
     Ok(Knowledge {
         complex,
         proofs,
+        aliases,
         stats,
     })
 }

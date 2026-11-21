@@ -29,6 +29,9 @@ cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch4:p21
 
 # Verify every proof node and scan interval-overlap contradictions.
 cargo run -- audit examples/temporal.rhl
+
+# Term aliases: bob and robert are one term; bob is the representative.
+cargo run -- examples/aliases.rhl --stats
 ```
 
 Example output:
@@ -55,6 +58,7 @@ pred sign(agent, document).
 valid unsigned(treaty) @src("ch1:p14") .. @src("ch4:p21").
 fact @src("ch2:p03") possess(bob, seal).
 fact @src("ch4:p19") !possess(alice, seal).
+alias @src("ch2:p01") bob robert.
 
 rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
 
@@ -62,8 +66,9 @@ query sign(bob, treaty).
 ```
 
 Rules are range-restricted; variables are `?name`; strong negation is allowed
-in facts; facts and rules require `@src("...")`. The scaffold rejects negated
-body literals, nested terms, equality, and aggregates.
+in facts; facts and rules require `@src("...")`. Aliases merge ground terms only
+— predicates, arities, variables, and negated atoms are refused. The scaffold
+rejects negated body literals, nested terms, equality, and aggregates.
 
 The fragment is **Datalog-shaped**, not Prolog: function-free, bottom-up closure,
 span-tagged, with a proof DAG. Prolog is an oracle, `egg` is a lab experiment for
