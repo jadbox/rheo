@@ -108,6 +108,9 @@ The scaffold is a vertical slice, not the R1 gate.
   `tests/dzogchen_outer_inner_translator.rs`: 40-fact engine oracle and
   45-record translator gold for the three outer tantras and outer/inner
   distinctions, PDF pages 19–23; page split; end-to-end 22/22.
+- `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
+  schema, scoring, basis/page checks, and query-answer checker. Used by the
+  argument and Dzogchen translator tests and the ablation gate.
 - `tests/dzogchen_ablation.rs`: remove five values from the outer/inner
   lexicon; 11 affected records refuse, 29 unaffected stay exact, restored
   baseline 45/45. Safety gate, not vocabulary recovery.
@@ -1091,9 +1094,12 @@ One join, one candidate, one ledger.
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
   BaseView fact, alias component), not user-input paths. 173 tests.
-- [ ] **P3 — Shared gold/test harness.** Extract `tests/common/gold.rs` for the
-  repeated TSV loaders, scoring, page splits, and basis checks. Keep `tasks.md`
-  as the single gate-count ledger and link from docs.
+- [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
+  seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
+  `score_records`, `check_basis`, and `check_queries`. The argument and three
+  Dzogchen translator tests plus the ablation gate use it. `tasks.md` is the
+  single current-count ledger; `docs/testing.md` links rather than repeating
+  the count.
 - [x] **P4 — 100k benchmark before interning.** Measured at 100k: **199,999**
   complex facts, peak RSS **477,252 KB**, parse **144.8 ms**, closure
   **960.8 ms**; open p50/p95/p99 **238/249/747 ns**, point

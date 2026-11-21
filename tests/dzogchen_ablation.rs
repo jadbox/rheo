@@ -5,9 +5,10 @@
 //! This is a safety gate, not a held-out-vocabulary recovery gate. A Dzogchen
 //! definitional gate that could re-attest the removed values remains open.
 
+mod common;
+
+use common::gold::{Record, load_gold, schema};
 use rheo_reason::translator::{Clause, Lexicon, Schema, translate};
-use rheo_reason::{ground, parse_atom};
-use std::collections::BTreeMap;
 
 const GOLD: &str = include_str!("gold/dzogchen-outer-inner-translator.gold");
 const LEXICON: &str = include_str!("../corpora/lexicon/dzogchen-outer-inner.lex");
@@ -20,62 +21,6 @@ const ABLATED: &[&str] = &[
     "c_inner_secret_empowerment",
     "f_five_families",
 ];
-
-#[derive(Debug, Clone)]
-struct Record {
-    id: String,
-    span: String,
-    subject: String,
-    surface: String,
-    expected: Vec<Clause>,
-    refuse: bool,
-}
-
-fn load_gold() -> Vec<Record> {
-    GOLD.lines()
-        .filter(|line| !line.starts_with('#') && !line.starts_with("id\t"))
-        .map(|line| {
-            let fields: Vec<&str> = line.split('\t').collect();
-            assert_eq!(fields.len(), 7, "bad ablation gold row: {line}");
-            let refuse = fields[5] == "REFUSE";
-            let expected = if refuse {
-                Vec::new()
-            } else {
-                fields[5]
-                    .split(';')
-                    .map(|atom| {
-                        let atom = parse_atom(atom).expect("ablation gold atom parses");
-                        let ground = ground(&atom, &BTreeMap::new()).expect("gold atom is ground");
-                        Clause::admitted(ground.pred, ground.args, fields[2])
-                    })
-                    .collect()
-            };
-            Record {
-                id: fields[0].to_string(),
-                span: fields[2].to_string(),
-                subject: fields[3].to_string(),
-                surface: fields[4].to_string(),
-                expected,
-                refuse,
-            }
-        })
-        .collect()
-}
-
-fn schema() -> Schema {
-    Schema::new()
-        .pred("asserts", &["argument", "claim"])
-        .pred("supports", &["argument", "claim"])
-        .pred("entails", &["claim", "claim"])
-        .pred("refutes", &["argument", "thesis"])
-        .pred("thesis_claim", &["thesis", "claim"])
-        .pred("scopes", &["argument", "scope"])
-        .pred("holds", &["scope", "claim"])
-        .pred("obscures", &["argument", "claim"])
-        .pred("manifests", &["argument", "fruit"])
-        .pred("grounds", &["argument", "ground"])
-        .pred("paths", &["argument", "path"])
-}
 
 fn affected(record: &Record) -> bool {
     record.expected.iter().any(|clause| {
@@ -140,7 +85,7 @@ fn score(
 
 #[test]
 fn removing_a_value_refuses_affected_records_without_guessing() {
-    let records = load_gold();
+    let records = load_gold(GOLD);
     let schema = schema();
     let lexicon = lexicon_without_ablated();
     let affected_count = records.iter().filter(|record| affected(record)).count();

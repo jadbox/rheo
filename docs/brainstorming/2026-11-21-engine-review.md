@@ -1,6 +1,6 @@
 # 2026-11-21 — Engine review: one join, one candidate, one ledger
 
-**Status:** Advisory engineering review; P0–P2 and P4/P4b landed; P3 open.
+**Status:** Advisory engineering review; P0–P4/P4b landed; the withheld-vocabulary gate and conditional role projection remain.
 **Method:** Code and tests inspected locally; public profiles retrieved via
 Perplexity search. The dialogue is a reconstruction from documented positions,
 not a claim about what either person would say.
@@ -38,9 +38,9 @@ its proof obligation. Keep the relation prior to the projection.
    477 MB; parse 144.8 ms, closure 960.8 ms, open p95 249 ns, point p95
    426 ns. `pointwise_hash` is now a streaming region digest, not a per-boundary
    full scan. No interning was needed for this budget.
-6. **Test/doc duplication (P3).** Gold loaders and scoring are repeated across
-   the Dzogchen tests; gate counts are repeated across five documents. Extract
-   `tests/common/gold.rs` and keep `tasks.md` as the count ledger.
+6. **Test/doc duplication (P3, met).** `tests/common/gold.rs` owns the loader,
+   schema, scoring, basis, and query checks. The argument and Dzogchen tests use
+   it. `tasks.md` is the current-count ledger; `docs/testing.md` links to it.
 7. **Translator gate.** The ablation gate proves refusal safety, not recovery.
    The next translator evidence is a withheld-vocabulary split with a
    source-attested Dzogchen gate.
@@ -54,6 +54,5 @@ its proof obligation. Keep the relation prior to the projection.
 
 ## Next
 
-1. P3 shared test harness and count ledger.
-2. Dzogchen withheld-vocabulary gate.
-3. Role projection only with a consumer.
+1. Dzogchen withheld-vocabulary gate.
+2. Role projection only with a consumer.

@@ -33,8 +33,9 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, typed `EngineError` display/conversion, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **66 unit + 107 integration**
-pass.
+A gate is a test with a recorded number. The current count is maintained in
+[`tasks.md`](../tasks.md) §Evidence log; this plan records gates, not a second
+ledger.
 
 ## Tier 1 — synthetic gold programs (now, growing)
 
