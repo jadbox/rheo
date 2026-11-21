@@ -1329,3 +1329,132 @@ the schema/lexicon decision is
 9. **Tooling decision:** [`decisions/0001-logic-and-tooling.md`](./decisions/0001-logic-and-tooling.md).
    Includes the `egg` (POPL 2021) and Scryer Prolog evaluation and the E1–E4
    experiment gates.
+
+---
+
+## 16. The agent system (proposed)
+
+`rheo-agent` is a **harness**, not a second reasoner. It owns conversation,
+execution, and observation. It uses `rheo-llm` for the language boundary and
+`rheo-reason` for the exact closure, proof, fold, and plan validation.
+
+```text
+User
+  ↕ natural language
+rheo-agent  ←→  rheo-llm (translator, plan renderer, realizer)
+  ↕ typed plans, proofs, refusals
+rheo-reason (closure, proof, fold, validation)
+  ↕ sandboxed execution
+world
+```
+
+### Communication boundary
+
+**Ingress.** The translator is exact and lexicon-driven. A user request becomes
+a typed query or plan request, or an `Ambiguous`/`Refusal` with the missing
+surface. The agent may ask a clarifying question for a missing slot
+(`project name`), offer a known phrasing, or ask a model for a **candidate**
+mapping. The model never executes and never admits; the source/lexicon gate
+does.
+
+**Egress.** A proven answer becomes a cited sentence through the realizer. A
+plan becomes a cited step list through a plan renderer. Missing phrase, missing
+recipe, or `Unknown` produces a refusal, not a plausible completion. An optional
+model may improve phrasing only after the answer is fixed; it must not add a
+claim, step, or citation.
+
+### Action and plan layer
+
+The core action schema is deliberately small:
+
+```text
+action, recipe, step, precondition, effect, artifact
+before, requires, creates, deletes
+```
+
+A recipe is a schema; a plan is an ordered set of steps with a proof that every
+precondition is met by an earlier effect. The plan is valid only relative to
+the schema and its cited sources.
+
+Example:
+
+```text
+cargo new hello_world
+  requires tool(cargo), path_absent(hello_world)
+  creates dir(hello_world), Cargo.toml, src/main.rs
+
+cd hello_world
+  requires dir(hello_world)
+
+cargo run
+  requires manifest(Cargo.toml)
+```
+
+The engine proves the order. The harness executes it in a sandbox and observes
+the effects. Prediction and observation are compared; a mismatch invalidates the
+plan.
+
+### Conversation state machine
+
+```text
+Clarify → ProposePlan → Confirm → Execute → Validate → Explain
+                              ↘ Refuse / Unknown
+```
+
+- **Clarify:** a missing slot or an unknown term.
+- **ProposePlan:** a typed plan with citations and predicted effects.
+- **Confirm:** destructive or filesystem-changing plans require explicit user
+  approval.
+- **Execute:** sandbox or temp directory; timeouts; no network by default;
+  allowlisted tools.
+- **Validate:** compare predicted and observed effects.
+- **Explain:** render the plan/proof; refuse on mismatch.
+- **Refuse:** missing recipe, tool, or observation.
+
+### Learning loop
+
+The agent learns **laws**, not weights:
+
+```text
+law → plan → execution → observation → fold → law
+```
+
+A trace records the action, source, before/after state, stdout, exit code, and
+observed effects. Successful traces can be anti-unified into a candidate action
+schema. The candidate is admitted only if:
+
+1. the source states the effect, or a controlled experiment repeats it;
+2. it predicts held-out traces;
+3. it does not contradict existing laws;
+4. every admitted instance carries a source span.
+
+A candidate that fails stays a hypothesis. Correlation is not a bridge; “both
+books mention path” is not `creates`.
+
+### Safety and authority
+
+- `rheo-reason` remains CPU-only and does not execute processes.
+- `rheo-agent` owns the impure boundary: sandbox, environment, timeouts,
+  allowlists, file observation.
+- No destructive action without confirmation.
+- No secret or credential in a trace.
+- The model is a proposer; the gate and the proof are the authority.
+
+### Non-goals
+
+A general autonomous agent; free-form natural-language understanding; a GUI; a
+second planner or ontology; model-written commands without a proof; learning
+from a single trace; universal browser or shell support.
+
+### Falsifiers
+
+A plan that fails in the temp directory; a predicted effect that is not observed;
+an invented step or flag; a bridge without a citation; a candidate law that does
+not predict held-out traces; or a sentence that adds a claim absent from the
+plan/proof.
+
+### Status
+
+Proposed. The first slice is the project-setup planner and validator in
+`rheo-reason`; `rheo-agent` is a thin crate after that API exists. The core is
+not changed by the harness.

@@ -1,353 +1,182 @@
-# Tasks — fresh ledger (2026-11-21)
+# Tasks — agent phase (2026-11-21)
 
-**Archived ledger:** [`docs/archive/tasks-2026-11-21.md`](./docs/archive/tasks-2026-11-21.md).
-The archive carries the full R0–R7 history, the Dzogchen corpus, scope
-composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
+**Archived ledger:** [`docs/archive/tasks-2026-11-21-pre-agent.md`](./docs/archive/tasks-2026-11-21-pre-agent.md).
+**Design:** [`docs/whitepaper.md`](./docs/whitepaper.md) §16, “The agent system”.
 
-**Status:** v0.1 measured baseline. **202 tests** (66 unit + 136 integration),
-`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
-`cargo test` green. The whitepaper is the design authority; this file is
-status and evidence.
+**Goal.** Build `rheo-agent`: a proof-carrying harness that turns a user request
+into a cited plan, executes it in a sandbox, observes the effects, validates the
+plan, and folds successful traces into new action laws.
 
-**Plan state:** Phase 1, 2, 4, 5, 7, 8, 9 done; Phase 3 (GA) and Phase 6
-(Rust parser) deferred with named triggers. No open checkboxes.
+**Thesis.**
 
-| Phase | Status | Trigger / record |
-|---|---|---|
-| 1 Rust ownership | Done | 13/13 rustc; `0045` |
-| 2 Two domains | Done | 0 cross-derivations; `0046` |
-| 4 Rust boundary | Done | 7/7 rustc; `0047` |
-| 5 Voice coverage | Done | 95/95 + 36/36 + 20/20; `0048` |
-| 7 FizzBuzz | Done | dead naive branch; 30 vs 47; `0050` |
-| 8 Table optimizer | Done | 30 checks with proof; `0051` |
-| 9 Fold/unfold | Done | 8 folds/21 nodes, 3.28× smaller; `0052` |
-| 6 Rust parser | Deferred | real user snippet; `0049` |
-| 3 GA projection | Deferred | named geometric consumer; `0004` |
+```text
+law → plan → execution → observation → fold → better law
+```
 
-## Recommendation: one experiment, two conditional branches
+The agent is not the intelligence. It is the hand that tests the law. The model
+may propose; the gate and the proof decide.
 
-**Start with the Rust ownership probe.** Not training, not geometric algebra,
-not a Rust parser. It is the smallest test of the claim that matters: *can the
-symbolic engine capture a law with a few cited rules instead of memorizing
-patterns?*
+## Baseline
 
-Rust is the right second domain because it has an external oracle — rustc — and
-a small, explicit law. Dzogchen has no oracle; GA has no current consumer.
+- **202 tests** (66 unit + 136 integration), fmt/clippy/test green.
+- `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
+  scopes, fold view, decision-table optimizer.
+- `rheo-llm`: exact translator, admission, cited realizer, CLI.
+- No action/effect/plan layer yet. No `rheo-agent` crate. No execution.
+- The project-setup query is the first consumer:
+  “initialize a new folder for a hello-world Rust project.”
 
-### Phase 1 (done) — Rust ownership probe
+## Guardrails
+
+- `rheo-reason` stays CPU-only and never executes a process.
+- `rheo-agent` owns the impure boundary: sandbox, tools, timeouts, allowlists,
+  confirmation, observations.
+- Every plan step cites a source or a controlled experiment.
+- Every predicate used for execution is schema-defined; unknown tools refuse.
+- No destructive action without explicit confirmation.
+- No secret or credential in a trace.
+- A model is a proposer; it never admits or executes.
+- One planner, one ontology, one proof ledger.
+
+## Phase A — action/effect/planner core (active)
 
 **Deliverables**
 
-- [x] `tests/gold/rust-ownership.rhl` — 10 cited principles in 8 general rule
-  clauses, 13 hand-lowered snippets (8 dev, 5 held-out).
-- [x] `tests/gold/rust-ownership.tsv` — snippet, rustc result, expected error,
-  dev/held-out, note.
-- [x] `tests/rust_ownership.rs` — exact agreement with rustc, citation checks,
-  no contradictions.
-- [x] One `rejected(snippet, error)` sentence through the P2 realizer, with a
-  `rust:p…` span; all 7 rejections realize.
-- [x] `corpora/lexicon/rust-ownership.lex` — phrases for snippets and errors.
+- [ ] `src/plan.rs`: `Action`, `Recipe`, `Step`, `Plan`, `Precondition`,
+      `Effect`, `Artifact`, `PlanError`.
+- [ ] Bounded planner: order steps by `before`, `requires`, `creates`, `deletes`.
+- [ ] Plan proof: every precondition is met by an earlier effect, every effect
+      is declared, every step cites a span.
+- [ ] Validation: compare predicted effects with observed effects.
+- [ ] `tests/gold/project-setup.rhl`: 6 recipes, 10 queries.
+- [ ] `tests/project_setup.rs`: the hello-world plan and a refusal.
 
-**Principles (10, each cited; encoded in 8 general rule clauses)**
+**Recipes**
 
-1. Each value has one owner — `rust:p84`.
-2. A move transfers ownership and invalidates the source — `rust:p84`.
-3. A value is dropped when its owner leaves scope — `rust:p84`.
-4. A shared reference borrows without taking ownership — `rust:p97`.
-5. At any time: one mutable reference XOR many immutable references —
-   `rust:p100`–`p105`.
-6. A reference must not outlive its referent — `rust:p206`.
-7. Use after move is invalid.
-8. Mutation through a shared reference is invalid.
-9. Returning a reference to a local is invalid.
-10. Non-overlapping borrows are allowed.
-
-**Snippets (13: 8 dev, 5 held-out)**
-
-- move then use — reject `use_after_move`;
-- clone then use both — accept;
-- shared borrow and read — accept;
-- mutable + immutable overlap — reject `aliasing_mut`;
-- two mutable overlaps — reject `aliasing_mut`;
-- sequential mutable borrows — accept;
-- return reference to local — reject `return_local`;
-- borrow outlives owner — reject `outlives`;
-- function takes `&String` and returns `len` — accept;
-- move into function then use — reject `use_after_move`;
-- clone into function then use original — accept;
-- mutate while shared borrow live — reject `aliasing_mut`;
-- shared borrow after mutable borrow ends — accept.
+- `cargo new` creates a directory, `Cargo.toml`, `src/main.rs`;
+- `cargo init` requires an existing empty directory;
+- `cd` requires the directory;
+- `cargo run` requires the manifest;
+- `mkdir` creates a directory;
+- `cargo build` produces a target artifact.
 
 **Gate**
 
-- **13/13** exact accept/reject agreement with rustc (8 dev + 5 held-out);
-- **10 principles, 8 general rule clauses, 0 per-snippet rules**;
-- **39/39** fact/rule spans are `rust:p…` citations;
-- one cited explanation per rejection, with a proof node and span;
-- no contradiction; `Unknown` for any query the model cannot answer.
+The plan creates the expected files in a temp directory; the order is lawful;
+missing `cargo` refuses; an occupied target path refuses `cargo new`; every step
+has a citation; 0 contradictions.
 
 **Falsifier**
 
-A new snippet needs a new rule, the engine disagrees with rustc, a citation does
-not state the rule, or the explanation is only rustc's error text.
+The plan fails in the temp directory; a step is invented; a precondition is
+skipped; a recipe has no source span.
 
-**Evidence (2026-11-21).** `cargo test --test rust_ownership`:
+## Phase B — `rheo-agent` harness
 
-```text
-rust ownership: snippets=13 dev=8/8 heldout=5/5 agreement=13/13
-  facts=31 rules=8 spans=39 contradictions=0
-```
+**Deliverable:** a workspace member `rheo-agent` with a path dependency on
+`rheo-reason`. No engine code in the harness.
 
-`scripts/rust-ownership-oracle.py` confirms the manifest with rustc:
-6 accepted, 7 rejected (E0382, E0502, E0499, E0515, E0597). Every rejection
-realizes a cited sentence, e.g.
-`Snippet move then use is rejected for use after move. [@src("rust:p84")]`.
-Record: `docs/decisions/0045-rust-ownership-probe.md`.
+- [ ] Add the workspace member and a thin library.
+- [ ] CLI: `rheo-agent plan`, `validate`, `explain`.
+- [ ] Sandbox: temp directory, allowlisted tools, timeout, no network by default.
+- [ ] Confirmation gate before filesystem-changing plans.
+- [ ] Observation: files, directories, stdout, exit status.
+- [ ] A trace format: action, before, after, stdout, exit, source.
 
-**If Phase 1 fails:** stop. Do not add a parser, training, or GA to rescue it.
-Record the loser in `docs/decisions/`.
+**Gate**
 
-### Phase 2 (done) — two lawful domains
+The harness plans and validates the hello-world project; no execution without
+confirmation; a failed command yields `Plan invalid`, not a retry loop; the
+trace contains no secrets.
 
-Phase 1 passed, so the conditional branch ran:
+**Falsifier**
 
-- [x] compose Rust ownership and the Dzogchen slices in one complex;
-- [x] prove no predicate or constant collision;
-- [x] prove no cross-domain derivation;
-- [x] run the same closure path on both.
+The harness needs a second planner; execution escapes the sandbox; a plan is
+reported valid without observed effects.
 
-```text
-two-domain composition: declared_facts=331 facts=490 observed=331 inferred=159
-  raw_rules=29 canonical_rules=11 contradictions=0 cross_derivations=0
-```
+## Phase C — communication boundary
 
-`tests/two_domain_composition.rs`; record
-`docs/decisions/0046-two-domain-composition.md`. This tests namespace isolation,
-not analogy. Do not merge “continuum” and “lifetime” because the words rhyme.
+- [ ] Task lexicon for a small set of user phrasings:
+      “make/create/init a Rust project”, “hello world”, project name.
+- [ ] `PlanRequest` with slots; missing slot → clarify; unknown phrase → refuse.
+- [ ] Plan renderer: each step, precondition, effect, and citation.
+- [ ] Realizer reuse for direct answers; no free-form generation.
+- [ ] Optional model phrasing only after the plan is fixed; reject a sentence
+      that adds a step or claim.
+- [ ] CLI dialogue state machine:
+      `Clarify → ProposePlan → Confirm → Execute → Validate → Explain`.
 
-### Phase 4 (done) — Rust fragment boundary
+**Gate**
 
-The 13/13 probe was hand-authored with its rules. The next falsifier was a
-seven-snippet adversarial batch using combinations the first rules did not see:
+10/10 known phrasings produce the same typed request; unknown phrasing refuses
+with the missing term; every rendered step is cited; a model paraphrase cannot
+add a step; `Unknown` produces no sentence.
 
-- move while a shared borrow is live — rustc E0505;
-- move out of a field while another field is borrowed — E0505;
-- disjoint mutable field borrows — accept;
-- non-lexical shared borrow ends before mutation — accept;
-- `Copy` assignment (`i32`) — accept;
-- return a reference to a field of a local — E0515;
-- disjoint shared and mutable field borrows — accept.
+**Falsifier**
 
-**Before:** 5/7. The engine accepted s14 and s18 because no rule connected a
-move to a live borrow.
+A raw user sentence is executed; a missing slot is guessed; a plan is rendered
+without citations.
 
-**After:** one general rule, not one per snippet:
+## Phase D — trace folding and law admission
 
-```text
-rule rejected(?s, e_move_while_borrowed) :-
-    moved_from(?s, ?b), borrow_live(?s, ?b).
-```
+- [ ] Record successful traces with before/after state and effects.
+- [ ] Anti-unify traces into a candidate action schema.
+- [ ] Gate: source attestation or repeatable experiment; held-out prediction;
+      no contradiction; every admitted instance has a span.
+- [ ] Keep rejected candidates as hypotheses with the failing trace.
+- [ ] Fold the admitted action schema; show one law and its instances.
 
-```text
-rust boundary: snippets=7 agreement=7/7 accepted=4 rejected=3
-  facts=20 rules=9 spans=29 contradictions=0
-```
+**Gate**
 
-The rustc oracle confirms 4 accepted, 3 rejected (E0505, E0505, E0515). Record:
-`docs/decisions/0047-rust-boundary.md`. The rule count grew by **one** for seven
-new combinations; 0 per-snippet rules.
+Three `cargo new` traces yield `creates(cargo_new(P), dir(P))`; the candidate
+predicts 5/5 held-out project-setup traces; a single-trace candidate refuses; no
+law is admitted from correlation alone.
 
-### Phase 5 (done) — Data voice coverage
+**Falsifier**
 
-The P2 realizer was tested on eight queries. The Data gate walks the whole
-Dzogchen corpus:
+The candidate does not predict held-out traces; a law is admitted from one
+trace; a law contradicts a source; the fold does not compress.
 
-```text
-voice coverage: slices=6 proven=95/95 unknown_silent=36/36
-```
+## Phase E — second task and bridge
 
-Every proven public answer has a proof root and a `dz:p…` sentence; every
-unknown stays silent. The Rust probes add **20/20** public verdicts
-(10 accepted, 10 rejected) with `rust:p…` spans:
+- [ ] Add a second project task: Python `venv` or `git init`.
+- [ ] Reuse the same `creates`/`requires`/`before` schema; add no per-task
+      predicates without a decision.
+- [ ] Measure whether one action law covers both tools.
+- [ ] Bridge test: one plan that needs Rust + bash, with 0 cross-domain false
+      derivations.
 
-```text
-rust voice: fixtures=2 accepted=10 rejected=10 spoken=20/20
-```
+**Gate**
 
-`tests/voice_coverage.rs`, `tests/rust_voice_coverage.rs`; record
-`docs/decisions/0048-voice-coverage.md`. This is a coverage gate, not a prose
-quality claim.
+The second task produces a valid plan with the same schema; the fold compresses
+across tools; missing tools refuse; a cross-tool plan is cited.
 
-### Phase 7 (done) — FizzBuzz decision logic
+**Falsifier**
 
-A naive Rust FizzBuzz is hand-lowered to 15 residue classes. The engine proves:
+The second task needs a new predicate per command; the fold does not compress;
+the bridge creates a false derivation.
 
-```text
-fizzbuzz: residues=15 naive_total=41 reordered_total=47 nested_total=30
-  dead_naive_fizzbuzz=yes equivalent=15/15 contradictions=0
-```
+## Phase F — conditional
 
-The naive `%15` branch is dead; the flat reorder is correct but costs **47**
-checks; nesting `%5` inside `%3` is correct and costs **30**. This is decision
-logic, not code rewriting. `tests/gold/fizzbuzz.rhl`, `tests/fizzbuzz.rs`; record
-`docs/decisions/0050-fizzbuzz.md`.
+- [ ] Folded `.rheom` section — only if a real explanation needs it.
+- [ ] Model-proposed recipes — only after Phase D’s held-out gate.
+- [ ] Broader books — only if a book adds instances to an existing fold or a
+      new law that predicts held-out tasks.
 
-### Phase 8 (done) — decision-table optimizer
+## Definition of done
 
-The next consumer is a proof-carrying optimizer for pure finite decision tables,
-not a Rust parser. FizzBuzz is the existence proof; the optimizer must propose a
-better table, not just check one.
-
-**Input:** classes, condition truth values, outputs, unit check cost.
-**Search:** bounded ordered lists and binary decision trees for 3 conditions.
-**Proof:** same output on every class, no dead branch, measured check count.
-**Refusal:** incomplete classes, impure/unknown conditions, or search beyond the
-bound.
-
-- [x] Define the table format: classes, conditions, outputs, cost.
-- [x] Implement bounded candidate search for 3 conditions.
-- [x] Prove equivalence over every class; reject dead branches.
-- [x] Reproduce FizzBuzz: optimizer returns **30** checks with a proof;
-      naive flat 41, reordered 47.
-- [x] Add a second table (4 conditions, 16 classes) and measure search growth:
-      **8** candidates FizzBuzz, **282** access.
-- [x] Refuse incomplete classes and search-bound overflow.
-- [x] Revisit the Rust parser as a front-end to the optimizer: **deferred**
-      to Phase 6. Trigger: a real user table outside the hand-lowered fragment;
-      then evaluate a lowering against the 20-snippet probe. Recorded in
-      `docs/decisions/0049-rust-lowering-deferred.md`.
-
-```text
-table optimizer: fizzbuzz classes=15 total=30 max=2 candidates=8
-  decision=c3?(c15?(fizzbuzz:fizz):c5?(buzz:number))
-table optimizer: access classes=16 total=30 max=4 candidates=282
-  decision=banned?(deny:admin?(allow:member?(allow:owner?(allow:deny))))
-```
-
-`tests/gold/fizzbuzz.table`, `tests/gold/access.table`,
-`tests/table_optimizer.rs`; record
-`docs/decisions/0051-decision-table-optimizer.md`.
-
-Falsifier: no candidate beats the hand-written nested table; the optimizer
-returns a table that disagrees on a class; the proof is larger than the benefit;
-or search explodes beyond four conditions. Record:
-`docs/brainstorming/2026-11-21-decision-table-optimizer.md`.
-
-### Phase 6 (deferred, closed) — real Rust lowering
-
-The hand-lowered fragment passed 13/13 and 7/7, with one general rule added for
-the boundary. A real AST-to-facts lowering is a separate front-end: `syn` or a
-rustc front-end, fields, `Copy`, liveness, macros, generics, traits, and unsafe.
-
-**Deferred** until a real user snippet outside the fragment makes the
-hand-lowered explanation useful enough to justify the cost. At that point,
-evaluate the lowering against the 20-snippet probe before adding it.
-`docs/decisions/0049-rust-lowering-deferred.md`.
-
-### Phase 3 (deferred, closed) — geometric consumer
-
-GA returns only with a **named geometric consumer**: a query where the symbolic
-engine is wrong or materially worse. Candidates: spatial layout, incidence,
-containment, orientation. Not ownership, not doctrine.
-
-**No consumer is named.** The branch stays deferred; R5 remains the reference:
-`docs/decisions/0004-geometric-bridge-falsified.md`. If a consumer appears,
-measure correctness, p50/p95, peak memory, proof size, and citation quality
-against the symbolic baseline; if GA does not win, delete it and record the
-loser.
-
-## Data check
-
-Every accepted answer must have:
-
-- a proven atom;
-- a lexicon phrase;
-- a proof node;
-- a source span.
-
-A missing phrase or rule refuses. `Unknown` produces no sentence. This is
-implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
-
-## Current evidence
-
-| Area | Evidence |
-|---|---|
-| Engine | 188 tests; 100k parse 144.8 ms, closure 960.8 ms, open p95 249 ns, point p95 426 ns, peak RSS 477,252 KB |
-| Composition | 300 declared facts, 439 total, 3 canonical rules, 0 contradictions, 0 leaks, 2 framing claims unscoped |
-| Translator | All Dzogchen golds P=R=F1=1.0000 at current counts; ablation 49/49 restored |
-| P1 model | 15/63 atoms vs 53/63 control; 4/4 probes refused; model not default |
-| P2 voice | Eight cited sentences; missing phrase/span refuses; `Unknown` silent |
-| P3 time | Death boundary 6 facts + 1 rule; 0 contradictions; certificate keeps interval |
-| Rust probe | 31 facts, 8 rules, 39/39 spans; 13/13 rustc agreement, 8/8 dev, 5/5 held-out; 7/7 cited rejections |
-| Two domains | 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations |
-| Rust boundary | 20 facts, 9 rules, 29/29 spans; 7/7 rustc agreement (4 accept, 3 reject); one new general rule; 0 per-snippet rules |
-| Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; Rust 20/20 verdicts speak; every sentence has a proof root and page span |
-| FizzBuzz | 91 facts, 19 rules, 16 queries; naive dead 15 branch; checks naive 41, flat 47, nested 30; 15/15 equivalence |
-| Table optimizer | FizzBuzz **30** checks (8 candidates); access **30** (282 candidates); proof verifies every class and branch; incomplete and bounded inputs refuse |
-| Fold/unfold | Rust **8** folds/21 nodes, **1280** vs **4201** render bytes; Dzogchen **3** folds/23 nodes; 10k chain **9999** instances in **1.8 ms**; cuts verify |
-
-## Phase 9 — fold/unfold proof projection
-
-A rule schema is the implicate fold; the ground proof DAG is the explicate view;
-a predicate/query is the cut. `src/fold.rs` is read-only: no closure, hash,
-proof, or certificate change.
-
-- [x] Build `FoldView` from every `Support::Rule` node; each node in exactly one
-      fold.
-- [x] Record schema, head predicate, instances, substitutions, and spans.
-- [x] `CutView` by predicate or query; verify roots, premises, reachability.
-- [x] Render folded vs ground; measure bytes and fold time.
-- [x] Run Rust, Dzogchen paths, and a 10k chain.
-- [x] Add `rheo-llm fold <file> [--predicate P]`.
-- **Deferred:** folded `.rheom` section — no format change. Trigger: a real
-  explanation that needs the folded form in the certificate.
-- **Deferred:** model-proposed folds — trigger: the read-only view is used on a
-  real table, and a model can propose one schema whose instances the gate can
-  check individually.
-
-```text
-fold view: rust folds=8 rule_nodes=21 ground_bytes=4201 folded_bytes=1280
-  cut_nodes=2
-fold view: dzogchen folds=3 rule_nodes=23 cut_nodes=4
-fold view: 10k facts folds=1 instances=9999 build_ms=1.811
-```
-
-`src/fold.rs`, `tests/fold_view.rs`; record
-`docs/decisions/0052-fold-unfold-projection.md`. The design argument is
-`docs/brainstorming/2026-11-21-fold-unfold-projection.md`.
-
-## Candidate next phases (not started)
-
-Two book proposals are ready for selection; neither is active.
-
-- **Proposal A — bash quoting and expansion.** *Learning the bash Shell*, 3rd
-  ed., 823 pp.; 12 cases across command argument, assignment, `[[ ]]`, `case`,
-  here-document, and `for`. Bash itself is the oracle; low cost; reuses the
-  decision-table and realizer layers. User value: “do I need quotes here?” and
-  “why did this split on spaces?”
-- **Proposal B — HTML5 Cookbook recipe planner.** *HTML5 Cookbook*, 252 pp.;
-  six recipes from one chapter; new plan/effect schema; browser support is
-  cited, not universally verified. User value: cited how-to plans for web
-  developers; higher cost, weaker oracle.
-
-**Recommendation:** Proposal A first. The oracle is exact and the slice is small;
-the planning layer in B is a larger build.
-
-Full argument and gates:
-`docs/brainstorming/2026-11-21-next-book-proposals.md`.
+A user can ask for a hello-world Rust project; the agent clarifies the name if
+needed, shows a cited plan and predicted effects, asks for confirmation, executes
+in a sandbox, observes the files, validates the plan, and reports success or a
+specific failure. A successful trace can be folded into a general action law
+that predicts held-out tasks.
 
 ## Do not
 
-- Train the default model on more books.
-- Add a second execution model or a GA path without a measured consumer.
-- Add a Rust parser before the hand-lowered probe passes.
-- Replace rustc, or claim the fragment is a compiler.
-- Commit corpora, model weights, or OCR text.
-- Let a fluent sentence exist without a proof and a span.
-
-## Working method
-
-- The whitepaper is the source of truth; update it when a design changes.
-- Every gate needs a corpus, machine, percentile, and falsifier.
-- Record the loser.
-- Ask Data: what is the evidence, what is the proof, what is unknown?
+- Build a general autonomous agent.
+- Let a model write or execute a command without a proof.
+- Add a second planner or ontology.
+- Claim “valid” without observed effects.
+- Learn from a single trace or from correlation alone.
+- Put execution in `rheo-reason`.
+- Commit sandbox traces containing secrets.
