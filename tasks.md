@@ -1122,9 +1122,10 @@ One join, one candidate, one ledger.
   unattested probes `GateRefused`, **0** false accepts; without the gate the
   same candidates refuse **5/5**. `tests/dzogchen_withheld.rs`; recovery and
   refusal are reported separately.
-- [ ] **Role projection (conditional).** Expose a read-only support-role view
-  only when a query/test needs roles that the total-order `Tier` erases. Do not
-  build a five-role bilattice without a consumer.
+- [x] **Role projection (audited, deferred).** No current query or test needs
+  roles that the total-order `Tier` erases: the support set already preserves
+  multiple supports and the canonical root. No `RoleMask` or five-role bilattice
+  was added. Revisit only with a failing query that names the lost role.
 
 ## Dzogchen argument reconstruction (Introduction done; full window next)
 

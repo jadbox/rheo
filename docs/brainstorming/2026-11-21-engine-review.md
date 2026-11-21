@@ -1,6 +1,6 @@
 # 2026-11-21 — Engine review: one join, one candidate, one ledger
 
-**Status:** Advisory engineering review; P0–P4/P4b and the withheld-vocabulary gate landed; only the conditional role projection remains.
+**Status:** Advisory engineering review complete; P0–P4/P4b and the withheld-vocabulary gate landed; role projection deferred with no consumer.
 **Method:** Code and tests inspected locally; public profiles retrieved via
 Perplexity search. The dialogue is a reconstruction from documented positions,
 not a claim about what either person would say.
@@ -56,5 +56,5 @@ its proof obligation. Keep the relation prior to the projection.
 
 ## Next
 
-1. Role projection only with a consumer.
-2. Introduction pages 23–26 and the remaining chapters.
+1. Introduction pages 23–26 and the remaining chapters.
+2. Role projection only with a failing query that names the lost role.
