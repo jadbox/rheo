@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# pdf-to-text.sh — convert a PDF to page-marked plain text.
+#
+# A PDF with a text layer is extracted with pdftotext. An image-only scan is
+# rendered at 300 DPI and OCR'd with Tesseract 5. EasyOCR is an optional GPU
+# engine. PaddleOCR-VL-1.6 is the documented layout fallback; it is not wired in
+# here because this book's clean print does not need it.
+#
+# Pages are separated by a form feed and a marker line:
+#
+#   \f=== page 30 ===
+#
+# Examples:
+#   scripts/pdf-to-text.sh book.pdf
+#   scripts/pdf-to-text.sh --first 30 --last 31 --keep book.pdf
+#   scripts/pdf-to-text.sh --force-ocr --dpi 400 book.pdf
+#   scripts/pdf-to-text.sh --engine easyocr --lang en book.pdf
+#
+# Arch/CachyOS dependencies:
+#   sudo pacman -S --needed poppler tesseract tesseract-data-eng
+# EasyOCR is optional:
+#   pip install easyocr   # CUDA PyTorch recommended for GPU use
+
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+usage: pdf-to-text.sh [options] INPUT.pdf
+
+options:
+  -o, --output FILE   Output text (default: INPUT.txt)
+      --engine NAME   auto | text | tesseract | easyocr (default: auto)
+      --first N       First PDF page, 1-based (default: 1)
+      --last N        Last PDF page, 1-based (default: last page)
+      --dpi N         Render resolution for OCR (default: 300)
+      --lang LANG     OCR language (default: eng)
+      --psm N         Tesseract page segmentation mode (default: 3)
+      --force-ocr     Ignore an existing text layer
+      --keep          Keep rendered page images and per-page text
+      --work-dir DIR  Work directory (default: a temporary disk directory)
+  -h, --help          Show this help
+
+notes:
+  * auto uses the text layer when it has text, otherwise Tesseract.
+  * Tesseract at 300 DPI with psm 3 reads clean two-column book pages in
+    column order; inspect a sample before a full-book run.
+  * EasyOCR returns detection-order text and usually needs more cleanup.
+  * For layout-heavy scans, PaddleOCR-VL-1.6 is the measured fallback.
+EOF
+}
+
+die() {
+    echo "pdf-to-text: $*" >&2
+    exit 1
+}
+
+input=""
+output=""
+engine=auto
+first=1
+last=""
+dpi=300
+lang=eng
+psm=3
+force_ocr=0
+keep=0
+work_dir=""
+
+while (($#)); do
+    case "$1" in
+        -o | --output)
+            (($# >= 2)) || die "$1 needs a value"
+            output=$2
+            shift 2
+            ;;
+        --engine)
+            (($# >= 2)) || die "$1 needs a value"
+            engine=$2
+            shift 2
+            ;;
+        --first)
+            (($# >= 2)) || die "$1 needs a value"
+            first=$2
+            shift 2
+            ;;
+        --last)
+            (($# >= 2)) || die "$1 needs a value"
+            last=$2
+            shift 2
+            ;;
+        --dpi)
+            (($# >= 2)) || die "$1 needs a value"
+            dpi=$2
+            shift 2
+            ;;
+        --lang)
+            (($# >= 2)) || die "$1 needs a value"
+            lang=$2
+            shift 2
+            ;;
+        --psm)
+            (($# >= 2)) || die "$1 needs a value"
+            psm=$2
+            shift 2
+            ;;
+        --work-dir)
+            (($# >= 2)) || die "$1 needs a value"
+            work_dir=$2
+            shift 2
+            ;;
+        --force-ocr)
+            force_ocr=1
+            shift
+            ;;
+        --keep)
+            keep=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            die "unknown option: $1 (try --help)"
+            ;;
+        *)
+            [[ -z $input ]] || die "only one input PDF is supported"
+            input=$1
+            shift
+            ;;
+    esac
+done
+if (($#)); then
+    [[ -z $input ]] || die "only one input PDF is supported"
+    input=$1
+fi
+[[ -n $input ]] || {
+    usage >&2
+    exit 2
+}
+[[ -f $input ]] || die "not a file: $input"
+case "$engine" in
+    auto | text | tesseract | easyocr) ;;
+    *) die "unknown engine: $engine" ;;
+esac
+[[ $first =~ ^[1-9][0-9]*$ ]] || die "--first must be a positive page number"
+[[ -z $last || $last =~ ^[1-9][0-9]*$ ]] || die "--last must be a positive page number"
+[[ $dpi =~ ^[1-9][0-9]*$ ]] || die "--dpi must be a positive integer"
+[[ $psm =~ ^[0-9]+$ ]] || die "--psm must be a number"
+
+command -v pdfinfo >/dev/null || die "pdfinfo is missing: sudo pacman -S poppler"
+pages=$(pdfinfo "$input" | awk '/^Pages:/ { print $2; exit }')
+[[ $pages =~ ^[0-9]+$ ]] || die "could not read the page count"
+[[ -n $last ]] || last=$pages
+((first >= 1 && first <= pages)) ||
+    die "--first $first is outside 1..$pages"
+((last >= first && last <= pages)) ||
+    die "--last $last is outside $first..$pages"
+
+if [[ -z $output ]]; then
+    output=${input%.[Pp][Dd][Ff]}.txt
+fi
+[[ $output != "$input" ]] || die "output would overwrite the input"
+
+# Prefer a persistent disk work area over tmpfs: a 300 DPI book scan is large.
+if [[ -n $work_dir ]]; then
+    mkdir -p "$work_dir"
+    work=$work_dir
+    cleanup=0
+else
+    if [[ -d /mnt/storage/opencode && -w /mnt/storage/opencode ]]; then
+        work=$(mktemp -d /mnt/storage/opencode/pdf-to-text.XXXXXX)
+    else
+        work=$(mktemp -d "${TMPDIR:-/tmp}/pdf-to-text.XXXXXX")
+    fi
+    cleanup=1
+fi
+((keep)) && cleanup=0
+if ((cleanup)); then
+    trap 'rm -rf "$work"' EXIT
+fi
+
+has_text=0
+if command -v pdftotext >/dev/null; then
+    probe_mid=$(((first + last) / 2))
+    for page in "$first" "$probe_mid" "$last"; do
+        chars=$(pdftotext -f "$page" -l "$page" "$input" - 2>/dev/null |
+            tr -d '[:space:]' | wc -c)
+        layout_chars=$(pdftotext -layout -f "$page" -l "$page" "$input" - 2>/dev/null |
+            tr -d '[:space:]' | wc -c)
+        if ((chars > 200 || layout_chars > 200)); then
+            has_text=1
+            break
+        fi
+    done
+fi
+
+if [[ $engine == auto ]]; then
+    if ((has_text && !force_ocr)); then
+        engine=text
+    else
+        engine=tesseract
+    fi
+elif ((force_ocr)) && [[ $engine == text ]]; then
+    die "--force-ocr conflicts with --engine text"
+fi
+if [[ $engine == text ]] && ((!has_text)); then
+    die "no text layer on pages $first..$last; use --engine tesseract"
+fi
+
+started=$SECONDS
+case "$engine" in
+    text)
+        command -v pdftotext >/dev/null || die "pdftotext is missing: sudo pacman -S poppler"
+        pdftotext -f "$first" -l "$last" "$input" - |
+            awk -v first="$first" 'BEGIN { RS = "\f" } {
+                printf "%s=== page %d ===\n%s\n",
+                    (NR == 1 ? "" : "\f"), NR + first - 1, $0
+            }' >"$output"
+        ;;
+    tesseract | easyocr)
+        command -v pdftoppm >/dev/null || die "pdftoppm is missing: sudo pacman -S poppler"
+        if [[ $engine == tesseract ]]; then
+            command -v tesseract >/dev/null ||
+                die "tesseract is missing: sudo pacman -S tesseract tesseract-data-eng"
+            tesseract --list-langs 2>/dev/null | grep -qx "$lang" ||
+                die "tesseract language '$lang' is missing (tesseract-data-$lang)"
+        else
+            command -v python3 >/dev/null || die "python3 is required for EasyOCR"
+            python3 -c 'import easyocr' 2>/dev/null ||
+                die "easyocr is not installed: pip install easyocr"
+        fi
+        echo "rendering pages $first..$last at ${dpi} DPI" >&2
+        pdftoppm -f "$first" -l "$last" -r "$dpi" -gray -png "$input" "$work/page"
+        shopt -s nullglob
+        images=("$work"/page-*.png)
+        shopt -u nullglob
+        ((${#images[@]})) || die "pdftoppm produced no pages"
+        if [[ $engine == tesseract ]]; then
+            : >"$output"
+            for img in "${images[@]}"; do
+                name=${img##*/}
+                name=${name%.png}
+                number=${name##*-}
+                number=$((10#$number))
+                page_txt=$work/page-$number.txt
+                if ! tesseract "$img" "${page_txt%.txt}" -l "$lang" --psm "$psm" \
+                    -c preserve_interword_spaces=1 2>"$work/tesseract.err"; then
+                    cat "$work/tesseract.err" >&2
+                    die "tesseract failed on page $number"
+                fi
+                ((number == first)) || printf '\f' >>"$output"
+                printf '=== page %d ===\n' "$number" >>"$output"
+                cat "$page_txt" >>"$output"
+            done
+        else
+            python3 - "$lang" "${images[@]}" >"$output" <<'PY'
+import sys
+
+try:
+    import easyocr
+except ImportError:
+    sys.exit("easyocr is not installed: pip install easyocr")
+
+try:
+    import torch
+    gpu = torch.cuda.is_available()
+except ImportError:
+    gpu = False
+
+aliases = {
+    "eng": "en", "chi_sim": "ch_sim", "chi_tra": "ch_tra",
+    "fra": "fr", "deu": "de", "spa": "es", "ita": "it",
+    "jpn": "ja", "kor": "ko", "rus": "ru", "por": "pt",
+}
+lang = aliases.get(sys.argv[1], sys.argv[1])
+reader = easyocr.Reader([lang], gpu=gpu)
+print(f"easyocr: {lang}, gpu={gpu}", file=sys.stderr)
+for index, path in enumerate(sys.argv[2:]):
+    page = int(path.rsplit("-", 1)[1].split(".")[0])
+    prefix = "" if index == 0 else "\f"
+    print(f"{prefix}=== page {page} ===")
+    for line in reader.readtext(path, detail=0, paragraph=True):
+        print(line)
+PY
+        fi
+        ;;
+esac
+
+elapsed=$((SECONDS - started))
+bytes=$(wc -c <"$output")
+printf 'engine=%s pages=%d..%d dpi=%d output=%s bytes=%d elapsed=%ds\n' \
+    "$engine" "$first" "$last" "$dpi" "$output" "$bytes" "$elapsed"
+if ((keep)); then
+    printf 'work=%s\n' "$work"
+fi

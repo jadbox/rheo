@@ -18,6 +18,9 @@ large.
    the premise is absent; it is not a failure to hide.
 6. **Store corpora outside the repo.** PDFs, OCR text, ZIM files, and `.rheom`
    models are local and git-ignored.
+7. **OCR is not truth.** `scripts/pdf-to-text.sh` extracts a text layer or OCRs
+   an image-only scan with Tesseract and page markers. Every gold record still
+   cites the page span and is checked against the image before it enters a gate.
 
 ## Tier 0 — unit and integration (now)
 
@@ -86,9 +89,10 @@ scripts/prepare-books.sh          # pdftotext into corpora/text/ (git-ignored)
 scripts/ocr-books.sh --pages 1-30 # optional OCR for the two scans
 ```
 
-`prepare-books.sh` reports empty extraction and points at `ocr-books.sh`.
-`ocr-books.sh` uses `pdftoppm` + `tesseract`; it is slow, so default to a small
-page range and expand only when the gold set needs it.
+`prepare-books.sh` reports empty extraction and points at `pdf-to-text.sh`.
+`ocr-books.sh` delegates to it (`pdftoppm` + Tesseract at 300 DPI);
+it is slow, so default to a small page range and expand only when the gold set
+needs it. `pdf-to-text.sh` uses an existing text layer when one is present.
 
 ### Gold fragments
 

@@ -20,9 +20,10 @@ scripts/prepare-books.sh
 ```
 
 The first two are scans; `pdftotext` returns only form feeds. Use
-`scripts/ocr-books.sh --pages 1-30` for a small OCR window, or install
-`ocrmypdf` for a full pass. The HTML5 Pocket Reference extracts cleanly and is
-the recommended first book.
+`scripts/pdf-to-text.sh FILE.pdf` for one book, or
+`scripts/ocr-books.sh --pages 1-30` for a small window across both scans. The
+scripts use Tesseract at 300 DPI and keep page markers. The HTML5 Pocket
+Reference extracts cleanly and is the recommended first book.
 
 ## Kiwix ZIM
 

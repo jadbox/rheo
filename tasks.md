@@ -94,6 +94,8 @@ The scaffold is a vertical slice, not the R1 gate.
 
 - **R6.2:** open-domain lexicon induction/model translation; R6.1 held-out split is met.
 - **R3.2 (conditional):** persistent branch sharing requires a branch benchmark.
+- **Dzogchen corpus (parked):** OCR plus doctrinal argument reconstruction; see
+  §Future corpus.
 - Predicate-local rederive; the first retraction slice rederives the full
   inferred closure after the slice over-delete.
 - Sort-aware alias rejection (needs sort validation).
@@ -690,6 +692,52 @@ mutable seed/rule state.
 **Falsifier.** A hash change; a base mutation; a branch-only fact labelled
 `Observed`; no measured memory or latency win.
 
+## Future corpus — Dzogchen argument reconstruction (parked)
+
+**Why.** The HTML5 corpus tests a technical lexicon. A Dzogchen text tests a
+harder provenance problem: doctrinal terms are ambiguous, claims are scoped
+(provisional versus definitive), and refutation is often prasaṅga rather than
+classical negation. The target is a reconstruction of a stated argument, not an
+adjudication of spiritual truth.
+
+**Source.** `~/Downloads/books/the-practice-of-dzogchen.pdf` — 245 pages,
+image-only scan, no text layer. It stays local and git-ignored.
+
+**OCR decision (2026-11-21).** `scripts/pdf-to-text.sh`; Tesseract 5.5 at
+300 DPI, `--psm 3`, `eng`, `preserve_interword_spaces=1`, page markers. Sample
+pages 30–31 read the left column then the right, preserving Tibetan
+transliteration and inline citations well enough to correct against the page
+image. EasyOCR is the optional GPU path. PaddleOCR-VL-1.6 (0.9B, Apache-2.0) is
+the layout fallback if a section defeats Tesseract. GLM-OCR was not selected:
+its strength is structured/JSON extraction, not plain running text, and its
+Arch install is less certain. Evidence: OmniDocBench v1.6,
+[`paddleocr.dev/compare`](https://paddleocr.dev/compare), and the 2026
+local-OCR comparison at [`vdf.ai`](https://vdf.ai/blog/best-local-ocr-models/).
+
+**Experiment, when R6.2/R3.2 allow**
+
+1. OCR one coherent chapter or section; keep PDF page markers.
+2. Hand-author a 30–50 record gold over one explicit argument: claims, reasons,
+   refutations, and scope. Every record cites a span and a section.
+3. Closed lexicon: sorts `claim`, `argument`, `thesis`, `scope`, `ground`,
+   `path`, `fruit`; predicates `asserts`, `entails`, `refutes`, `scope`,
+   `obscures`, `manifests`. Scope is an argument, `holds(scope, claim)`, not a
+   global mode, so provisional and definitive claims cannot collide as a
+   contradiction. Prasaṅga is `refutes(argument, thesis)`, not `!thesis`.
+4. Hold out one section. Report clause P/R/F1, span coverage, refusal
+   precision/recall, and argument-edge fidelity separately from engine oracle
+   accuracy. Undefined terms refuse; no similarity fallback.
+5. Gate: dev exact 1.0000; held-out F1 ≥0.90 with zero false accepts; 100% of
+   emitted clauses span-cited; every authored entailment/refutation edge
+   reproduced or explicitly refused.
+
+**Falsifier.** A contradiction that only disappears by confusing provisional
+and definitive scope; a claim accepted from undefined vocabulary; a clause
+without a page span; a graph edge the engine cannot explain; a score that
+measures agreement with the lexicon author's wording rather than the text.
+
+**Status.** Parked. No OCR text, gold, or lexicon is committed yet.
+
 ## Demo target — counterfactual compliance audit
 
 Full contract: [`docs/demo.md`](./docs/demo.md).
@@ -742,6 +790,10 @@ The full evaluation is
 - **Deferred:** ASP (clingo) if defaults become central (E4); presheaf/sheaf
   semantics if contextual reasoning becomes a measured need. Hiley's 2012 paper
   does not formalize a presheaf logic; do not attribute it to him.
+- **Accepted:** PDF corpus prep is `scripts/pdf-to-text.sh`: use the text layer
+  when present, otherwise Tesseract 5 at 300 DPI with page markers. EasyOCR is
+  the optional GPU path; PaddleOCR-VL-1.6 is the layout fallback;
+  `scripts/ocr-books.sh` is the two-book wrapper.
 
 | ID | Experiment | Gate | Status |
 |---|---|---|---|
@@ -756,8 +808,9 @@ The corpus and gate plan is [`docs/testing.md`](./docs/testing.md). The short
 version:
 
 1. **Synthetic** `.rhl` programs with known closures (now).
-2. **Hand-authored gold fragments** for the HTML5 Pocket Reference (text
-   extractable now); the other two books are scanned and need OCR.
+2. **Hand-authored gold fragments** for the HTML5 Pocket Reference. The
+   Dzogchen scan is OCR-ready through `scripts/pdf-to-text.sh`; its argument
+   corpus stays parked until R6.2/R3.2.
 3. **Kiwix ZIM** `wikipedia_en_top_nopic` (about **2.75 GB**) for scale and
    translator robustness, not truth gold.
 4. **Baselines**: flat Datalog (this engine), BM25, graph BFS; an LLM only as an
@@ -788,6 +841,7 @@ version:
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
 | 2026-11-21 | R2 unit propagation landed: ground observed guards lifted from the join; 35-rule fixture, 132 guards, body literals **165→33**, join nodes **19,283→2,117 (9.11×)**; pointwise/state equal; 67/67 proof steps; no tier upgrade. `Propagation::Off` reference retained. `cargo test`: **61 unit + 55 integration**. |
 | 2026-11-21 | R6.1 held-out translator split: 58 dev / 31 held-out elements; 287 records; 13 dev constants; **P=R=F1=1.0000** on 70 covered atoms; **57/57** refusals; **70/70** spans; **15** paraphrase groups; definition direct/transitive; engine **55/55**; end-to-end **1.0000**. R6.2 open-domain induction open. `cargo test`: **61 unit + 54 integration**. |
+| 2026-11-21 | PDF OCR tool added (`scripts/pdf-to-text.sh`): text layer via `pdftotext`, else Tesseract 5.5 at 300 DPI (`--psm 3`, page markers); EasyOCR optional. Probe: Dzogchen scan (245 image-only pages), pages 30–31 in 4 s; column order correct; transliteration/citations legible. Argument corpus parked. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 
@@ -797,8 +851,9 @@ version:
    public commit.
 2. **`Origin`.** Move `Origin`/provenance into `rheo-algebra`? This requires a
    coordinated change in `dzog3d`; do it only with the graphics gates green.
-3. **Corpora.** OCR the two scanned books, or start with the HTML5 reference and
-   synthetic corpora? Recommended: start with the HTML5 reference; OCR later.
+3. **Corpora.** The HTML5 reference remains the first gold corpus. The
+   Dzogchen scan now has an OCR path; its argument reconstruction is parked
+   until R6.2/R3.2. OCR any other scanned book only when a task needs it.
 4. **ZIM.** Download the full 2.75 GB top_nopic, or start with a small topical
    ZIM? Recommended: no download until the synthetic and book gates are green.
 5. **Format.** `.rheom` v1 is a deterministic line protocol, not `serde` JSON;

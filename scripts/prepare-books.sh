@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Extract plain text from the three local books.
 # The first two are image scans; the script reports empty extraction and points
-# at ocr-books.sh.
+# at pdf-to-text.sh.
 set -euo pipefail
 
 BOOKS_DIR="${BOOKS_DIR:-$HOME/Downloads/books}"
@@ -33,7 +33,7 @@ for entry in "${books[@]}"; do
     bytes="$(wc -c <"$out")"
     if (( bytes < 1000 )); then
         echo "WARN: $out is $bytes bytes; likely an image scan." >&2
-        echo "      run scripts/ocr-books.sh --pages 1-20" >&2
+        echo "      run scripts/pdf-to-text.sh \"$src\"" >&2
     else
         echo "wrote $out ($bytes bytes)"
     fi

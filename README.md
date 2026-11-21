@@ -138,7 +138,7 @@ examples/          small .rhl programs
 tests/             integration tests and gold/held-out fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions
 training/          downloaded lexical resources (git-ignored; see README)
-scripts/           corpus preparation, gold/held-out generation, benchmark wrappers
+scripts/           PDF OCR, corpus preparation, gold/held-out generation, benchmark wrappers
 corpora/lexicon/   committed translator lexicon (R6)
 corpora/text/      local, git-ignored source text
 ```
