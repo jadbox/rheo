@@ -525,16 +525,18 @@ one broad open, one ground, one selective edge), 50 samples, top-k 256.
 
 | Mode | Build | Peak RSS | Selective p95 | Broad p95 | Mean recall |
 |---|---:|---:|---:|---:|---:|
-| Table | **106–114 ms** | **87.3–87.6 MB** | **0.61–1.09 µs** | **9.6–12.0 ms** | **1.000** |
+| Table | **106–114 ms** | **87.6–89.9 MB** | **0.61–1.09 µs** | **9.6–12.0 ms** | **1.000** |
 | Lazy (deleted) | 21.3 ms | 85.0 MB | 5.8–7.1 µs | 81.4 ms | 1.000 |
-| BM25 (lab) | 136–150 ms | 87.4–89.7 MB | 2.6–3.5 ms | 2.6 ms (top-k) | 0.805 |
-| BFS (lab) | 121–143 ms | 87.3–89.6 MB | 2.0–2.1 ms | 44 ns (empty) | 0.800 |
+| BM25 (lab) | 131–150 ms | 87.4–89.7 MB | 2.4–3.5 ms | 2.6 ms (top-k) | 0.805 |
+| BFS (lab) | 121–143 ms | 87.3–89.6 MB | 1.8–2.1 ms | 44 ns (empty) | 0.800 |
+
+`peak_rss_kb` is `/proc/self/status` `VmHWM`; the MB column is kB/1000.
 
 Table hashes: `state_hash d0b5182dc2fb997a`,
 `proof_hash 2421a08a6d488c0a`.
 
 **Decision.** The table wins selective latency and recall. Lazy builds 5× faster
-and uses ~3% less RSS, but is 6–8× slower per query and has no proof path; a 3%
+and uses ~3–5% less RSS, but is 6–8× slower per query and has no proof path; a 3–5%
 memory win does not justify a second execution model. BM25/BFS are slower,
 lower-recall controls with no reliable memory win; they never enter the default
 path. The 50 MB RSS target is still open (~87.6 MB), a compact-fact R4.2 issue.
@@ -661,7 +663,7 @@ version:
 | 2026-11-20 | R5 geometric bridge **falsified and deleted**: parity and rotor/translator associativity passed; `inside` 100k **341 µs PGA vs 158 µs numeric**; transport 20k **10.70 ms vs 39.96 µs**; wrapper not simpler. Default suite unchanged at **47 unit + 27 integration**. |
 | 2026-11-20 | R6 translator/schema baseline landed: **300 records** (267 book fields, 20 paraphrases, 3 holdouts, 10 undefined), **203 positive / 308 atoms / 97 refusals**. Closed lexicon **P=R=F1=1.0000**; 97/97 refusals; 308/308 spans; engine **285/285** oracle clauses `Observed`, derived rule `Inferred`, unknown holdout `Unknown`. Definition sensitivity: `violates(a,a)` is `Unknown` under `direct`, `Inferred` under `transitive`. `cargo test`: **54 unit + 34 integration** pass. |
 | 2026-11-21 | R7 certificate format landed: `.rheom` v1 byte-identical round-trips; independent rule-step/interval/tier/alias/root/hash checker; `check`, `rheom`, `--json`, `--proof`, and `rheo-bench`. Tampered rule/span/tier/hash fail even with recomputed headers. Release 10k: **parse 6.1–9.1 ms, closure 100.6–119.0 ms, open p95 359–474 ns, point p95 554–702 ns**. `cargo test`: **58 unit + 50 integration** pass. |
-| 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.6–12.0 ms**, recall **1.000**, peak RSS **87.3–87.6 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
+| 2026-11-21 | R4.1 measured: **table default** (selective p95 **0.61–1.09 µs**, broad **9.6–12.0 ms**, recall **1.000**, peak RSS **87.6–89.9 MB**); **lazy deleted** (build **21.3 ms**, RSS **85.0 MB**, selective **5.8–7.1 µs**, broad **81.4 ms**); BM25/BFS **lab-only** (mean recall **0.805/0.800**). 50 MB RSS target open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |
 

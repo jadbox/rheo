@@ -38,7 +38,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
-| 10k retrieval/RSS | table selective p95 **0.61–1.09 µs**, broad **9.6–12.0 ms**, **87.3–87.6 MB**; lazy deleted; BM25/BFS lab-only |
+| 10k retrieval/RSS | table selective p95 **0.61–1.09 µs**, broad **9.6–12.0 ms**, **87.6–89.9 MB**; lazy deleted; BM25/BFS lab-only |
 
 ---
 
@@ -384,10 +384,10 @@ orientations are separate.
 **R4.1 retrieval.** A demand-driven top-down slice, BM25 over clause text, and
 depth-2 BFS over the term graph were measured on 10k clauses. The table wins
 selective p95 (**0.61–1.09 µs**) and broad p95 (**9.6–12.0 ms**) with recall
-1.000. Lazy builds 5× faster (**21 ms vs 106–114 ms**) and uses ~3% less peak
-RSS (**85.0 MB vs 87.3–87.6 MB**), but is 6–8× slower per query and has no proof
+1.000. Lazy builds 5× faster (**21 ms vs 106–114 ms**) and uses ~3–5% less peak
+RSS (**85.0 MB vs 87.6–89.9 MB**), but is 6–8× slower per query and has no proof
 path; it was deleted. BM25/BFS are lab-only controls: mean recall **0.805/0.800**,
-selective p95 **2.0–3.5 ms**. The 50 MB RSS target remains open. See
+selective p95 **2.4–3.5 ms**. The 50 MB RSS target remains open. See
 [`decisions/0007-retrieval-lazy-falsified.md`](./decisions/0007-retrieval-lazy-falsified.md).
 
 **Answer.**

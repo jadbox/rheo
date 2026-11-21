@@ -17,7 +17,7 @@ open atom against that table using the predicate and argument indexes:
 - intervals are checked at the requested `as_of`.
 
 A separate lazy/SLG solver was measured in **R4.1**. It built 5× faster and used
-~3% less peak RSS, but lost 6–8× on query p95, had no proof path, and was
+~3–5% less peak RSS, but lost 6–8× on query p95, had no proof path, and was
 deleted. BM25/BFS controls were also dominated. See
 [`0007-retrieval-lazy-falsified.md`](./0007-retrieval-lazy-falsified.md).
 
