@@ -1426,7 +1426,8 @@ plan valid: all predicted effects observed
 
 An empty root probes `path_absent` and plans `cargo new`; an occupied root
 probes `dir` and plans `cargo init`. The law is the same; the initial state
-selects the instance. A failed command triggers one bounded re-probe and
+selects the instance. Unknown probe kinds refuse; an absent tool probes `no`
+and planning refuses. A failed command triggers one bounded re-probe and
 replan; there is no retry loop. `tests/gold/replan.rhl` injects a partial
 failure (`touch flag; exit 7`); the harness re-probes, plans `check_flag`, and
 records `initial c_flag` in the trace. The failed step executes once. Unknown probe kinds refuse. Probe evaluation

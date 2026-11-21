@@ -387,3 +387,90 @@ fn a_failed_command_replans_once_from_the_observed_state() {
     assert!(!trace.contains("make_flag"), "{trace}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+const PROBE_CATALOG: &str = r#"
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+fact @src("test:probe") action(use_tool).
+fact @src("test:probe") command(use_tool, "true").
+fact @src("test:probe") requires(use_tool, c_tool_missing).
+fact @src("test:probe") creates(use_tool, c_done).
+fact @src("test:probe") observe(c_done, exit, "0").
+fact @src("test:probe") goal(done, c_done).
+"#;
+
+fn probe_catalog(root: &Path, kind: &str, value: &str) -> PathBuf {
+    std::fs::create_dir_all(root).expect("probe root");
+    let path = root.join("catalog.rhl");
+    std::fs::write(
+        &path,
+        format!(
+            "{PROBE_CATALOG}fact @src(\"test:probe\") probe(c_tool_missing, {kind}, \"{value}\").\n"
+        ),
+    )
+    .expect("probe catalog");
+    path
+}
+
+#[test]
+fn unknown_probe_kind_refuses() {
+    let root = sandbox("probe-kind");
+    let _ = std::fs::remove_dir_all(&root);
+    let catalog = probe_catalog(&root, "nonsense", "x");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(&catalog)
+        .arg("--goal")
+        .arg("done")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("unknown probe run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("unknown probe kind `nonsense`"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn missing_tool_probe_refuses_plan() {
+    let root = sandbox("probe-tool");
+    let _ = std::fs::remove_dir_all(&root);
+    let catalog = probe_catalog(&root, "tool", "rheo-agent-absent-tool-xyz");
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo-agent"))
+        .arg("run")
+        .arg(&catalog)
+        .arg("--goal")
+        .arg("done")
+        .arg("--root")
+        .arg(&root)
+        .arg("--yes")
+        .output()
+        .expect("missing tool run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("probe c_tool_missing (tool rheo-agent-absent-tool-xyz): no"),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains("no plan within the search bound"),
+        "{stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

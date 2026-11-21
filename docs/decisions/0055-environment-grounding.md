@@ -53,7 +53,7 @@ initial state did.
 - empty root → `cargo new`; occupied root → `cd` + `cargo init`;
 - each plan verifies against its observed initial state;
 - the trace records the probes;
-- unknown probe kind refuses;
+- unknown probe kinds and absent tools refuse without execution;
 - no plan is valid from an unobserved initial fact.
 
 ## Bounded replan
@@ -83,11 +83,23 @@ step	check_flag	test -f flag && touch checked	c_flag	c_checked:file:checked	test
 
 The failed step appears once in the output; `exit: 7` is not repeated.
 
-## Deferred
+## Refusals
 
-A tool-missing refusal test is deferred. The probe returns `no` and planning
-refuses with no plan; no catalog currently requires an absent tool. Trigger: a
-catalog whose tool probe is absent.
+An unknown probe kind refuses before execution:
+
+```text
+rheo-agent: unknown probe kind `nonsense`
+```
+
+An absent tool probes `no`; the planner then refuses because no action can meet
+its precondition:
+
+```text
+   probe c_tool_missing (tool rheo-agent-absent-tool-xyz): no
+rheo-agent: no plan within the search bound
+```
+
+Neither case executes a command.
 
 ## Falsifier
 

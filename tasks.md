@@ -7,8 +7,8 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–G done; folded `.rheom`, model-proposed recipes, and a
-tool-missing refusal test remain deferred. No open checkboxes.
+**Plan state:** Phases A–G done; folded `.rheom` and model-proposed recipes
+remain deferred. No open checkboxes.
 
 **Thesis.**
 
@@ -21,7 +21,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **224 tests** (workspace), fmt/clippy/test green.
+- **226 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -91,8 +91,7 @@ name, unknown task, and `../bad` refuse.
 - [x] Gate: source spans, held-out prediction, two distinct names; one trace
       yields no law.
 - **Deferred:** keep rejected candidates as hypotheses with the failing trace.
-- **Deferred:** integrate admitted laws into `FoldView`; trigger: a real
-  explanation needs the folded law.
+- **Met:** admitted laws enter `FoldView` in Phase F (`FoldView::admit`).
 
 **Evidence.**
 
@@ -182,12 +181,11 @@ Records: `docs/decisions/0054-learned-action.md` and
 - [x] Agent `run` plans from probes; no `catalog.initial` assumption.
 - [x] Empty root → `cargo new`; occupied root → `cd` + `cargo init`.
 - [x] Trace records the observed initial conditions.
-- [x] Unknown probe kind refuses.
+- [x] Unknown probe kind refuses; an absent tool probes `no` and planning
+      refuses.
 - [x] Tests: empty and occupied roots; trace contains initial facts.
 - [x] One bounded replan after a failed command; no retry loop
       (`tests/gold/replan.rhl`).
-- **Deferred:** tool-missing refusal test; trigger: a catalog whose tool probe
-  is absent.
 
 **Evidence.**
 
@@ -219,6 +217,17 @@ plan valid: all predicted effects observed
 The failed step executes once; the trace records the revised initial `c_flag`
 and the new step. There is no retry loop.
 
+Refusals:
+
+```text
+$ rheo-agent run catalog.rhl --goal done --root /tmp/probe --yes
+rheo-agent: unknown probe kind `nonsense`
+
+$ rheo-agent run tool.rhl --goal done --root /tmp/probe --yes
+   probe c_tool_missing (tool rheo-agent-absent-tool-xyz): no
+rheo-agent: no plan within the search bound
+```
+
 Record: `docs/decisions/0055-environment-grounding.md`. Design:
 `docs/brainstorming/2026-11-21-environment-grounding.md`.
 
@@ -232,7 +241,7 @@ that predicts held-out tasks.
 
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes. The ask → probe → plan → confirm → execute →
-validate → learn → admit → plan loop is working; 224 workspace tests pass.
+validate → learn → admit → plan loop is working; 226 workspace tests pass.
 
 ## Do not
 
