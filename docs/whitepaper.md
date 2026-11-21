@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -24,7 +24,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | R0 gold corpus | 20 programs, **28 queries**: 7 observed, 9 inferred, 2 predicted, 9 unknown, 1 contradiction |
 | Parser refusals | **57** cases over **53** `ParseError` sites; line and message asserted; count tripwire |
 | Stratified negation-as-failure | Implemented; **explicit `closed pred/arity.`**; negative cycles refused; lower-stratum absence; `.rheom` v2 checker |
-| Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
+| Proof DAG, tiers, canonical roots, CLI | Implemented (R1 scaffold); all distinct rule supports retained; root selected by tier then structural hash |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
 | `audit` command: proof verify + interval-overlap contradictions | Implemented |
 | Semi-naive closure + predicate/argument index | Implemented |
@@ -40,7 +40,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **151 tests** |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **154 tests** |
 | Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
@@ -640,11 +640,13 @@ it does not share pages.
 
 **Determinism.** Atoms and rules are content-addressed. Two runs on the same
 input produce byte-identical output and the same `state_hash` and `proof_hash`.
-Certificate roots are deterministic but **not yet canonical**: when an atom has
-several valid supports, the current projection chooses the upgraded/newest
-support. The proof hash is structural, so it is insertion-order independent; the
-displayed root is not. Canonical root selection is a proposed next gate (see
-[`brainstorming/2026-11-21-logic-llm-review.md`](./brainstorming/2026-11-21-logic-llm-review.md)). Span ordinals are a runtime
+Certificate roots are **canonical**. Every distinct rule support is retained;
+when an atom/interval has several supports, the displayed root is chosen by
+highest tier, then lowest structural node hash. The proof hash and the root
+signature are insertion-order and rule-order independent. A numeric `NodeId` is
+an address in one graph; the structural root signature is the stable identity.
+The rule-order gate keeps facts fixed, because fact order is the discourse clock
+and therefore changes the pointwise sequence by design. Span ordinals are a runtime
 query index; state, pointwise, and proof hashes use the stable **source labels**,
 so a retraction and a fresh rebuild with renumbered spans compare equal. The
 proof hash is **structural**: each node is hashed from its atom, tier, interval
@@ -699,7 +701,7 @@ accuracy is the product of the two and both are reported.
 
 ### Semantic residues in v0.1
 
-One of three collapsed distinctions is resolved; two remain. They are named
+Two of three collapsed distinctions are resolved; one remains. They are named
 here so a passing gate cannot hide them:
 
 1. **Absence is not denial — resolved.** Stratified negation-as-failure treats a
@@ -711,10 +713,10 @@ here so a passing gate cannot hide them:
    hypothesis, but it is labelled `Predicted`, the same label a forecast of the
    actual world would use. Proposed gate: `Hypothesized`/`Hypothetical` for a
    branch, `Predicted` reserved for a forecast.
-3. **A proof is a relation, not one chosen root.** Alternate supports are kept,
-   but the displayed root follows upgrade/insertion order. Proposed gate:
-   choose the root by highest tier, then lowest structural node hash, so clause
-   order cannot change the projection.
+3. **A proof is a relation, not one chosen root — resolved.** Every distinct
+   rule support is kept. The displayed root is chosen by highest tier, then
+   lowest structural node hash; rule order cannot change the projection. See
+   [`decisions/0028-canonical-proof-roots.md`](./decisions/0028-canonical-proof-roots.md).
 
 These are semantic gates, not field rewrites. The review is
 [`brainstorming/2026-11-21-logic-llm-review.md`](./brainstorming/2026-11-21-logic-llm-review.md).

@@ -21,7 +21,7 @@ steps. R3.2's lazy `BranchView` drops 100 held branches from **1.84 GiB to 4 KB*
 identical state/proof hashes. R3.2b shared assumption pages cut 100 affected
 branches from **1.946 GB / 91.97 ms** per branch to **0–16 KB / 0.149 µs**
 creation, with peak RSS **40.3×** lower and state/pointwise/proof hashes equal
-to a full rebuild; retraction and negation stay on the snapshot. R6.2's
+to a full rebuild; retraction and negation stay on the snapshot. Proof roots are canonical: all rule supports are kept, and rule order does not change the root signature. R6.2's
 deterministic gate and local Qwen3VL-8B proposer each cover the **12/12**
 previously uncovered records with **5/5** undefined refusals and gate P/R
 **1.0000**. Predicate-local retraction is

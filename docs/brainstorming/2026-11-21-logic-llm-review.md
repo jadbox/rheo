@@ -1,14 +1,14 @@
 # Logic LLM review: the proof ledger and its Cartesian residues
 
 **Date:** 2026-11-21
-**Status:** Advisory review; naming accepted; explicit closure implemented (0027).
+**Status:** Advisory review; naming accepted; explicit closure (0027) and canonical roots (0028) implemented.
 **Naming:** The engine crate is `rheo-reason`; `rheo-llm` is the interface.
 **Question:** Is the engine becoming an elegant logic LLM, or a fast Datalog
 engine with a philosophy wrapper?
 
 ## Context
 
-- The engine has **151 tests** (64 unit + 87 integration), R0–R7 gates met.
+- The engine has **154 tests** (64 unit + 90 integration), R0–R7 gates met.
 - R3.2b shared assumption pages: 100 affected branches on 20k facts cost
   **0–16 KB** live and **49.5 MB** peak instead of **1.946 GB / 1.99 GB**;
   creation **91.97 ms → 0.149 µs**, first affected query **6.316 µs**.
@@ -193,9 +193,10 @@ cannot show why it refused is only half a ledger.
    forecast. Preserve the three-value query projection for compatibility.
    Gate: branch hashes unchanged; labels change; a branch assertion is never
    called a prediction.
-3. **Canonical root selection.** Keep all supports; choose the answer root by
-   highest tier, then lowest structural node hash. Gate: reverse clause order;
-   state, pointwise, proof, and answer root equal.
+3. **Canonical root selection (implemented 2026-11-21).** Every distinct rule
+   support is kept; the answer root is chosen by highest tier, then lowest
+   structural node hash. Gate: reverse rule order; state, pointwise, proof, and
+   root signature equal. Met in `0028`.
 4. **Translator admission.** Represent a candidate clause as `Hypothesized` with
    its span and basis; the definitional gate is its proof obligation. Accepted
    clauses enter as `Observed`; rejected candidates leave no fact.
@@ -220,21 +221,20 @@ in `0027`: the rule is refused at the rule line unless `closed blocked/1.` is
 declared.
 
 For canonical roots: two rules support the same atom at the same interval.
-Reverse the rule order. The proof hash must stay equal, and the answer root must
-stay equal. If only the hash is stable, the projection is still insertion-bound.
+Reverse the rule order. The proof hash and the structural root signature must
+stay equal. **Met** in `0028`.
 
 ## Executive overview and insights
 
 The engine is not a Cartesian object registry; its fact table is the explicate
 ledger of one closure, and that is the right discrete layer for a logic LLM. The
-Cartesian residues are elsewhere: absence is treated as denial, hypothesis is
-called prediction, and a proof root is chosen by insertion history. These are
-small, general semantic leaks, and each has a cheap falsifier.
+Cartesian residues were elsewhere: absence was treated as denial and a proof
+root followed insertion history. Both are now explicit schema/canonical-root
+decisions. Hypothesis is still called prediction.
 
-Explicit closure is now met; absence is an explicit schema decision. The next
-move is **canonical root selection**, because it makes the proof a relation
-rather than a race, followed by the hypothesis/prediction split. The translator should then admit
-hypotheses through the same ledger, and a small argument corpus should test
-scope, omission, and refutation before the Dzogchen OCR window. Branch page
-sharing is already a measured win on its narrow pattern; it should not expand
-until a real many-branch consumer appears.
+Explicit closure and canonical roots are met. The next semantic move is the
+**hypothesis/prediction split**; then the translator should admit hypotheses
+through the same ledger, and a small argument corpus should test scope,
+omission, and refutation before the Dzogchen OCR window. Branch page sharing is
+already a measured win on its narrow pattern; it should not expand until a real
+many-branch consumer appears.

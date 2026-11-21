@@ -38,8 +38,8 @@ pub fn raw_rules(rules: &[Rule]) -> Vec<CanonicalRule> {
 }
 
 /// Alpha-canonicalize, normalize body order, remove duplicate body literals,
-/// and merge exact duplicate rules. The first span is the display span; all
-/// spans are retained in `CanonicalRule::spans`.
+/// and merge exact duplicate rules. Spans are sorted by source label, so the
+/// display span does not depend on source order; all spans are retained.
 pub fn canonicalize_rules(rules: &[Rule]) -> Vec<CanonicalRule> {
     let mut by_key: BTreeMap<String, CanonicalRule> = BTreeMap::new();
     for rule in rules {
@@ -58,7 +58,13 @@ pub fn canonicalize_rules(rules: &[Rule]) -> Vec<CanonicalRule> {
                 raw_body_literals: rule.body.len(),
             });
     }
-    by_key.into_values().collect()
+    let mut rules: Vec<CanonicalRule> = by_key.into_values().collect();
+    for rule in &mut rules {
+        rule.spans.sort_by(|left, right| {
+            (left.source.as_ref(), left.order).cmp(&(right.source.as_ref(), right.order))
+        });
+    }
+    rules
 }
 
 /// Drop rules that are subsumed by an earlier, more general rule.

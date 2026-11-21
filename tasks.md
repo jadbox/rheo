@@ -90,7 +90,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 64 unit tests + 87 integration tests pass; the CLI demo prints a proof tree
+- 64 unit tests + 90 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -199,6 +199,10 @@ any non-terminating program accepted by the fragment.
   rule body; strong negative facts and negative queries are exempt; `.rheom` v2
   carries the closure set. `tests/closure.rs`; parser refusals cover malformed,
   undeclared, wrong-arity, and duplicate declarations.
+- [x] Canonical proof roots: every distinct rule support is retained; the
+  displayed root is highest tier, then lowest structural node hash; rule order
+  and fact order cannot change state/proof hashes or the root signature.
+  `tests/canonical_roots.rs`; `.rheom` round-trip preserves the root signature.
 - [x] 10k shallow gate: parse 8 ms, closure 26 ms, query p95 0.6 µs (test profile).
 - [x] Integration tests for the CLI and the examples.
 
@@ -485,7 +489,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 64 unit + 87 integration tests pass.
+closure hash unchanged; 64 unit + 90 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -765,7 +769,7 @@ present by construction.
 ground and open query without materialization, an affected query preserves the
 tier, a retraction masks the base, and a two-rule transitive chain marks every
 downstream predicate affected. `tests/branch_shared.rs` adds **7** shared-page
-tests; `tests/branch_random.rs` adds a randomized differential gate. `cargo test`: **64 unit + 87 integration**.
+tests; `tests/branch_random.rs` adds a randomized differential gate. `cargo test`: **64 unit + 90 integration**.
 
 **Boundary.** Positive assumption branches share pages; retraction, negative
 assumptions, and negative rules take the full snapshot. See
@@ -891,8 +895,10 @@ names three collapsed distinctions that the current gates do not expose.
 - [ ] **Hypothesis is not prediction.** Branch assumptions become
   `Hypothesized`/`Hypothetical`; `Predicted` is reserved for a forecast of the
   actual world. Keep the three-value query projection.
-- [ ] **Canonical root.** Keep all supports; choose the answer root by highest
-  tier, then lowest structural node hash. Clause order must not change the root.
+- [x] **Canonical root.** Every distinct rule support is kept; the answer root is
+  chosen by highest tier, then lowest structural node hash. Reversing rule order
+  leaves state, pointwise, proof hash, and root signature equal; fact order is
+  the discourse clock and is held fixed.
 - [ ] **Translator admission.** A candidate clause is `Hypothesized` with its
   span and basis; the definitional gate is its proof obligation; only accepted
   clauses enter as `Observed`.
@@ -902,7 +908,7 @@ names three collapsed distinctions that the current gates do not expose.
 **Gate.** An open predicate with a missing fact cannot produce a
 negative-derived `Inferred` answer; a branch assertion is never labelled
 `Predicted`; reversing clause order leaves state, pointwise, proof hash, and
-answer root equal. **Closure met**; hypothesis and canonical-root gates remain.
+answer root equal. **Closure and canonical-root gates met**; hypothesis remains.
 
 **Falsifier.** `allowed(?x) :- user(?x), !blocked(?x)` with no `blocked` fact
 returns `allowed(alice)` as `Inferred` without a `closed blocked/1` declaration;
@@ -1063,6 +1069,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | Canonical proof roots: every distinct rule support retained; roots sorted by highest tier then lowest structural node hash; canonical rule order. Reversing rule order keeps state/pointwise/proof hashes and root signature equal; `.rheom` round-trip. `tests/canonical_roots.rs`; **154 tests** (64 unit + 90 integration). |
 | 2026-11-21 | Explicit closure: NAF requires `closed predicate/arity.`; strong negative facts/queries exempt; `.rheom` v2 carries closures and rejects a negative rule without one. Parser refusals **57 cases / 53 sites / 51 templates**; `tests/closure.rs`; **151 tests** (64 unit + 87 integration). |
 | 2026-11-21 | Randomized branch differential gate: 60 generated programs, **1,732** ground answers; 24 shared, 36 fallback. Found and fixed non-topological proof upgrades and root corruption; alternate roots + rule-tier normalization; `.rheom` reachability check. **147 tests** (64 unit + 83 integration). Design review: explicit closure, hypothesis/prediction split, canonical roots. |
 | 2026-11-21 | R3.2b shared branch pages: positive assumption branches store delta facts/proofs over the base. 100 affected branches **1.946 GB → 0–16 KB** live, peak **1.99 GB → 49.5 MB (40.3×)**, creation **91.97 ms → 0.149 µs**, first affected query **6.316 µs**; state/pointwise/proof equal. `tests/branch_shared.rs`; retraction/negation stay snapshot. `cargo test`: **64 unit + 83 integration**. |

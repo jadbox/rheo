@@ -38,6 +38,7 @@ not "the relevant sections".**
 - [`docs/decisions/0025-proof-upgrade-roots.md`](./docs/decisions/0025-proof-upgrade-roots.md) — alternate proof roots, tier normalization, and reachability after a proof upgrade.
 - [`docs/decisions/0026-naming.md`](./docs/decisions/0026-naming.md) — `rheo-reason` engine, `rheo-llm` interface; package rename and CLI boundary.
 - [`docs/decisions/0027-explicit-closure.md`](./docs/decisions/0027-explicit-closure.md) — `closed predicate/arity.` for NAF; strong negative facts exempt; `.rheom` v2 closure check.
+- [`docs/decisions/0028-canonical-proof-roots.md`](./docs/decisions/0028-canonical-proof-roots.md) — all rule supports kept; canonical root by tier then structural hash; rule-order gate.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

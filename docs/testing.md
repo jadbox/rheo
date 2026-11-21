@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 87 integration**
+A gate is a test with a recorded number. Current: **64 unit + 90 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -70,6 +70,7 @@ Minimum set:
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
 | `tests/closure.rs` | Explicit closure: `closed p/n.` required for NAF, strong negative facts exempt, malformed/undeclared/wrong-arity/duplicate closure refused, `.rheom` v2 carries closures and rejects a tampered negative rule. |
+| `tests/canonical_roots.rs` | Canonical proof roots: all rule supports retained, rule-order reversal keeps state/pointwise/proof and root signature, higher tier wins, `.rheom` round-trip. |
 | `tests/sorts.rs` | Declared-sort validation: undeclared predicate sort, cross-sort constant, cross-sort variable; implicit-sort mode; valid fixture. |
 | `tests/quoted.rs` | Quoted constants with escapes: valid facts/rule/query, canonical keys, quoted alias, `.rheom` round-trip, and unterminated/escape/empty refusals. |
 | `tests/schema_lines.rs` | Source-line schema errors: undeclared predicate/sort, arity, unsafe negation; physical lines through comments. |

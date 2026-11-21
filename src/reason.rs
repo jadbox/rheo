@@ -205,6 +205,8 @@ impl Knowledge {
         rules: Vec<CanonicalRule>,
         closed: BTreeSet<(String, usize)>,
     ) -> Self {
+        let mut proofs = proofs;
+        proofs.canonicalize_roots();
         Self {
             complex,
             proofs,
@@ -1427,6 +1429,7 @@ fn derive(
     }
 
     proofs.normalize_tiers(&complex);
+    proofs.canonicalize_roots();
     proofs.verify()?;
     Ok(Derivation {
         complex,

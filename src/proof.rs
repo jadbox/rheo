@@ -44,7 +44,6 @@ impl RootEntry {
             Self::One(_, _) => None,
             Self::Many(roots) => roots
                 .iter()
-                .rev()
                 .find(|(candidate, _)| candidate == interval)
                 .map(|(_, id)| *id),
         }
@@ -63,7 +62,6 @@ impl RootEntry {
             Self::Many(roots) => {
                 if let Some((_, existing)) = roots
                     .iter_mut()
-                    .rev()
                     .find(|(candidate, _)| candidate == &interval)
                 {
                     *existing = id;
@@ -83,6 +81,32 @@ impl RootEntry {
                 *self = Self::Many(vec![first, (interval, id)]);
             }
             Self::Many(roots) => roots.push((interval, id)),
+        }
+    }
+
+    pub(crate) fn needs_canonical_order(&self) -> bool {
+        let Self::Many(roots) = self else {
+            return false;
+        };
+        for (index, (interval, _)) in roots.iter().enumerate() {
+            if roots[..index].iter().any(|(other, _)| other == interval) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Sort alternate roots into the canonical display order for each
+    /// interval: highest tier, then lowest structural hash, then node id.
+    pub(crate) fn canonicalize(&mut self, key: impl Fn(NodeId) -> (Tier, u64)) {
+        if let Self::Many(roots) = self {
+            roots.sort_by(|(left_interval, left_id), (right_interval, right_id)| {
+                left_interval
+                    .cmp(right_interval)
+                    .then_with(|| key(*right_id).0.cmp(&key(*left_id).0))
+                    .then_with(|| key(*left_id).1.cmp(&key(*right_id).1))
+                    .then_with(|| left_id.cmp(right_id))
+            });
         }
     }
 
@@ -170,8 +194,9 @@ impl ProofGraph {
         id
     }
 
-    /// Add a rule application. If the `(atom, interval)` pair already has a
-    /// root, return it. Premises must already exist and have smaller ids.
+    /// Add a rule application. Every distinct derivation is retained as an
+    /// alternate support; an exact duplicate returns the existing node.
+    /// Premises must already exist and have smaller ids.
     pub fn add_rule(
         &mut self,
         atom: impl Into<Arc<GroundAtom>>,
@@ -182,31 +207,31 @@ impl ProofGraph {
         tier: Tier,
     ) -> NodeId {
         let atom = atom.into();
-        if let Some(entry) = self.roots.get(atom.as_ref())
-            && let Some(id) = entry.find(&interval)
-        {
-            if tier <= self.nodes[id].tier {
-                return id;
+        let mut sorted_premises = premises.clone();
+        sorted_premises.sort_unstable();
+        if let Some(entry) = self.roots.get(atom.as_ref()) {
+            for (candidate_interval, id) in entry.pairs() {
+                if candidate_interval != &interval {
+                    continue;
+                }
+                let node = &self.nodes[id];
+                if node.tier == tier
+                    && let Support::Rule {
+                        rule: existing_rule,
+                        premises: existing_premises,
+                        span: existing_span,
+                    } = &node.support
+                {
+                    let mut existing = existing_premises.clone();
+                    existing.sort_unstable();
+                    if *existing_rule == rule
+                        && *existing_span == span
+                        && existing == sorted_premises
+                    {
+                        return id;
+                    }
+                }
             }
-            // A higher-tier derivation replaces the root. Append a fresh node
-            // and keep the old root as an alternate support, so every node stays
-            // rooted and the proof DAG remains topological.
-            let new_id = self.nodes.len();
-            self.nodes.push(ProofNode {
-                atom: Arc::clone(&atom),
-                support: Support::Rule {
-                    rule,
-                    premises,
-                    span,
-                },
-                interval: interval.clone(),
-                tier,
-            });
-            self.roots
-                .get_mut(atom.as_ref())
-                .expect("upgraded root exists")
-                .push_alt(interval, new_id);
-            return new_id;
         }
         let id = self.nodes.len();
         self.nodes.push(ProofNode {
@@ -224,7 +249,7 @@ impl ProofGraph {
                 entry.insert(RootEntry::One(interval, id));
             }
             std::collections::btree_map::Entry::Occupied(mut entry) => {
-                entry.get_mut().push(interval, id);
+                entry.get_mut().push_alt(interval, id);
             }
         }
         id
@@ -337,6 +362,24 @@ impl ProofGraph {
             }
         }
         Ok(())
+    }
+
+    /// Sort every alternate-root set into canonical display order. The proof
+    /// hash is unchanged; only which valid root `root()` returns changes.
+    pub(crate) fn canonicalize_roots(&mut self) {
+        if !self.roots.values().any(RootEntry::needs_canonical_order) {
+            return;
+        }
+        let hashes = self.node_hashes();
+        let nodes = &self.nodes;
+        for entry in self.roots.values_mut() {
+            entry.canonicalize(|id| (nodes[id].tier, hashes[id]));
+        }
+    }
+
+    /// Structural hash of a proof node, for comparing roots across rebuilds.
+    pub fn root_signature(&self, id: NodeId) -> Option<u64> {
+        self.node_hashes().get(id).copied()
     }
 
     /// Recompute rule-node tiers from the final support tiers. An alternate

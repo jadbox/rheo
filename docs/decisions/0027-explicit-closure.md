@@ -73,5 +73,5 @@ declarations.
 - The first proposed semantic gate in
   `docs/brainstorming/2026-11-21-logic-llm-review.md` is met.
 - Absence is now an explicit schema decision, not an accidental default.
-- Remaining proposed gates: hypothesis versus prediction, and canonical proof
-  root selection.
+- Canonical proof roots followed in `0028`. The remaining proposed gate is
+  hypothesis versus prediction.

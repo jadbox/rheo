@@ -103,6 +103,7 @@ impl Overlay {
             work = next;
         }
         proofs.normalize_tiers(base, &facts);
+        proofs.canonicalize_roots(base);
         Ok(Self {
             facts,
             proofs,
@@ -712,6 +713,29 @@ impl OverlayProofs {
             if matches!(node.support, Support::Rule { .. }) {
                 node.tier = tier;
             }
+        }
+    }
+
+    fn canonicalize_roots(&mut self, base: &Knowledge) {
+        if !self.roots.values().any(RootEntry::needs_canonical_order) {
+            return;
+        }
+        let base_hashes = base.proofs.node_hashes();
+        let offset = self.offset;
+        let mut local = Vec::with_capacity(self.nodes.len());
+        for node in &self.nodes {
+            let hash = hash_node(node, |premise| {
+                if premise < offset {
+                    base_hashes[premise]
+                } else {
+                    local[premise - offset]
+                }
+            });
+            local.push(hash);
+        }
+        let nodes = &self.nodes;
+        for entry in self.roots.values_mut() {
+            entry.canonicalize(|id| (nodes[id - offset].tier, local[id - offset]));
         }
     }
 
