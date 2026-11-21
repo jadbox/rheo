@@ -59,6 +59,7 @@ not "the relevant sections".**
 - [`docs/decisions/0044-death-boundary.md`](./docs/decisions/0044-death-boundary.md) — the death process as a half-open interval; state change is not contradiction; certificate keeps the derived interval.
 - [`docs/decisions/0045-rust-ownership-probe.md`](./docs/decisions/0045-rust-ownership-probe.md) — 31-fact/8-rule Rust ownership probe; 13/13 rustc agreement, 7/7 cited rejections, no per-snippet rules.
 - [`docs/decisions/0046-two-domain-composition.md`](./docs/decisions/0046-two-domain-composition.md) — Rust and Dzogchen share one complex: 331 declared facts, 11 canonical rules, 0 contradictions, 0 cross-derivations.
+- [`docs/decisions/0047-rust-boundary.md`](./docs/decisions/0047-rust-boundary.md) — seven adversarial snippets; one new general rule covers move-while-borrowed, 7/7 rustc agreement, 9 rules, 29/29 spans.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

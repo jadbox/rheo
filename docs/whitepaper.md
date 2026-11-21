@@ -59,6 +59,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Proof-to-text | `realize` emits one sentence only from a proven atom, a lexicon phrase, and the proof span; missing phrase/span refuses; `Unknown` is silent; 2 tests |
 | Death boundary | **6 facts + 1 rule + 6 queries** over PDF pp. 53–55; `alive` ends at `dz:p54`, `liberated` begins, `freed` inherits the interval; 0 contradictions; certificate verifies |
 | Rust ownership probe | **31 facts + 8 rules + 13 snippets** over Rust Book pp. 84–206; **13/13** rustc agreement (8 dev, 5 held-out), **39/39** spans, **7/7** cited rejections; 0 per-snippet rules |
+| Rust boundary | **20 facts + 9 rules + 7 adversarial snippets**; **7/7** rustc agreement (4 accept, 3 reject), **29/29** spans; one new general rule, 0 per-snippet rules |
 | Two-domain composition | Rust + Dzogchen: **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations** |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
@@ -482,6 +483,21 @@ hand-lowered to facts; rustc is the external oracle. The engine agrees **13/13**
 (8 dev, 5 held-out), with **39/39** spans and **7/7** cited rejection sentences.
 No rule names a snippet. See
 [`decisions/0045-rust-ownership-probe.md`](./decisions/0045-rust-ownership-probe.md).
+
+The **Rust boundary** batch adds seven combinations the first rules did not see:
+field borrows, `Copy`, non-lexical borrow ends, move-while-borrowed, and
+return-local. With the original eight rules it scored **5/7**: the engine
+accepted a move while a shared borrow was live (s14) and a field move while the
+field was borrowed (s18). One general rule fixed both:
+
+```text
+rejected(?s, e_move_while_borrowed) :- moved_from(?s, ?b), borrow_live(?s, ?b).
+```
+
+The boundary is now **7/7** with **9 rules** and **29/29** spans; rustc agrees
+on 4 accepts and 3 rejects. The rule count grew by one for seven combinations;
+no rule names a snippet. See
+[`decisions/0047-rust-boundary.md`](./decisions/0047-rust-boundary.md).
 
 The **two-domain composition** merges Rust ownership and the Dzogchen corpus:
 **331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0

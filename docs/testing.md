@@ -90,6 +90,7 @@ Minimum set:
 | `tests/dzogchen_death_temporal.rs` | P3 death boundary: 6 facts, 1 rule, 6 queries; `alive`/`mortal_body` end at `dz:p54`, `dissolves`/`liberated`/`intermediate` begin; `freed` inherits `dz:p54..dz:p55`; 0 contradictions; certificate round-trip keeps the interval. |
 | `tests/rust_ownership.rs` | Rust ownership probe: 31 facts, 8 rules, 13 hand-lowered snippets (8 dev, 5 held-out); 13/13 rustc agreement, 39/39 spans, 7/7 cited rejection sentences; 0 per-snippet rules. |
 | `tests/two_domain_composition.rs` | Rust + Dzogchen: 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations; each domain still answers and neither derives the other. |
+| `tests/rust_ownership_boundary.rs` | Rust boundary: 20 facts, 9 rules, 7 adversarial snippets; 7/7 rustc agreement (4 accept, 3 reject), 29/29 spans; one new general rule, 0 per-snippet rules. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -658,6 +659,22 @@ Snippet move then use is rejected for use after move.  [@src("rust:p84"), inferr
 ```
 
 See [`decisions/0045-rust-ownership-probe.md`](./decisions/0045-rust-ownership-probe.md).
+
+## Rust boundary (Phase 4)
+
+`tests/gold/rust-ownership-boundary.rhl` adds seven combinations the first rules
+did not see: field borrows, `Copy`, a non-lexical borrow end, move-while-borrowed,
+and return-local. The original eight rules scored **5/7**; one general rule for
+“a borrowed binding cannot move” brings it to **7/7**.
+
+```text
+$ cargo test --test rust_ownership_boundary -- --nocapture
+rust boundary: snippets=7 agreement=7/7 accepted=4 rejected=3
+  facts=20 rules=9 spans=29 contradictions=0
+```
+
+The rustc oracle confirms 4 accepted and 3 rejected (E0505, E0505, E0515). See
+[`decisions/0047-rust-boundary.md`](./decisions/0047-rust-boundary.md).
 
 ## Two-domain composition (Phase 2)
 

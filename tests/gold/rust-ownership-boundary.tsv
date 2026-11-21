@@ -1,0 +1,9 @@
+# Rust ownership boundary: combinations not used to author the first rules.
+# Columns: snippet	result	error	split	note
+s14	reject	e_move_while_borrowed	boundary	move while shared-borrowed
+s15	accept	-	boundary	disjoint mutable field borrows
+s16	accept	-	boundary	non-lexical borrow ends before mutation
+s17	accept	-	boundary	Copy assignment
+s18	reject	e_move_while_borrowed	boundary	field move while field borrowed
+s19	reject	e_return_local	boundary	return reference to field of local
+s20	accept	-	boundary	disjoint shared and mutable field borrows

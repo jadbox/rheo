@@ -4,13 +4,13 @@
 The archive carries the full R0–R7 history, the Dzogchen corpus, scope
 composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 
-**Status:** v0.1 measured baseline. **190 tests** (66 unit + 124 integration),
+**Status:** v0.1 measured baseline. **191 tests** (66 unit + 125 integration),
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** Phase 1 done; Phase 2 done; Phase 3 deferred (no named
-geometric consumer).
+**Plan state:** Phase 1 done; Phase 2 done; Phase 4 done; Phase 3 deferred
+(no named geometric consumer).
 
 ## Recommendation: one experiment, two conditional branches
 
@@ -113,6 +113,38 @@ two-domain composition: declared_facts=331 facts=490 observed=331 inferred=159
 `docs/decisions/0046-two-domain-composition.md`. This tests namespace isolation,
 not analogy. Do not merge “continuum” and “lifetime” because the words rhyme.
 
+### Phase 4 (done) — Rust fragment boundary
+
+The 13/13 probe was hand-authored with its rules. The next falsifier was a
+seven-snippet adversarial batch using combinations the first rules did not see:
+
+- move while a shared borrow is live — rustc E0505;
+- move out of a field while another field is borrowed — E0505;
+- disjoint mutable field borrows — accept;
+- non-lexical shared borrow ends before mutation — accept;
+- `Copy` assignment (`i32`) — accept;
+- return a reference to a field of a local — E0515;
+- disjoint shared and mutable field borrows — accept.
+
+**Before:** 5/7. The engine accepted s14 and s18 because no rule connected a
+move to a live borrow.
+
+**After:** one general rule, not one per snippet:
+
+```text
+rule rejected(?s, e_move_while_borrowed) :-
+    moved_from(?s, ?b), borrow_live(?s, ?b).
+```
+
+```text
+rust boundary: snippets=7 agreement=7/7 accepted=4 rejected=3
+  facts=20 rules=9 spans=29 contradictions=0
+```
+
+The rustc oracle confirms 4 accepted, 3 rejected (E0505, E0505, E0515). Record:
+`docs/decisions/0047-rust-boundary.md`. The rule count grew by **one** for seven
+new combinations; 0 per-snippet rules.
+
 ### Phase 3 (deferred) — geometric consumer
 
 GA returns only with a **named geometric consumer**: a query where the symbolic
@@ -149,6 +181,7 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | P3 time | Death boundary 6 facts + 1 rule; 0 contradictions; certificate keeps interval |
 | Rust probe | 31 facts, 8 rules, 39/39 spans; 13/13 rustc agreement, 8/8 dev, 5/5 held-out; 7/7 cited rejections |
 | Two domains | 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations |
+| Rust boundary | 20 facts, 9 rules, 29/29 spans; 7/7 rustc agreement (4 accept, 3 reject); one new general rule; 0 per-snippet rules |
 
 ## Do not
 

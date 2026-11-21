@@ -1,0 +1,90 @@
+% Rust ownership boundary: combinations the first probe did not see.
+% Source: The Rust Programming Language, ownership p84, borrowing pp100-p105,
+% lifetimes p206. Snippets are hand-lowered; rustc is the oracle.
+%
+% s14 move while shared-borrowed (E0505)
+% s15 disjoint mutable field borrows (accept)
+% s16 non-lexical shared borrow ends before mutation (accept)
+% s17 Copy assignment (accept)
+% s18 field move while the field is shared-borrowed (E0505)
+% s19 return a reference to a field of a local (E0515)
+% s20 disjoint shared and mutable field borrows (accept)
+
+sort snippet.
+sort binding.
+sort reference.
+sort error.
+
+pred snippet(snippet).
+pred moved_from(snippet, binding).
+pred used_after_move(snippet, binding).
+pred shared_borrow(snippet, reference, binding).
+pred mutable_borrow(snippet, reference, binding).
+pred overlap(snippet, reference, reference).
+pred return_local(snippet, reference, binding).
+pred borrow_outlives(snippet, reference, binding).
+pred mutated_through_shared(snippet, reference, binding).
+pred borrow_live(snippet, binding).
+pred rejected(snippet, error).
+pred has_error(snippet).
+pred accepted(snippet).
+
+fact @src("rust:p84") snippet(s14).
+fact @src("rust:p84") snippet(s15).
+fact @src("rust:p84") snippet(s16).
+fact @src("rust:p84") snippet(s17).
+fact @src("rust:p84") snippet(s18).
+fact @src("rust:p84") snippet(s19).
+fact @src("rust:p84") snippet(s20).
+
+% s14: move while shared-borrowed.
+fact @src("rust:p84") moved_from(s14, b14).
+fact @src("rust:p97") shared_borrow(s14, r14, b14).
+fact @src("rust:p97") borrow_live(s14, b14).
+
+% s15: disjoint mutable field borrows.
+fact @src("rust:p105") mutable_borrow(s15, a15, bx15).
+fact @src("rust:p105") mutable_borrow(s15, c15, by15).
+
+% s16: borrow ends before the mutation.
+fact @src("rust:p97") shared_borrow(s16, r16, b16).
+fact @src("rust:p97") borrow_live(s16, b16).
+
+% s17: Copy assignment; no move fact.
+
+% s18: field move while the field is borrowed.
+fact @src("rust:p84") moved_from(s18, bx18).
+fact @src("rust:p97") shared_borrow(s18, r18, bx18).
+fact @src("rust:p97") borrow_live(s18, bx18).
+
+% s19: return a reference to a field of a local.
+fact @src("rust:p206") return_local(s19, r19, b19).
+
+% s20: disjoint shared and mutable field borrows.
+fact @src("rust:p97") shared_borrow(s20, r20, bx20).
+fact @src("rust:p105") mutable_borrow(s20, m20, by20).
+
+% One new general rule: a borrowed binding cannot be moved.
+rule @src("rust:p84") rejected(?s, e_move_while_borrowed) :- moved_from(?s, ?b), borrow_live(?s, ?b).
+
+rule @src("rust:p84") rejected(?s, e_use_after_move) :- moved_from(?s, ?b), used_after_move(?s, ?b).
+rule @src("rust:p105") rejected(?s, e_aliasing_mut) :- shared_borrow(?s, ?r, ?b), mutable_borrow(?s, ?m, ?b), overlap(?s, ?r, ?m).
+rule @src("rust:p105") rejected(?s, e_aliasing_mut) :- mutable_borrow(?s, ?a, ?b), mutable_borrow(?s, ?c, ?b), overlap(?s, ?a, ?c).
+rule @src("rust:p100") rejected(?s, e_aliasing_mut) :- shared_borrow(?s, ?r, ?b), mutated_through_shared(?s, ?r, ?b).
+rule @src("rust:p206") rejected(?s, e_return_local) :- return_local(?s, ?r, ?b).
+rule @src("rust:p206") rejected(?s, e_outlives) :- borrow_outlives(?s, ?r, ?b).
+
+rule @src("rust:p84") has_error(?s) :- rejected(?s, ?e).
+closed has_error/1.
+rule @src("rust:p84") accepted(?s) :- snippet(?s), !has_error(?s).
+
+query accepted(s14).
+query accepted(s15).
+query accepted(s16).
+query accepted(s17).
+query accepted(s18).
+query accepted(s19).
+query accepted(s20).
+query rejected(s14, e_move_while_borrowed).
+query rejected(s18, e_move_while_borrowed).
+query rejected(s19, e_return_local).

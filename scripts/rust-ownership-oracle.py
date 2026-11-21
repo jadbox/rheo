@@ -7,6 +7,7 @@ This is the external oracle for tests/gold/rust-ownership.tsv. It is not part of
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import tempfile
 from pathlib import Path
@@ -27,12 +28,26 @@ SNIPPETS = {
     "s13": 'pub fn s13() { let mut s = String::from("x"); { let m = &mut s; m.push(\'a\'); } let r = &s; println!("{}", r); }',
 }
 
+BOUNDARY = {
+    "s14": 'pub fn s14() { let s = String::from("x"); let r = &s; let _t = s; println!("{}", r); }',
+    "s15": 'struct P { x: String, y: String } pub fn s15() { let mut p = P { x: String::from("x"), y: String::from("y") }; let a = &mut p.x; let b = &mut p.y; a.push(\'a\'); b.push(\'b\'); }',
+    "s16": 'pub fn s16() { let mut s = String::from("x"); let r = &s; println!("{}", r); s.push(\'a\'); }',
+    "s17": 'pub fn s17() { let x = 5; let y = x; println!("{} {}", x, y); }',
+    "s18": 'struct P { x: String, y: String } pub fn s18() { let p = P { x: String::from("x"), y: String::from("y") }; let r = &p.x; let _x = p.x; println!("{}", r); }',
+    "s19": 'struct P { x: String } pub fn s19() -> &\'static String { let p = P { x: String::from("x") }; &p.x }',
+    "s20": 'struct P { x: String, y: String } pub fn s20() { let mut p = P { x: String::from("x"), y: String::from("y") }; let r = &p.x; let m = &mut p.y; m.push(\'b\'); println!("{}", r); }',
+}
+
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--set", choices=["base", "boundary"], default="base")
+    args = parser.parse_args()
+    snippets = SNIPPETS if args.set == "base" else BOUNDARY
     with tempfile.TemporaryDirectory(prefix="rust-ownership-") as tmp:
         root = Path(tmp)
         accepted = 0
-        for name, source in SNIPPETS.items():
+        for name, source in snippets.items():
             path = root / f"{name}.rs"
             path.write_text(source + "\n", encoding="utf-8")
             result = subprocess.run(
@@ -47,7 +62,7 @@ def main() -> None:
                 "",
             )
             print(f"{name}\t{status}\t{first}")
-        print(f"accepted={accepted} rejected={len(SNIPPETS) - accepted}")
+        print(f"accepted={accepted} rejected={len(snippets) - accepted}")
 
 
 if __name__ == "__main__":
