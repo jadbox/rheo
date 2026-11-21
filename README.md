@@ -156,6 +156,9 @@ cargo test --test two_domain_composition -- --nocapture
 # Rust boundary: adversarial combinations, 7/7 rustc agreement.
 cargo test --test rust_ownership_boundary -- --nocapture
 
+# Voice coverage: 95/95 proven answers speak, 36/36 unknown silent.
+cargo test --test voice_coverage -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

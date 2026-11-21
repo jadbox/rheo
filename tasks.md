@@ -4,13 +4,13 @@
 The archive carries the full R0–R7 history, the Dzogchen corpus, scope
 composition, P1 model rejection, P2 proof-to-text, and P3 death boundary.
 
-**Status:** v0.1 measured baseline. **191 tests** (66 unit + 125 integration),
+**Status:** v0.1 measured baseline. **192 tests** (66 unit + 126 integration),
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test` green. The whitepaper is the design authority; this file is
 status and evidence.
 
-**Plan state:** Phase 1 done; Phase 2 done; Phase 4 done; Phase 3 deferred
-(no named geometric consumer).
+**Plan state:** Phase 1, 2, 4, and 5 done; Phase 3 deferred (no named
+geometric consumer).
 
 ## Recommendation: one experiment, two conditional branches
 
@@ -145,6 +145,20 @@ The rustc oracle confirms 4 accepted, 3 rejected (E0505, E0505, E0515). Record:
 `docs/decisions/0047-rust-boundary.md`. The rule count grew by **one** for seven
 new combinations; 0 per-snippet rules.
 
+### Phase 5 (done) — Data voice coverage
+
+The P2 realizer was tested on eight queries. The Data gate walks the whole
+Dzogchen corpus:
+
+```text
+voice coverage: slices=6 proven=95/95 unknown_silent=36/36
+```
+
+Every proven public answer has a proof root and a `dz:p…` sentence; every
+unknown stays silent. `tests/voice_coverage.rs`; record
+`docs/decisions/0048-voice-coverage.md`. This is a coverage gate, not a prose
+quality claim.
+
 ### Phase 3 (deferred) — geometric consumer
 
 GA returns only with a **named geometric consumer**: a query where the symbolic
@@ -182,6 +196,7 @@ implemented in `src/realize.rs`; the Rust probe extends it to `rejected/2`.
 | Rust probe | 31 facts, 8 rules, 39/39 spans; 13/13 rustc agreement, 8/8 dev, 5/5 held-out; 7/7 cited rejections |
 | Two domains | 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations |
 | Rust boundary | 20 facts, 9 rules, 29/29 spans; 7/7 rustc agreement (4 accept, 3 reject); one new general rule; 0 per-snippet rules |
+| Voice coverage | 6 slices, 95/95 proven answers speak, 36/36 unknown silent; every sentence has a proof root and page span |
 
 ## Do not
 

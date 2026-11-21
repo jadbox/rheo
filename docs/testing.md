@@ -91,6 +91,7 @@ Minimum set:
 | `tests/rust_ownership.rs` | Rust ownership probe: 31 facts, 8 rules, 13 hand-lowered snippets (8 dev, 5 held-out); 13/13 rustc agreement, 39/39 spans, 7/7 cited rejection sentences; 0 per-snippet rules. |
 | `tests/two_domain_composition.rs` | Rust + Dzogchen: 331 declared facts, 490 total, 11 canonical rules, 0 contradictions, 0 cross-derivations; each domain still answers and neither derives the other. |
 | `tests/rust_ownership_boundary.rs` | Rust boundary: 20 facts, 9 rules, 7 adversarial snippets; 7/7 rustc agreement (4 accept, 3 reject), 29/29 spans; one new general rule, 0 per-snippet rules. |
+| `tests/voice_coverage.rs` | Data voice coverage over six Dzogchen slices: 95/95 proven answers speak with a proof root and page span; 36/36 unknown answers stay silent. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -687,6 +688,19 @@ two-domain composition: declared_facts=331 facts=490 observed=331 inferred=159
 Rust predicates and Dzogchen predicates stay disjoint; `accepted(s1)` is
 unknown while `accepted(s2)` is inferred; no Dzogchen scope holds a Rust error.
 See [`decisions/0046-two-domain-composition.md`](./decisions/0046-two-domain-composition.md).
+
+## Voice coverage (Phase 5)
+
+`tests/voice_coverage.rs` walks every expected query in the six Dzogchen slices.
+
+```text
+$ cargo test --test voice_coverage -- --nocapture
+voice coverage: slices=6 proven=95/95 unknown_silent=36/36
+```
+
+Every proven public answer has a proof root and a `dz:p…` sentence; every unknown
+returns no sentence. See
+[`decisions/0048-voice-coverage.md`](./decisions/0048-voice-coverage.md).
 
 ## Death boundary (P3)
 
