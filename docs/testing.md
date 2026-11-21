@@ -86,6 +86,7 @@ Minimum set:
 | `tests/dzogchen_death.rs` | P1 gold oracle for death and attainment, PDF pp. 53–54: 63 facts, 3 rules, 20 queries over the two deaths, five signs, basis/result refutation, Rainbow Body/Light Body, and the four dissolutions; 9 observed, 6 inferred, 5 unknown, 0 contradictions, 66/66 page spans. |
 | `tests/p1_control.rs` | P1 deterministic control over raw pp. 53–54: page-specific extraction, 53/63 atoms, recall 0.8413, precision 1.0000, zero false positives; every claim/scope/refutation matched, 0/7 supports and 0/3 entails. |
 | `tests/p1_model_gate.rs` | P1 frozen Qwen3VL-8B gate over raw pp. 53–54: 28 proposals, 15 accepted, 15/63 atoms, recall 0.2381, precision 1.0000, zero false positives; 4/4 adversarial probes refused; accepted program 15 facts / 15 proof nodes, `rheom` check ok; no recall gain over the 53/63 control. |
+| `tests/realize.rs` | Proof-to-text: eight proven queries produce exact cited sentences; each root equals the query proof node and every span is a page; missing phrase returns `MissingPhrase`; `Unknown` returns `None`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -631,6 +632,29 @@ of them false. The strict `asserts ∧ scopes ∧ holds` projection produces
 `scoped_claim(a_outer_inner, c_outer_stages_separate, s_inner)`: proven before,
 `Unknown` now. See
 [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+## Proof-to-text (P2)
+
+`src/realize.rs` emits one sentence from a proven atom, a lexicon phrase, and
+the proof node's span. A missing phrase or span refuses; `Unknown` is silent.
+
+```text
+$ cargo test --test realize -- --nocapture
+test sentences_are_grounded_in_proofs_and_spans ... ok
+test missing_phrase_refuses_and_unknown_is_silent ... ok
+```
+
+CLI:
+
+```text
+$ cargo run -- tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogchen-paths.lex -p "scoped_claim(a, c_five_paths, s_dzogchen)"
+In dzogpa chenpo, the text asserts that the five paths are completed in the
+instant realization of intrinsic awareness.  [@src("dz:p50"), inferred]
+```
+
+`Unknown` prints the missing atom and exits 1; a lexicon without the phrase
+exits 3 with `no lexicon phrase for ...`. See
+[`decisions/0043-proof-to-text.md`](./decisions/0043-proof-to-text.md).
 
 ## P1 deterministic control (raw OCR)
 

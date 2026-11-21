@@ -141,6 +141,9 @@ cargo test --test p1_control -- --nocapture
 # P1 frozen model gate: 15/63 atoms, 4/4 probes refused.
 cargo test --test p1_model_gate -- --nocapture
 
+# Proof-to-text: cited sentences from proven atoms.
+cargo test --test realize -- --nocapture
+
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture
 

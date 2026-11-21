@@ -130,6 +130,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/p1_model_gate.rs`: frozen Qwen3VL-8B proposals over raw pp. 53–54;
   28 proposals, 15 accepted, 15/63 atoms, recall 0.2381, precision 1.0000,
   zero false positives; 4/4 adversarial probes refused; `rheom` check ok.
+- `tests/realize.rs`: deterministic proof-to-text; eight proven queries produce
+  exact cited sentences, root equals the proof node, spans on the page; a
+  missing phrase refuses; `Unknown` returns no sentence.
 - `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
   schema, scoring, basis/page checks, and query-answer checker. Used by the
   argument and Dzogchen translator tests and the ablation gate.
@@ -139,7 +142,7 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
   the source-attested gate; **4/4** unattested probes refuse; no-gate control
   refuses **5/5**; zero false accepts.
-- 66 unit tests + 118 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 120 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
@@ -962,7 +965,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 118 integration = 184 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 120 integration = 186 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1116,7 +1119,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 184 tests.
+  BaseView fact, alias component), not user-input paths. 186 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1408,19 +1411,26 @@ the frozen model does **not** enter the default path. The control remains the
 baseline; the model arm is evidence, not a dependency. Falsifiers held: zero
 probe false accepts, `rheom check` passed.
 
-**P2 — Proof-to-text realizer.** After the admission gate, add a deterministic
-`--say`/`answer` surface that emits only from a proven atom, a lexicon phrase,
-and a span. It may not generate free text; a missing phrase refuses. Gate: every
-sentence maps to a proof node and a span; no sentence for `Unknown`. This is the
-`rheo-llm` voice, but it is a projection over evidence already admitted, not a
-substitute for the grounding test.
+**P2 — Proof-to-text realizer (done).** `src/realize.rs` projects a proven atom,
+a lexicon phrase, and the proof node's span into one sentence. Missing phrase or
+span refuses; `Unknown` and contradiction are silent. CLI:
+`rheo-llm <file> --say --lexicon <path> -p "<query>"`.
+
+```text
+In dzogpa chenpo, the text asserts that the five paths are completed in the
+instant realization of intrinsic awareness.  [@src("dz:p50"), inferred]
+```
+
+`tests/realize.rs` covers eight proven queries and the missing-phrase/Unknown
+gates. Record: `docs/decisions/0043-proof-to-text.md`.
 
 **P3 — Temporal slice.** Model the death process with `valid` intervals and
 `--as-of`: before/after dissolution, the intermediate state, and the transition.
 Gate: state change is not contradiction; the as-of answer flips at the boundary;
 the certificate interval checks.
 
-**Order.** P0 done, P0.1 done, P1 done (model rejected), P2 (voice), P3 (time). Do not add a
+**Order.** P0 done, P0.1 done, P1 done (model rejected), P2 done (voice), P3
+(time). Do not add a
 retrieval path, a second algebra, or a free-form generator. The model is a
 proposer; the proof is the authority.
 
@@ -1516,6 +1526,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | P2 proof-to-text: `src/realize.rs` emits one cited sentence from a proven atom, a lexicon phrase, and the proof span; missing phrase/span refuses, `Unknown` is silent; CLI `--say --lexicon`; `tests/realize.rs` **2/2** (eight exact sentences, root equals proof node, missing phrase `MissingPhrase`, Unknown `None`). **186 tests** (66 unit + 120 integration). `docs/decisions/0043-proof-to-text.md`. |
 | 2026-11-21 | P0.1 scope coverage: added **39** `holds(scope, claim)` facts and **39** translator `Holds:` records; `unscoped` **41 → 2** (both framing). Composition **300 declared facts, 439 total, 300 observed, 139 inferred, 0 contradictions, 0 leaks, 0 orphaned holds**; old-rule leak **109 → 70**. Translator golds: intro **51/46**, continuum **52/47**, outer/inner **49/44**, inner **50/45**, Mengagde **44/39**, paths **52/47**, all P=R=F1=1.0000; ablation **49/49 restored**. **184 tests** (66 unit + 118 integration). |
 | 2026-11-21 | P1 model gate (raw pp. 53–54): frozen Qwen3VL-8B proposed **28** clauses; gate accepted **15**, rejected **13** (6 claim term absent, 2 wrong page, 5 unknown claim); **15/63** gold atoms, recall **0.2381**, precision **1.0000**, zero false positives; **4/4** adversarial probes refused; accepted program **15 facts / 15 proof nodes**, `rheom check` ok. No recall gain over the **53/63** deterministic control; model not default. `tests/gold/dzogchen-death-model-proposals.tsv`, `tests/p1_model_gate.rs`; **184 tests** (66 unit + 118 integration). |
 | 2026-11-21 | P1 deterministic control (raw pp. 53–54): **53/63 atoms**, recall **0.8413**, precision **1.0000**, zero false positives; every claim, hold, scope, ground, path, refutation, and manifestation matched; **0/7 supports** and **0/3 entails** remain. `scripts/p1-control.py`, `tests/gold/dzogchen-death-control.tsv`, `tests/p1_control.rs`; **183 tests** (66 unit + 117 integration). |

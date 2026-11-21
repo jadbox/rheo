@@ -100,6 +100,10 @@ ask "Does the text assert that Dzogpa Chenpo despises virtuous activity?" \
 ask "Does it refute the slander that the doctrine is impure?" \
     tests/gold/dzogchen-paths.rhl \
     -p "refuted_claim(a, c_not_pure)" --proof
+run "Say the same answer from its proof." \
+    tests/gold/dzogchen-paths.rhl --say \
+    --lexicon corpora/lexicon/dzogchen-paths.lex \
+    -p "scoped_claim(a, c_five_paths, s_dzogchen)"
 
 section "7. Certificate: write the closed model and check it independently"
 "${BIN[@]}" rheom tests/gold/html5-a.rhl -o "$WORK/html5.rheom"

@@ -14,7 +14,9 @@
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
 use rheo_reason::json::Json;
+use rheo_reason::realize::realize_answer;
 use rheo_reason::rheom::{parse_rheom, write_rheom};
+use rheo_reason::translator::Lexicon;
 use rheo_reason::{
     Answer, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
 };
@@ -52,6 +54,8 @@ fn run() -> Result<ExitCode, String> {
     let mut stats = false;
     let mut json = false;
     let mut proof = false;
+    let mut say = false;
+    let mut lexicon_path: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -70,6 +74,17 @@ fn run() -> Result<ExitCode, String> {
             "--proof" => {
                 proof = true;
                 index += 1;
+            }
+            "--say" => {
+                say = true;
+                index += 1;
+            }
+            "--lexicon" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--lexicon` requires a path".to_string())?;
+                lexicon_path = Some(value.clone());
+                index += 2;
             }
             "-p" => {
                 let value = args
@@ -98,10 +113,22 @@ fn run() -> Result<ExitCode, String> {
         }
     }
 
+    if say && json {
+        return Err("`--say` supports text output only".to_string());
+    }
     let path = path.ok_or_else(|| "missing input file; see --help".to_string())?;
     let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
     let knowledge = evaluate(&program)?;
+    let lexicon = if say {
+        let path = lexicon_path
+            .as_ref()
+            .ok_or_else(|| "`--say` requires `--lexicon <path>`".to_string())?;
+        let input = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+        Some(Lexicon::parse(&input).map_err(|error| format!("{path}: {error}"))?)
+    } else {
+        None
+    };
     let as_of = if let Some(source) = &as_of_source {
         program.span_order(source).ok_or_else(|| {
             let known = program
@@ -173,9 +200,45 @@ fn run() -> Result<ExitCode, String> {
 
     let mut exit = 0u8;
     for query in &queries {
-        exit = exit.max(print_answer(&knowledge, query, as_of));
+        if let Some(lexicon) = &lexicon {
+            exit = exit.max(print_sentence(lexicon, &knowledge, query, as_of)?);
+        } else {
+            exit = exit.max(print_answer(&knowledge, query, as_of));
+        }
     }
     Ok(ExitCode::from(exit))
+}
+
+fn print_sentence(
+    lexicon: &Lexicon,
+    knowledge: &Knowledge,
+    query: &GroundAtom,
+    as_of: usize,
+) -> Result<u8, String> {
+    match realize_answer(lexicon, knowledge, query, as_of) {
+        Ok(Some(sentence)) => {
+            println!(
+                "{}  [@src(\"{}\"), {}]",
+                sentence.text,
+                sentence.span,
+                sentence.tier.label()
+            );
+            Ok(0)
+        }
+        Ok(None) => match knowledge.answer_at(query, as_of) {
+            Answer::Unknown { missing } => {
+                println!("{}  [unknown]", query.key());
+                println!("  missing: {}", missing.key());
+                Ok(1)
+            }
+            Answer::Contradiction { .. } => {
+                println!("{}  [contradiction]", query.key());
+                Ok(2)
+            }
+            Answer::Proven { .. } => unreachable!("proven answer produced no sentence"),
+        },
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize) -> u8 {
@@ -922,6 +985,8 @@ Options:
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output
   --proof        include rendered proofs in JSON output
+  --say          emit a cited sentence from a proven atom
+  --lexicon      phrase lexicon for --say
   --assume       branch assumption (ground atom)
   --span         source label for the assumption or retraction
   -o <path>      write the .rheom snapshot

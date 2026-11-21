@@ -56,6 +56,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen Mengagde trainings | **39 facts + 3 rules + 22 queries** over PDF pp. 45–46; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 27/27 and 12/12; end-to-end 22/22 |
 | Dzogchen five paths | **47 facts + 3 rules + 22 queries** over PDF pp. 50–51; **52-record** translator gold, P=R=F1=1.0000, 47/47 spans and basis; page split 39/39 and 8/8; end-to-end 22/22 |
 | Scope composition | **300 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **70** false projections (509 → 439 facts); **2 framing** claims remain unscoped, **39** formerly missing claims are held |
+| Proof-to-text | `realize` emits one sentence only from a proven atom, a lexicon phrase, and the proof span; missing phrase/span refuses; `Unknown` is silent; 2 tests |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **33 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 49/49 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -115,10 +116,13 @@ It is **not** a neural language model. It has no learned weights and no
 next-token distribution. A separate translator may convert surface text into
 the `.rhl` fragment; that translator is measured independently.
 
-The intended **voice** is a projection, not a generator: a sentence may be
-emitted only from a proven atom, a lexicon phrase, and a source span. The model
-may propose; the gate admits; the proof speaks. A fluent sentence with no proof
-is a bug, not a feature. Grounding is tested at **admission**, not at
+The **voice** is a projection, not a generator: a sentence may be emitted only
+from a proven atom, a lexicon phrase, and a source span. The model may propose;
+the gate admits; the proof speaks. A fluent sentence with no proof is a bug, not
+a feature. `src/realize.rs` implements this as
+`realize(lexicon, knowledge, atom, root) -> Sentence | RealizeError`; a missing
+phrase or span refuses, and `Unknown`/contradiction produce no sentence. The CLI
+surface is `rheo-llm <file> --say --lexicon <path> -p "<query>"`. Grounding is tested at **admission**, not at
 realization: a formatter over a closed proof is grounded by construction, while
 the real risk enters when an untrusted proposer reads unseen prose. The next
 hard gate is therefore model-proposed clauses on raw OCR under a source-attested
@@ -457,6 +461,14 @@ missing `holds` facts; **2 of 80** asserted claims remain unscoped, both framing
 claims in `tests/gold/scope-coverage.tsv`. Partial scoping is legitimate, but a
 missing fact is recorded, not forced into a fabricated scope.
 See [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
+The **proof-to-text** surface is deterministic: `asserts(a, c)` becomes “The
+text asserts that …”, `holds(s, c)` becomes “In {scope}, …”, and
+`scoped_claim` becomes “In {scope}, the text asserts that …”. The sentence
+carries the proof root's span and tier. The claim phrase comes from the same
+translation lexicon; no second word list. Eight proven queries are covered by
+`tests/realize.rs`, plus a missing-phrase refusal and an `Unknown` silence. See
+[`decisions/0043-proof-to-text.md`](./decisions/0043-proof-to-text.md).
 
 The **P1 gold** for model admission covers the signs of attainment and the death
 process, PDF pages 53–54: **63 facts + 3 rules + 20 queries**, **9 observed, 6
@@ -1067,6 +1079,7 @@ cargo run -- examples/branch.rhl --stats   # Hypothesized seeds and hypothetical
 cargo run -- examples/sign.rhl -p "sign(bob, treaty)" --json --proof
 cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
 cargo run -- check /tmp/sign.rheom --json
+cargo run -- tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogchen-paths.lex -p "scoped_claim(a, c_five_paths, s_dzogchen)"
 scripts/bench.sh --facts 10000 --samples 1000
 ```
 

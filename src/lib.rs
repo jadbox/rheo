@@ -22,6 +22,7 @@ pub mod json;
 pub mod measure;
 mod overlay;
 pub mod proof;
+pub mod realize;
 pub mod reason;
 pub mod retrieval;
 pub mod rheom;
