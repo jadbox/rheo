@@ -1,0 +1,3 @@
+% Invalid: ghost is not declared; the error should cite line 3.
+sort thing.
+pred p(ghost).

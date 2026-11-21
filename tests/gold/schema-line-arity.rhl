@@ -1,0 +1,4 @@
+% Invalid: p takes one argument; the error should cite line 3.
+sort thing.
+pred p(thing).
+fact @src("a") p(a, b).

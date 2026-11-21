@@ -31,6 +31,7 @@ not "the relevant sections".**
 - [`docs/decisions/0018-stratified-negation.md`](./docs/decisions/0018-stratified-negation.md) — stratified negation-as-failure, strata validation, and the certificate absence check.
 - [`docs/decisions/0019-sort-validation.md`](./docs/decisions/0019-sort-validation.md) — declared-sort validation, the optional closed vocabulary, and the shared HTML5 value sort.
 - [`docs/decisions/0020-quoted-constants.md`](./docs/decisions/0020-quoted-constants.md) — quoted constants, escapes, canonical keys, and the `.rheom` quoted-atom tokenizer.
+- [`docs/decisions/0021-schema-lines.md`](./docs/decisions/0021-schema-lines.md) — physical source lines for undeclared predicate/sort, arity, and unsafe negation.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

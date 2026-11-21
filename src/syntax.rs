@@ -185,6 +185,7 @@ impl fmt::Display for Interval {
 pub struct Fact {
     pub atom: Atom,
     pub span: Span,
+    pub line: usize,
 }
 
 /// An explicitly bounded fact: `valid atom @src("start") .. @src("end").`
@@ -193,6 +194,7 @@ pub struct ValidFact {
     pub atom: Atom,
     pub start: Span,
     pub end: Span,
+    pub line: usize,
 }
 
 /// A term-level identity declaration: `alias @src("...") left right.`
@@ -203,6 +205,7 @@ pub struct Alias {
     pub left: String,
     pub right: String,
     pub span: Span,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,12 +213,14 @@ pub struct Rule {
     pub head: Atom,
     pub body: Vec<Atom>,
     pub span: Span,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PredDecl {
     pub name: String,
     pub args: Vec<String>,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -228,6 +233,7 @@ pub struct Program {
     pub aliases: Vec<Alias>,
     pub rules: Vec<Rule>,
     pub queries: Vec<Atom>,
+    pub query_lines: Vec<usize>,
     /// Span labels in first-appearance order. The discourse clock.
     pub spans: Vec<Arc<str>>,
 }
@@ -297,6 +303,7 @@ pub fn parse_program(input: &str) -> Result<Program, ParseError> {
             "query" => {
                 let atom = parse_atom_at(expect_dot(rest, line_no)?, line_no)?;
                 program.queries.push(atom);
+                program.query_lines.push(line_no);
             }
             other => {
                 return Err(ParseError::new(
@@ -337,6 +344,7 @@ fn parse_pred_decl(rest: &str, line: usize) -> Result<PredDecl, ParseError> {
     Ok(PredDecl {
         name: name.to_string(),
         args: args.iter().map(|arg| arg.trim().to_string()).collect(),
+        line,
     })
 }
 
@@ -344,7 +352,7 @@ fn parse_fact(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Fact, Pa
     let (source, rest) = parse_src_str(rest, line)?;
     let span = spans.intern(source);
     let atom = parse_atom_at(expect_dot(rest, line)?, line)?;
-    Ok(Fact { atom, span })
+    Ok(Fact { atom, span, line })
 }
 
 fn parse_valid(rest: &str, line: usize, spans: &mut SpanTable) -> Result<ValidFact, ParseError> {
@@ -378,7 +386,12 @@ fn parse_valid(rest: &str, line: usize, spans: &mut SpanTable) -> Result<ValidFa
             "valid interval end must follow its start in discourse order",
         ));
     }
-    Ok(ValidFact { atom, start, end })
+    Ok(ValidFact {
+        atom,
+        start,
+        end,
+        line,
+    })
 }
 
 fn parse_alias(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Alias, ParseError> {
@@ -399,7 +412,12 @@ fn parse_alias(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Alias, 
             "expected two ground constants: `alias @src(\"...\") left right.`",
         ));
     }
-    Ok(Alias { left, right, span })
+    Ok(Alias {
+        left,
+        right,
+        span,
+        line,
+    })
 }
 
 fn parse_alias_term(value: &str, line: usize) -> Result<(String, &str), ParseError> {
@@ -450,7 +468,12 @@ fn parse_rule(rest: &str, line: usize, spans: &mut SpanTable) -> Result<Rule, Pa
     for part in body_parts {
         body.push(parse_atom_at(part, line)?);
     }
-    Ok(Rule { head, body, span })
+    Ok(Rule {
+        head,
+        body,
+        span,
+        line,
+    })
 }
 
 fn parse_atom_at(value: &str, line: usize) -> Result<Atom, ParseError> {
@@ -670,33 +693,36 @@ fn split_top_level(value: &str, separator: char) -> Vec<&str> {
 
 fn validate_program(program: &Program) -> Result<(), ParseError> {
     for fact in &program.facts {
-        validate_atom(program, &fact.atom, "fact")?;
+        validate_atom(program, &fact.atom, "fact", fact.line)?;
         if fact.atom.args.iter().any(Term::is_var) {
-            return Err(ParseError::new(0, "facts must be ground"));
+            return Err(ParseError::new(fact.line, "facts must be ground"));
         }
     }
     for assumed in &program.assumptions {
-        validate_atom(program, &assumed.atom, "assumed fact")?;
+        validate_atom(program, &assumed.atom, "assumed fact", assumed.line)?;
         if assumed.atom.args.iter().any(Term::is_var) {
-            return Err(ParseError::new(0, "assumed facts must be ground"));
+            return Err(ParseError::new(
+                assumed.line,
+                "assumed facts must be ground",
+            ));
         }
     }
     for valid in &program.valids {
-        validate_atom(program, &valid.atom, "valid fact")?;
+        validate_atom(program, &valid.atom, "valid fact", valid.line)?;
         if valid.atom.args.iter().any(Term::is_var) {
-            return Err(ParseError::new(0, "valid facts must be ground"));
+            return Err(ParseError::new(valid.line, "valid facts must be ground"));
         }
         if valid.end.order <= valid.start.order {
             return Err(ParseError::new(
-                0,
+                valid.line,
                 "valid interval end must follow its start in discourse order",
             ));
         }
     }
     for rule in &program.rules {
-        validate_atom(program, &rule.head, "rule head")?;
+        validate_atom(program, &rule.head, "rule head", rule.line)?;
         for atom in &rule.body {
-            validate_atom(program, atom, "rule body")?;
+            validate_atom(program, atom, "rule body", rule.line)?;
         }
         let positive_vars: BTreeSet<&str> = rule
             .body
@@ -707,7 +733,7 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
             .collect();
         if !rule.body.iter().any(|atom| !atom.negated) {
             return Err(ParseError::new(
-                0,
+                rule.line,
                 "rule body needs at least one positive literal",
             ));
         }
@@ -715,7 +741,7 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
             for var in atom.args.iter().filter_map(Term::as_var) {
                 if !positive_vars.contains(var) {
                     return Err(ParseError::new(
-                        0,
+                        rule.line,
                         format!(
                             "negative body variable `?{var}` is not bound by a positive literal"
                         ),
@@ -726,16 +752,17 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
         for var in rule.head.args.iter().filter_map(Term::as_var) {
             if !positive_vars.contains(var) {
                 return Err(ParseError::new(
-                    0,
+                    rule.line,
                     format!("head variable `?{var}` is not bound by a positive body literal"),
                 ));
             }
         }
     }
-    for query in &program.queries {
-        validate_atom(program, query, "query")?;
+    for (index, query) in program.queries.iter().enumerate() {
+        let line = program.query_lines.get(index).copied().unwrap_or(0);
+        validate_atom(program, query, "query", line)?;
         if query.args.iter().any(Term::is_var) {
-            return Err(ParseError::new(0, "queries must be ground in v0.1"));
+            return Err(ParseError::new(line, "queries must be ground in v0.1"));
         }
     }
     validate_sorts(program)?;
@@ -760,7 +787,7 @@ fn validate_sorts(program: &Program) -> Result<(), ParseError> {
             for sort in &decl.args {
                 if !declared.contains(sort.as_str()) {
                     return Err(ParseError::new(
-                        0,
+                        decl.line,
                         format!("predicate `{}` uses undeclared sort `{sort}`", decl.name),
                     ));
                 }
@@ -769,28 +796,60 @@ fn validate_sorts(program: &Program) -> Result<(), ParseError> {
     }
 
     let mut constants: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut constant_lines: BTreeMap<String, usize> = BTreeMap::new();
     for fact in &program.facts {
-        add_constant_sorts(program, &fact.atom, &mut constants);
+        add_constant_sorts(
+            program,
+            &fact.atom,
+            &mut constants,
+            &mut constant_lines,
+            fact.line,
+        );
     }
     for assumed in &program.assumptions {
-        add_constant_sorts(program, &assumed.atom, &mut constants);
+        add_constant_sorts(
+            program,
+            &assumed.atom,
+            &mut constants,
+            &mut constant_lines,
+            assumed.line,
+        );
     }
     for valid in &program.valids {
-        add_constant_sorts(program, &valid.atom, &mut constants);
+        add_constant_sorts(
+            program,
+            &valid.atom,
+            &mut constants,
+            &mut constant_lines,
+            valid.line,
+        );
     }
     for rule in &program.rules {
-        add_constant_sorts(program, &rule.head, &mut constants);
+        add_constant_sorts(
+            program,
+            &rule.head,
+            &mut constants,
+            &mut constant_lines,
+            rule.line,
+        );
         for atom in &rule.body {
-            add_constant_sorts(program, atom, &mut constants);
+            add_constant_sorts(
+                program,
+                atom,
+                &mut constants,
+                &mut constant_lines,
+                rule.line,
+            );
         }
     }
-    for query in &program.queries {
-        add_constant_sorts(program, query, &mut constants);
+    for (index, query) in program.queries.iter().enumerate() {
+        let line = program.query_lines.get(index).copied().unwrap_or(0);
+        add_constant_sorts(program, query, &mut constants, &mut constant_lines, line);
     }
     for (name, sorts) in constants {
         if sorts.len() > 1 {
             return Err(ParseError::new(
-                0,
+                constant_lines.get(&name).copied().unwrap_or(0),
                 format!(
                     "constant `{name}` is used as sorts: {}",
                     sorts.into_iter().collect::<Vec<_>>().join(", ")
@@ -817,7 +876,7 @@ fn validate_sorts(program: &Program) -> Result<(), ParseError> {
         for (name, sorts) in variables {
             if sorts.len() > 1 {
                 return Err(ParseError::new(
-                    0,
+                    rule.line,
                     format!(
                         "variable `?{name}` is used as sorts: {}",
                         sorts.into_iter().collect::<Vec<_>>().join(", ")
@@ -841,19 +900,20 @@ fn validate_alias_sorts(program: &Program) -> Result<(), ParseError> {
         return Ok(());
     }
     let mut sorts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut lines: BTreeMap<String, usize> = BTreeMap::new();
     for fact in &program.facts {
-        add_constant_sorts(program, &fact.atom, &mut sorts);
+        add_constant_sorts(program, &fact.atom, &mut sorts, &mut lines, fact.line);
     }
     for assumed in &program.assumptions {
-        add_constant_sorts(program, &assumed.atom, &mut sorts);
+        add_constant_sorts(program, &assumed.atom, &mut sorts, &mut lines, assumed.line);
     }
     for valid in &program.valids {
-        add_constant_sorts(program, &valid.atom, &mut sorts);
+        add_constant_sorts(program, &valid.atom, &mut sorts, &mut lines, valid.line);
     }
     for rule in &program.rules {
-        add_constant_sorts(program, &rule.head, &mut sorts);
+        add_constant_sorts(program, &rule.head, &mut sorts, &mut lines, rule.line);
         for atom in &rule.body {
-            add_constant_sorts(program, atom, &mut sorts);
+            add_constant_sorts(program, atom, &mut sorts, &mut lines, rule.line);
         }
     }
     for alias in &program.aliases {
@@ -863,7 +923,7 @@ fn validate_alias_sorts(program: &Program) -> Result<(), ParseError> {
             && left.is_disjoint(right)
         {
             return Err(ParseError::new(
-                0,
+                alias.line,
                 format!(
                     "alias @src(\"{}\") {} ~ {} crosses sorts: {} vs {}",
                     alias.span.source,
@@ -882,6 +942,8 @@ fn add_constant_sorts(
     program: &Program,
     atom: &Atom,
     sorts: &mut BTreeMap<String, BTreeSet<String>>,
+    lines: &mut BTreeMap<String, usize>,
+    line: usize,
 ) {
     let Some(decl) = program.pred(&atom.pred) else {
         return;
@@ -889,20 +951,26 @@ fn add_constant_sorts(
     for (term, sort) in atom.args.iter().zip(&decl.args) {
         if let Term::Const(name) = term {
             sorts.entry(name.clone()).or_default().insert(sort.clone());
+            lines.entry(name.clone()).or_insert(line);
         }
     }
 }
 
-fn validate_atom(program: &Program, atom: &Atom, what: &str) -> Result<(), ParseError> {
+fn validate_atom(
+    program: &Program,
+    atom: &Atom,
+    what: &str,
+    line: usize,
+) -> Result<(), ParseError> {
     let Some(decl) = program.pred(&atom.pred) else {
         return Err(ParseError::new(
-            0,
+            line,
             format!("{what} uses undeclared predicate `{}`", atom.pred),
         ));
     };
     if decl.args.len() != atom.args.len() {
         return Err(ParseError::new(
-            0,
+            line,
             format!(
                 "{what} `{}` has arity {}, expected {}",
                 atom.pred,

@@ -28,8 +28,9 @@ HTML5 paraphrase corpus preserves state/pointwise under compaction (rule 2.67×,
 body 2.75×, clause 2.16×). Stratified negation-as-failure is implemented with
 negative-cycle validation and `.rheom` absence checks. Declared-sort validation
 closes the predicate-position and constant/variable consistency gate. Quoted
-constants with escapes and canonical keys are implemented. The remaining open
-items are the parked Dzogchen corpus and deferred R3.2b branch sharing.
+constants with escapes and canonical keys are implemented. Schema errors now
+carry physical source lines. The remaining open items are the parked Dzogchen
+corpus and deferred R3.2b branch sharing.
 
 ## The decision
 

@@ -302,6 +302,7 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
                     left: fields[0].to_string(),
                     right: fields[1].to_string(),
                     span,
+                    line: 0,
                 });
             }
             "seeds" => set_count(&mut counts, "seeds", rest, line_no)?,

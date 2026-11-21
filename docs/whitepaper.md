@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, and quoted constants met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, and source-line schema errors met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -19,6 +19,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Mandatory spans, strong negation in facts, stratified NAF, range restriction | Implemented |
 | Declared-sort validation | Implemented; closed sort vocabulary when declared; constant/variable consistency |
 | Quoted constants | Implemented; `\\`, `\"`, `\n`, `\r`, `\t` escapes; canonical quoted keys |
+| Schema errors | Source-line tracked for undeclared predicate/sort, arity, and unsafe negation |
 | Stratified negation-as-failure | Implemented; negative cycles refused; lower-stratum absence; `.rheom` checker |
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
@@ -231,6 +232,10 @@ Rules:
   string, or trailing text is refused. Canonical keys quote every constant that
   is not a plain identifier, so commas and quotes cannot make a key ambiguous;
   the `.rheom` tokenizer keeps a quoted atom in one field.
+- **Schema errors carry source lines.** Facts, valids, aliases, rules, predicate
+  declarations, and queries store their physical line. Undeclared predicates,
+  undeclared sorts, arity mismatches, unsafe negation, and range errors report
+  the owning clause. `.rheom` is a proof snapshot and has no source lines.
 - **Declared sorts.** If any `sort` line is present, every predicate argument
   sort must be declared. A constant is used in exactly one sort across facts,
   assumptions, valids, rules, and queries; a rule variable cannot cross sorts.

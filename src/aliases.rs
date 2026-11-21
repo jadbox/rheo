@@ -91,6 +91,7 @@ impl TermAliases {
                 .map(|atom| self.canonical_atom(atom))
                 .collect(),
             span: rule.span.clone(),
+            line: rule.line,
         }
     }
 
@@ -136,6 +137,7 @@ mod tests {
             left: left.to_string(),
             right: right.to_string(),
             span: Span::new("test"),
+            line: 0,
         }
     }
 
