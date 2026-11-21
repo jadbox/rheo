@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive and sort-aware alias rejection met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, and the real-text HTML5 paraphrase corpus met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -56,7 +56,8 @@ met: R6.1 held-out translator metrics, with the closed 300-record lexicon kept
 as a regression contract, plus the R6.2 deterministic gate and local-model
 proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). The **form** layer is met: R2 unit propagation lifts
 132 ground observed guards from 35 rules and cuts join nodes **19,283 → 2,117
-(9.11×)** at equal pointwise and state hashes. **Order** has its first measured
+(9.11×)** at equal pointwise and state hashes; the real-text HTML5 paraphrase
+corpus preserves state/pointwise under compaction. **Order** has its first measured
 slice: `BranchView` holds 100 branches for **4 KB** instead of **1.84 GiB**, at
 identical state and proof hashes, and pays the **20.5 MB / 90.9 ms** closure only
 when an affected branch is used. Full page sharing (R3.2b) is **measured and
@@ -381,10 +382,20 @@ the exact interval-state hash.
 **Gate (paraphrase corpus).** Pointwise closure identical with compaction on and
 off: **fact 2.50×, rule 3.00×, body 3.33×, clause 2.52×**. The subsumption
 fixture drops 1 of 2 rules, retains both spans, and has equal pointwise hashes
-but different exact state hashes by design. The measured numbers and fixtures
-live in [`tasks.md`](../tasks.md),
-[`../tests/compaction.rs`](../tests/compaction.rs), and
-[`../tests/subsumption.rs`](../tests/subsumption.rs).
+but different exact state hashes by design.
+
+**Real-text HTML5 corpus.** `tests/gold/html5-paraphrase.rhl` restates the
+`<a>` entry from pages 14–16 with body-order, alpha-renamed, duplicate-literal,
+and duplicate-fact variants, plus two specific rules subsumed by the general
+forms. Compaction on/off and base/paraphrase have equal `state_hash` and
+`pointwise_hash`: **fact 1.38×, rule 2.67×, body 2.75×, clause 2.16×**, 2
+subsumed rules. The fact ratio is below 2× because the real entry has only three
+repeated facts; the synthetic hub/chain corpus remains the 2.50–3.33× fixture.
+The measured numbers and fixtures live in [`tasks.md`](../tasks.md),
+[`../tests/compaction.rs`](../tests/compaction.rs),
+[`../tests/html5_compaction.rs`](../tests/html5_compaction.rs),
+[`../tests/subsumption.rs`](../tests/subsumption.rs), and
+[`decisions/0017-html5-paraphrase.md`](./decisions/0017-html5-paraphrase.md).
 
 ### Unit propagation
 

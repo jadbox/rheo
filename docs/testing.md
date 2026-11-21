@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 62 integration**
+A gate is a test with a recorded number. Current: **64 unit + 63 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -54,7 +54,8 @@ Minimum set:
 | `temporal.rhl` (`examples/temporal.rhl`, `tests/temporal.rs`) | `unsigned` → `signed` is an interval boundary, not a contradiction; derived facts inherit the intersection (R3). |
 | `tests/scale.rs` | 10k shallow ingest/query gate; 1k/10k two-body joins; open-query p95. |
 | `tests/query.rs` | Open-query bindings, constant binding, negative atom, tier. |
-| `tests/compaction.rs` | Paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
+| `tests/compaction.rs` | Synthetic paraphrase corpus; closure hash equal with compaction on/off; fact/rule/body/clause ratios. |
+| `tests/html5_compaction.rs` | Real-text HTML5 `<a>` paraphrase corpus; state/pointwise equal to raw and base; 2 subsumed rules; ratios. |
 | `tests/aliases.rs` | No-alias/self-alias identity, direct-program equivalence, merge-order independence, rule constants, audit provenance, and sort-aware rejection/merge. |
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
 | `tests/retraction.rs` | Predicate-local rederive: from-scratch state/pointwise/proof equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
@@ -358,6 +359,21 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Real-text paraphrase compaction (R2)
+
+`tests/gold/html5-paraphrase.rhl` restates the `<a>` entry from pages 14–16 with
+body-order, alpha-renamed, duplicate-literal, and duplicate-fact variants, plus
+two specific rules subsumed by the general forms.
+`tests/html5_compaction.rs` requires equal `state_hash` and `pointwise_hash`
+under compaction and against the base `html5-a.rhl` model.
+
+```text
+html5 paraphrase compaction: fact 1.38x, rule 2.67x, body 2.75x, clause 2.16x;
+subsumed 2; state/pointwise equal
+```
+
+See [`decisions/0017-html5-paraphrase.md`](./decisions/0017-html5-paraphrase.md).
 
 ## Sort-aware aliases (R2)
 

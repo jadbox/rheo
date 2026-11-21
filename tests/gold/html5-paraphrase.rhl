@@ -1,0 +1,44 @@
+% Real HTML5 <a> entry, pages 14-16. Base clauses plus paraphrase variants:
+% body order, alpha-renaming, duplicate literals, duplicate facts, and rules
+% subsumed by the general form. Every clause cites the book's page span.
+sort element.
+sort attribute.
+sort category.
+sort context.
+sort content.
+
+pred element(element).
+pred attr(element, attribute).
+pred category(element, category).
+pred context(element, context).
+pred content(element, content).
+pred link_element(element).
+pred interactive_element(element).
+pred contains(element, element).
+pred violates(element, element).
+
+fact @src("html5:p14") element(a).
+fact @src("html5:p14") element(a).
+fact @src("html5:p15") attr(a, href).
+fact @src("html5:p15") attr(a, href).
+fact @src("html5:p15") attr(a, hreflang).
+fact @src("html5:p15") category(a, flow_content).
+fact @src("html5:p15") category(a, phrasing_content).
+fact @src("html5:p15") category(a, interactive_content).
+fact @src("html5:p15") category(a, interactive_content).
+fact @src("html5:p15") context(a, phrasing_content_expected).
+fact @src("html5:p15") content(a, transparent).
+
+% p. 15: the href attribute makes a an element with a link.
+rule @src("html5:p15") link_element(?e) :- element(?e), attr(?e, href).
+rule @src("html5:p15") link_element(?x) :- attr(?x, href), element(?x).
+rule @src("html5:p15") link_element(?e) :- element(?e), element(?e), attr(?e, href).
+rule @src("html5:p15") link_element(a) :- element(a), attr(a, href), category(a, flow_content).
+
+% p. 15: a is interactive content.
+rule @src("html5:p15") interactive_element(?e) :- element(?e), category(?e, interactive_content).
+rule @src("html5:p15") interactive_element(a) :- element(a), category(a, interactive_content).
+
+% p. 15: no interactive content inside an a element.
+rule @src("html5:p15") violates(?parent, ?child) :- element(?parent), element(?child), interactive_element(?child), contains(?parent, ?child).
+rule @src("html5:p15") violates(?p, ?c) :- contains(?p, ?c), interactive_element(?c), element(?p), element(?c).

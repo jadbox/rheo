@@ -25,8 +25,9 @@ and deferred: 100 affected branches cost **1.925 GB** at **84 ms/query**, while
 the one-at-a-time audit does not need it. Predicate-local retraction is
 measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/pointwise/proof
 hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
-at parse time. The counterfactual audit demo is end-to-end:
-`scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
+at parse time. The real-text HTML5 paraphrase corpus preserves state/pointwise
+under compaction (rule 2.67×, body 2.75×, clause 2.16×). The counterfactual
+audit demo is end-to-end: `scripts/demo-audit.sh` and `tests/demo_audit.rs`. See
 [`tasks.md`](./tasks.md).
 
 ## Quick start
