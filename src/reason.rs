@@ -1626,6 +1626,7 @@ mod tests {
 
     const PROGRAM: &str = r#"
         sort agent.
+        sort artifact.
         sort document.
         pred possess(agent, artifact).
         pred unsigned(document).

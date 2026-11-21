@@ -658,7 +658,94 @@ fn validate_program(program: &Program) -> Result<(), ParseError> {
             return Err(ParseError::new(0, "queries must be ground in v0.1"));
         }
     }
+    validate_sorts(program)?;
     validate_alias_sorts(program)?;
+    Ok(())
+}
+
+/// Validate predicate argument sorts and constant/variable uses.
+///
+/// A predicate argument position names a declared sort. A constant must be
+/// used in exactly one sort across the model and queries; a rule variable must
+/// not be used in two sorts. This is a schema check, not a value membership
+/// check: there is no constant inventory, only consistency with the declared
+/// positions.
+fn validate_sorts(program: &Program) -> Result<(), ParseError> {
+    let declared: BTreeSet<&str> = program.sorts.iter().map(String::as_str).collect();
+    // `sort` lines are an optional closed vocabulary. A program with no sort
+    // declarations uses the predicate argument names as implicit sorts; a
+    // program with any sort declaration must declare every predicate sort.
+    if !declared.is_empty() {
+        for decl in &program.preds {
+            for sort in &decl.args {
+                if !declared.contains(sort.as_str()) {
+                    return Err(ParseError::new(
+                        0,
+                        format!("predicate `{}` uses undeclared sort `{sort}`", decl.name),
+                    ));
+                }
+            }
+        }
+    }
+
+    let mut constants: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for fact in &program.facts {
+        add_constant_sorts(program, &fact.atom, &mut constants);
+    }
+    for assumed in &program.assumptions {
+        add_constant_sorts(program, &assumed.atom, &mut constants);
+    }
+    for valid in &program.valids {
+        add_constant_sorts(program, &valid.atom, &mut constants);
+    }
+    for rule in &program.rules {
+        add_constant_sorts(program, &rule.head, &mut constants);
+        for atom in &rule.body {
+            add_constant_sorts(program, atom, &mut constants);
+        }
+    }
+    for query in &program.queries {
+        add_constant_sorts(program, query, &mut constants);
+    }
+    for (name, sorts) in constants {
+        if sorts.len() > 1 {
+            return Err(ParseError::new(
+                0,
+                format!(
+                    "constant `{name}` is used as sorts: {}",
+                    sorts.into_iter().collect::<Vec<_>>().join(", ")
+                ),
+            ));
+        }
+    }
+
+    for rule in &program.rules {
+        let mut variables: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for atom in std::iter::once(&rule.head).chain(rule.body.iter()) {
+            let Some(decl) = program.pred(&atom.pred) else {
+                continue;
+            };
+            for (term, sort) in atom.args.iter().zip(&decl.args) {
+                if let Term::Var(name) = term {
+                    variables
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(sort.clone());
+                }
+            }
+        }
+        for (name, sorts) in variables {
+            if sorts.len() > 1 {
+                return Err(ParseError::new(
+                    0,
+                    format!(
+                        "variable `?{name}` is used as sorts: {}",
+                        sorts.into_iter().collect::<Vec<_>>().join(", ")
+                    ),
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -753,6 +840,7 @@ mod tests {
 
     const PROGRAM: &str = r#"
         sort agent.
+        sort artifact.
         sort document.
         pred possess(agent, artifact).
         pred unsigned(document).
@@ -767,7 +855,7 @@ mod tests {
     #[test]
     fn parses_the_fragment() {
         let program = parse_program(PROGRAM).unwrap();
-        assert_eq!(program.sorts, vec!["agent", "document"]);
+        assert_eq!(program.sorts, vec!["agent", "artifact", "document"]);
         assert_eq!(program.facts.len(), 2);
         assert_eq!(program.rules.len(), 1);
         assert_eq!(program.queries.len(), 1);

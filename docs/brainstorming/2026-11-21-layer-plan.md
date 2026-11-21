@@ -26,8 +26,10 @@ Predicate-local rederive is measured: 100 retractions on 10k **p95 23–27 ms ac
 with state/pointwise/proof hashes equal to a full rebuild. Sort-aware aliases now refuse disjoint-sort merges at parse time. The real-text
 HTML5 paraphrase corpus preserves state/pointwise under compaction (rule 2.67×,
 body 2.75×, clause 2.16×). Stratified negation-as-failure is implemented with
-negative-cycle validation and `.rheom` absence checks. The remaining open items
-are the parked Dzogchen corpus and deferred R3.2b branch sharing.
+negative-cycle validation and `.rheom` absence checks. Declared-sort validation
+closes the predicate-position and constant/variable consistency gate. The
+remaining open items are the parked Dzogchen corpus and deferred R3.2b branch
+sharing.
 
 ## The decision
 

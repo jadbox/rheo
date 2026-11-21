@@ -310,13 +310,12 @@ fn heldout_translator_metrics_and_engine_oracle_are_reported_separately() {
     }
     let mut program = String::from(
         "sort element.\n\
-         sort category.\n\
+         sort value.\n\
          sort context.\n\
-         sort content.\n\
          pred element(element).\n\
-         pred category(element, category).\n\
+         pred category(element, value).\n\
          pred context(element, context).\n\
-         pred content(element, content).\n\
+         pred content(element, value).\n\
          pred interactive_element(element).\n",
     );
     for subject in &subjects {

@@ -1,0 +1,9 @@
+% Valid: every constant and variable stays in its declared sort.
+sort agent.
+sort document.
+pred p(agent).
+pred q(document).
+fact @src("a") p(bob).
+fact @src("b") q(treaty).
+rule @src("r") p(?x) :- p(?x).
+query p(bob).

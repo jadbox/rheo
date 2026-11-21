@@ -1,0 +1,6 @@
+% Invalid: ?x is used as an agent in the head and a document in the body.
+sort agent.
+sort document.
+pred p(agent).
+pred q(document).
+rule @src("r") p(?x) :- q(?x).

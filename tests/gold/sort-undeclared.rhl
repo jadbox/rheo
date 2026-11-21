@@ -1,0 +1,4 @@
+% Invalid: predicate p uses a sort that is not declared.
+sort agent.
+pred p(ghost).
+fact @src("a") p(x).

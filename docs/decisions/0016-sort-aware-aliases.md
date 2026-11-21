@@ -52,3 +52,7 @@ The full suite is **64 unit + 62 integration**.
 - The remaining small R2 item is the real-text paraphrase corpus.
 - Stratified negation was implemented after this gate (`0018-stratified-negation.md`).
 - R3.2b full page sharing remains measured and deferred.
+
+- 0019 adds the broader declared-sort gate (predicate positions, constants,
+  variables). The alias gate remains for constants that are individually
+  single-sort.

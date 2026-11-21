@@ -29,6 +29,7 @@ not "the relevant sections".**
 - [`docs/decisions/0016-sort-aware-aliases.md`](./docs/decisions/0016-sort-aware-aliases.md) — the parser gate against disjoint-sort alias merges and its fixtures.
 - [`docs/decisions/0017-html5-paraphrase.md`](./docs/decisions/0017-html5-paraphrase.md) — the real-text HTML5 paraphrase corpus and its state/pointwise compaction gate.
 - [`docs/decisions/0018-stratified-negation.md`](./docs/decisions/0018-stratified-negation.md) — stratified negation-as-failure, strata validation, and the certificate absence check.
+- [`docs/decisions/0019-sort-validation.md`](./docs/decisions/0019-sort-validation.md) — declared-sort validation, the optional closed vocabulary, and the shared HTML5 value sort.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

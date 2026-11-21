@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 69 integration**
+A gate is a test with a recorded number. Current: **64 unit + 70 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -67,6 +67,7 @@ Minimum set:
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
 | `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/negation.rs` | Stratified NAF: fail-closed negation, lower-stratum ordering, negative-cycle rejection, safe-variable rejection, retraction, branch, `.rheom` absence check. |
+| `tests/sorts.rs` | Declared-sort validation: undeclared predicate sort, cross-sort constant, cross-sort variable; implicit-sort mode; valid fixture. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
@@ -360,6 +361,30 @@ and proof hashes match. The view is deferred materialization, not persistent
 page sharing; full page sharing is measured and deferred. See
 [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
 [`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+
+## Declared sorts (R0)
+
+`tests/sorts.rs` and the `tests/gold/sort-*.rhl` fixtures:
+
+```text
+$ rheo-llm tests/gold/sort-undeclared.rhl
+rheo-llm: ... predicate `p` uses undeclared sort `ghost`
+exit=3
+$ rheo-llm tests/gold/sort-constant.rhl
+rheo-llm: ... constant `bob` is used as sorts: agent, document
+exit=3
+$ rheo-llm tests/gold/sort-variable.rhl
+rheo-llm: ... variable `?x` is used as sorts: agent, document
+exit=3
+$ rheo-llm tests/gold/sort-valid.rhl --stats
+facts: 2 (observed 2, inferred 0, predicted 0)
+p(bob)  [observed @src("a")]
+```
+
+A program with no `sort` lines uses predicate argument names as implicit sorts;
+constant/variable consistency is still checked. The HTML5 category/content
+overlap uses a shared `value` sort. See
+[`decisions/0019-sort-validation.md`](./decisions/0019-sort-validation.md).
 
 ## Stratified negation (R1)
 

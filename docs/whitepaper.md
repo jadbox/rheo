@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, and stratified negation met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, and declared-sort validation met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -17,6 +17,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Path dependency on `rheo-algebra` | Implemented |
 | `.rhl` parser: sorts, predicates, facts, rules, queries | Implemented (R0 scaffold) |
 | Mandatory spans, strong negation in facts, stratified NAF, range restriction | Implemented |
+| Declared-sort validation | Implemented; closed sort vocabulary when declared; constant/variable consistency |
 | Stratified negation-as-failure | Implemented; negative cycles refused; lower-stratum absence; `.rheom` checker |
 | Proof DAG, tiers, CLI | Implemented (R1 scaffold) |
 | `valid ... .. ...` intervals and `--as-of` | Implemented |
@@ -224,6 +225,12 @@ Rules:
   Herbrand universe infinite and termination undecidable; reify events instead
   (`event(e1, sign, alice, treaty)`).
 - **Range-restricted.** Every head variable appears in a positive body literal.
+- **Declared sorts.** If any `sort` line is present, every predicate argument
+  sort must be declared. A constant is used in exactly one sort across facts,
+  assumptions, valids, rules, and queries; a rule variable cannot cross sorts.
+  A program with no `sort` lines uses predicate argument names as implicit
+  sorts. The HTML5 category/content overlap uses one shared `value` sort; sorts
+  are labels, not a disjoint runtime type lattice.
 - **Strong negation in facts** (`!p(...)`) for explicit contradiction. **No
   negative heads.** Stratified negation-as-failure is allowed in bodies when the
   predicate dependency graph has no negative cycle; a negative literal reads

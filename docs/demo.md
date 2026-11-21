@@ -21,10 +21,11 @@ with page spans, so the engine is tested independently of any translator.
 
 ```prolog
 sort element.
-sort category.
+sort value.
 
 pred element(element).
-pred category(element, category).
+pred category(element, value).
+pred content(element, value).
 pred interactive_element(element).
 pred contains(element, element).
 pred violates(element, element).

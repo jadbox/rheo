@@ -3,15 +3,14 @@
 % subsumed by the general form. Every clause cites the book's page span.
 sort element.
 sort attribute.
-sort category.
+sort value.
 sort context.
-sort content.
 
 pred element(element).
 pred attr(element, attribute).
-pred category(element, category).
+pred category(element, value).
 pred context(element, context).
-pred content(element, content).
+pred content(element, value).
 pred link_element(element).
 pred interactive_element(element).
 pred contains(element, element).

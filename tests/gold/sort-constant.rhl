@@ -1,0 +1,7 @@
+% Invalid: bob is used as an agent and as a document.
+sort agent.
+sort document.
+pred p(agent).
+pred q(document).
+fact @src("a") p(bob).
+fact @src("b") q(bob).
