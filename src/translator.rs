@@ -32,15 +32,17 @@ pub struct Clause {
     pub pred: String,
     pub args: Vec<String>,
     pub span: String,
-    /// `Observed` after admission; `Hypothesized` while a candidate.
-    pub tier: Tier,
-    pub basis: ClauseBasis,
+    /// Private: only [`admit`] may promote a candidate to `Observed`.
+    tier: Tier,
+    /// Private: the basis is fixed when the candidate is proposed.
+    basis: ClauseBasis,
 }
 
 impl Clause {
-    /// An admitted lexicon clause. `Observed` is the default for direct
-    /// construction; the translator uses [`Self::candidate`] for proposals.
-    pub fn new(pred: impl Into<String>, args: Vec<String>, span: impl Into<String>) -> Self {
+    /// An already-admitted clause. The translator uses [`Self::candidate`]
+    /// internally for proposals; `admit` is the only path from a candidate to
+    /// `Observed` outside this module.
+    pub fn admitted(pred: impl Into<String>, args: Vec<String>, span: impl Into<String>) -> Self {
         Self {
             pred: pred.into(),
             args,
@@ -50,7 +52,7 @@ impl Clause {
         }
     }
 
-    pub fn candidate(
+    fn candidate(
         pred: impl Into<String>,
         args: Vec<String>,
         span: impl Into<String>,
@@ -63,6 +65,14 @@ impl Clause {
             tier: Tier::Hypothesized,
             basis,
         }
+    }
+
+    pub fn tier(&self) -> Tier {
+        self.tier
+    }
+
+    pub fn basis(&self) -> &ClauseBasis {
+        &self.basis
     }
 
     /// Canonical identity without the span, for precision/recall comparisons.
@@ -1203,7 +1213,7 @@ mod tests {
         );
         assert_eq!(
             translation.clauses().unwrap(),
-            &[Clause::new(
+            &[Clause::admitted(
                 "category",
                 vec!["a".to_string(), "flow_content".to_string()],
                 "html5:p15"

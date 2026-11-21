@@ -17,7 +17,9 @@ not "the relevant sections".**
 - [`docs/decisions/0005-translator-gold.md`](./docs/decisions/0005-translator-gold.md) — the translator is exact, lexicon-driven, and measured on a 300-record gold; unknown terms refuse.
 - [`docs/decisions/0006-rheom-format.md`](./docs/decisions/0006-rheom-format.md) — `.rheom` v1, the independent checker, and the tamper model.
 - [`docs/decisions/0007-retrieval-lazy-falsified.md`](./docs/decisions/0007-retrieval-lazy-falsified.md) — R4.1: the table wins; lazy deleted; BM25/BFS are lab-only.
+- [`docs/brainstorming.md`](./docs/brainstorming.md) — the dialectical brainstorming method and the Carmack/Hiley profiles.
 - [`docs/brainstorming/2026-11-21-layer-plan.md`](./docs/brainstorming/2026-11-21-layer-plan.md) — the layer order: R4.2 encoding (met), then R6.1 evidence; R2/R3.2 conditional.
+- [`docs/brainstorming/2026-11-21-engine-review.md`](./docs/brainstorming/2026-11-21-engine-review.md) — engineering review: one join, one candidate, one ledger; P0/P2/P3/P4 open.
 - [`docs/decisions/0008-compact-encoding.md`](./docs/decisions/0008-compact-encoding.md) — the atom/string encoding that met the 50 MB gate.
 - [`docs/decisions/0009-heldout-translator.md`](./docs/decisions/0009-heldout-translator.md) — the held-out translator split, metrics, and R6.2 boundary.
 - [`docs/decisions/0010-unit-propagation.md`](./docs/decisions/0010-unit-propagation.md) — the ground-guard join plan, its 9.11× node gate, and the `Propagation::Off` reference.

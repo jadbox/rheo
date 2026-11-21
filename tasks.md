@@ -1067,6 +1067,40 @@ with the lexicon author's wording rather than the text.
 end-to-end oracle. The Dzogchen Introduction followed in `0032` and the
 continuum/two-stages slice in `0033`.
 
+## Engineering review follow-ups (2026-11-21)
+
+Method: [`docs/brainstorming.md`](./docs/brainstorming.md). Advisory review:
+[`docs/brainstorming/2026-11-21-engine-review.md`](./docs/brainstorming/2026-11-21-engine-review.md).
+One join, one candidate, one ledger.
+
+- [x] **P1 — Candidate vs admitted clause.** `Clause.tier` and `Clause.basis`
+  are private; `Clause::admitted` is the trusted constructor; `candidate` is
+  module-private; `admit` is the only path to `Observed`; accessors are
+  read-only. No answer or hash change; 171 tests green.
+- [ ] **P0 — One join kernel.** Factor the rule matcher shared by `reason.rs`
+  and `overlay.rs` over base/delta/composite fact indexes; delete the duplicate
+  `match_rule`. Gate: all state/pointwise/proof hashes equal; the 60-program,
+  1,732-answer differential stays green.
+- [ ] **P2 — Typed errors and invariants.** Add `EngineError`; return it from
+  evaluation/retraction; audit production `expect`s and convert invariant
+  violations to checked errors at the public boundary. Keep `ParseError`
+  separate.
+- [ ] **P3 — Shared gold/test harness.** Extract `tests/common/gold.rs` for the
+  repeated TSV loaders, scoring, page splits, and basis checks. Keep `tasks.md`
+  as the single gate-count ledger and link from docs.
+- [ ] **P4 — 100k benchmark before interning.** Measure parse/closure/query
+  p50/p95/p99 and peak RSS at 100k. First run: **199,999** complex facts,
+  peak RSS **477,252 KB**, parse **136 ms**, build **1,079 ms**; query
+  percentiles pending. Intern predicates/constants only if the measured budget
+  fails.
+- [ ] **Dzogchen withheld-vocabulary gate.** Replace another exact page split
+  with a real withheld-vocabulary split and a source-attested gate. Gate: zero
+  false accepts; withheld values are attested or refused; report recovery
+  separately from ablation safety.
+- [ ] **Role projection (conditional).** Expose a read-only support-role view
+  only when a query/test needs roles that the total-order `Tier` erases. Do not
+  build a five-role bilattice without a consumer.
+
 ## Dzogchen argument reconstruction (Introduction done; full window next)
 
 **Why.** The HTML5 corpus tests a technical lexicon. A Dzogchen text tests a

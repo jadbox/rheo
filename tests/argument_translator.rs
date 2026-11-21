@@ -38,7 +38,7 @@ fn load_gold() -> Vec<Record> {
                     .map(|atom| {
                         let atom = parse_atom(atom).expect("argument gold atom parses");
                         let ground = ground(&atom, &BTreeMap::new()).expect("gold atom is ground");
-                        Clause::new(ground.pred, ground.args, fields[2])
+                        Clause::admitted(ground.pred, ground.args, fields[2])
                     })
                     .collect()
             };
@@ -249,8 +249,8 @@ fn argument_translator_gold_and_engine_oracle() {
         clauses_total += actual.len();
         for clause in actual {
             assert_eq!(clause.span, record.span, "{} span", record.id);
-            assert_eq!(clause.tier, Tier::Observed, "{} tier", record.id);
-            assert_eq!(clause.basis, ClauseBasis::Lexicon, "{} basis", record.id);
+            assert_eq!(clause.tier(), Tier::Observed, "{} tier", record.id);
+            assert_eq!(clause.basis(), &ClauseBasis::Lexicon, "{} basis", record.id);
             spans += 1;
             translated.insert(clause.clone());
         }

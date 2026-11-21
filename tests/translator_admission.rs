@@ -31,15 +31,15 @@ fn exact_lexicon_candidate_is_hypothesized_until_admitted() {
     );
     let clauses = candidates.candidates().expect("candidates");
     assert_eq!(clauses.len(), 1);
-    assert_eq!(clauses[0].tier, Tier::Hypothesized);
-    assert_eq!(clauses[0].basis, ClauseBasis::Lexicon);
+    assert_eq!(clauses[0].tier(), Tier::Hypothesized);
+    assert_eq!(clauses[0].basis(), &ClauseBasis::Lexicon);
     assert!(candidates.clauses().is_none());
 
     let admitted = admit(&schema, &lexicon, None, candidates);
     let clauses = admitted.clauses().expect("admitted");
     assert_eq!(clauses.len(), 1);
-    assert_eq!(clauses[0].tier, Tier::Observed);
-    assert_eq!(clauses[0].basis, ClauseBasis::Lexicon);
+    assert_eq!(clauses[0].tier(), Tier::Observed);
+    assert_eq!(clauses[0].basis(), &ClauseBasis::Lexicon);
 }
 
 #[test]
@@ -57,8 +57,8 @@ fn proposal_is_a_candidate_and_the_gate_admits_it() {
     );
     let clauses = candidates.candidates().expect("candidate");
     assert_eq!(clauses.len(), 1);
-    assert_eq!(clauses[0].tier, Tier::Hypothesized);
-    match &clauses[0].basis {
+    assert_eq!(clauses[0].tier(), Tier::Hypothesized);
+    match clauses[0].basis() {
         ClauseBasis::Definitional {
             pred,
             constant,
@@ -77,7 +77,7 @@ fn proposal_is_a_candidate_and_the_gate_admits_it() {
     let admitted = admit(&schema, &lexicon, Some(&gate), candidates);
     let clauses = admitted.clauses().expect("admitted");
     assert_eq!(clauses.len(), 1);
-    assert_eq!(clauses[0].tier, Tier::Observed);
+    assert_eq!(clauses[0].tier(), Tier::Observed);
     assert_eq!(clauses[0].key(), "category(canvas,embedded_content)");
 }
 
@@ -124,6 +124,6 @@ fn direct_translation_still_returns_admitted_observed_clauses() {
     );
     let clauses = translation.clauses().expect("admitted");
     assert_eq!(clauses.len(), 1);
-    assert_eq!(clauses[0].tier, Tier::Observed);
-    assert_eq!(clauses[0].basis, ClauseBasis::Lexicon);
+    assert_eq!(clauses[0].tier(), Tier::Observed);
+    assert_eq!(clauses[0].basis(), &ClauseBasis::Lexicon);
 }

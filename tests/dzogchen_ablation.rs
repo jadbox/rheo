@@ -46,7 +46,7 @@ fn load_gold() -> Vec<Record> {
                     .map(|atom| {
                         let atom = parse_atom(atom).expect("ablation gold atom parses");
                         let ground = ground(&atom, &BTreeMap::new()).expect("gold atom is ground");
-                        Clause::new(ground.pred, ground.args, fields[2])
+                        Clause::admitted(ground.pred, ground.args, fields[2])
                     })
                     .collect()
             };
