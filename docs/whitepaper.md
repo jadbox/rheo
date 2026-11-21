@@ -218,11 +218,11 @@ Tier = Observed | Inferred | Predicted
 `Unknown`). The mapping is:
 
 ```text
-Observed | Mirrored                 -> Observed
-Inferred | NewInstance             -> Inferred
-Hypothesized                       -> Predicted
-Relit | Hybrid | Imported          -> Observed (with the detailed label kept)
-Unsupported | Unknown              -> no fact; the query abstains
+Observed | Mirrored              -> Observed
+Inferred | Relit | Hybrid        -> Inferred
+NewInstance | Hypothesized       -> Predicted
+Imported                         -> Observed (with the detailed label kept)
+Unsupported | Unknown            -> no fact; the query abstains
 ```
 
 `Stale` is residency, not provenance. It is separate from the tier, exactly as
