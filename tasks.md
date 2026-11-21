@@ -7,9 +7,9 @@
 into a cited plan, executes it in a sandbox, observes the effects, validates the
 plan, and folds successful traces into new action laws.
 
-**Plan state:** Phases A–I done; folded `.rheom`, model-proposed recipes,
-`--replace` admission, and symlink observations remain deferred. No open
-checkboxes.
+**Plan state:** Phases A–J done; folded `.rheom`, model-proposed recipes,
+`--replace` admission, PDF-to-`.rhl` generation, and symlink observations
+remain deferred. No open checkboxes.
 
 **Thesis.**
 
@@ -22,7 +22,7 @@ may propose; the gate and the proof decide.
 
 ## Baseline
 
-- **234 tests** (workspace), fmt/clippy/test green.
+- **249 tests** (workspace), fmt/clippy/test green.
 - `rheo-reason`: exact closure, proof DAG, `.rheom`, branches, intervals,
   scopes, fold view, decision-table optimizer.
 - `rheo-llm`: exact translator, admission, cited realizer, CLI.
@@ -372,6 +372,77 @@ Record: `docs/decisions/0057-checked-admission.md`. Design:
 command; an invalid or unplanned catalog is written; a duplicate observation
 silently overwrites.
 
+## Phase J — user-facing CLI (done)
+
+The CLI is the product surface for manual/book questions and audits. It now has
+a root wrapper, a real help surface, deterministic PDF extraction, and sharper
+input handling.
+
+- [x] `./rheo-llm` wrapper: resolve the repository root, honor
+      `RHEO_LLM_BIN`, support `RHEO_LLM_RELEASE=1`, and exec the binary.
+- [x] Help: grouped `--help`, `help [command]`, `--version`, examples, PDF
+      notes, and exit codes.
+- [x] `pdf` subcommand: invoke `scripts/pdf-to-text.sh`; support `--out`
+      (default `<input>.txt`, `-` for stdout), `--first`, `--last`, `--engine`,
+      `--dpi`, `--lang`, `--psm`, `--force-ocr`, `--json`, and
+      `RHEO_PDF_SCRIPT`.
+- [x] Robustness: repeatable `-p`; `--lexicon` requires `--say`; a `.pdf`
+      input suggests `rheo-llm pdf`; `--` ends options; clear dependency
+      errors.
+- [x] Tests: help/version; wrapper with `RHEO_LLM_BIN`; PDF forwarding with a
+      fake script; stdout, JSON, default output, and refusals; multiple
+      queries; PDF input suggestion.
+- [x] README: `rheo-llm` and `rheo-agent` examples side by side.
+- [x] Docs: whitepaper CLI boundary, decision 0058, testing, tasks.
+
+**Evidence.**
+
+```text
+$ ./rheo-llm --version
+rheo-llm 0.1.0
+$ ./rheo-llm help pdf
+usage: rheo-llm pdf <file.pdf> [options]
+...
+$ ./rheo-llm pdf spec.pdf --first 1 --last 1 --out /tmp/spec.txt
+engine=text pages=1..1 dpi=300 output=/tmp/spec.txt bytes=2146 elapsed=0s
+$ head -3 /tmp/spec.txt
+=== page 1 ===
+Hermes Kanban
+Multi-Agent Profile Collaboration for Hermes Agent
+$ ./rheo-llm pdf spec.pdf --engine tesseract --first 1 --last 1 --out /tmp/spec-ocr.txt
+rendering pages 1..1 at 300 DPI
+engine=tesseract pages=1..1 dpi=300 output=/tmp/spec-ocr.txt bytes=2159 elapsed=2s
+```
+
+```text
+$ ./rheo-llm pdf spec.pdf --first 1 --last 1 --out /tmp/spec.txt --json
+{"bytes":2146,"engine":"auto","first":1,"input":"...","last":1,"ok":true,
+ "output":"/tmp/spec.txt","report":"engine=text pages=1..1 ..."}
+```
+
+```text
+$ cargo test --test cli
+15 passed
+$ cargo test --workspace
+249 passed
+```
+
+**Gate:** `./rheo-llm --help` works from the repository root; `./rheo-llm pdf`
+on a real PDF emits page-marked text with the tesseract script; a missing
+script or dependency refuses clearly; existing tests stay green.
+
+**Falsifier:** the wrapper fails outside the root; PDF progress mixes with text;
+JSON is malformed; a query or existing test regresses; `--help` omits a
+supported command. Record: `docs/decisions/0058-cli.md`. Design:
+`docs/brainstorming/2026-11-21-cli.md`.
+
+- **Deferred:** PDF-to-`.rhl` candidate generation. Trigger: a book plus
+  lexicon pipeline that passes the translation gold.
+- **Deferred:** a `rheo-agent` wrapper. Trigger: a user needs the agent outside
+  a checkout.
+- **Deferred:** `--keep`/`--work-dir` in the PDF CLI. Trigger: a user needs OCR
+  page images; use the script directly for now.
+
 ## Definition of done
 
 A user can ask for a hello-world Rust project; the agent clarifies the name if
@@ -383,7 +454,7 @@ that predicts held-out tasks.
 **Status:** met for the project-setup, git, Python venv, and HTML5 Cookbook
 slices, with environment probes, an observed execution boundary, and checked
 admission. The ask → probe → plan → confirm → execute → validate → learn →
-admit → plan loop is working; 234 workspace tests pass.
+admit → plan loop is working; 249 workspace tests pass.
 
 ## Do not
 

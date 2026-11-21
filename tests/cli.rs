@@ -1,0 +1,291 @@
+//! CLI surface: wrapper, help, version, PDF delegation, and input guards.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const FAKE_PDF: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+out=""
+while (($#)); do
+    case "$1" in
+        --output) out=$2; shift 2 ;;
+        --first|--last|--engine|--dpi|--lang|--psm) shift 2 ;;
+        *) shift ;;
+    esac
+done
+[[ -n $out ]] || { echo "fake pdf: no output" >&2; exit 2; }
+printf '\f=== page 1 ===\nHello PDF\n' > "$out"
+echo "engine=text pages=1..1 dpi=300 output=$out bytes=18 elapsed=0s"
+"#;
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_rheo-llm")
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn temp(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("rheo-cli-{name}-{}", std::process::id()))
+}
+
+fn fake_pdf(root: &Path) -> PathBuf {
+    let path = root.join("fake-pdf.sh");
+    fs::write(&path, FAKE_PDF).expect("fake pdf script");
+    path
+}
+
+fn run_pdf(name: &str, extra: &[&str]) -> (std::process::Output, PathBuf) {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("cli temp");
+    let input = dir.join("input.pdf");
+    fs::write(&input, b"not a real pdf").expect("input pdf");
+    let script = fake_pdf(&dir);
+    let mut command = Command::new(binary());
+    command
+        .arg("pdf")
+        .arg(&input)
+        .env("RHEO_PDF_SCRIPT", &script);
+    command.args(extra);
+    let output = command.output().expect("pdf command");
+    (output, dir)
+}
+
+#[test]
+fn help_lists_commands_and_pdf() {
+    let output = Command::new(binary()).arg("--help").output().expect("help");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("rheo-llm 0.1.0"), "{stdout}");
+    assert!(stdout.contains("pdf         extract"), "{stdout}");
+    assert!(stdout.contains("help [command]"), "{stdout}");
+    assert!(stdout.contains("RHEO_PDF_SCRIPT"), "{stdout}");
+    assert!(stdout.contains("Exit codes"), "{stdout}");
+}
+
+#[test]
+fn version_and_help_pdf_work() {
+    let version = Command::new(binary())
+        .arg("--version")
+        .output()
+        .expect("version");
+    assert_eq!(version.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout).trim(),
+        "rheo-llm 0.1.0"
+    );
+
+    let pdf = Command::new(binary())
+        .args(["help", "pdf"])
+        .output()
+        .expect("help pdf");
+    let stdout = String::from_utf8_lossy(&pdf.stdout);
+    assert_eq!(pdf.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("usage: rheo-llm pdf"), "{stdout}");
+    assert!(stdout.contains("--first"), "{stdout}");
+
+    let unknown = Command::new(binary())
+        .args(["help", "nonsense"])
+        .output()
+        .expect("help unknown");
+    assert_eq!(unknown.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown command `nonsense`"));
+}
+
+#[test]
+fn wrapper_honors_rheo_llm_bin() {
+    let wrapper = root().join("rheo-llm");
+    let output = Command::new(wrapper)
+        .env("RHEO_LLM_BIN", binary())
+        .arg("--version")
+        .output()
+        .expect("wrapper");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "rheo-llm 0.1.0"
+    );
+}
+
+#[test]
+fn pdf_writes_text_and_json() {
+    let dir = temp("json");
+    let out = dir.join("out.txt");
+    let (output, dir) = run_pdf(
+        "json",
+        &[
+            "--out",
+            out.to_str().expect("utf8 path"),
+            "--first",
+            "1",
+            "--last",
+            "1",
+            "--json",
+        ],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"ok\":true"), "{stdout}");
+    assert!(stdout.contains("\"output\""), "{stdout}");
+    assert!(stdout.contains("\"report\""), "{stdout}");
+    let text = fs::read_to_string(&out).expect("pdf text");
+    assert!(text.contains("Hello PDF"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_stdout_is_text_only() {
+    let (output, dir) = run_pdf("stdout", &["--out", "-"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("Hello PDF"), "{stdout}");
+    assert!(!stdout.contains("engine=text"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_defaults_to_input_txt() {
+    let (output, dir) = run_pdf("default", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    let text = fs::read_to_string(dir.join("input.txt")).expect("default pdf text");
+    assert!(text.contains("Hello PDF"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_rejects_json_with_stdout() {
+    let (output, dir) = run_pdf("json-stdout", &["--out", "-", "--json"]);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used with `--out -`"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_rejects_unknown_engine() {
+    let (output, dir) = run_pdf("engine", &["--engine", "magic"]);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown engine `magic`"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_rejects_reversed_pages() {
+    let (output, dir) = run_pdf("pages", &["--first", "3", "--last", "2"]);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("must not be before `--first`"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_missing_script_refuses() {
+    let (_, dir) = run_pdf("missing-script", &[]);
+    let input = dir.join("input.pdf");
+    let output = Command::new(binary())
+        .arg("pdf")
+        .arg(&input)
+        .env("RHEO_PDF_SCRIPT", dir.join("missing.sh"))
+        .output()
+        .expect("missing script");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("PDF script not found"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pdf_input_suggests_the_pdf_subcommand() {
+    let dir = temp("suggestion");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("suggestion temp");
+    let input = dir.join("book.pdf");
+    fs::write(&input, b"not a real pdf").expect("book pdf");
+    let output = Command::new(binary())
+        .arg(&input)
+        .output()
+        .expect("pdf input");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("use `rheo-llm pdf"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn multiple_queries_are_answered() {
+    let output = Command::new(binary())
+        .arg(root().join("tests/gold/dzogchen-inner.rhl"))
+        .args([
+            "-p",
+            "holds(s_inner, c_ati_quintessence)",
+            "-p",
+            "holds(s_inner, c_maha_development)",
+        ])
+        .output()
+        .expect("multiple queries");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("holds(s_inner,c_ati_quintessence)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("holds(s_inner,c_maha_development)"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn lexicon_requires_say() {
+    let output = Command::new(binary())
+        .arg(root().join("examples/sign.rhl"))
+        .arg("--lexicon")
+        .arg(root().join("corpora/lexicon/argument.lex"))
+        .output()
+        .expect("lexicon guard");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires `--say`"));
+}
+
+#[test]
+fn pdf_json_error_is_parseable() {
+    let dir = temp("json-error");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("json error temp");
+    let input = dir.join("input.pdf");
+    fs::write(&input, b"not a real pdf").expect("input pdf");
+    let script = dir.join("fail.sh");
+    fs::write(&script, "#!/usr/bin/env bash\nexit 7\n").expect("failing script");
+    let out = dir.join("out.txt");
+    let output = Command::new(binary())
+        .arg("pdf")
+        .arg(&input)
+        .arg("--out")
+        .arg(&out)
+        .arg("--json")
+        .env("RHEO_PDF_SCRIPT", &script)
+        .output()
+        .expect("json error");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(3), "{stdout}");
+    assert!(stdout.contains("\"ok\":false"), "{stdout}");
+    assert!(stdout.contains("\"error\""), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn double_dash_ends_options() {
+    let output = Command::new(binary())
+        .arg("-p")
+        .arg("holds(s_inner, c_ati_quintessence)")
+        .arg("--")
+        .arg(root().join("tests/gold/dzogchen-inner.rhl"))
+        .output()
+        .expect("double dash");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("holds(s_inner,c_ati_quintessence)"),
+        "{stdout}"
+    );
+}

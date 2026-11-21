@@ -25,7 +25,10 @@ use rheo_reason::{
     Answer, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
 };
 use std::collections::BTreeMap;
-use std::process::ExitCode;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() -> ExitCode {
     match run() {
@@ -40,6 +43,12 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("help") => return help_command(&args[1..]),
+        Some("version") | Some("--version") | Some("-V") => {
+            print_version();
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("pdf") => return pdf_command(&args[1..]),
         Some("audit") => return audit_command(&args[1..]),
         Some("branch") => return branch_command(&args[1..]),
         Some("retract") => return retract_command(&args[1..]),
@@ -55,7 +64,7 @@ fn run() -> Result<ExitCode, String> {
     }
 
     let mut path: Option<String> = None;
-    let mut query: Option<String> = None;
+    let mut query_args: Vec<String> = Vec::new();
     let mut as_of_source: Option<String> = None;
     let mut stats = false;
     let mut json = false;
@@ -96,7 +105,7 @@ fn run() -> Result<ExitCode, String> {
                 let value = args
                     .get(index + 1)
                     .ok_or_else(|| "`-p` requires a query".to_string())?;
-                query = Some(value.clone());
+                query_args.push(value.clone());
                 index += 2;
             }
             "--as-of" => {
@@ -105,6 +114,15 @@ fn run() -> Result<ExitCode, String> {
                     .ok_or_else(|| "`--as-of` requires a span".to_string())?;
                 as_of_source = Some(value.clone());
                 index += 2;
+            }
+            "--" => {
+                for value in args.iter().skip(index + 1) {
+                    if path.is_some() {
+                        return Err("multiple input files".to_string());
+                    }
+                    path = Some(value.clone());
+                }
+                break;
             }
             value if value.starts_with('-') => {
                 return Err(format!("unknown option `{value}`"));
@@ -122,7 +140,15 @@ fn run() -> Result<ExitCode, String> {
     if say && json {
         return Err("`--say` supports text output only".to_string());
     }
+    if lexicon_path.is_some() && !say {
+        return Err("`--lexicon` requires `--say`".to_string());
+    }
     let path = path.ok_or_else(|| "missing input file; see --help".to_string())?;
+    if path.to_ascii_lowercase().ends_with(".pdf") {
+        return Err(format!(
+            "PDF input: use `rheo-llm pdf {path}` (see `rheo-llm pdf --help`)"
+        ));
+    }
     let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
     let knowledge = evaluate(&program)?;
@@ -150,8 +176,11 @@ fn run() -> Result<ExitCode, String> {
         usize::MAX
     };
 
-    let queries: Vec<GroundAtom> = if let Some(query) = query {
-        vec![ground_query(&query)?]
+    let queries: Vec<GroundAtom> = if !query_args.is_empty() {
+        query_args
+            .iter()
+            .map(|query| ground_query(query))
+            .collect::<Result<Vec<_>, _>>()?
     } else {
         let mut out = Vec::with_capacity(program.queries.len());
         for atom in &program.queries {
@@ -1069,14 +1098,370 @@ fn print_stats(knowledge: &Knowledge) {
     println!("proof hash: {:016x}", knowledge.proof_hash());
 }
 
-fn print_help() {
-    print!(
-        r#"rheo-llm — exact, provenance-native reasoning over a discourse complex
+fn print_version() {
+    println!("rheo-llm {}", env!("CARGO_PKG_VERSION"));
+}
 
+fn help_command(args: &[String]) -> Result<ExitCode, String> {
+    let Some(command) = args.first().map(String::as_str) else {
+        print_help();
+        return Ok(ExitCode::SUCCESS);
+    };
+    let help = vec!["--help".to_string()];
+    match command {
+        "help" | "query" => {
+            print_help();
+            Ok(ExitCode::SUCCESS)
+        }
+        "version" => {
+            print_version();
+            Ok(ExitCode::SUCCESS)
+        }
+        "pdf" => pdf_command(&help),
+        "audit" => audit_command(&help),
+        "branch" => branch_command(&help),
+        "retract" => retract_command(&help),
+        "rheom" => rheom_command(&help),
+        "check" => check_command(&help),
+        "plan" => plan_command(&help),
+        "fold" => fold_command(&help),
+        other => Err(format!("unknown command `{other}`; see --help")),
+    }
+}
+
+fn positive_number(value: &str, option: &str) -> Result<u32, String> {
+    let number: u32 = value
+        .parse()
+        .map_err(|_| format!("`{option}` requires a positive number"))?;
+    if number == 0 {
+        return Err(format!("`{option}` requires a positive number"));
+    }
+    Ok(number)
+}
+
+fn default_text_path(input: &str) -> PathBuf {
+    let path = Path::new(input);
+    if path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+    {
+        path.with_extension("txt")
+    } else {
+        PathBuf::from(format!("{input}.txt"))
+    }
+}
+
+fn temp_text_path() -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!("rheo-llm-pdf-{}-{nanos}.txt", std::process::id()))
+}
+
+fn pdf_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut input: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut first: Option<u32> = None;
+    let mut last: Option<u32> = None;
+    let mut engine = "auto".to_string();
+    let mut dpi: Option<u32> = None;
+    let mut lang: Option<String> = None;
+    let mut psm: Option<u32> = None;
+    let mut force_ocr = false;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_pdf_help();
+                return Ok(ExitCode::SUCCESS);
+            }
+            "-o" | "--out" => {
+                output = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--out` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--first" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--first` requires a page number".to_string())?;
+                first = Some(positive_number(value, "--first")?);
+                index += 2;
+            }
+            "--last" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--last` requires a page number".to_string())?;
+                last = Some(positive_number(value, "--last")?);
+                index += 2;
+            }
+            "--engine" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--engine` requires a name".to_string())?;
+                if !matches!(value.as_str(), "auto" | "text" | "tesseract" | "easyocr") {
+                    return Err(format!(
+                        "unknown engine `{value}`; expected auto, text, tesseract, or easyocr"
+                    ));
+                }
+                engine = value.clone();
+                index += 2;
+            }
+            "--dpi" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--dpi` requires a number".to_string())?;
+                dpi = Some(positive_number(value, "--dpi")?);
+                index += 2;
+            }
+            "--lang" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--lang` requires a language".to_string())?;
+                if value.is_empty() {
+                    return Err("`--lang` requires a language".to_string());
+                }
+                lang = Some(value.clone());
+                index += 2;
+            }
+            "--psm" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--psm` requires a number".to_string())?;
+                psm = Some(
+                    value
+                        .parse()
+                        .map_err(|_| "`--psm` requires a number".to_string())?,
+                );
+                index += 2;
+            }
+            "--force-ocr" => {
+                force_ocr = true;
+                index += 1;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--" => {
+                for value in args.iter().skip(index + 1) {
+                    if input.is_some() {
+                        return Err("`pdf` accepts one input file".to_string());
+                    }
+                    input = Some(value.clone());
+                }
+                break;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if input.is_some() {
+                    return Err("`pdf` accepts one input file".to_string());
+                }
+                input = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let input = input.ok_or_else(|| "`pdf` requires an input PDF; see --help".to_string())?;
+    if !Path::new(&input).is_file() {
+        return Err(format!("{input}: not a file"));
+    }
+    if first.is_some() && last.is_some() && last < first {
+        return Err("`--last` must not be before `--first`".to_string());
+    }
+    let output = output.unwrap_or_else(|| default_text_path(&input).to_string_lossy().into_owned());
+    if output != "-" && Path::new(&output) == Path::new(&input) {
+        return Err("output would overwrite the input".to_string());
+    }
+    if json && output == "-" {
+        return Err("`--json` cannot be used with `--out -`".to_string());
+    }
+    let to_stdout = output == "-";
+    let target = if to_stdout {
+        temp_text_path()
+    } else {
+        PathBuf::from(&output)
+    };
+    let script = std::env::var_os("RHEO_PDF_SCRIPT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/pdf-to-text.sh"));
+    if !script.is_file() {
+        return Err(format!(
+            "PDF script not found: {} (set RHEO_PDF_SCRIPT)",
+            script.display()
+        ));
+    }
+    let target_existed = target.exists();
+
+    let mut command = Command::new("bash");
+    command
+        .arg(&script)
+        .arg("--output")
+        .arg(&target)
+        .stderr(Stdio::inherit());
+    if let Some(first) = first {
+        command.arg("--first").arg(first.to_string());
+    }
+    if let Some(last) = last {
+        command.arg("--last").arg(last.to_string());
+    }
+    command.arg("--engine").arg(&engine);
+    if let Some(dpi) = dpi {
+        command.arg("--dpi").arg(dpi.to_string());
+    }
+    if let Some(lang) = &lang {
+        command.arg("--lang").arg(lang);
+    }
+    if let Some(psm) = psm {
+        command.arg("--psm").arg(psm.to_string());
+    }
+    if force_ocr {
+        command.arg("--force-ocr");
+    }
+    command.arg(&input);
+
+    if to_stdout {
+        command.stdout(Stdio::null());
+        let status = command
+            .status()
+            .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
+        if !status.success() {
+            let _ = std::fs::remove_file(&target);
+            return Err(format!("pdf-to-text.sh failed with {status}"));
+        }
+        let bytes = match std::fs::read(&target) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = std::fs::remove_file(&target);
+                return Err(format!("{}: {error}", target.display()));
+            }
+        };
+        let _ = std::fs::remove_file(&target);
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(&bytes)
+            .map_err(|error| format!("stdout: {error}"))?;
+        stdout.flush().map_err(|error| format!("stdout: {error}"))?;
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    if json {
+        command.stdout(Stdio::piped());
+        let result = command
+            .output()
+            .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
+        if !result.status.success() {
+            let error = format!("pdf-to-text.sh failed with {}", result.status);
+            if !target_existed {
+                let _ = std::fs::remove_file(&target);
+            }
+            println!(
+                "{}",
+                Json::object(vec![
+                    ("ok", Json::Bool(false)),
+                    ("input", Json::string(&input)),
+                    ("error", Json::string(error)),
+                ])
+                .render()
+            );
+            return Ok(ExitCode::from(3));
+        }
+        if !target.exists() {
+            return Err(format!(
+                "pdf-to-text.sh reported success but wrote no output: {}",
+                target.display()
+            ));
+        }
+        let report = String::from_utf8_lossy(&result.stdout).trim().to_string();
+        let bytes = std::fs::metadata(&target)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        println!(
+            "{}",
+            Json::object(vec![
+                ("ok", Json::Bool(true)),
+                ("input", Json::string(&input)),
+                ("output", Json::string(&output)),
+                ("bytes", Json::number(bytes)),
+                ("first", first.map_or(Json::Null, Json::number)),
+                ("last", last.map_or(Json::Null, Json::number)),
+                ("engine", Json::string(&engine)),
+                ("report", Json::string(report)),
+            ])
+            .render()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let status = command
+        .status()
+        .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
+    if !status.success() {
+        if !target_existed {
+            let _ = std::fs::remove_file(&target);
+        }
+        return Err(format!("pdf-to-text.sh failed with {status}"));
+    }
+    if !target.exists() {
+        return Err(format!(
+            "pdf-to-text.sh reported success but wrote no output: {}",
+            target.display()
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_pdf_help() {
+    print!(
+        r#"usage: rheo-llm pdf <file.pdf> [options]
+
+Extract page-marked text with scripts/pdf-to-text.sh. A PDF with a text layer
+uses pdftotext; an image-only scan uses Tesseract.
+
+options:
+  -o, --out FILE   Output text (default: <input>.txt); `-` prints to stdout
+      --first N     First PDF page, 1-based
+      --last N      Last PDF page, 1-based
+      --engine E    auto | text | tesseract | easyocr (default: auto)
+      --dpi N       OCR render resolution (default: 300)
+      --lang L      OCR language (default: eng)
+      --psm N       Tesseract page segmentation mode (default: 3)
+      --force-ocr   Ignore an existing text layer
+      --json        Report output path, bytes, and script summary
+  -h, --help        Show this help
+
+environment:
+  RHEO_PDF_SCRIPT   Alternate pdf-to-text.sh
+
+dependencies:
+  poppler (pdfinfo, pdftotext, pdftoppm), tesseract + tesseract-data-eng;
+  easyocr is optional.
+
+The output is page-marked text, not .rhl. Encode the relevant pages with a
+lexicon and schema before querying.
+"#
+    );
+}
+
+fn print_help() {
+    println!(
+        "rheo-llm {} — exact, provenance-native reasoning over a discourse complex",
+        env!("CARGO_PKG_VERSION")
+    );
+    print!(
+        r#"
 Usage:
-  rheo-llm <file.rhl> -p "<ground query>" [--json] [--proof]
+  rheo-llm <file.rhl> -p "<ground query>" [-p "<query>" ...] [--json] [--proof]
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
+  rheo-llm pdf <file.pdf> [options]
   rheo-llm audit <file.rhl> [--json]
   rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
@@ -1084,22 +1469,59 @@ Usage:
   rheo-llm check <file.rheom> [--json]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
+  rheo-llm help [command]
+  rheo-llm --version
+
+Commands:
+  (default)   answer ground queries from a .rhl program
+  pdf         extract page-marked text from a PDF (poppler/tesseract)
+  audit       verify the proof DAG and scan contradictions
+  branch      answer under a hypothesis
+  retract     remove a source span and re-derive
+  rheom       write a .rheom certificate
+  check       verify a .rheom certificate independently
+  plan        plan actions from a catalog
+  fold        render the fold view
 
 Options:
-  -p <query>     answer one ground query
+  -p <query>     answer a ground query; repeatable
   --as-of <span> answer at a discourse span
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output
   --proof        include rendered proofs in JSON output
   --say          emit a cited sentence from a proven atom
-  --lexicon      phrase lexicon for --say
+  --lexicon      phrase lexicon for --say (requires --say)
   --predicate    fold view: select a head predicate
   --goal         plan goal name
   --max-depth    plan search bound
   --assume       branch assumption (ground atom)
   --span         source label for the assumption or retraction
-  -o <path>      write the .rheom snapshot
+  -o <path>      write the .rheom snapshot or PDF text
+  --             end options for the default and pdf commands
   -h, --help     show this help
+  --version      print version
+
+Examples:
+  ./rheo-llm tests/gold/dzogchen-inner.rhl \
+      -p "holds(s_inner, c_ati_quintessence)"
+  ./rheo-llm tests/gold/dzogchen-inner.rhl \
+      -p "holds(s_inner, c_ati_quintessence)" --json --proof
+  ./rheo-llm examples/sign.rhl -p "sign(bob, treaty)" -p "sign(alice, treaty)"
+  ./rheo-llm examples/sign.rhl --stats
+  ./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
+  ./rheo-llm check /tmp/sign.rheom --json
+  ./rheo-llm pdf book.pdf --first 14 --last 26 --out book.txt
+  ./rheo-llm pdf book.pdf --first 1 --last 1 --out -   # text to stdout
+
+PDF:
+  `pdf` delegates to scripts/pdf-to-text.sh. The output is page-marked text,
+  not .rhl. Encode the relevant pages with a lexicon and schema before querying.
+  A missing script or OCR dependency is an explicit error.
+
+Environment:
+  RHEO_LLM_BIN       run this binary instead of cargo
+  RHEO_LLM_RELEASE   set to 1 to build and run with --release
+  RHEO_PDF_SCRIPT    alternate pdf-to-text.sh
 
 Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 "#

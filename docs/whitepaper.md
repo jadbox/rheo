@@ -1157,25 +1157,35 @@ the numeric baseline is deleted, not kept as decoration.
 v0.1:
 
 ```bash
-cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
-cargo run -- examples/sign.rhl --stats
-cargo run -- examples/contradiction.rhl
-cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
-cargo run -- audit examples/temporal.rhl --json
-cargo run -- retract examples/subsumption.rhl --span a
-cargo run -- branch tests/gold/html5-a.rhl --assume "contains(a, a)" --span branch -p "violates(a, a)" --proof
-cargo run -- retract tests/gold/html5-a.rhl --span html5:p15 --audit -p "link_element(a)"
-cargo run -- examples/branch.rhl --stats   # Hypothesized seeds and hypothetical derivations
-cargo run -- examples/sign.rhl -p "sign(bob, treaty)" --json --proof
-cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
-cargo run -- check /tmp/sign.rheom --json
-cargo run -- tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogchen-paths.lex -p "scoped_claim(a, c_five_paths, s_dzogchen)"
-cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p53
-cargo run -- tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p54
-cargo run -- tests/gold/rust-ownership.rhl --say --lexicon corpora/lexicon/rust-ownership.lex -p "rejected(s1, e_use_after_move)"
-cargo run -- fold tests/gold/dzogchen-paths.rhl --predicate scoped_claim
+./rheo-llm --help
+./rheo-llm --version
+./rheo-llm examples/sign.rhl -p "sign(bob, treaty)"
+./rheo-llm examples/sign.rhl --stats
+./rheo-llm examples/contradiction.rhl
+./rheo-llm examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
+./rheo-llm audit examples/temporal.rhl --json
+./rheo-llm retract examples/subsumption.rhl --span a
+./rheo-llm branch tests/gold/html5-a.rhl --assume "contains(a, a)" --span branch -p "violates(a, a)" --proof
+./rheo-llm retract tests/gold/html5-a.rhl --span html5:p15 --audit -p "link_element(a)"
+./rheo-llm examples/branch.rhl --stats   # Hypothesized seeds and hypothetical derivations
+./rheo-llm examples/sign.rhl -p "sign(bob, treaty)" --json --proof
+./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
+./rheo-llm check /tmp/sign.rheom --json
+./rheo-llm tests/gold/dzogchen-paths.rhl --say --lexicon corpora/lexicon/dzogchen-paths.lex -p "scoped_claim(a, c_five_paths, s_dzogchen)"
+./rheo-llm tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p53
+./rheo-llm tests/gold/dzogchen-death-temporal.rhl -p "alive(yogi)" --as-of dz:p54
+./rheo-llm tests/gold/rust-ownership.rhl --say --lexicon corpora/lexicon/rust-ownership.lex -p "rejected(s1, e_use_after_move)"
+./rheo-llm fold tests/gold/dzogchen-paths.rhl --predicate scoped_claim
+./rheo-llm pdf /path/to/book.pdf --first 14 --last 26 --out /tmp/book.txt
 scripts/bench.sh --facts 10000 --samples 1000
 ```
+
+The root `./rheo-llm` wrapper resolves the checkout, honors
+`RHEO_LLM_BIN`, and uses `RHEO_LLM_RELEASE=1` for a release build. `pdf`
+delegates to `scripts/pdf-to-text.sh`: poppler for a text layer, Tesseract for
+an image-only scan. The output is page-marked text, not `.rhl`; encoding still
+requires a lexicon and schema. `rheo-agent` remains a separate impure harness
+for action plans, sandbox execution, observations, and trace learning.
 
 Output is a proof tree with spans:
 
@@ -1198,9 +1208,10 @@ verifies one independently; `--json` is machine-readable and `--proof` adds
 rendered trees. `scripts/demo-audit.sh` runs the full `<a>` counterfactual
 audit: base proofs, unknown violation, branch, span retraction, audit, and a
 tampered-certificate rejection.
-`rheo-bench` emits machine, command, commit, hashes, and p50/p95/p99 timings. Planned:
-`whatif`, `ingest`, and a REPL. The REPL is cheap once the engine is exact; it
-is not the risk.
+`rheo-bench` emits machine, command, commit, hashes, and p50/p95/p99 timings.
+Implemented: the root wrapper, grouped help, `--version`, repeatable `-p`, and
+`pdf` extraction. Planned: `whatif`, a lexicon-driven `ingest`, and a REPL. The
+REPL is cheap once the engine is exact; it is not the risk.
 
 ---
 

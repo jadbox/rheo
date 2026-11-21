@@ -101,6 +101,7 @@ Minimum set:
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
 | `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, tool-probe inertness, and checked admission refusals. |
 | `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
+| `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
 | `tests/html5_video.rs` | HTML5 Cookbook Native Video recipe: 4-step plan (`mkdir`, `cd`, `write`, `grep`); base without `write_video` refuses; all steps cite `cookbook:p103`. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 33 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 49/49. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
@@ -908,6 +909,43 @@ rheo-agent: `--admit` and `--out` must be used together
 
 See
 [`decisions/0057-checked-admission.md`](./decisions/0057-checked-admission.md).
+
+### CLI (Phase J)
+
+The root wrapper runs the CLI from a checkout:
+
+```text
+$ ./rheo-llm --version
+rheo-llm 0.1.0
+$ ./rheo-llm help pdf
+usage: rheo-llm pdf <file.pdf> [options]
+...
+```
+
+`pdf` delegates to `scripts/pdf-to-text.sh`; the output is page-marked text:
+
+```text
+$ ./rheo-llm pdf spec.pdf --first 1 --last 1 --out /tmp/spec.txt
+engine=text pages=1..1 dpi=300 output=/tmp/spec.txt bytes=2146 elapsed=0s
+$ head -3 /tmp/spec.txt
+=== page 1 ===
+Hermes Kanban
+Multi-Agent Profile Collaboration for Hermes Agent
+$ ./rheo-llm pdf spec.pdf --engine tesseract --first 1 --last 1 --out /tmp/spec-ocr.txt
+rendering pages 1..1 at 300 DPI
+engine=tesseract pages=1..1 dpi=300 output=/tmp/spec-ocr.txt bytes=2159 elapsed=2s
+```
+
+`--out -` prints text only; JSON reports output, bytes, and the script summary:
+
+```text
+$ ./rheo-llm pdf spec.pdf --first 1 --last 1 --out /tmp/spec.txt --json
+{"bytes":2146,"engine":"auto","first":1,...,"ok":true,"report":"engine=text ..."}
+```
+
+The CLI tests use a fake `RHEO_PDF_SCRIPT` for deterministic wiring; the real
+script is measured separately. See
+[`decisions/0058-cli.md`](./decisions/0058-cli.md).
 
 ## Fold/unfold view (Phase 9)
 

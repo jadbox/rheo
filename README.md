@@ -225,6 +225,87 @@ sign(bob,treaty)  [inferred by rule #0 @src("ch2:p08")]
   unsigned(treaty)  [observed @src("ch1:p14")]
 ```
 
+## CLI
+
+`rheo-llm` is the static, proof-carrying surface: books, manuals, policy,
+certificates. `rheo-agent` is the impure harness: cited action plans, sandbox
+execution, observed effects, trace learning.
+
+### rheo-llm
+
+The root wrapper runs the CLI from this checkout:
+
+```bash
+./rheo-llm --help
+./rheo-llm --version
+
+# One ground query, with the proof root.
+./rheo-llm examples/sign.rhl -p "sign(bob, treaty)"
+
+# Repeatable queries; exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error.
+./rheo-llm examples/sign.rhl -p "sign(bob, treaty)" -p "sign(alice, treaty)"
+
+# Machine-readable results with rendered proofs.
+./rheo-llm tests/gold/dzogchen-inner.rhl \
+    -p "holds(s_inner, c_ati_quintessence)" --json --proof
+
+# Cited sentence from a lexicon.
+./rheo-llm tests/gold/dzogchen-inner.rhl \
+    -p "holds(s_inner, c_ati_quintessence)" \
+    --say --lexicon corpora/lexicon/dzogchen-inner.lex
+
+# Certificate and independent check.
+./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
+./rheo-llm check /tmp/sign.rheom --json
+
+# Hypothesis, retraction, and audit.
+./rheo-llm branch examples/branch.rhl --assume "q(bob)" -p "h(bob)"
+./rheo-llm retract examples/subsumption.rhl --span a
+./rheo-llm audit examples/temporal.rhl
+
+# PDF text extraction: page-marked text, not yet .rhl.
+./rheo-llm pdf /path/to/book.pdf --first 14 --last 26 --out /tmp/book.txt
+./rheo-llm pdf /path/to/book.pdf --first 1 --last 1 --out -   # stdout
+
+# Environment overrides.
+RHEO_LLM_RELEASE=1 ./rheo-llm --version
+RHEO_LLM_BIN=/path/to/rheo-llm ./rheo-llm --version
+RHEO_PDF_SCRIPT=/path/to/pdf-to-text.sh ./rheo-llm pdf book.pdf
+```
+
+`pdf` delegates to [`scripts/pdf-to-text.sh`](./scripts/pdf-to-text.sh):
+poppler for a text layer, Tesseract for an image-only scan. The page markers
+are the citation basis for later encoding; the command does not guess a
+lexicon or schema.
+
+### rheo-agent
+
+```bash
+cargo run -p rheo-agent -- --help
+
+# Cited plan.
+cargo run -p rheo-agent -- plan tests/gold/project-setup.rhl \
+    --goal init_rust_project
+
+# Plan, confirm, execute in a read-only-host workspace, observe.
+cargo run -p rheo-agent -- run tests/gold/project-setup.rhl \
+    --goal run_rust_project --root /tmp/rheo-hello --yes --trace /tmp/hello.trace
+
+# Natural-language request from the fixed intent set.
+cargo run -p rheo-agent -- ask "run a rust project called demo" \
+    --root /tmp/rheo-demo --yes
+
+# Learn an action law from traces, check admission, and plan with it.
+# Generate the three traces first with `run --trace`.
+cargo run -p rheo-agent -- learn /tmp/one.trace /tmp/two.trace \
+    --heldout /tmp/held.trace \
+    --admit tests/gold/python-base.rhl --out /tmp/python-learned.rhl \
+    --action venv_py --name py_demo --goal init_python_venv
+```
+
+See [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) for the CLI
+boundary.
+
 ## The fragment
 
 Function-free Datalog with mandatory spans:
@@ -288,6 +369,7 @@ src/bin/rheo-llm.rs
 src/bin/rheo-bench.rs  reproducible benchmark
 src/bin/rheo-retrieval.rs  retrieval measurement harness
 rheo-agent/        thin sandboxed harness over the planner
+rheo-llm          root wrapper for the CLI
 examples/          small .rhl programs
 tests/             integration tests and gold/held-out fixtures
 docs/              whitepaper, testing plan, philosophy, demo, decisions

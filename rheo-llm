@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Run the rheo-llm CLI from this checkout.
+#
+#   ./rheo-llm --help
+#   RHEO_LLM_RELEASE=1 ./rheo-llm --version
+#   RHEO_LLM_BIN=/path/to/rheo-llm ./rheo-llm ...
+#
+# The wrapper resolves its own directory, so it works from any cwd. It execs
+# the binary, so signals and exit codes pass through unchanged.
+set -euo pipefail
+
+resolve_root() {
+    local source=${BASH_SOURCE[0]}
+    local dir
+    while [[ -L $source ]]; do
+        dir=$(cd -P -- "$(dirname -- "$source")" && pwd)
+        source=$(readlink -- "$source")
+        [[ $source != /* ]] && source=$dir/$source
+    done
+    cd -P -- "$(dirname -- "$source")" && pwd
+}
+
+root=$(resolve_root)
+
+if [[ -n ${RHEO_LLM_BIN:-} ]]; then
+    if [[ ! -x $RHEO_LLM_BIN ]]; then
+        echo "rheo-llm: RHEO_LLM_BIN is not executable: $RHEO_LLM_BIN" >&2
+        exit 3
+    fi
+    exec "$RHEO_LLM_BIN" "$@"
+fi
+
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "rheo-llm: cargo not found; install Rust or set RHEO_LLM_BIN" >&2
+    exit 3
+fi
+
+if [[ ${RHEO_LLM_RELEASE:-0} == 1 ]]; then
+    exec cargo run --quiet --locked --release \
+        --manifest-path "$root/Cargo.toml" --bin rheo-llm -- "$@"
+fi
+
+exec cargo run --quiet --locked \
+    --manifest-path "$root/Cargo.toml" --bin rheo-llm -- "$@"

@@ -70,6 +70,7 @@ not "the relevant sections".**
 - [`docs/decisions/0055-environment-grounding.md`](./docs/decisions/0055-environment-grounding.md) — probes ground the initial state; empty root plans `cargo new`, occupied root plans `cargo init`; trace records probes; one bounded replan after failure; unknown kinds and absent tools refuse.
 - [`docs/decisions/0056-execution-boundary.md`](./docs/decisions/0056-execution-boundary.md) — read-only host, writable workspace, private `/dev`/`/proc`, no network; `cwd` is an observed effect; workspace-relative paths and safe tool probes.
 - [`docs/decisions/0057-checked-admission.md`](./docs/decisions/0057-checked-admission.md) — admission refuses existing actions, builds the candidate, and optionally plans `--goal`; duplicate command/observe/probe keys refuse.
+- [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) — root `./rheo-llm` wrapper, grouped help/version, repeatable `-p`, and `pdf` extraction through `scripts/pdf-to-text.sh`.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
