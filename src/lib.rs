@@ -15,6 +15,7 @@ pub mod compaction;
 pub mod complex;
 pub mod json;
 pub mod measure;
+mod overlay;
 pub mod proof;
 pub mod reason;
 pub mod retrieval;

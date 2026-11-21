@@ -18,7 +18,7 @@ hash comparable.
 4. Compare `state_hash`, `pointwise_hash`, and `proof_hash` with a full rebuild.
 
 This is **predicate-local**: the time saving is join/rule work, not memory. The
-unaffected facts are copied, not shared; R3.2b remains a separate question.
+unaffected facts are copied, not shared; `0024` later adds shared assumption pages.
 
 ## Canonical proof hash
 
@@ -70,6 +70,6 @@ pre-R3.1 snapshot would fail the hash check by construction.
 ## Consequences
 
 - R3.1 predicate-local rederive is met.
-- R3.2b full page sharing remains measured and deferred.
+- R3.2b was measured here; `0024` later implements it for monotone assumptions.
 - The next open items are sort-aware alias rejection and the parked Dzogchen
   corpus.

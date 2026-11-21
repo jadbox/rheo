@@ -21,10 +21,10 @@ not "the relevant sections".**
 - [`docs/decisions/0008-compact-encoding.md`](./docs/decisions/0008-compact-encoding.md) — the atom/string encoding that met the 50 MB gate.
 - [`docs/decisions/0009-heldout-translator.md`](./docs/decisions/0009-heldout-translator.md) — the held-out translator split, metrics, and R6.2 boundary.
 - [`docs/decisions/0010-unit-propagation.md`](./docs/decisions/0010-unit-propagation.md) — the ground-guard join plan, its 9.11× node gate, and the `Propagation::Off` reference.
-- [`docs/decisions/0011-lazy-branch-view.md`](./docs/decisions/0011-lazy-branch-view.md) — the lazy branch view: affected-predicate closure, 1.84 GiB → 4 KB held-branch memory, and the R3.2b boundary.
+- [`docs/decisions/0011-lazy-branch-view.md`](./docs/decisions/0011-lazy-branch-view.md) — the lazy branch view: affected-predicate closure and 1.84 GiB → 4 KB held-branch memory; 0024 adds shared assumption pages.
 - [`docs/decisions/0012-definitional-gate.md`](./docs/decisions/0012-definitional-gate.md) — the R6.2 deterministic proposer + source-attested gate and its 12/12 / 5-of-5 evidence.
 - [`docs/decisions/0013-model-proposer.md`](./docs/decisions/0013-model-proposer.md) — the frozen Qwen3VL-8B proposer, 12/12 proposal recall, and the gate boundary.
-- [`docs/decisions/0014-affected-branch-benchmark.md`](./docs/decisions/0014-affected-branch-benchmark.md) — the affected-all benchmark: 1.925 GB/100 branches, 84 ms/query, and the deferred R3.2b decision.
+- [`docs/decisions/0014-affected-branch-benchmark.md`](./docs/decisions/0014-affected-branch-benchmark.md) — the affected-all baseline: 1.925 GB/100 branches, 84 ms/query; 0024 later beats it with shared assumption pages.
 - [`docs/decisions/0015-predicate-local-rederive.md`](./docs/decisions/0015-predicate-local-rederive.md) — predicate-local retraction, the canonical structural proof hash, and the 23–27 ms p95.
 - [`docs/decisions/0016-sort-aware-aliases.md`](./docs/decisions/0016-sort-aware-aliases.md) — the parser gate against disjoint-sort alias merges and its fixtures.
 - [`docs/decisions/0017-html5-paraphrase.md`](./docs/decisions/0017-html5-paraphrase.md) — the real-text HTML5 paraphrase corpus and its state/pointwise compaction gate.
@@ -34,6 +34,7 @@ not "the relevant sections".**
 - [`docs/decisions/0021-schema-lines.md`](./docs/decisions/0021-schema-lines.md) — physical source lines for undeclared predicate/sort, arity, and unsafe negation.
 - [`docs/decisions/0022-r0-gold.md`](./docs/decisions/0022-r0-gold.md) — the 20-program R0 gold corpus, `.expected` format, and 28-query runner.
 - [`docs/decisions/0023-parser-refusals.md`](./docs/decisions/0023-parser-refusals.md) — 51 refusal cases over 47 `ParseError` sites, with a count tripwire.
+- [`docs/decisions/0024-shared-branch-pages.md`](./docs/decisions/0024-shared-branch-pages.md) — R3.2b shared assumption pages: 1.946 GB → 0–4 KB, 40.2× peak, exact hashes.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

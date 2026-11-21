@@ -109,6 +109,7 @@ each, and keep them alive. If that costs the snapshot, R3.2b has its consumer.
 - An unaffected query that changes under a branch: the affected closure is
   wrong.
 - 100 affected queries held simultaneously cost the snapshot: R3.2b is needed.
+  (This trigger fired and `0024` met it for positive assumptions.)
 - R6.2 cannot cover definitionally supported held-out records without false
   accepts: the closed lexicon is the honest scope.
 
@@ -131,6 +132,6 @@ authority for a new constant.
 The falsifier was run: 100 branches, affected query on each. `view-affected`
 cost **1,924,912 KB** vs the snapshot's **1,924,780 KB** (+0.007%), and the
 query p50 is **84.1 ms** vs **6.8 µs**. The lazy view converges to the snapshot
-when every branch is used; persistent page sharing is measured and deferred
+when every branch is used; persistent page sharing was measured and deferred here and is met in `0024`
 until a product path holds many affected branches. See
 [`../decisions/0014-affected-branch-benchmark.md`](../decisions/0014-affected-branch-benchmark.md).

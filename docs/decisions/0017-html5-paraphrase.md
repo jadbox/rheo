@@ -55,5 +55,5 @@ corpus remains the 2.50–3.33× ratio fixture.
 - R2 real-text paraphrase corpus is met.
 - R2's remaining open items are none; stratified negation is implemented in
   `0018-stratified-negation.md`.
-- R3.2b full page sharing remains measured and deferred.
+- R3.2b was measured here; `0024` later implements it for monotone assumptions.
 - The Dzogchen corpus remains parked.

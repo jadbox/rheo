@@ -33,7 +33,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **64 unit + 75 integration**
+A gate is a test with a recorded number. Current: **64 unit + 81 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -60,6 +60,7 @@ Minimum set:
 | `tests/subsumption.rs` | Pointwise closure equality, exact interval divergence, span retention, incomparable-rule control. |
 | `tests/retraction.rs` | Predicate-local rederive: from-scratch state/pointwise/proof equality, only-support removal, CLI span retraction, 100 retractions on 10k (p95 gate). |
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction, and the lazy `BranchView`: affected-predicate closure, unaffected fast path, one-shot materialization, transitive downstream predicates. |
+| `tests/branch_shared.rs` | R3.2b shared pages: 60 assumption branches vs full rebuild (state/pointwise/proof/count), certificate verify/render, base proof reuse, duplicate assumption, open query, contradiction, and retraction/negation fallbacks. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
@@ -343,28 +344,35 @@ differ while the certificate stays valid. See
 `tests/branch.rs` covers the functional snapshot and the lazy `BranchView`. The
 view borrows the base, stores the delta, and computes the transitive
 affected-predicate closure. An unaffected query must answer from the base
-without materializing; an affected query materializes once and matches the
-snapshot's state, pointwise, and proof hashes.
+without materializing. A positive-assumption affected query uses shared pages;
+a retraction materializes the snapshot. Both must match the snapshot's state,
+pointwise, and proof hashes.
 
-`scripts/branch-bench.sh 10000 assume "snapshot view"` measures 100 held
-branches on a 20,000-fact base. The `snapshot-affected` and `view-affected`
-modes query an affected fact on every held branch:
+`scripts/branch-bench.sh 10000 assume` measures 100 held branches on a
+20,000-fact base. The `snapshot-affected` and `view-affected` modes query an
+affected fact on every held branch. Three release runs, medians:
 
-| 100 branches | Snapshot | View |
+| 100 branches | Snapshot | Shared view |
 |---|---:|---:|
-| live RSS overhead | **1,924,780 KB** | **4 KB** |
-| creation p50 | 81.7 ms | **0.179 µs** |
-| unaffected fast-path | — | **100/100** |
-| materialized | 100 | 1 |
-| one materialization | 81.7 ms | **20,552 KB / 90.9 ms** |
+| live RSS overhead | **1,946,032 KB** | **0–16 KB** |
+| peak RSS | **1,991,800 KB** | **49,192 KB** |
+| creation p50 | 82.13 ms | **0.122 µs** |
+| affected query p50 | 3.593 µs | 4.562 µs |
+| time to first affected answer | 82.13 ms | **4.68 µs** |
+| shared / materialized | 0 / 100 | **100 / 0** |
 | last state / proof hash | exact | exact |
 
-At 100 affected branches, `view-affected` is **1,924,912 KB** vs the snapshot's
-**1,924,780 KB** (+0.007%), with query p50 **84.1 ms** vs **6.8 µs**; the state
-and proof hashes match. The view is deferred materialization, not persistent
-page sharing; full page sharing is measured and deferred. See
-[`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
-[`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+Peak RSS falls **40.5×**, creation **~673,000×**, and time to a first affected
+answer **~17,500×**. The warm affected lookup is 27% slower because it resolves
+the delta first. Every run ends on state `458f7a2f2149fdd4`, proof
+`54895b4eb2571b04`, **20,002** facts and proof nodes. The unaffected `view` run
+still holds 100 branches for **0–16 KB**, answers **100/100** from the base, and
+pays one full materialization **20,908 KB / 72.8 ms**.
+
+Retraction, negative assumptions, and stratified negation stay on the snapshot:
+the measured `view-affected --kind retract` run is **1,922,928 KB / 79.2 ms**.
+See [`decisions/0024-shared-branch-pages.md`](./decisions/0024-shared-branch-pages.md)
+and [`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md).
 
 ## Parser refusals (R0)
 

@@ -82,5 +82,5 @@ distance, or model vote is consulted.
 - R6.2 deterministic slice is met; the model proposer is measured in `0013-model-proposer.md`.
 - The R6.1 closed translator is unchanged; its 300-record and held-out tests
   remain the regression contract.
-- R3.2b full page sharing remains conditional.
+- R3.2b was conditional here; `0024` later implements it for monotone assumptions.
 - R6.2 model follow-up: `0013-model-proposer.md`.

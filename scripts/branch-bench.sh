@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure the functional branch snapshot at 0, 1, 10, and 100 branches.
+# Measure the functional snapshot and shared branch view at 0, 1, 10, and 100 branches.
 # Each count runs in its own process so VmHWM/VmRSS are comparable.
 set -euo pipefail
 cd "$(dirname "$0")/.."

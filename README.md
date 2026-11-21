@@ -16,13 +16,14 @@ with the broad query/truth harness. R6.1 held-out translation is measured:
 **P=R=F1=1.0000** on 70 covered atoms, **57/57** refusals, **70/70** spans, and
 **55/55** engine oracle clauses. R2 unit propagation is measured: **132** guards,
 join nodes **19,283 → 2,117 (9.11×)**, pointwise/state equal, **67/67** proof
-steps. R3.2's first slice is the lazy `BranchView`: 100 held branches drop from
-**1.84 GiB to 4 KB** at identical state/proof hashes, with one materialization
-at **20.5 MB / 90.9 ms**. R6.2's deterministic gate and local Qwen3VL-8B
-proposer each cover the **12/12** previously uncovered records with **5/5**
-undefined refusals and gate P/R **1.0000**. R3.2b full page sharing is measured
-and deferred: 100 affected branches cost **1.925 GB** at **84 ms/query**, while
-the one-at-a-time audit does not need it. Predicate-local retraction is
+steps. R3.2's lazy `BranchView` drops 100 held branches from **1.84 GiB to 4 KB** at
+identical state/proof hashes. R3.2b shared assumption pages cut 100 affected
+branches from **1.946 GB / 82.13 ms** per branch to **0–16 KB / 0.122 µs**
+creation, with peak RSS **40.5×** lower and state/pointwise/proof hashes equal
+to a full rebuild; retraction and negation stay on the snapshot. R6.2's
+deterministic gate and local Qwen3VL-8B proposer each cover the **12/12**
+previously uncovered records with **5/5** undefined refusals and gate P/R
+**1.0000**. Predicate-local retraction is
 measured: 100 retractions on 10k **p95 23–27 ms across runs**, with state/pointwise/proof
 hashes equal to a full rebuild. Sort-aware aliases refuse disjoint-sort merges
 at parse time. The real-text HTML5 paraphrase corpus preserves state/pointwise

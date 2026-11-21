@@ -8,8 +8,9 @@
 //! `snapshot` is the current materialized branch (`Knowledge::branch`).
 //! `view` is `BranchView`: it holds only the delta until a query touches an
 //! affected predicate. `label(n0)` is the unaffected fast-path probe.
-//! `snapshot-affected` and `view-affected` query an affected fact on every
-//! held branch; this measures the R3.2b persistent-sharing trigger.
+//! `snapshot-affected` queries an affected fact on every fully materialized
+//! branch; `view-affected` uses the shared assumption overlay. The pair
+//! measures the R3.2b page-sharing win and checks exact hashes.
 
 use rheo_llm::json::Json;
 use rheo_llm::measure::{current_rss_kb, git_commit, machine_json, peak_rss_kb, percentile};
@@ -49,6 +50,7 @@ struct Outcome {
     check: String,
     check_tier: String,
     materialized: usize,
+    shared: usize,
     fast_path_queries: usize,
 }
 
@@ -169,6 +171,7 @@ fn run() -> Result<(), String> {
         ("facts", Json::number(facts)),
         ("branches", Json::number(branches)),
         ("materialized", Json::number(outcome.materialized)),
+        ("shared", Json::number(outcome.shared)),
         ("fast_path_queries", Json::number(outcome.fast_path_queries)),
         ("base_facts", Json::number(base_facts)),
         ("base_proof_nodes", Json::number(base_proofs)),
@@ -299,6 +302,7 @@ fn view(base: &Knowledge, kind: Kind, branches: usize) -> Result<Outcome, String
     outcome.samples = samples;
     outcome.materialize = materialize;
     outcome.materialized = held.iter().filter(|view| view.is_materialized()).count();
+    outcome.shared = held.iter().filter(|view| view.is_shared()).count();
     outcome.fast_path_queries = fast_path_queries;
     outcome.total_rss = total_rss;
     outcome.materialized_rss = materialized_rss;
@@ -358,7 +362,7 @@ fn view_affected(base: &Knowledge, kind: Kind, branches: usize) -> Result<Outcom
         held.push(view);
     }
     let mut outcome = match (kind, held.last()) {
-        (Kind::Assume, Some(view)) => check_assume(view.materialize()?, branches)?,
+        (Kind::Assume, Some(view)) => check_view_assume(view, branches)?,
         (Kind::Retract, Some(view)) => check_retract(view.materialize()?, branches)?,
         (_, None) => base_outcome(base),
     };
@@ -366,6 +370,7 @@ fn view_affected(base: &Knowledge, kind: Kind, branches: usize) -> Result<Outcom
     outcome.queries = queries;
     outcome.materialize = outcome.queries.last().copied().unwrap_or_default();
     outcome.materialized = held.iter().filter(|view| view.is_materialized()).count();
+    outcome.shared = held.iter().filter(|view| view.is_shared()).count();
     outcome.total_rss = current_rss_kb();
     outcome.materialized_rss = outcome.total_rss;
     outcome.materialize_kb = 0;
@@ -410,6 +415,7 @@ fn base_outcome(base: &Knowledge) -> Outcome {
         check: "none".to_string(),
         check_tier: "none".to_string(),
         materialized: 0,
+        shared: 0,
         fast_path_queries: 0,
     }
 }
@@ -427,6 +433,43 @@ fn check_assume(knowledge: &Knowledge, branches: usize) -> Result<Outcome, Strin
     outcome.check = query.key();
     outcome.check_tier = tier.label().to_string();
     Ok(outcome)
+}
+
+fn check_view_assume(view: &BranchView<'_>, branches: usize) -> Result<Outcome, String> {
+    let query = atom("two_hop", &[format!("x{}", branches - 1), "n1".to_string()]);
+    let tier = match view.answer(&query)? {
+        Answer::Proven { tier, .. } => tier,
+        other => return Err(format!("{} is not proven: {other:?}", query.key())),
+    };
+    if tier != Tier::Predicted {
+        return Err(format!("{} is {tier:?}, expected Predicted", query.key()));
+    }
+    view.verify_shared()?;
+    let mut outcome = base_outcome_view(view)?;
+    outcome.check = query.key();
+    outcome.check_tier = tier.label().to_string();
+    Ok(outcome)
+}
+
+fn base_outcome_view(view: &BranchView<'_>) -> Result<Outcome, String> {
+    Ok(Outcome {
+        samples: Vec::new(),
+        queries: Vec::new(),
+        materialize: Duration::ZERO,
+        total_rss: 0,
+        materialized_rss: 0,
+        materialize_kb: 0,
+        peak_rss: 0,
+        last_state_hash: view.state_hash()?,
+        last_proof_hash: view.proof_hash()?,
+        last_facts: view.fact_count()?,
+        last_proof_nodes: view.proof_count()?,
+        check: "none".to_string(),
+        check_tier: "none".to_string(),
+        materialized: 0,
+        shared: 0,
+        fast_path_queries: 0,
+    })
 }
 
 fn check_retract(knowledge: &Knowledge, branches: usize) -> Result<Outcome, String> {

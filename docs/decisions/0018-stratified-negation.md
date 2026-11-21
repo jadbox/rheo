@@ -90,5 +90,5 @@ exit=1
 
 - Stratified negation-as-failure is met; the parser no longer refuses it.
 - Negative heads remain refused; aggregates and defaults remain out of scope.
-- R3.2b full page sharing remains measured and deferred.
+- R3.2b was measured here; `0024` later implements it for monotone assumptions.
 - The Dzogchen corpus remains parked.

@@ -75,10 +75,9 @@ This is **deferred materialization**, not persistent page sharing:
 - an affected query still materializes a full 20 MB branch and pays ~90 ms;
 - 100 simultaneously held **affected** branches return to the snapshot cost.
 
-R3.2b (base+overlay fact/proof pages) remains conditional on a benchmark that
-shows many affected branches live at once. Until then the view is the right
-trade: it removes the cost that the audit does not need and keeps the cost it
-does need at the point of use.
+R3.2b (base+overlay fact/proof pages) remained conditional on a benchmark that
+shows many affected branches live at once. `0024` now implements it for positive
+assumption branches; retraction and negation keep this snapshot path.
 
 ## Falsifiers
 

@@ -61,4 +61,4 @@ The test asserts both `ParseError::line` and the rendered `line N:` prefix.
 
 - R0 schema-error line numbers are met.
 - R0 is met; parser-refusal coverage is recorded in `0023`.
-- R3.2b remains measured and deferred; the Dzogchen corpus remains parked.
+- R3.2b was measured here; `0024` later implements it for monotone assumptions. The Dzogchen corpus remains parked.

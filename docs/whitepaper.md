@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -38,17 +38,17 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | `.rheom` certificate round-trip | Implemented (R7); byte-identical, tamper-tested |
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, predicate-local rederive | Implemented (R3.1); 100×10k p95 **23–27 ms across runs**; state/pointwise/proof equal a full rebuild |
-| Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView`) |
-| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **122 tests** |
-| Persistent branch page sharing | First slice: lazy view; full sharing **measured and deferred** (R3.2b) |
+| Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView` + shared assumption pages) |
+| Counterfactual audit demo | Implemented end-to-end; `branch`, `retract --audit`, `audit`, `check`; **145 tests** |
+| Persistent branch page sharing | **Implemented for positive assumptions** (R3.2b); retraction and negation stay on the snapshot |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Translator (held-out, 287 records) | **P = R = F1 = 1.0000** on 70 covered atoms; 57/57 refusals; 70/70 spans; engine 55/55 |
 | Translator (R6.2 definitional gate, 12 uncovered) | **12/12** proposals accepted; exact **12/12**, P=R=F1=1.0000; 5/5 undefined refusals; 106/106 spans; gate P/R 1.0000 |
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
-| Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.5 MB / 90.9 ms**; state/proof equal to the snapshot |
-| Affected branches, 100 held | snapshot **1,924,780 KB**; view-affected **1,924,912 KB** (+0.007%); query **6.8 µs** vs **84.1 ms**; state/proof equal |
+| Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.9 MB / 72.8 ms**; state/proof equal to the snapshot |
+| Affected branches, 100 held | snapshot **1.946 GB**, peak **1.99 GB**, **82.13 ms**/branch; shared **0–16 KB**, peak **49.2 MB**, creation **0.122 µs**, first query **4.562 µs**; state/pointwise/proof equal |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 | 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
@@ -63,12 +63,13 @@ as a regression contract, plus the R6.2 deterministic gate and local-model
 proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). The **form** layer is met: R2 unit propagation lifts
 132 ground observed guards from 35 rules and cuts join nodes **19,283 → 2,117
 (9.11×)** at equal pointwise and state hashes; the real-text HTML5 paraphrase
-corpus preserves state/pointwise under compaction. **Order** has its first measured
-slice: `BranchView` holds 100 branches for **4 KB** instead of **1.84 GiB**, at
-identical state and proof hashes, and pays the **20.5 MB / 90.9 ms** closure only
-when an affected branch is used. Full page sharing (R3.2b) is **measured and
-deferred**: 100 affected branches converge the view to **1.925 GB** at
-**84 ms/query**, and the one-at-a-time audit does not need it. The next evidence
+corpus preserves state/pointwise under compaction. **Order** is met. `BranchView` holds 100
+branches for **4 KB** instead of **1.84 GiB**, at identical state and proof
+hashes. R3.2b adds shared assumption pages: 100 affected branches cost
+**0–16 KB** live and **49.2 MB** peak instead of **1.946 GB / 1.99 GB**, with
+creation **82.13 ms → 0.122 µs** and the first affected query at **4.562 µs**;
+state, pointwise, and proof hashes equal a full rebuild. Retraction and
+stratified negation stay on the snapshot. The next evidence
 step is a harder translator corpus, where the model must beat the deterministic
 proposer rather than match it. No new projection or retrieval
 path enters the default without a measured win. The argument is in
@@ -467,32 +468,42 @@ copy-on-write in semantics, not persistent page sharing.
 
 The lazy slice is `BranchView<'a>`. It borrows the immutable base, stores the
 delta, and computes the transitive affected-predicate closure. An unaffected
-query answers from the base without allocating a branch closure; an affected
-query materializes the full snapshot once. The borrow makes the base the shared
-present by construction. This is a deferral, not page sharing: one affected
-branch still costs a full closure.
+query answers from the base without allocating a branch closure.
+
+For **positive assumptions over positive rules**, an affected query uses shared
+pages: the base keeps its fact and proof pages, and the branch stores only the
+delta facts and appended proof nodes. Overlay node ids are virtual (base first,
+then local), so a base premise and a branch premise resolve in one proof. The
+matcher drives each rule join from the delta and resolves other literals through
+the base or delta index. Answers, open queries, contradictions, state,
+pointwise, and proof hashes merge the two. The base is borrowed immutably, so
+shared pages cannot alias mutable state. `BranchView::materialize()` still
+builds the full snapshot for callers that need one.
+
+Retractions, negative assumptions, and stratified negation stay on the full
+snapshot path: removal and absence repair need tombstones and rederivation,
+which R3.2b does not attempt.
 
 **Gate.** Branch state/pointwise/proof hashes equal a snapshot rebuild; the base
 is unchanged; no branch-only fact is labelled Observed; a retraction matches a
 rebuild. The view must answer an unaffected predicate from the base without
 materializing, and must never answer an affected predicate from the base.
 
-**Affected-all.** When every held branch is queried on an affected fact, the
-view materializes all of them: 100 branches cost **1,924,912 KB** vs
-**1,924,780 KB** for the snapshot (+0.007%), and the query p50 is **84.1 ms** vs
-**6.8 µs**. The lazy saving is a deferral, not sharing. R3.2b full page sharing
-is therefore **measured and deferred**: it is justified only if a product path
-holds many affected branches; the audit judges one at a time. See
-[`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
+**Affected-all.** Three release runs, 100 held assumption branches on a
+20,000-fact base:
 
-**Measured.** On a 20,000-fact base, 100 held branches:
-snapshot **1,924,780 KB** overhead, **19,248 KB/branch**, **81.7 ms** creation;
-view **4 KB** total overhead, **0.179 µs**/view, **100/100** unaffected
-fast-path queries, one materialization **20,552 KB / 90.9 ms**. Last state
-`458f7a2f2149fdd4` and proof `3f6c39850640f3bf` are identical in both modes.
-See [`../tests/branch.rs`](../tests/branch.rs),
-[`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md), and
-[`brainstorming/2026-11-21-branch-view.md`](./brainstorming/2026-11-21-branch-view.md).
+| Mode | Live overhead | Peak RSS | Creation p50 | First affected query p50 |
+|---|---:|---:|---:|---:|
+| snapshot-affected | 1,946,032 KB | 1,991,800 KB | 82.13 ms | 3.593 µs |
+| shared view-affected | **0–16 KB** | **49,192 KB** | **0.122 µs** | **4.562 µs** |
+
+Peak RSS falls **40.5×**, creation **~673,000×**, and time to an affected answer
+**~17,500×**. A warm affected lookup is 27% slower because it resolves the delta
+first; it removes the 82 ms materialization that dominated the pattern. Every
+run ends on state `458f7a2f2149fdd4`, proof `54895b4eb2571b04`, **20,002** facts
+and proof nodes. See
+[`decisions/0024-shared-branch-pages.md`](./decisions/0024-shared-branch-pages.md)
+and [`../tests/branch_shared.rs`](../tests/branch_shared.rs).
 
 ### Entity merge (term aliases)
 

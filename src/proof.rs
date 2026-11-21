@@ -318,52 +318,71 @@ impl ProofGraph {
     /// final hash. A local rederive and a full rebuild compare equal when they
     /// carry the same proof structure.
     pub fn proof_hash(&self) -> u64 {
+        combine_hashes(self.node_hashes())
+    }
+
+    /// Per-node structural hashes in topological order. A branch overlay can
+    /// reuse the base hashes and hash only its appended nodes.
+    pub(crate) fn node_hashes(&self) -> Vec<u64> {
         let mut hashes = Vec::with_capacity(self.nodes.len());
         for node in &self.nodes {
-            let mut bytes = Vec::new();
-            bytes.extend_from_slice(node.atom.key().as_bytes());
-            bytes.push(0);
-            bytes.push(node.tier as u8);
-            bytes.extend_from_slice(node.interval.start.source.as_bytes());
-            bytes.push(0);
-            match &node.interval.end {
-                Some(end) => {
-                    bytes.extend_from_slice(end.source.as_bytes());
-                    bytes.push(0);
-                }
-                None => bytes.push(1),
-            }
-            match &node.support {
-                Support::Fact(span) => {
-                    bytes.push(b'F');
-                    bytes.extend_from_slice(span.source.as_bytes());
-                }
-                Support::Rule {
-                    rule,
-                    premises,
-                    span,
-                } => {
-                    bytes.push(b'R');
-                    bytes.extend_from_slice(&rule.to_le_bytes());
-                    let mut premise_hashes: Vec<u64> =
-                        premises.iter().map(|premise| hashes[*premise]).collect();
-                    premise_hashes.sort_unstable();
-                    for hash in premise_hashes {
-                        bytes.extend_from_slice(&hash.to_le_bytes());
-                    }
-                    bytes.extend_from_slice(span.source.as_bytes());
-                }
-            }
-            bytes.push(0);
-            hashes.push(fnv1a64(&bytes));
+            hashes.push(hash_node(node, |premise| hashes[premise]));
         }
-        hashes.sort_unstable();
-        let mut bytes = Vec::with_capacity(hashes.len() * 8);
-        for hash in hashes {
-            bytes.extend_from_slice(&hash.to_le_bytes());
-        }
-        fnv1a64(&bytes)
+        hashes
     }
+}
+
+/// Hash one proof node. `premise_hash` resolves a premise id, which lets a
+/// branch overlay address base nodes and local nodes in one id space.
+pub(crate) fn hash_node(node: &ProofNode, premise_hash: impl Fn(NodeId) -> u64) -> u64 {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(node.atom.key().as_bytes());
+    bytes.push(0);
+    bytes.push(node.tier as u8);
+    bytes.extend_from_slice(node.interval.start.source.as_bytes());
+    bytes.push(0);
+    match &node.interval.end {
+        Some(end) => {
+            bytes.extend_from_slice(end.source.as_bytes());
+            bytes.push(0);
+        }
+        None => bytes.push(1),
+    }
+    match &node.support {
+        Support::Fact(span) => {
+            bytes.push(b'F');
+            bytes.extend_from_slice(span.source.as_bytes());
+        }
+        Support::Rule {
+            rule,
+            premises,
+            span,
+        } => {
+            bytes.push(b'R');
+            bytes.extend_from_slice(&rule.to_le_bytes());
+            let mut premise_hashes: Vec<u64> = premises
+                .iter()
+                .map(|&premise| premise_hash(premise))
+                .collect();
+            premise_hashes.sort_unstable();
+            for hash in premise_hashes {
+                bytes.extend_from_slice(&hash.to_le_bytes());
+            }
+            bytes.extend_from_slice(span.source.as_bytes());
+        }
+    }
+    bytes.push(0);
+    fnv1a64(&bytes)
+}
+
+/// Combine per-node hashes exactly as a standalone proof graph does.
+pub(crate) fn combine_hashes(mut hashes: Vec<u64>) -> u64 {
+    hashes.sort_unstable();
+    let mut bytes = Vec::with_capacity(hashes.len() * 8);
+    for hash in hashes {
+        bytes.extend_from_slice(&hash.to_le_bytes());
+    }
+    fnv1a64(&bytes)
 }
 
 #[cfg(test)]

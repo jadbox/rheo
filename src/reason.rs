@@ -7,6 +7,7 @@ use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
 use crate::compaction::{CanonicalRule, canonicalize_rules, raw_rules, subsume_rules};
 use crate::complex::{Complex, Tier};
+use crate::overlay::Overlay;
 use crate::proof::{NodeId, ProofGraph, ProofNode, RootEntry, Support};
 use crate::syntax::{Atom, Interval, Program, Span, Term};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -157,6 +158,14 @@ impl BranchDelta {
     pub fn retract(mut self, atom: GroundAtom) -> Self {
         self.retractions.push(atom);
         self
+    }
+
+    pub(crate) fn assumptions(&self) -> &[(GroundAtom, Span)] {
+        &self.assumptions
+    }
+
+    pub(crate) fn retractions(&self) -> &[GroundAtom] {
+        &self.retractions
     }
 }
 
@@ -708,16 +717,28 @@ pub struct BranchView<'a> {
     delta: BranchDelta,
     affected: BTreeSet<String>,
     materialized: OnceLock<Result<Knowledge, String>>,
+    shared: OnceLock<Result<Overlay, String>>,
+    shareable: bool,
 }
 
 impl<'a> BranchView<'a> {
     pub fn new(base: &'a Knowledge, delta: BranchDelta) -> Self {
         let affected = affected_predicates(base, &delta);
+        // Removal and absence repair stay on the full snapshot path. A
+        // positive assumption over positive rules is a monotone overlay.
+        let shareable = delta.retractions().is_empty()
+            && delta.assumptions().iter().all(|(atom, _)| !atom.negated)
+            && base
+                .rules()
+                .iter()
+                .all(|rule| rule.body.iter().all(|atom| !atom.negated));
         Self {
             base,
             delta,
             affected,
             materialized: OnceLock::new(),
+            shared: OnceLock::new(),
+            shareable,
         }
     }
 
@@ -726,11 +747,29 @@ impl<'a> BranchView<'a> {
         &self.affected
     }
 
+    /// True once either a shared overlay or a full snapshot is available.
     pub fn is_materialized(&self) -> bool {
         self.materialized.get().is_some()
+            || self.shared.get().is_some_and(|overlay| overlay.is_ok())
     }
 
-    /// Materialize the full branch closure, reusing it on later calls.
+    /// True when the branch is a shared delta over the base rather than a copy.
+    pub fn is_shared(&self) -> bool {
+        self.shared.get().is_some_and(|overlay| overlay.is_ok())
+    }
+
+    fn shared(&self) -> Result<&Overlay, String> {
+        match self
+            .shared
+            .get_or_init(|| Overlay::build(self.base, &self.delta))
+        {
+            Ok(overlay) => Ok(overlay),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    /// Materialize the full branch closure, reusing it on later calls. This is
+    /// the snapshot path; shared branches answer without it.
     pub fn materialize(&self) -> Result<&Knowledge, String> {
         match self
             .materialized
@@ -745,12 +784,22 @@ impl<'a> BranchView<'a> {
         if !self.affected.contains(&query.pred) {
             return Ok(self.base.answer(query));
         }
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.answer_at(self.base, query, usize::MAX));
+        }
         Ok(self.materialize()?.answer(query))
     }
 
     pub fn answer_at(&self, query: &GroundAtom, as_of: usize) -> Result<Answer, String> {
         if !self.affected.contains(&query.pred) {
             return Ok(self.base.answer_at(query, as_of));
+        }
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.answer_at(self.base, query, as_of));
         }
         Ok(self.materialize()?.answer_at(query, as_of))
     }
@@ -759,19 +808,78 @@ impl<'a> BranchView<'a> {
         if !self.affected.contains(&atom.pred) {
             return self.base.query(atom);
         }
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return overlay.query_at(self.base, atom, usize::MAX);
+        }
         self.materialize()?.query(atom)
     }
 
     pub fn state_hash(&self) -> Result<u64, String> {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.state_hash(self.base));
+        }
         Ok(self.materialize()?.state_hash())
     }
 
     pub fn pointwise_hash(&self) -> Result<u64, String> {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.pointwise_hash(self.base));
+        }
         Ok(self.materialize()?.pointwise_hash())
     }
 
     pub fn proof_hash(&self) -> Result<u64, String> {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.proof_hash(self.base));
+        }
         Ok(self.materialize()?.proof_hash())
+    }
+
+    pub fn fact_count(&self) -> Result<usize, String> {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.fact_count(self.base));
+        }
+        Ok(self.materialize()?.complex.len())
+    }
+
+    pub fn proof_count(&self) -> Result<usize, String> {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return Ok(overlay.proof_count(self.base));
+        }
+        Ok(self.materialize()?.proofs.len())
+    }
+
+    pub fn render(&self, root: NodeId) -> String {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return overlay.render(self.base, root);
+        }
+        if let Some(Ok(knowledge)) = self.materialized.get() {
+            return knowledge.proofs.render(root);
+        }
+        self.base.proofs.render(root)
+    }
+
+    pub fn verify_shared(&self) -> Result<(), String> {
+        if self.shareable
+            && let Ok(overlay) = self.shared()
+        {
+            return overlay.verify(self.base);
+        }
+        self.materialize()?.proofs.verify()
     }
 }
 
@@ -1588,7 +1696,7 @@ fn extend_match(
     })
 }
 
-fn unify(
+pub(crate) fn unify(
     pattern: &Atom,
     fact: &GroundAtom,
     binding: &BTreeMap<String, String>,

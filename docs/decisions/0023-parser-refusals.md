@@ -62,5 +62,5 @@ templates, **0** templates without a matching case message.
 ## Consequences
 
 - R0's last open item is met; the R0 ladder row is done.
-- Remaining open work is R3.2b (measured and deferred) and the parked Dzogchen
-  corpus.
+- Remaining open work was the parked Dzogchen corpus and R3.2b; `0024` meets
+  R3.2b for monotone assumptions.

@@ -102,6 +102,10 @@ impl Complex {
             .map(|(atom, support)| (atom.as_ref(), support))
     }
 
+    pub(crate) fn atom_keys(&self) -> impl Iterator<Item = &Arc<GroundAtom>> {
+        self.facts.keys()
+    }
+
     /// Facts with this predicate and arity, in insertion order. Negative atoms
     /// are included; the matcher skips them for positive body literals.
     pub fn candidates(&self, pred: &str, arity: usize) -> &[Arc<GroundAtom>] {

@@ -1,6 +1,6 @@
 # 0014 — Affected-branch benchmark (R3.2b)
 
-**Status:** Measured; full page sharing deferred (2026-11-21).
+**Status:** Measured (2026-11-21); superseded by `0024-shared-branch-pages.md` for monotone assumptions.
 **Question:** Does the lazy `BranchView` still win when many held branches are
 queried on an **affected** fact? If not, is persistent fact/proof page sharing
 (R3.2b) justified?
@@ -58,9 +58,18 @@ and no mutable aliasing. The trigger is now measured, not hypothetical.
 - A page-sharing design that changes a branch hash or aliases mutable state.
 - A measured win below 2× on the affected-all pattern.
 
+## Follow-up (2026-11-21)
+
+`0024` implements a base+overlay view for positive assumption branches. On the
+same 100-branch pattern the shared view holds **0–4 KB** live, peaks at
+**49.6 MB**, creates in **0.122 µs**, and answers the first affected query in
+**4.535 µs**, with the same state/pointwise/proof hashes. Retraction stays on
+the snapshot path.
+
 ## Consequences
 
-- R3.2b is **measured and deferred**, not open-ended.
+- R3.2b was measured and deferred here; `0024` later meets it for monotone
+  assumptions.
 - The lazy view remains the default for held counterfactuals; the snapshot
   remains the materialization path.
 - The next product step is the one-at-a-time counterfactual audit demo, unless

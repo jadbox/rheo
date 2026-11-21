@@ -31,8 +31,10 @@ closes the predicate-position and constant/variable consistency gate. Quoted
 constants with escapes and canonical keys are implemented. Schema errors now
 carry physical source lines, the 20-program R0 gold corpus checks 28
 answers/tiers, and 51 parser-refusal cases cover every `ParseError` site. R0 is
-met. The remaining open items are the parked Dzogchen corpus and deferred R3.2b
-branch sharing.
+met. R3.2b shared assumption pages cut 100 affected branches from **1.946 GB /
+82.13 ms** to **0–16 KB / 0.122 µs** creation, with peak RSS **40.5×** lower and
+exact state/pointwise/proof hashes; retraction and negation stay on the
+snapshot. The remaining open item is the parked Dzogchen corpus.
 
 ## The decision
 
@@ -159,8 +161,9 @@ equal pointwise/state hashes, with 67/67 proof steps and no tier upgrade. The
 order layer has its first measured slice: `BranchView` holds 100 branches for
 **4 KB** instead of **1.84 GiB**, at identical state/proof hashes, and pays
 **20.5 MB / 90.9 ms** only when an affected branch is used. Full page sharing
-(R3.2b) is measured and deferred: 100 affected branches cost **1.925 GB** at
-**84 ms/query**, and the one-at-a-time audit does not need it. The deterministic
+(R3.2b) is met for monotone assumptions: 100 affected branches cost **0–16 KB**
+live and peak **49.2 MB** instead of **1.946 GB / 1.99 GB**, with exact hashes.
+Retraction overlays remain a future extension. The deterministic
 R6.2 gate and the frozen Qwen3VL-8B proposer each cover **12/12** previously
 uncovered records and refuse **5/5** undefined terms; the next evidence step is
 a harder corpus where the model must beat deterministic normalization, not
