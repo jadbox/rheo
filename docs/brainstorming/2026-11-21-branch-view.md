@@ -125,3 +125,12 @@ new gate for the case where many affected branches are live, and it clears the
 way to the real remaining risk: the translator's closed lexicon. The next work
 is R6.2, with a proposal/gate split and definitional evidence as the only
 authority for a new constant.
+
+## Follow-up (same day)
+
+The falsifier was run: 100 branches, affected query on each. `view-affected`
+cost **1,924,912 KB** vs the snapshot's **1,924,780 KB** (+0.007%), and the
+query p50 is **84.1 ms** vs **6.8 µs**. The lazy view converges to the snapshot
+when every branch is used; persistent page sharing is measured and deferred
+until a product path holds many affected branches. See
+[`../decisions/0014-affected-branch-benchmark.md`](../decisions/0014-affected-branch-benchmark.md).

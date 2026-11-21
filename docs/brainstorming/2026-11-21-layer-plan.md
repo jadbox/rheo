@@ -150,7 +150,8 @@ equal pointwise/state hashes, with 67/67 proof steps and no tier upgrade. The
 order layer has its first measured slice: `BranchView` holds 100 branches for
 **4 KB** instead of **1.84 GiB**, at identical state/proof hashes, and pays
 **20.5 MB / 90.9 ms** only when an affected branch is used. Full page sharing
-(R3.2b) remains conditional on an affected-branch benchmark. The deterministic
+(R3.2b) is measured and deferred: 100 affected branches cost **1.925 GB** at
+**84 ms/query**, and the one-at-a-time audit does not need it. The deterministic
 R6.2 gate and the frozen Qwen3VL-8B proposer each cover **12/12** previously
 uncovered records and refuse **5/5** undefined terms; the next evidence step is
 a harder corpus where the model must beat deterministic normalization, not

@@ -339,7 +339,8 @@ without materializing; an affected query materializes once and matches the
 snapshot's state, pointwise, and proof hashes.
 
 `scripts/branch-bench.sh 10000 assume "snapshot view"` measures 100 held
-branches on a 20,000-fact base:
+branches on a 20,000-fact base. The `snapshot-affected` and `view-affected`
+modes query an affected fact on every held branch:
 
 | 100 branches | Snapshot | View |
 |---|---:|---:|
@@ -350,8 +351,12 @@ branches on a 20,000-fact base:
 | one materialization | 81.7 ms | **20,552 KB / 90.9 ms** |
 | last state / proof hash | exact | exact |
 
-The view is deferred materialization, not persistent page sharing. See
-[`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md).
+At 100 affected branches, `view-affected` is **1,924,912 KB** vs the snapshot's
+**1,924,780 KB** (+0.007%), with query p50 **84.1 ms** vs **6.8 µs**; the state
+and proof hashes match. The view is deferred materialization, not persistent
+page sharing; full page sharing is measured and deferred. See
+[`decisions/0011-lazy-branch-view.md`](./decisions/0011-lazy-branch-view.md) and
+[`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
 
 ## Certificates and benchmark (R7)
 

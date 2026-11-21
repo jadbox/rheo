@@ -24,6 +24,7 @@ not "the relevant sections".**
 - [`docs/decisions/0011-lazy-branch-view.md`](./docs/decisions/0011-lazy-branch-view.md) — the lazy branch view: affected-predicate closure, 1.84 GiB → 4 KB held-branch memory, and the R3.2b boundary.
 - [`docs/decisions/0012-definitional-gate.md`](./docs/decisions/0012-definitional-gate.md) — the R6.2 deterministic proposer + source-attested gate and its 12/12 / 5-of-5 evidence.
 - [`docs/decisions/0013-model-proposer.md`](./docs/decisions/0013-model-proposer.md) — the frozen Qwen3VL-8B proposer, 12/12 proposal recall, and the gate boundary.
+- [`docs/decisions/0014-affected-branch-benchmark.md`](./docs/decisions/0014-affected-branch-benchmark.md) — the affected-all benchmark: 1.925 GB/100 branches, 84 ms/query, and the deferred R3.2b decision.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

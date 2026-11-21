@@ -73,3 +73,5 @@ model that merely matches normalization does not justify a runtime dependency.
   through `translate_with_proposer`.
 - R3.2b full branch page sharing remains conditional on an affected-branch
   benchmark.
+
+- R3.2b follow-up: `0014-affected-branch-benchmark.md`.

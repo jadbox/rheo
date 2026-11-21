@@ -20,8 +20,9 @@ steps. R3.2's first slice is the lazy `BranchView`: 100 held branches drop from
 **1.84 GiB to 4 KB** at identical state/proof hashes, with one materialization
 at **20.5 MB / 90.9 ms**. R6.2's deterministic gate and local Qwen3VL-8B
 proposer each cover the **12/12** previously uncovered records with **5/5**
-undefined refusals and gate P/R **1.0000**. Open item: R3.2b full page sharing.
-See [`tasks.md`](./tasks.md).
+undefined refusals and gate P/R **1.0000**. R3.2b full page sharing is measured
+and deferred: 100 affected branches cost **1.925 GB** at **84 ms/query**, while
+the one-at-a-time audit does not need it. See [`tasks.md`](./tasks.md).
 
 ## Quick start
 

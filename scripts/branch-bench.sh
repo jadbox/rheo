@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 facts="${1:-10000}"
 kind="${2:-assume}"
-modes="${3:-snapshot view}"
+modes="${3:-snapshot view snapshot-affected view-affected}"
 for mode in $modes; do
     for branches in 0 1 10 100; do
         cargo run --release --quiet --bin rheo-branch -- \

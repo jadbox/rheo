@@ -1,6 +1,6 @@
 # Rheo-LLM Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and the R3.2 first slice met; R3.2b measured and deferred). This is the authoritative
 design for `rheo-llm`. The current code implements the measured R0–R7 baseline;
 the gates and open items live in [`tasks.md`](../tasks.md).
 
@@ -33,7 +33,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | `check` / `--json` / `--proof` | Implemented (R7) |
 | Retraction: observed support removal, over-delete, rederive | Implemented (first slice) |
 | Counterfactual branches: Predicted seeds, base untouched | Implemented (snapshot + lazy `BranchView`) |
-| Persistent branch page sharing | First slice: lazy view; full sharing conditional (R3.2b) |
+| Persistent branch page sharing | First slice: lazy view; full sharing **measured and deferred** (R3.2b) |
 | Translator contract and gold corpus | Baseline + held-out split (R6.1) + definitional gate and local-model proposer (R6.2) |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Translator (held-out, 287 records) | **P = R = F1 = 1.0000** on 70 covered atoms; 57/57 refusals; 70/70 spans; engine 55/55 |
@@ -41,6 +41,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Branch view, 100 held branches | **1.84 GiB → 4 KB** live overhead; **0.18 µs**/view; 100/100 unaffected queries; one materialization **20.5 MB / 90.9 ms**; state/proof equal to the snapshot |
+| Affected branches, 100 held | snapshot **1,924,780 KB**; view-affected **1,924,912 KB** (+0.007%); query **6.8 µs** vs **84.1 ms**; state/proof equal |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 | 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
@@ -57,9 +58,11 @@ proposer (**12/12** previously uncovered records each, 5/5 undefined refusals). 
 (9.11×)** at equal pointwise and state hashes. **Order** has its first measured
 slice: `BranchView` holds 100 branches for **4 KB** instead of **1.84 GiB**, at
 identical state and proof hashes, and pays the **20.5 MB / 90.9 ms** closure only
-when an affected branch is used. Full page sharing (R3.2b) remains conditional.
-The next evidence step is a harder translator corpus, where the model must beat
-the deterministic proposer rather than match it. No new projection or retrieval
+when an affected branch is used. Full page sharing (R3.2b) is **measured and
+deferred**: 100 affected branches converge the view to **1.925 GB** at
+**84 ms/query**, and the one-at-a-time audit does not need it. The next evidence
+step is a harder translator corpus, where the model must beat the deterministic
+proposer rather than match it. No new projection or retrieval
 path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
@@ -433,6 +436,14 @@ branch still costs a full closure.
 is unchanged; no branch-only fact is labelled Observed; a retraction matches a
 rebuild. The view must answer an unaffected predicate from the base without
 materializing, and must never answer an affected predicate from the base.
+
+**Affected-all.** When every held branch is queried on an affected fact, the
+view materializes all of them: 100 branches cost **1,924,912 KB** vs
+**1,924,780 KB** for the snapshot (+0.007%), and the query p50 is **84.1 ms** vs
+**6.8 µs**. The lazy saving is a deferral, not sharing. R3.2b full page sharing
+is therefore **measured and deferred**: it is justified only if a product path
+holds many affected branches; the audit judges one at a time. See
+[`decisions/0014-affected-branch-benchmark.md`](./decisions/0014-affected-branch-benchmark.md).
 
 **Measured.** On a 20,000-fact base, 100 held branches:
 snapshot **1,924,780 KB** overhead, **19,248 KB/branch**, **81.7 ms** creation;

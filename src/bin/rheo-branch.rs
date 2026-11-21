@@ -8,6 +8,8 @@
 //! `snapshot` is the current materialized branch (`Knowledge::branch`).
 //! `view` is `BranchView`: it holds only the delta until a query touches an
 //! affected predicate. `label(n0)` is the unaffected fast-path probe.
+//! `snapshot-affected` and `view-affected` query an affected fact on every
+//! held branch; this measures the R3.2b persistent-sharing trigger.
 
 use rheo_llm::json::Json;
 use rheo_llm::measure::{current_rss_kb, git_commit, machine_json, peak_rss_kb, percentile};
@@ -28,10 +30,13 @@ enum Kind {
 enum Mode {
     Snapshot,
     View,
+    SnapshotAffected,
+    ViewAffected,
 }
 
 struct Outcome {
     samples: Vec<Duration>,
+    queries: Vec<Duration>,
     materialize: Duration,
     total_rss: u64,
     materialized_rss: u64,
@@ -84,18 +89,25 @@ fn run() -> Result<(), String> {
                 index += 2;
             }
             "--mode" => {
-                mode = match args.get(index + 1).map(String::as_str) {
-                    Some("snapshot") => Mode::Snapshot,
-                    Some("view") => Mode::View,
-                    Some(other) => return Err(format!("unknown mode `{other}`")),
-                    None => return Err("`--mode` requires snapshot or view".to_string()),
-                };
+                mode =
+                    match args.get(index + 1).map(String::as_str) {
+                        Some("snapshot") => Mode::Snapshot,
+                        Some("view") => Mode::View,
+                        Some("snapshot-affected") => Mode::SnapshotAffected,
+                        Some("view-affected") => Mode::ViewAffected,
+                        Some(other) => return Err(format!("unknown mode `{other}`")),
+                        None => return Err(
+                            "`--mode` requires snapshot, view, snapshot-affected, or view-affected"
+                                .to_string(),
+                        ),
+                    };
                 index += 2;
             }
             "-h" | "--help" => {
                 println!(
                     "usage: rheo-branch [--facts N] [--branches N] \
-                     [--kind assume|retract] [--mode snapshot|view]"
+                     [--kind assume|retract] [--mode snapshot|view|\
+                     snapshot-affected|view-affected]"
                 );
                 return Ok(());
             }
@@ -123,6 +135,8 @@ fn run() -> Result<(), String> {
     let outcome = match mode {
         Mode::Snapshot => snapshot(&base, kind, branches)?,
         Mode::View => view(&base, kind, branches)?,
+        Mode::SnapshotAffected => snapshot_affected(&base, kind, branches)?,
+        Mode::ViewAffected => view_affected(&base, kind, branches)?,
     };
     let marginal = if branches == 0 {
         0
@@ -148,6 +162,8 @@ fn run() -> Result<(), String> {
             Json::string(match mode {
                 Mode::Snapshot => "snapshot",
                 Mode::View => "view",
+                Mode::SnapshotAffected => "snapshot-affected",
+                Mode::ViewAffected => "view-affected",
             }),
         ),
         ("facts", Json::number(facts)),
@@ -177,6 +193,14 @@ fn run() -> Result<(), String> {
         (
             "branch_p95_us",
             Json::float(percentile(&outcome.samples, 0.95) as f64 / 1_000.0),
+        ),
+        (
+            "query_p50_us",
+            Json::float(percentile(&outcome.queries, 0.50) as f64 / 1_000.0),
+        ),
+        (
+            "query_p95_us",
+            Json::float(percentile(&outcome.queries, 0.95) as f64 / 1_000.0),
         ),
         (
             "materialize_ms",
@@ -283,9 +307,97 @@ fn view(base: &Knowledge, kind: Kind, branches: usize) -> Result<Outcome, String
     Ok(outcome)
 }
 
+fn snapshot_affected(base: &Knowledge, kind: Kind, branches: usize) -> Result<Outcome, String> {
+    let mut held: Vec<Knowledge> = Vec::with_capacity(branches);
+    let mut samples: Vec<Duration> = Vec::with_capacity(branches);
+    let mut queries: Vec<Duration> = Vec::with_capacity(branches);
+    for branch in 0..branches {
+        let delta = delta(base, kind, branch);
+        let started = Instant::now();
+        let knowledge = base.branch(&delta)?;
+        samples.push(started.elapsed());
+        let query = affected_query(kind, branch);
+        let query_started = Instant::now();
+        verify_affected(kind, knowledge.answer(&query))?;
+        queries.push(query_started.elapsed());
+        held.push(knowledge);
+    }
+    let mut outcome = match (kind, held.last()) {
+        (Kind::Assume, Some(knowledge)) => check_assume(knowledge, branches)?,
+        (Kind::Retract, Some(knowledge)) => check_retract(knowledge, branches)?,
+        (_, None) => base_outcome(base),
+    };
+    outcome.samples = samples;
+    outcome.queries = queries;
+    outcome.materialize = outcome.queries.last().copied().unwrap_or_default();
+    outcome.materialized = held.len();
+    outcome.total_rss = current_rss_kb();
+    outcome.materialized_rss = outcome.total_rss;
+    outcome.materialize_kb = 0;
+    outcome.peak_rss = peak_rss_kb();
+    Ok(outcome)
+}
+
+fn view_affected(base: &Knowledge, kind: Kind, branches: usize) -> Result<Outcome, String> {
+    let mut held: Vec<BranchView<'_>> = Vec::with_capacity(branches);
+    let mut samples: Vec<Duration> = Vec::with_capacity(branches);
+    let mut queries: Vec<Duration> = Vec::with_capacity(branches);
+    for branch in 0..branches {
+        let delta = delta(base, kind, branch);
+        let started = Instant::now();
+        let view = BranchView::new(base, delta);
+        samples.push(started.elapsed());
+        let query = affected_query(kind, branch);
+        let query_started = Instant::now();
+        let answer = view.answer(&query)?;
+        queries.push(query_started.elapsed());
+        verify_affected(kind, answer)?;
+        if !view.is_materialized() {
+            return Err("affected query did not materialize the view".to_string());
+        }
+        held.push(view);
+    }
+    let mut outcome = match (kind, held.last()) {
+        (Kind::Assume, Some(view)) => check_assume(view.materialize()?, branches)?,
+        (Kind::Retract, Some(view)) => check_retract(view.materialize()?, branches)?,
+        (_, None) => base_outcome(base),
+    };
+    outcome.samples = samples;
+    outcome.queries = queries;
+    outcome.materialize = outcome.queries.last().copied().unwrap_or_default();
+    outcome.materialized = held.iter().filter(|view| view.is_materialized()).count();
+    outcome.total_rss = current_rss_kb();
+    outcome.materialized_rss = outcome.total_rss;
+    outcome.materialize_kb = 0;
+    outcome.peak_rss = peak_rss_kb();
+    Ok(outcome)
+}
+
+fn affected_query(kind: Kind, branch: usize) -> GroundAtom {
+    match kind {
+        Kind::Assume => atom("two_hop", &[format!("x{branch}"), "n1".to_string()]),
+        Kind::Retract => atom("edge", &[format!("n{branch}"), format!("n{}", branch + 1)]),
+    }
+}
+
+fn verify_affected(kind: Kind, answer: Answer) -> Result<(), String> {
+    match (kind, answer) {
+        (
+            Kind::Assume,
+            Answer::Proven {
+                tier: Tier::Predicted,
+                ..
+            },
+        ) => Ok(()),
+        (Kind::Retract, Answer::Unknown { .. }) => Ok(()),
+        (_, other) => Err(format!("unexpected affected answer: {other:?}")),
+    }
+}
+
 fn base_outcome(base: &Knowledge) -> Outcome {
     Outcome {
         samples: Vec::new(),
+        queries: Vec::new(),
         materialize: Duration::ZERO,
         total_rss: 0,
         materialized_rss: 0,

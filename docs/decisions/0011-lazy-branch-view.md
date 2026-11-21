@@ -95,3 +95,5 @@ does need at the point of use.
   at a time.
 - The next ladder work is R6.2 open-domain induction; the branch view does not
   change the translator or the proof semantics.
+
+- R3.2b follow-up: `0014-affected-branch-benchmark.md`.
