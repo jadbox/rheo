@@ -144,5 +144,9 @@ nodes/roots, and seeds share canonical atoms; `evaluate_owned` moves the consume
 query/truth harness (from 87.6–89.9 MB). The held-out translator split (58 dev /
 31 held-out elements, 287 records) scores **P=R=F1=1.0000** on 70 covered atoms,
 **57/57** refusals, **70/70** spans, 15 paraphrase groups, and a **55/55** engine
-oracle. Both gates are met; R6.2 open-domain induction, R2, and R3.2 remain.
+oracle. The form layer is met too: R2 unit propagation lifts 132 ground
+observed guards from 35 rules and cuts join nodes **19,283 → 2,117 (9.11×)** at
+equal pointwise/state hashes, with 67/67 proof steps and no tier upgrade. R6.2
+open-domain induction and R3.2 branch sharing remain; R3.2 still needs its
+branch benchmark.
 

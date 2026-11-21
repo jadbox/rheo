@@ -30,7 +30,7 @@ interval intersection and containment, term graph, proof render/verify, closure,
 determinism, CLI exit codes, `--as-of`, `audit`, `.rheom` round-trip/check, JSON
 output, and the benchmark harness.
 
-A gate is a test with a recorded number. Current: **61 unit + 54 integration**
+A gate is a test with a recorded number. Current: **61 unit + 55 integration**
 pass.
 
 ## Tier 1 — synthetic gold programs (now, growing)
@@ -58,6 +58,7 @@ Minimum set:
 | `tests/branch.rs` | Branch-vs-rebuild hash equality, base immutability, Observed non-downgrade, branch retraction. |
 | `tests/translator.rs` | 300-record translator gold: P/R/F1, exact paraphrase invariance, definition sensitivity, undefined/ambiguous refusal, span resolution, and engine oracle accuracy. |
 | `tests/heldout_translator.rs` | R6.1 dev/held-out split: held-out P/R/F1, 57/57 refusals, 70/70 spans, 15 paraphrase groups, definition sensitivity, engine oracle. |
+| `tests/unit_propagation.rs` | R2: ground observed guards lifted from the join; pointwise/state equality against `Propagation::Off`; ≥2× join-node reduction; 67/67 proof steps; no tier upgrade; inferred ground literals stay in the join. |
 | `tests/retrieval.rs` | R4.1/R4.2 controls: truth, memory-only, table, BM25, and BFS JSON with recall, build time, and `peak_rss_kb`. |
 | `tests/rheom.rs` | `.rheom` byte-identical round-trips for base/branch/retraction, tampered rule/span/tier/hash failures, malformed snapshots, and CLI `rheom`/`check`. |
 | `tests/benchmark.rs` | `rheo-bench` emits machine, command, commit, deterministic hashes, and p50/p95/p99; two runs agree on the hashes. |
@@ -262,6 +263,25 @@ R6.1 engine oracle: 55/55 covered clauses observed; end_to_end=1.0000
 The 1.0 is a closed-lexicon held-out baseline, not open-domain translation;
 R6.2 is the model/lexicon-induction layer. See
 [`decisions/0009-heldout-translator.md`](./decisions/0009-heldout-translator.md).
+
+## Unit propagation (R2)
+
+`tests/unit_propagation.rs` builds a 35-rule fixture with 132 ground observed
+guards. `Propagation::Off` is the reference join; `Propagation::On` lifts the
+guards. The test asserts equal pointwise and state hashes, a ≥2× join-node
+reduction, a proof step for every derived fact, and that an inferred ground
+literal stays in the join.
+
+```text
+R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
+         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=false
+R2 proof steps: 67/67 derived facts checked
+R2 certificate: 42379 bytes, independent check ok
+```
+
+Premise order can differ on a partially guarded rule, so the proof hash may
+differ while the certificate stays valid. See
+[`decisions/0010-unit-propagation.md`](./decisions/0010-unit-propagation.md).
 
 ## Certificates and benchmark (R7)
 

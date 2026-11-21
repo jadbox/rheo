@@ -253,6 +253,9 @@ fn stats_json(knowledge: &Knowledge) -> Json {
             "canonical_body_literals",
             Json::number(stats.canonical_body_literals),
         ),
+        ("propagated_guards", Json::number(stats.propagated_guards)),
+        ("join_body_literals", Json::number(stats.join_body_literals)),
+        ("join_nodes", Json::number(stats.join_nodes)),
         ("alias_edges", Json::number(stats.alias_edges)),
         ("merged_terms", Json::number(stats.merged_terms)),
         ("iterations", Json::number(stats.iterations)),
@@ -715,6 +718,10 @@ fn print_stats(knowledge: &Knowledge) {
         stats.body_reduction()
     );
     println!("iterations: {}", stats.iterations);
+    println!(
+        "join plan: {} guards, {} residual literals, {} nodes",
+        stats.propagated_guards, stats.join_body_literals, stats.join_nodes
+    );
     println!("term components: {}", stats.term_components);
     println!("elapsed: {:.2} ms", stats.elapsed_ms);
     println!("state hash: {:016x}", knowledge.state_hash());

@@ -25,7 +25,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Canonical compaction: alpha rules, body order, exact duplicates | Implemented |
 | Entity merge: term aliases, union-find, deterministic representative | Implemented |
 | General rule subsumption with a proven substitution | Implemented |
-| Unit propagation | Conditional (R2; needs a rule-heavy corpus) |
+| Unit propagation | Implemented (R2); ground observed guards; **9.11×** join-node reduction, pointwise equal |
 | Open-query table path | Implemented (`Knowledge::query`) |
 | Lazy/SLG solver | Measured R4.1; lazy deleted, table retained |
 | Geometric PGA bridge | **Falsified and deleted (R5)** |
@@ -37,6 +37,7 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator contract and gold corpus | Baseline + held-out split (R6.1); R6.2 open-domain induction next |
 | Translator (closed lexicon, 300 records) | **P = R = F1 = 1.0000**; 97/97 refusals; 308/308 spans |
 | Translator (held-out, 287 records) | **P = R = F1 = 1.0000** on 70 covered atoms; 57/57 refusals; 70/70 spans; engine 55/55 |
+| Unit propagation, 35-rule fixture | join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | Engine on oracle clauses | **285/285** unique clauses `Observed`; derived rule `Inferred` |
 | Release benchmark, 10k two-hop | parse **6.1–9.1 ms**, closure **100.6–119.0 ms**, open p95 **359–474 ns**, point p95 **554–702 ns** |
 | 10k retrieval/RSS | table selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**, **47.7–48.1 MB**; R4.2 met; lazy deleted; BM25/BFS lab-only |
@@ -45,12 +46,13 @@ the gates and open items live in [`tasks.md`](../tasks.md).
 through R7. The **encoding** layer is complete: R4.2 reaches **46.9–47.4 MB**
 memory-only and **47.7–48.1 MB** with the broad query/truth harness at 10k, with
 state/pointwise/proof hashes, `.rheom` bytes, and query p95 unchanged. It is an
-encoding of the same complex, not an entity registry. The next layer is
-**evidence**: R6.1 held-out translator metrics, with the closed 300-record
-lexicon kept as a regression contract. **Form** (R2 unit propagation) and
-**order** (R3.2 persistent branches) are conditional on a rule-heavy corpus and
-a branch benchmark respectively. No new projection or retrieval path enters the
-default without a measured win. The argument is in
+encoding of the same complex, not an entity registry. The **evidence** layer is
+met: R6.1 held-out translator metrics, with the closed 300-record lexicon kept
+as a regression contract. The **form** layer is met: R2 unit propagation lifts
+132 ground observed guards from 35 rules and cuts join nodes **19,283 → 2,117
+(9.11×)** at equal pointwise and state hashes. **Order** (R3.2 persistent
+branches) remains conditional on a branch benchmark. No new projection or
+retrieval path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
 
 ---
@@ -329,8 +331,8 @@ set, no duplicate rows. Rule compaction does only what is true by construction:
   `θ` with `head(R)θ = head(S)` and `body(R)θ ⊆ body(S)`. The subsumer keeps
   every source span of the dropped rule.
 
-It does **not** do unit propagation. That needs a sound interval-aware
-formulation and remains open.
+Rule compaction does not change the join. **Unit propagation** is a separate,
+sound join plan; it is specified below.
 
 **Interval nuance.** The subsumer's body is a subset, so its interval is a
 **superset** of the subsumed rule's interval. Dropping `S` removes a narrower
@@ -346,6 +348,34 @@ but different exact state hashes by design. The measured numbers and fixtures
 live in [`tasks.md`](../tasks.md),
 [`../tests/compaction.rs`](../tests/compaction.rs), and
 [`../tests/subsumption.rs`](../tests/subsumption.rs).
+
+### Unit propagation
+
+A body literal that is ground and supported by an `Observed` fact is a **guard**.
+Its support is static for the whole closure, so the planner lifts it out of the
+join, carries every `(interval, proof root)` as a fixed premise, and joins only
+the residual literals. A rule whose body is entirely guards fires once, before
+the delta loop, over the intersection of the guard intervals.
+
+The boundary is provenance. An absent or `Inferred` ground literal is **not**
+lifted: it may become true later, and dropping it from the join would make the
+closure unsound. Guards are observed, so the head remains `Inferred`;
+propagation never upgrades a tier.
+
+Guards expand in body order. A single-interval guard narrows the existing
+binding in place; a multi-interval guard forks one state per support interval.
+`join_nodes` counts the materialized partial bindings, so the gate measures the
+join, not merely the written body width.
+
+**Gate (rule-heavy fixture).** 35 rules, 132 ground observed guards, 72 observed
+facts, 67 derived facts: join body literals **165 → 33**; join nodes **19,283 →
+2,117 (9.11×)**; pointwise and state hashes equal; 67/67 derived facts carry a
+rule proof step citing their guards; no derived fact is `Observed`. The
+reference path (`Propagation::Off`) is retained for the gate. A partially
+guarded rule can choose a different premise order than the reference, so the
+proof hash may differ while the certificate stays valid. See
+[`../tests/unit_propagation.rs`](../tests/unit_propagation.rs) and
+[`decisions/0010-unit-propagation.md`](./decisions/0010-unit-propagation.md).
 
 ### Counterfactual branches
 

@@ -1,9 +1,7 @@
-//! The reasoner: a naive fixpoint closure over the fragment, with a proof DAG
-//! and a three-way answer.
-//!
-//! This is the R1 scaffold, not the R1 gate. The matcher is a straightforward
-//! join over the current fact set; semi-naive evaluation and tabling replace it
-//! without changing the public `evaluate`/`answer` contract.
+//! The reasoner: a semi-naive delta closure over the fragment, with a proof DAG
+//! and a three-way answer. Ground observed body literals are lifted out of the
+//! join as static guards (R2); an absent or inferred ground literal stays in the
+//! join so the closure remains sound.
 
 use crate::aliases::TermAliases;
 use crate::canonical::{GroundAtom, ground};
@@ -29,6 +27,12 @@ pub struct Stats {
     pub observed_atoms: usize,
     pub raw_body_literals: usize,
     pub canonical_body_literals: usize,
+    /// Ground observed body literals lifted out of the join (R2).
+    pub propagated_guards: usize,
+    /// Body literals that still need a join, after guard propagation.
+    pub join_body_literals: usize,
+    /// Partial join states materialized during the closure.
+    pub join_nodes: usize,
     pub alias_edges: usize,
     pub merged_terms: usize,
     pub iterations: usize,
@@ -60,6 +64,10 @@ impl Stats {
     pub fn body_reduction(&self) -> f64 {
         ratio(self.raw_body_literals, self.canonical_body_literals)
     }
+
+    pub fn join_reduction(&self) -> f64 {
+        ratio(self.canonical_body_literals, self.join_body_literals)
+    }
 }
 
 fn ratio(raw: usize, canonical: usize) -> f64 {
@@ -76,6 +84,15 @@ pub enum Compaction {
     On,
 }
 
+/// Unit propagation: lift ground, observed body literals out of the join and
+/// carry them as static proof premises. `Off` is the reference path for the
+/// closure-equality gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Propagation {
+    Off,
+    On,
+}
+
 #[derive(Debug, Clone)]
 pub struct Knowledge {
     pub complex: Complex,
@@ -84,6 +101,7 @@ pub struct Knowledge {
     pub stats: Stats,
     seeds: Vec<SeedFact>,
     rules: Vec<CanonicalRule>,
+    propagation: Propagation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +185,7 @@ impl Knowledge {
             stats,
             seeds,
             rules,
+            propagation: Propagation::On,
         }
     }
 
@@ -305,7 +324,14 @@ impl Knowledge {
                 tier: Tier::Predicted,
             });
         }
-        let (complex, proofs, iterations) = derive(&seeds, &self.rules)?;
+        let Derivation {
+            complex,
+            proofs,
+            iterations,
+            propagated_guards,
+            join_body_literals,
+            join_nodes,
+        } = derive(&seeds, &self.rules, self.propagation)?;
         let observed = complex.observed_count();
         let inferred = complex.inferred_count();
         let predicted = complex.predicted_count();
@@ -317,6 +343,9 @@ impl Knowledge {
         stats.observed_atoms = observed;
         stats.declared_facts = seeds.len();
         stats.iterations = iterations;
+        stats.propagated_guards = propagated_guards;
+        stats.join_body_literals = join_body_literals;
+        stats.join_nodes = join_nodes;
         stats.term_components = complex.term_graph()?.component_count();
         stats.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         Ok(Knowledge {
@@ -326,6 +355,7 @@ impl Knowledge {
             stats,
             seeds,
             rules: self.rules.clone(),
+            propagation: self.propagation,
         })
     }
 
@@ -401,7 +431,14 @@ impl Knowledge {
         let started = Instant::now();
         let affected_set: BTreeSet<String> = affected.iter().cloned().collect();
         let deleted_inferred = self.complex.remove_inferred_predicates(&affected_set);
-        let (complex, proofs, iterations) = derive(&self.seeds, &self.rules)?;
+        let Derivation {
+            complex,
+            proofs,
+            iterations,
+            propagated_guards,
+            join_body_literals,
+            join_nodes,
+        } = derive(&self.seeds, &self.rules, self.propagation)?;
         self.complex = complex;
         self.proofs = proofs;
         let observed = self.complex.observed_count();
@@ -413,6 +450,9 @@ impl Knowledge {
         self.stats.observed_atoms = observed;
         self.stats.declared_facts = self.seeds.len();
         self.stats.iterations = iterations;
+        self.stats.propagated_guards = propagated_guards;
+        self.stats.join_body_literals = join_body_literals;
+        self.stats.join_nodes = join_nodes;
         self.stats.term_components = self.complex.term_graph()?.component_count();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         self.stats.elapsed_ms = elapsed_ms;
@@ -425,7 +465,7 @@ impl Knowledge {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct Match {
     binding: BTreeMap<String, String>,
     premises: Vec<NodeId>,
@@ -444,12 +484,21 @@ pub fn evaluate(program: &Program) -> Result<Knowledge, String> {
 /// predicate/argument strings into the seeds; the parsed Program is consumed
 /// instead of remaining as a second copy of the input.
 pub fn evaluate_owned(program: Program) -> Result<Knowledge, String> {
-    evaluate_owned_with(program, Compaction::On)
+    evaluate_owned_with_plan(program, Compaction::On, Propagation::On)
 }
 
 /// Evaluate with or without canonical compaction. `Compaction::Off` is the
 /// reference path for the closure-hash gate.
 pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowledge, String> {
+    evaluate_with_plan(program, compaction, Propagation::On)
+}
+
+/// Evaluate with independent compaction and propagation controls.
+pub fn evaluate_with_plan(
+    program: &Program,
+    compaction: Compaction,
+    propagation: Propagation,
+) -> Result<Knowledge, String> {
     let started = Instant::now();
     let aliases = TermAliases::from_aliases(&program.aliases);
     let canonical_rules: Vec<_> = program
@@ -503,18 +552,30 @@ pub fn evaluate_with(program: &Program, compaction: Compaction) -> Result<Knowle
     }
 
     finish(
-        seeds,
-        rules,
-        aliases,
-        subsumed_rules,
-        raw_rule_count,
-        raw_body_literals,
+        Build {
+            seeds,
+            rules,
+            aliases,
+            subsumed_rules,
+            raw_rules: raw_rule_count,
+            raw_body_literals,
+            propagation,
+        },
         started,
     )
 }
 
 /// Owned variant of [`evaluate_with`].
 pub fn evaluate_owned_with(program: Program, compaction: Compaction) -> Result<Knowledge, String> {
+    evaluate_owned_with_plan(program, compaction, Propagation::On)
+}
+
+/// Owned variant of [`evaluate_with_plan`].
+pub fn evaluate_owned_with_plan(
+    program: Program,
+    compaction: Compaction,
+    propagation: Propagation,
+) -> Result<Knowledge, String> {
     let started = Instant::now();
     let Program {
         facts,
@@ -581,12 +642,15 @@ pub fn evaluate_owned_with(program: Program, compaction: Compaction) -> Result<K
     }
 
     finish(
-        seeds,
-        rules,
-        aliases,
-        subsumed_rules,
-        raw_rule_count,
-        raw_body_literals,
+        Build {
+            seeds,
+            rules,
+            aliases,
+            subsumed_rules,
+            raw_rules: raw_rule_count,
+            raw_body_literals,
+            propagation,
+        },
         started,
     )
 }
@@ -609,16 +673,34 @@ fn take_ground(aliases: &TermAliases, atom: Atom) -> Option<GroundAtom> {
     })
 }
 
-fn finish(
+struct Build {
     seeds: Vec<SeedFact>,
     rules: Vec<CanonicalRule>,
     aliases: TermAliases,
     subsumed_rules: usize,
     raw_rules: usize,
     raw_body_literals: usize,
-    started: Instant,
-) -> Result<Knowledge, String> {
-    let (complex, proofs, iterations) = derive(&seeds, &rules)?;
+    propagation: Propagation,
+}
+
+fn finish(build: Build, started: Instant) -> Result<Knowledge, String> {
+    let Build {
+        seeds,
+        rules,
+        aliases,
+        subsumed_rules,
+        raw_rules,
+        raw_body_literals,
+        propagation,
+    } = build;
+    let Derivation {
+        complex,
+        proofs,
+        iterations,
+        propagated_guards,
+        join_body_literals,
+        join_nodes,
+    } = derive(&seeds, &rules, propagation)?;
     let term_components = complex.term_graph()?.component_count();
     let observed_count = complex.observed_count();
     let inferred = complex.inferred_count();
@@ -636,6 +718,9 @@ fn finish(
         observed_atoms: observed_count,
         raw_body_literals,
         canonical_body_literals,
+        propagated_guards,
+        join_body_literals,
+        join_nodes,
         alias_edges: aliases.len(),
         merged_terms,
         iterations,
@@ -649,13 +734,39 @@ fn finish(
         stats,
         seeds,
         rules,
+        propagation,
     })
+}
+
+struct Derivation {
+    complex: Complex,
+    proofs: ProofGraph,
+    iterations: usize,
+    propagated_guards: usize,
+    join_body_literals: usize,
+    join_nodes: usize,
+}
+
+/// An observed ground body literal removed from the join. Its support is
+/// static, so every interval is a fixed proof premise carried into each match.
+#[derive(Debug, Clone)]
+struct Guard {
+    position: usize,
+    intervals: Vec<(Interval, NodeId)>,
+}
+
+enum Plan {
+    /// Every body literal is a guard. Fire once, before the fixpoint loop.
+    Unit(Vec<Guard>),
+    /// Join the residual literals, then expand the guards.
+    Join(Vec<Guard>),
 }
 
 fn derive(
     observed: &[SeedFact],
     rules: &[CanonicalRule],
-) -> Result<(Complex, ProofGraph, usize), String> {
+    propagation: Propagation,
+) -> Result<Derivation, String> {
     let mut complex = Complex::new();
     let mut proofs = ProofGraph::new();
     let mut delta: Vec<(GroundAtom, Interval)> = Vec::new();
@@ -673,59 +784,78 @@ fn derive(
         proofs.add_fact(atom, fact.span.clone(), fact.interval.clone(), fact.tier);
     }
 
+    let mut propagated_guards = 0usize;
+    let mut join_body_literals = 0usize;
+    let mut join_nodes = 0usize;
+    let mut plans = Vec::with_capacity(rules.len());
+    let mut unit_matches: Vec<(usize, Match)> = Vec::new();
+
+    for (rule_index, rule) in rules.iter().enumerate() {
+        let guards = match propagation {
+            Propagation::On => ground_guards(rule, &complex, &proofs)?,
+            Propagation::Off => Vec::new(),
+        };
+        let plan = if !rule.body.is_empty() && guards.len() == rule.body.len() {
+            Plan::Unit(guards)
+        } else {
+            Plan::Join(guards)
+        };
+        match &plan {
+            Plan::Unit(guards) => {
+                propagated_guards += guards.len();
+                join_nodes += 1;
+                for matched in expand_guards(vec![Match::default()], guards, &mut join_nodes) {
+                    unit_matches.push((rule_index, matched));
+                }
+            }
+            Plan::Join(guards) => {
+                propagated_guards += guards.len();
+                join_body_literals += rule.body.len() - guards.len();
+            }
+        }
+        plans.push(plan);
+    }
+
+    // Unit rules see only observed seeds, so they can fire before the loop.
+    // Their conclusions enter the first delta and drive any join that holds an
+    // inferred ground literal.
+    for (rule_index, matched) in unit_matches {
+        if let Some(item) = apply_rule_match(
+            &rules[rule_index],
+            rule_index,
+            &matched,
+            &mut complex,
+            &mut proofs,
+        )? {
+            delta.push(item);
+        }
+    }
+
     let mut iterations = 0usize;
     loop {
         let mut next_delta: Vec<(GroundAtom, Interval)> = Vec::new();
         for (rule_index, rule) in rules.iter().enumerate() {
-            let Some(display_span) = rule.spans.first().cloned() else {
-                continue;
+            let guards = match &plans[rule_index] {
+                Plan::Unit(_) => continue,
+                Plan::Join(guards) => guards,
             };
             for position in 0..rule.body.len() {
+                if guards.iter().any(|guard| guard.position == position) {
+                    continue;
+                }
                 let matches = match_body(
                     &rule.body,
                     &complex,
                     &proofs,
                     Some((delta.as_slice(), position)),
+                    guards,
+                    &mut join_nodes,
                 )?;
                 for matched in matches {
-                    let head = ground(&rule.head, &matched.binding)
-                        .ok_or_else(|| format!("rule #{} head is not ground", rule_index))?;
-                    let Some(interval) = matched.interval else {
-                        continue;
-                    };
-                    let tier = if matched.predicted {
-                        Tier::Predicted
-                    } else {
-                        Tier::Inferred
-                    };
-                    let mut inserted = false;
-                    let mut head_atom = None;
-                    for rule_span in &rule.spans {
-                        let (changed, atom) = complex.insert_shared(
-                            Arc::new(head.clone()),
-                            tier,
-                            rule_span.clone(),
-                            interval.clone(),
-                        );
-                        if changed {
-                            inserted = true;
-                        }
-                        if head_atom.is_none() {
-                            head_atom = Some(atom);
-                        }
-                    }
-                    if inserted {
-                        next_delta.push((head, interval.clone()));
-                    }
-                    if let Some(atom) = head_atom {
-                        proofs.add_rule(
-                            atom,
-                            rule_index,
-                            matched.premises,
-                            display_span.clone(),
-                            interval,
-                            tier,
-                        );
+                    if let Some(item) =
+                        apply_rule_match(rule, rule_index, &matched, &mut complex, &mut proofs)?
+                    {
+                        next_delta.push(item);
                     }
                 }
             }
@@ -741,7 +871,154 @@ fn derive(
     }
 
     proofs.verify()?;
-    Ok((complex, proofs, iterations))
+    Ok(Derivation {
+        complex,
+        proofs,
+        iterations,
+        propagated_guards,
+        join_body_literals,
+        join_nodes,
+    })
+}
+
+/// Lift every body literal that is ground and currently observed. An absent or
+/// inferred ground literal stays in the join: it may become true later, and
+/// dropping it would make the closure unsound.
+fn ground_guards(
+    rule: &CanonicalRule,
+    complex: &Complex,
+    proofs: &ProofGraph,
+) -> Result<Vec<Guard>, String> {
+    let mut guards = Vec::new();
+    for (position, atom) in rule.body.iter().enumerate() {
+        if atom.negated || atom.args.iter().any(Term::is_var) {
+            continue;
+        }
+        let guard_atom = ground(atom, &BTreeMap::new())
+            .ok_or_else(|| format!("guard `{}` is not ground", atom.pred))?;
+        let Some(support) = complex.get(&guard_atom) else {
+            continue;
+        };
+        if support.tier != Tier::Observed {
+            continue;
+        }
+        let intervals: Vec<(Interval, NodeId)> = support
+            .intervals
+            .iter()
+            .filter_map(|interval| {
+                proofs
+                    .root(&guard_atom, interval)
+                    .map(|node| (interval.clone(), node))
+            })
+            .collect();
+        if intervals.is_empty() {
+            continue;
+        }
+        guards.push(Guard {
+            position,
+            intervals,
+        });
+    }
+    Ok(guards)
+}
+
+fn apply_rule_match(
+    rule: &CanonicalRule,
+    rule_index: usize,
+    matched: &Match,
+    complex: &mut Complex,
+    proofs: &mut ProofGraph,
+) -> Result<Option<(GroundAtom, Interval)>, String> {
+    let head = ground(&rule.head, &matched.binding)
+        .ok_or_else(|| format!("rule #{rule_index} head is not ground"))?;
+    let Some(interval) = matched.interval.clone() else {
+        return Ok(None);
+    };
+    let tier = if matched.predicted {
+        Tier::Predicted
+    } else {
+        Tier::Inferred
+    };
+    let Some(display_span) = rule.spans.first().cloned() else {
+        return Ok(None);
+    };
+    let mut inserted = false;
+    let mut head_atom = None;
+    for rule_span in &rule.spans {
+        let (changed, atom) = complex.insert_shared(
+            Arc::new(head.clone()),
+            tier,
+            rule_span.clone(),
+            interval.clone(),
+        );
+        if changed {
+            inserted = true;
+        }
+        if head_atom.is_none() {
+            head_atom = Some(atom);
+        }
+    }
+    let Some(atom) = head_atom else {
+        return Ok(None);
+    };
+    proofs.add_rule(
+        atom,
+        rule_index,
+        matched.premises.clone(),
+        display_span,
+        interval.clone(),
+        tier,
+    );
+    Ok(if inserted {
+        Some((head, interval))
+    } else {
+        None
+    })
+}
+
+fn expand_guards(mut matches: Vec<Match>, guards: &[Guard], nodes: &mut usize) -> Vec<Match> {
+    for guard in guards {
+        if let [(interval, node)] = guard.intervals.as_slice() {
+            // The common case: one support interval. Narrow the existing
+            // binding in place; no new join node is materialized.
+            matches.retain_mut(|state| {
+                let merged = match &state.interval {
+                    None => Some(interval.clone()),
+                    Some(existing) => existing.intersect(interval),
+                };
+                let Some(merged) = merged else {
+                    return false;
+                };
+                state.interval = Some(merged);
+                state.premises.push(*node);
+                true
+            });
+            continue;
+        }
+        let mut next = Vec::with_capacity(matches.len());
+        for state in &matches {
+            for (interval, node) in &guard.intervals {
+                let merged = match &state.interval {
+                    None => Some(interval.clone()),
+                    Some(existing) => existing.intersect(interval),
+                };
+                let Some(merged) = merged else {
+                    continue;
+                };
+                let mut premises = state.premises.clone();
+                premises.push(*node);
+                next.push(Match {
+                    binding: state.binding.clone(),
+                    premises,
+                    interval: Some(merged),
+                    predicted: state.predicted,
+                });
+                *nodes += 1;
+            }
+        }
+        matches = next;
+    }
+    matches
 }
 
 fn candidates_for<'a>(
@@ -774,17 +1051,22 @@ fn match_body(
     complex: &Complex,
     proofs: &ProofGraph,
     delta: Option<(&[(GroundAtom, Interval)], usize)>,
+    guards: &[Guard],
+    nodes: &mut usize,
 ) -> Result<Vec<Match>, String> {
-    let mut matches = vec![Match {
-        binding: BTreeMap::new(),
-        premises: Vec::new(),
-        interval: None,
-        predicted: false,
-    }];
+    *nodes += 1;
+    let mut matches = vec![Match::default()];
     // The delta atom drives the join: put it first so the other atoms are
     // bound-variable index lookups instead of a delta x predicate cross-product.
-    let mut order: Vec<usize> = (0..body.len()).collect();
+    // Guarded literals are static and never drive a delta.
+    let guard_positions: BTreeSet<usize> = guards.iter().map(|guard| guard.position).collect();
+    let mut order: Vec<usize> = (0..body.len())
+        .filter(|position| !guard_positions.contains(position))
+        .collect();
     if let Some((_, delta_position)) = delta {
+        if guard_positions.contains(&delta_position) {
+            return Ok(Vec::new());
+        }
         order.retain(|&position| position != delta_position);
         order.insert(0, delta_position);
     }
@@ -818,6 +1100,7 @@ fn match_body(
                     if let Some(matched) = extend_match(current, binding, interval, node, predicted)
                     {
                         next.push(matched);
+                        *nodes += 1;
                     }
                 }
             } else {
@@ -838,6 +1121,7 @@ fn match_body(
                             extend_match(current, binding.clone(), interval, node, predicted)
                         {
                             next.push(matched);
+                            *nodes += 1;
                         }
                     }
                 }
@@ -848,7 +1132,7 @@ fn match_body(
             break;
         }
     }
-    Ok(matches)
+    Ok(expand_guards(matches, guards, nodes))
 }
 
 fn extend_match(

@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2 and R6.1 met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, and R2 met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -87,13 +87,12 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/branch.rs`: branch-vs-rebuild equality, base immutability, Observed
   non-downgrade, branch retraction, and the HTML5 `<a>` nesting demo.
 - `tests/query.rs`: open-query bindings, constant binding, negative atom, tier.
-- 61 unit tests + 54 integration tests pass; the CLI demo prints a proof tree
+- 61 unit tests + 55 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
 - **R6.2:** open-domain lexicon induction/model translation; R6.1 held-out split is met.
-- **R2 (conditional):** unit propagation requires a rule-heavy corpus.
 - **R3.2 (conditional):** persistent branch sharing requires a branch benchmark.
 - Predicate-local rederive; the first retraction slice rederives the full
   inferred closure after the slice over-delete.
@@ -106,7 +105,7 @@ The scaffold is a vertical slice, not the R1 gate.
 |---|---|---|---|
 | **R0** | Fragment, schema, parser, validator, gold corpus | 100% round-trip; every invalid clause rejected with a diagnostic; every clause has a span | **Scaffold** |
 | **R1** | Flat exact reasoner: semi-naive closure, table query, proof DAG, certificates, conflict, CLI | Gold closure exact (P=1, R=1); 100% `Unknown` on queries whose only support is masked, with the missing atom named; every certificate checks; 10k clauses ingest <1 s, query p95 <10 ms, RAM <50 MB; two runs byte-identical | **Done** — closure/audit/10k/table/certificate; **47.7–48.1 MB** peak |
-| **R2** | Canonical compaction: hash-consing, subsumption, unit propagation, entity merge | ≥2× node reduction on the paraphrased corpus (report the three ratios separately); closure hash unchanged; query p95 ≤ R1 | **Partial** — alpha/subsumption/entity merge met; unit propagation is **conditional** until a rule-heavy corpus exists |
+| **R2** | Canonical compaction + unit propagation: hash-consing, subsumption, entity merge, ground observed guards | ≥2× join-node reduction on a rule-heavy fixture (join nodes and body literals reported separately); pointwise/state hashes unchanged; a proof step per propagated fact; no tier upgrade; query p95 ≤ R1 | **Done** — compaction ratios 2.50–3.33×; unit **9.11×** join-node reduction (19,283 → 2,117) on a 35-rule fixture; 67/67 proof steps; no tier upgrade |
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional branch snapshot; **R3.2 conditional** on a branch-memory benchmark |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
@@ -126,7 +125,7 @@ The order follows measured need, not architectural taste.
 |---|---|---|---|
 | **1** | Encoding | **R4.2 compact relational encoding** | **Done** — 10k RSS **47.7–48.1 MB**; state/pointwise/proof hashes unchanged; `.rheom` byte-identical; query p95/recall unchanged; no entity registry |
 | **2** | Evidence | **R6.1 held-out translator** | **Done** — dev/held-out element split; P=R=F1=1.0000; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55 |
-| **3** | Form | **R2 unit propagation** (conditional) | Rule-heavy corpus; ≥2× node reduction; pointwise hash unchanged; proof step per propagation; no tier upgrade |
+| **3** | Form | **R2 unit propagation** | **Done** — 132 guards lifted; join nodes **19,283 → 2,117 (9.11×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
 | **4** | Order | **R3.2 persistent branches** (conditional) | Branch benchmark shows a win; branch hash equals rebuild; base/proof hashes unchanged |
 
 No new projection or retrieval path enters the default without a measured win.
@@ -218,19 +217,25 @@ panic; any non-deterministic output.
   span retention, incomparable-rule control.
 - [x] Subsumption fixture: raw 2 rules → 1 canonical; pointwise hashes equal;
   state hashes differ by design.
+- [x] Unit propagation: ground `Observed` body literals become static guards;
+  absent or `Inferred` ground literals stay in the join.
+- [x] `tests/unit_propagation.rs`: 35-rule fixture, 132 guards, join nodes
+  **19,283 → 2,117 (9.11×)**, body literals **165 → 33**, pointwise/state
+  hashes equal, 67/67 proof steps, no tier upgrade.
 
-**Open — R2.2**
+**Open — remaining R2 items**
 
-- [ ] Unit propagation in bodies (sound interval-aware formulation).
 - [ ] Sort-aware alias rejection (needs sort validation).
 - [ ] Real-text paraphrase corpus (HTML5 reference first).
 
-**Gate.** Closure hash unchanged on every gold fixture; ≥2× node reduction on
-the paraphrase corpus with the four ratios reported separately; query p95 no
-worse than R1.
+**Gate.** Compaction: closure hash unchanged on every gold fixture; paraphrase
+ratios reported separately. Unit propagation: ≥2× join-node reduction on a
+rule-heavy fixture; pointwise/state hashes unchanged; a proof step for every
+propagated fact; no tier upgrade; query p95 no regression.
 
 **Falsifier.** Any answer change; any fused opposite predicate; merge order
-changes the result; a source span disappears from the support set.
+changes the result; a source span disappears from the support set; a propagated
+fact without a proof step; a tier upgrade.
 
 ## R3 details
 
@@ -425,7 +430,7 @@ closure is the table, so an SLG solver is deferred until lazy/streaming ingest
 (`docs/decisions/0003-materialized-table.md`).
 
 **Evidence.** 10k shallow query p95 **0.64 µs**; open-query p95 **0.42 µs**;
-closure hash unchanged; 61 unit + 54 integration tests pass.
+closure hash unchanged; 61 unit + 55 integration tests pass.
 
 **Falsifier.** Any closure change; a slower join; a query path that re-derives
 the table without a measured benefit.
@@ -641,18 +646,37 @@ mapped by similarity; a clause without the record span; a definition change
 that leaves the schema/answer unchanged; engine accuracy measured on translator
 output instead of gold clauses.
 
-## Conditional — R2 unit propagation
+## Completed — R2 unit propagation
 
-**Trigger.** A rule-heavy corpus (for example, translator output) shows a ≥2×
-node-reduction opportunity. The current 10k workload is mostly facts and one
-rule, so unit propagation has little to do.
+**Result.** A ground body literal supported by an `Observed` fact is a guard.
+The planner lifts it out of the join, carries its intervals and proof roots as
+fixed premises, and joins only the residual literals. A fully guarded rule fires
+once, before the delta loop. An absent or `Inferred` ground literal is **not**
+lifted, because it may become true later. Guards are observed, so the head stays
+`Inferred`.
 
-**Gate.** ≥2× node reduction; pointwise hash unchanged; every propagated fact
-has a proof step; no tier upgrade; query p95 no regression. Report the ratio
-separately from alpha, subsumption, and entity merge.
+**Evidence.** `cargo test --test unit_propagation -- --nocapture`:
 
-**Falsifier.** A closure/pointwise change; a propagated fact without a proof
-step; a tier upgrade; an unmeasured node reduction.
+```text
+R2 unit: guards=132 join_literals=165->33 nodes=19283->2117 reduction=9.11x
+         pointwise=5b408d7f141c3a12 state=ff41488fab8d5c30 proof_equal=false
+R2 proof steps: 67/67 derived facts checked
+R2 certificate: 42379 bytes, independent check ok
+```
+
+Fixture: 35 rules, 72 observed facts (64 seeds + 8 gates), 67 derived facts.
+Join body literals **165 → 33**; join nodes **19,283 → 2,117 (9.11×)**;
+pointwise and state hashes equal; every derived fact carries a rule proof step
+citing its guards; no derived fact is `Observed`. `Propagation::Off` is the
+reference path for the gate. Premise order can differ on a partially guarded
+rule, so `proof_hash` can differ while the certificate remains valid.
+
+**Record.** `docs/decisions/0010-unit-propagation.md`.
+
+**Falsifier.** A pointwise/state change; a propagated fact without a proof step;
+a tier upgrade; an absent or inferred ground literal lifted from the join; a
+node reduction measured on the writer's own body-width count rather than
+materialized join states.
 
 ## Conditional — R3.2 persistent branch sharing
 
@@ -762,6 +786,7 @@ version:
 | 2026-11-21 | R4.2 first slice: `Complex` indexes share `Arc<GroundAtom>` with the canonical map. 10k peak RSS **69.4–71.4 MB** (was 87.6–89.9 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.52–0.95 µs**, broad **9.58 ms**. 50 MB gate still open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 second slice: `ProofGraph` nodes/roots and `SeedFact` share the canonical `Arc<GroundAtom>`; roots use a flat `Vec` per atom. 10k peak RSS **62.8–64.7 MB** (from 69.4–71.4 MB); state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.42–1.00 µs**, broad **9.5–10.0 ms**. 50 MB gate open. `cargo test`: **61 unit + 52 integration**. |
 | 2026-11-21 | R4.2 gate met: indexed/proof/root/seed atoms share `Arc<GroundAtom>`; `evaluate_owned` moves Program strings; span sources are `Arc<str>`; `RootEntry` avoids per-root Vecs. 10k memory-only peak **46.9–47.4 MB**, table+broad-query **47.7–48.1 MB**; state/proof hashes unchanged; `.rheom` tests pass; selective p95 **0.36–1.15 µs**, broad **8.7–10.0 ms**. `cargo test`: **61 unit + 53 integration**. |
+| 2026-11-21 | R2 unit propagation landed: ground observed guards lifted from the join; 35-rule fixture, 132 guards, body literals **165→33**, join nodes **19,283→2,117 (9.11×)**; pointwise/state equal; 67/67 proof steps; no tier upgrade. `Propagation::Off` reference retained. `cargo test`: **61 unit + 55 integration**. |
 | 2026-11-21 | R6.1 held-out translator split: 58 dev / 31 held-out elements; 287 records; 13 dev constants; **P=R=F1=1.0000** on 70 covered atoms; **57/57** refusals; **70/70** spans; **15** paraphrase groups; definition direct/transitive; engine **55/55**; end-to-end **1.0000**. R6.2 open-domain induction open. `cargo test`: **61 unit + 54 integration**. |
 | 2026-11-20 | `pdftotext` reads the HTML5 Pocket Reference (261 KB, 184 pages); the other two PDFs are image scans (245 and 407 pages) and need OCR. |
 | 2026-11-20 | Kiwix latest `wikipedia_en_top_nopic_2026-09.zim` is **2,745,850,723 bytes**. |

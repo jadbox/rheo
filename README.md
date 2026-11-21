@@ -14,8 +14,10 @@ the only query path; R4.1 lazy/BM25/BFS were measured and the lazy path deleted.
 R4.2 is complete: 10k peak RSS is **46.9–47.4 MB** memory-only and **47.7–48.1 MB**
 with the broad query/truth harness. R6.1 held-out translation is measured:
 **P=R=F1=1.0000** on 70 covered atoms, **57/57** refusals, **70/70** spans, and
-**55/55** engine oracle clauses. Open items: R6.2 open-domain induction, R2, R3.2.
-See [`tasks.md`](./tasks.md).
+**55/55** engine oracle clauses. R2 unit propagation is measured: **132** guards,
+join nodes **19,283 → 2,117 (9.11×)**, pointwise/state equal, **67/67** proof
+steps. Open items: R6.2 open-domain induction, R3.2 branch sharing. See
+[`tasks.md`](./tasks.md).
 
 ## Quick start
 
