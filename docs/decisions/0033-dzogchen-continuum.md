@@ -26,13 +26,13 @@ The modeled argument:
 
 ## Engine oracle
 
-`tests/gold/dzogchen-continuum.rhl` — **36 facts + 3 rules + 22 queries**.
+`tests/gold/dzogchen-continuum.rhl` — **39 facts + 3 rules + 22 queries**.
 Every fact and rule cites `dz:p17`–`dz:p19`. Command:
 `cargo test --test dzogchen_continuum -- --nocapture`.
 
 ```text
 dzogchen continuum: facts=36 rules=3 queries=22 observed=11 inferred=5
-  unknown=6 contradictions=0 spans=39/39
+  unknown=6 contradictions=0 spans=42/42
 ```
 
 The oracle checks `holds(s_outer, c_lower_lack_union)` observed while
@@ -45,25 +45,25 @@ not asserted; both `asserts(a, c_lower_has_union)` and
 ## Translator gold
 
 `corpora/lexicon/dzogchen-continuum.lex` maps exact labeled surfaces to the
-schema. `tests/gold/dzogchen-continuum-translator.gold` has **41 records**: 36
+schema. `tests/gold/dzogchen-continuum-translator.gold` has **44 records**: 39
 positive, one per engine fact, and 5 refusals for unknown or undefined surfaces.
 Command: `cargo test --test dzogchen_continuum_translator -- --nocapture`.
 
 ```text
-R6.5 dzogchen continuum translator: records=41 positive=36 refusals=5
-  precision=1.0000 recall=1.0000 f1=1.0000 exact=36/36 refusals_ok=5/5
-  false_accepts=0 spans=36/36
-R6.5 dzogchen continuum basis: 36/36 resolve on their cited page
-R6.5 dzogchen continuum split: dev records=26 exact=25/25 f1=1.0000
-  refusals=1/1; heldout records=15 exact=11/11 f1=1.0000 refusals=4/4
-  false_accepts=0 spans=11/11
-R6.5 dzogchen continuum engine: clauses=36 answers=22/22 unknown=6
+R6.5 dzogchen continuum translator: records=44 positive=39 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=39/39 refusals_ok=5/5
+  false_accepts=0 spans=39/39
+R6.5 dzogchen continuum basis: 39/39 resolve on their cited page
+R6.5 dzogchen continuum split: dev records=28 exact=27/27 f1=1.0000
+  refusals=1/1; heldout records=16 exact=12/12 f1=1.0000 refusals=4/4
+  false_accepts=0 spans=12/12
+R6.5 dzogchen continuum engine: clauses=39 answers=22/22 unknown=6
 ```
 
 Every positive clause is admitted `Observed` with `ClauseBasis::Lexicon`; every
-refusal carries its page span. When the local OCR is present, all 36 basis
+refusal carries its page span. When the local OCR is present, all 39 basis
 phrases resolve on their cited page. The end-to-end check rebuilds the engine
-program from the 36 admitted clauses and recovers all 22 answers.
+program from the 39 admitted clauses and recovers all 22 answers.
 
 ## Boundary
 
@@ -88,7 +88,7 @@ program from the 36 admitted clauses and recovers all 22 answers.
 
 ## Consequences
 
-- The continuum/two-stages gate is met: engine 22/22, translator 36/36 exact,
+- The continuum/two-stages gate is met: engine 22/22, translator 39/39 exact,
   dev and held-out page F1 1.0000, zero false accepts.
 - `tasks.md` moves the next evidence gate to pages 19–26 and the remaining
   chapters.

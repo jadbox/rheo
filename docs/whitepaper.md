@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, three inner tantras, Mengagde trainings, five paths, and lexicon ablation), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, scope composition, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, three inner tantras, Mengagde trainings, five paths, and lexicon ablation), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -48,13 +48,14 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Translator (R6.2 definitional gate, 12 uncovered) | **12/12** proposals accepted; exact **12/12**, P=R=F1=1.0000; 5/5 undefined refusals; 106/106 spans; gate P/R 1.0000 |
 | Translator (R6.2 model proposer, same 12) | **12/12** proposals; gate 12/12 accepted, 0 false; exact **12/12**; full held-out 68/68 positives, 45/45 refusals |
 | Translator admission | Candidates `Hypothesized` with `Lexicon` or `Definitional` basis; gate obligation; admitted clauses `Observed`; 4/4 tests |
-| Argument seed corpus | **31 facts + 3 rules + 21 queries**; **36-record** translator gold, P=R=F1=1.0000, 31/31 spans; section split dev 18/18, held-out 13/13; end-to-end 21/21 |
-| Dzogchen Introduction corpus | **37 facts + 3 rules + 21 queries** over PDF pp. 14–17; **42-record** translator gold, P=R=F1=1.0000, 37/37 spans; page split 25/25 and 12/12; end-to-end 21/21 |
-| Dzogchen continuum / two stages | **36 facts + 3 rules + 22 queries** over PDF pp. 17–19; **41-record** translator gold, P=R=F1=1.0000, 36/36 spans and basis; page split 25/25 and 11/11; end-to-end 22/22 |
+| Argument seed corpus | **32 facts + 3 rules + 21 queries**; **37-record** translator gold, P=R=F1=1.0000, 32/32 spans; section split dev 19/19, held-out 13/13; end-to-end 21/21 |
+| Dzogchen Introduction corpus | **39 facts + 3 rules + 21 queries** over PDF pp. 14–17; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans; page split 25/25 and 14/14; end-to-end 21/21 |
+| Dzogchen continuum / two stages | **39 facts + 3 rules + 22 queries** over PDF pp. 17–19; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 27/27 and 12/12; end-to-end 22/22 |
 | Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
 | Dzogchen three inner tantras | **39 facts + 3 rules + 22 queries** over PDF pp. 23–26; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 36/36 and 3/3; end-to-end 22/22 |
 | Dzogchen Mengagde trainings | **33 facts + 3 rules + 22 queries** over PDF pp. 45–46; **38-record** translator gold, P=R=F1=1.0000, 33/33 spans and basis; page split 22/22 and 11/11; end-to-end 22/22 |
 | Dzogchen five paths | **39 facts + 3 rules + 22 queries** over PDF pp. 50–51; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 31/31 and 8/8; end-to-end 22/22 |
+| Scope composition | **261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; strict `asserts ∧ scopes ∧ holds` removes **109** false projections (452 → 343 facts); 41/80 asserted claims still lack a `holds` fact |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -81,12 +82,13 @@ hashes. R3.2b adds shared assumption pages: 100 affected branches cost
 creation **90.41 ms → 0.109 µs** and the first affected query at **5.632 µs**;
 state, pointwise, and proof hashes equal a full rebuild. Retraction and
 stratified negation stay on the snapshot. The **argument corpus** is met:
-**31 facts + 3 rules + 21 queries**, a **36-record** translator gold at
-P=R=F1=1.0000, and end-to-end **21/21**. The **Dzogchen Introduction** is
+**32 facts + 3 rules + 21 queries**, a **37-record** translator gold at
+P=R=F1=1.0000, and end-to-end **21/21**; the scope-composition gate adds
+**261 declared facts, 3 canonical rules, 0 contradictions, 0 leaks**. The **Dzogchen Introduction** is
 measured over PDF pages 14–26: the distinctions slice is engine **21/21**,
-translator **37/37** exact, page split **25/25** and **12/12**; the continuum /
-two-stages slice is engine **22/22**, translator **36/36** exact, page split
-**25/25** and **11/11**; the outer/inner tantras slice is engine **22/22**,
+translator **39/39** exact, page split **25/25** and **14/14**; the continuum /
+two-stages slice is engine **22/22**, translator **39/39** exact, page split
+**27/27** and **12/12**; the outer/inner tantras slice is engine **22/22**,
 translator **40/40** exact, page split **6/6** and **34/34**; the three inner
 tantras slice is engine **22/22**, translator **39/39** exact, page split
 **36/36** and **3/3**; the Mengagde trainings slice on pages 45–46 is engine
@@ -112,6 +114,15 @@ spans, and returns `Unknown` when the premises are missing.
 It is **not** a neural language model. It has no learned weights and no
 next-token distribution. A separate translator may convert surface text into
 the `.rhl` fragment; that translator is measured independently.
+
+The intended **voice** is a projection, not a generator: a sentence may be
+emitted only from a proven atom, a lexicon phrase, and a source span. The model
+may propose; the gate admits; the proof speaks. A fluent sentence with no proof
+is a bug, not a feature. Grounding is tested at **admission**, not at
+realization: a formatter over a closed proof is grounded by construction, while
+the real risk enters when an untrusted proposer reads unseen prose. The next
+hard gate is therefore model-proposed clauses on raw OCR under a source-attested
+gate, with adversarial scope and polarity probes.
 
 It is also not a chatbot, a prose generator, a Prolog replacement, a physics
 simulation, a second renderer, or a second geometric algebra. It is a small
@@ -407,35 +418,53 @@ abstains. Evidence: `tests/translator_admission.rs`, **4/4**; the current full
 suite count is in [`tasks.md`](../tasks.md). See
 [`decisions/0030-translator-admission.md`](./decisions/0030-translator-admission.md).
 
-**Argument seed.** Scope is an argument, not a global mode. `scopes(argument,
-scope)` names an argument's scope; `holds(scope, claim)` says the claim is
-asserted in that scope. A provisional and a definitive claim therefore coexist
-without becoming a contradiction. Refutation is explicit:
+**Argument seed.** Scope qualifies the claim, not the argument. `scopes(argument,
+scope)` says which scopes an argument ranges over; `holds(scope, claim)` says
+the claim is true in that scope. The projection joins both:
+`scoped_claim(a, c, s) :- asserts(a, c), scopes(a, s), holds(s, c)`. Without the
+`holds` guard, a two-scope argument projects every asserted claim into both
+scopes; the composition gate measured **109** such false projections. A
+provisional and a definitive claim therefore coexist without becoming a
+contradiction. Refutation is explicit:
 `refutes(argument, thesis)` plus `thesis_claim(thesis, claim)` derives
 `refuted_claim(argument, claim)`; it never asserts `!claim`. Omission is
 tested by absence: with no `empty(room)` fact, both `empty(room)` and
 `!empty(room)` are `Unknown`.
 
-The seed fixture is **31 facts + 3 rules + 21 queries** over one explicit
+The seed fixture is **32 facts + 3 rules + 21 queries** over one explicit
 argument (`tests/gold/argument.rhl`, `tests/argument.rs`): **8 observed,
-5 inferred, 8 unknown, 0 contradictions, 34/34 spans**. The translator gold
-(`tests/gold/argument-translator.gold`, 36 records: 31 positive, 5 refusals)
-admits all 31 positive clauses as `Observed` with `Lexicon` basis:
-**P = R = F1 = 1.0000**, **31/31** exact, **5/5** refusals, zero false accepts,
-**31/31** spans. The section split is dev **18/18** and held-out **13/13**, both
+5 inferred, 8 unknown, 0 contradictions, 35/35 spans**. The translator gold
+(`tests/gold/argument-translator.gold`, 37 records: 32 positive, 5 refusals)
+admits all 32 positive clauses as `Observed` with `Lexicon` basis:
+**P = R = F1 = 1.0000**, **32/32** exact, **5/5** refusals, zero false accepts,
+**32/32** spans. The section split is dev **19/19** and held-out **13/13**, both
 F1 **1.0000**. Rebuilding the engine program from the admitted clauses recovers
 **21/21** answers. The split is by section, not withheld vocabulary; R6.1 remains
 the vocabulary holdout. See
 [`decisions/0031-argument-corpus.md`](./decisions/0031-argument-corpus.md).
 
+The **composition gate** merges the argument seed and the six Dzogchen slices
+into one namespaced complex: **261 declared facts, 21 raw rules, 3 canonical
+rules, 0 contradictions**. The strict projection yields **343** facts (261
+observed, 82 inferred); the old `asserts ∧ scopes` rule yielded **452** (191
+inferred), exactly **109** false projections. A claim proves in a scope only
+when `holds(scope, claim)` is present, including across slices. Composition also
+requires argument identity: a fixture-local `a` is not a global argument, so the
+union namespaces it per slice. **Zero orphaned holds** remain: every held claim
+is projected by an argument that declares its scope. **41 of 80** asserted
+claims are unscoped; partial scoping is legitimate, but each must be classified
+as framing or as a missing scope declaration rather than forced into a fabricated
+scope.
+See [`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
+
 The **Dzogchen Introduction** slice applies the same model to a real doctrinal
 argument, *The Practice of Dzogchen*, Introduction, PDF pages 14–17 (printed
-4–10). The engine oracle is **37 facts + 3 rules + 21 queries**: **10 observed,
-6 inferred, 5 unknown, 0 contradictions, 40/40 page spans**. The translator gold
-is **42 records** (37 positive, 5 refusals): P = R = F1 = **1.0000**, exact
-**37/37**, refusals **5/5**, zero false accepts, **37/37** spans, and **37/37**
+4–10). The engine oracle is **39 facts + 3 rules + 21 queries**: **10 observed,
+6 inferred, 5 unknown, 0 contradictions, 42/42 page spans**. The translator gold
+is **44 records** (39 positive, 5 refusals): P = R = F1 = **1.0000**, exact
+**39/39**, refusals **5/5**, zero false accepts, **39/39** spans, and **39/39**
 basis phrases resolve on their cited page when the local OCR is present. The page split
-is dev **25/25** and held-out **12/12**, both F1 **1.0000**; the end-to-end
+is dev **25/25** and held-out **14/14**, both F1 **1.0000**; the end-to-end
 engine recovers **21/21**. The argument models the shared goal, the four
 distinctions, cause/result indivisibility, the iron-into-gold refutation, and the
 emptiness/appearances scope split. See
@@ -444,12 +473,12 @@ emptiness/appearances scope split. See
 The **continuum / two stages** slice continues the Introduction on PDF pages
 17–19. Tantra is a continuum of basis, path, and result; the two stages are
 essential to every tantra; the lower tantras lack the perfection stage and the
-union of the two stages. The engine oracle is **36 facts + 3 rules + 22
-queries**: **11 observed, 5 inferred, 6 unknown, 0 contradictions, 39/39 page
-spans**. The translator gold is **41 records** (36 positive, 5 refusals):
-P = R = F1 = **1.0000**, exact **36/36**, refusals **5/5**, zero false accepts,
-**36/36** spans and **36/36** basis phrases. The page split is dev **25/25** and
-held-out **11/11**, both F1 **1.0000**; the end-to-end engine recovers
+union of the two stages. The engine oracle is **39 facts + 3 rules + 22
+queries**: **11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page
+spans**. The translator gold is **44 records** (39 positive, 5 refusals):
+P = R = F1 = **1.0000**, exact **39/39**, refusals **5/5**, zero false accepts,
+**39/39** spans and **39/39** basis phrases. The page split is dev **27/27** and
+held-out **12/12**, both F1 **1.0000**; the end-to-end engine recovers
 **22/22**. See
 [`decisions/0033-dzogchen-continuum.md`](./decisions/0033-dzogchen-continuum.md).
 

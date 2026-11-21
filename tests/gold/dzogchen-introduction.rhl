@@ -60,11 +60,13 @@ fact @src("dz:p14") paths(a, p_four_distinctions).
 
 % Scope: emptiness is shared; appearances differ.
 fact @src("dz:p14") scopes(a, s_sutra_tantra).
+fact @src("dz:p17") scopes(a, s_relative).
+fact @src("dz:p16") scopes(a, s_absolute).
 fact @src("dz:p14") holds(s_sutra_tantra, c_same_goal).
 fact @src("dz:p14") holds(s_sutra_tantra, c_tantra_superior).
 fact @src("dz:p15") holds(s_sutra_tantra, c_view_free).
 fact @src("dz:p17") holds(s_relative, c_appearance_difference).
-fact @src("dz:p17") holds(s_absolute, c_emptiness_same).
+fact @src("dz:p16") holds(s_absolute, c_emptiness_same).
 fact @src("dz:p17") holds(s_sutra_tantra, c_appearance_difference).
 
 % Refutation: the goal does not differ, and tantra is not iron-into-gold.
@@ -77,7 +79,7 @@ fact @src("dz:p16") refutes(a, t_iron_gold).
 fact @src("dz:p16") obscures(a, c_transformation_into_other).
 fact @src("dz:p16") manifests(a, f_buddhahood).
 
-rule @src("dz:p14") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p14") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 rule @src("dz:p16") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
 rule @src("dz:p17") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 

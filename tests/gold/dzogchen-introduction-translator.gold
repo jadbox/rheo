@@ -43,3 +43,5 @@ d39	omission	dz:p15	a	Claims: tantra is magic	REFUSE	-
 d40	omission	dz:p16	a	Refutation: the thesis is obvious	REFUSE	-
 d41	omission	dz:p17	a	Scope: universal	REFUSE	-
 d42	omission	dz:p16	a	Reasons: because	REFUSE	-
+d43	scope	dz:p17	a	Scope: relative	scopes(a, s_relative)	differences between the views of sutras and tantras
+d44	scope	dz:p16	a	Scope: absolute	scopes(a, s_absolute)	do not differ regarding the view of emptiness

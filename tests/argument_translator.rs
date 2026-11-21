@@ -17,15 +17,15 @@ const LEXICON: &str = include_str!("../corpora/lexicon/argument.lex");
 #[test]
 fn argument_translator_gold_and_engine_oracle() {
     let records = load_gold(GOLD);
-    assert_eq!(records.len(), 36, "argument translator gold size");
+    assert_eq!(records.len(), 37, "argument translator gold size");
     let positives = records.iter().filter(|record| !record.refuse).count();
     let refusals = records.len() - positives;
-    assert_eq!(positives, 31);
+    assert_eq!(positives, 32);
     assert_eq!(refusals, 5);
     for (kind, expected) in [
         ("claim", 7),
         ("reason", 11),
-        ("scope", 7),
+        ("scope", 8),
         ("refutation", 4),
         ("omission", 7),
     ] {
@@ -55,7 +55,7 @@ fn argument_translator_gold_and_engine_oracle() {
         score.spans,
         score.clauses
     );
-    assert_eq!(score.tp, 31);
+    assert_eq!(score.tp, 32);
     assert_eq!(score.fp, 0);
     assert_eq!(score.misses, 0);
     assert_eq!(score.exact, positives);
@@ -130,7 +130,7 @@ fn argument_translator_gold_and_engine_oracle() {
         ));
     }
     let program = parse_program(&program).expect("translated argument program parses");
-    assert_eq!(program.facts.len(), 31, "translated fact count");
+    assert_eq!(program.facts.len(), 32, "translated fact count");
     assert_eq!(program.rules.len(), 3, "fixture rule count");
     let knowledge = evaluate(&program).expect("translated argument program evaluates");
     assert!(

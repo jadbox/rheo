@@ -1,6 +1,6 @@
 # Argument gold expectations, one row per query in argument.rhl.
 # query	status	value
-scoped_claim(reconstruction, c_metric_not_scene, s_provisional)	proven	inferred
+scoped_claim(reconstruction, c_metric_not_scene, s_definitive)	proven	inferred
 scoped_claim(prasanga, c_always_answer_untrusted, s_provisional)	proven	inferred
 supported_claim(reconstruction, c_room_unknown_not_empty)	proven	inferred
 refuted_claim(prasanga, c_always_answer)	proven	inferred

@@ -81,7 +81,7 @@ fact @src("dz:p23") refutes(a, t_inner_identical).
 fact @src("dz:p23") obscures(a, c_ati_has_gradual_visualization).
 fact @src("dz:p25") manifests(a, f_great_perfection).
 
-rule @src("dz:p23") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p23") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 rule @src("dz:p23") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
 rule @src("dz:p23") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 

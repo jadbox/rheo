@@ -62,6 +62,7 @@ fact @src("arg:s3") grounds(reconstruction, g_partial_observation).
 fact @src("arg:s4") paths(prasanga, p_hallucination).
 
 % Scope: provisional and definitive claims do not collide.
+fact @src("arg:s2") scopes(reconstruction, s_definitive).
 fact @src("arg:s5") scopes(reconstruction, s_provisional).
 fact @src("arg:s5") scopes(prasanga, s_provisional).
 fact @src("arg:s5") holds(s_provisional, c_recon_claim).
@@ -80,11 +81,11 @@ fact @src("arg:s3") refutes(prasanga, t_unseen_empty).
 fact @src("arg:s3") obscures(reconstruction, c_room_empty).
 fact @src("arg:s1") manifests(reconstruction, f_support_map).
 
-rule @src("arg:s5") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("arg:s5") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 rule @src("arg:s4") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
 rule @src("arg:s5") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 
-query scoped_claim(reconstruction, c_metric_not_scene, s_provisional).
+query scoped_claim(reconstruction, c_metric_not_scene, s_definitive).
 query scoped_claim(prasanga, c_always_answer_untrusted, s_provisional).
 query supported_claim(reconstruction, c_room_unknown_not_empty).
 query refuted_claim(prasanga, c_always_answer).

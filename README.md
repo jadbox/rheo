@@ -39,18 +39,18 @@ Translator admission is explicit: candidate clauses are `Hypothesized` with a
 `Lexicon` or `Definitional` basis; the definitional gate is the proof obligation,
 unsupported proposals refuse with `GateRefused`, and only admitted clauses become
 `Observed`. Direct `translate`/`translate_open` still return admitted clauses.
-The argument corpus is measured on the engine and the translator: **31 facts +
-3 rules + 21 queries**, and a **36-record** translator gold (31 positive, 5
-refusals) at P=R=F1=1.0000 with **31/31** spans. Dev/held-out section split is
-18/18 and 13/13; the end-to-end engine recovers **21/21** answers. Provisional
+The argument corpus is measured on the engine and the translator: **32 facts +
+3 rules + 21 queries**, and a **37-record** translator gold (32 positive, 5
+refusals) at P=R=F1=1.0000 with **32/32** spans. Dev/held-out section split is
+19/19 and 13/13; the end-to-end engine recovers **21/21** answers. Provisional
 and definitive scope do not collide, and both `empty(room)` and `!empty(room)`
 are `Unknown`. The Dzogchen Introduction slice is measured over PDF pages
-14–17: **37 facts + 3 rules + 21 queries**, and a **42-record** translator gold
-(37 positive, 5 refusals) at P=R=F1=1.0000 with **37/37** spans; page split
-25/25 and 12/12, end-to-end **21/21**. The next Introduction slice, tantra as
-continuum and the two stages (pages 17–19), is **36 facts + 3 rules + 22
-queries** with a **41-record** translator gold at P=R=F1=1.0000, **36/36**
-spans and basis, page split 25/25 and 11/11, end-to-end **22/22**. The
+14–17: **39 facts + 3 rules + 21 queries**, and a **44-record** translator gold
+(39 positive, 5 refusals) at P=R=F1=1.0000 with **39/39** spans; page split
+25/25 and 14/14, end-to-end **21/21**. The next Introduction slice, tantra as
+continuum and the two stages (pages 17–19), is **39 facts + 3 rules + 22
+queries** with a **44-record** translator gold at P=R=F1=1.0000, **39/39**
+spans and basis, page split 27/27 and 12/12, end-to-end **22/22**. The
 outer/inner tantras slice (pages 19–23) is **40 facts + 3 rules + 22 queries**
 with a **45-record** translator gold at P=R=F1=1.0000, **40/40** spans and
 basis, page split 6/6 and 34/34, end-to-end **22/22**. The three-inner-tantras
@@ -61,8 +61,11 @@ and 3/3, end-to-end **22/22**. The Mengagde trainings slice (pages 45–46) is
 P=R=F1=1.0000, **33/33** spans and basis, page split 22/22 and 11/11,
 end-to-end **22/22**. The five-paths slice (pages 50–51) is **39 facts + 3 rules
 + 22 queries** with a **44-record** translator gold at P=R=F1=1.0000, **39/39**
-spans and basis, page split 31/31 and 8/8, end-to-end **22/22**. A
-lexicon-ablation safety gate removes five values: 11 affected records refuse, 29 unaffected stay exact,
+spans and basis, page split 31/31 and 8/8, end-to-end **22/22**. The
+composition gate merges the argument seed and six Dzogchen slices into **261
+declared facts, 21 raw rules, 3 canonical rules, 0 contradictions**; the strict
+`asserts ∧ scopes ∧ holds` projection removes **109** false scope projections
+(452 → 343 facts, 191 → 82 inferred), with zero orphaned holds. A lexicon-ablation safety gate removes five values: 11 affected records refuse, 29 unaffected stay exact,
 and the restored baseline is **45/45**; no false accepts. A withheld-vocabulary
 gate then recovers **5/5** source-only values through a source-attested gate,
 refuses **4/4** unattested probes, and has zero false accepts. The
@@ -97,14 +100,14 @@ cargo test --test translator_admission
 # Argument seed: scope, omission, and prasanga refutation on the engine.
 cargo test --test argument -- --nocapture
 
-# Argument translator gold: 36 records, section split, end-to-end 21/21.
+# Argument translator gold: 37 records, section split, end-to-end 21/21.
 cargo test --test argument_translator -- --nocapture
 
-# Dzogchen Introduction: engine oracle and 42-record translator gold.
+# Dzogchen Introduction: engine oracle and 44-record translator gold.
 cargo test --test dzogchen_introduction -- --nocapture
 cargo test --test dzogchen_translator -- --nocapture
 
-# Dzogchen continuum / two stages: engine oracle and 41-record translator gold.
+# Dzogchen continuum / two stages: engine oracle and 44-record translator gold.
 cargo test --test dzogchen_continuum -- --nocapture
 cargo test --test dzogchen_continuum_translator -- --nocapture
 
@@ -123,6 +126,9 @@ cargo test --test dzogchen_mengagde_translator -- --nocapture
 # Dzogchen five paths: engine oracle and 44-record translator gold.
 cargo test --test dzogchen_paths -- --nocapture
 cargo test --test dzogchen_paths_translator -- --nocapture
+
+# Composition: one complex, no cross-scope leaks.
+cargo test --test dzogchen_composition -- --nocapture
 
 # Lexicon ablation: missing values refuse; unaffected records stay exact.
 cargo test --test dzogchen_ablation -- --nocapture

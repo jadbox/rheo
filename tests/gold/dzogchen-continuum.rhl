@@ -60,7 +60,10 @@ fact @src("dz:p18") paths(a, p_two_stages).
 
 % Scope: tantra, outer, inner.
 fact @src("dz:p17") scopes(a, s_tantra).
+fact @src("dz:p18") scopes(a, s_inner).
+fact @src("dz:p19") scopes(a, s_outer).
 fact @src("dz:p17") holds(s_tantra, c_tantra_continuum).
+fact @src("dz:p17") holds(s_tantra, c_three_aspects).
 fact @src("dz:p17") holds(s_tantra, c_wide_entrance).
 fact @src("dz:p18") holds(s_tantra, c_two_stages_essential).
 fact @src("dz:p18") holds(s_inner, c_two_stages_essential).
@@ -78,7 +81,7 @@ fact @src("dz:p19") refutes(a, t_stages_separate).
 fact @src("dz:p19") obscures(a, c_lower_has_union).
 fact @src("dz:p17") manifests(a, f_three_bodies).
 
-rule @src("dz:p17") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p17") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 rule @src("dz:p19") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
 rule @src("dz:p18") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 

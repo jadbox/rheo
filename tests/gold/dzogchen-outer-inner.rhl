@@ -82,7 +82,7 @@ fact @src("dz:p22") refutes(a, t_inner_separate).
 fact @src("dz:p22") obscures(a, c_outer_has_union).
 fact @src("dz:p22") manifests(a, f_five_families).
 
-rule @src("dz:p22") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p22") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 rule @src("dz:p22") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
 rule @src("dz:p22") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
 

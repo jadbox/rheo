@@ -59,7 +59,7 @@ fn argument_seed_covers_claim_reason_scope_omission_and_refutation() {
     let program = parse_program(&source).expect("argument corpus parses");
     let knowledge = evaluate(&program).expect("argument corpus evaluates");
 
-    assert_eq!(program.facts.len(), 31, "argument fact records");
+    assert_eq!(program.facts.len(), 32, "argument fact records");
     assert_eq!(program.rules.len(), 3, "argument rules");
     assert_eq!(program.queries.len(), 21, "argument queries");
     assert_eq!(program.assumptions.len(), 0);
@@ -82,7 +82,7 @@ fn argument_seed_covers_claim_reason_scope_omission_and_refutation() {
         );
         span_ok += 1;
     }
-    assert_eq!(span_ok, 34, "every fact/rule record cites a section span");
+    assert_eq!(span_ok, 35, "every fact/rule record cites a section span");
 
     let expected = load_expected(&root.join("tests/gold/argument.expected"));
     let actual_queries: Vec<GroundAtom> = program
@@ -200,7 +200,7 @@ fn argument_seed_covers_claim_reason_scope_omission_and_refutation() {
     );
     println!(
         "argument seed: facts={} rules={} queries={} observed={observed} \
-         inferred={inferred} unknown={unknown} contradictions=0 spans={span_ok}/34",
+         inferred={inferred} unknown={unknown} contradictions=0 spans={span_ok}/35",
         program.facts.len(),
         program.rules.len(),
         program.queries.len()

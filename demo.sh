@@ -84,8 +84,24 @@ ask "Do inner tantras inherit that claim?" \
 ask "Does the text refute outer tantras having the union?" \
     tests/gold/dzogchen-outer-inner.rhl \
     -p "refuted_claim(a, c_outer_has_union)" --proof
+ask "Is the outer-stages claim also projected into the inner scope?" \
+    tests/gold/dzogchen-outer-inner.rhl \
+    -p "scoped_claim(a, c_outer_stages_separate, s_inner)"
+printf '\n   \033[2mNo: scope is held, not ranged over. The projection joins\n'
+printf '   asserts, scopes, and holds; the union test removed 109 false projections.\033[0m\n'
 
-section "6. Certificate: write the closed model and check it independently"
+section "6. Dzogchen: the five paths and the refutation of anti-virtue"
+ask "Are the five paths completed in the instant realization?" \
+    tests/gold/dzogchen-paths.rhl \
+    -p "scoped_claim(a, c_five_paths, s_dzogchen)" --proof
+ask "Does the text assert that Dzogpa Chenpo despises virtuous activity?" \
+    tests/gold/dzogchen-paths.rhl \
+    -p "asserts(a, c_despises_virtue)"
+ask "Does it refute the slander that the doctrine is impure?" \
+    tests/gold/dzogchen-paths.rhl \
+    -p "refuted_claim(a, c_not_pure)" --proof
+
+section "7. Certificate: write the closed model and check it independently"
 "${BIN[@]}" rheom tests/gold/html5-a.rhl -o "$WORK/html5.rheom"
 "${BIN[@]}" check "$WORK/html5.rheom"
 printf '\nThe .rheom file is a deterministic certificate; check verifies its\n'

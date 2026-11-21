@@ -26,13 +26,13 @@ The modeled argument:
 
 ## Engine oracle
 
-`tests/gold/dzogchen-introduction.rhl` — **37 facts + 3 rules + 21 queries**.
+`tests/gold/dzogchen-introduction.rhl` — **39 facts + 3 rules + 21 queries**.
 Every fact and rule cites `dz:p14`–`dz:p17`. Command:
 `cargo test --test dzogchen_introduction -- --nocapture`.
 
 ```text
-dzogchen introduction: facts=37 rules=3 queries=21 observed=10 inferred=6
-  unknown=5 contradictions=0 spans=40/40
+dzogchen introduction: facts=39 rules=3 queries=21 observed=10 inferred=6
+  unknown=5 contradictions=0 spans=42/42
 ```
 
 The oracle checks the full argument, including `holds(s_absolute,
@@ -45,19 +45,19 @@ claims are not asserted; both `asserts(a, c_goal_differs)` and
 ## Translator gold
 
 `corpora/lexicon/dzogchen.lex` maps exact labeled surfaces to the schema.
-`tests/gold/dzogchen-introduction-translator.gold` has **42 records**: 37
+`tests/gold/dzogchen-introduction-translator.gold` has **44 records**: 39
 positive, one per engine fact, and 5 refusals for unknown or undefined surfaces.
 Command: `cargo test --test dzogchen_translator -- --nocapture`.
 
 ```text
-R6.4 dzogchen translator: records=42 positive=37 refusals=5 precision=1.0000
-  recall=1.0000 f1=1.0000 exact=37/37 refusals_ok=5/5 false_accepts=0
-  spans=37/37
-R6.4 dzogchen basis: 37/37 resolve on their cited page
+R6.4 dzogchen translator: records=44 positive=39 refusals=5 precision=1.0000
+  recall=1.0000 f1=1.0000 exact=39/39 refusals_ok=5/5 false_accepts=0
+  spans=39/39
+R6.4 dzogchen basis: 39/39 resolve on their cited page
 R6.4 dzogchen split: dev records=27 exact=25/25 f1=1.0000 refusals=2/2;
-  heldout records=15 exact=12/12 f1=1.0000 refusals=3/3 false_accepts=0
-  spans=12/12
-R6.4 dzogchen engine: clauses=37 answers=21/21 unknown=5
+  heldout records=17 exact=14/14 f1=1.0000 refusals=3/3 false_accepts=0
+  spans=14/14
+R6.4 dzogchen engine: clauses=39 answers=21/21 unknown=5
 ```
 
 Every positive clause is admitted `Observed` with `ClauseBasis::Lexicon`; every
@@ -90,7 +90,7 @@ from the 37 admitted clauses and recovers all 21 answers.
 
 ## Consequences
 
-- The Dzogchen Introduction gate is met: engine 21/21, translator 37/37 exact,
+- The Dzogchen Introduction gate is met: engine 21/21, translator 39/39 exact,
   dev and held-out page F1 1.0000, zero false accepts.
 - The continuum/two-stages slice followed in `0033`; the next evidence gate is
   Introduction pages 19–26 and the remaining chapters.

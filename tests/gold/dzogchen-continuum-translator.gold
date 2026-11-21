@@ -41,3 +41,6 @@ d38	omission	dz:p19	a	Claims: the lower tantras possess the union	REFUSE	-
 d39	omission	dz:p19	a	Refutation: the thesis is obvious	REFUSE	-
 d40	omission	dz:p19	a	Scope: universal	REFUSE	-
 d41	omission	dz:p19	a	Reasons: because	REFUSE	-
+d42	scope	dz:p17	s_tantra	Holds: tantra has three aspects	holds(s_tantra, c_three_aspects)	tantra has three aspects
+d43	scope	dz:p18	a	Scope: inner	scopes(a, s_inner)	the practice of two stages is essential
+d44	scope	dz:p19	a	Scope: outer	scopes(a, s_outer)	the lower ones are lacking in the perfection stage

@@ -68,12 +68,12 @@ Minimum set:
 | `tests/open_translator.rs` | R6.2 deterministic proposer + definitional gate: 12/12 uncovered records exact, 5/5 undefined refusals, 45/45 held-out refusals, gate precision/recall, 106/106 spans. |
 | `tests/model_proposer.rs` | R6.2 frozen Qwen3VL-8B proposals under the same gate: 12/12 proposal recall, 12/12 accepted, 0 false, 12/12 exact, full held-out 68/68 and 45/45. |
 | `tests/translator_admission.rs` | Translator admission: candidates are `Hypothesized` with `Lexicon` or `Definitional` basis; `admit` discharges the gate; unsupported proposals refuse `GateRefused`; accepted clauses are `Observed`; direct translation still returns `Clauses` (4 tests). |
-| `tests/argument.rs` | Argument seed: 31 facts, 3 rules, 21 queries over claim, reason, scope, omission, and refutation; provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` are both `Unknown`; prasaṅga is `refutes`, not strong negation. |
-| `tests/argument_translator.rs` | Argument translator gold: 36 records (31 positive, 5 refusals), exact 31/31, P=R=F1=1.0000, spans 31/31; section split dev 18/18 and held-out 13/13; end-to-end engine 21/21 from 31 admitted clauses. |
-| `tests/dzogchen_introduction.rs` | Dzogchen Introduction engine oracle: 37 facts, 3 rules, 21 queries over sutra/tantra scope, four distinctions, prasanga refutation, and omission; 10 observed, 6 inferred, 5 unknown, 0 contradictions, 40/40 page spans. |
-| `tests/dzogchen_translator.rs` | Dzogchen Introduction translator gold: 42 records (37 positive, 5 refusals), exact 37/37, P=R=F1=1.0000, spans 37/37; page split dev 25/25 and held-out 12/12; end-to-end engine 21/21 from 37 admitted clauses. |
-| `tests/dzogchen_continuum.rs` | Dzogchen continuum engine oracle: 36 facts, 3 rules, 22 queries over basis/path/result, the two stages, outer/inner scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 39/39 page spans. |
-| `tests/dzogchen_continuum_translator.rs` | Dzogchen continuum translator gold: 41 records (36 positive, 5 refusals), exact 36/36, P=R=F1=1.0000, spans 36/36, basis 36/36; page split dev 25/25 and held-out 11/11; end-to-end engine 22/22 from 36 admitted clauses. |
+| `tests/argument.rs` | Argument seed: 32 facts, 3 rules, 21 queries over claim, reason, scope, omission, and refutation; provisional/definitive scope do not collide; `empty(room)` and `!empty(room)` are both `Unknown`; prasaṅga is `refutes`, not strong negation; scope projection requires `holds`. |
+| `tests/argument_translator.rs` | Argument translator gold: 37 records (32 positive, 5 refusals), exact 32/32, P=R=F1=1.0000, spans 32/32; section split dev 19/19 and held-out 13/13; end-to-end engine 21/21 from 32 admitted clauses. |
+| `tests/dzogchen_introduction.rs` | Dzogchen Introduction engine oracle: 39 facts, 3 rules, 21 queries over sutra/tantra scope, four distinctions, prasanga refutation, and omission; 10 observed, 6 inferred, 5 unknown, 0 contradictions, 42/42 page spans. |
+| `tests/dzogchen_translator.rs` | Dzogchen Introduction translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 25/25 and held-out 14/14; end-to-end engine 21/21 from 39 admitted clauses. |
+| `tests/dzogchen_continuum.rs` | Dzogchen continuum engine oracle: 39 facts, 3 rules, 22 queries over basis/path/result, the two stages, outer/inner scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
+| `tests/dzogchen_continuum_translator.rs` | Dzogchen continuum translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 27/27 and held-out 12/12; end-to-end engine 22/22 from 39 admitted clauses. |
 | `tests/dzogchen_outer_inner.rs` | Dzogchen outer/inner engine oracle: 40 facts, 3 rules, 22 queries over the three outer tantras, outer/inner two-truth and two-stage distinctions, scope, prasanga refutation, and omission; 9 observed, 6 inferred, 7 unknown, 0 contradictions, 43/43 page spans. |
 | `tests/dzogchen_outer_inner_translator.rs` | Dzogchen outer/inner translator gold: 45 records (40 positive, 5 refusals), exact 40/40, P=R=F1=1.0000, spans 40/40, basis 40/40; page split dev 6/6 and held-out 34/34; end-to-end engine 22/22 from 40 admitted clauses. |
 | `tests/dzogchen_inner.rs` | Dzogchen three-inner-tantras engine oracle: 39 facts, 3 rules, 22 queries over Mahayoga/Anuyoga/Atiyoga, the two stages, the nine subdivisions, scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
@@ -82,6 +82,7 @@ Minimum set:
 | `tests/dzogchen_mengagde_translator.rs` | Dzogchen Mengagde translator gold: 38 records (33 positive, 5 refusals), exact 33/33, P=R=F1=1.0000, spans 33/33, basis 33/33; page split dev 22/22 and held-out 11/11; end-to-end engine 22/22 from 33 admitted clauses. |
 | `tests/dzogchen_paths.rs` | Dzogchen five-paths engine oracle: 39 facts, 3 rules, 22 queries over the five paths, instant perfection, refutation of despising virtue, scope, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
 | `tests/dzogchen_paths_translator.rs` | Dzogchen five-paths translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 31/31 and held-out 8/8; end-to-end engine 22/22 from 39 admitted clauses. |
+| `tests/dzogchen_composition.rs` | Composition gate: namespaced union of the argument seed and six Dzogchen slices, 261 declared facts, 21 raw rules, 3 canonical rules, 0 contradictions, 0 scope leaks, 0 orphaned holds; every held claim is projected; a claim proves only in a scope that holds it. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -421,8 +422,8 @@ the emptiness/appearances scope split.
 
 ```text
 $ cargo test --test dzogchen_introduction -- --nocapture
-dzogchen introduction: facts=37 rules=3 queries=21 observed=10 inferred=6
-  unknown=5 contradictions=0 spans=40/40
+dzogchen introduction: facts=39 rules=3 queries=21 observed=10 inferred=6
+  unknown=5 contradictions=0 spans=42/42
 ```
 
 `corpora/lexicon/dzogchen.lex` and
@@ -431,14 +432,14 @@ admission:
 
 ```text
 $ cargo test --test dzogchen_translator -- --nocapture
-R6.4 dzogchen translator: records=42 positive=37 refusals=5 precision=1.0000
-  recall=1.0000 f1=1.0000 exact=37/37 refusals_ok=5/5 false_accepts=0
-  spans=37/37
-R6.4 dzogchen basis: 37/37 resolve on their cited page
+R6.4 dzogchen translator: records=44 positive=39 refusals=5 precision=1.0000
+  recall=1.0000 f1=1.0000 exact=39/39 refusals_ok=5/5 false_accepts=0
+  spans=39/39
+R6.4 dzogchen basis: 39/39 resolve on their cited page
 R6.4 dzogchen split: dev records=27 exact=25/25 f1=1.0000 refusals=2/2;
-  heldout records=15 exact=12/12 f1=1.0000 refusals=3/3 false_accepts=0
-  spans=12/12
-R6.4 dzogchen engine: clauses=37 answers=21/21 unknown=5
+  heldout records=17 exact=14/14 f1=1.0000 refusals=3/3 false_accepts=0
+  spans=14/14
+R6.4 dzogchen engine: clauses=39 answers=21/21 unknown=5
 ```
 
 The split is by page (`dz:p14`–`dz:p15` dev, `dz:p16`–`dz:p17` held-out), not
@@ -454,8 +455,8 @@ two stages. Source: Introduction, PDF pages 17–19 (printed 10–14).
 
 ```text
 $ cargo test --test dzogchen_continuum -- --nocapture
-dzogchen continuum: facts=36 rules=3 queries=22 observed=11 inferred=5
-  unknown=6 contradictions=0 spans=39/39
+dzogchen continuum: facts=39 rules=3 queries=22 observed=11 inferred=5
+  unknown=6 contradictions=0 spans=42/42
 ```
 
 `corpora/lexicon/dzogchen-continuum.lex` and
@@ -464,14 +465,14 @@ admission:
 
 ```text
 $ cargo test --test dzogchen_continuum_translator -- --nocapture
-R6.5 dzogchen continuum translator: records=41 positive=36 refusals=5
-  precision=1.0000 recall=1.0000 f1=1.0000 exact=36/36 refusals_ok=5/5
-  false_accepts=0 spans=36/36
-R6.5 dzogchen continuum basis: 36/36 resolve on their cited page
-R6.5 dzogchen continuum split: dev records=26 exact=25/25 f1=1.0000
-  refusals=1/1; heldout records=15 exact=11/11 f1=1.0000 refusals=4/4
-  false_accepts=0 spans=11/11
-R6.5 dzogchen continuum engine: clauses=36 answers=22/22 unknown=6
+R6.5 dzogchen continuum translator: records=44 positive=39 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=39/39 refusals_ok=5/5
+  false_accepts=0 spans=39/39
+R6.5 dzogchen continuum basis: 39/39 resolve on their cited page
+R6.5 dzogchen continuum split: dev records=28 exact=27/27 f1=1.0000
+  refusals=1/1; heldout records=16 exact=12/12 f1=1.0000 refusals=4/4
+  false_accepts=0 spans=12/12
+R6.5 dzogchen continuum engine: clauses=39 answers=22/22 unknown=6
 ```
 
 The split is `dz:p17`–`dz:p18` dev, `dz:p19` held-out. See
@@ -606,6 +607,27 @@ R6.11 dzogchen paths engine: clauses=39 answers=22/22 unknown=6
 
 The split is `dz:p50` dev, `dz:p51` held-out. See
 [`decisions/0040-dzogchen-paths.md`](./decisions/0040-dzogchen-paths.md).
+
+## Composition gate (R6.12)
+
+`tests/dzogchen_composition.rs` namespaces the fixture-local argument constant
+per slice and merges the argument seed with the six Dzogchen corpora into one
+complex. It checks that the union closes without contradictions and that a claim
+is projected into a scope only when `holds(scope, claim)` is a fact.
+
+```text
+$ cargo test --test dzogchen_composition -- --nocapture
+composition: declared_facts=261 facts=343 observed=261 inferred=82
+  raw_rules=21 canonical_rules=3 contradictions=0 scope_leaks=0
+  orphaned_holds=0 unscoped=41/80
+```
+
+The old `asserts ∧ scopes` projection produced **452** facts (191 inferred), 109
+of them false. The strict `asserts ∧ scopes ∧ holds` projection produces
+**343** (82 inferred). The witness is
+`scoped_claim(a_outer_inner, c_outer_stages_separate, s_inner)`: proven before,
+`Unknown` now. See
+[`decisions/0041-scope-composition.md`](./decisions/0041-scope-composition.md).
 
 ## Dzogchen lexicon ablation (R6.7)
 

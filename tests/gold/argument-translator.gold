@@ -38,3 +38,4 @@ r33	omission	arg:s1	reconstruction	Claims: reconstruction is luminous	REFUSE	-
 r34	omission	arg:s4	prasanga	Refutation: the thesis is obvious	REFUSE	-
 r35	omission	arg:s5	reconstruction	Scope: absolute	REFUSE	-
 r36	omission	arg:s3	reconstruction	Reasons: because	REFUSE	-
+r37	scope	arg:s2	reconstruction	Scope: definitive	scopes(reconstruction, s_definitive)	scopes(reconstruction,s_definitive)

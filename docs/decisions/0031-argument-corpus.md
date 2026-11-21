@@ -19,36 +19,37 @@ argument in five synthetic sections (`arg:s1`–`arg:s5`):
   `thesis_claim(thesis, claim)` derives `refuted_claim`.
 
 The schema uses sorts `claim`, `argument`, `thesis`, `scope`, `ground`, `path`,
-`fruit`, and `room`. Scope is an argument, not a global mode, so provisional and
-definitive claims cannot collide as a contradiction. Prasaṅga is an explicit
-refutation edge; it never asserts `!claim`.
+`fruit`, and `room`. Scope qualifies the claim: `scopes(argument, scope)` is
+coverage, `holds(scope, claim)` is truth, and the projection joins both. A
+provisional and a definitive claim cannot collide as a contradiction. Prasaṅga
+is an explicit refutation edge; it never asserts `!claim`.
 
-The fixture has **31 facts + 3 rules + 21 queries**. Every fact and rule cites a
+The fixture has **32 facts + 3 rules + 21 queries**. Every fact and rule cites a
 section span. `tests/argument.rs` checks every answer/tier, 8 observed, 5
-inferred, 8 unknown, no contradictions, and 34/34 spans. It also checks that
+inferred, 8 unknown, no contradictions, and 35/35 spans. It also checks that
 retracting one `refutes` edge removes only the dependent `refuted_claim`.
 
 ## Translator gold
 
 `corpora/lexicon/argument.lex` maps exact labeled surfaces to the schema.
-`tests/gold/argument-translator.gold` has **36 records**: 31 positive, one per
+`tests/gold/argument-translator.gold` has **37 records**: 32 positive, one per
 engine fact, and 5 refusals for unknown or undefined surfaces.
 
 Command: `cargo test --test argument_translator -- --nocapture`.
 
 ```text
-R6.3 argument translator: records=36 positive=31 refusals=5 precision=1.0000
-  recall=1.0000 f1=1.0000 exact=31/31 refusals_ok=5/5 false_accepts=0
-  spans=31/31
-R6.3 argument split: dev records=21 exact=18/18 f1=1.0000 refusals=3/3;
+R6.3 argument translator: records=37 positive=32 refusals=5 precision=1.0000
+  recall=1.0000 f1=1.0000 exact=32/32 refusals_ok=5/5 false_accepts=0
+  spans=32/32
+R6.3 argument split: dev records=22 exact=19/19 f1=1.0000 refusals=3/3;
   heldout records=15 exact=13/13 f1=1.0000 refusals=2/2 false_accepts=0
   spans=13/13
-R6.3 argument engine: clauses=31 answers=21/21 unknown=8
+R6.3 argument engine: clauses=32 answers=21/21 unknown=8
 ```
 
 Every positive clause is admitted `Observed` with `ClauseBasis::Lexicon`; every
 refusal carries its record span. The end-to-end check rebuilds the engine program
-from the 31 translated clauses and recovers all 21 answers.
+from the 32 translated clauses and recovers all 21 answers.
 
 ## Boundary
 
@@ -74,7 +75,7 @@ from the 31 translated clauses and recovers all 21 answers.
 
 ## Consequences
 
-- The small argument gate is met: engine 21/21, translator 31/31 exact, dev and
+- The small argument gate is met: engine 21/21, translator 32/32 exact, dev and
   held-out section F1 1.0000, zero false accepts.
 - The Dzogchen Introduction followed in `0032`; the remaining chapters are the
   next evidence window.
