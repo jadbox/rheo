@@ -2,7 +2,7 @@
 
 ## Question
 
-Should the end-user product be one command — `rheo ask <document> "<question>"` —
+Should the end-user product be one command — `rheo-llm ask <document> "<question>"` —
 that compiles the question into a typed plan, reads the document into admitted
 facts, reasons over them, and returns cited rows plus explicit unknown, instead
 of exposing the `rheo-read`/`rheo-llm` pipeline as the interface?
@@ -147,7 +147,7 @@ world:       open | closed (with a declared complete source)
 evidence:    required spans / definitions / attestations
 ```
 
-The plan is shown by `rheo ask --explain`. If it cannot be compiled, the CLI
+The plan is shown by `rheo-llm ask --explain`. If it cannot be compiled, the CLI
 prints the supported shapes and refuses.
 
 ### Answer contract
@@ -200,7 +200,7 @@ with `Unknown` for characters whose fate is not explicit.
 
 ### L0 — ask contract
 
-- `rheo ask <document> "<question>"` with `--explain`, `--json`, `--cite`,
+- `rheo-llm ask <document> "<question>"` with `--explain`, `--json`, `--cite`,
   `--review`, `--cache`.
 - `QuestionPlan` types, supported intents, refusal messages.
 - Cache extracted text/index by content hash; index once, ask many.

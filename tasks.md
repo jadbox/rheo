@@ -9,7 +9,7 @@ plan, and folds successful traces into new action laws.
 
 **Plan state:** Phases A–J done. **Phases K and L planned, not started** (fuzzy
 reader; end-user ask). K is the high-recall candidate stage; L is the one-command
-`rheo ask <document> "<question>"` surface. Folded `.rheom`, model-proposed
+`rheo-llm ask <document> "<question>"` surface. Folded `.rheom`, model-proposed
 recipes, `--replace` admission, and symlink observations remain deferred.
 
 **Thesis.**
@@ -491,7 +491,7 @@ question into a typed plan, reads the document into admitted facts, reasons, and
 returns cited rows plus explicit unknown. It is not a free-form RAG answer. Plan:
 `docs/brainstorming/2026-11-21-end-user-ask.md`.
 
-- [ ] **L0 — ask contract.** `rheo ask <document> "<question>"` with `--explain`,
+- [ ] **L0 — ask contract.** `rheo-llm ask <document> "<question>"` with `--explain`,
       `--json`, `--cite`, `--review`, `--cache`; `QuestionPlan`; supported
       intents; refusal messages; no model-written answer.
 - [ ] **L1 — manual/book claims pilot.** Hiley pages 1–10; definitions, claims,
