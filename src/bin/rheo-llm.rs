@@ -801,7 +801,7 @@ fn check_command(args: &[String]) -> Result<ExitCode, String> {
                     );
                 } else {
                     println!("check: {path}");
-                    println!("format: rheom 1");
+                    println!("format: {}", rheo_reason::rheom::FORMAT);
                     println!("facts: {}", rheom.knowledge.stats.facts);
                     println!("proof nodes: {}", rheom.knowledge.proofs.len());
                     println!("state hash: {:016x}", rheom.state_hash);

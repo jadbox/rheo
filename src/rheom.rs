@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::Arc;
 
-const MAGIC: &str = "rheom 3";
+/// The `.rheom` format marker.
+pub const FORMAT: &str = "rheom 3";
 
 /// A parsed snapshot plus the hashes declared in its header.
 #[derive(Debug, Clone)]
@@ -60,7 +61,7 @@ fn check_hash(label: &str, declared: u64, actual: u64) -> Result<(), String> {
 pub fn write_rheom(knowledge: &Knowledge) -> Result<String, String> {
     let spans = collect_spans(knowledge)?;
     let mut out = String::new();
-    let _ = writeln!(out, "{MAGIC}");
+    let _ = writeln!(out, "{FORMAT}");
     let _ = writeln!(out, "state_hash {:016x}", knowledge.state_hash());
     let _ = writeln!(out, "pointwise_hash {:016x}", knowledge.pointwise_hash());
     let _ = writeln!(out, "proof_hash {:016x}", knowledge.proof_hash());
@@ -251,8 +252,8 @@ pub fn parse_rheom(input: &str) -> Result<Rheom, String> {
         .map(|(index, line)| (index + 1, line.trim()));
 
     let (line_no, header) = lines.next().ok_or("empty .rheom file")?;
-    if header != MAGIC {
-        return Err(format!("line {line_no}: expected `{MAGIC}`"));
+    if header != FORMAT {
+        return Err(format!("line {line_no}: expected `{FORMAT}`"));
     }
 
     let mut state_hash = None;

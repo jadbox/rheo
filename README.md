@@ -65,6 +65,9 @@ audit demo is end-to-end:
 cd ~/github/jadbox/implicate_order/rheo-llm
 cargo test
 
+# Guided tour: HTML and Dzogchen questions, branch, retraction, certificate.
+./demo.sh
+
 # R7: write a certificate, then verify it independently.
 cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
 cargo run -- check /tmp/sign.rheom --json

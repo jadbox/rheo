@@ -1277,7 +1277,9 @@ page citations; the branch/retract/audit sequence is the thing an LLM+RAG stack
 cannot do reliably. It exercises parser, aliases, compaction, subsumption,
 intervals, retraction, branches, provenance, and audit in one session.
 
-**Status.** Implemented. `scripts/demo-audit.sh` and `tests/demo_audit.rs` run
+**Status.** Implemented. `./demo.sh` is the guided tour (HTML, Dzogchen,
+branch, retraction, certificate). `scripts/demo-audit.sh` and
+`tests/demo_audit.rs` run
 the full CLI sequence; the retraction state hash equals a from-scratch rebuild
 without the p15 facts. Measured: `link_element(a)` inferred at `html5:p15`;
 `interactive_element(a)` inferred at `html5:p15`; `violates(a,a)` unknown;
