@@ -1095,10 +1095,16 @@ One join, one candidate, one ledger.
   repeated TSV loaders, scoring, page splits, and basis checks. Keep `tasks.md`
   as the single gate-count ledger and link from docs.
 - [ ] **P4 — 100k benchmark before interning.** Measure parse/closure/query
-  p50/p95/p99 and peak RSS at 100k. First run: **199,999** complex facts,
-  peak RSS **477,252 KB**, parse **136 ms**, build **1,079 ms**; query
-  percentiles pending. Intern predicates/constants only if the measured budget
-  fails.
+  p50/p95/p99 and peak RSS at 100k. Memory run: **199,999** complex facts,
+  peak RSS **477,252 KB**, parse **136 ms**, build **1,079 ms**. Query
+  percentiles are blocked by P4b. Intern predicates/constants only if the
+  measured budget fails.
+- [ ] **P4b — pointwise hash scale.** `Complex::pointwise_hash` scans every
+  fact for every interval boundary. At 20k+ facts this is quadratic: the 100k
+  bench reached **~47 GB RSS** and was killed. Replace the per-point scan with
+  a streaming region digest (or skip the hash in the scale report and mark it
+  unavailable). Gate: compaction fixtures still agree; a deliberate truth
+  change changes the digest; document any hash-value change.
 - [ ] **Dzogchen withheld-vocabulary gate.** Replace another exact page split
   with a real withheld-vocabulary split and a source-attested gate. Gate: zero
   false accepts; withheld values are attested or refused; report recovery

@@ -34,8 +34,10 @@ its proof obligation. Keep the relation prior to the projection.
 4. **Tiers vs roles (not scheduled).** `Tier` is a useful total-order query
    projection, but roles are not rungs. Keep the support relation primary; add
    a read-only role projection only with a failing query/test.
-5. **Scale (P4).** 10k is 47.7–48.1 MB. Measure 100k/1M before interning
-   predicates/constants to ids.
+5. **Scale (P4).** 10k is 47.7–48.1 MB. The 100k memory run is 477 MB, but
+   `pointwise_hash` scans every fact at every boundary and is quadratic at
+   scale; a 20k+ bench can consume tens of GB. Fix the hash before trusting
+   query percentiles at 100k. Intern predicates/constants only after that.
 6. **Test/doc duplication (P3).** Gold loaders and scoring are repeated across
    the Dzogchen tests; gate counts are repeated across five documents. Extract
    `tests/common/gold.rs` and keep `tasks.md` as the count ledger.
