@@ -316,6 +316,68 @@ impl Lexicon {
     }
 }
 
+/// A definitional gate: the `(predicate, constant)` values attested in the
+/// source's definitional fields. A proposal is accepted only when it is in this
+/// table; the evidence string names the element and page.
+#[derive(Debug, Clone, Default)]
+pub struct DefinitionalGate {
+    values: BTreeMap<(String, String), String>,
+}
+
+impl DefinitionalGate {
+    /// Parse the TSV emitted by `scripts/build-html5-definitional-vocab.py`.
+    /// Comments and the header are ignored; duplicates keep the first evidence.
+    pub fn parse(input: &str) -> Result<Self, String> {
+        let mut values = BTreeMap::new();
+        for (index, raw) in input.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() != 4 {
+                return Err(format!(
+                    "definitional gate line {}: expected predicate, constant, surface, evidence",
+                    index + 1
+                ));
+            }
+            let (pred, constant, _surface, evidence) = (fields[0], fields[1], fields[2], fields[3]);
+            if !is_ident(pred) || !is_ident(constant) || evidence.is_empty() {
+                return Err(format!(
+                    "definitional gate line {}: invalid predicate, constant, or evidence",
+                    index + 1
+                ));
+            }
+            values
+                .entry((pred.to_string(), constant.to_string()))
+                .or_insert_with(|| evidence.to_string());
+        }
+        if values.is_empty() {
+            return Err("definitional gate is empty".to_string());
+        }
+        Ok(Self { values })
+    }
+
+    pub fn supports(&self, pred: &str, constant: &str) -> bool {
+        self.values
+            .contains_key(&(pred.to_string(), constant.to_string()))
+    }
+
+    pub fn evidence(&self, pred: &str, constant: &str) -> Option<&str> {
+        self.values
+            .get(&(pred.to_string(), constant.to_string()))
+            .map(String::as_str)
+    }
+
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefusalReason {
     MissingSpan,
@@ -400,6 +462,31 @@ pub fn translate(
     text: &str,
     span: &str,
 ) -> Translation {
+    translate_with(schema, lexicon, None, subject, text, span)
+}
+
+/// Translate with a definitional gate. An unknown surface value may be proposed
+/// by deterministic normalization, but it is accepted only when the gate
+/// attests the `(predicate, constant)` in the source's definitions.
+pub fn translate_open(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: &DefinitionalGate,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
+    translate_with(schema, lexicon, Some(gate), subject, text, span)
+}
+
+fn translate_with(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: Option<&DefinitionalGate>,
+    subject: Option<&str>,
+    text: &str,
+    span: &str,
+) -> Translation {
     if span.trim().is_empty() {
         return Translation::Refusal {
             span: span.to_string(),
@@ -416,14 +503,15 @@ pub fn translate(
 
     let relations = lexicon.relation_label(&text);
     if !relations.is_empty() {
-        return translate_labeled(schema, lexicon, subject, &text, span, &relations);
+        return translate_labeled(schema, lexicon, gate, subject, &text, span, &relations);
     }
-    translate_frames(schema, lexicon, &text, span)
+    translate_frames(schema, lexicon, gate, &text, span)
 }
 
 fn translate_labeled(
     schema: &Schema,
     lexicon: &Lexicon,
+    gate: Option<&DefinitionalGate>,
     subject: Option<&str>,
     text: &str,
     span: &str,
@@ -463,23 +551,10 @@ fn translate_labeled(
 
     let mut clauses = BTreeSet::new();
     for value in values {
-        let candidates = lexicon.constants_for(&relation.pred, &value);
-        match candidates.as_slice() {
-            [] => {
-                return Translation::Refusal {
-                    span: span.to_string(),
-                    reason: RefusalReason::UnknownConstant {
-                        pred: relation.pred.clone(),
-                        value,
-                    },
-                };
-            }
-            [constant] => {
-                let clause = Clause::new(
-                    relation.pred.clone(),
-                    vec![subject.clone(), (*constant).to_string()],
-                    span,
-                );
+        match choose_constant(&relation.pred, &value, lexicon, gate) {
+            Ok(ConstantChoice::One(constant)) => {
+                let clause =
+                    Clause::new(relation.pred.clone(), vec![subject.clone(), constant], span);
                 if let Err(reason) = validate_clause(schema, lexicon, &clause) {
                     return Translation::Refusal {
                         span: span.to_string(),
@@ -488,10 +563,16 @@ fn translate_labeled(
                 }
                 clauses.insert(clause);
             }
-            many => {
+            Ok(ConstantChoice::Many(options)) => {
                 return Translation::Ambiguous {
                     span: span.to_string(),
-                    options: many.iter().map(|value| (*value).to_string()).collect(),
+                    options,
+                };
+            }
+            Err(reason) => {
+                return Translation::Refusal {
+                    span: span.to_string(),
+                    reason,
                 };
             }
         }
@@ -499,7 +580,13 @@ fn translate_labeled(
     Translation::Clauses(clauses.into_iter().collect())
 }
 
-fn translate_frames(schema: &Schema, lexicon: &Lexicon, text: &str, span: &str) -> Translation {
+fn translate_frames(
+    schema: &Schema,
+    lexicon: &Lexicon,
+    gate: Option<&DefinitionalGate>,
+    text: &str,
+    span: &str,
+) -> Translation {
     let mut clauses = BTreeSet::new();
     let mut matched_frame = false;
     let mut unknown: Option<RefusalReason> = None;
@@ -514,20 +601,9 @@ fn translate_frames(schema: &Schema, lexicon: &Lexicon, text: &str, span: &str) 
         if !lexicon.elements.contains(&subject) || !is_ident(&subject) {
             continue;
         }
-        let candidates = lexicon.constants_for(&frame.pred, &value);
-        match candidates.as_slice() {
-            [] => {
-                unknown = Some(RefusalReason::UnknownConstant {
-                    pred: frame.pred.clone(),
-                    value,
-                });
-            }
-            [constant] => {
-                let clause = Clause::new(
-                    frame.pred.clone(),
-                    vec![subject.clone(), (*constant).to_string()],
-                    span,
-                );
+        match choose_constant(&frame.pred, &value, lexicon, gate) {
+            Ok(ConstantChoice::One(constant)) => {
+                let clause = Clause::new(frame.pred.clone(), vec![subject.clone(), constant], span);
                 if let Err(reason) = validate_clause(schema, lexicon, &clause) {
                     return Translation::Refusal {
                         span: span.to_string(),
@@ -536,12 +612,13 @@ fn translate_frames(schema: &Schema, lexicon: &Lexicon, text: &str, span: &str) 
                 }
                 clauses.insert(clause);
             }
-            many => {
+            Ok(ConstantChoice::Many(options)) => {
                 return Translation::Ambiguous {
                     span: span.to_string(),
-                    options: many.iter().map(|value| (*value).to_string()).collect(),
+                    options,
                 };
             }
+            Err(reason) => unknown = Some(reason),
         }
     }
 
@@ -565,6 +642,40 @@ fn translate_frames(schema: &Schema, lexicon: &Lexicon, text: &str, span: &str) 
         };
     }
     Translation::Clauses(clauses.into_iter().collect())
+}
+
+enum ConstantChoice {
+    One(String),
+    Many(Vec<String>),
+}
+
+/// Exact lexicon first. On a miss, deterministic normalization proposes a
+/// constant and the definitional gate decides; a proposal is never a vote.
+fn choose_constant(
+    pred: &str,
+    value: &str,
+    lexicon: &Lexicon,
+    gate: Option<&DefinitionalGate>,
+) -> Result<ConstantChoice, RefusalReason> {
+    let candidates = lexicon.constants_for(pred, value);
+    match candidates.as_slice() {
+        [] => {
+            if let Some(gate) = gate
+                && let Some(candidate) = propose_constant(value)
+                && gate.supports(pred, &candidate)
+            {
+                return Ok(ConstantChoice::One(candidate));
+            }
+            Err(RefusalReason::UnknownConstant {
+                pred: pred.to_string(),
+                value: value.to_string(),
+            })
+        }
+        [one] => Ok(ConstantChoice::One((*one).to_string())),
+        many => Ok(ConstantChoice::Many(
+            many.iter().map(|value| (*value).to_string()).collect(),
+        )),
+    }
 }
 
 fn validate_clause(
@@ -736,6 +847,34 @@ fn push_value(values: &mut Vec<String>, current: &mut String) {
         values.push(value);
     }
     current.clear();
+}
+
+/// Deterministic proposal for a definitional surface value.
+///
+/// It lowers case, turns `Where X is expected` into `X_expected`, `or` into
+/// `_or_`, and every other separator into `_`. It never uses a corpus, a
+/// similarity score, or a model. The gate still has to accept the result.
+pub fn propose_constant(surface: &str) -> Option<String> {
+    let mut value = normalize(surface);
+    if let Some(rest) = value.strip_prefix("where ")
+        && let Some(rest) = rest.strip_suffix(" is expected")
+    {
+        value = format!("{rest} expected");
+    }
+    value = value.replace(" or ", "_or_");
+    let mut candidate = String::with_capacity(value.len());
+    let mut separator = false;
+    for ch in value.chars() {
+        if ch.is_ascii_alphanumeric() {
+            candidate.push(ch);
+            separator = false;
+        } else if !separator {
+            candidate.push('_');
+            separator = true;
+        }
+    }
+    let candidate = candidate.trim_matches('_').to_string();
+    is_ident(&candidate).then_some(candidate)
 }
 
 /// A conservative `.rhl` constant: lowercase letter first, then alphanumerics

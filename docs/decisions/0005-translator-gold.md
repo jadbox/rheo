@@ -101,3 +101,6 @@ A future translator is rejected if any of these hold:
   translator, not training data for the reasoner.
 - The `<a>` oracle fixture now cites **p. 15** for the content-model sentence;
   the earlier p. 14 citation was the page footer, not the statement.
+- R6.2 (2026-11-21): the deterministic definitional gate covers 12 previously
+  uncovered held-out records and refuses all 5 undefined terms; see
+  `0012-definitional-gate.md`.
