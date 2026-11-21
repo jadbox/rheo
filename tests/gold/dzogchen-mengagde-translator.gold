@@ -1,0 +1,40 @@
+# Dzogchen Mengagde translator gold. Source: Introduction, PDF pages 45-46.
+# Columns: id kind span subject surface expected basis
+m01	claim	dz:p45	a	Claims: mengagde has two trainings thregchod and thodgal	asserts(a, c_two_trainings)	two major categories of training in Mengagde
+m02	claim	dz:p45	a	Claims: thregchod trains on naked intrinsic awareness	asserts(a, c_thregchod_path)	intrinsic awareness
+m03	claim	dz:p45	a	Claims: thregchod does not rely on appearances	asserts(a, c_thregchod_no_appearances)	without relying on the appearances
+m04	claim	dz:p45	a	Claims: thregchod liberates without effort	asserts(a, c_thregchod_effortless)	liberates without efforts
+m05	claim	dz:p45	a	Claims: thodgal relies on appearances of clarity	asserts(a, c_thodgal_appearances)	relying on appearances
+m06	claim	dz:p45	a	Claims: thodgal liberates with effort	asserts(a, c_thodgal_effort)	liberation with efforts
+m07	claim	dz:p45	a	Claims: thregchod is the essence of dzogpa chenpo training	asserts(a, c_thregchod_essence)	thregchod is the essence of the training of dzogpa
+m08	claim	dz:p46	a	Claims: thodgal is related to the innermost secret division	asserts(a, c_thodgal_innermost)	related to the innermost secret
+m09	claim	dz:p46	a	Claims: all dzogpa chenpo meditations are included in thregchod and thodgal	asserts(a, c_all_included)	all included in thregchod
+m10	claim	dz:p46	a	Claims: the root of both is naked realization of intrinsic awareness	asserts(a, c_root_naked)	the root of both thregchod and thodgal is naked realization
+m11	reason	dz:p45	a	Reasons: mengagde has two trainings thregchod and thodgal	supports(a, c_two_trainings)	two major categories of training in Mengagde
+m12	reason	dz:p45	a	Reasons: thregchod trains on naked intrinsic awareness	supports(a, c_thregchod_path)	intrinsic awareness
+m13	reason	dz:p45	a	Reasons: thregchod does not rely on appearances	supports(a, c_thregchod_no_appearances)	without relying on the appearances
+m14	reason	dz:p45	a	Reasons: thregchod liberates without effort	supports(a, c_thregchod_effortless)	liberates without efforts
+m15	reason	dz:p45	a	Reasons: thodgal relies on appearances of clarity	supports(a, c_thodgal_appearances)	relying on appearances
+m16	reason	dz:p45	a	Reasons: thodgal liberates with effort	supports(a, c_thodgal_effort)	liberation with efforts
+m17	reason	dz:p46	c_thregchod_path	Entails: the root of both is naked realization of intrinsic awareness	entails(c_thregchod_path, c_root_naked)	the root of both thregchod and thodgal is naked realization
+m18	reason	dz:p46	c_thodgal_appearances	Entails: the root of both is naked realization of intrinsic awareness	entails(c_thodgal_appearances, c_root_naked)	the root of both thregchod and thodgal is naked realization
+m19	reason	dz:p45	a	Grounds: pema ledrel tsal describes them	grounds(a, g_pema_ledrel)	Pema Ledrel Tsal describes them
+m20	reason	dz:p46	a	Grounds: jigmed lingpa writes	grounds(a, g_jigmed_lingpa)	Jigmed Lingpa writes
+m21	reason	dz:p45	a	Paths: mengagde	paths(a, p_mengagde)	Mengagde
+m22	reason	dz:p46	a	Paths: thregchod and thodgal	paths(a, p_thregchod_thodgal)	Thregchod and Thodgal
+m23	scope	dz:p45	a	Scope: mengagde	scopes(a, s_mengagde)	Mengagde
+m24	scope	dz:p45	s_mengagde	Holds: mengagde has two trainings thregchod and thodgal	holds(s_mengagde, c_two_trainings)	two major categories of training in Mengagde
+m25	scope	dz:p45	s_mengagde	Holds: thregchod is the essence of dzogpa chenpo training	holds(s_mengagde, c_thregchod_essence)	thregchod is the essence of the training of dzogpa
+m26	scope	dz:p46	s_mengagde	Holds: thodgal is related to the innermost secret division	holds(s_mengagde, c_thodgal_innermost)	related to the innermost secret
+m27	scope	dz:p46	s_mengagde	Holds: all dzogpa chenpo meditations are included in thregchod and thodgal	holds(s_mengagde, c_all_included)	all included in thregchod
+m28	refutation	dz:p45	t_thodgal_essence	Thesis: thodgal is the essence	thesis_claim(t_thodgal_essence, c_thodgal_essence)	thregchod is the essence of the training of dzogpa
+m29	refutation	dz:p45	a	Refutation: thodgal is the essence	refutes(a, t_thodgal_essence)	thregchod is the essence of the training of dzogpa
+m30	refutation	dz:p46	t_trainings_unrelated	Thesis: the two trainings are unrelated	thesis_claim(t_trainings_unrelated, c_trainings_unrelated)	the root of both thregchod and thodgal is naked realization
+m31	refutation	dz:p46	a	Refutation: the two trainings are unrelated	refutes(a, t_trainings_unrelated)	the root of both thregchod and thodgal is naked realization
+m32	omission	dz:p45	a	Obscures: thodgal is the essence	obscures(a, c_thodgal_essence)	thregchod is the essence of the training of dzogpa
+m33	omission	dz:p45	a	Manifests: buddhahood	manifests(a, f_buddhahood)	enlightenment
+m34	omission	dz:p46	a	Claims: mengagde is magic	REFUSE	-
+m35	omission	dz:p45	a	Claims: thodgal is the essence	REFUSE	-
+m36	omission	dz:p45	a	Refutation: the thesis is obvious	REFUSE	-
+m37	omission	dz:p45	a	Scope: universal	REFUSE	-
+m38	omission	dz:p45	a	Reasons: because	REFUSE	-

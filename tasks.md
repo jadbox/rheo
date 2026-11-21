@@ -1,6 +1,6 @@
 # Tasks
 
-**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, and three inner tantras; engine + translator page splits; lexicon ablation; withheld-vocabulary recovery), and the counterfactual audit demo met).** This is a separate project from
+**Status (2026-11-21): v0.1 measured baseline (R0–R7; R4.2, R6.1, R2, R6.2 deterministic gate + model proposer, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation with explicit closure, declared-sort validation, quoted constants, source-line schema errors, the 20-program R0 gold corpus, parser-refusal coverage, translator admission, the argument corpus (engine + translator section split), the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, three inner tantras, and Mengagde trainings; engine + translator page splits; lexicon ablation; withheld-vocabulary recovery), and the counterfactual audit demo met).** This is a separate project from
 `dzog3d`. It consumes `../dzog3d/crates/rheo-algebra` by path, read-only. No
 graphics file is touched.
 
@@ -111,6 +111,9 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_inner.rs` and `tests/dzogchen_inner_translator.rs`: 39-fact
   engine oracle and 44-record translator gold for the three inner tantras,
   PDF pages 23–26; page split; end-to-end 22/22.
+- `tests/dzogchen_mengagde.rs` and `tests/dzogchen_mengagde_translator.rs`:
+  33-fact engine oracle and 38-record translator gold for the two Mengagde
+  trainings, PDF pages 45–46; page split; end-to-end 22/22.
 - `tests/common/gold.rs`: shared seven-column gold loader, argument/Dzogchen
   schema, scoring, basis/page checks, and query-answer checker. Used by the
   argument and Dzogchen translator tests and the ablation gate.
@@ -120,15 +123,14 @@ The scaffold is a vertical slice, not the R1 gate.
 - `tests/dzogchen_withheld.rs`: five withheld values recover **5/5** through
   the source-attested gate; **4/4** unattested probes refuse; no-gate control
   refuses **5/5**; zero false accepts.
-- 66 unit tests + 110 integration tests pass; the CLI demo prints a proof tree
+- 66 unit tests + 112 integration tests pass; the CLI demo prints a proof tree
   with the interval and tier that bound it.
 
 **Not implemented yet (layer order in §Layer order)**
 
-- **Dzogchen corpus (next):** Introduction pages 14–26 are modeled and
-  measured (distinctions; continuum; outer/inner tantras; three inner tantras);
-  the remaining chapters and the full 245-page OCR window are next.
-  See §Dzogchen argument reconstruction.
+- **Dzogchen corpus (next):** Introduction pages 14–26 and the Mengagde
+  trainings on pages 45–46 are modeled and measured; the remaining chapters and
+  the full 245-page OCR window are next. See §Dzogchen argument reconstruction.
 
 ## The ladder
 
@@ -140,7 +142,7 @@ The scaffold is a vertical slice, not the R1 gate.
 | **R3** | Temporal intervals, retraction, branches | `--as-of` correct; a lawful update is not a contradiction; retract 100 clauses on 10k → state hash equals rebuild, p95 <50 ms; branch hash equals `rebuild(base+delta)`; `Observed` unchanged | **Done** — functional snapshot + lazy `BranchView`; predicate-local rederive **p95 23–27 ms across runs**; **R3.2b shared assumption pages**: 100 affected branches **1.946 GB → 0–16 KB** live, **90.41 ms → 0.109 µs** creation, hashes equal; retraction stays snapshot |
 | **R4** | Query retrieval and scale: predicate/argument index, table query, BM25 expansion | On 10k clauses, Pareto-improves plain backward chaining on (p95, recall) with BM25 and BFS controls; no regression on the other axis; p50/p95/p99, cold/warm, RAM reported | **Done** — table default; R4.1 controls lab-only/lazy deleted; **R4.2 47.7–48.1 MB** |
 | **R5** | Geometric stratum: PGA/Cl4 bridge (`inside`, `left_of`, `before`, `occludes`, `distance`) | Parity with numeric baseline; associative transport; no NaN; ≥2× faster or materially simpler | **Falsified — deleted; numeric wins** |
-| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 36 records, 31/31 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 42 records, 37/37 exact, page split 25/25 and 12/12, end-to-end 21/21. **Continuum/two stages**: 41 records, 36/36 exact, page split 25/25 and 11/11, end-to-end 22/22. **Outer/inner tantras**: 45 records, 40/40 exact, page split 6/6 and 34/34, end-to-end 22/22. **Three inner tantras**: 44 records, 39/39 exact, page split 36/36 and 3/3, end-to-end 22/22 |
+| **R6** | Translator contract and end-to-end error budget | Sentence-level translator P/R/F1; schema/definition matching; paraphrase invariance; definition sensitivity; refusal on undefined terms; end-to-end accuracy with oracle clauses vs. translated clauses; 0 clauses without a span; `training/` resources recorded in the manifest | **Done (R6.1)** — held-out 287-record split: P=R=F1=1.0000 on 70 covered atoms; 57/57 refusals; 70/70 spans; 15 paraphrase groups; engine 55/55; end-to-end 1.0000. **R6.2 deterministic gate + model proposer**: 12/12 uncovered records exact, 5/5 undefined refusals, gate P/R 1.0000; model proposals 12/12. **Translator admission**: candidates `Hypothesized`, admitted clauses `Observed`; 4/4 tests. **Argument corpus**: 36 records, 31/31 exact, held-out 13/13, end-to-end 21/21. **Dzogchen Introduction**: 42 records, 37/37 exact, page split 25/25 and 12/12, end-to-end 21/21. **Continuum/two stages**: 41 records, 36/36 exact, page split 25/25 and 11/11, end-to-end 22/22. **Outer/inner tantras**: 45 records, 40/40 exact, page split 6/6 and 34/34, end-to-end 22/22. **Three inner tantras**: 44 records, 39/39 exact, page split 36/36 and 3/3, end-to-end 22/22. **Mengagde trainings**: 38 records, 33/33 exact, page split 22/22 and 11/11, end-to-end 22/22 |
 | **R7** | `.rheom` format, `audit`, `--json`, `--proof`, `check`, benchmark harness, ledger | Round-trip hash; reproducible benchmark on the reference machine; docs and `tasks.md` updated | **Done** — byte-identical snapshots; independent rule-step/hash check; JSON/proof; bench JSON |
 
 **R0–R1 is the decision point.** If the flat reasoner does not pass its gates,
@@ -944,7 +946,7 @@ The exact lexicon candidate is `Hypothesized`/`Lexicon`; `admit` returns
 `Observed`/`Lexicon`. The `category(canvas, embedded_content)` candidate cites
 `html5:p34:canvas:Categories`, is gate-admitted, and becomes `Observed`. The same
 candidate against a gate without the row refuses `GateRefused` at `html5:p34`.
-The full suite is **66 unit + 110 integration = 176 tests**; `cargo fmt --check`,
+The full suite is **66 unit + 112 integration = 178 tests**; `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` are green.
 
 **Record.** `docs/decisions/0030-translator-admission.md`.
@@ -1098,7 +1100,7 @@ One join, one candidate, one ledger.
   `join`/`overlay` use it; the CLI converts with `From<EngineError> for String`;
   the parser remains `ParseError`. Production `expect`s were audited: the
   remaining ones are ledger invariants (support key, answer roots, indexed
-  BaseView fact, alias component), not user-input paths. 176 tests.
+  BaseView fact, alias component), not user-input paths. 178 tests.
 - [x] **P3 — Shared gold/test harness.** `tests/common/gold.rs` owns the
   seven-column `Record`/`load_gold`, the argument/Dzogchen `schema`, `Score` +
   `score_records`, `check_basis`, and `check_queries`. The argument and three
@@ -1400,6 +1402,7 @@ version:
 
 | Date | Evidence |
 |---|---|
+| 2026-11-21 | Dzogchen Mengagde trainings: engine **33 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **36/36** page spans; translator gold **38 records** (33 positive, 5 refusals), P=R=F1=**1.0000**, exact **33/33**, refusals **5/5**, false accepts **0**, spans **33/33**, basis **33/33**; page split dev **22/22** + 4/4, held-out **11/11** + 1/1, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_mengagde.rs`, `tests/dzogchen_mengagde_translator.rs`; **178 tests** (66 unit + 112 integration). |
 | 2026-11-21 | Dzogchen three inner tantras: engine **39 facts + 3 rules + 22 queries**, **11 observed / 5 inferred / 6 unknown / 0 contradictions**, **42/42** page spans; translator gold **44 records** (39 positive, 5 refusals), P=R=F1=**1.0000**, exact **39/39**, refusals **5/5**, false accepts **0**, spans **39/39**, basis **39/39**; page split dev **36/36** + 3/3, held-out **3/3** + 2/2, F1 **1.0000**; end-to-end **22/22**. `tests/dzogchen_inner.rs`, `tests/dzogchen_inner_translator.rs`; **176 tests** (66 unit + 110 integration). |
 | 2026-11-21 | Dzogchen withheld-vocabulary gate: five values removed from every predicate role (**11** constant entries); role-prefix proposer + source-attested gate; **5/5** recovered as `Definitional`/`Observed`, **5/5** gate accepts, **4/4** unattested probes `GateRefused`, **0** false accepts, **5/5** no-gate controls refused, **5/5** spans. `tests/dzogchen_withheld.rs`, `tests/gold/dzogchen-withheld-gate.tsv`; **174 tests** (66 unit + 108 integration). |
 | 2026-11-21 | P4b streaming pointwise hash: boundary sweep + commutative multiset digest replaces the per-boundary fact scan. 100k bench completes: **199,999** complex facts, parse **144.8 ms**, closure **960.8 ms**, open p50/p95/p99 **238/249/747 ns**, point **395/426/955 ns** (100 samples, release); state `f630d4300c7e4be3`, pointwise `0dd7f17c25639b08`, proof `1a421a32ddec78bb`; peak RSS **477,252 KB**. Unit fixture pointwise `ea60cf7d859e202b`; 10k `cfc528da67da32c6`. `complex::pointwise_hash_changes_when_a_region_changes`; **173 tests**. |

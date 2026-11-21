@@ -78,6 +78,8 @@ Minimum set:
 | `tests/dzogchen_outer_inner_translator.rs` | Dzogchen outer/inner translator gold: 45 records (40 positive, 5 refusals), exact 40/40, P=R=F1=1.0000, spans 40/40, basis 40/40; page split dev 6/6 and held-out 34/34; end-to-end engine 22/22 from 40 admitted clauses. |
 | `tests/dzogchen_inner.rs` | Dzogchen three-inner-tantras engine oracle: 39 facts, 3 rules, 22 queries over Mahayoga/Anuyoga/Atiyoga, the two stages, the nine subdivisions, scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 42/42 page spans. |
 | `tests/dzogchen_inner_translator.rs` | Dzogchen three-inner-tantras translator gold: 44 records (39 positive, 5 refusals), exact 39/39, P=R=F1=1.0000, spans 39/39, basis 39/39; page split dev 36/36 and held-out 3/3; end-to-end engine 22/22 from 39 admitted clauses. |
+| `tests/dzogchen_mengagde.rs` | Dzogchen Mengagde engine oracle: 33 facts, 3 rules, 22 queries over Thregchod/Thodgal, effort/effortlessness, essence/innermost scope, prasanga refutation, and omission; 11 observed, 5 inferred, 6 unknown, 0 contradictions, 36/36 page spans. |
+| `tests/dzogchen_mengagde_translator.rs` | Dzogchen Mengagde translator gold: 38 records (33 positive, 5 refusals), exact 33/33, P=R=F1=1.0000, spans 33/33, basis 33/33; page split dev 22/22 and held-out 11/11; end-to-end engine 22/22 from 33 admitted clauses. |
 | `tests/dzogchen_ablation.rs` | Lexicon ablation: remove five values from every predicate role; 11 affected records refuse, 29 unaffected stay exact, 5 original refusals still refuse, 0 false accepts; restored baseline 45/45. Safety gate, not vocabulary recovery. |
 | `tests/dzogchen_withheld.rs` | Dzogchen withheld-vocabulary gate: five values removed; role-prefix proposer + source-attested gate; 5/5 recovered as `Definitional`, 4/4 unattested probes refused, 0 false accepts, no-gate control 5/5 refused. |
 | `tests/demo_audit.rs` | End-to-end CLI audit: base proofs and citations, `branch --assume`, span retraction with audit, from-scratch hash equality, certificate check, and tamper rejection. |
@@ -118,9 +120,9 @@ I / Introduction at PDF p12; the chapter text begins at PDF p14 (printed p4).
 Column order, transliteration, and citations are legible. The explicit
 sutra/tantra argument on pages 14–17, the continuum/two-stages argument on
 pages 17–19, the three outer tantras / outer-inner distinctions on pages 19–23,
-and the three inner tantras on pages 23–26 are modeled as engine oracles and
-translator golds; the remaining chapters are the next window. No OCR text is
-committed.
+the three inner tantras on pages 23–26, and the Mengagde trainings on pages
+45–46 are modeled as engine oracles and translator golds; the remaining
+chapters are the next window. No OCR text is committed.
 
 ### Prepare text
 
@@ -536,6 +538,39 @@ R6.9 dzogchen inner engine: clauses=39 answers=22/22 unknown=6
 
 The split is `dz:p23`–`dz:p25` dev, `dz:p26` held-out. See
 [`decisions/0038-dzogchen-inner-tantras.md`](./decisions/0038-dzogchen-inner-tantras.md).
+
+## Dzogchen Mengagde trainings (R6.10)
+
+`tests/gold/dzogchen-mengagde.rhl` models the two Mengagde trainings:
+Thregchod (naked awareness, no reliance on appearances, effortless) and
+Thodgal (appearances of clarity, effort); Thregchod is the essence, Thodgal is
+related to the Innermost Secret; both share naked realization. Source:
+Three Divisions of Atiyoga, PDF pages 45–46 (printed 67–68).
+
+```text
+$ cargo test --test dzogchen_mengagde -- --nocapture
+dzogchen mengagde: facts=33 rules=3 queries=22 observed=11 inferred=5
+  unknown=6 contradictions=0 spans=36/36
+```
+
+`corpora/lexicon/dzogchen-mengagde.lex` and
+`tests/gold/dzogchen-mengagde-translator.gold` map the same argument through
+admission:
+
+```text
+$ cargo test --test dzogchen_mengagde_translator -- --nocapture
+R6.10 dzogchen mengagde translator: records=38 positive=33 refusals=5
+  precision=1.0000 recall=1.0000 f1=1.0000 exact=33/33 refusals_ok=5/5
+  false_accepts=0 spans=33/33
+R6.10 dzogchen mengagde basis: 33/33 resolve on their cited page
+R6.10 dzogchen mengagde split: dev records=26 exact=22/22 f1=1.0000
+  refusals=4/4; heldout records=12 exact=11/11 f1=1.0000 refusals=1/1
+  false_accepts=0 spans=11/11
+R6.10 dzogchen mengagde engine: clauses=33 answers=22/22 unknown=6
+```
+
+The split is `dz:p45` dev, `dz:p46` held-out. See
+[`decisions/0039-dzogchen-mengagde-trainings.md`](./decisions/0039-dzogchen-mengagde-trainings.md).
 
 ## Dzogchen lexicon ablation (R6.7)
 

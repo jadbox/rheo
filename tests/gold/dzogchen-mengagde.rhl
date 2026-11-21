@@ -1,0 +1,103 @@
+% Dzogchen Introduction, fifth argument: the two Mengagde trainings.
+% Source: Introduction, PDF pages 45-46 (printed 67-68). OCR is local and
+% git-ignored.
+%
+% The argument: Mengagde has two trainings, Thregchod and Thodgal. Thregchod
+% trains on naked intrinsic awareness without relying on appearances and
+% liberates without effort; Thodgal relies on appearances of clarity and
+% liberates with effort. Thregchod is the essence of Dzogpa Chenpo training;
+% Thodgal is related to the Innermost Secret Division. All Dzogpa Chenpo
+% meditations are included in the two, whose root is naked realization.
+
+sort claim.
+sort argument.
+sort thesis.
+sort scope.
+sort ground.
+sort path.
+sort fruit.
+
+pred asserts(argument, claim).
+pred supports(argument, claim).
+pred entails(claim, claim).
+pred refutes(argument, thesis).
+pred thesis_claim(thesis, claim).
+pred scopes(argument, scope).
+pred holds(scope, claim).
+pred obscures(argument, claim).
+pred manifests(argument, fruit).
+pred grounds(argument, ground).
+pred paths(argument, path).
+pred scoped_claim(argument, claim, scope).
+pred refuted_claim(argument, claim).
+pred supported_claim(argument, claim).
+
+% Claims.
+fact @src("dz:p45") asserts(a, c_two_trainings).
+fact @src("dz:p45") asserts(a, c_thregchod_path).
+fact @src("dz:p45") asserts(a, c_thregchod_no_appearances).
+fact @src("dz:p45") asserts(a, c_thregchod_effortless).
+fact @src("dz:p45") asserts(a, c_thodgal_appearances).
+fact @src("dz:p45") asserts(a, c_thodgal_effort).
+fact @src("dz:p45") asserts(a, c_thregchod_essence).
+fact @src("dz:p45") asserts(a, c_thodgal_innermost).
+fact @src("dz:p46") asserts(a, c_all_included).
+fact @src("dz:p46") asserts(a, c_root_naked).
+
+% Reasons.
+fact @src("dz:p45") supports(a, c_two_trainings).
+fact @src("dz:p45") supports(a, c_thregchod_path).
+fact @src("dz:p45") supports(a, c_thregchod_no_appearances).
+fact @src("dz:p45") supports(a, c_thregchod_effortless).
+fact @src("dz:p45") supports(a, c_thodgal_appearances).
+fact @src("dz:p45") supports(a, c_thodgal_effort).
+fact @src("dz:p46") entails(c_thregchod_path, c_root_naked).
+fact @src("dz:p46") entails(c_thodgal_appearances, c_root_naked).
+fact @src("dz:p45") grounds(a, g_pema_ledrel).
+fact @src("dz:p46") grounds(a, g_jigmed_lingpa).
+fact @src("dz:p45") paths(a, p_mengagde).
+fact @src("dz:p46") paths(a, p_thregchod_thodgal).
+
+% Scope.
+fact @src("dz:p45") scopes(a, s_mengagde).
+fact @src("dz:p45") holds(s_mengagde, c_two_trainings).
+fact @src("dz:p45") holds(s_mengagde, c_thregchod_essence).
+fact @src("dz:p45") holds(s_mengagde, c_thodgal_innermost).
+fact @src("dz:p46") holds(s_mengagde, c_all_included).
+
+% Refutation: Thodgal is not the essence; the two trainings are not unrelated.
+fact @src("dz:p45") thesis_claim(t_thodgal_essence, c_thodgal_essence).
+fact @src("dz:p45") refutes(a, t_thodgal_essence).
+fact @src("dz:p46") thesis_claim(t_trainings_unrelated, c_trainings_unrelated).
+fact @src("dz:p46") refutes(a, t_trainings_unrelated).
+
+% Omission and manifestation.
+fact @src("dz:p45") obscures(a, c_thodgal_essence).
+fact @src("dz:p45") manifests(a, f_buddhahood).
+
+rule @src("dz:p45") scoped_claim(?a, ?c, ?s) :- asserts(?a, ?c), scopes(?a, ?s).
+rule @src("dz:p45") refuted_claim(?a, ?c) :- refutes(?a, ?t), thesis_claim(?t, ?c).
+rule @src("dz:p46") supported_claim(?a, ?c) :- supports(?a, ?c), scopes(?a, ?s), holds(?s, ?c).
+
+query scoped_claim(a, c_thregchod_essence, s_mengagde).
+query scoped_claim(a, c_thodgal_innermost, s_mengagde).
+query supported_claim(a, c_two_trainings).
+query refuted_claim(a, c_thodgal_essence).
+query refuted_claim(a, c_trainings_unrelated).
+query refuted_claim(a, c_thregchod_essence).
+query asserts(a, c_thodgal_essence).
+query asserts(a, c_trainings_unrelated).
+query holds(s_mengagde, c_two_trainings).
+query holds(s_mengagde, c_thregchod_essence).
+query holds(s_mengagde, c_thodgal_innermost).
+query holds(s_mengagde, c_all_included).
+query holds(s_outer, c_two_trainings).
+query !asserts(a, c_thodgal_essence).
+query !asserts(a, c_trainings_unrelated).
+query refutes(a, t_thodgal_essence).
+query thesis_claim(t_thodgal_essence, c_thodgal_essence).
+query supports(a, c_two_trainings).
+query entails(c_thregchod_path, c_root_naked).
+query grounds(a, g_pema_ledrel).
+query paths(a, p_mengagde).
+query manifests(a, f_buddhahood).

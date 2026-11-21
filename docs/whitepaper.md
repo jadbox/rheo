@@ -1,6 +1,6 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, three inner tantras, and lexicon ablation), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
+**Status:** v0.1 design and measured baseline (2026-11-21; R4.2, R6.1, R6.2 deterministic gate + model proposer, R2, and R3.2 (lazy view + shared assumption pages) met; predicate-local rederive, sort-aware alias rejection, real-text HTML5 paraphrase, stratified negation, declared-sort validation, quoted constants, source-line schema errors, explicit closure, canonical proof roots, hypothesis/prediction labels, translator admission, the argument corpus, the Dzogchen Introduction corpus (distinctions, continuum, two stages, outer/inner tantras, three inner tantras, Mengagde trainings, and lexicon ablation), the 20-program R0 gold corpus, and parser-refusal coverage met). This is the authoritative
 design for the `rheo-reason` engine. The `rheo-llm` binary is its translator and
 interface; both share this ledger. The current code implements the measured
 R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
@@ -53,6 +53,7 @@ R0–R7 baseline; the gates and open items live in [`tasks.md`](../tasks.md).
 | Dzogchen continuum / two stages | **36 facts + 3 rules + 22 queries** over PDF pp. 17–19; **41-record** translator gold, P=R=F1=1.0000, 36/36 spans and basis; page split 25/25 and 11/11; end-to-end 22/22 |
 | Dzogchen outer/inner tantras | **40 facts + 3 rules + 22 queries** over PDF pp. 19–23; **45-record** translator gold, P=R=F1=1.0000, 40/40 spans and basis; page split 6/6 and 34/34; end-to-end 22/22 |
 | Dzogchen three inner tantras | **39 facts + 3 rules + 22 queries** over PDF pp. 23–26; **44-record** translator gold, P=R=F1=1.0000, 39/39 spans and basis; page split 36/36 and 3/3; end-to-end 22/22 |
+| Dzogchen Mengagde trainings | **33 facts + 3 rules + 22 queries** over PDF pp. 45–46; **38-record** translator gold, P=R=F1=1.0000, 33/33 spans and basis; page split 22/22 and 11/11; end-to-end 22/22 |
 | Dzogchen lexicon ablation | Remove five values: **11 affected refuse**, **29 unaffected exact**, 5 original refusals, 0 false accepts; restored baseline 45/45 |
 | Dzogchen withheld vocabulary | **5/5** recovered through the attested gate, **4/4** unattested refused, 0 false accepts, no-gate control **5/5** refused |
 | Unit propagation, 35-rule fixture | join nodes **19,283 → 2,119 (9.10×)**; body literals **165 → 33**; pointwise/state equal; 67/67 proof steps; no tier upgrade |
@@ -87,10 +88,12 @@ two-stages slice is engine **22/22**, translator **36/36** exact, page split
 **25/25** and **11/11**; the outer/inner tantras slice is engine **22/22**,
 translator **40/40** exact, page split **6/6** and **34/34**; the three inner
 tantras slice is engine **22/22**, translator **39/39** exact, page split
-**36/36** and **3/3**. The four end-to-end results are **21/21**, **22/22**,
-**22/22**, and **22/22**. The lexicon-ablation gate additionally refuses the 11
-records affected by five missing values while keeping the 29 unaffected records
-exact. The remaining chapters and the full 245-page OCR are the next window. A model must
+**36/36** and **3/3**; the Mengagde trainings slice on pages 45–46 is engine
+**22/22**, translator **33/33** exact, page split **22/22** and **11/11**. The
+five end-to-end results are **21/21**, **22/22**, **22/22**, **22/22**, and
+**22/22**. The lexicon-ablation gate additionally refuses the 11 records
+affected by five missing values while keeping the 29 unaffected records exact.
+The remaining chapters and the full 245-page OCR are the next window. A model must
 then beat the deterministic proposer on a harder split, not match it. No new projection or
 retrieval path enters the default without a measured win. The argument is in
 [`brainstorming/2026-11-21-layer-plan.md`](./brainstorming/2026-11-21-layer-plan.md).
@@ -472,6 +475,19 @@ false accepts, **39/39** spans and **39/39** basis phrases. The page split is
 dev **36/36** and held-out **3/3**, both F1 **1.0000**; the end-to-end engine
 recovers **22/22**. See
 [`decisions/0038-dzogchen-inner-tantras.md`](./decisions/0038-dzogchen-inner-tantras.md).
+
+The **Mengagde trainings** slice covers PDF pages 45–46. Mengagde has two
+trainings: Thregchod trains on naked intrinsic awareness without relying on
+appearances and liberates without effort; Thodgal relies on appearances of
+clarity and liberates with effort. Thregchod is the essence of Dzogpa Chenpo
+training; Thodgal is related to the Innermost Secret; both share naked
+realization. The engine oracle is **33 facts + 3 rules + 22 queries**: **11
+observed, 5 inferred, 6 unknown, 0 contradictions, 36/36 page spans**. The
+translator gold is **38 records** (33 positive, 5 refusals): P = R = F1 =
+**1.0000**, exact **33/33**, refusals **5/5**, zero false accepts, **33/33**
+spans and **33/33** basis phrases. The page split is dev **22/22** and held-out
+**11/11**, both F1 **1.0000**; the end-to-end engine recovers **22/22**. See
+[`decisions/0039-dzogchen-mengagde-trainings.md`](./decisions/0039-dzogchen-mengagde-trainings.md).
 
 The **lexicon ablation** gate removes five values from every predicate role in
 the outer/inner lexicon. The 11 affected records refuse, the 29 unaffected
