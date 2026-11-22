@@ -2588,6 +2588,9 @@ fn print_text(answer: &Answer<'_>) {
             relation_label(profile, &query.relation)
         );
     }
+    println!(
+        "  - a row is an attested event at its page, not a permanent state; a later recovery, return, or reversal would be a separate event and is not excluded."
+    );
     println!("  - scope is through {scope_label}; later pages are out of scope.");
     if let Some(status) = answer.validation {
         println!("\nvalidation: {status}");
@@ -2797,6 +2800,7 @@ fn print_json(answer: &Answer<'_>) {
                         profile.entity_label, profile.salience
                     )),
                     Json::string("relation coverage is the admitted subset; absence is not evidence of absence."),
+                    Json::string("a row is an attested event at its page, not a permanent state; a later recovery, return, or reversal would be a separate event and is not excluded."),
                     Json::string("pages after the scope are out of scope."),
                 ]),
             ),
