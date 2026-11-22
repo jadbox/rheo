@@ -6,21 +6,24 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active item. 354 tests, strict-green; daily 25/25; agent
+**Plan state:** no active item. 355 tests, strict-green; daily 25/25; agent
 27/27 citations, 0 false confirmations. The five items of the recurrence and
 closure ledger are done; the interval state model is implemented (`0080`). The
 three DisCoCirc probes are measured (`0079`): two dropped, one already
-satisfied. K2/K4 is blocked on a user-supplied gold.
+satisfied. The 48-row Dune role gold is supplied (`0081`); the K2 head rule is
+in, and K4 is a project-boundary decision.
 
 ## Deferred
 
-- **K2 VerbNet role mapping / K4 parser — blocked on the user.** Trigger: a
-  30+ relation/role gold where the surface verb is the event predicate, or a
-  measured recall gap. There is no such gold: `dune-coref.tsv` is 5 entities,
-  `dune-identity-pairs.tsv` is 8 pairs, and the translator golds are clauses,
-  not surface-verb roles. The user must supply or approve a 30+ annotated gold
-  before a frame mapper or parser can be measured; building one now would be a
-  guess, against the measured-gate rule (`0063`).
+- **K4 parser — blocked on a project decision.** The 30+ gold is supplied:
+  `tests/gold/dune-role-gold.tsv`, 48 hand-checked rows (`0081`). The K2 head
+  rule moves patient binding **0.08 → 0.79** and exact **0.06 → 0.69**. The
+  residual 15 rows are agent NP heads (`her Bene Gesserit knowledge`), clause
+  objects (`said Halleck was loyal`), and passive inversions (`brought … by the
+  Tleilaxu`). These need a syntactic parser. The default path is model-free and
+  `anno` was removed (`0069`); the user must choose: a deterministic rule-based
+  parser, a model parser outside the default path, or accept the residual.
+  Gate: `dune_role_gold_measures_binding` (found ≥45, patient ≥0.70).
 
 ## What was worth borrowing (DisCoCirc; measured, not adopted)
 
@@ -53,7 +56,10 @@ evidence, wrong-binding examples, and falsifiers are in
 - Profile interval state model: `state` relations and `--as-of`; the synthetic
   `alive → dead → alive` corpus answers p1 alive, p2 dead, p3 alive, with the
   interval derived from the event table (`0080`). Gate:
-  `profile_state_interval_answers_as_of`; 354 tests.
+  `profile_state_interval_answers_as_of`.
+- Dune relation/role gold: 48 hand-checked rows, a head-of-phrase patient rule,
+  and a measured patient improvement 0.08 → 0.79 (`0081`). Gate:
+  `dune_role_gold_measures_binding`; 355 tests.
 - Document reference is a no-op; a foreign document refuses; a profile falls
   back to discovery for a shape it cannot express.
 - LLM tool contract: [`rheo.tools.md`](./rheo.tools.md).

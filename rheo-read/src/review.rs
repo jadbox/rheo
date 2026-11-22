@@ -83,16 +83,28 @@ pub fn propose(
         if relation.is_empty() {
             continue;
         }
+        // The subject is a whole NP; the object is the rest of the sentence.
+        // Resolve the object's *head* only, so a later entity in a prepositional
+        // phrase is not mistaken for the patient (`sent a stare at Harah`).
         let mut roles = BTreeMap::new();
-        let mut resolved = true;
-        for (role, phrase) in &parse.roles {
-            let Some(entity) = resolve_phrase(phrase, roster) else {
-                resolved = false;
-                break;
+        if parse.pattern == "relation_passive" {
+            let Some(patient) = resolve_head(&parse.subject, roster) else {
+                continue;
             };
-            roles.insert(role.clone(), entity.clone());
+            roles.insert("patient".to_string(), patient);
+            if let Some(agent) = resolve_phrase(&parse.object, roster) {
+                roles.insert("agent".to_string(), agent);
+            }
+        } else {
+            let Some(agent) = resolve_phrase(&parse.subject, roster) else {
+                continue;
+            };
+            roles.insert("agent".to_string(), agent);
+            if let Some(patient) = resolve_head(&parse.object, roster) {
+                roles.insert("patient".to_string(), patient);
+            }
         }
-        if !resolved || roles.is_empty() {
+        if roles.is_empty() {
             continue;
         }
         let key = (
@@ -344,6 +356,52 @@ fn starts_preposition(phrase: &str) -> bool {
                 | "towards"
         )
     })
+}
+
+/// The head of the phrase: an alias at its start. A later entity in a
+/// prepositional phrase is not the head.
+fn resolve_head(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+    let normalized = normalize_phrase(phrase);
+    let words: Vec<&str> = normalized.split_whitespace().collect();
+    // A page/chapter heading can share the sentence with the clause. It is
+    // metadata, not the head of the subject.
+    let mut start = 0usize;
+    while start < words.len() {
+        let word = words[start];
+        let is_heading = matches!(word, "page" | "chapter" | "part" | "section")
+            || word.chars().all(|ch| ch == '=');
+        if !is_heading {
+            break;
+        }
+        start += 1;
+        while start < words.len()
+            && words[start]
+                .chars()
+                .all(|ch| ch.is_ascii_digit() || ch == '.')
+        {
+            start += 1;
+        }
+    }
+    let words = &words[start..];
+    let mut best_len = 0usize;
+    let mut found = BTreeSet::new();
+    for (alias, id) in roster {
+        let alias_words: Vec<&str> = alias.split_whitespace().collect();
+        if alias_words.is_empty() || alias_words.len() > words.len() {
+            continue;
+        }
+        if words[..alias_words.len()] != alias_words[..] {
+            continue;
+        }
+        if alias_words.len() > best_len {
+            best_len = alias_words.len();
+            found.clear();
+            found.insert(id.clone());
+        } else if alias_words.len() == best_len {
+            found.insert(id.clone());
+        }
+    }
+    (found.len() == 1).then(|| found.into_iter().next().unwrap())
 }
 
 fn resolve_phrase(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {

@@ -93,6 +93,7 @@ not "the relevant sections".**
 - [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md) — a 28-query QA ledger over four documents; copula definitions, passages, document self-reference, and profile first/threshold.
 - [`docs/decisions/0079-discocirc-review.md`](./docs/decisions/0079-discocirc-review.md) — DisCoCirc measured: pronoun resolution 0.45 precision (dropped), narrative projection 192× overview (dropped), normal form already satisfied by HTML5 compaction.
 - [`docs/decisions/0080-profile-interval-state.md`](./docs/decisions/0080-profile-interval-state.md) — profile `state` relations and `--as-of`: latest state per entity, derived intervals, a synthetic return corpus, and a tie as unknown.
+- [`docs/decisions/0081-dune-role-gold.md`](./docs/decisions/0081-dune-role-gold.md) — 48-row Dune relation/role gold; head-of-phrase patient rule 0.08 → 0.79; K4 parser is a project decision.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
