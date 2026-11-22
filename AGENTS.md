@@ -95,6 +95,7 @@ not "the relevant sections".**
 - [`docs/decisions/0080-profile-interval-state.md`](./docs/decisions/0080-profile-interval-state.md) — profile `state` relations and `--as-of`: latest state per entity, derived intervals, a synthetic return corpus, and a tie as unknown.
 - [`docs/decisions/0081-dune-role-gold.md`](./docs/decisions/0081-dune-role-gold.md) — 48-row Dune relation/role gold; deterministic NP/clause parser: patient 0.08 → 0.85, exact 0.06 → 0.83; residual printed.
 - [`docs/decisions/0082-bohm-scientific-qa.md`](./docs/decisions/0082-bohm-scientific-qa.md) — 22 scientific/philosophical questions on *The Undivided Universe*; contents/index passages filtered, term questions and “what does X say about” handled.
+- [`docs/brainstorming/2026-11-22-proof-carrying-reader.md`](./docs/brainstorming/2026-11-22-proof-carrying-reader.md) — the next phase: one source-attested reader certificate, checked independently; `proof: null` and the readable trace are the losers.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

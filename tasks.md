@@ -6,13 +6,39 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active item. 356 tests, strict-green; daily 25/25; agent
-31/31 citations, 0 false confirmations. The five items of the recurrence and
-closure ledger are done; the interval state model is implemented (`0080`). The
-three DisCoCirc probes are measured (`0079`): two dropped, one already
+**Plan state:** no active code item. 356 tests, strict-green; daily 25/25;
+agent 31/31 citations, 0 false confirmations. The five items of the recurrence
+and closure ledger are done; the interval state model is implemented (`0080`).
+The three DisCoCirc probes are measured (`0079`): two dropped, one already
 satisfied. The 48-row Dune role gold and the deterministic NP/clause parser are
 in (`0081`): patient 0.85, exact 0.83. The scientific Bohm QA is recorded
-(`0082`).
+(`0082`). The next phase is accepted: the proof-carrying reader
+([brainstorm](./docs/brainstorming/2026-11-22-proof-carrying-reader.md)).
+
+## Next phase — proof-carrying reader (accepted, not started)
+
+**Question:** every reader answer should carry a source-attested certificate,
+checked independently, instead of `proof: null` or an uncheckable trace string.
+The meeting is
+[`docs/brainstorming/2026-11-22-proof-carrying-reader.md`](./docs/brainstorming/2026-11-22-proof-carrying-reader.md).
+
+- [ ] Define the reader certificate: `event`, `event_kind`, `event_page`,
+      `event_quote`, `event_role`, `passage`/`mention`, a text hash, and a tier;
+      spans are source labels, quotes are checked against the text.
+- [ ] Emit the certificate from `rheo-read` (`--rheom`/`--certify`); the answer
+      names its row fact ids; no second store.
+- [ ] Add `reader-check` (or extend `check`) to verify quote, page, role,
+      entity, text hash, and row references; a tampered quote/page/role fails;
+      unknown/refused carry no proof.
+- [ ] `ask --json` rows carry a non-null `proof` for every answer row, on both
+      the profile and discovery paths; retire the readable trace.
+- [ ] Measure certificate size and check p95 on Dune and the Bohm book; set the
+      budget from the measurement.
+
+**Gate:** tamper tests for quote, page, role, and text hash; all 356 tests;
+daily 25/25; agent 31/31; certificate size and check time recorded.
+**Falsifier:** a tampered quote/page/role/hash passes; an answer row has
+`proof: null`; a proof-checked answer differs from the uncertified answer.
 
 ## Deferred
 
