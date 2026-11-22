@@ -354,7 +354,9 @@ a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**43/46,
 0.93**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md) and [`0090`](./docs/decisions/0090-no-replacement-definition.md)),
 and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
-([`0087`](./docs/decisions/0087-consensus-question-form.md)). A 20-prompt blind
+([`0087`](./docs/decisions/0087-consensus-question-form.md)); a count or a first
+page compares event sets, and a yes/no or comparison refuses a kind tie
+([`0092`](./docs/decisions/0092-event-set-consensus.md)). A 20-prompt blind
 Rust definition gold is **14/20 (0.70)**, 0 false after the P1.4 head/relative
 rules ([`0090`](./docs/decisions/0090-no-replacement-definition.md); 16/20 after the additive claim, 7/20 before it, `0089`). Every gold test
 skips when its corpus is absent, so a gate run uses the strict form. The corpus,

@@ -312,6 +312,13 @@ fn comparison(
     let left = scope::resolve(&extracted.cues[0], &index.structure)?;
     let right = scope::resolve(&extracted.cues[1], &index.structure)?;
     let tokens = tokenize(&extracted.question.to_lowercase());
+    let competing = clause::competing_kinds(&tokens, graph, wordnet);
+    if !competing.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            format!("competing readings: {}", competing.join(", ")),
+        ));
+    }
     let Some((_, kind)) = clause::kind_of_question(&tokens, graph, wordnet) else {
         return Ok(Reply::unknown(
             question,
@@ -579,6 +586,13 @@ fn yes_no(
     wordnet: &WordNet,
 ) -> Result<Reply, String> {
     let tokens = tokenize(&question.to_lowercase());
+    let competing = clause::competing_kinds(&tokens, graph, wordnet);
+    if !competing.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            format!("competing readings: {}", competing.join(", ")),
+        ));
+    }
     let aliases = aliases(index);
     let _ = clause::entity_match(&tokens, &aliases).map_err(|unparsed| unparsed.to_string())?;
     let entities = clause::entity_mentions(&tokens, &aliases);
@@ -735,9 +749,22 @@ fn first(
     graph: &GraphReport,
     wordnet: &WordNet,
 ) -> Result<Reply, String> {
-    let selection =
-        compile(question, index, graph, wordnet).map_err(|unparsed| unparsed.to_string())?;
-    let mut events = select(index, graph, &selection);
+    let alternatives = compile_alternatives(question, index, graph, wordnet)
+        .map_err(|unparsed| unparsed.to_string())?;
+    let (selection, mut events, _) = match clause::select_consensus_events(index, graph, &alternatives)
+    {
+        Ok(result) => result,
+        Err(readings) => {
+            let mut reply = Reply::unknown(
+                question,
+                format!("competing readings: {}", readings.join("; ")),
+            );
+            reply
+                .notes
+                .push("the reader answers only when the plausible readings agree".to_string());
+            return Ok(reply);
+        }
+    };
     events.sort_by_key(|event| event.page);
     let Some(min) = events.first().map(|event| event.page) else {
         return Ok(Reply::unknown(
@@ -1615,14 +1642,27 @@ fn aggregate(
 ) -> Result<Reply, String> {
     let lower = question.to_lowercase();
     let tokens = tokenize(&lower);
-    let selection = match compile(question, index, graph, wordnet) {
-        Ok(selection) => selection,
+    let alternatives = match compile_alternatives(question, index, graph, wordnet) {
+        Ok(alternatives) => alternatives,
         Err(unparsed) if matches!(unparsed, Unparsed::NoKind(_)) => {
             return Ok(Reply::unknown(question, unparsed.unknown()));
         }
         Err(unparsed) => return Err(unparsed.to_string()),
     };
-    let selected = select(index, graph, &selection);
+    let (selection, selected, _) = match clause::select_consensus_events(index, graph, &alternatives)
+    {
+        Ok(result) => result,
+        Err(readings) => {
+            let mut reply = Reply::unknown(
+                question,
+                format!("competing readings: {}", readings.join("; ")),
+            );
+            reply
+                .notes
+                .push("the reader answers only when the plausible readings agree".to_string());
+            return Ok(reply);
+        }
+    };
     if selected.is_empty() {
         return Ok(Reply::unknown(
             question,

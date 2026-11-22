@@ -733,6 +733,47 @@ pub fn compile_alternatives(
     Ok(out)
 }
 
+/// The answer only when every non-empty reading selects the **same event set**.
+/// A count or a first page depends on the events, not only the answer entities.
+pub fn select_consensus_events<'a>(
+    index: &IndexReport,
+    graph: &'a GraphReport,
+    selections: &[Selection],
+) -> Result<(Selection, Vec<&'a EventRow>, usize), Vec<String>> {
+    let mut readings: Vec<(Selection, Vec<&'a EventRow>, BTreeSet<String>)> = Vec::new();
+    for selection in selections {
+        let events = select(index, graph, selection);
+        if events.is_empty() {
+            continue;
+        }
+        let ids: BTreeSet<String> = events.iter().map(|event| event.id.clone()).collect();
+        readings.push((selection.clone(), events, ids));
+    }
+    if readings.is_empty() {
+        return Ok((selections[0].clone(), Vec::new(), selections.len()));
+    }
+    let first_ids = &readings[0].2;
+    if readings.iter().any(|(_, _, ids)| ids != first_ids) {
+        let readings = readings
+            .iter()
+            .map(|(selection, events, _)| {
+                let mention = selection
+                    .mention
+                    .as_ref()
+                    .map(|(id, slot)| format!("{} as {}", display(index, id), slot.role()))
+                    .unwrap_or_else(|| "no mention".to_string());
+                format!("{} with {mention} -> {} events", selection.kind, events.len())
+            })
+            .collect();
+        return Err(readings);
+    }
+    let best = readings
+        .into_iter()
+        .max_by_key(|(_, events, _)| events.len())
+        .expect("a non-empty reading");
+    Ok((best.0, best.1, selections.len()))
+}
+
 /// The answer only when every non-empty reading selects the same answer slot
 /// and the same entities. A disagreement is a refusal, not a coin flip.
 pub fn select_consensus<'a>(
@@ -1011,6 +1052,29 @@ pub fn kinds_of_question(
     // position. The consensus gate consumes the whole top group.
     out.sort_by(|left, right| right.2.cmp(&left.2).then(right.0.cmp(&left.0)));
     out
+}
+
+/// The distinct kinds that tie at the top score. A yes/no or a comparison
+/// refuses on such a tie; the first/aggregate path compares event sets.
+pub fn competing_kinds(
+    tokens: &[String],
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Vec<String> {
+    let kinds = kinds_of_question(tokens, graph, wordnet);
+    let Some(top) = kinds.first().map(|(_, _, score)| *score) else {
+        return Vec::new();
+    };
+    let distinct: BTreeSet<String> = kinds
+        .into_iter()
+        .filter(|(_, _, score)| *score == top)
+        .map(|(_, kind, _)| kind)
+        .collect();
+    if distinct.len() > 1 {
+        distinct.into_iter().collect()
+    } else {
+        Vec::new()
+    }
 }
 
 pub fn is_question_word(token: &str) -> bool {

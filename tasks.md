@@ -15,8 +15,10 @@ time; 34/46 after the hyphen normalization. **P1.1 is in:** the blind Rust
 definition gold is **16/20 (0.80), 0 false**; the additive definition claim did
 not replace the evidence; P1.4 and the role short-name bridge raised the 46 to 43/46 (`0090`, `0091`). **P1.3 is in:**
 unique two-token short names resolve; titles/ties do not; a one-mention
-candidate is a labelled mention (`0091`). The next active item is **P1.0b event-set consensus** for
-first/aggregate/yes_no/comparison, then **P2 a model tie-breaker**.. The next-task decision
+candidate is a labelled mention (`0091`). **P1.0b is in:** first/aggregate use an event-set consensus; yes/no and
+comparison refuse a kind tie (`0092`). The next active item is the **blind
+definition section selection** (the two p42 definitions), then **P2 a model
+tie-breaker** if a syntactic residual appears.. The next-task decision
 is
 [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
 the definition measurement is
@@ -59,9 +61,9 @@ the measurement is
       the single parse answered now abstain; 4 controls still answer; 370 tests.
 - [ ] Full `QuestionForm`/`Binding` with relative/coordination/scope
       annotations; expose the binding in `--json` and the certificate.
-- [ ] Apply the gate to `first`, `aggregate`, `yes_no`, and `comparison` with an
-      **event-set** consensus (a count or page depends on the events, not only
-      the answer entities); they still use one parse.
+- [x] Apply the gate to `first`, `aggregate`, `yes_no`, and `comparison`: an
+      event-set consensus for first/aggregate; a kind-tie refusal for yes/no and
+      comparison (`0092`).
 - [ ] Extract English surface data into `lang/en` with no behavior change; a
       second pack only with a gold and a form-neutral check.
 - [ ] Model tie-breaker only if the ambiguous set is material: shadow, gated,

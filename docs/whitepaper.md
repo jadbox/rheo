@@ -1357,8 +1357,8 @@ unchanged at the time (43/46 after the hyphen normalization, the additive claim,
 P1.4, and the role bridge); 3 ambiguous
 prompts that the single parse answered now abstain, and 4 controls still answer.
 A single parse no longer commits silently on that path.
-Counts, first, yes/no, and comparison still use one parse; an event-set consensus
-there is the next slice.
+Counts and first compare event sets; yes/no and comparison refuse a top-kind
+tie (`0092`).
 
 
 Output is a proof tree with spans:
