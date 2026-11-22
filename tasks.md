@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 378 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 387 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -45,6 +45,29 @@ exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
 Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+
+## P1.7 Math and LP (crate in, wiring next)
+
+`rheo-math` is a workspace member with an exact `BigRational` core and an
+optional `good_lp` + `microlp` MILP layer. `good_lp` is MIT, `microlp` is
+Apache-2.0, both pure Rust; `default-features = false` avoids `coin_cbc` and the
+C toolchain. The crate has 9 tests; the workspace is 387. It is not wired into
+`rheo-read` or `rheo-agent` yet.
+
+- [x] Exact arithmetic: parse/eval/format integers, decimals, fractions,
+      percentages; division by zero refuses.
+- [x] LP model and solve: bounds, constraints, integer variables, tolerance
+      check, deterministic FNV-1a certificate.
+- [ ] 20-question calculation gold with exact answers, 0 false.
+- [ ] 10-model LP gold (transport, diet, budget, scheduling), 0 unsupported.
+- [ ] Wire `rheo-read` calculation questions; cite operands.
+- [ ] Wire `rheo-agent` make/plan reasoning; a plan is a solved model with a
+      certificate.
+
+**Falsifier:** a native/C or non-permissive dependency; a float presented as
+exact; a solution violating a bound; an unattested model.
+**Losers:** HiGHS/CBC now, Clarabel for MILP, `lp-solvers`, `minilp`, a float
+answer path.
 
 ## P1.5 Whole-document field (measured, `0094`)
 

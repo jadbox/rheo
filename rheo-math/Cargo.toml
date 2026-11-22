@@ -1,0 +1,19 @@
+[package]
+name = "rheo-math"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "Exact rational arithmetic and optional MILP for rheo."
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = { version = "0.4", features = ["num-bigint"] }
+num-traits = "0.2"
+# `default-features = false` avoids coin_cbc and the C toolchain. `microlp` is
+# pure Rust and Apache-2.0; `good_lp` itself is MIT.
+good_lp = { version = "1.15", default-features = false, features = ["microlp"], optional = true }
+
+[features]
+default = ["lp"]
+lp = ["good_lp"]

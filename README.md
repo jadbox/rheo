@@ -177,7 +177,9 @@ answers (`0095`).
 - **Claim general prose coverage.** Three golds are measured, not a proof: the
   held-out 46 is **46/46 (1.00)** (31/46 before the hyphen normalization and
   P1.4; `0088`, `0090`, `0094`) and the blind Rust definition gold is **20/20**
-  (`0093`, `0094`). The checked `--what-if` surface is in (`0095`); the open
+  (`0093`, `0094`). The checked `--what-if` surface is in (`0095`). `rheo-math` adds exact rational
+calculation and an optional pure-Rust MILP layer (`good_lp` + `microlp`,
+MIT/Apache-2.0), not yet wired (`0096`). The open
   work is a fourth unseen document, then an opt-in UD parser only if a syntax
   residual appears. See
   [`0086`](./docs/decisions/0086-heldout-generalization.md).
@@ -368,7 +370,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **378 tests**; the reader golds are
+Every gate is measured. The current suite is **387 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

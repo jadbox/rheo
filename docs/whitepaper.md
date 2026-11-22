@@ -1375,6 +1375,17 @@ every row with 0 unsupported changes. This is row-level retraction; arbitrary
 ground-atom retraction with a `.rheom` branch is the reader → reasoner bridge,
 not this slice.
 
+**Calculation and LP (`0096`).** `rheo-math` is a separate crate: an exact
+`BigRational` core (parse/eval/format integers, decimals, fractions,
+percentages; division by zero refuses) and an optional MILP layer over
+`good_lp` + `microlp` (MIT + Apache-2.0, pure Rust; `default-features = false`
+avoids `coin_cbc`). An LP answer is `Solved`, not `Observed`: the model comes
+from attested facts or a declared profile, the solution is checked against every
+bound and constraint within `1e-6`, integer variables are exact, and the
+certificate hashes the model, values, objective, and tolerance. Continuous
+values are never printed as exact. The crate is a workspace member with 9 tests;
+it is not yet wired into `rheo-read` or `rheo-agent`.
+
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a
 relative clause, and the nearest entity on the opposite side of the verb when it
