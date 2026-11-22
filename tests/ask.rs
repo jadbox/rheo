@@ -84,8 +84,27 @@ fn profile_page_scope_is_an_interval() {
     let (output, dir2) = ask("pagescope2", "how many people died on pages 1-2?", &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("count: 3"), "{stdout}");
+
+    let (output, dir3) = ask("pagescope3", "how many people died before page 2?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("count: 1"), "{stdout}");
+
+    let (output, dir4) = ask("pagescope4", "how many people died after page 2?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("count: 1"), "{stdout}");
+
+    let (output, dir5) = ask(
+        "pagescope5",
+        "how many people died between pages 1 and 2?",
+        &[],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("count: 3"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
     let _ = fs::remove_dir_all(dir2);
+    let _ = fs::remove_dir_all(dir3);
+    let _ = fs::remove_dir_all(dir4);
+    let _ = fs::remove_dir_all(dir5);
 }
 
 #[test]

@@ -261,7 +261,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     let last_page = pages.iter().map(|page| page.number).max().unwrap_or(1);
     // A page cue in the question is the same scope shape as `--through-page`,
     // but an interval. A flag is the override.
-    let (start_page, end_page) = match page_cue(options.question()) {
+    let (start_page, end_page) = match page_cue(options.question(), last_page) {
         Some((start, end)) if options.through_page.is_none() => {
             if start == 0 || end > last_page || start > end {
                 return Err(format!(
@@ -1142,12 +1142,13 @@ fn asks_about(question: &str) -> bool {
 
 /// `on page 185`, `pages 180-185`, `page 180 to 185`. An interval; a single
 /// page is a one-page interval.
-fn page_cue(question: &str) -> Option<(usize, usize)> {
+fn page_cue(question: &str, last_page: usize) -> Option<(usize, usize)> {
     let words = tokens(question);
     for (index, word) in words.iter().enumerate() {
         if word != "page" && word != "pages" {
             continue;
         }
+        let relation = index.checked_sub(1).map(|before| words[before].as_str());
         let next = words.get(index + 1)?;
         if let Some((left, right)) = next.split_once('-')
             && let (Ok(left), Ok(right)) = (left.parse::<usize>(), right.parse::<usize>())
@@ -1156,12 +1157,21 @@ fn page_cue(question: &str) -> Option<(usize, usize)> {
         }
         let first = next.parse::<usize>().ok()?;
         let join = words.get(index + 2).map(String::as_str);
-        if (join == Some("to") || join == Some("through"))
-            && let Some(second) = words.get(index + 3).and_then(|w| w.parse::<usize>().ok())
-        {
-            return Some((first, second));
+        let second = words
+            .get(index + 3)
+            .and_then(|word| word.parse::<usize>().ok())
+            .or_else(|| join.and_then(|word| word.parse::<usize>().ok()));
+        match relation {
+            Some("before") => return Some((1, first.saturating_sub(1).max(1))),
+            Some("after") => return Some(((first + 1).min(last_page), last_page)),
+            Some("between" | "from") => {
+                if let Some(second) = second {
+                    return Some((first.min(second), first.max(second)));
+                }
+            }
+            _ => {}
         }
-        if let Some(second) = join.and_then(|w| w.parse::<usize>().ok()) {
+        if let Some(second) = second {
             return Some((first.min(second), first.max(second)));
         }
         return Some((first, first));

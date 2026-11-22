@@ -24,7 +24,7 @@ closure ledger are done or explicitly deferred.
 ## Done
 
 - Closure on term answers, later activity on both paths, temporal profile from
-  the schema, and a 45-query QA ledger over four documents (`0077`, `0078`).
+  the schema, and a 48-query QA ledger over four documents (`0077`, `0078`).
 - Document reference is a no-op; a foreign document refuses; a profile falls
   back to discovery for a shape it cannot express.
 - LLM tool contract: [`rheo.tools.md`](./rheo.tools.md).
