@@ -38,6 +38,9 @@ Ambiguous and now refused: `Who did Stilgar kill Agarves?`,
 Controls still answer: `Who did Stilgar kill?`, `Who killed Agarves?`,
 `Who did Jessica see?`, `Who did Stilgar send?`.
 
+**Update (`0088`).** The hyphen normalization raises the held-out gold to
+34/46 (0.74); the consensus gate itself is unchanged.
+
 Daily 25/25; agent 32/32 citations, 0 false confirmations.
 
 ## What changed

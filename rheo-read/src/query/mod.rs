@@ -855,8 +855,31 @@ fn fold_apostrophes(text: &str) -> String {
     text.replace(['’', '‘'], "'").to_lowercase()
 }
 
+/// A hyphenated compound is one term with two surfaces: `self-light` and
+/// `self light`. A hyphen followed by whitespace is a line-break hyphenation
+/// (`sub- tle`), so join it; a bare hyphen is a compound separator, so replace
+/// it with a space. Keep the source surface in the row quote.
+fn fold_separators(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if matches!(ch, '-' | '–' | '—') {
+            if chars.peek().is_some_and(|next| next.is_whitespace()) {
+                while chars.peek().is_some_and(|next| next.is_whitespace()) {
+                    chars.next();
+                }
+            } else {
+                out.push(' ');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn passages(document: &str, term: &str) -> Vec<Row> {
-    let needle = fold_apostrophes(term);
+    let needle = fold_separators(&fold_apostrophes(term));
     if needle.is_empty() {
         return Vec::new();
     }
@@ -865,7 +888,7 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     let mut found: Vec<(usize, String, usize)> = Vec::new();
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
-            let lower = fold_apostrophes(&sentence);
+            let lower = fold_separators(&fold_apostrophes(&sentence));
             if !lower.contains(&needle) || lower.contains("contents") {
                 continue;
             }

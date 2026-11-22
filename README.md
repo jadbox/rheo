@@ -157,10 +157,11 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
   antecedent is a separate model decision.
 - **Represent joint agency.** A coordinated subject is checked separately, not
   upgraded to one joint event.
-- **Generalize to unseen technical prose yet.** The held-out 46-prompt gold on
-  Atiyoga and HTML5 is **31/46 (0.67)**, target 0.90; the top evidence is often
-  the wrong passage. The next phase is evidence/definition selection, then an
-  opt-in UD parser. See [`0086`](./docs/decisions/0086-heldout-generalization.md).
+- **Generalize to unseen technical prose yet.** The held-out 46-prompt gold is
+  **34/46 (0.74)** (31/46 before the hyphen normalization; `0088`); the top
+  evidence is often the wrong passage. The next phase is evidence/definition
+  selection, then an opt-in UD parser. See
+  [`0086`](./docs/decisions/0086-heldout-generalization.md).
 
 Those are boundaries, not gaps to be filled by a fluent model.
 
@@ -350,8 +351,8 @@ python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-
 
 Every gate is measured. The current suite is **369 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
-(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**31/46,
-0.67**, target 0.90 not met; see [`0086`](./docs/decisions/0086-heldout-generalization.md)),
+(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**34/46,
+0.74**, 31/46 before the hyphen normalization; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md)),
 and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
 ([`0087`](./docs/decisions/0087-consensus-question-form.md)). Every gold test
 skips when its corpus is absent, so a gate run uses the strict form. The corpus,

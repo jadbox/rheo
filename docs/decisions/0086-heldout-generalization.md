@@ -29,6 +29,11 @@ statuses were not changed to pass.
 rows=46 exact=31 (0.67) target=0.90 answer=44 unknown=2 refused=0 false_answers=0
 ```
 
+**Update (`0088`).** The hyphen normalization raises this to **34/46 (0.74)**,
+0 false answers. The residual classes are unchanged except the two morphology
+misses (`self-light`, `heat-assimilated`). The selector attempt itself was
+reverted.
+
 The target is **not met**. The suite keeps a 0.60 regression floor and prints the
 target; the gap is recorded here, not hidden by a lower target.
 

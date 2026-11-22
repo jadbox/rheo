@@ -140,7 +140,25 @@ fn holdout_prompt_gold_answers_or_refuses() {
 }
 
 fn normalize(text: &str) -> String {
-    text.split_whitespace()
+    // A source line-break hyphen (`accom- plishment`) and a compound
+    // (`self-light`) are the same words as the space-separated gold.
+    let mut folded = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if matches!(ch, '-' | '–' | '—') {
+            if chars.peek().is_some_and(|next| next.is_whitespace()) {
+                while chars.peek().is_some_and(|next| next.is_whitespace()) {
+                    chars.next();
+                }
+            } else {
+                folded.push(' ');
+            }
+        } else {
+            folded.push(ch);
+        }
+    }
+    folded
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()

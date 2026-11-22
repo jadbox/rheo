@@ -7,10 +7,10 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**31/46 (0.67), 0 false answers**, target 0.90. **P1.0 is measured and in:** the
+**34/46 (0.74), 0 false answers**, target 0.90 (31/46 before the hyphen normalization). **P1.0 is measured and in:** the
 consensus question gate (`0087`) abstains on 3 ambiguous prompts the single
 parse answered, keeps 4 controls correct, and does not change the Dune 30/30 or
-held-out 31/46. The next active item is **P1.1 definition/evidence** — a
+held-out 31/46 at the time; 34/46 after the hyphen normalization. The next active item is **P1.1 definition/evidence** — a
 definition is a source-attested claim, not the longest passage — with a blind
 third-document gold; then **P1.3 identity**, then **P2 a model tie-breaker**.
 The next-task decision is
@@ -46,7 +46,8 @@ the measurement is
 - [x] Consensus gate: answer only when every non-empty reading selects the same
       answer slot and the same entities; disagreement is `unknown` with the
       readings.
-- [x] Measure: Dune 30/30 and held-out 31/46 unchanged; 3 ambiguous prompts that
+- [x] Measure: Dune 30/30 and held-out 31/46 at the time (34/46 after the hyphen
+      normalization); 3 ambiguous prompts that
       the single parse answered now abstain; 4 controls still answer; 369 tests.
 - [ ] Full `QuestionForm`/`Binding` with relative/coordination/scope
       annotations; expose the binding in `--json` and the certificate.
@@ -76,7 +77,8 @@ the two-tier/default design is
 
 - [x] 29 Atiyoga + 17 HTML5 Cookbook prompts, authored from the source before
       running; status plus cited page/quote, not a Dune event id.
-- [x] Measured **31/46 (0.67), 0 false answers**. The 0.90 target is not met.
+- [x] Measured **31/46 at the time; 34/46 (0.74) after the hyphen normalization
+      (`0088`), 0 false answers**. The 0.90 target is not met.
 - [x] Residual: evidence/definition selection 6, identity/short name 3,
       morphology 2, definition-term phrase 1, possessive/relative definition 2,
       query slot 1.
@@ -86,8 +88,12 @@ the two-tier/default design is
 - [ ] P1.1b Definition claim/appositive extractor: term as subject head;
       copula, apposition, or descriptive defining sentence; exclude
       TOC/index/header; return the claim with a span, not the longest passage.
-- [ ] P1.2 Hyphen normalization: `self-light` / `self light`,
-      `heat-assimilated` / `heat assimilated`; keep the surface.
+      The first scorer attempt raised evidence but dropped the 46-prompt exact
+      from 31 to 29; it was reverted (`0088`). The claim extractor accepts only
+      a copula/apposition/defining verb, not a chapter intro alone.
+- [x] P1.2 Hyphen normalization: `self-light` / `self light`,
+      `heat-assimilated` / `heat assimilated`, `accom- plishment` / `accomplishment`;
+      keep the source surface in the row. Held-out 31/46 → 34/46, 0 false.
 - [ ] P1.3 Identity short-name gate with provenance; one-mention names return a
       labelled candidate mention, not a hard refusal; 0 false merges.
 - [ ] P1.4 Reuse the clause rules in the definition path; head-noun slot.
