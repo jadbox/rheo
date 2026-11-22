@@ -98,6 +98,12 @@ Fields:
 - `threshold` — present only for a threshold: `{compare, limit, holds}`.
 - `notes` — qualification lines: the temporal caveat, the closure line, later
   activity for the answer's entities, and `unparsed arithmetic cue`.
+
+The fields above are stable on both paths. A profiled document also carries
+`profile`, `entities`, `relations`, `intersection`, `candidates`, `gate`,
+`validation`, `caveats`, `plan`, and `entity_label`; discovery also carries
+`document_hash`, `roster`, and `answer`. Ignore what you did not ask for; read
+`rows`, not the transcript.
 - `answer` — the human transcript. **Never parse it.**
 
 ## Question shapes it answers
