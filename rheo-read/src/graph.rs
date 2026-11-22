@@ -277,6 +277,12 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             roster.insert(index::normalize(alias), entity.id.clone());
         }
     }
+    // A unique short name resolves the role surface to the admitted whole:
+    // `Mipham` in `Mipham summarizes ...` binds `mipham_namgyal`. A title or a
+    // modifier of a longer concept is not in the map.
+    for (token, id) in crate::query::clause::short_name_map(index) {
+        roster.insert(index::normalize(&token), id);
+    }
     let mut verbs: BTreeSet<String> = wordnet.verb_forms().clone();
     for lemma in wordnet.verb_lemmas() {
         for form in cues::forms(lemma) {

@@ -31,7 +31,9 @@ candidate should be a labelled mention, not a hard refusal.
 
 - `rheo-read/tests/short_names.rs`: `Gurney`/`Duncan` resolve;
   `Paul`/`Baron` do not; `Idaho` direct; `Milarepa` candidate mention.
-- Held-out 46: **41/46 (0.89)** after P1.4, 0 false. `Who is Milarepa?` now answers with a
+- Held-out 46: **43/46 (0.93)** after P1.4 and the role bridge, 0 false. The
+short map now feeds the graph role roster, so `Mipham summarizes ...` binds the
+admitted `mipham_namgyal` and the p46 agent is no longer missing. `Who is Milarepa?` now answers with a
   candidate mention; the `Mipham` event questions remain unknown because the
   Atiyoga event at p46 has `patient=dzogpa_chenpo` and **no agent** — a role
   gap, not identity.
@@ -44,8 +46,8 @@ candidate should be a labelled mention, not a hard refusal.
   ledger keeps the candidate id.
 - Titles and three-token names are not short names. `Baron` and `Vladimir`
   (from `Baron Vladimir Harkonnen`) do not resolve; the full surface does.
-- The `Mipham` event agent is missing from the reader's role binding; identity
-  does not invent it.
+- The `Did Mipham ...` yes/no still sees a `Meditation` entity in the noun
+  phrase; the p46 agent is bound, but the phrase grouping is not complete.
 - The certificate role entity may be the candidate id; the display is the
   candidate surface. The certificate is source-attested; it is not an admitted
   entity.

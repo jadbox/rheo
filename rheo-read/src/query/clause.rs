@@ -800,13 +800,23 @@ pub fn entity_mentions(
 ) -> Vec<(String, usize)> {
     let (normalized, _) = normalize_possessives(tokens);
     let mut out: Vec<(String, usize)> = Vec::new();
+    let mut covered = 0usize;
     for index in 0..normalized.len() {
+        if index < covered {
+            continue;
+        }
         let mut found = BTreeSet::new();
+        let mut longest = 0usize;
         for (id, alias) in aliases {
             if normalized[index..].starts_with(alias) {
                 found.insert(id.clone());
+                longest = longest.max(alias.len());
             }
         }
+        if longest == 0 {
+            continue;
+        }
+        covered = index + longest;
         for id in found {
             if !out.iter().any(|(seen, _)| seen == &id) {
                 out.push((id, index));

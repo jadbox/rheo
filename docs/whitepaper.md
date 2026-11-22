@@ -1337,8 +1337,9 @@ antecedent in the sentence refuses. The 30-prompt Dune gold is **30/30 exact,
 0 false answers**. Short names (`Gurney` for `Gurney Halleck`) remain near
 misses; that is identity admission, not clause structure, and a model parser
 would not fix it. The 46-prompt held-out gold on Atiyoga and HTML5 is
-**41/46 (0.89)** after the hyphen normalization, the additive definition claim,
-and P1.4 (`0088`, `0090`; 31/46 before them), 0
+**43/46 (0.93)** after the hyphen normalization, the additive definition claim,
+P1.4, and the role short-name bridge (`0088`, `0090`, `0091`; 31/46 before
+them), 0
 false answers; the 0.90 target is open, and the residual is
 mostly evidence/definition selection, identity, and morphology, not the four
 rules (`0086`). A blind 20-prompt definition gold on *The Rust Programming
@@ -1352,8 +1353,8 @@ relative clause, and the nearest entity on the opposite side of the verb when it
 is not the object of a preposition. The reader answers only when every non-empty
 reading selects the same answer slot and the same entities; a disagreement is
 `unknown` with the competing readings. Dune 30/30 and held-out 31/46 were
-unchanged at the time (41/46 after the hyphen normalization, the additive claim,
-and P1.4); 3 ambiguous
+unchanged at the time (43/46 after the hyphen normalization, the additive claim,
+P1.4, and the role bridge); 3 ambiguous
 prompts that the single parse answered now abstain, and 4 controls still answer.
 A single parse no longer commits silently on that path.
 Counts, first, yes/no, and comparison still use one parse; an event-set consensus

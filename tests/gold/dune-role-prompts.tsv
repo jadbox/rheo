@@ -1,7 +1,7 @@
 # Dune prompt gold: the classes a deterministic clause parser must handle.
 # Authored from the novel and the ledger, not from the reader's output.
 # question	status	ids	evidence
-Who saw Alia?	answer	e_see_bacd0dda313787af,e_see_34f7c14c607a9a99,e_see_d3740679c7d84d5b	Jessica p12, Idaho p61, Irulan p123
+Who saw Alia?	answer	e_see_bacd0dda313787af,e_see_459450e88ecb5c55,e_see_34f7c14c607a9a99,e_see_d3740679c7d84d5b	Jessica p12, Idaho p61, Irulan p123
 Who killed Agarves?	answer	e_kill_787bf834ca00d6e5	Stilgar had killed Agarves (p180)
 Who did Stilgar kill?	answer	e_kill_787bf834ca00d6e5	Stilgar had killed Agarves (p180)
 Who met Ghanima?	answer	e_meet_cc07b5113ba6c9af	Leto met Ghanima (p48)

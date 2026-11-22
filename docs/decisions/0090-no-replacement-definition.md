@@ -37,12 +37,13 @@ The candidate is a cue-bearing sentence, not a score:
 | set | before | after |
 |---|---|---|
 | blind Rust definition gold | 7/20 (0.35) | **16/20 (0.80)** |
-| held-out 46 (Atiyoga + HTML5) | 34/46 (0.74) | **41/46 (0.89)** after P1.4 |
+| held-out 46 (Atiyoga + HTML5) | 34/46 (0.74) | **43/46 (0.93)** after P1.4 and the role short-name bridge |
 | false answers | 0 | **0** |
 
 The 46 did **not** fall; it rose. P1.4 then added the head-coverage rule (an
 alias must cover the term head), possessive/relative requirements, appositive /
-parenthetical / colon shapes, `use the` / `allows for` / API shapes: the 46rose to **41/46 (0.89)**. The blind Rust gold moved 16/20 -> **14/20 (0.70)**:
+parenthetical / colon shapes, `use the` / `allows for` / API shapes: the 46 rose to **41/46 (0.89)**, then **43/46 (0.93)** with the
+role short-name bridge (the p46 summarize agent). The blind Rust gold moved 16/20 -> **14/20 (0.70)**:
 the 46 is the product gold; the blind cost is recorded. Daily 25/25; agent 32/32
 citations at the time (33/33 after P1.3); suite 370 (372 after P1.3).
 
@@ -79,9 +80,10 @@ and can follow the evidence; the certificate carries both.
   (`includes a new Geolocation API`), and the canvas context expects p196
   (`getContext`); both are better than the earlier usage rows.
 
-Result: held-out **41/46 (0.89)**, 0 false; blind Rust **14/20 (0.70)**. The
-remaining 46 rows are 3 role/slot (Mipham/Dzogpa Chenpo) and 2 definitions
-(`basis that is primordially pure`, `Primordial Basis's essence`). The blind
+Result: held-out **43/46 (0.93)**, 0 false; blind Rust **14/20 (0.70)**. The
+remaining 3 rows are 2 definitions (`basis that is primordially pure`,
+`Primordial Basis's essence`) and `Did Mipham ...` (the yes/no sees a
+`Meditation` entity in the phrase). The blind
 four are section-selection (`closure`, `lifetime`, `macro`, `trait`, plus
 `stack`/`Option`).
 
