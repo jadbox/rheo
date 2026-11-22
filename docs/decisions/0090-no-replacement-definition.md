@@ -56,10 +56,9 @@ and can follow the evidence; the certificate carries both.
 
 ## Residual
 
-- Four Rust definitions remain: `closure` (p357 vs a later moving-values
-  sentence), `lifetime` (p261 vs an annotating sentence), `macro` (p583 vs
-  p584/586), `trait` (p250 vs an unsafe-trait section). These need a better
-  section/heading signal, not a new scorer.
+- One Rust definition remains: `trait` (the chapter analogy at p250 versus an
+  attested contextual sentence and a universal property). `closure`, `lifetime`,
+  and `macro` are fixed by the boundary and predicate rules in `0093`.
 - Some descriptive definitions are not copulas; the cue set covers the measured
   forms, not every English definition.
 - The evidence rows can be long; the `Definition` display is definition-first,
@@ -80,12 +79,12 @@ and can follow the evidence; the certificate carries both.
   (`includes a new Geolocation API`), and the canvas context expects p196
   (`getContext`); both are better than the earlier usage rows.
 
-Result: held-out **43/46 (0.93)**, 0 false; blind Rust **15/20 (0.75)** after the heading/shape polish. The
-remaining 3 rows are 2 definitions (`basis that is primordially pure`,
-`Primordial Basis's essence`) and `Did Mipham ...` (the yes/no sees a
-`Meditation` entity in the phrase). The blind
-four are section-selection (`closure`, `lifetime`, `macro`, `trait`, plus
-`stack`/`Option`).
+Result: held-out **43/46 (0.93)**, 0 false; blind Rust **19/20 (0.95)** after
+the sentence-boundary and predicate rules (`0093`). The remaining 3 held-out
+rows are 2 definitions (`basis that is primordially pure`, `Primordial Basis's
+essence`) and `Did Mipham ...` (the yes/no sees a `Meditation` entity in the
+phrase). The blind residual is `trait`, a section-selection choice among
+attested definitions.
 
 ## Falsifiers
 

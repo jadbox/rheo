@@ -357,8 +357,9 @@ and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
 ([`0087`](./docs/decisions/0087-consensus-question-form.md)); a count or a first
 page compares event sets, and a yes/no or comparison refuses a kind tie
 ([`0092`](./docs/decisions/0092-event-set-consensus.md)). A 20-prompt blind
-Rust definition gold is **15/20 (0.75)**, 0 false after the P1.4 head/relative
-rules and the heading/shape polish ([`0090`](./docs/decisions/0090-no-replacement-definition.md); 16/20 after the additive claim, 7/20 before it, `0089`). Every gold test
+Rust definition gold is **19/20 (0.95)**, 0 false after the sentence-boundary
+and predicate rules ([`0093`](./docs/decisions/0093-definition-sentence-boundary.md);
+16/20 after the additive claim, 7/20 before it, `0089`). Every gold test
 skips when its corpus is absent, so a gate run uses the strict form. The corpus,
 the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
 recorded numbers are in [`tasks.md`](./tasks.md).

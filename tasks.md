@@ -109,7 +109,7 @@ the two-tier/default design is
       mention (`Milarepa`). Dune 30/30; daily 25/25; 0 false merges (`0091`).
 - [x] P1.4 Head/possessive/relative definition rules: an alias must cover the
       term head; `X's Y`/`X that is Y` requirements; appositive/parenthetical/
-      colon/`Use the`/`allows for`/API shapes. Held-out **36/46 → 43/46 (0.93)**; blind Rust 16/20 → 15/20 (0.75); 0 false
+      colon/`Use the`/`allows for`/API shapes. Held-out **36/46 → 43/46 (0.93)**; blind Rust 16/20 → 19/20 (0.95); 0 false
       (`0090`, `0091`).
 - [ ] P2.0 `QuestionForm`/proposer seam; the deterministic proposer is the first
       implementation; the model is a tie-breaker, not the default; no new

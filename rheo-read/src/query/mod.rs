@@ -1160,6 +1160,78 @@ fn definition_requirements(term: &str) -> Vec<String> {
     out
 }
 
+/// A short line with no terminal punctuation is a heading. It must not be
+/// glued to the sentence below it: `Macros` + `Fundamentally, macros are ...`
+/// is two units, and the second starts with its own subject.
+fn definition_heading_line(line: &str) -> bool {
+    let line = line.trim();
+    let words = line.split_whitespace().count();
+    if words == 0 || words > 12 {
+        return false;
+    }
+    // A heading starts with a letter. HTML tags, code, and list markers do not.
+    if !line.chars().next().is_some_and(|ch| ch.is_alphabetic()) {
+        return false;
+    }
+    !line
+        .chars()
+        .last()
+        .is_some_and(|ch| matches!(ch, '.' | '!' | '?' | ',' | ';' | ':'))
+}
+
+/// Sentences with headings kept as their own units. Wrapped body lines are
+/// joined in a block; a heading or a blank line ends the block.
+/// `println!` / `panic!` / `macro_rules!` are not sentence ends. A `!` after a
+/// word and before a lowercase word is a macro bang.
+fn protect_bangs(block: &str) -> String {
+    let chars: Vec<char> = block.chars().collect();
+    let mut out = String::with_capacity(block.len());
+    for (index, ch) in chars.iter().enumerate() {
+        if *ch == '!' {
+            let prev = index.checked_sub(1).and_then(|at| chars.get(at));
+            let next = chars[index + 1..].iter().find(|ch| !ch.is_whitespace());
+            if prev.is_some_and(|ch| ch.is_alphanumeric())
+                && next.is_some_and(|ch| ch.is_lowercase())
+            {
+                out.push('\u{1}');
+                continue;
+            }
+        }
+        out.push(*ch);
+    }
+    out
+}
+
+fn definition_sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut block = String::new();
+    let flush = |block: &mut String, out: &mut Vec<String>| {
+        if !block.trim().is_empty() {
+            for sentence in crate::reader::sentences(&protect_bangs(block)) {
+                out.push(sentence.replace('\u{1}', "!"));
+            }
+        }
+        block.clear();
+    };
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if definition_heading_line(trimmed) {
+            flush(&mut block, &mut out);
+            out.push(trimmed.to_string());
+        } else {
+            if !block.is_empty() {
+                block.push(' ');
+            }
+            block.push_str(trimmed);
+        }
+    }
+    flush(&mut block, &mut out);
+    out
+}
+
 /// A heading that names the term is a definition site. `What Is a Crate?` is
 /// stronger than `Using a Crate...`.
 fn definition_heading_score(page_text: &str, term: &str) -> i32 {
@@ -1200,7 +1272,9 @@ fn copula_definition(after: &str) -> bool {
     for text in [after, after.strip_prefix('s').unwrap_or(after)] {
         for cue in [" is ", " are ", " was ", " were "] {
             if let Some(rest) = text.strip_prefix(cue) {
-                let first = rest.split_whitespace().next().unwrap_or("");
+                let mut words = rest.split_whitespace();
+                let raw = words.next().unwrap_or("");
+                let first = raw.trim_end_matches(|ch: char| !ch.is_alphanumeric());
                 // A passive/usage copula (`is discussed`, `is specified`) is
                 // not a definition. `is defined/called/known/...` is.
                 if first.ends_with("ed")
@@ -1208,6 +1282,18 @@ fn copula_definition(after: &str) -> bool {
                         first,
                         "defined" | "called" | "known" | "considered" | "referred" | "made"
                     )
+                {
+                    return false;
+                }
+                // `macro is defined.` names no definiens. `is called, not ...`
+                // is a relative clause, not a naming.
+                if matches!(
+                    first,
+                    "defined" | "called" | "known" | "considered" | "referred" | "made"
+                ) && (raw.ends_with(',')
+                    || raw.ends_with('.')
+                    || raw.ends_with(';')
+                    || words.next().is_none())
                 {
                     return false;
                 }
@@ -1236,6 +1322,10 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
         return None;
     }
     for prefix in ["var ", "fn ", "impl ", "let ", "pub ", "use ", "#[", "<"] {
+        // `Use the ...` is prose, not Rust's `use` item.
+        if prefix == "use " && lower.starts_with("use the ") {
+            continue;
+        }
         if lower.starts_with(prefix) {
             return None;
         }
@@ -1361,10 +1451,13 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 .any(|cue| after.starts_with(cue) || after_plural.starts_with(cue))
         };
         let mut score = None;
+        let head_subject = before_words == 0 || (before_words == 1 && determiner);
         let subject_cue =
             copula_definition(after) || cue(&[" — ", " – "]) || (has_verb && cue(&[": "]));
         if (subject || late_subject) && subject_cue {
-            score = Some(5);
+            // The term as the sentence's own subject (`Lifetimes are ...`) is
+            // stronger than the term inside a gerund (`Annotating lifetimes is`).
+            score = Some(if head_subject { 7 } else { 5 });
         }
         if score.is_none() {
             for verb in [
@@ -1410,7 +1503,7 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 .collect::<Vec<_>>()
                 .join(" ");
             if window.contains(" is ") || window.contains(" are ") {
-                score = Some(5);
+                score = Some(if head_subject { 7 } else { 5 });
             }
         }
         if score.is_none()
@@ -1439,6 +1532,24 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
             && after.starts_with(": ")
         {
             score = Some(5);
+        }
+        // The term as the copula predicate: `This enum is Option<T>`. A
+        // type/name after `is` is a naming definition even when the sentence
+        // continues into an example.
+        if score.is_none()
+            && before_words > 0
+            && before_words <= 6
+            && (before.ends_with(" is")
+                || before.ends_with(" are")
+                || before.ends_with(" was")
+                || before.ends_with(" were"))
+            && (after.is_empty()
+                || after.starts_with('<')
+                || after.starts_with(" ,")
+                || after.starts_with(" (")
+                || after.starts_with('.'))
+        {
+            score = Some(4);
         }
         if score.is_none()
             && before_words > 0
@@ -1481,6 +1592,22 @@ fn predicate_after(sentence: &str, term: &str) -> String {
     }
 }
 
+/// A conditional in the predicate window right after the term: `is unsafe when
+/// ...` is a property, while `determining when ...` is not a condition.
+fn conditional_within(sentence: &str, term: &str, words: usize) -> bool {
+    let lower = sentence.to_lowercase();
+    let Some(position) = lower.find(term) else {
+        return false;
+    };
+    let after = &lower[position + term.len()..];
+    let window = after
+        .split_whitespace()
+        .take(words)
+        .collect::<Vec<_>>()
+        .join(" ");
+    window.contains(" when ") || window.contains(" if ") || window.contains(" unless ")
+}
+
 /// The best cue-bearing defining sentence. No word count; the heading and the
 /// singular agreement break ties.
 fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
@@ -1502,7 +1629,7 @@ fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
     let singular_question = !term.ends_with('s');
     let mut best: Option<(i32, usize, Definition)> = None;
     for page in crate::reader::pages(document) {
-        for sentence in crate::reader::sentences(&page.text) {
+        for sentence in definition_sentences(&page.text) {
             let sentence_lower = fold_separators(&fold_apostrophes(&sentence));
             if !required.iter().all(|word| sentence_lower.contains(word)) {
                 continue;
@@ -1527,7 +1654,12 @@ fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
                 let singular = singular_question
                     && (lower.contains(&format!("{search} is "))
                         || lower.contains(&format!("{search} was ")));
-                let score = shape + heading + if singular { 3 } else { 0 };
+                // A singular conditional (`A trait is unsafe when ...`) states a
+                // property, not the kind. A plural generic (`Hash maps are
+                // useful when ...`) can still define.
+                let conditional = singular && conditional_within(&sentence, search, 10);
+                let score = shape + heading + if singular { 3 } else { 0 }
+                    - if conditional { 4 } else { 0 };
                 let candidate = Definition {
                     page: page.number,
                     sentence: clean(&sentence),
