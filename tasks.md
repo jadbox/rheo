@@ -6,16 +6,43 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active code item. 367 tests, strict-green; daily 25/25;
-agent 32/32 citations, 0 false confirmations. The five items of the recurrence
-and closure ledger are done; the interval state model is implemented (`0080`).
-The three DisCoCirc probes are measured (`0079`): two dropped, one already
-satisfied. The 48-row Dune role gold and the deterministic NP/clause parser are
-in (`0081`): patient 0.98, exact 0.96. The prompt clause rules are in (`0085`):
-a 30-prompt Dune gold is 30/30 exact with 0 false answers. The scientific Bohm
-QA is recorded (`0082`). The reader certificate is implemented (`0083`) and its
-authenticity is closed (`0084`): every answer row has a proof;
-`--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+**Plan state:** one active item: the **P0 held-out prompt gold** over Bohm and
+HTML5, to test whether the clause rules generalize beyond Dune. 367 tests,
+strict-green; daily 25/25; agent 32/32 citations, 0 false confirmations. The
+five items of the recurrence and closure ledger are done; the interval state
+model is implemented (`0080`). The three DisCoCirc probes are measured (`0079`):
+two dropped, one already satisfied. The 48-row Dune role gold and the
+deterministic NP/clause parser are in (`0081`): patient 0.98, exact 0.96. The
+prompt clause rules are in (`0085`): a 30-prompt Dune gold is 30/30 exact with 0
+false answers. The scientific Bohm QA is recorded (`0082`). The reader
+certificate is implemented (`0083`) and its authenticity is closed (`0084`):
+every answer row has a proof; `--cert`/`check-reader` verify it, and `--rebuild`
+re-derives the facts.
+
+## Robustness: held-out prompt gold (next, `2026-11-22-robustness-next-phase.md`)
+
+**Question:** does the clause parser generalize beyond Dune, or is the 30/30 a
+self-graded exam? The meeting is
+[`docs/brainstorming/2026-11-22-robustness-next-phase.md`](./docs/brainstorming/2026-11-22-robustness-next-phase.md).
+
+- [ ] `tests/gold/prompt-holdout-bohm.tsv`: 30 prompts from *The Undivided
+      Universe*, authored blind from the source before running; definitions,
+      relative/control, multi-sentence, possessive, coordination.
+- [ ] `tests/gold/prompt-holdout-html5.tsv`: 20 prompts from the HTML5
+      Cookbook, the same classes over technical terms, plus a scope and a
+      definition.
+- [ ] Judge status plus cited page and answer label, not a Dune event id; run
+      the real `ask` path and record the false-answer count and residual class.
+- [ ] Gate: exact ≥ 0.90, false answers = 0. If it fails, record the residual;
+      do not edit the gold to pass.
+- [ ] Only if the residual is identity: a conservative short-name gate with a
+      positive/negative pair gold and 0 false merges; `Paul` refuses while it is
+      ambiguous between `Paul Atreides` and `Paul Muad'Dib`.
+
+**Falsifier:** a held-out prompt answers the wrong event, or a non-answer prints
+rows; the rules do not generalize.
+**Losers:** a short-name prefix merge now; a model parser now; cross-sentence
+pronoun resolution now.
 
 ## Proof-carrying reader (done, `0083`)
 
@@ -48,7 +75,12 @@ roster/lexicon/profile settings, and there is no signature.
 
 ## Deferred
 
-None.
+- **Same-prompt pronoun resolution** (P2): trigger is a frequent coreference
+  residual in the held-out gold; its own pronoun gold, gate ≥ 0.95 and 0 wrong
+  bindings. The 0.45 resolver in `0079` is the warning.
+- **Opt-in model parser**: trigger is a measured syntactic residual class the
+  deterministic rules cannot remove after a real attempt; same gold plus a
+  held-out set.
 
 ## What was worth borrowing (DisCoCirc; measured, not adopted)
 

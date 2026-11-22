@@ -99,6 +99,7 @@ not "the relevant sections".**
 - [`docs/decisions/0084-reader-certificate-authenticity.md`](./docs/decisions/0084-reader-certificate-authenticity.md) — `check-reader --rebuild` re-runs the profile/reader extraction; a resealed role swap fails; Dune 4.49 s rebuild, profile 31 ms.
 - [`docs/decisions/0085-prompt-clause-rules.md`](./docs/decisions/0085-prompt-clause-rules.md) — last interrogative, matrix verb (relative/control), possessive head, coordinated entities; 30-prompt Dune gold 30/30 exact, 0 false answers; no model parser.
 - [`docs/brainstorming/2026-11-22-proof-carrying-reader.md`](./docs/brainstorming/2026-11-22-proof-carrying-reader.md) — the meeting that chose the reader certificate; `proof: null` and the readable trace are the losers.
+- [`docs/brainstorming/2026-11-22-robustness-next-phase.md`](./docs/brainstorming/2026-11-22-robustness-next-phase.md) — next phase P0: a blind held-out prompt gold on Bohm and HTML5; short-name identity gate conditional on the residual; prefix merge, model parser, and cross-sentence pronoun resolution deferred.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
