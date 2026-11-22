@@ -196,12 +196,14 @@ fn run() -> Result<ExitCode, String> {
     if graph_mode {
         let text = text.ok_or_else(|| "`--graph` requires `--text`".to_string())?;
         let out = out.ok_or_else(|| "`--graph` requires `--out`".to_string())?;
-        let roster = roster.ok_or_else(|| "`--graph` requires `--roster`".to_string())?;
         let wordnet = wordnet.ok_or_else(|| "`--graph` requires `--wordnet`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster = index::Roster::load(Path::new(&roster))?;
+        let roster = match roster {
+            Some(path) => Some(index::Roster::load(Path::new(&path))?),
+            None => None,
+        };
         let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = index::build_filtered(&text, Some(&roster), Some(&wordnet));
+        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
         report.write(Path::new(&out))?;
         let graph = graph::build(&text, &report, &wordnet);
         graph.write(Path::new(&out))?;
@@ -212,12 +214,9 @@ fn run() -> Result<ExitCode, String> {
     if ask_mode {
         let text = text.ok_or_else(|| "`--ask` requires `--text`".to_string())?;
         let question = question.ok_or_else(|| "`--ask` requires `--question`".to_string())?;
-        let roster = roster.ok_or_else(|| {
-            "`--ask` requires `--roster`; no-roster discovery is Phase 5".to_string()
-        })?;
         let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster_hash = fnv(&roster);
+        let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
         let cache_dir = cache
             .map(std::path::PathBuf::from)
             .or_else(|| {
@@ -239,9 +238,12 @@ fn run() -> Result<ExitCode, String> {
                 ExitCode::SUCCESS
             });
         }
-        let roster = index::Roster::load(Path::new(&roster))?;
+        let roster = match roster {
+            Some(path) => Some(index::Roster::load(Path::new(&path))?),
+            None => None,
+        };
         let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = index::build_filtered(&text, Some(&roster), Some(&wordnet));
+        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
         eprintln!("{}", report.summary());
         let graph = graph::build(&text, &report, &wordnet);
         eprintln!("{}", graph.summary());
@@ -478,10 +480,10 @@ fn print_help() {
          or:    rheo-read --seeds <seeds.tsv> --out <cues.tsv> \
          --wordnet <dir> --verbnet <dir>\n\
          or:    rheo-read --index --text <file.txt> --out <dir> [--roster <characters.tsv>]\n\
-         or:    rheo-read --graph --text <file.txt> --out <dir> --roster <characters.tsv> \
+         or:    rheo-read --graph --text <file.txt> --out <dir> [--roster <characters.tsv>] \
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
-         --roster <characters.tsv> --wordnet <dir> [--cache <dir>]\n\
+         [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>]\n\
          or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
          [--verbs <file>]\n\
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \

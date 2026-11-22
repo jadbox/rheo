@@ -81,29 +81,31 @@ fn index_builds_roster_ledger_and_terms() {
 }
 
 #[test]
-fn title_only_and_ambiguous_titles_do_not_merge() {
+fn title_variants_merge_and_lady_is_dropped() {
     let text =
         "=== page 1 ===\nBaron Harkonnen left. Baron Vladimir Harkonnen arrived. Lady left.\n";
     let report = index::build(text, None);
-    let values: Vec<&str> = report
+    let baron = report
         .entities
         .iter()
-        .map(|entity| entity.display.as_str())
-        .collect();
-    assert!(values.contains(&"Baron Harkonnen"), "{values:?}");
-    assert!(values.contains(&"Baron Vladimir Harkonnen"), "{values:?}");
-    assert!(!values.contains(&"Lady"), "{values:?}");
-    assert_ne!(
+        .find(|entity| entity.aliases.contains("Baron Harkonnen"))
+        .expect("baron");
+    assert!(
+        baron.aliases.contains("Baron Vladimir Harkonnen"),
+        "{:?}",
+        baron.aliases
+    );
+    assert!(
+        !report
+            .entities
+            .iter()
+            .any(|entity| entity.display == "Lady"),
+        "{:?}",
         report
             .entities
             .iter()
-            .find(|entity| entity.display == "Baron Harkonnen")
-            .map(|entity| &entity.id),
-        report
-            .entities
-            .iter()
-            .find(|entity| entity.display == "Baron Vladimir Harkonnen")
-            .map(|entity| &entity.id)
+            .map(|entity| &entity.display)
+            .collect::<Vec<_>>()
     );
 }
 

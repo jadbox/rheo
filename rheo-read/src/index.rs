@@ -186,13 +186,16 @@ pub fn build_filtered(
         }
     }
 
+    if roster.is_none() {
+        merge_title_variants(&mut raw);
+    }
     let mut key_to_id = BTreeMap::new();
     let mut used = BTreeSet::new();
     for (key, entry) in &raw {
         let id = if entry.roster {
             key.clone()
         } else {
-            let base = slug(&entry.display);
+            let base = slug(key);
             let mut id = base.clone();
             let mut suffix = 2usize;
             while used.contains(&id) {
@@ -223,11 +226,12 @@ pub fn build_filtered(
                     || entry.mentions.len() >= 2
                     || (entry.acronym && entry.mentions.len() >= 2)
             };
-            let display = if entry.display.is_empty() {
-                key
-            } else {
+            let display = if entry.roster {
                 entry.display
+            } else {
+                frequent_display(&entry.mentions).unwrap_or(entry.display)
             };
+            let display = if display.is_empty() { key } else { display };
             let kind = kind_of(&display, entry.has_title, entry.acronym);
             Entity {
                 id,
@@ -416,6 +420,62 @@ impl IndexReport {
                 .sum::<usize>(),
             unresolved
         )
+    }
+}
+
+fn frequent_display(mentions: &[Mention]) -> Option<String> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for mention in mentions {
+        *counts.entry(display_surface(&mention.surface)).or_insert(0) += 1;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(surface, count)| (*count, std::cmp::Reverse(surface.len())))
+        .map(|(surface, _)| surface)
+}
+
+fn merge_title_variants(raw: &mut BTreeMap<String, RawEntity>) {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (key, entry) in raw.iter() {
+        if !entry.has_title {
+            continue;
+        }
+        if let Some(head) = key.split_whitespace().last()
+            && head.len() >= 4
+        {
+            groups
+                .entry(head.to_string())
+                .or_default()
+                .push(key.clone());
+        }
+    }
+    for keys in groups.into_values() {
+        if keys.len() < 2 {
+            continue;
+        }
+        let target = keys
+            .iter()
+            .max_by_key(|key| raw.get(*key).map_or(0, |entry| entry.mentions.len()))
+            .cloned()
+            .unwrap_or_else(|| keys[0].clone());
+        for key in keys {
+            if key == target {
+                continue;
+            }
+            let Some(other) = raw.remove(&key) else {
+                continue;
+            };
+            let Some(entry) = raw.get_mut(&target) else {
+                continue;
+            };
+            entry.aliases.extend(other.aliases);
+            entry.mentions.extend(other.mentions);
+            entry.has_title |= other.has_title;
+            entry.acronym |= other.acronym;
+            if other.display.split_whitespace().count() > entry.display.split_whitespace().count() {
+                entry.display = other.display;
+            }
+        }
     }
 }
 
@@ -747,6 +807,15 @@ fn common_capital(token: &str) -> bool {
             | "i've"
             | "i'll"
             | "i'd"
+            | "he'd"
+            | "she'd"
+            | "they'd"
+            | "we'd"
+            | "you'd"
+            | "it'd"
+            | "who'd"
+            | "what'd"
+            | "there'd"
             | "you're"
             | "you've"
             | "we're"
@@ -919,9 +988,7 @@ fn slug(text: &str) -> String {
 
 fn pronouns(sentences: &[(usize, String)], entities: &[Entity]) -> Vec<PronounRow> {
     let mut by_sentence: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
-    let mut kind = BTreeMap::new();
     for entity in entities {
-        kind.insert(entity.id.clone(), entity.kind.clone());
         for mention in &entity.mentions {
             by_sentence
                 .entry((mention.page, mention.sentence.clone()))
@@ -949,20 +1016,11 @@ fn pronouns(sentences: &[(usize, String)], entities: &[Entity]) -> Vec<PronounRo
             if !is_pronoun(&token) {
                 continue;
             }
-            let compatible: Vec<String> = candidates
-                .iter()
-                .filter(|id| pronoun_compatible(&token, kind.get(*id).map(String::as_str)))
-                .cloned()
-                .collect();
-            let entity = (candidates.len() == 1
-                && compatible.len() == 1
-                && !matches!(token.as_str(), "they" | "them" | "it"))
-            .then(|| compatible[0].clone());
             out.push(PronounRow {
                 page: *page,
                 sentence: sentence.clone(),
                 pronoun: token,
-                entity,
+                entity: None,
                 candidates: candidates.iter().cloned().collect(),
             });
         }
@@ -975,14 +1033,6 @@ fn is_pronoun(token: &str) -> bool {
         token,
         "he" | "him" | "his" | "she" | "her" | "hers" | "they" | "them" | "their" | "it" | "its"
     )
-}
-
-fn pronoun_compatible(pronoun: &str, kind: Option<&str>) -> bool {
-    match pronoun {
-        "he" | "him" | "his" | "she" | "her" | "hers" => kind == Some("person"),
-        "it" | "its" => matches!(kind, Some("place" | "group" | "unknown" | "concept")),
-        _ => true,
-    }
 }
 
 pub fn document_hash(text: &str) -> u64 {

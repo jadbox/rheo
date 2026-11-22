@@ -326,10 +326,9 @@ cargo run -p rheo-read --bin rheo-read -- --review --text book.txt \
     --roster characters.tsv --decisions decisions.tsv --out /tmp/review \
     --wordnet training/lexicons/wordnet-3.1/dict
 
-# No profile: index the document, build the event graph, ask.
+# No profile, no roster: index the document, build the event graph, ask.
 cargo run -q -p rheo-read --bin rheo-read -- --ask \
     --text /tmp/dune.txt --question "who was possessed in the story?" \
-    --roster corpora/profiles/dune/characters.tsv \
     --wordnet training/lexicons/wordnet-3.1/dict
 
 # Answer: Alia — p79, with proof e_possess_79 and agent=Baron Harkonnen.
@@ -345,7 +344,7 @@ profile relation, event, roles, and narrative facts; `ask` answers the new
 question. See
 [`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md)
 and [`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md).
-The no-profile path is [`0064-dynamic-book-ask.md`](./docs/decisions/0064-dynamic-book-ask.md).
+The no-profile, no-roster path is [`0064-dynamic-book-ask.md`](./docs/decisions/0064-dynamic-book-ask.md).
 
 See [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) for the CLI
 boundary.

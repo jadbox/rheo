@@ -21,6 +21,7 @@ pub struct Proposal {
     pub page: usize,
     pub sentence: String,
     pub verb: String,
+    pub voice: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +116,12 @@ pub fn propose(
             page: parse.page,
             sentence: parse.sentence.clone(),
             verb: parse.verb.clone(),
+            voice: if parse.pattern == "relation_passive" {
+                "passive"
+            } else {
+                "active"
+            }
+            .to_string(),
         });
     }
     out

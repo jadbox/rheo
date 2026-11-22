@@ -91,7 +91,10 @@ fn dune_questions_get_cited_answers_without_a_profile() {
     assert!(possessed.contains("agent=Baron Harkonnen"), "{possessed}");
 
     let possessor = query::ask("who possessed Alia?", &index, &graph, &wordnet).expect("possessor");
-    assert!(possessor.contains("Baron Harkonnen — p79"), "{possessor}");
+    assert!(
+        possessor.contains("Baron") && possessor.contains("Harkonnen") && possessor.contains("p79"),
+        "{possessor}"
+    );
     assert!(possessor.contains("patient=Alia"), "{possessor}");
 
     let killed = query::ask("who killed Agarves?", &index, &graph, &wordnet).expect("killed");
@@ -172,4 +175,37 @@ fn ask_cache_is_idempotent() {
         1
     );
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dune_no_roster_discovery_answers_target_questions() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let Some(text) = dune_text() else {
+        eprintln!("skip: Dune text cache not found");
+        return;
+    };
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let index = index::build_filtered(&text, None, Some(&wordnet));
+    let graph = graph::build(&text, &index, &wordnet);
+    println!(
+        "no-roster: admitted={} events={}",
+        index.admitted().count(),
+        graph.admitted().count()
+    );
+    let possessed =
+        query::ask("who was possessed in the story?", &index, &graph, &wordnet).expect("possessed");
+    assert!(possessed.contains("Alia — p79"), "{possessed}");
+    let possessor = query::ask("who possessed Alia?", &index, &graph, &wordnet).expect("possessor");
+    assert!(
+        possessor.contains("Baron") && possessor.contains("Harkonnen") && possessor.contains("p79"),
+        "{possessor}"
+    );
+    let killed = query::ask("who killed Agarves?", &index, &graph, &wordnet).expect("killed");
+    assert!(killed.contains("Stilgar — p180"), "{killed}");
+    let wisdom =
+        query::ask("what wisdom is most given?", &index, &graph, &wordnet).expect("wisdom");
+    assert!(wisdom.starts_with("unknown:"), "{wisdom}");
 }

@@ -1,6 +1,6 @@
 # 0064 — No-profile Dune questions from a document ledger
 
-**Status:** Accepted (Phase 1–4/6 MVP, 2026-11-21).
+**Status:** Accepted (Phase 1–6 MVP, 2026-11-21).
 **Context:** `ask` required a profile relation, cue, and event table. K2.0/K3/K5
 added cue expansion, patterns, and review, but the user still had to author a
 domain profile. This work moves the schema into a document-local ledger:
@@ -16,12 +16,16 @@ PDF text
 ```
 
 No domain relation is hardcoded. Event kinds are verb lemmas; roles come from
-active/passive patterns and roster identity.
+active/passive patterns and document-local entity identity. A roster is
+optional; without it, title-stripped keys, common-word filtering, and
+title-variant merging provide identity.
 
 ## Entity ledger
 
-- 18/18 Dune roster entities found; 9,866 mentions; 9,850 unresolved pronouns
-  visible.
+- Roster path: 18/18 Dune roster entities found; 9,866 mentions.
+- No-roster path: 169 admitted entities, 9,977 mentions; title variants merge
+  (`Baron Harkonnen` / `Baron Vladimir Harkonnen`), common words are filtered,
+  and contractions are excluded.
 - Aliases: exact, possessive, case-insensitive, title-stripped. Title-only and
   ambiguous surfaces do not merge.
 - Terms (`wisdom`, `proof`, ...) are separate from named entities.
@@ -31,9 +35,10 @@ active/passive patterns and roster identity.
 ## Event graph
 
 ```text
-dune graph: events=666 admitted=513 candidates=153 claims=304
-possess: e_possess_79_p256  patient=alia, agent=baron_harkonnen
-kill:    e_kill_180_p588   patient=agarves, agent=stilgar
+roster graph:    events=666 admitted=513 candidates=153 claims=304
+no-roster graph: entities=169 admitted_events=1115
+possess: e_possess_79_p561  patient=alia, agent=harkonnen
+kill:    e_kill_180_...     patient=agarves, agent=stilgar
 ```
 
 - Active/passive patterns; definition/claim patterns.
@@ -52,6 +57,11 @@ who was possessed by Baron Harkonnen?  -> Alia — p79
 who killed Agarves?                    -> Stilgar — p180
 Was Alia possessed by Baron Harkonnen? -> yes, e_possess_79_p256
 Did Stilgar kill Alia?                 -> unknown: no attested kill event
+
+# Same questions without a roster:
+who was possessed in the story?        -> Alia — p79
+who possessed Alia?                    -> Baron Harkonnen — p79
+who killed Agarves?                    -> Stilgar — p180
 Who killed first?                      -> Stilgar, p180
 who killed Mordor?                     -> unknown entity `Mordor`
 who was not possessed?                 -> unknown: negation is not supported
@@ -72,9 +82,12 @@ index/graph counts to stderr; answers stay on stdout.
 
 ## Limits
 
-- A roster is still required for stable identity. No-roster discovery is Phase
-  5; `anno` (Rust, dual MIT/Apache-2.0) is the recommended candidate proposer
-  (heuristic/rule-based NER + `SimpleCorefResolver`; optional ONNX/Candle).
+- A roster is optional. No-roster discovery works for the Dune target questions
+  (169 admitted entities), but a full no-roster mention/coreference gold is
+  still missing.
+- The optional model proposer is deferred. `anno` (Rust, dual MIT/Apache-2.0)
+  is the recommended candidate if a measured recall gap appears (heuristic NER
+  + `SimpleCorefResolver`; optional ONNX/Candle).
 - Quotation/mixed-speech filtering and a 50–100 event precision gold remain.
 - `does imply`, `--explain`, and a 50–100 held-out question set remain deferred.
 - Entity/alias correction review is not wired into the cache.
@@ -84,10 +97,11 @@ index/graph counts to stderr; answers stay on stdout.
 ## Gate
 
 - target questions answer without a profile, with page/quote/proof;
+- target questions answer without a roster on Dune;
 - unknown entity/verb/negation refuse;
 - counts and most/least carry event IDs; ties are reported;
 - cache is idempotent;
-- 304 workspace tests, fmt/clippy clean.
+- 305 workspace tests, fmt/clippy clean.
 
 ## Falsifier
 

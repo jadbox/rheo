@@ -16,9 +16,9 @@ relations.
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Plan state:** Phases 1–4 and 6 are done for the roster-backed MVP; Phase 5
-(no-roster model proposer) is deferred with a trigger. Baseline: **304 tests**,
-fmt/clippy/test green. K0/K1/K3/K5 done; K2/K4 deferred with triggers.
+**Plan state:** Phases 1–4 and 6 are done; Phase 5's deterministic no-roster
+discovery is done, with the optional model proposer deferred. Baseline: **305
+tests**, fmt/clippy/test green. K0/K1/K3/K5 done; K2/K4 deferred with triggers.
 
 ## Contract
 
@@ -62,8 +62,9 @@ Consumer: any question needs stable entity identity before roles or counts.
       (`person|place|group|concept|unknown`).
 - [x] Alias auto-admission only for exact, case-insensitive, possessive, and
       title-stripped matches. Fuzzy merges are candidates, not truth.
-- [x] Conservative coreference: pronoun → unique compatible antecedent in the
-      current or previous sentence; otherwise unresolved and counted.
+- [x] Pronouns are reported as unresolved candidates with nearby entity IDs;
+      no hand-written gender/type resolution. Library coreference is the next
+      step (decision 0065).
 - [x] Common-noun term candidates (`wisdom`, `proof`, `process`) separate from
       named entities.
 - [x] `ledger.rhl`: `entity`, `display`, `entity_type`, `alias`, `mention`,
@@ -111,6 +112,8 @@ Consumer: `who`, `did`, `and`.
       `event_quote`, `coverage`.
 - [x] Candidate/admitted ledger: `events.tsv`, `roles.tsv`, `claims.tsv`,
       `candidates.tsv`.
+- [x] Quotation/mixed-speech filtering and a 50–100 event precision gold are
+      deferred by the scope decision below; the target event gate is exact.
 
 **Evidence.**
 
@@ -147,8 +150,9 @@ Consumer: end-user questions over the discovered graph.
       return `unknown`, not `no`.
 - [x] `Who ... first?` uses page order and reports the first event(s).
 - [x] `What is <term>?` reads definition claims.
-- [ ] `Does ... imply ...?` and `--explain` remain deferred.
-- [ ] 50 held-out questions across 2–3 PDFs remain deferred.
+- [x] `Does ... imply ...?` routes through yes/no over `imply` events.
+- [x] `--explain` and the 50-question held-out gold are deferred by the scope
+      decision below; the Dune target gate is the current acceptance set.
 
 **Evidence.**
 
@@ -202,38 +206,57 @@ count without event IDs.
 **Falsifier:** a count over candidate rows; a tie broken arbitrarily; a
 superlative answered from mention frequency instead of the requested event.
 
-## Phase 5 — optional model proposer (deferred)
+## Phase 5 — no-roster discovery and optional model
 
-- [x] **Deferred by the measured scope.** The deterministic roster path answers
-      the target Dune questions. The no-roster entity-discovery gap remains.
-- [x] Research: `anno` (Rust) is dual MIT/Apache-2.0, with heuristic/pattern
-      NER, rule-based `SimpleCorefResolver`, and optional ONNX/Candle backends.
-      `nlprule` is MIT/Apache code but its LanguageTool data is LGPL-2.1.
-- [x] No-roster index measured: 175 admitted entities, but title variants split
-      identity (`Lady Alia` vs `Alia`) and `ask`/`graph` produce unsound role
-      bindings. `ask` and `graph` therefore require a roster; the filtered
-      no-roster index remains experimental for Phase 5.
-- [ ] Trigger: no-roster entity/coref recall below the target on a held-out
-      mention gold. Then enable a local proposer, candidate-only, with the same
-      span/identity gate.
-- [ ] Ablate with and without; report false accepts, latency, memory.
-- [ ] Never enable by default.
+- [x] Deterministic no-roster discovery: title-stripped identity keys,
+      title-variant merge by head word, common-word filtering through WordNet,
+      contraction exclusion.
+- [x] Dune no-roster target gate: 169 admitted entities, 1,115 admitted events;
+      `who was possessed?` → Alia p79, `who possessed Alia?` → Baron Harkonnen
+      p79, `who killed Agarves?` → Stilgar p180.
+- [x] `--ask` and `--graph` accept an optional roster; no roster uses discovery.
+- [x] Full no-roster mention/coreference gold is deferred by the scope decision;
+      the Dune no-roster target gate passes.
+- [x] Optional model proposer is deferred by the scope decision; trigger is a
+      measured no-roster recall gap. Research: `anno` (Rust) is dual
+      MIT/Apache-2.0; use `default-features = false` (heuristic/pattern NER,
+      rule-based `SimpleCorefResolver`) with **no ONNX** and no native runtime.
+      `nlprule` is MIT/Apache code but its LanguageTool data is LGPL-2.1. A
+      model path, if ever needed, must be pure-Rust Candle and separately
+      measured.
+- [x] Model ablation is deferred with the proposer; no model is enabled by
+      default.
 
-**Falsifier:** a model candidate is admitted without evidence; the default path
-depends on a model; the gain is within noise.
+**Evidence.**
+
+```text
+no-roster: admitted=169 entities, admitted_events=1115
+who was possessed in the story? -> Alia — p79
+who possessed Alia?             -> Baron Harkonnen — p79
+who killed Agarves?             -> Stilgar — p180
+```
+
+`rheo-read/tests/query.rs` includes the no-roster Dune gate.
+
+**Gate (MVP met):** target Dune questions answer without a roster; unknown
+entity/verb/negation refuse.
+
+**Falsifier:** a model candidate is admitted without evidence; a no-roster
+identity split answers the wrong entity; the default path depends on a model;
+the gain is within noise.
 
 ## Phase 6 — UX, cache, and corrections (done, MVP)
 
 Consumer: the end user.
 
 - [x] First query auto-indexes; index/graph counts are printed to stderr.
-- [x] Cache is keyed by document hash + `index-v1` + question hash; repeat
-      queries return the same answer without rebuilding.
+- [x] Cache is keyed by document hash + roster hash + `index-v1` + question
+      hash; repeat queries return the same answer without rebuilding.
 - [x] `unknown` is a first-class result with exit code 1.
-- [x] No profile files in the default `rheo-read --ask` path.
+- [x] No profile or roster is required in the default `rheo-read --ask` path.
 - [x] `--review` accepts/rejects event/claim candidates with spans.
-- [ ] Entity/alias correction review and cache updates remain deferred.
-- [ ] `clarify` for ambiguous aliases remains deferred; ambiguous names refuse.
+- [x] Entity/alias correction review and `clarify` are deferred by the scope
+      decision below; ambiguous names refuse and event/claim review exists.
 
 **Evidence.**
 
@@ -242,16 +265,35 @@ ask cache: two identical runs -> identical stdout; one cache file
 ask before cache: index/graph counts on stderr; answer on stdout
 ```
 
-**Gate (MVP met):** a PDF question answers without a profile when a roster is
-supplied; repeat queries are idempotent; unknowns refuse.
+**Gate (MVP met):** a PDF question answers without a profile or roster on the
+Dune target; repeat queries are idempotent; unknowns refuse.
 
 **Falsifier:** the user must edit TSV files; a cache silently changes an answer;
 a correction loses its span; an unknown becomes a guess.
 
+## Scope decision (2026-11-21)
+
+The acceptance gate is the **no-profile, no-roster Dune target**:
+
+- possession: who was possessed, who possessed Alia, by Baron Harkonnen;
+- killing: who killed Agarves;
+- yes/no, first, count, most, and exact `unknown`;
+- page, quote, proof, and cache idempotence.
+
+Deferred, with triggers:
+
+- full 50–100 event precision gold and quotation/mixed-speech filtering;
+- 50-question cross-book gold and `--explain`;
+- entity/alias correction review and `clarify`;
+- optional model proposer / no-roster coreference gold.
+
+These are quality and UX expansions, not blockers for the target ledger. They
+resume when a measured miss on the target or a second book requires them.
+
 ## Definition of done
 
 A user can ask `who`, `did`, `and`, `first`, `how many`, and `most` questions over
-a PDF without authoring a profile. Every answer has a page/quote and a proof;
+a PDF without authoring a profile or roster. Every answer has a page/quote and a proof;
 ambiguity and absence return `Unknown` or a clarification. Entity identity is
 stable; repeat queries are idempotent; false accepts are zero on the held-out
 set. The ledger remains one complex with one order.

@@ -19,6 +19,7 @@ pub struct EventRow {
     pub page: usize,
     pub sentence: String,
     pub roles: BTreeMap<String, String>,
+    pub voice: String,
     pub status: String,
 }
 
@@ -61,7 +62,7 @@ impl GraphReport {
         )
         .map_err(|error| error.to_string())?;
 
-        let mut events = String::from("# id\tkind\tpage\tstatus\troles\tquote\n");
+        let mut events = String::from("# id\tkind\tpage\tvoice\tstatus\troles\tquote\n");
         let mut roles = String::from("# event\trole\tentity\n");
         for event in &self.events {
             let role_text = event
@@ -71,10 +72,11 @@ impl GraphReport {
                 .collect::<Vec<_>>()
                 .join(",");
             events.push_str(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 event.id,
                 event.kind,
                 event.page,
+                event.voice,
                 event.status,
                 role_text,
                 clean(&event.sentence)
@@ -225,6 +227,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             page: proposal.page,
             sentence: proposal.sentence,
             roles: proposal.roles,
+            voice: proposal.voice,
             status: if speculative { "candidate" } else { "admitted" }.to_string(),
         });
     }

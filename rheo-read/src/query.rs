@@ -30,6 +30,8 @@ pub fn ask(
     let lower = question.to_lowercase();
     let question_tokens = tokenize(&lower);
     if lower.starts_with("did ")
+        || lower.starts_with("does ")
+        || lower.starts_with("do ")
         || lower.starts_with("was ")
         || lower.starts_with("were ")
         || lower.starts_with("is ")
@@ -199,11 +201,17 @@ fn first(
             "was" | "were" | "is" | "are" | "been" | "being"
         )
     });
-    let role = if passive { "patient" } else { "agent" };
-    let mut events: Vec<&EventRow> = graph
-        .admitted()
-        .filter(|event| event.kind == kind && event.roles.contains_key(role))
-        .collect();
+    let entity = find_entity(&tokens, &aliases(index));
+    let by = tokens.iter().position(|token| token == "by");
+    let clause = Clause {
+        kind: kind.clone(),
+        kind_position: tokens.len(),
+        entity,
+        by,
+        passive,
+    };
+    let role = role(&clause);
+    let mut events: Vec<&EventRow> = select(graph, &clause);
     events.sort_by_key(|event| event.page);
     let Some(min) = events.first().map(|event| event.page) else {
         return Ok(format!("unknown: no attested {kind} event"));
@@ -305,6 +313,24 @@ fn aggregate(
         by,
         passive,
     };
+    if tokens.first().is_some_and(|token| token == "what")
+        && let Some(split) = tokens
+            .iter()
+            .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+        && split > 1
+    {
+        let term = tokens[1..split].join(" ");
+        if !index.entities.iter().any(|entity| {
+            entity
+                .aliases
+                .iter()
+                .any(|alias| alias.to_lowercase() == term)
+        }) {
+            return Ok(format!(
+                "unknown: no attested {kind} event with theme `{term}`"
+            ));
+        }
+    }
     let selected = select(graph, &clause);
     if selected.is_empty() {
         return Ok(format!("unknown: no attested {kind} event"));
@@ -421,7 +447,7 @@ fn kind_of_question(
     graph: &GraphReport,
     wordnet: &WordNet,
 ) -> Option<(usize, String)> {
-    let mut found = None;
+    let mut found: Option<(usize, i32, String)> = None;
     for (position, token) in tokens.iter().enumerate() {
         if is_question_word(token) || is_auxiliary(token) {
             continue;
@@ -442,14 +468,27 @@ fn kind_of_question(
         ) {
             continue;
         }
-        if graph
+        if !graph
             .admitted()
             .any(|event| event.kind == lemma || event.kind == *token)
         {
-            found = Some((position, lemma));
+            continue;
+        }
+        let mut score = 0i32;
+        if position > 0 && is_auxiliary(&tokens[position - 1]) {
+            score += 3;
+        }
+        if token.ends_with("ed") || token.ends_with("ing") {
+            score += 2;
+        }
+        if wordnet.verb_forms().contains(token) {
+            score += 1;
+        }
+        if found.as_ref().is_none_or(|(_, best, _)| score >= *best) {
+            found = Some((position, score, lemma));
         }
     }
-    found
+    found.map(|(position, _, lemma)| (position, lemma))
 }
 
 fn compile(
@@ -496,6 +535,17 @@ fn select<'a>(graph: &'a GraphReport, clause: &Clause) -> Vec<&'a EventRow> {
     graph
         .admitted()
         .filter(|event| event.kind == clause.kind)
+        .filter(|event| {
+            if clause.entity.is_none() && clause.passive {
+                let passive_exists = graph
+                    .admitted()
+                    .any(|other| other.kind == clause.kind && other.voice == "passive");
+                if passive_exists && event.voice != "passive" {
+                    return false;
+                }
+            }
+            true
+        })
         .filter(|event| {
             if let Some((entity, position)) = &clause.entity {
                 if let Some(by) = clause.by
