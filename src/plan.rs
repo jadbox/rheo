@@ -9,13 +9,21 @@ use crate::reason::Knowledge;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ActionDef {
     pub name: String,
     pub command: String,
     pub requires: BTreeSet<String>,
     pub creates: BTreeSet<String>,
     pub deletes: BTreeSet<String>,
+    /// Unit cost for the make-plan LP; zero when the catalog does not price it.
+    pub cost: f64,
+    /// Resource units consumed by one execution.
+    pub consumes: BTreeMap<String, f64>,
+    /// Resource units produced by one execution.
+    pub produces: BTreeMap<String, f64>,
+    /// The action is indivisible; its count is an integer variable.
+    pub integer: bool,
     pub span: String,
 }
 
@@ -42,13 +50,19 @@ pub struct Observation {
     pub span: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Catalog {
     pub actions: Vec<ActionDef>,
     pub initial: BTreeSet<String>,
     pub goals: BTreeMap<String, BTreeSet<String>>,
     pub observations: BTreeMap<String, Observation>,
     pub probes: BTreeMap<String, Observation>,
+    /// Initial resource inventory for the make-plan LP.
+    pub supplies: BTreeMap<String, f64>,
+    /// Gross consumption limit per resource.
+    pub capacities: BTreeMap<String, f64>,
+    /// Goal -> resource -> required net production.
+    pub demands: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +74,12 @@ pub enum PlanError {
     DuplicateCommand(String),
     DuplicateObservation(String),
     DuplicateProbe(String),
+    InvalidNumber { atom: String, value: String },
+    DuplicateCost(String),
+    DuplicateResource { action: String, resource: String },
+    DuplicateSupply(String),
+    DuplicateCapacity(String),
+    DuplicateDemand { goal: String, resource: String },
     InvalidStep { step: usize, condition: String },
     GoalNotReached,
 }
@@ -83,6 +103,24 @@ impl fmt::Display for PlanError {
             Self::DuplicateProbe(condition) => {
                 write!(f, "condition `{condition}` declares more than one probe")
             }
+            Self::InvalidNumber { atom, value } => {
+                write!(f, "`{atom}` has an invalid number `{value}`")
+            }
+            Self::DuplicateCost(action) => {
+                write!(f, "action `{action}` declares more than one cost")
+            }
+            Self::DuplicateResource { action, resource } => {
+                write!(f, "action `{action}` declares `{resource}` twice")
+            }
+            Self::DuplicateSupply(resource) => {
+                write!(f, "resource `{resource}` declares more than one supply")
+            }
+            Self::DuplicateCapacity(resource) => {
+                write!(f, "resource `{resource}` declares more than one capacity")
+            }
+            Self::DuplicateDemand { goal, resource } => {
+                write!(f, "goal `{goal}` declares `{resource}` twice")
+            }
             Self::InvalidStep { step, condition } => {
                 write!(f, "step {step} is missing precondition `{condition}`")
             }
@@ -97,6 +135,10 @@ struct ActionBuilder {
     requires: BTreeSet<String>,
     creates: BTreeSet<String>,
     deletes: BTreeSet<String>,
+    cost: Option<f64>,
+    consumes: BTreeMap<String, f64>,
+    produces: BTreeMap<String, f64>,
+    integer: bool,
     span: Option<String>,
 }
 
@@ -107,6 +149,22 @@ impl Catalog {
         let mut goals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut observations: BTreeMap<String, Observation> = BTreeMap::new();
         let mut probes: BTreeMap<String, Observation> = BTreeMap::new();
+        let mut supplies: BTreeMap<String, f64> = BTreeMap::new();
+        let mut capacities: BTreeMap<String, f64> = BTreeMap::new();
+        let mut demands: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+        let number = |atom: &str, value: &str| -> Result<f64, PlanError> {
+            let parsed = value.parse::<f64>().map_err(|_| PlanError::InvalidNumber {
+                atom: atom.to_string(),
+                value: value.to_string(),
+            })?;
+            if !parsed.is_finite() || parsed < 0.0 {
+                return Err(PlanError::InvalidNumber {
+                    atom: atom.to_string(),
+                    value: value.to_string(),
+                });
+            }
+            Ok(parsed)
+        };
         for (atom, support) in knowledge.complex.iter() {
             let span = support.spans.first().map(|span| span.source.to_string());
             match atom.pred.as_str() {
@@ -183,6 +241,66 @@ impl Catalog {
                         probes.insert(atom.args[0].clone(), probe);
                     }
                 }
+                "cost" => {
+                    let value = number("cost", &atom.args[1])?;
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    if builder.cost.is_some_and(|cost| cost != value) {
+                        return Err(PlanError::DuplicateCost(atom.args[0].clone()));
+                    }
+                    builder.cost = Some(value);
+                }
+                "consumes" | "produces" => {
+                    let value = number(&atom.pred, &atom.args[2])?;
+                    let builder = actions.entry(atom.args[0].clone()).or_default();
+                    let table = if atom.pred == "consumes" {
+                        &mut builder.consumes
+                    } else {
+                        &mut builder.produces
+                    };
+                    if table
+                        .insert(atom.args[1].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateResource {
+                            action: atom.args[0].clone(),
+                            resource: atom.args[1].clone(),
+                        });
+                    }
+                }
+                "integer" => {
+                    actions.entry(atom.args[0].clone()).or_default().integer = true;
+                }
+                "supply" => {
+                    let value = number("supply", &atom.args[1])?;
+                    if supplies
+                        .insert(atom.args[0].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateSupply(atom.args[0].clone()));
+                    }
+                }
+                "capacity" => {
+                    let value = number("capacity", &atom.args[1])?;
+                    if capacities
+                        .insert(atom.args[0].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateCapacity(atom.args[0].clone()));
+                    }
+                }
+                "demand" => {
+                    let value = number("demand", &atom.args[2])?;
+                    let goal = demands.entry(atom.args[0].clone()).or_default();
+                    if goal
+                        .insert(atom.args[1].clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return Err(PlanError::DuplicateDemand {
+                            goal: atom.args[0].clone(),
+                            resource: atom.args[1].clone(),
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -200,6 +318,10 @@ impl Catalog {
                 requires: builder.requires,
                 creates: builder.creates,
                 deletes: builder.deletes,
+                cost: builder.cost.unwrap_or(0.0),
+                consumes: builder.consumes,
+                produces: builder.produces,
+                integer: builder.integer,
                 span,
             });
         }
@@ -209,6 +331,9 @@ impl Catalog {
             goals,
             observations,
             probes,
+            supplies,
+            capacities,
+            demands,
         })
     }
 

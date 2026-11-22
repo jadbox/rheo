@@ -1,0 +1,73 @@
+% Make-plan catalog: actions with unit costs and resource flows.
+% The boolean planner ignores cost; the LP chooses counts.
+
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+sort resource.
+sort number.
+
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+pred cost(action, number).
+pred consumes(action, resource, number).
+pred produces(action, resource, number).
+pred integer(action).
+pred supply(resource, number).
+pred capacity(resource, number).
+pred demand(goal, resource, number).
+
+% Actions.
+fact @src("make:p1") action(buy_wood).
+fact @src("make:p1") command(buy_wood, "buy wood").
+fact @src("make:p1") cost(buy_wood, "2").
+fact @src("make:p1") produces(buy_wood, wood, "10").
+fact @src("make:p1") integer(buy_wood).
+
+fact @src("make:p1") action(hire_labor).
+fact @src("make:p1") command(hire_labor, "hire labor").
+fact @src("make:p1") cost(hire_labor, "4").
+fact @src("make:p1") produces(hire_labor, labor, "5").
+fact @src("make:p1") integer(hire_labor).
+
+fact @src("make:p2") action(make_chair).
+fact @src("make:p2") command(make_chair, "make chair").
+fact @src("make:p2") cost(make_chair, "3").
+fact @src("make:p2") consumes(make_chair, wood, "2").
+fact @src("make:p2") consumes(make_chair, labor, "1").
+fact @src("make:p2") produces(make_chair, chair, "1").
+fact @src("make:p2") integer(make_chair).
+
+fact @src("make:p2") action(make_table).
+fact @src("make:p2") command(make_table, "make table").
+fact @src("make:p2") cost(make_table, "8").
+fact @src("make:p2") consumes(make_table, wood, "5").
+fact @src("make:p2") consumes(make_table, labor, "3").
+fact @src("make:p2") produces(make_table, table, "1").
+fact @src("make:p2") integer(make_table).
+
+% Initial inventory and gross-use caps.
+fact @src("make:p1") supply(wood, "0").
+fact @src("make:p1") supply(labor, "0").
+fact @src("make:p1") capacity(wood, "20").
+fact @src("make:p1") capacity(labor, "12").
+
+% Goals as resource demands.
+fact @src("make:p3") demand(furnish, chair, "3").
+fact @src("make:p3") demand(furnish, table, "2").
+fact @src("make:p3") demand(chairs_only, chair, "5").
+fact @src("make:p3") demand(tables_only, table, "3").
+
+query action(buy_wood).
+query cost(make_chair, "3").
+query demand(furnish, chair, "3").

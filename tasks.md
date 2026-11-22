@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 396 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 397 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -46,7 +46,7 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
-## P1.7 Math and LP (wired, `0097`)
+## P1.7 Math and LP (make plan wired, `0098`)
 
 `rheo-math` is a workspace member with an exact `BigRational` core and an
 optional `good_lp` + `microlp` MILP layer. `good_lp` is MIT, `microlp` is
@@ -64,8 +64,12 @@ C toolchain. The crate has 9 tests; the workspace is 387. It is not wired into
       (`0097`).
 - [x] Wire `rheo-agent solve <model.json>`; a declared model returns a checked
       solution and certificate (`0097`).
-- [ ] Wire the catalog/plan layer to an LP: actions have costs/resources; a plan
-      is a solved model with a certificate.
+- [x] Wire the catalog/plan layer to an LP: `cost`, `consumes`, `produces`,
+      `integer`, `supply`, `capacity`, `demand`; `rheo-agent make` solves the
+      three-goal gold at 37/21/36 with a certificate (`0098`).
+- [ ] Combine make counts with the ordered plan: quantity from the LP, order
+      from the boolean planner.
+- [ ] A fourth unseen-document gold before any parser.
 
 **Falsifier:** a native/C or non-permissive dependency; a float presented as
 exact; a solution violating a bound; an unattested model.

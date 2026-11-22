@@ -81,8 +81,8 @@ Create `rheo-math`, a workspace member with two layers:
 - [x] Wire `rheo-agent solve <model.json>` to `rheo-math`; a declared model
       returns a checked solution and certificate (`0097`).
 - [x] License gate: `cargo tree` contains only MIT/Apache-2.0; no `cc` build.
-- [ ] Wire the catalog/plan layer to an LP: a plan is a solved model with a
-      certificate.
+- [x] Wire the catalog/plan layer to an LP: a make plan is a solved model with
+      a certificate (`0098`).
 
 ## Falsifiers
 

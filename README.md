@@ -178,12 +178,24 @@ objective: 41
   bx = 2
   by = 13
 certificate: ...
+
+$ cargo run -p rheo-agent -- make tests/gold/make-plan.rhl --goal furnish
+goal: furnish
+cost: 37
+plan:
+  buy_wood x 2
+  hire_labor x 2
+  make_chair x 3
+  make_table x 2
+certificate: ...
 ```
 
 Calculation is exact `BigRational`; `12% of 80` is `9.6`, not a float. The LP
 command takes a **declared** model (`max`/`min`, variables, objective,
 constraints), checks every bound within `1e-6`, returns integer values exactly,
-and certifies the model and solution. It does not extract a model from prose
+and certifies the model and solution. `make` builds the model from catalog
+`cost`, `consumes`, `produces`, `supply`, `capacity`, and `demand` facts; the
+three-goal gold is 37/21/36 (`0098`). It does not extract a model from prose
 (`0096`, `0097`).
 
 ## What it will not do
@@ -396,7 +408,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **396 tests**; the reader golds are
+Every gate is measured. The current suite is **397 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

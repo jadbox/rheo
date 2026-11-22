@@ -10,7 +10,7 @@ use rheo_math::lp::{self, Constraint, Model, Relation, Sense, Term, VariableSpec
 use rheo_reason::plan::{Catalog, Observation, Plan};
 use rheo_reason::trace::{ObservedEffect, Trace, TraceStep};
 use rheo_reason::{evaluate, parse_program};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -26,9 +26,12 @@ Usage:
   rheo-agent ask  \"<request>\" --root <dir> [--yes] [--max-depth <n>] [--trace <file>]
   rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> [--action <name>] [--name <project>] [--goal <name>]]
   rheo-agent solve <model.json> [--json]
+  rheo-agent make <catalog.rhl> --goal <name> [--json]
 
 `solve` takes a declared LP/MILP model and returns a checked solution and a
-certificate. `run` and `ask` execute only with --yes, in the given root directory."
+certificate. `make` builds the model from action costs, supplies, capacities,
+and demands in the catalog. `run` and `ask` execute only with --yes, in the
+given root directory."
     );
 }
 
@@ -446,6 +449,9 @@ fn run() -> Result<ExitCode, String> {
     if mode == "solve" {
         return solve_command(&args[1..]);
     }
+    if mode == "make" {
+        return make_command(&args[1..]);
+    }
     if mode != "plan" && mode != "run" && mode != "ask" {
         return Err(format!("unknown command `{mode}`"));
     }
@@ -645,6 +651,231 @@ fn solve_command(args: &[String]) -> Result<ExitCode, String> {
         println!("certificate: {}", solution.certificate);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+struct MakePlan {
+    goal: String,
+    counts: Vec<(String, f64)>,
+    cost: f64,
+    balances: BTreeMap<String, f64>,
+    certificate: String,
+}
+
+fn make_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut path: Option<String> = None;
+    let mut goal: Option<String> = None;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--goal" => {
+                goal = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--goal` requires a name".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown make option `{value}`"));
+            }
+            value => {
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`make` expects a catalog `.rhl`".to_string())?;
+    let goal = goal.ok_or_else(|| "`make` requires `--goal <name>`".to_string())?;
+    let catalog = load_catalog(&path)?;
+    let plan = make_plan(&catalog, &goal)?;
+    if json {
+        let counts: serde_json::Map<String, serde_json::Value> = plan
+            .counts
+            .iter()
+            .map(|(name, count)| (name.clone(), serde_json::json!(count)))
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "optimal",
+                "goal": plan.goal,
+                "cost": plan.cost,
+                "counts": counts,
+                "balances": plan.balances,
+                "certificate": plan.certificate,
+            })
+        );
+    } else {
+        println!("goal: {}", plan.goal);
+        println!("cost: {}", plan.cost);
+        println!("plan:");
+        for (name, count) in &plan.counts {
+            println!("  {name} x {count}");
+        }
+        println!("balances:");
+        for (resource, balance) in &plan.balances {
+            println!("  {resource}: {balance}");
+        }
+        println!("certificate: {}", plan.certificate);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn make_plan(catalog: &Catalog, goal: &str) -> Result<MakePlan, String> {
+    let demand = catalog
+        .demands
+        .get(goal)
+        .ok_or_else(|| format!("unknown make goal `{goal}`"))?;
+    if catalog.actions.is_empty() {
+        return Err("catalog has no actions".to_string());
+    }
+    let variables: Vec<VariableSpec> = catalog
+        .actions
+        .iter()
+        .map(|action| VariableSpec {
+            name: action.name.clone(),
+            min: 0.0,
+            max: 1e9,
+            integer: action.integer,
+        })
+        .collect();
+    let objective: Vec<Term> = catalog
+        .actions
+        .iter()
+        .enumerate()
+        .map(|(at, action)| Term::new(at, action.cost))
+        .collect();
+    let resources: BTreeSet<&str> = catalog
+        .supplies
+        .keys()
+        .chain(catalog.capacities.keys())
+        .chain(demand.keys())
+        .map(String::as_str)
+        .collect();
+    let mut constraints = Vec::new();
+    for resource in &resources {
+        let resource = *resource;
+        if let Some(supply) = catalog.supplies.get(resource) {
+            let terms = flow_terms(&catalog.actions, resource, true);
+            push_constraint(&mut constraints, terms, Relation::Le, *supply, resource)?;
+        }
+        if let Some(capacity) = catalog.capacities.get(resource) {
+            let terms: Vec<Term> = catalog
+                .actions
+                .iter()
+                .enumerate()
+                .filter_map(|(at, action)| {
+                    action
+                        .consumes
+                        .get(resource)
+                        .filter(|amount| **amount != 0.0)
+                        .map(|amount| Term::new(at, *amount))
+                })
+                .collect();
+            push_constraint(&mut constraints, terms, Relation::Le, *capacity, resource)?;
+        }
+        if let Some(required) = demand.get(resource) {
+            let terms = flow_terms(&catalog.actions, resource, false);
+            push_constraint(&mut constraints, terms, Relation::Ge, *required, resource)?;
+        }
+    }
+    let model = Model {
+        sense: Sense::Minimize,
+        variables,
+        objective,
+        constraints,
+    };
+    let solution = lp::solve(&model).map_err(|error| error.to_string())?;
+    let counts: Vec<(String, f64)> = catalog
+        .actions
+        .iter()
+        .zip(&solution.values)
+        .filter(|(_, value)| **value > 0.0)
+        .map(|(action, value)| (action.name.clone(), *value))
+        .collect();
+    let balances: BTreeMap<String, f64> = resources
+        .iter()
+        .map(|resource| {
+            let balance = catalog
+                .actions
+                .iter()
+                .zip(&solution.values)
+                .map(|(action, value)| {
+                    (action.produces.get(*resource).unwrap_or(&0.0)
+                        - action.consumes.get(*resource).unwrap_or(&0.0))
+                        * value
+                })
+                .sum();
+            (resource.to_string(), balance)
+        })
+        .collect();
+    for (resource, required) in demand {
+        let balance = balances.get(resource).copied().unwrap_or(0.0);
+        if balance + 1e-6 < *required {
+            return Err(format!(
+                "make plan does not meet `{resource}`: {balance} < {required}"
+            ));
+        }
+    }
+    Ok(MakePlan {
+        goal: goal.to_string(),
+        counts,
+        cost: solution.objective,
+        balances,
+        certificate: solution.certificate,
+    })
+}
+
+fn flow_terms(
+    actions: &[rheo_reason::plan::ActionDef],
+    resource: &str,
+    consume: bool,
+) -> Vec<Term> {
+    actions
+        .iter()
+        .enumerate()
+        .filter_map(|(at, action)| {
+            let consumed = action.consumes.get(resource).copied().unwrap_or(0.0);
+            let produced = action.produces.get(resource).copied().unwrap_or(0.0);
+            let coefficient = if consume {
+                consumed - produced
+            } else {
+                produced - consumed
+            };
+            (coefficient != 0.0).then(|| Term::new(at, coefficient))
+        })
+        .collect()
+}
+
+fn push_constraint(
+    constraints: &mut Vec<Constraint>,
+    terms: Vec<Term>,
+    relation: Relation,
+    rhs: f64,
+    resource: &str,
+) -> Result<(), String> {
+    if terms.is_empty() {
+        let holds = match relation {
+            Relation::Le => 0.0 <= rhs,
+            Relation::Ge => 0.0 >= rhs,
+            Relation::Eq => rhs == 0.0,
+        };
+        if holds {
+            return Ok(());
+        }
+        return Err(format!("no action affects resource `{resource}`"));
+    }
+    constraints.push(Constraint {
+        terms,
+        relation,
+        rhs,
+    });
+    Ok(())
 }
 
 fn parse_model(value: &serde_json::Value) -> Result<Model, String> {

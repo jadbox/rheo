@@ -1388,8 +1388,12 @@ values are never printed as exact. `rheo-read` normalizes a calculation question
 document reader, and a malformed expression refuses. `rheo-agent solve
 <model.json>` takes a declared model, solves it, checks every bound and
 constraint within `1e-6`, and prints the values plus a certificate. The
-calculation gold is 20/20 exact; the LP gold is 10/10. Neither surface invents a
-model or an operand: the expression or the model is the source.
+calculation gold is 20/20 exact; the LP gold is 10/10. `rheo-agent make` builds
+the model from catalog `cost`, `consumes`, `produces`, `integer`, `supply`,
+`capacity`, and `demand` facts, solves for action counts, checks the net
+balances, and certifies the counts and cost; the three-goal gold is 37/21/36
+(`0098`). Neither surface invents a model or an operand: the expression or the
+catalog is the source.
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a
