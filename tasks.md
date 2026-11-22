@@ -7,17 +7,16 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**36/46 (0.78), 0 false answers**, target 0.90 (31/46 before the hyphen
+**41/46 (0.89), 0 false answers**, target 0.90 (31/46 before the hyphen
 normalization). **P1.0 is measured and in:** the consensus question gate
 (`0087`) abstains on 3 ambiguous prompts the single parse answered, keeps 4
 controls correct, and does not change the Dune 30/30 or held-out 31/46 at the
 time; 34/46 after the hyphen normalization. **P1.1 is in:** the blind Rust
 definition gold is **16/20 (0.80), 0 false**; the additive definition claim did
-not replace the evidence and raised the 46 to 36/46 (`0090`). **P1.3 is in:**
+not replace the evidence; P1.4 raised the 46 to 41/46 (`0090`). **P1.3 is in:**
 unique two-token short names resolve; titles/ties do not; a one-mention
-candidate is a labelled mention (`0091`). The next active item is **P1.4
-head/possessive/relative definition rules**, then **P1.0b event-set consensus**,
-then **P2 a model tie-breaker**. The next-task decision
+candidate is a labelled mention (`0091`). The next active item is **P1.0b event-set consensus** for
+first/aggregate/yes_no/comparison, then **P2 a model tie-breaker**.. The next-task decision
 is
 [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
 the definition measurement is
@@ -106,7 +105,10 @@ the two-tier/default design is
       name resolves (`Gurney`, `Mipham`, `Duncan`); a tie/title/modifier does
       not (`Paul`, `Baron`, `Bohr`); a one-mention candidate is a labelled
       mention (`Milarepa`). Dune 30/30; daily 25/25; 0 false merges (`0091`).
-- [ ] P1.4 Reuse the clause rules in the definition path; head-noun slot.
+- [x] P1.4 Head/possessive/relative definition rules: an alias must cover the
+      term head; `X's Y`/`X that is Y` requirements; appositive/parenthetical/
+      colon/`Use the`/`allows for`/API shapes. Held-out **36/46 → 41/46 (0.89)**;
+      blind Rust 16/20 → 14/20 (0.70); 0 false (`0090`).
 - [ ] P2.0 `QuestionForm`/proposer seam; the deterministic proposer is the first
       implementation; the model is a tie-breaker, not the default; no new
       dependency.

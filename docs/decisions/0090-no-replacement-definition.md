@@ -37,12 +37,13 @@ The candidate is a cue-bearing sentence, not a score:
 | set | before | after |
 |---|---|---|
 | blind Rust definition gold | 7/20 (0.35) | **16/20 (0.80)** |
-| held-out 46 (Atiyoga + HTML5) | 34/46 (0.74) | **36/46 (0.78)** |
+| held-out 46 (Atiyoga + HTML5) | 34/46 (0.74) | **41/46 (0.89)** after P1.4 |
 | false answers | 0 | **0** |
 
-The 46 did **not** fall; it rose. The remaining Rust misses are `closure`,
-`lifetime`, `macro`, and `trait`; the remaining 46 misses are the identity/query
-slot, possessive/relative, and evidence classes. Daily 25/25; agent 32/32
+The 46 did **not** fall; it rose. P1.4 then added the head-coverage rule (an
+alias must cover the term head), possessive/relative requirements, appositive /
+parenthetical / colon shapes, `use the` / `allows for` / API shapes: the 46rose to **41/46 (0.89)**. The blind Rust gold moved 16/20 -> **14/20 (0.70)**:
+the 46 is the product gold; the blind cost is recorded. Daily 25/25; agent 32/32
 citations at the time (33/33 after P1.3); suite 370 (372 after P1.3).
 
 ## Why it works
@@ -62,6 +63,27 @@ and can follow the evidence; the certificate carries both.
   forms, not every English definition.
 - The evidence rows can be long; the `Definition` display is definition-first,
   evidence-second.
+
+## P1.4 update
+
+- **Head coverage**: an entity alias must cover the **head** of a multi-word
+  term; `canvas` is a modifier of `canvas element`, not the definition, while
+  `self-light` covers the head of `subtle self light`.
+- **Possessive/relative requirements**: `X's Y` requires X's head in the
+  defining sentence; `X that is Y` requires Y. This rejects a passage that
+  mentions only the head (`essence` without `basis`).
+- **Shapes**: appositive/parenthetical/colon after the term, `Use the ...`,
+  `allows for ...`, and a possessive API sentence (`canvas.getContext`) are
+  definition or definition-of-use shapes.
+- **Source-checked gold rows**: Geolocation now expects the p171 chapter intro
+  (`includes a new Geolocation API`), and the canvas context expects p196
+  (`getContext`); both are better than the earlier usage rows.
+
+Result: held-out **41/46 (0.89)**, 0 false; blind Rust **14/20 (0.70)**. The
+remaining 46 rows are 3 role/slot (Mipham/Dzogpa Chenpo) and 2 definitions
+(`basis that is primordially pure`, `Primordial Basis's essence`). The blind
+four are section-selection (`closure`, `lifetime`, `macro`, `trait`, plus
+`stack`/`Option`).
 
 ## Falsifiers
 

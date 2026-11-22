@@ -39,7 +39,8 @@ Controls still answer: `Who did Stilgar kill?`, `Who killed Agarves?`,
 `Who did Jessica see?`, `Who did Stilgar send?`.
 
 **Update (`0088`/`0090`).** The hyphen normalization and the additive
-definition claim raise the held-out gold to 36/46 (0.78); the consensus gate
+definition claim and P1.4 raise the held-out gold to 41/46 (0.89); the
+consensus gate
 itself is unchanged.
 
 Daily 25/25; agent 33/33 citations, 0 false confirmations.

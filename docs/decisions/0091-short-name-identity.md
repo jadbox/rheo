@@ -31,7 +31,7 @@ candidate should be a labelled mention, not a hard refusal.
 
 - `rheo-read/tests/short_names.rs`: `Gurney`/`Duncan` resolve;
   `Paul`/`Baron` do not; `Idaho` direct; `Milarepa` candidate mention.
-- Held-out 46: **36/46 (0.78)**, 0 false. `Who is Milarepa?` now answers with a
+- Held-out 46: **41/46 (0.89)** after P1.4, 0 false. `Who is Milarepa?` now answers with a
   candidate mention; the `Mipham` event questions remain unknown because the
   Atiyoga event at p46 has `patient=dzogpa_chenpo` and **no agent** — a role
   gap, not identity.

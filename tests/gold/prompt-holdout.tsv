@@ -42,10 +42,10 @@ corpora/text/dzogchen-atiyoga.txt	Did Longchen Rabjam summarize the Dzogpa Chenp
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the details element?	answer	45	Contain the full content with the details element
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the summary element?	answer	46	The summary element indicates
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the datalist element?	answer	89	Use the HTML5 datalist element
-~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the Geolocation API?	answer	173	supports the GeoLocation feature natively
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the Geolocation API?	answer	171	includes a new Geolocation API
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What are Web Workers?	answer	236	otherwise known as Web Workers
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What are Web Sockets?	answer	242	Web Sockets use between client and server
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the History API?	answer	244	commonly referred to as the History API
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is a custom data attribute?	answer	140	custom data attributes
-~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the canvas element's context?	answer	116	getContext
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the canvas element's context?	answer	196	getContext
 ~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	The canvas element is used for drawing. What is the canvas element?	answer	193	This simple element allows

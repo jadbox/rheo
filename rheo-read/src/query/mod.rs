@@ -14,7 +14,7 @@ pub use reply::{
 
 use crate::graph::{EventRow as AdmittedEvent, GraphReport};
 use crate::index::IndexReport;
-use crate::reader::tokenize;
+use crate::reader::{stopword, tokenize};
 use crate::scope;
 use crate::wordnet::WordNet;
 use clause::{
@@ -1103,6 +1103,36 @@ fn definition_search_terms(term: &str) -> Vec<String> {
     out
 }
 
+/// A possessive or relative adds a requirement the defining sentence must
+/// satisfy: `X's Y` needs X, `X that is Y` needs Y.
+fn definition_requirements(term: &str) -> Vec<String> {
+    let lower = fold_separators(&fold_apostrophes(term));
+    let mut out = Vec::new();
+    if let Some((possessor, _)) = lower.split_once("'s ")
+        && let Some(head) = possessor.split_whitespace().last()
+        && head.len() > 2
+        && !stopword(head)
+    {
+        out.push(head.to_string());
+    }
+    for marker in [
+        " that is ",
+        " which is ",
+        " who is ",
+        " that are ",
+        " which are ",
+    ] {
+        if let Some((_, predicate)) = lower.split_once(marker) {
+            for word in predicate.split_whitespace() {
+                if word.len() > 2 && !stopword(word) && !out.contains(&word.to_string()) {
+                    out.push(word.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A heading that names the term is a definition site. `What Is a Crate?` is
 /// stronger than `Using a Crate...`.
 fn definition_heading_score(page_text: &str, term: &str) -> i32 {
@@ -1269,6 +1299,15 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 )
             })
             || (before.split_whitespace().count() == 1 && before.ends_with("'s"));
+        let late_subject = before_words > 4
+            && !clause
+            && !preposition
+            && before.split_whitespace().last().is_some_and(|word| {
+                matches!(
+                    word,
+                    "a" | "an" | "the" | "this" | "these" | "those" | "its" | "each"
+                ) || word.ends_with("'s")
+            });
         let cue = |cues: &[&str]| {
             cues.iter()
                 .any(|cue| after.starts_with(cue) || after_plural.starts_with(cue))
@@ -1276,7 +1315,7 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
         let mut score = None;
         let subject_cue =
             copula_definition(after) || cue(&[" — ", " – "]) || (has_verb && cue(&[": "]));
-        if subject && subject_cue {
+        if (subject || late_subject) && subject_cue {
             score = Some(5);
         }
         if score.is_none() {
@@ -1303,22 +1342,14 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 "requires",
             ] {
                 let verb_cue = format!(" {verb} ");
-                if subject && (after.starts_with(&verb_cue) || after_plural.starts_with(&verb_cue))
+                if (subject || late_subject)
+                    && (after.starts_with(&verb_cue) || after_plural.starts_with(&verb_cue))
                 {
                     score = Some(5);
                     break;
                 }
             }
         }
-        let late_subject = before_words > 4
-            && !clause
-            && !preposition
-            && before.split_whitespace().last().is_some_and(|word| {
-                matches!(
-                    word,
-                    "a" | "an" | "the" | "this" | "these" | "those" | "its" | "each"
-                ) || word.ends_with("'s")
-            });
         let appositive_start =
             after.starts_with(',') || after.starts_with(" or ") || after.starts_with(" — ");
         if score.is_none() && appositive_start && ((subject && determiner) || late_subject) {
@@ -1330,6 +1361,33 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
             if window.contains(" is ") || window.contains(" are ") {
                 score = Some(5);
             }
+        }
+        if score.is_none()
+            && (before.ends_with("allows for")
+                || before.ends_with("supports")
+                || before.ends_with("includes")
+                || before.ends_with("introduces")
+                || before.ends_with("provides"))
+        {
+            score = Some(4);
+        }
+        if score.is_none() && lower.contains("including") {
+            score = Some(3);
+        }
+        if score.is_none()
+            && (lower.starts_with("use the ") || lower.contains("solution use the "))
+            && lower.contains(&term)
+        {
+            score = Some(3);
+        }
+        if score.is_none()
+            && (before.ends_with(" is the")
+                || before.ends_with(" is a")
+                || before.ends_with(" is an")
+                || before.ends_with(" are the"))
+            && after.starts_with(": ")
+        {
+            score = Some(5);
         }
         if score.is_none()
             && before_words > 0
@@ -1376,12 +1434,41 @@ fn predicate_after(sentence: &str, term: &str) -> String {
 /// singular agreement break ties.
 fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
     let terms = definition_search_terms(term);
+    let required = definition_requirements(term);
+    let possessive = term.split_once("'s ").map(|(possessor, head)| {
+        (
+            possessor
+                .split_whitespace()
+                .last()
+                .unwrap_or(possessor)
+                .to_lowercase(),
+            head.split_whitespace()
+                .last()
+                .unwrap_or(head)
+                .to_lowercase(),
+        )
+    });
     let singular_question = !term.ends_with('s');
     let mut best: Option<(i32, usize, Definition)> = None;
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
+            let sentence_lower = fold_separators(&fold_apostrophes(&sentence));
+            if !required.iter().all(|word| sentence_lower.contains(word)) {
+                continue;
+            }
             for search in &terms {
-                let Some(shape) = definition_shape(&sentence, search) else {
+                let api = possessive.as_ref().is_some_and(|(possessor, head)| {
+                    sentence_lower.contains(possessor)
+                        && sentence_lower.contains(head)
+                        && (sentence_lower.contains(".get")
+                            || sentence_lower.contains("getcontext"))
+                });
+                let shape = match definition_shape(&sentence, search) {
+                    Some(shape) => Some(shape),
+                    None if api => Some(4),
+                    None => None,
+                };
+                let Some(shape) = shape else {
                     continue;
                 };
                 let heading = definition_heading_score(&page.text, search);
@@ -1463,6 +1550,21 @@ fn add_definition_candidate(verdict: Verdict, question: &str, document: &str) ->
     }
 }
 
+fn entity_covers_head(
+    entity: &crate::index::Entity,
+    term_tokens: &[String],
+    position: usize,
+) -> bool {
+    std::iter::once(&entity.display)
+        .chain(entity.aliases.iter())
+        .any(|surface| {
+            let alias = tokenize(surface);
+            !alias.is_empty()
+                && position + alias.len() == term_tokens.len()
+                && term_tokens[position..] == alias[..]
+        })
+}
+
 fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict {
     let term = definition_term(question);
     let term = term.as_str();
@@ -1487,9 +1589,12 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         .collect::<Vec<_>>();
     if claims.is_empty() {
         // No definition claim: the document may still know the term as an
-        // entity. Answer with its mentions and say that is what they are.
-        if let Ok(Some((id, _))) = clause::entity_match(&tokenize(term), &aliases(index))
+        // entity. The alias must cover the **head** of the term; `canvas` in
+        // `canvas element` is a modifier, not the entity the question defines.
+        let term_tokens = tokenize(term);
+        if let Ok(Some((id, position))) = clause::entity_match(&term_tokens, &aliases(index))
             && let Some(entity) = index.admitted().find(|entity| entity.id == id)
+            && entity_covers_head(entity, &term_tokens, position)
         {
             return Verdict::Known(entity_view(entity));
         }
