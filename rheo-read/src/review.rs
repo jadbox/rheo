@@ -83,24 +83,33 @@ pub fn propose(
         if relation.is_empty() {
             continue;
         }
-        // The subject is a whole NP; the object is the rest of the sentence.
-        // Resolve the object's *head* only, so a later entity in a prepositional
-        // phrase is not mistaken for the patient (`sent a stare at Harah`).
+        // A deterministic NP/chunk parser. The subject and object are regions
+        // before a preposition/comma/conjunction; a possessive selects the
+        // region tail; an object with a following finite verb is a clause, not
+        // a patient. A later entity in a PP is never the patient.
         let mut roles = BTreeMap::new();
         if parse.pattern == "relation_passive" {
-            let Some(patient) = resolve_head(&parse.subject, roster) else {
+            let Some(patient) = resolve_np(&parse.sentence, &parse.subject, roster) else {
                 continue;
             };
             roles.insert("patient".to_string(), patient);
-            if let Some(agent) = resolve_phrase(&parse.object, roster) {
+            if let Some(agent) = resolve_by(&parse.object, roster) {
                 roles.insert("agent".to_string(), agent);
             }
         } else {
-            let Some(agent) = resolve_phrase(&parse.subject, roster) else {
-                continue;
-            };
-            roles.insert("agent".to_string(), agent);
-            if let Some(patient) = resolve_head(&parse.object, roster) {
+            let agent = resolve_np(&parse.sentence, &parse.subject, roster);
+            let patient = resolve_object(
+                &parse.sentence,
+                &parse.object,
+                roster,
+                wordnet,
+                &parse.verb,
+                &parse.verb,
+            );
+            if let Some(agent) = agent {
+                roles.insert("agent".to_string(), agent);
+            }
+            if let Some(patient) = patient {
                 roles.insert("patient".to_string(), patient);
             }
         }
@@ -358,50 +367,269 @@ fn starts_preposition(phrase: &str) -> bool {
     })
 }
 
-/// The head of the phrase: an alias at its start. A later entity in a
-/// prepositional phrase is not the head.
-fn resolve_head(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
-    let normalized = normalize_phrase(phrase);
-    let words: Vec<&str> = normalized.split_whitespace().collect();
-    // A page/chapter heading can share the sentence with the clause. It is
-    // metadata, not the head of the subject.
-    let mut start = 0usize;
-    while start < words.len() {
-        let word = words[start];
-        let is_heading = matches!(word, "page" | "chapter" | "part" | "section")
-            || word.chars().all(|ch| ch == '=');
-        if !is_heading {
-            break;
-        }
-        start += 1;
-        while start < words.len()
-            && words[start]
-                .chars()
-                .all(|ch| ch.is_ascii_digit() || ch == '.')
-        {
-            start += 1;
+fn is_boundary(word: &str) -> bool {
+    matches!(
+        word,
+        "at" | "on"
+            | "in"
+            | "of"
+            | "to"
+            | "for"
+            | "from"
+            | "with"
+            | "by"
+            | "behind"
+            | "under"
+            | "over"
+            | "through"
+            | "into"
+            | "across"
+            | "toward"
+            | "towards"
+            | "around"
+            | "like"
+            | "as"
+            | "than"
+            | "and"
+            | "or"
+            | "but"
+            | "that"
+            | "which"
+            | "who"
+            | "whom"
+            | "whose"
+            | "because"
+            | "while"
+            | "when"
+            | "if"
+            | "after"
+            | "before"
+            | "during"
+            | "between"
+            | "among"
+            | "onto"
+            | "upon"
+            | "about"
+    )
+}
+
+fn is_possessive(word: &str) -> bool {
+    matches!(
+        word,
+        "her" | "his" | "their" | "its" | "my" | "your" | "our"
+    )
+}
+
+fn is_pronoun(word: &str) -> bool {
+    matches!(
+        word,
+        "it" | "its"
+            | "he"
+            | "him"
+            | "his"
+            | "she"
+            | "her"
+            | "hers"
+            | "they"
+            | "them"
+            | "their"
+            | "theirs"
+            | "we"
+            | "us"
+            | "our"
+            | "you"
+            | "your"
+            | "i"
+            | "me"
+            | "my"
+            | "anyone"
+            | "someone"
+            | "everyone"
+            | "nobody"
+            | "himself"
+            | "herself"
+            | "itself"
+            | "themselves"
+    )
+}
+
+/// The region before the first preposition, comma, or conjunction.
+fn region(phrase: &str) -> Vec<String> {
+    normalize_phrase(phrase)
+        .split_whitespace()
+        .map(str::to_string)
+        .take_while(|word| !is_boundary(word))
+        .collect()
+}
+
+fn preceded_by_possessive(sentence: &str, phrase: &str) -> bool {
+    let sentence_text = normalize_phrase(sentence);
+    let sentence: Vec<&str> = sentence_text.split_whitespace().collect();
+    let phrase_text = normalize_phrase(phrase);
+    let phrase: Vec<&str> = phrase_text.split_whitespace().collect();
+    if phrase.is_empty() || phrase.len() > sentence.len() {
+        return false;
+    }
+    for index in 0..=sentence.len() - phrase.len() {
+        if sentence.get(index..index + phrase.len()) == Some(phrase.as_slice()) {
+            return index > 0 && is_possessive(sentence[index - 1]);
         }
     }
-    let words = &words[start..];
-    let mut best_len = 0usize;
+    false
+}
+
+/// An alias ending at the last word: `knowledge`, `back`, `Duncan Idaho`.
+fn resolve_tail(words: &[String], roster: &BTreeMap<String, String>) -> Option<String> {
+    let last = words.last()?;
+    let mut best = 0usize;
     let mut found = BTreeSet::new();
     for (alias, id) in roster {
         let alias_words: Vec<&str> = alias.split_whitespace().collect();
         if alias_words.is_empty() || alias_words.len() > words.len() {
             continue;
         }
-        if words[..alias_words.len()] != alias_words[..] {
+        if alias_words.last() != Some(&last.as_str()) {
             continue;
         }
-        if alias_words.len() > best_len {
-            best_len = alias_words.len();
+        if words[words.len() - alias_words.len()..] != alias_words[..] {
+            continue;
+        }
+        if alias_words.len() > best {
+            best = alias_words.len();
             found.clear();
             found.insert(id.clone());
-        } else if alias_words.len() == best_len {
+        } else if alias_words.len() == best {
             found.insert(id.clone());
         }
     }
     (found.len() == 1).then(|| found.into_iter().next().unwrap())
+}
+
+fn resolve_np(sentence: &str, phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+    let words = region(phrase);
+    if words.is_empty() {
+        // A fronted PP or `As ...` clause: the subject is later in the phrase.
+        return resolve_phrase(phrase, roster);
+    }
+    if is_pronoun(&words[0]) {
+        return None;
+    }
+    if preceded_by_possessive(sentence, phrase) {
+        return resolve_tail(&words, roster);
+    }
+    resolve_phrase(&words.join(" "), roster)
+}
+
+fn is_perception(verb: &str) -> bool {
+    matches!(
+        verb,
+        "see"
+            | "saw"
+            | "seen"
+            | "seeing"
+            | "hear"
+            | "heard"
+            | "hearing"
+            | "watch"
+            | "watched"
+            | "watching"
+            | "feel"
+            | "felt"
+            | "feeling"
+    )
+}
+
+fn is_clause(words: &[String], wordnet: &WordNet) -> bool {
+    for word in words.iter().skip(1) {
+        if matches!(
+            word.as_str(),
+            "was"
+                | "were"
+                | "is"
+                | "are"
+                | "had"
+                | "has"
+                | "have"
+                | "will"
+                | "would"
+                | "could"
+                | "should"
+                | "can"
+                | "did"
+                | "does"
+                | "do"
+        ) {
+            return true;
+        }
+        if wordnet.verb_forms().contains(word) && !word.ends_with("ing") {
+            return true;
+        }
+    }
+    false
+}
+
+fn phrase_window<'a>(sentence: &'a str, phrase: &'a str) -> &'a str {
+    let needle = normalize_phrase(phrase);
+    let Some(first) = needle.split_whitespace().next() else {
+        return phrase;
+    };
+    let lower = sentence.to_lowercase();
+    let mut start = None;
+    for (index, _) in lower.match_indices(first) {
+        let before_ok = index == 0
+            || !lower[..index]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric);
+        let after = index + first.len();
+        let after_ok = after == lower.len()
+            || !lower[after..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric);
+        if before_ok && after_ok {
+            start = Some(index);
+            break;
+        }
+    }
+    let Some(start) = start else {
+        return phrase;
+    };
+    let rest = &sentence[start..];
+    let end = rest
+        .find([',', ';', ':', '—', '.', '!', '?'])
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+fn resolve_object(
+    sentence: &str,
+    phrase: &str,
+    roster: &BTreeMap<String, String>,
+    wordnet: &WordNet,
+    verb: &str,
+    _surface: &str,
+) -> Option<String> {
+    let window = phrase_window(sentence, phrase);
+    let words = region(window);
+    if words.is_empty() || is_pronoun(&words[0]) {
+        return None;
+    }
+    let first = &words[0];
+    if first.ends_with("ly") || wordnet.verb_forms().contains(first) {
+        return None;
+    }
+    if !is_perception(verb) && is_clause(&words, wordnet) {
+        return None;
+    }
+    if preceded_by_possessive(sentence, phrase) {
+        return resolve_tail(&words, roster);
+    }
+    resolve_phrase(&words.join(" "), roster)
+}
+
+fn resolve_by(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+    resolve_phrase(phrase, roster)
 }
 
 fn resolve_phrase(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {

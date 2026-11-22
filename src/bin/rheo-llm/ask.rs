@@ -1190,6 +1190,7 @@ fn asks_about(question: &str) -> bool {
     ["what does it say about ", "what about ", "tell me about "]
         .iter()
         .any(|prefix| lower.starts_with(prefix))
+        || lower.contains(" say about ")
 }
 
 /// `on page 185`, `pages 180-185`, `page 180 to 185`. An interval; a single

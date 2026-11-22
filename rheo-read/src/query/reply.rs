@@ -315,6 +315,10 @@ pub struct EntityRow {
 pub struct EntityView {
     pub label: String,
     pub kind: String,
+    /// The full mention count; `mentions` is the prose subset.
+    pub total: usize,
+    /// Contents/index lines omitted from the display.
+    pub omitted: usize,
     pub mentions: Vec<(usize, String)>,
 }
 
@@ -473,13 +477,22 @@ impl fmt::Display for Verdict {
                 Ok(())
             }
             Verdict::Known(view) => {
-                writeln!(
-                    formatter,
-                    "  - {} — {} — {} mentions",
-                    view.label,
-                    view.kind,
-                    view.mentions.len()
-                )?;
+                if view.total > view.mentions.len() {
+                    writeln!(
+                        formatter,
+                        "  - {} — {} — {} mentions (showing {})",
+                        view.label,
+                        view.kind,
+                        view.total,
+                        view.mentions.len()
+                    )?;
+                } else {
+                    writeln!(
+                        formatter,
+                        "  - {} — {} — {} mentions",
+                        view.label, view.kind, view.total
+                    )?;
+                }
                 for (page, sentence) in &view.mentions {
                     writeln!(formatter, "    - p{page} — \"{sentence}\"")?;
                 }

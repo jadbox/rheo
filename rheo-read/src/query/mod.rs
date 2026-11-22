@@ -115,7 +115,13 @@ pub fn reply_with_text(
     } else {
         text.as_str()
     };
-    if let Some(entity) = clause::unknown_entity(check, index, graph, wordnet) {
+    let check_lower = check.to_lowercase();
+    let term_question = check_lower.starts_with("what is ")
+        || check_lower.starts_with("what are ")
+        || check_lower.starts_with("what about ")
+        || check_lower.starts_with("tell me about ")
+        || check_lower.contains(" say about ");
+    if !term_question && let Some(entity) = clause::unknown_entity(check, index, graph, wordnet) {
         let suggestions = entity_suggestions(index, &entity);
         let hint = if suggestions.is_empty() {
             String::new()
@@ -430,6 +436,7 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     if ["what does it say about ", "what about ", "tell me about "]
         .iter()
         .any(|prefix| lower.starts_with(prefix))
+        || lower.contains(" say about ")
     {
         return Shape::About;
     }
@@ -659,6 +666,11 @@ fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<
     let term = ["what does it say about ", "what about ", "tell me about "]
         .iter()
         .find_map(|prefix| lower.strip_prefix(prefix))
+        .or_else(|| {
+            lower
+                .find(" say about ")
+                .map(|position| &lower[position + " say about ".len()..])
+        })
         .unwrap_or_default()
         .trim();
     let term = term.strip_prefix("the ").unwrap_or(term);
@@ -669,8 +681,15 @@ fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<
         .map_err(|unparsed| unparsed.to_string())?
         && let Some(entity) = index.admitted().find(|entity| entity.id == id)
     {
-        let mut reply = Reply::new(question, Verdict::Known(entity_view(entity)));
+        let view = entity_view(entity);
+        let omitted = view.omitted;
+        let mut reply = Reply::new(question, Verdict::Known(view));
         reply.notes.push("mentions, not a definition".to_string());
+        if omitted > 0 {
+            reply
+                .notes
+                .push(format!("{omitted} contents/index lines omitted"));
+        }
         return Ok(reply);
     }
     // A phrase the ledger does not admit as an entity: show the passages that
@@ -703,30 +722,62 @@ fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<
 
 /// The first sentence on each page that contains the phrase, up to five pages.
 /// Exact phrase containment; no stemming, no edit distance.
+fn fold_apostrophes(text: &str) -> String {
+    text.replace(['’', '‘'], "'").to_lowercase()
+}
+
 fn passages(document: &str, term: &str) -> Vec<Row> {
-    let needle = term.to_lowercase();
+    let needle = fold_apostrophes(term);
     if needle.is_empty() {
         return Vec::new();
     }
-    let mut rows = Vec::new();
+    // A contents page or an index line contains the term but is not a passage.
+    // Prefer prose: at least six words, few numeric tokens, no `Contents`.
+    let mut found: Vec<(usize, String, usize)> = Vec::new();
     for page in crate::reader::pages(document) {
-        let Some(sentence) = crate::reader::sentences(&page.text)
-            .into_iter()
-            .find(|sentence| sentence.to_lowercase().contains(&needle))
-        else {
-            continue;
-        };
-        rows.push(Row {
-            label: term.to_string(),
-            page: page.number,
-            sentence,
-            proof: None,
-        });
-        if rows.len() >= 5 {
-            break;
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_apostrophes(&sentence);
+            if !lower.contains(&needle) || lower.contains("contents") {
+                continue;
+            }
+            let words = sentence.split_whitespace().count();
+            let numbers = sentence
+                .split_whitespace()
+                .filter(|word| word.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
+                .count();
+            if words < 6 || numbers >= 3 {
+                continue;
+            }
+            found.push((page.number, sentence, words));
         }
     }
-    rows
+    let mut best: BTreeMap<usize, (String, usize)> = BTreeMap::new();
+    for (page, sentence, words) in found {
+        best.entry(page)
+            .and_modify(|(current, current_words)| {
+                if words > *current_words {
+                    *current = sentence.clone();
+                    *current_words = words;
+                }
+            })
+            .or_insert((sentence, words));
+    }
+    let mut ranked: Vec<(usize, String, usize)> = best
+        .into_iter()
+        .map(|(page, (sentence, words))| (page, sentence, words))
+        .collect();
+    ranked.sort_by(|left, right| right.2.cmp(&left.2).then(left.0.cmp(&right.0)));
+    ranked.truncate(5);
+    ranked.sort_by_key(|(page, _, _)| *page);
+    ranked
+        .into_iter()
+        .map(|(page, sentence, _)| Row {
+            label: term.to_string(),
+            page,
+            sentence,
+            proof: None,
+        })
+        .collect()
 }
 
 /// `who is X`: the document's own entity, its type, and where it appears.
@@ -767,22 +818,50 @@ fn who_is(
             format!("no attested entity `{id}`"),
         ));
     };
-    let mut reply = Reply::new(question, Verdict::Known(entity_view(entity)));
+    let view = entity_view(entity);
+    let omitted = view.omitted;
+    let mut reply = Reply::new(question, Verdict::Known(view));
     reply.notes.push("mentions, not a definition".to_string());
+    if omitted > 0 {
+        reply
+            .notes
+            .push(format!("{omitted} contents/index lines omitted"));
+    }
     Ok(reply)
 }
 
+/// A contents/index line contains the term but is not a mention of its use.
+fn is_index_line(sentence: &str) -> bool {
+    let lower = sentence.to_lowercase();
+    if lower.contains("contents") {
+        return true;
+    }
+    sentence
+        .split_whitespace()
+        .filter(|word| word.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
+        .count()
+        >= 3
+}
+
 fn entity_view(entity: &crate::index::Entity) -> EntityView {
+    let total = entity.mentions.len();
     let mut mentions: Vec<(usize, String)> = entity
         .mentions
         .iter()
+        .filter(|mention| !is_index_line(&mention.sentence))
         .map(|mention| (mention.page, clean(&mention.sentence)))
         .collect();
     mentions.sort();
     mentions.dedup();
+    // A scientific term can occur hundreds of times. Show the first dozen;
+    // the total stays visible and the full list stays in the ledger.
+    mentions.truncate(12);
+    let omitted = total.saturating_sub(mentions.len());
     EntityView {
         label: entity.display.clone(),
         kind: entity.kind.clone(),
+        total,
+        omitted,
         mentions,
     }
 }

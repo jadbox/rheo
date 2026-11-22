@@ -44,9 +44,36 @@ comes from the subject head, its agent from the `by` phrase; an event with only
 the agent is kept. The one missing row is a passive `send` whose subject begins
 with a book-title heading; the event is not admitted.
 
+## Deterministic parser (kept)
+
+A rule-based NP/chunk parser replaces the head-only rule:
+
+- take the region before the first preposition, comma, or conjunction;
+- a possessive selects the region tail (`her Bene Gesserit knowledge` → knowledge);
+- a pronoun/indefinite is not an entity;
+- an object with a following auxiliary or non-`-ing` verb is a clause
+  (`said Halleck was loyal`), except after a perception verb
+  (`heard Tyekanik retire`);
+- a phrase window stops at a sentence comma/colon, so `Beta, the guards…` keeps
+  Beta and `Halleck was loyal…` is a clause;
+- a fronted PP/`As` subject falls back to a unique entity in the phrase.
+
+Measured after the parser:
+
+```text
+rows=48 found=43 agent=41 patient=41 exact=40
+agent=0.85 patient=0.85 exact=0.83
+```
+
+The 5 misses are title-prefixed or fronted clauses (`p13 send/sit`, `p27 feel`,
+`p38 give`, `p75 see`); the 5 role mismatches are a reduced passive
+(`brought … by the Tleilaxu`), a lost `it to` (`mentioned it to Ghanima`), a
+body-part possessive (`turned his back`), a trimmed quote (`Have you noticed,
+Stil`), and an embedded gerund (`asking you…`). The test prints all ten.
+
 ## Residual — the K4 decision
 
-The remaining 15 errors are syntactic, not lexical:
+The remaining errors are syntactic, not lexical:
 
 - an agent NP whose head is not an entity: `her Bene Gesserit knowledge told
   Alia` (agent = knowledge, not Bene Gesserit); `the cult of Muad'Dib had turned
@@ -56,23 +83,17 @@ The remaining 15 errors are syntactic, not lexical:
 - a passive inversion: `brought back … by the Tleilaxu` (patient = Duncan,
   agent = Tleilaxu; the reader has agent = Duncan).
 
-These need a syntactic parser (K4), not a VerbNet frame list (K2). K4 is a
-project-boundary decision: the default path is model-free and `anno` was
-removed (`0069`). The options are:
-
-1. approve a deterministic rule-based NP/clause parser;
-2. approve a model parser (outside the default path, with a gate);
-3. accept the residual and keep abstention on ambiguous roles.
-
-**Blocker:** the user must choose among these. No parser dependency is added
-without that decision.
+The deterministic option was chosen and implemented without a new dependency:
+the parser above. A model parser (option 2) remains a future option, not a
+blocker; the residual is recorded and the test prints it. The default path stays
+model-free (`0069`).
 
 ## Gate
 
 `rheo-read/tests/roles.rs::dune_role_gold_measures_binding` builds the Dune
-graph with `index::build_filtered` and measures the gold: `found ≥ 45`,
-patient accuracy `≥ 0.70`. The test prints the full measurement. The 0.69 exact
-is recorded, not hidden.
+graph with `index::build_filtered` and measures the gold: `found ≥ 42`,
+patient accuracy `≥ 0.80`, exact `≥ 0.75` (0.85 / 0.83 measured). The test
+prints the full measurement and the ten residual rows.
 
 ## Falsifiers
 

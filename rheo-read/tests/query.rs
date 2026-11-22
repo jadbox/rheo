@@ -464,6 +464,27 @@ fn dune_questions_get_cited_answers_without_a_profile() {
 }
 
 #[test]
+fn a_contents_page_is_not_a_passage() {
+    let text = "=== page 1 ===\nContents ix\n1.1 Canvas 12\n1.2 Order 15\n\u{c}=== page 2 ===\nThe canvas appears in this chapter as a drawing surface.\n";
+    let wordnet = WordNet::load(&wordnet_dir().expect("wordnet")).expect("wordnet");
+    let index = index::build(text, None);
+    let graph = graph::build(text, &index, &wordnet);
+    let answer = query::reply_with_text(
+        "What is canvas?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("canvas")
+    .to_string();
+    assert!(answer.contains("passages: canvas"), "{answer}");
+    assert!(answer.contains("p2"), "{answer}");
+    assert!(!answer.contains("Contents"), "{answer}");
+}
+
+#[test]
 fn definition_phrases_and_document_self_reference() {
     let Some(wordnet_dir) = wordnet_dir() else {
         eprintln!("skip: WordNet not found");
