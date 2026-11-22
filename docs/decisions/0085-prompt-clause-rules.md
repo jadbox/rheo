@@ -43,7 +43,7 @@ rows=30 exact=30 (1.00) answer=18 unknown=6 refused=6 false_answers=0
 
 A non-answer that prints rows is a **false answer**, not a near miss. The test
 fails on one. Before the rules the same class produced three false answers in
-ten prompts; after the rules, zero. Full gate: **368 tests**, daily 25/25,
+ten prompts; after the rules, zero. Full gate: **369 tests**, daily 25/25,
 agent 32/32 citations, 0 false confirmations.
 
 ## What a model parser would and would not fix

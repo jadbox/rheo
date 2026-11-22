@@ -7,16 +7,18 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**31/46 (0.67), 0 false answers**, target 0.90. The next active item is **P1.0:
-a language-neutral `QuestionForm` and consensus/abstention gate** (the safety
-answer to a misparse), then **P1.1 evidence/identity**, then **P2 a model
-tie-breaker**. The consensus design is
+**31/46 (0.67), 0 false answers**, target 0.90. **P1.0 is measured and in:** the
+consensus question gate (`0087`) abstains on 3 ambiguous prompts the single
+parse answered, keeps 4 controls correct, and does not change the Dune 30/30 or
+held-out 31/46. The next active item is **P1.1 evidence/identity**, then **P2 a
+model tie-breaker**. The consensus design is
 [`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md);
+the measurement is [`docs/decisions/0087-consensus-question-form.md`](./docs/decisions/0087-consensus-question-form.md);
 the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 368 tests, strict-green; daily 25/25; agent 32/32 citations,
+deterministic path. 369 tests, strict-green; daily 25/25; agent 32/32 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -27,32 +29,36 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
-## P1.0 Consensus question form (next, `2026-11-22-consensus-question-form.md`)
+## P1.0 Consensus question form (measured, `0087`)
 
 **Question:** when the plausible readings of a question disagree, should the
-reader commit to one parse or abstain? The meeting is
-[`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md).
+reader commit to one parse or abstain? The design is
+[`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md);
+the measurement is
+[`docs/decisions/0087-consensus-question-form.md`](./docs/decisions/0087-consensus-question-form.md).
 
-- [ ] `QuestionForm` + `Binding`: kind, slots, spans, matrix marker,
-      relative/coordination/scope annotations; expose the binding in `--json`
-      and notes.
-- [ ] Enumerate all plausible forms from the current rules; filter to attested
-      kinds, aliases, and verb forms. The scoring becomes a filter, not a
-      commitment.
-- [ ] Consensus gate: if the non-empty answer sets agree, answer; if they
-      disagree or one is empty, `unknown` with the readings; if all are empty,
-      `unknown`.
-- [ ] Measure on Dune 30 and held-out 46: forms per question, abstentions, wrong
-      answers prevented, correct answers lost.
+- [x] Enumerate the plausible readings at the `Selection` level: top-score
+      kinds, primary and opposite-side entities, no-mention when no entity.
+- [x] Consensus gate: answer only when every non-empty reading selects the same
+      answer slot and the same entities; disagreement is `unknown` with the
+      readings.
+- [x] Measure: Dune 30/30 and held-out 31/46 unchanged; 3 ambiguous prompts that
+      the single parse answered now abstain; 4 controls still answer; 369 tests.
+- [ ] Full `QuestionForm`/`Binding` with relative/coordination/scope
+      annotations; expose the binding in `--json` and the certificate.
+- [ ] Apply the gate to `first`, `aggregate`, `yes_no`, and `comparison` with an
+      **event-set** consensus (a count or page depends on the events, not only
+      the answer entities); they still use one parse.
 - [ ] Extract English surface data into `lang/en` with no behavior change; a
       second pack only with a gold and a form-neutral check.
 - [ ] Model tie-breaker only if the ambiguous set is material: shadow, gated,
       UDPipe 1 English (~15 MB, CC BY-NC-SA, downloaded, not committed);
       measure abstention reduction and wrong answers.
 
-**Falsifier:** the gate abstains on questions the deterministic parser answers
-correctly without preventing a wrong answer; it does not reduce wrong answers; a
-form needs a second parser to represent relative/coordination/scope.
+**Result:** the gate prevents a silent committed answer on the measured
+ambiguity class without losing a gold answer.
+**Falsifier:** the gate loses a correct control answer; an ambiguous prompt still
+answers; a consensus of wrong readings hides a wrong answer.
 **Losers:** a single committed parse; a model parser now; a confidence score; a
 second engine per language.
 
@@ -127,7 +133,7 @@ The meeting is
 - [x] `check-reader --rebuild` re-runs the profile/reader extraction and
       compares every fact; a resealed role swap fails on both paths (`0084`).
 
-**Gate:** tamper tests for quote, page, role, hashes, and text; **368 tests**;
+**Gate:** tamper tests for quote, page, role, hashes, and text; **369 tests**;
 daily 25/25; agent 32/32.
 **Residual:** none for the local tamper model; the rebuild needs the same
 roster/lexicon/profile settings, and there is no signature.

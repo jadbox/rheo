@@ -17,7 +17,9 @@ use crate::index::IndexReport;
 use crate::reader::tokenize;
 use crate::scope;
 use crate::wordnet::WordNet;
-use clause::{Selection, Unparsed, aliases, compile, display, entity_spans, select};
+use clause::{
+    Selection, Unparsed, aliases, compile, compile_alternatives, display, entity_spans, select,
+};
 use numeric::{evaluate, parse_ops, parse_threshold, render};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1264,10 +1266,32 @@ fn intersection(
     let lower = question.to_lowercase();
     let tokens = tokenize(&lower);
     let alias_list = aliases(index);
+    let clauses: Vec<&str> = lower.split(" and ").collect();
+    let mut agreed_readings = 0usize;
     let selections = match coordinated(&tokens, &alias_list, index, graph, wordnet)? {
         Some(selections) => selections,
-        None => lower
-            .split(" and ")
+        None if clauses.len() == 1 => {
+            let alternatives = compile_alternatives(question, index, graph, wordnet)
+                .map_err(|unparsed| unparsed.to_string())?;
+            match clause::select_consensus(index, graph, &alternatives) {
+                Ok((selection, _, readings)) => {
+                    agreed_readings = readings;
+                    vec![selection]
+                }
+                Err(readings) => {
+                    let mut reply = Reply::unknown(
+                        question,
+                        format!("competing readings: {}", readings.join("; ")),
+                    );
+                    reply.notes.push(
+                        "the reader answers only when the plausible readings agree".to_string(),
+                    );
+                    return Ok(reply);
+                }
+            }
+        }
+        None => clauses
+            .iter()
             .map(|clause| compile(clause, index, graph, wordnet))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|unparsed| unparsed.to_string())?,
@@ -1330,7 +1354,7 @@ fn intersection(
             proof: event.id.clone(),
         });
     }
-    Ok(Reply::new(
+    let mut reply = Reply::new(
         question,
         Verdict::Entities {
             plan: selections
@@ -1340,7 +1364,13 @@ fn intersection(
             rows: out,
             both: multiple.then(|| common.iter().map(|id| display(index, id)).collect()),
         },
-    ))
+    );
+    if agreed_readings > 1 {
+        reply.notes.push(format!(
+            "{agreed_readings} plausible readings agreed on the answer"
+        ));
+    }
+    Ok(reply)
 }
 
 /// `what were the most ...` names a theme the index does not carry.

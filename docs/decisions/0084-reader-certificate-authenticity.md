@@ -57,7 +57,7 @@ Measured:
 | Dune discovery, 191 pp | 1,094 | 166,599 B | 204 ms | 4.49 s |
 
 The discovery rebuild includes the extractor run (the graph build); the
-certificate is 0.72× the 231,903 B `events.tsv`. Full gate: **368 tests**,
+certificate is 0.72× the 231,903 B `events.tsv`. Full gate: **369 tests**,
 daily 25/25, agent 32/32 citations, 0 false confirmations.
 
 ## Residual

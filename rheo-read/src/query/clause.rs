@@ -432,6 +432,239 @@ pub fn entity_match_matrix(
     Ok(None)
 }
 
+/// Every entity mention outside the relative clause, with the possessive flag.
+pub fn entity_matches_matrix(
+    tokens: &[String],
+    aliases: &[(String, Vec<String>)],
+    kind: usize,
+) -> Result<Vec<(String, usize, usize, bool)>, Unparsed> {
+    let (_, possessive) = normalize_possessives(tokens);
+    let spans = entity_spans(tokens, aliases)?;
+    let mut out = Vec::new();
+    for (id, start, length) in &spans {
+        if inside_relative(tokens, *start, kind) {
+            continue;
+        }
+        let last = start + length - 1;
+        out.push((id.clone(), *start, *start + *length, possessive[last]));
+    }
+    if out.is_empty()
+        && let Some((id, _, _)) = spans.first()
+    {
+        return Err(Unparsed::Relative(id.clone()));
+    }
+    Ok(out)
+}
+
+fn preposition_before(tokens: &[String], start: usize) -> bool {
+    start > 0
+        && matches!(
+            tokens[start - 1].as_str(),
+            "about"
+                | "with"
+                | "to"
+                | "for"
+                | "from"
+                | "by"
+                | "of"
+                | "in"
+                | "on"
+                | "at"
+                | "into"
+                | "through"
+        )
+}
+
+fn push_unique(out: &mut Vec<Selection>, selection: Selection) {
+    if !out.iter().any(|seen| {
+        seen.kind == selection.kind
+            && seen.mention == selection.mention
+            && seen.answer == selection.answer
+            && seen.passive == selection.passive
+    }) {
+        out.push(selection);
+    }
+}
+
+/// Every plausible reading of an event question. The single-shot `compile`
+/// commits to one kind, one entity, and one slot; this keeps the alternatives
+/// so the consensus gate can abstain when they disagree.
+pub fn compile_alternatives(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Result<Vec<Selection>, Unparsed> {
+    let tokens = tokenize(&question.to_lowercase());
+    if tokens.is_empty() {
+        return Err(Unparsed::Empty);
+    }
+    if tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "not" | "never" | "no" | "without" | "cannot"
+        ) || token.contains("n't")
+    }) {
+        return Err(Unparsed::Negation);
+    }
+    let aliases = aliases(index);
+    let by = tokens.iter().position(|token| token == "by");
+    let kinds = kinds_of_question(&tokens, graph, wordnet);
+    if kinds.is_empty() {
+        return Err(Unparsed::NoKind(unknown_word(&tokens, wordnet)));
+    }
+    let top = kinds[0].2;
+    let who_question = tokens
+        .first()
+        .is_some_and(|token| matches!(token.as_str(), "who" | "whom" | "whose"));
+    let mut out = Vec::new();
+    for (kind_position, kind, _) in kinds.into_iter().filter(|(_, _, score)| *score == top) {
+        let passive = tokens[..kind_position].iter().any(|token| {
+            matches!(
+                token.as_str(),
+                "was" | "were" | "is" | "are" | "been" | "being"
+            )
+        });
+        let spans = entity_matches_matrix(&tokens, &aliases, kind_position)?;
+        let mut viable: Vec<(String, usize, usize)> = Vec::new();
+        let mut possessive_here: Option<(String, usize)> = None;
+        for (id, start, end, possessive) in spans {
+            if possessive {
+                if possessive_here.is_none() {
+                    possessive_here = Some((id, end));
+                }
+                continue;
+            }
+            viable.push((id, start, end));
+        }
+        if viable.is_empty() {
+            if let Some((id, end)) = &possessive_here {
+                return Err(Unparsed::Possessive {
+                    possessor: display(index, id),
+                    head: tokens.get(*end).cloned().unwrap_or_default(),
+                });
+            }
+            if let Some(pronoun) = subject_pronoun(&tokens[..kind_position]) {
+                return Err(Unparsed::Pronoun(pronoun));
+            }
+            let answer = answer_slot(None, by, kind_position, passive);
+            if who_question && answer == Slot::Subject {
+                let trailing: Vec<&str> = tokens[kind_position + 1..]
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|token| !trailing_word(token))
+                    .collect();
+                if !trailing.is_empty() {
+                    return Err(Unparsed::NoEntity(trailing.join(" ")));
+                }
+            }
+            push_unique(
+                &mut out,
+                Selection {
+                    kind,
+                    mention: None,
+                    answer,
+                    passive,
+                },
+            );
+            continue;
+        }
+        let primary = &viable[0];
+        let mut candidates = vec![primary.clone()];
+        if primary.1 < kind_position {
+            if let Some(after) = viable
+                .iter()
+                .filter(|(_, start, _)| *start >= kind_position)
+                .min_by_key(|(_, start, _)| *start)
+                && !preposition_before(&tokens, after.1)
+            {
+                candidates.push(after.clone());
+            }
+        } else if let Some(before) = viable
+            .iter()
+            .filter(|(_, _, end)| *end <= kind_position)
+            .max_by_key(|(_, start, _)| *start)
+            && !preposition_before(&tokens, before.1)
+        {
+            candidates.push(before.clone());
+        }
+        for (id, start, _) in candidates {
+            let answer = answer_slot(Some(start), by, kind_position, passive);
+            push_unique(
+                &mut out,
+                Selection {
+                    kind: kind.clone(),
+                    mention: Some((id, answer.other())),
+                    answer,
+                    passive,
+                },
+            );
+        }
+    }
+    if out.is_empty() {
+        return Err(Unparsed::NoEntity(
+            tokens
+                .iter()
+                .filter(|token| !is_question_word(token))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" "),
+        ));
+    }
+    Ok(out)
+}
+
+/// The answer only when every non-empty reading selects the same answer slot
+/// and the same entities. A disagreement is a refusal, not a coin flip.
+pub fn select_consensus<'a>(
+    index: &IndexReport,
+    graph: &'a GraphReport,
+    selections: &[Selection],
+) -> Result<(Selection, Vec<&'a EventRow>, usize), Vec<String>> {
+    let mut readings: Vec<(Selection, Vec<&'a EventRow>, BTreeSet<String>)> = Vec::new();
+    for selection in selections {
+        let events = select(graph, selection);
+        let answers: BTreeSet<String> = events
+            .iter()
+            .filter_map(|event| event.roles.get(selection.answer.role()).cloned())
+            .collect();
+        if !answers.is_empty() {
+            readings.push((selection.clone(), events, answers));
+        }
+    }
+    if readings.is_empty() {
+        return Ok((selections[0].clone(), Vec::new(), selections.len()));
+    }
+    let (first_selection, _, first_answers) = &readings[0];
+    let agree = readings.iter().all(|(selection, _, answers)| {
+        selection.answer == first_selection.answer && answers == first_answers
+    });
+    if !agree {
+        let readings = readings
+            .iter()
+            .map(|(selection, _, answers)| {
+                let mention = selection
+                    .mention
+                    .as_ref()
+                    .map(|(id, slot)| format!("{} as {}", display(index, id), slot.role()))
+                    .unwrap_or_else(|| "no mention".to_string());
+                let answers = answers
+                    .iter()
+                    .map(|id| display(index, id))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{} with {mention} -> {answers}", selection.kind)
+            })
+            .collect();
+        return Err(readings);
+    }
+    let best = readings
+        .into_iter()
+        .max_by_key(|(_, events, _)| events.len())
+        .expect("a non-empty reading");
+    Ok((best.0, best.1, selections.len()))
+}
+
 pub fn display(index: &IndexReport, id: &str) -> String {
     index
         .entities
@@ -580,7 +813,20 @@ pub fn kind_of_question(
     graph: &GraphReport,
     wordnet: &WordNet,
 ) -> Option<(usize, String)> {
-    let mut found: Option<(usize, i32, String)> = None;
+    kinds_of_question(tokens, graph, wordnet)
+        .into_iter()
+        .next()
+        .map(|(position, kind, _)| (position, kind))
+}
+
+/// Every attested matrix-kind candidate, best score first. A tie is a real
+/// ambiguity the single-shot `kind_of_question` used to hide.
+pub fn kinds_of_question(
+    tokens: &[String],
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Vec<(usize, String, i32)> {
+    let mut found: BTreeMap<String, (usize, i32)> = BTreeMap::new();
     for (position, token) in tokens.iter().enumerate() {
         if is_question_word(token) {
             continue;
@@ -623,11 +869,19 @@ pub fn kind_of_question(
         if wordnet.verb_forms().contains(token) {
             score += 1;
         }
-        if found.as_ref().is_none_or(|(_, best, _)| score >= *best) {
-            found = Some((position, score, lemma));
+        let entry = found.entry(lemma).or_insert((position, score));
+        if score > entry.1 || (score == entry.1 && position > entry.0) {
+            *entry = (position, score);
         }
     }
-    found.map(|(position, _, lemma)| (position, lemma))
+    let mut out: Vec<(usize, String, i32)> = found
+        .into_iter()
+        .map(|(kind, (position, score))| (position, kind, score))
+        .collect();
+    // Preserve the old single-shot choice: highest score, then the later
+    // position. The consensus gate consumes the whole top group.
+    out.sort_by(|left, right| right.2.cmp(&left.2).then(right.0.cmp(&left.0)));
+    out
 }
 
 pub fn is_question_word(token: &str) -> bool {

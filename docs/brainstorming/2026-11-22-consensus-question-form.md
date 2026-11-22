@@ -161,6 +161,21 @@ consensus gate; the model stays a hypothesis.
 - [ ] Multilingual plan: a 20-prompt gold for one language; the form must be
       language-neutral; per-language predicate frames.
 
+## Result (`0087`)
+
+The first slice is in at the `Selection` level: top-score kinds, the primary and
+opposite-side entities, and a no-mention form only when no entity is present.
+The gate answers only when every non-empty reading selects the same answer slot
+and the same entities.
+
+- Dune 30/30 and held-out 31/46 unchanged; 0 false answers.
+- 3 ambiguous prompts the single parse answered now return `unknown` with the
+  competing readings; 4 controls still answer.
+- 369 tests; daily 25/25; agent 32/32 citations, 0 false confirmations.
+
+The full `QuestionForm`/`Binding`, the language packs, and the model tie-breaker
+remain.
+
 ## Falsifier
 
 - The consensus gate abstains on questions the deterministic parser answers

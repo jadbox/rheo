@@ -1341,6 +1341,17 @@ would not fix it. The 46-prompt held-out gold on Atiyoga and HTML5 is
 mostly evidence/definition selection, identity, and morphology, not the four
 rules (`0086`).
 
+**Consensus gate (`0087`).** A `who`/intersection event question compiles into
+every plausible `Selection`: the top-score kinds, the primary entity outside a
+relative clause, and the nearest entity on the opposite side of the verb when it
+is not the object of a preposition. The reader answers only when every non-empty
+reading selects the same answer slot and the same entities; a disagreement is
+`unknown` with the competing readings. Dune 30/30 and held-out 31/46 are
+unchanged; 3 ambiguous prompts that the single parse answered now abstain, and 4
+controls still answer. A single parse no longer commits silently on that path.
+Counts, first, yes/no, and comparison still use one parse; an event-set consensus
+there is the next slice.
+
 
 Output is a proof tree with spans:
 
