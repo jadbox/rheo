@@ -98,6 +98,33 @@ hint: attested kinds: summarize, mother, view, body, character; I answer who, di
 `refused` means the question is outside the fragment — negation, division by
 zero, an ambiguous name — and says why.
 
+### A question with structure
+
+The question parser is deterministic and refuses rather than guess:
+
+```text
+$ ./rheo ask children-of-dune.pdf "Who did Stilgar tell to kill Agarves?"
+unknown: no attested tell event for stilgar
+
+$ ./rheo ask children-of-dune.pdf "Stilgar killed Agarves. Who did he serve?"
+refused: no attested event kind for `serve`
+```
+
+- A multi-sentence prompt answers its **last interrogative**; the earlier
+  sentence is context, not a second question.
+- A verb under `to` or inside a relative clause is not the matrix predicate.
+  `tell to kill` selects `tell`.
+- A mention inside a relative clause is not the matrix subject or object; if
+  none is outside, the question refuses.
+- A possessive names the possessor, not the head noun: `Jessica's mother`
+  refuses because `mother` is not an entity.
+- Coordinated entities in one slot are checked separately and cited separately.
+  A joint or reciprocal claim refuses; the role table is single-valued.
+- A subject pronoun needs an antecedent in its own sentence.
+
+The 30-prompt Dune clause gold is **30/30 exact, 0 false answers**. A
+non-answer that prints rows is a false answer, not a near miss.
+
 ### What the document holds
 
 ```text
@@ -116,6 +143,13 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
   measurement and remain lab controls.
 - **Summaries.** No generated prose. A claim is a row with a span.
 - **Guess.** An unmapped term refuses; an unsupported shape refuses with a hint.
+- **Merge a short name.** `Gurney` is a near miss for `Gurney Halleck`; the
+  reader refuses with a suggestion rather than merging. Identity is provenance,
+  not a prefix.
+- **Resolve a pronoun across sentences.** `Who did he serve?` refuses; the
+  antecedent is a separate model decision.
+- **Represent joint agency.** A coordinated subject is checked separately, not
+  upgraded to one joint event.
 
 Those are boundaries, not gaps to be filled by a fluent model.
 
@@ -161,11 +195,16 @@ geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decis
 - **A certificate is checked, not trusted.** `.rheom` carries the closure and its
   hashes; `check` verifies every step, support, tier, interval, and root without
   re-running it.
+- **Every answer row has a proof.** `ask --cert` writes a `reader 1`
+  certificate; `check-reader --text` verifies the page, quote, and role entity.
+  `--rebuild` re-derives the profile or reader facts, so a resealed role swap
+  fails.
 
 ## CLI
 
 ```text
 rheo-llm ask <document> "<question>"   cited answer over a document
+rheo-llm check-reader <cert> --text    verify a reader certificate
 rheo-llm pdf <document>                page-marked text (poppler, Tesseract)
 rheo-llm <file.rhl> -p "<query>"       ground query with a proof
 rheo-llm rheom / check                 write and verify a certificate
@@ -174,8 +213,8 @@ rheo-llm plan / fold                   action planning, fold view
 ```
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--chapter N`,
-`--pages A-B`, `--explain`, `--refresh`, and `--discover`. `./rheo` is the
-short alias for `./rheo-llm`.
+`--pages A-B`, `--explain`, `--refresh`, `--cert`, and `--discover`. `./rheo`
+is the short alias for `./rheo-llm`.
 
 A question can be scoped to the document's own structure:
 
@@ -280,12 +319,15 @@ from here; see [`AGENTS.md`](./AGENTS.md).
 cargo test                                     # quick loop
 RHEO_REQUIRE_INPUTS=1 cargo test --workspace   # the gate: a missing corpus fails
 scripts/daily-trial.sh                         # first-command trial over local books
+python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured; the current suite is **329 tests**, and every gold test
-skips when its corpus is absent, so a gate run uses the strict form. The corpus,
-the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
-recorded numbers are in [`tasks.md`](./tasks.md).
+Every gate is measured. The current suite is **367 tests**; the reader golds are
+a 48-row role gold (patient 0.98, exact 0.96) and a 30-prompt clause gold (30/30
+exact, 0 false answers). Every gold test skips when its corpus is absent, so a
+gate run uses the strict form. The corpus, the tiers, and each gold are in
+[`docs/testing.md`](./docs/testing.md); the recorded numbers are in
+[`tasks.md`](./tasks.md).
 
 ## License
 

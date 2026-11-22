@@ -54,11 +54,31 @@ Only the hardest mathematical or algorithmic problems; always `#high`, never
 `docs/philosophy.md`, and the relevant source. Three questions maximum.
 Advisory only. For a second opinion or extra eyes, use Hydrogen.
 
+## Rule before model
+
+When a surface failure looks syntactic, try the narrow deterministic rule first.
+The prompt-clause work is the template: last interrogative, matrix verb,
+possessive head, coordinated entities. It removed three false answers in ten
+prompts; the 30-prompt Dune gold is 30/30 exact with 0 false answers, no model.
+
+A model parser is justified only by a **measured residual class** that the rules
+cannot remove after a real attempt. Then it is opt-in, with the same gold plus a
+held-out set, and the gate stays exact. Use Perplexity to survey the parser,
+coreference, and SRL landscape when that trigger fires; reproduce any claimed
+accuracy in a local fixture before calling it evidence. Hand-roll the gate, use
+a model for structure, never for truth.
+
 ## Evidence rule
 
 Report closure exactness, certificate check, abstention, citation precision,
 p50/p95/p99, ingest/retract time, and peak RSS together. Name the corpus, the
 machine, and the percentile. No aggregate score that hides a failing partition.
+
+For reader answers, report the gold size, exact status/ids, and the
+**false-answer count**. A non-answer that prints rows is a false answer; a
+refusal is not a miss. Name the residual class (short-name admission,
+coreference, joint agency, three-entity coordination) instead of folding it into
+an aggregate.
 
 **Corpus rule:** every feature runs on the gold corpus. Synthetic fixtures are
 allowed and encouraged; telemetry is a teacher, not a dependency. A result that
