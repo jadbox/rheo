@@ -51,6 +51,7 @@ struct Options {
     pages: Option<String>,
     against: Option<String>,
     cert: Option<String>,
+    what_if: Option<String>,
 }
 
 impl Options {
@@ -216,7 +217,10 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     }
     // A multi-sentence prompt answers its last interrogative. The general
     // reader owns that rule; the profile plan reads one question.
-    if options.as_of.is_none() && has_multiple_sentences(options.question()) {
+    if options.what_if.is_some()
+        || looks_counterfactual(options.question())
+        || (options.as_of.is_none() && has_multiple_sentences(options.question()))
+    {
         return ask_discover(&discovery_args(options));
     }
     let text = load_document(
@@ -547,6 +551,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut pages: Option<String> = None;
     let mut against: Option<String> = None;
     let mut cert: Option<String> = None;
+    let mut what_if: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -664,6 +669,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--what-if" => {
+                what_if = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--what-if` requires `<id>=false` or `auto`".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
@@ -727,7 +740,26 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         pages,
         against,
         cert,
+        what_if,
     })
+}
+
+/// A counterfactual prompt must go to the discovery reader; the profile plan
+/// answers one declarative question and cannot retract a row.
+fn looks_counterfactual(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    let starts = [
+        "what if ",
+        "if ",
+        "suppose ",
+        "supposing ",
+        "had ",
+        "without ",
+    ]
+    .iter()
+    .any(|cue| lower.starts_with(cue));
+    let negated = lower.contains(" not ") || lower.contains("n't") || lower.contains(" never ");
+    starts && (negated || lower.starts_with("without "))
 }
 
 fn push_positional(
@@ -1340,6 +1372,10 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--pages".to_string());
         args.push(pages.clone());
     }
+    if let Some(what_if) = &options.what_if {
+        args.push("--what-if".to_string());
+        args.push(what_if.clone());
+    }
     if let Some(cert) = &options.cert {
         args.push("--cert".to_string());
         args.push(cert.clone());
@@ -1352,6 +1388,7 @@ fn discovery_args(options: &Options) -> Vec<String> {
 const VALUE_FLAGS: &[&str] = &[
     "--cache",
     "--cache-dir",
+    "--what-if",
     "--wordnet",
     "--verbnet",
     "--roster",
@@ -1732,6 +1769,8 @@ Options:
       --section N.M      Ask only within detected section N.M (discovery)
       --pages A-B        Ask only within a page range (discovery)
   -p, --question Q       Ask another question in the same invocation
+      --what-if A        Retract `<event-id>=false` or derive `auto` from an
+                         `if/suppose/had/without` prompt
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --lexicon FILE     Lexicon for claims mode (.rhl input)

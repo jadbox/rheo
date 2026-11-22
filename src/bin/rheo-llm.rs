@@ -1498,6 +1498,7 @@ Options:
   --as-of <span> answer at a discourse span
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output; ask emits status, reason, and rows
+  --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
   --proof        include rendered proofs in JSON output
   --say          emit a cited sentence from a proven atom
   --lexicon      phrase lexicon for --say (requires --say)
@@ -1523,6 +1524,7 @@ Examples:
   ./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
   ./rheo-llm check /tmp/sign.rheom --json
   ./rheo-llm ask book.pdf "who are the main characters and who died by the end?"
+  ./rheo-llm ask book.txt "If Mipham had not summarized X, who would summarize it?"
   ./rheo-llm pdf book.pdf --first 14 --last 26 --out book.txt
   ./rheo-llm pdf book.pdf --first 1 --last 1 --out -   # text to stdout
 

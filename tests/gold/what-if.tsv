@@ -1,0 +1,16 @@
+# Counterfactual gold: explicit row retractions and prompt-derived forms.
+# Authored from the source, not from the reader's output. `what_if` is either
+# `<event-id>=false` or `auto` (derive the assumption from the prompt).
+# Columns: document	question	what_if	status	page	quote	changed
+corpora/text/dzogchen-atiyoga.txt	Who summarizes the Dzogpa Chenpo meditation?	e_summarize_86cb538da3709617=false	unknown	-	-	true
+corpora/text/dzogchen-atiyoga.txt	What does Mipham summarize?	e_summarize_86cb538da3709617=false	unknown	-	-	true
+dune	Who saw Alia?	e_see_bacd0dda313787af=false	answer	58	Duncan saw Alia	true
+dune	Who saw Alia?	e_see_459450e88ecb5c55=false	answer	12	saw Alia	true
+dune	Who did Leto see?	e_see_672660af731f6eec=false	unknown	-	-	true
+corpora/text/dzogchen-atiyoga.txt	If Mipham had not summarized the Dzogpa Chenpo meditation, who would summarize it?	auto	unknown	-	-	true
+corpora/text/dzogchen-atiyoga.txt	Suppose Mipham didn't summarize the Dzogpa Chenpo meditation; who would summarize the Dzogpa Chenpo meditation?	auto	unknown	-	-	true
+corpora/text/dzogchen-atiyoga.txt	Had Mipham not summarized the Dzogpa Chenpo meditation, who would summarize it?	auto	unknown	-	-	true
+corpora/text/dzogchen-atiyoga.txt	What if Mipham had not summarized the Dzogpa Chenpo meditation? Who would summarize it?	auto	unknown	-	-	true
+dune	If Duncan had not seen Alia, who would see Alia?	auto	answer	12	saw Alia	true
+dune	Suppose Jessica had not seen Alia, who would see Alia?	auto	answer	58	Duncan saw Alia	true
+corpora/text/dzogchen-atiyoga.txt	Without Mipham, who summarizes the Dzogpa Chenpo meditation?	auto	unknown	-	-	true

@@ -170,9 +170,9 @@ wedge an LLM cannot copy: a checked what-if over the same ledger.
       definitions; 0 false.
 - [x] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
       mention in yes/no. Held-out 43/46 -> 46/46; no new false.
-- [ ] P1.5d Counterfactual surface: `ask --what-if`, retracted closure, changed
-      answers, branch certificate. Gate: a 10-query counterfactual gold, every
-      change certified, 0 unsupported changes.
+- [x] P1.5d Counterfactual surface: `ask --what-if` plus prompt-derived
+      `if`/`suppose`/`had`/`what if`/`without`; retracted row, changed answers,
+      branch certificate. 12-row gold, 12 changed, 0 unsupported (`0095`).
 - [ ] P2 parser: deferred. Trigger: a measured syntax residual after P1.5, or
       held-out stuck at 45/46 with a parser-only class.
 

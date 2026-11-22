@@ -21,7 +21,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 17;
+const READER_VERSION: u32 = 18;
 
 fn main() -> ExitCode {
     match run() {
@@ -50,6 +50,7 @@ fn run() -> Result<ExitCode, String> {
     let mut json_mode = false;
     let mut explain_mode = false;
     let mut question = None;
+    let mut what_if: Option<String> = None;
     let mut cache = None;
     let mut patterns_mode = false;
     let mut review_mode = false;
@@ -154,6 +155,14 @@ fn run() -> Result<ExitCode, String> {
                 question = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--question` requires text".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--what-if" => {
+                what_if = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--what-if` requires `<id>=false` or `auto`".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -459,6 +468,90 @@ fn run() -> Result<ExitCode, String> {
                 return Ok(ExitCode::from(1));
             }
         };
+        if let Some(assumption) = &what_if {
+            if assumption == "auto" {
+                match query::what_if_prompt(
+                    &question,
+                    &report,
+                    &graph,
+                    &wordnet,
+                    scope.clone(),
+                    &text,
+                ) {
+                    Ok(Some(report)) => {
+                        print_what_if(&report, json_mode, document_hash);
+                        return Ok(if report.after.status == "answer" {
+                            ExitCode::SUCCESS
+                        } else {
+                            ExitCode::from(1)
+                        });
+                    }
+                    Ok(None) => {
+                        return Err(
+                            "`--what-if auto` found no counterfactual in the prompt".to_string()
+                        );
+                    }
+                    Err(message) => {
+                        if json_mode {
+                            println!(
+                                "{}",
+                                serde_json::json!({
+                                    "question": question,
+                                    "status": "unknown",
+                                    "reason": message,
+                                    "rows": [],
+                                })
+                            );
+                        } else {
+                            println!("unknown: {message}");
+                        }
+                        return Ok(ExitCode::from(1));
+                    }
+                }
+            }
+            let report = query::what_if_with_text(
+                &question,
+                &report,
+                &graph,
+                &wordnet,
+                scope.clone(),
+                &text,
+                assumption,
+            )?;
+            print_what_if(&report, json_mode, document_hash);
+            return Ok(if report.after.status == "answer" {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            });
+        }
+        match query::what_if_prompt(&question, &report, &graph, &wordnet, scope.clone(), &text) {
+            Ok(Some(report)) => {
+                print_what_if(&report, json_mode, document_hash);
+                return Ok(if report.after.status == "answer" {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                });
+            }
+            Ok(None) => {}
+            Err(message) => {
+                if json_mode {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "question": question,
+                            "status": "unknown",
+                            "reason": message,
+                            "rows": [],
+                        })
+                    );
+                } else {
+                    println!("unknown: {message}");
+                }
+                return Ok(ExitCode::from(1));
+            }
+        }
         let reply = match query::reply_with_text(
             &question,
             &report,
@@ -802,6 +895,54 @@ fn resolve_scope(
     }
     let (start, end, label) = scope::intersect(&resolved)?;
     Ok(Some(query::Scope { start, end, label }))
+}
+
+fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u64) {
+    if json_mode {
+        let view = |answer: &query::AnswerView| {
+            serde_json::json!({
+                "status": answer.status,
+                "reason": answer.reason,
+                "rows": answer.rows.iter().map(|row| {
+                    serde_json::json!({
+                        "page": row.page,
+                        "quote": row.quote,
+                        "id": row.id,
+                        "proof": row.proof,
+                    })
+                }).collect::<Vec<_>>(),
+            })
+        };
+        println!(
+            "{}",
+            serde_json::json!({
+                "question": report.original,
+                "status": report.after.status,
+                "reason": report.after.reason,
+                "answer": report.after.status,
+                "rows": report.after.rows.iter().map(|row| {
+                    serde_json::json!({
+                        "page": row.page,
+                        "quote": row.quote,
+                        "id": row.id,
+                        "proof": row.proof,
+                    })
+                }).collect::<Vec<_>>(),
+                "what_if": {
+                    "assumption": report.assumption,
+                    "main_question": report.question,
+                    "retracted": report.retracted,
+                    "changed": report.changed,
+                    "before": view(&report.before),
+                    "after": view(&report.after),
+                    "certificate": report.certificate,
+                },
+                "document_hash": format!("{document_hash:016x}"),
+            })
+        );
+    } else {
+        print!("{report}");
+    }
 }
 
 fn print_help() {

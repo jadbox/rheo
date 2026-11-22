@@ -129,8 +129,8 @@ On the who/intersection path, the reader answers only when the **plausible
 readings agree**. If two readings select different facts, it returns `unknown`
 with the competing readings; a single parse no longer commits silently. The
 Dune 30 and held-out 46 golds are unchanged; 3 ambiguous prompts now abstain and
-4 controls still answer (`0087`). Counts, first, yes/no, and comparison still
-use one parse; applying the gate there is next.
+4 controls still answer (`0087`). Counts and first compare event sets; yes/no
+and comparison refuse a top-kind tie (`0092`).
 
 ### What the document holds
 
@@ -143,6 +143,23 @@ claims: 8
 kinds: summarize (4), mother (2), view (2), body (1), character (1), …
 shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N, divided by/times/plus/minus
 ```
+
+### What if
+
+```text
+$ ./rheo-llm ask book.txt "If Mipham had not summarized the Dzogpa Chenpo meditation, who would summarize it?"
+what-if: Mipham had not summarized the Dzogpa Chenpo meditation
+retracted: e_summarize_86cb538da3709617
+before: answer (p46)
+after: unknown: no attested summarize event for dzogpa_chenpo
+changed: true
+branch: 760890b2cc3471ee
+```
+
+The explicit form is `--what-if <event-or-claim-id>=false`. `if`, `suppose`,
+`had`, `what if`, and `without` prompts derive the retraction; the branch is the
+ledger minus that row, and the certificate hashes the assumption and both
+answers (`0095`).
 
 ## What it will not do
 
@@ -160,8 +177,9 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
 - **Claim general prose coverage.** Three golds are measured, not a proof: the
   held-out 46 is **46/46 (1.00)** (31/46 before the hyphen normalization and
   P1.4; `0088`, `0090`, `0094`) and the blind Rust definition gold is **20/20**
-  (`0093`, `0094`). The open work is the checked `--what-if` surface, then an
-  opt-in UD parser only if a syntax residual appears. See
+  (`0093`, `0094`). The checked `--what-if` surface is in (`0095`); the open
+  work is a fourth unseen document, then an opt-in UD parser only if a syntax
+  residual appears. See
   [`0086`](./docs/decisions/0086-heldout-generalization.md).
 
 Those are boundaries, not gaps to be filled by a fluent model.
@@ -350,7 +368,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **374 tests**; the reader golds are
+Every gate is measured. The current suite is **378 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

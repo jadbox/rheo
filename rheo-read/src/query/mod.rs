@@ -7,10 +7,12 @@
 pub mod clause;
 pub mod numeric;
 mod reply;
+pub mod whatif;
 
 pub use reply::{
     Definition, EntityRow, EntityView, Evidence, Group, Reply, Row, Scope, Value, Verdict, Witness,
 };
+pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
 use crate::graph::{EventRow as AdmittedEvent, GraphReport};
 use crate::index::IndexReport;

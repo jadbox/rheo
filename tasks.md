@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 374 tests, strict-green; daily 25/25; agent 33/33 citations,
+deterministic path. 378 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -60,10 +60,15 @@ The field is a derived `FieldReport` over `IndexReport` + `GraphReport` +
       definitions; 0 false.
 - [x] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
       mention in yes/no; held-out 43/46 -> 46/46; no new false.
-- [ ] P1.5d `ask --what-if <atom>=false`: retracted closure, changed answers,
-      branch certificate; gate a 10-query counterfactual gold, 0 unsupported
-      changes.
+- [x] P1.5d `ask --what-if <row>=false` and prompt-derived `if`/`suppose`/
+      `had`/`what if`/`without` forms: retracted row, changed answers, branch
+      certificate; 12-row gold, 12 changed, 0 unsupported (`0095`).
 - [ ] P2 parser: deferred. Trigger: a measured syntax residual after P1.5.
+- [ ] P1.6 Reader → reasoner branch bridge: map the ledger to `BranchDelta` for
+      arbitrary ground-atom retraction and a `.rheom` branch certificate; the
+      row-level what-if (`0095`) is the measured first slice.
+- [ ] A fourth unseen-document gold before any parser: the 46/46 and 20/20 are
+      three golds, not general prose coverage.
 
 **Falsifier:** the field moves no gold row; a field row lacks a span/proof; the
 field needs a manual sync hook; a counterfactual changes a fact without a branch

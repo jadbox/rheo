@@ -1362,6 +1362,19 @@ gZhi): Its essence ... is ...`), and `X's Y` requires X before Y in the defining
 sentence. The held-out 46 is **46/46 (1.00)**, the blind Rust gold is **20/20
 (1.00)**, Dune is 30/30, 0 false.
 
+**Counterfactual surface (`0095`).** `ask --what-if <row>=false` retracts one
+attested event or claim and re-answers. A prompt can derive the row:
+`If Mipham had not summarized X, who would summarize it?`, `Suppose ... didn't
+...`, `Had ... not ...`, `What if ...? Who ...`, and `Without Mipham, who ...`.
+The assumption entities and the surface verb select the attested events (through
+`cues::forms`, with the same phrase rule as the field); `it`/`them` in the main
+question resolves only to the patient of the retracted event. The branch is the
+ledger minus the row; the certificate is FNV-1a over the document hash, the
+assumption, the retracted ids, and both answer views. The 12-row gold changes
+every row with 0 unsupported changes. This is row-level retraction; arbitrary
+ground-atom retraction with a `.rheom` branch is the reader → reasoner bridge,
+not this slice.
+
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a
 relative clause, and the nearest entity on the opposite side of the verb when it
