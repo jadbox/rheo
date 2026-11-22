@@ -49,7 +49,9 @@ pub fn reply_scoped(
     flag: Option<Scope>,
 ) -> Result<Reply, String> {
     let extracted = scope::extract(&tokenize(&question.to_lowercase()));
-    if extracted.comparison {
+    // A comparison needs exactly two scopes. `remain` in `how many remain
+    // events` is then an ordinary kind, not a comparison.
+    if extracted.comparison && extracted.cues.len() == 2 {
         return comparison(question, &extracted, index, graph, wordnet);
     }
     let requested = extracted
@@ -81,7 +83,7 @@ pub fn reply_scoped(
         }
         None => graph,
     };
-    let text = extracted.question;
+    let text = extracted.raw_question;
     // A plain question keeps its original case, so a capitalised unknown name
     // still refuses. A scoped question is checked on the cleaned text, where
     // the scope phrase (and its capitals) is gone.
@@ -112,10 +114,88 @@ pub fn reply_scoped(
         Shape::Intersection => intersection(&text, index, graph, wordnet),
     }?;
     let mut reply = attach_hint(reply, graph);
-    reply.question = question.to_string();
-    if let Some(scope) = chosen {
+    // Every answer names its page boundary. A comparison carries its two
+    // scopes in the verdict; everything else is scoped or whole-document.
+    if !matches!(reply.verdict, Verdict::Comparison { .. }) {
+        let last_page = graph
+            .admitted()
+            .map(|event| event.page)
+            .max()
+            .unwrap_or(index.pages);
+        let scope = chosen.unwrap_or(Scope {
+            start: 1,
+            end: last_page,
+            label: "whole document".to_string(),
+        });
         reply = reply.at(scope);
     }
+    // The temporal caveat follows the declared profile of the answered kind.
+    if matches!(
+        reply.verdict,
+        Verdict::Witness(_)
+            | Verdict::First { .. }
+            | Verdict::Count { .. }
+            | Verdict::Threshold { .. }
+            | Verdict::Most { .. }
+            | Verdict::Entities { .. }
+    ) && let Some((_, kind)) = clause::kind_of_question(&tokens, graph, wordnet)
+    {
+        reply
+            .notes
+            .push(crate::schema::temporal(&kind).caveat().to_string());
+    }
+    // Later activity: the same entity after the answered row, inside the scope.
+    // Worded as activity, never as recovery.
+    let mut later = Vec::new();
+    let mut seen: BTreeSet<(String, usize, String)> = BTreeSet::new();
+    for evidence in reply.rows() {
+        let Some(id) = evidence.id.as_deref() else {
+            continue;
+        };
+        let Some(event) = graph.admitted().find(|event| event.id == id) else {
+            continue;
+        };
+        for entity in event.roles.values() {
+            for next in graph.admitted().filter(|next| {
+                next.page > evidence.page && next.roles.values().any(|value| value == entity)
+            }) {
+                if seen.insert((entity.clone(), next.page, next.kind.clone())) {
+                    later.push(format!(
+                        "later activity: {} — p{} ({})",
+                        display(index, entity),
+                        next.page,
+                        next.kind
+                    ));
+                }
+                if later.len() >= 5 {
+                    break;
+                }
+            }
+            if later.len() >= 5 {
+                break;
+            }
+        }
+        if later.len() >= 5 {
+            break;
+        }
+    }
+    reply.notes.extend(later);
+
+    // A term or category answer is the set the cue admits. A later case that
+    // is not labelled this way is outside the set, not a contradiction.
+    // A named entity (capitalised label) is a particular; a common-noun label
+    // is a term whose set is the cue's. A definition is always a term answer.
+    let term_answer = match &reply.verdict {
+        Verdict::Definition { .. } => true,
+        Verdict::Known(view) => !view.label.chars().next().is_some_and(char::is_uppercase),
+        _ => false,
+    };
+    if term_answer {
+        reply.notes.push(
+            "the set is what the cue admits; a case not labelled this way is outside".to_string(),
+        );
+    }
+    reply.question = question.to_string();
     Ok(reply)
 }
 
@@ -744,6 +824,7 @@ fn intersection(
                 .iter()
                 .map(|(role, value)| (role.clone(), display(index, value)))
                 .collect(),
+            id: event.id.clone(),
             proof: format!(
                 "{}({}), event_page({}, {}), event_quote({}, \"{}\"), {}({}, {})",
                 event.kind,

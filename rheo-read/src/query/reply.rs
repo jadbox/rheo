@@ -96,7 +96,7 @@ impl Reply {
                 .map(|row| Evidence {
                     page: row.page,
                     quote: row.sentence.clone(),
-                    id: None,
+                    id: Some(row.id.clone()),
                     proof: Some(row.proof.clone()),
                 })
                 .collect(),
@@ -295,6 +295,8 @@ pub struct EntityRow {
     pub page: usize,
     pub sentence: String,
     pub roles: Vec<(String, String)>,
+    /// The event this row projects; `proof` is its rendered atom list.
+    pub id: String,
     pub proof: String,
 }
 
@@ -325,16 +327,20 @@ impl fmt::Display for Reply {
         if self.verdict.headed() {
             writeln!(formatter, "question: {}", self.question)?;
         }
-        if let Some(scope) = &self.scope {
+        write!(formatter, "{}", self.verdict)?;
+        for note in &self.notes {
+            writeln!(formatter, "note: {note}")?;
+        }
+        // The whole document is the default; print a scope only when it was
+        // asked for. The JSON always carries it.
+        if let Some(scope) = &self.scope
+            && scope.label != "whole document"
+        {
             writeln!(
                 formatter,
                 "scope: {} (p{}–p{})",
                 scope.label, scope.start, scope.end
             )?;
-        }
-        write!(formatter, "{}", self.verdict)?;
-        for note in &self.notes {
-            writeln!(formatter, "note: {note}")?;
         }
         if let Some(hint) = &self.hint {
             writeln!(formatter, "hint: {hint}")?;

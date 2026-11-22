@@ -154,6 +154,9 @@ struct Answer<'a> {
     entities: &'a [Entity],
     entity_rows: &'a [EntityRow],
     event_rows: &'a [EventRow],
+    /// Every admitted relation event in scope, not only the asked ones. Used
+    /// for later activity; rendering still filters by the query's relation.
+    later_rows: &'a [EventRow],
     candidates: &'a [Candidate],
     scope: &'a Scope,
     validation: Option<&'a str>,
@@ -257,6 +260,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .collect();
 
     let mut event_rows = Vec::new();
+    let mut later_rows = Vec::new();
     let mut refused = Vec::new();
     let mut out_of_scope = 0usize;
     if !event_types.is_empty() {
@@ -289,6 +293,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
                 evidence: event.quote.clone(),
             });
         }
+        let verified_candidates = candidates.clone();
         candidates.extend(event_candidates(
             &pages,
             &alias_index,
@@ -303,7 +308,20 @@ fn ask_one(options: &Options) -> Result<u8, String> {
             end_page,
             &event_types,
         );
+        let all_event_types: Vec<String> = profile
+            .relations
+            .iter()
+            .map(|relation| relation.id.clone())
+            .collect();
+        let (all_admitted, _, _) = gate_events(
+            verified_candidates,
+            &attestations,
+            scenes.as_deref(),
+            end_page,
+            &all_event_types,
+        );
         event_rows = admitted;
+        later_rows = all_admitted;
         refused = refused_candidates;
         out_of_scope = scope_refused;
     }
@@ -373,6 +391,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         entities: &entities,
         entity_rows,
         event_rows: &event_rows,
+        later_rows: &later_rows,
         candidates: &refused,
         scope: &scope,
         validation: validation.as_deref(),
@@ -2447,6 +2466,42 @@ fn entity_display(entities: &[Entity], id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+/// The same answer entity in a later event, inside the scope. Worded as
+/// activity: a mention is not a recovery and is not claimed as one.
+fn later_activity(
+    rows: &[EventRow],
+    selected: &[&EventRow],
+    query: &RelationQuery,
+    scope: &Scope,
+    entities: &[Entity],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for event in selected {
+        let Some(entity) = event.roles.get(&query.role) else {
+            continue;
+        };
+        for next in rows.iter().filter(|row| {
+            row.page > event.page
+                && row.page <= scope.end_page
+                && row.roles.values().any(|value| value == entity)
+        }) {
+            if seen.insert((entity.clone(), next.page, next.event.clone())) {
+                out.push(format!(
+                    "later activity: {} — p{} ({})",
+                    entity_display(entities, entity),
+                    next.page,
+                    next.event
+                ));
+            }
+            if out.len() >= 5 {
+                return out;
+            }
+        }
+    }
+    out
+}
+
 fn selected_events<'a>(
     rows: &'a [EventRow],
     query: &RelationQuery,
@@ -2470,6 +2525,7 @@ fn print_text(answer: &Answer<'_>) {
     let entities = answer.entities;
     let entity_rows = answer.entity_rows;
     let event_rows = answer.event_rows;
+    let later_rows = answer.later_rows;
     let candidates = answer.candidates;
     let scope = answer.scope;
     let has_entities = queries.iter().any(|query| matches!(query, Query::Entities));
@@ -2539,7 +2595,7 @@ fn print_text(answer: &Answer<'_>) {
         if selected.is_empty() {
             println!("  (no attestations)");
         }
-        for row in selected {
+        for row in &selected {
             let Some(entity) = row.roles.get(&query.role) else {
                 continue;
             };
@@ -2567,6 +2623,9 @@ fn print_text(answer: &Answer<'_>) {
                 row.quote,
                 roles
             );
+        }
+        for later in later_activity(later_rows, &selected, query, scope, entities) {
+            println!("    {later}");
         }
     }
 
@@ -2630,6 +2689,9 @@ fn print_text(answer: &Answer<'_>) {
     println!(
         "  - a row is an attested event at its page, not a permanent state; a later recovery, return, or reversal would be a separate event and is not excluded."
     );
+    println!(
+        "  - the set is what the declared cue admits; a case not labelled this way is outside."
+    );
     println!("  - scope is through {scope_label}; later pages are out of scope.");
     if let Some(status) = answer.validation {
         println!("\nvalidation: {status}");
@@ -2666,6 +2728,7 @@ fn print_json(answer: &Answer<'_>) {
     let entities = answer.entities;
     let entity_rows = answer.entity_rows;
     let event_rows = answer.event_rows;
+    let later_rows = answer.later_rows;
     let candidates = answer.candidates;
     let scope = answer.scope;
     let entities_json = entity_rows
@@ -2807,7 +2870,25 @@ fn print_json(answer: &Answer<'_>) {
             ("value", Json::Null),
             ("threshold", Json::Null),
             ("comparison", Json::Null),
-            ("notes", Json::Array(Vec::new())),
+            (
+                "notes",
+                Json::Array(
+                    queries
+                        .iter()
+                        .filter_map(|query| match query {
+                            Query::Relation(query) => Some(query),
+                            Query::Entities => None,
+                        })
+                        .flat_map(|query| {
+                            let selected = selected_events(event_rows, query, scope);
+                            later_activity(later_rows, &selected, query, scope, entities)
+                                .into_iter()
+                                .map(Json::string)
+                                .collect::<Vec<_>>()
+                        })
+                        .collect()
+                )
+            ),
             ("rows", Json::Array(rows)),
             ("profile", Json::string(&profile.title)),
             ("entity_label", Json::string(&profile.entity_label)),
@@ -2855,6 +2936,7 @@ fn print_json(answer: &Answer<'_>) {
                     )),
                     Json::string("relation coverage is the admitted subset; absence is not evidence of absence."),
                     Json::string("a row is an attested event at its page, not a permanent state; a later recovery, return, or reversal would be a separate event and is not excluded."),
+                    Json::string("the set is what the declared cue admits; a case not labelled this way is outside."),
                     Json::string("pages after the scope are out of scope."),
                 ]),
             ),

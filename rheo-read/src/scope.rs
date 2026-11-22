@@ -22,12 +22,16 @@ pub struct Extracted {
     pub comparison: bool,
     /// The question with the scope phrases and comparison cue removed.
     pub question: String,
+    /// The question with the scope phrases removed, comparison words kept.
+    /// `how many remain events` is a question about a kind, not a comparison.
+    pub raw_question: String,
 }
 
 pub fn extract(tokens: &[String]) -> Extracted {
     let mut cues = Vec::new();
     let mut comparison = false;
     let mut kept = Vec::new();
+    let mut kept_all = Vec::new();
     let mut index = 0;
     while index < tokens.len() {
         if let Some((cue, used)) = parse_cue(tokens, index) {
@@ -36,6 +40,7 @@ pub fn extract(tokens: &[String]) -> Extracted {
             continue;
         }
         let token = tokens[index].as_str();
+        kept_all.push(token.to_string());
         if matches!(
             token,
             "same"
@@ -61,6 +66,7 @@ pub fn extract(tokens: &[String]) -> Extracted {
         cues,
         comparison,
         question: kept.join(" "),
+        raw_question: kept_all.join(" "),
     }
 }
 

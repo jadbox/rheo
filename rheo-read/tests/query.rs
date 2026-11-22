@@ -91,6 +91,17 @@ fn query_answers_without_a_profile() {
 
     let what = query::ask("What is process?", &index, &graph, &wordnet).expect("what");
     assert!(what.contains("primitive notion"), "{what}");
+    assert!(
+        what.contains("the set is what the cue admits"),
+        "a term answer carries the closure note: {what}"
+    );
+
+    let person = query::ask("Who is Alia?", &index, &graph, &wordnet).expect("person");
+    assert!(person.contains("Alia"), "{person}");
+    assert!(
+        !person.contains("the set is what the cue admits"),
+        "a named entity does not carry the term note: {person}"
+    );
 
     // An article before the term is not part of it.
     let articled = query::ask("What is the process?", &index, &graph, &wordnet).expect("articled");
@@ -190,7 +201,7 @@ fn a_chapter_scope_limits_the_ledger() {
     let (all, code) = run(&[]);
     assert_eq!(code, Some(0), "{all}");
     assert_eq!(all["count"], 3, "{all}");
-    assert_eq!(all["scope"], serde_json::Value::Null, "{all}");
+    assert_eq!(all["scope"]["label"], "whole document", "{all}");
 
     let (second, code) = run(&["--chapter", "2"]);
     assert_eq!(code, Some(0), "{second}");
@@ -264,6 +275,45 @@ fn scope_cues_in_the_question_and_a_comparison() {
     let (missing, code) = run("how many kill events in chapter 9");
     assert_eq!(code, Some(1), "{missing}");
     assert_eq!(missing["status"], "refused", "{missing}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn later_activity_is_listed_not_called_recovery() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("rheo-later-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    let text = "=== page 1 ===\nAlia was possessed by Baron Harkonnen.\n\u{c}=== page 2 ===\nStilgar killed Alia.\n";
+    fs::write(dir.join("book.txt"), text).expect("text");
+    fs::write(
+        dir.join("characters.tsv"),
+        "alia\tAlia\tAlia\nstilgar\tStilgar\tStilgar\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n",
+    )
+    .expect("roster");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+        .arg("--ask")
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .arg("--question")
+        .arg("who was possessed?")
+        .arg("--roster")
+        .arg(dir.join("characters.tsv"))
+        .arg("--wordnet")
+        .arg(&wordnet_dir)
+        .arg("--cache")
+        .arg(dir.join("cache"))
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("later activity: Alia — p2 (kill)"),
+        "{stdout}"
+    );
+    assert!(!stdout.to_lowercase().contains("recovered"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

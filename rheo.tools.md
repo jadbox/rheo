@@ -87,14 +87,17 @@ Fields:
 - `count` — a proven count for count questions; `null` otherwise.
 - `rows` — `[{page, quote, id, proof}]`; empty unless `status` is `answer`.
   `id` and `proof` may be `null`.
-- `scope` — present always: `null` or `{start, end, label}`. A profiled
-  document adds `end_page`/`end_scope`; ignore them.
+- `scope` — present always: `{start, end, label}`. An unscoped answer is
+  `label: "whole document"`; a comparison is the exception and carries `left`/
+  `right` in `comparison` (`scope` may be `null`). A profiled document adds
+  `end_page`/`end_scope`; ignore them.
 - `comparison` — present only for a comparison: `{left, right, shared, same}`,
   each side `{start, end, label}`. `rows` then carry the differing rows.
 - `value` — present only after arithmetic: `{expression, num, den}` (exact
   rational; no floats).
 - `threshold` — present only for a threshold: `{compare, limit, holds}`.
-- `notes` — arithmetic notes (`unparsed arithmetic cue`).
+- `notes` — qualification lines: the temporal caveat, the closure line, later
+  activity for the answer's entities, and `unparsed arithmetic cue`.
 - `answer` — the human transcript. **Never parse it.**
 
 ## Question shapes it answers

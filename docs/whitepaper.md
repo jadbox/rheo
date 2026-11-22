@@ -1207,7 +1207,10 @@ the grammar answers. A scope is read from the question (`on page 50`, `in chapte
 only from explicit `Chapter N` headings, sections from dotted `N.M` headings; a
 document without them refuses the scope. Two scopes and a comparison cue
 (`remain the same`, `differ`) compare the attested sets by canonical atom and
-report `same` or `differs` with both citations.
+report `same` or `differs` with both citations. Every answer carries its
+qualifications: the temporal caveat of its kind (event, state, process), the
+closure line for a term rather than a named entity, and later activity for the
+answer's entities — never called a recovery.
 Every `unknown:` carries a deterministic `hint:` — attested kinds by frequency
 and the supported shapes, never a fuzzy match. The PDF text and the ledger are
 cached under content hashes; an *answer* is not cached, because a cut through

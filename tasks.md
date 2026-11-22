@@ -18,33 +18,44 @@ match, closure, temporal profile, later activity, boundary. Counterfactuals are
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Plan state:** 344 tests, strict-green. Daily path and agent contract done
+**Plan state:** 346 tests, strict-green. Daily path and agent contract done
 (`0067`, `0072`); structure and scope done (`0073`, `0075`); kind admission done
 (`0076`). The document-reference refusal is implemented, uncommitted.
 
 ## Order
 
-1. **Closure for class/term questions.** When the answered subject is a term or
+1. **Closure for class/term questions** — when the answered subject is a term or
    category rather than a named entity, add: “these are the rows the cue admits;
-   a later case not so labelled is outside”. Consumer: “when did world wars
-   end?” and any class question. Gate: a fixture where the cue admits two rows
-   and a third case uses a different label; the third is not counted and the
-   caveat names the boundary.
-2. **Later activity.** For each entity in an answer, list later events or
-   mentions inside the scope as `later activity: pN (kind)`, worded as activity,
-   never recovery. Consumer: Duncan Idaho returns; any recurrence. Gate: a
-   corpus with a return; the answer lists the later span and does not say
-   “recovered”. Trigger to build: the first corpus with a verified recurrence.
-3. **Temporal profile in the schema.** Declare `event | state | process` per
-   kind in `schema.rs`; derive the persistence caveat instead of printing
-   generic prose. `death` is an event, `alive` a state, `end` an event whose
-   effect is a state. Gate: the caveat matches the declared profile for three
-   kinds; an undeclared profile refuses the caveat.
-4. **Interval state model.** `dead(X)` begins at the death event and ends at an
-   attested `alive(X)`; a state change is an interval boundary, not a
-   contradiction (`0044`). Consumer: a corpus that asserts a return. Gate:
-   alive/dead intervals in the certificate; retraction restores the state hash.
-   Trigger: item 2 finds a return in a real corpus.
+   a later case not so labelled is outside”. One sentence, both paths.
+   *Done:* discovery `Definition`/concept answers carry the note; the profile
+   caveats and JSON carry it for every relation. Gate: a definition answer and a
+   concept-entity answer each print it; a named-entity answer does not.
+2. **Later activity** — for each entity in the answer, list later events or
+   mentions in scope as `later activity: pN (kind)`. *Done:* both paths, over the
+   scoped graph (discovery) and all admitted relation events (profile). Dune:
+   `who was possessed?` → `later activity: Alia — p185 (death)`. Gate: the
+   possession/kill fixture lists p2; “recovered” never appears.
+3. **Temporal profile in the schema** — declare `event | state | process` per
+   kind, so the caveat is derived, not generic prose. `death` is an event;
+   `alive` is a state; “end” is an event whose effect is a state. *Done:*
+   `schema::temporal` + `Temporal::caveat`; `alive`/`dead` states, `depend`/
+   `support` processes, undeclared defaults to event. Gate:
+   `temporal_profiles_are_declared`; the event caveat prints.
+4. **Interval state model** — only when a corpus demands finality: `dead(X)` from
+   the death event, `alive(X)` ending it. The engine already supports this
+   (`0044`); the profiles do not encode it. Trigger: a corpus that asserts a
+   **return**, not merely later activity. Dune has later activity, not a return,
+   so this stays deferred.
+
+5. **QA pass over useful user queries** — fiction and non-fiction, varying
+   complexity: who/what/count/threshold/scope/comparison/entity/definition, over
+   a novel, a technical book, a physics scan, and a philosophy book. Record each
+   query, the answer, and whether it is satisfactory (exact or honestly
+   refused). Improve the CLI where the shape is reasonable but the answer is not:
+   a profile that cannot answer a shape should fall back to discovery rather than
+   refuse. Gate: a QA ledger with no unsatisfied-reasonable query; every
+   unsupported query refuses with a reason. Falsifier: a natural question
+   answered wrongly, or refused where the document attests it.
 
 Each item ships alone and can be dropped.
 

@@ -83,6 +83,8 @@ pub const EVENT_KINDS: &[&str] = &[
     "follow",
     "lead",
     "show",
+    "alive",
+    "dead",
     "summarize",
     "explain",
     "mention",
@@ -129,6 +131,43 @@ pub const EVENT_KINDS: &[&str] = &[
     "map",
 ];
 
+/// How a kind behaves over the discourse order. `Event` is punctual; `State`
+/// holds over an interval; `Process` has extent. The profile decides the caveat,
+/// not a sentence repeated for every question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Temporal {
+    Event,
+    State,
+    Process,
+}
+
+pub fn temporal(kind: &str) -> Temporal {
+    match kind {
+        // States: attested where cited; a change is a separate fact.
+        "alive" | "dead" | "remain" | "hold" | "own" | "contain" | "belong" | "know"
+        | "believe" | "love" | "hate" | "fear" | "want" | "wish" => Temporal::State,
+        // Processes: attested, but their extent is not stated.
+        "depend" | "support" | "relate" | "connect" | "involve" | "consist" | "lead" | "follow" => {
+            Temporal::Process
+        }
+        _ => Temporal::Event,
+    }
+}
+
+impl Temporal {
+    pub fn caveat(self) -> &'static str {
+        match self {
+            Temporal::Event => {
+                "each row is an attested event at its page; persistence is a separate claim"
+            }
+            Temporal::State => {
+                "each row is an attested state where cited; an unstated change is not excluded"
+            }
+            Temporal::Process => "each row is an attested process; its extent is not stated",
+        }
+    }
+}
+
 /// The declared kinds. A document may extend the set with `RHEO_KINDS`, and a
 /// refusal names the extension.
 pub fn default_kinds() -> BTreeSet<String> {
@@ -152,5 +191,16 @@ mod tests {
         assert!(!kinds.contains("out"), "a particle is not a kind");
         assert!(!kinds.contains("house"), "a noun is not a kind");
         assert!(kinds.len() < 200, "{}", kinds.len());
+    }
+
+    #[test]
+    fn temporal_profiles_are_declared() {
+        assert_eq!(temporal("kill"), Temporal::Event);
+        assert_eq!(temporal("alive"), Temporal::State);
+        assert_eq!(temporal("depend"), Temporal::Process);
+        assert_eq!(temporal("unheard_of"), Temporal::Event, "default is event");
+        assert!(Temporal::Event.caveat().contains("event"));
+        assert!(Temporal::State.caveat().contains("state"));
+        assert!(Temporal::Process.caveat().contains("process"));
     }
 }
