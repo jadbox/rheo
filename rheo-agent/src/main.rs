@@ -6,6 +6,7 @@
 
 mod intent;
 
+use rheo_math::lp::{self, Constraint, Model, Relation, Sense, Term, VariableSpec};
 use rheo_reason::plan::{Catalog, Observation, Plan};
 use rheo_reason::trace::{ObservedEffect, Trace, TraceStep};
 use rheo_reason::{evaluate, parse_program};
@@ -24,8 +25,10 @@ Usage:
   rheo-agent run  <catalog.rhl> --goal <name> --root <dir> --yes [--max-depth <n>]
   rheo-agent ask  \"<request>\" --root <dir> [--yes] [--max-depth <n>] [--trace <file>]
   rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> [--action <name>] [--name <project>] [--goal <name>]]
+  rheo-agent solve <model.json> [--json]
 
-`run` and `ask` execute only with --yes, in the given root directory."
+`solve` takes a declared LP/MILP model and returns a checked solution and a
+certificate. `run` and `ask` execute only with --yes, in the given root directory."
     );
 }
 
@@ -440,6 +443,9 @@ fn run() -> Result<ExitCode, String> {
     if mode == "learn" {
         return learn_command(&args[1..]);
     }
+    if mode == "solve" {
+        return solve_command(&args[1..]);
+    }
     if mode != "plan" && mode != "run" && mode != "ask" {
         return Err(format!("unknown command `{mode}`"));
     }
@@ -583,5 +589,194 @@ fn run() -> Result<ExitCode, String> {
     } else {
         println!("plan invalid: predicted effects were not observed");
         Ok(ExitCode::from(2))
+    }
+}
+
+fn solve_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut path: Option<String> = None;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown solve option `{value}`"));
+            }
+            value => {
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`solve` expects a JSON model".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&input).map_err(|error| format!("{path}: {error}"))?;
+    let model = parse_model(&value)?;
+    let solution = lp::solve(&model).map_err(|error| error.to_string())?;
+    if json {
+        let values: serde_json::Map<String, serde_json::Value> = model
+            .variables
+            .iter()
+            .zip(&solution.values)
+            .map(|(spec, value)| (spec.name.clone(), serde_json::json!(value)))
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "optimal",
+                "sense": match model.sense { Sense::Maximize => "max", Sense::Minimize => "min" },
+                "objective": solution.objective,
+                "values": values,
+                "integer": solution.integer,
+                "tolerance": solution.tolerance,
+                "certificate": solution.certificate,
+            })
+        );
+    } else {
+        println!("status: optimal");
+        println!("objective: {}", solution.objective);
+        for (spec, value) in model.variables.iter().zip(&solution.values) {
+            println!("  {} = {value}", spec.name);
+        }
+        println!("certificate: {}", solution.certificate);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn parse_model(value: &serde_json::Value) -> Result<Model, String> {
+    let sense = match value.get("sense").and_then(|sense| sense.as_str()) {
+        Some("max" | "maximize") => Sense::Maximize,
+        Some("min" | "minimize") => Sense::Minimize,
+        _ => return Err("model `sense` must be `max` or `min`".to_string()),
+    };
+    let variables: Vec<VariableSpec> = value
+        .get("variables")
+        .and_then(|variables| variables.as_array())
+        .ok_or_else(|| "model needs a `variables` array".to_string())?
+        .iter()
+        .map(|variable| {
+            let name = variable
+                .get("name")
+                .and_then(|name| name.as_str())
+                .ok_or_else(|| "variable needs a `name`".to_string())?;
+            let min = variable
+                .get("min")
+                .and_then(|min| min.as_f64())
+                .unwrap_or(0.0);
+            let max = variable
+                .get("max")
+                .and_then(|max| max.as_f64())
+                .unwrap_or(f64::INFINITY);
+            let integer = variable
+                .get("integer")
+                .and_then(|integer| integer.as_bool())
+                .unwrap_or(false);
+            Ok(VariableSpec {
+                name: name.to_string(),
+                min,
+                max,
+                integer,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    let by_name: std::collections::BTreeMap<&str, usize> = variables
+        .iter()
+        .enumerate()
+        .map(|(at, spec)| (spec.name.as_str(), at))
+        .collect();
+    let terms = |value: &serde_json::Value| -> Result<Vec<Term>, String> {
+        value
+            .as_array()
+            .ok_or_else(|| "expected a term array".to_string())?
+            .iter()
+            .map(|term| {
+                let name = term
+                    .get("variable")
+                    .and_then(|name| name.as_str())
+                    .ok_or_else(|| "term needs a `variable`".to_string())?;
+                let variable = *by_name
+                    .get(name)
+                    .ok_or_else(|| format!("unknown variable `{name}`"))?;
+                let coefficient = term
+                    .get("coefficient")
+                    .and_then(|coefficient| coefficient.as_f64())
+                    .ok_or_else(|| "term needs a numeric `coefficient`".to_string())?;
+                Ok(Term::new(variable, coefficient))
+            })
+            .collect()
+    };
+    let objective = terms(
+        value
+            .get("objective")
+            .ok_or_else(|| "model needs an `objective`".to_string())?,
+    )?;
+    let constraints = value
+        .get("constraints")
+        .and_then(|constraints| constraints.as_array())
+        .ok_or_else(|| "model needs a `constraints` array".to_string())?
+        .iter()
+        .map(|constraint| {
+            let relation = match constraint
+                .get("relation")
+                .and_then(|relation| relation.as_str())
+            {
+                Some("<=" | "le") => Relation::Le,
+                Some(">=" | "ge") => Relation::Ge,
+                Some("==" | "=" | "eq") => Relation::Eq,
+                _ => return Err("constraint `relation` must be `<=`, `>=`, or `==`".to_string()),
+            };
+            let rhs = constraint
+                .get("rhs")
+                .and_then(|rhs| rhs.as_f64())
+                .ok_or_else(|| "constraint needs a numeric `rhs`".to_string())?;
+            Ok(Constraint {
+                terms: terms(
+                    constraint
+                        .get("terms")
+                        .ok_or_else(|| "constraint needs `terms`".to_string())?,
+                )?,
+                relation,
+                rhs,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Model {
+        sense,
+        variables,
+        objective,
+        constraints,
+    })
+}
+
+#[cfg(test)]
+mod solve_tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_solves_a_model() {
+        let value: serde_json::Value = serde_json::from_str(
+            r#"{
+                "sense": "max",
+                "variables": [
+                    {"name": "x", "min": 0, "max": 10},
+                    {"name": "y", "min": 0, "max": 10}
+                ],
+                "objective": [
+                    {"variable": "x", "coefficient": 3},
+                    {"variable": "y", "coefficient": 2}
+                ],
+                "constraints": [
+                    {"terms": [{"variable":"x","coefficient":1},{"variable":"y","coefficient":1}], "relation": "<=", "rhs": 4}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let model = parse_model(&value).expect("model");
+        let solution = lp::solve(&model).expect("optimal");
+        assert!((solution.objective - 12.0).abs() < 1e-6);
     }
 }

@@ -57,6 +57,11 @@ impl Reply {
         self
     }
 
+    /// The exact calculation, when the answer is arithmetic.
+    pub fn calculated(&self) -> Option<(&str, &str, &str)> {
+        self.verdict.calculated()
+    }
+
     /// The exact arithmetic behind a count, when the question asked for it.
     pub fn value(&self) -> Option<&Value> {
         match &self.verdict {
@@ -161,6 +166,7 @@ impl Reply {
                 .iter()
                 .flat_map(|group| group.proofs.iter().cloned())
                 .collect(),
+            Verdict::Calculated { .. } => Vec::new(),
             Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
         }
     }
@@ -230,6 +236,12 @@ pub enum Verdict {
         rows: Vec<EntityRow>,
         both: Option<Vec<String>>,
     },
+    /// An exact arithmetic answer; computed, not observed.
+    Calculated {
+        expression: String,
+        exact: String,
+        proof: String,
+    },
     /// A count, optionally after exact arithmetic.
     Count {
         count: u128,
@@ -292,6 +304,18 @@ impl Verdict {
     pub fn is_unknown(&self) -> bool {
         matches!(self, Verdict::Unknown(_))
     }
+    /// The exact calculation, when the answer is arithmetic.
+    pub fn calculated(&self) -> Option<(&str, &str, &str)> {
+        match self {
+            Verdict::Calculated {
+                expression,
+                exact,
+                proof,
+            } => Some((expression.as_str(), exact.as_str(), proof.as_str())),
+            _ => None,
+        }
+    }
+
     /// The count a numeric answer is built on, for machine readers.
     pub fn count(&self) -> Option<u128> {
         match self {
@@ -463,6 +487,15 @@ impl fmt::Display for Verdict {
                     writeln!(formatter, "in both: {}", both.join(", "))?;
                 }
                 Ok(())
+            }
+            Verdict::Calculated {
+                expression,
+                exact,
+                proof,
+            } => {
+                writeln!(formatter, "computed: {expression}")?;
+                writeln!(formatter, "exact: {exact}")?;
+                writeln!(formatter, "proof: {proof}")
             }
             Verdict::Count { count, value, rows } => {
                 writeln!(formatter, "count: {count}")?;

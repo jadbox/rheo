@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 387 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 396 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -46,7 +46,7 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
-## P1.7 Math and LP (crate in, wiring next)
+## P1.7 Math and LP (wired, `0097`)
 
 `rheo-math` is a workspace member with an exact `BigRational` core and an
 optional `good_lp` + `microlp` MILP layer. `good_lp` is MIT, `microlp` is
@@ -58,11 +58,14 @@ C toolchain. The crate has 9 tests; the workspace is 387. It is not wired into
       percentages; division by zero refuses.
 - [x] LP model and solve: bounds, constraints, integer variables, tolerance
       check, deterministic FNV-1a certificate.
-- [ ] 20-question calculation gold with exact answers, 0 false.
-- [ ] 10-model LP gold (transport, diet, budget, scheduling), 0 unsupported.
-- [ ] Wire `rheo-read` calculation questions; cite operands.
-- [ ] Wire `rheo-agent` make/plan reasoning; a plan is a solved model with a
-      certificate.
+- [x] 20-question calculation gold with exact answers, 0 false.
+- [x] 10-model LP gold (transport, diet, budget, scheduling), 0 unsupported.
+- [x] Wire `rheo-read` calculation questions; exact `Verdict::Calculated`
+      (`0097`).
+- [x] Wire `rheo-agent solve <model.json>`; a declared model returns a checked
+      solution and certificate (`0097`).
+- [ ] Wire the catalog/plan layer to an LP: actions have costs/resources; a plan
+      is a solved model with a certificate.
 
 **Falsifier:** a native/C or non-permissive dependency; a float presented as
 exact; a solution violating a bound; an unattested model.

@@ -161,6 +161,31 @@ The explicit form is `--what-if <event-or-claim-id>=false`. `if`, `suppose`,
 ledger minus that row, and the certificate hashes the assumption and both
 answers (`0095`).
 
+### Calculation and LP
+
+```text
+$ ./rheo-llm ask book.txt "What is 12% of 80?"
+computed: 12% * 80
+exact: 9.6
+proof: 12% * 80 = 9.6
+note: computed, not observed
+
+$ cargo run -p rheo-agent -- solve tests/gold/lp/transport.json
+status: optimal
+objective: 41
+  ax = 10
+  ay = 0
+  bx = 2
+  by = 13
+certificate: ...
+```
+
+Calculation is exact `BigRational`; `12% of 80` is `9.6`, not a float. The LP
+command takes a **declared** model (`max`/`min`, variables, objective,
+constraints), checks every bound within `1e-6`, returns integer values exactly,
+and certifies the model and solution. It does not extract a model from prose
+(`0096`, `0097`).
+
 ## What it will not do
 
 - **Retrieval.** “Where does it say X” has no default path; BM25/BFS lost the R4.1
@@ -178,8 +203,9 @@ answers (`0095`).
   held-out 46 is **46/46 (1.00)** (31/46 before the hyphen normalization and
   P1.4; `0088`, `0090`, `0094`) and the blind Rust definition gold is **20/20**
   (`0093`, `0094`). The checked `--what-if` surface is in (`0095`). `rheo-math` adds exact rational
-calculation and an optional pure-Rust MILP layer (`good_lp` + `microlp`,
-MIT/Apache-2.0), not yet wired (`0096`). The open
+calculation and a pure-Rust MILP layer (`good_lp` + `microlp`, MIT/Apache-2.0);
+`rheo-read` computes arithmetic exactly and `rheo-agent solve` solves a
+declared model (`0096`, `0097`). The open
   work is a fourth unseen document, then an opt-in UD parser only if a syntax
   residual appears. See
   [`0086`](./docs/decisions/0086-heldout-generalization.md).
@@ -370,7 +396,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **387 tests**; the reader golds are
+Every gate is measured. The current suite is **396 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

@@ -1,0 +1,21 @@
+{
+  "sense": "min",
+  "variables": [
+    {"name": "ax", "min": 0, "max": 10},
+    {"name": "ay", "min": 0, "max": 10},
+    {"name": "bx", "min": 0, "max": 15},
+    {"name": "by", "min": 0, "max": 15}
+  ],
+  "objective": [
+    {"variable": "ax", "coefficient": 2},
+    {"variable": "ay", "coefficient": 3},
+    {"variable": "bx", "coefficient": 4},
+    {"variable": "by", "coefficient": 1}
+  ],
+  "constraints": [
+    {"terms": [{"variable": "ax", "coefficient": 1}, {"variable": "ay", "coefficient": 1}], "relation": "<=", "rhs": 10},
+    {"terms": [{"variable": "bx", "coefficient": 1}, {"variable": "by", "coefficient": 1}], "relation": "<=", "rhs": 15},
+    {"terms": [{"variable": "ax", "coefficient": 1}, {"variable": "bx", "coefficient": 1}], "relation": "==", "rhs": 12},
+    {"terms": [{"variable": "ay", "coefficient": 1}, {"variable": "by", "coefficient": 1}], "relation": "==", "rhs": 13}
+  ]
+}

@@ -1,0 +1,23 @@
+# Exact calculation gold. `exact` uses the exact display: a terminating
+# decimal or a reduced fraction. No floating point.
+# question	exact
+What is 2 + 3 * 4?	14
+What is (2 + 3) * 4?	20
+What is 1/3 + 1/6?	0.5
+What is 12% of 80?	9.6
+What is 15 percent of 240?	36
+What is 3/4 of 200?	150
+What is 20% of 50?	10
+What is 100 - 12% of 100?	88
+What is 7 * 8 - 6 / 2?	53
+What is (10 + 5) / 3?	5
+What is 2.5 * 4?	10
+What is 1.5 + 2.25?	3.75
+What is 1000 / 8?	125
+What is 3/5 + 2/5?	1
+What is 50% * 50%?	0.25
+What is 0.1 + 0.2?	0.3
+What is -3 * -4?	12
+What is 1/7 + 2/7?	3/7
+What is 9 - 12/4?	6
+What is 10% + 20%?	0.3

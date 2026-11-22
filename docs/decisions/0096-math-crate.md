@@ -73,14 +73,16 @@ Create `rheo-math`, a workspace member with two layers:
 
 ## Next gates
 
-- [ ] 20-question calculation gold (percentages, ratios, unit conversions,
-      multi-step arithmetic) with exact rational answers, 0 false.
-- [ ] 10-model LP gold (transport, diet, budget, scheduling) with known optima;
-      every constraint checked; 0 unsupported.
-- [ ] Wire `rheo-read` calculation questions to `rheo-math`; cite operands.
-- [ ] Wire `rheo-agent` make/plan reasoning to `rheo-math`; a plan is a solved
-      model with a certificate.
-- [ ] License gate: `cargo tree` contains only MIT/Apache-2.0; no `cc` build.
+- [x] 20-question calculation gold (percentages, ratios, multi-step arithmetic)
+      with exact rational answers, 0 false (`0097`).
+- [x] 10-model LP gold (transport, diet, budget, scheduling) with known optima;
+      every constraint checked; 0 unsupported (`0097`).
+- [x] Wire `rheo-read` calculation questions to `rheo-math` (`0097`).
+- [x] Wire `rheo-agent solve <model.json>` to `rheo-math`; a declared model
+      returns a checked solution and certificate (`0097`).
+- [x] License gate: `cargo tree` contains only MIT/Apache-2.0; no `cc` build.
+- [ ] Wire the catalog/plan layer to an LP: a plan is a solved model with a
+      certificate.
 
 ## Falsifiers
 

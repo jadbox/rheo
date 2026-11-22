@@ -1383,8 +1383,13 @@ avoids `coin_cbc`). An LP answer is `Solved`, not `Observed`: the model comes
 from attested facts or a declared profile, the solution is checked against every
 bound and constraint within `1e-6`, integer variables are exact, and the
 certificate hashes the model, values, objective, and tolerance. Continuous
-values are never printed as exact. The crate is a workspace member with 9 tests;
-it is not yet wired into `rheo-read` or `rheo-agent`.
+values are never printed as exact. `rheo-read` normalizes a calculation question and returns
+`Verdict::Calculated { expression, exact, proof }`; a letter falls through to the
+document reader, and a malformed expression refuses. `rheo-agent solve
+<model.json>` takes a declared model, solves it, checks every bound and
+constraint within `1e-6`, and prints the values plus a certificate. The
+calculation gold is 20/20 exact; the LP gold is 10/10. Neither surface invents a
+model or an operand: the expression or the model is the source.
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a

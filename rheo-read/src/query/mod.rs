@@ -4,6 +4,7 @@
 //! fields the front-end serialises. A number is never a fact — it is a
 //! presentation of a count the engine already proved.
 
+pub mod calculation;
 pub mod clause;
 pub mod numeric;
 mod reply;
@@ -65,6 +66,9 @@ pub fn reply_with_text(
     flag: Option<Scope>,
     document: Option<&str>,
 ) -> Result<Reply, String> {
+    if let Some(reply) = calculation_reply(question) {
+        return Ok(reply);
+    }
     // A multi-sentence prompt answers its last interrogative, not the first
     // event. The earlier sentence is context the reader does not merge.
     let focus = last_interrogative(question).unwrap_or(question);
@@ -528,6 +532,27 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
 
 /// What this document's ledger holds, and what it can be asked. A projection
 /// of the same complex: counts and shapes, never prose.
+/// An exact calculation, when the question is arithmetic. `None` falls through
+/// to the document reader; a malformed expression refuses.
+pub fn calculation_reply(question: &str) -> Option<Reply> {
+    match calculation::parse(question) {
+        Ok(Some(calc)) => {
+            let mut reply = Reply::new(
+                question,
+                Verdict::Calculated {
+                    expression: calc.expression,
+                    exact: calc.exact,
+                    proof: calc.proof,
+                },
+            );
+            reply.notes.push("computed, not observed".to_string());
+            Some(reply)
+        }
+        Ok(None) => None,
+        Err(reason) => Some(Reply::refused(question, reason)),
+    }
+}
+
 pub fn overview(index: &IndexReport, graph: &GraphReport) -> String {
     let admitted: Vec<_> = graph.admitted().collect();
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
