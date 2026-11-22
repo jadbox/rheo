@@ -157,6 +157,18 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
 
 Those are boundaries, not gaps to be filled by a fluent model.
 
+## Two-tier structure (planned)
+
+The deterministic path is the default. A full install
+(`scripts/install.sh --with-parser`) can add a pinned UD sidecar; the command
+default is **`auto`** — use the parser when it is installed, hash-matched, and
+gated; otherwise fall back to the deterministic proposer. `--no-model` forces
+the deterministic path. The model proposes structure; the exact gate admits
+only source-attested facts, and the reader certificate records the parser hash.
+The base install stays model-free. UDPipe is the first candidate (C++/Rust,
+CoNLL-U, 70+ languages, no ONNX); multilingual is planned, not implemented.
+See [`2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md).
+
 ## The fragment
 
 Function-free Datalog with mandatory spans:

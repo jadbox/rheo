@@ -8,25 +8,29 @@
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
 **31/46 (0.67), 0 false answers**, target 0.90. The next active item is **P1:
-evidence/definition selection and identity**, then P2: an opt-in model structure
-layer. 368 tests, strict-green; daily 25/25; agent 32/32 citations, 0 false
-confirmations. The five items of the recurrence and closure ledger are done; the
-interval state model is implemented (`0080`). The three DisCoCirc probes are
-measured (`0079`): two dropped, one already satisfied. The 48-row Dune role gold
-and the deterministic NP/clause parser are in (`0081`): patient 0.98, exact
-0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is 30/30
-exact with 0 false answers. The held-out result is `0086`. The scientific Bohm
-QA is recorded (`0082`). The reader certificate is implemented (`0083`) and its
-authenticity is closed (`0084`): every answer row has a proof;
+evidence/definition selection and identity**, then P2: the two-tier proposer
+(UD sidecar). The design is accepted in
+[`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
+the command default is **`auto`** (opt-out when the parser is installed and
+gated), the base install stays model-free, and `--no-model` forces the
+deterministic path. 368 tests, strict-green; daily 25/25; agent 32/32 citations,
+0 false confirmations. The five items of the recurrence and closure ledger are
+done; the interval state model is implemented (`0080`). The three DisCoCirc
+probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
+role gold and the deterministic NP/clause parser are in (`0081`): patient 0.98,
+exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
+30/30 exact with 0 false answers. The held-out result is `0086`. The scientific
+Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
+its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
 ## Robustness: held-out generalization (measured, `0086`)
 
 **Question:** does the clause parser generalize beyond Dune, or is the 30/30 a
-self-graded exam? The meeting is
-[`docs/brainstorming/2026-11-22-robustness-next-phase.md`](./docs/brainstorming/2026-11-22-robustness-next-phase.md);
-the measurement and model-parser boundary are
-[`docs/decisions/0086-heldout-generalization.md`](./docs/decisions/0086-heldout-generalization.md).
+self-graded exam? The measurement is
+[`docs/decisions/0086-heldout-generalization.md`](./docs/decisions/0086-heldout-generalization.md);
+the two-tier/default design is
+[`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md).
 
 - [x] 29 Atiyoga + 17 HTML5 Cookbook prompts, authored from the source before
       running; status plus cited page/quote, not a Dune event id.
@@ -34,23 +38,36 @@ the measurement and model-parser boundary are
 - [x] Residual: evidence/definition selection 6, identity/short name 3,
       morphology 2, definition-term phrase 1, possessive/relative definition 2,
       query slot 1.
-- [ ] P1 deterministic: rank the defining passage, not the first mention;
-      normalize hyphenated compounds; a provenance short-name gate; reuse the
-      clause rules in the definition path; use the head noun for the slot.
-- [ ] P2 opt-in model structure layer, **no ONNX**: UDPipe first, then
-      spaCy/Stanza/SuPar. UD dependencies map to agent/patient; the gate still
-      admits. Record the parser hash in `reader 1`; measure on the same gold and
-      a multilingual gold.
-- [ ] P3 coreference only with a 100-pronoun gold at ≥ 0.95 and 0 wrong
+- [ ] P1.1 Definition/evidence selector: rank copula/appositive passages,
+      exclude TOC/index/headers; the defining sentence first.
+- [ ] P1.2 Hyphen normalization: `self-light` / `self light`,
+      `heat-assimilated` / `heat assimilated`; keep the surface.
+- [ ] P1.3 Identity short-name gate with provenance; one-mention names return a
+      labelled candidate mention, not a hard refusal; 0 false merges.
+- [ ] P1.4 Reuse the clause rules in the definition path; head-noun slot.
+- [ ] P2.0 `Proposal`/`Proposer` seam; the deterministic proposer is the first
+      implementation; no new dependency.
+- [ ] P2.1 UDPipe sidecar prototype, **no ONNX**; CoNLL-U/JSON lines; pinned
+      weights; shadow mode; measure held-out exact, p50/p95, peak RSS.
+- [ ] P2.2 Gate manifest `parser.gate = passed` keyed by model hash; `auto`
+      resolves to the model only when it matches; `--no-model` forces
+      deterministic. Base install model-free; `--with-parser` is opt-out.
+- [ ] P2.3 Certificate `parser <name> <version> <hash>`; `--rebuild` re-runs the
+      same parser and fails on a different one.
+- [ ] P3 multilingual plan only: language module, UD model per language,
+      per-language predicate frames, 20-prompt gold.
+- [ ] P4 coreference only with a 100-pronoun gold at ≥ 0.95 and 0 wrong
       bindings.
 
 **Gate:** P1 raises exact above the 0.60 regression floor on the same 46 rows
-without a false answer; P2 must change a gate on the held-out or multilingual
-gold or be deleted. The target is 0.90.
-**Falsifier:** P1 fixes fewer than half of the 15 misses; a parser sidecar
-changes no gate, or produces a false answer or a non-deterministic answer.
-**Losers:** a model parser alone; the first mention as the answer; a prefix
-short-name merge; ONNX; a hand-rolled full parser.
+without a false answer; P2 changes a gate on the held-out gold, and the `auto`
+path is enabled only with a matching gate manifest. The target is 0.90.
+**Falsifier:** P1 fixes fewer than half of the 15 misses; the parser changes no
+gate; a parser-proposed fact has no span; a resealed certificate passes with a
+different parser; the `auto` path violates the latency/RSS budget.
+**Losers:** a hard model dependency in the base install; default-on before the
+gate; a model parser alone; the first mention as the answer; a prefix short-name
+merge; ONNX; a hand-rolled full parser; a second ontology.
 
 ## Proof-carrying reader (done, `0083`)
 
@@ -83,12 +100,15 @@ roster/lexicon/profile settings, and there is no signature.
 
 ## Deferred
 
-- **Same-prompt pronoun resolution** (P3): trigger is a frequent coreference
+- **Same-prompt pronoun resolution** (P4): trigger is a frequent coreference
   residual in the held-out gold; its own pronoun gold, gate ≥ 0.95 and 0 wrong
   bindings. The 0.45 resolver in `0079` is the warning.
-- **Opt-in model parser**: now P2, not deferred. Stage A evidence/identity comes
-  first; the parser is measured on the same 46-prompt gold and a multilingual
-  gold, and deleted if it changes no gate.
+- **Multilingual** (P3): planned only; language module, UD model per language,
+  per-language predicate frames; 20-prompt gold. No implementation now.
+- **Two-tier proposer** (P2): the design is accepted; the base install stays
+  model-free, `auto` uses a pinned/gated sidecar when installed, `--no-model`
+  is the escape. The parser is measured on the same 46-prompt gold and deleted
+  if it changes no gate.
 
 ## What was worth borrowing (DisCoCirc; measured, not adopted)
 
