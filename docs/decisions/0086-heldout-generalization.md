@@ -101,11 +101,27 @@ structure, never truth.
 
 | option | runtime | license | fit |
 |---|---|---|---|
-| **UDPipe** | C++, `udpipe-rs` | MPL-2.0 models | 70+ languages, CoNLL-U, no ONNX. **Recommended first multilingual prototype.** |
+| **UDPipe** | C++, `udpipe-rs` | code MIT; models CC BY-NC-SA 4.0 | 70+ languages, CoNLL-U, no ONNX. **Recommended first multilingual prototype**; use the smaller UDPipe 1 model. |
 | **spaCy** | Python/Thinc | MIT | fast CPU, many languages, easiest sidecar; ClearNLP-style deps, not UD. Good English prototype. |
 | **Stanza** | PyTorch | Apache-2.0 | true UD, 70+ languages; heavier, no ONNX needed. |
 | **SuPar** | PyTorch | MIT | high UD accuracy; biaffine; no ONNX needed. |
 | **Trankit** | PyTorch | Apache-2.0 | multilingual UD; alternative. |
+
+**Size and redistribution.** UDPipe 1 UD 2.5 English models are roughly
+**8–19 MB** per language (the English EWT model is about 15–16 MB; the full
+61-language archive is about 1.1 GB). UDPipe 2 UD 2.17 is much heavier: the full
+archive is **8.82 GB** because the models use multilingual BERT/RobeCzech
+embeddings; the English model is tens of MB. The UDPipe 1 and 2 model files are
+**CC BY-NC-SA 4.0** (non-commercial, share-alike); the code is MIT/MPL-2.0, the
+models are separate. A CC BY-NC-SA model cannot be relicensed under this
+project's MIT/Apache license.
+
+**Do not commit a model to git.** Use `scripts/fetch-parser.sh` to download one
+language (English UD 2.5, ~15 MB) into `training/parsers/` (git-ignored), verify
+a pinned SHA-256, and print the model license. `scripts/install.sh --with-parser`
+calls it; the base install stays model-free. The full archive is never bundled.
+If commercial use is required, use a permissively licensed model or train one;
+do not ship a CC BY-NC-SA model in a release that implies MIT/Apache.
 
 **Do not use ONNX.** Run the chosen library's native runtime. Some libraries
 can export ONNX; choose the native path.

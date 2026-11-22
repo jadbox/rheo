@@ -20,9 +20,18 @@ what must the proposer/gate boundary be for that to be lawful?
 - The certificate is `reader 1` with `config discovery|profile` and a text hash;
   `--rebuild` re-runs the profile/reader extraction. A proposer changes the
   facts, so it must be recorded.
-- The parser options without ONNX: UDPipe (C++/`udpipe-rs`, MPL-2.0 models,
-  70+ languages, CoNLL-U), spaCy (Thinc, MIT), Stanza/SuPar/Trankit (PyTorch).
-  UDPipe is the lowest-friction multilingual sidecar.
+- The parser options without ONNX: UDPipe (C++/`udpipe-rs`, code MIT, models
+  CC BY-NC-SA 4.0, CoNLL-U), spaCy (Thinc, MIT), Stanza/SuPar/Trankit
+  (PyTorch). UDPipe is the lowest-friction sidecar, but its models are not
+  permissively licensed.
+- **Model size and license (checked 2026-11-22).** UDPipe 1 UD 2.5 English
+  models are roughly **8–19 MB** per language (the English EWT model is about
+  15–16 MB; the full 61-language archive is about 1.1 GB). UDPipe 2 UD 2.17 is
+  much heavier: the full archive is **8.82 GB** because the models use
+  multilingual BERT/RobeCzech embeddings; the English model is tens of MB. Both
+  UDPipe 1 and UDPipe 2 model files are **CC BY-NC-SA 4.0** (non-commercial,
+  share-alike); the code license is separate. A CC BY-NC-SA model cannot be
+  relicensed under this project’s MIT/Apache license.
 - The evidence selector is a consumer now; a `Proposer` trait with no model
   implementation would be an abstraction without a consumer.
 
@@ -145,7 +154,9 @@ implementation in this phase.
       dependency.
 - [ ] P2.1 UDPipe sidecar prototype (no ONNX): CoNLL-U/JSON lines, pinned
       weights, shadow mode; measure proposal accuracy, held-out exact, p50/p95,
-      peak RSS.
+      peak RSS. Use the UDPipe 1 English UD 2.5 model (~15 MB, CC BY-NC-SA 4.0);
+      download it into `training/parsers/` (git-ignored) with a pinned SHA-256,
+      never commit it.
 - [ ] P2.2 Gate manifest: `parser.gate = passed` keyed by model hash; `auto`
       resolves to the model only when it matches; `--no-model` forces
       deterministic.

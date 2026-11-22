@@ -48,7 +48,10 @@ the two-tier/default design is
 - [ ] P2.0 `Proposal`/`Proposer` seam; the deterministic proposer is the first
       implementation; no new dependency.
 - [ ] P2.1 UDPipe sidecar prototype, **no ONNX**; CoNLL-U/JSON lines; pinned
-      weights; shadow mode; measure held-out exact, p50/p95, peak RSS.
+      weights; shadow mode; measure held-out exact, p50/p95, peak RSS. Use the
+      UDPipe 1 English UD 2.5 model (~15 MB, **CC BY-NC-SA 4.0**), downloaded
+      into `training/parsers/` (git-ignored) with a pinned SHA-256; never commit
+      it. The base install stays model-free.
 - [ ] P2.2 Gate manifest `parser.gate = passed` keyed by model hash; `auto`
       resolves to the model only when it matches; `--no-model` forces
       deterministic. Base install model-free; `--with-parser` is opt-out.

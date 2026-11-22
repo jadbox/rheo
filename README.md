@@ -165,9 +165,12 @@ default is **`auto`** — use the parser when it is installed, hash-matched, and
 gated; otherwise fall back to the deterministic proposer. `--no-model` forces
 the deterministic path. The model proposes structure; the exact gate admits
 only source-attested facts, and the reader certificate records the parser hash.
-The base install stays model-free. UDPipe is the first candidate (C++/Rust,
-CoNLL-U, 70+ languages, no ONNX); multilingual is planned, not implemented.
-See [`2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md).
+The base install stays model-free. UDPipe 1 is the first candidate (C++/Rust,
+CoNLL-U, 70+ languages, no ONNX); its English UD 2.5 model is ~15 MB and
+**CC BY-NC-SA 4.0**, downloaded on install, never committed. UDPipe 2 is the
+accuracy opt-in (tens of MB per language; the full archive is 8.82 GB).
+Multilingual is planned, not implemented. See
+[`2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md).
 
 ## The fragment
 
