@@ -317,6 +317,7 @@ pub fn unknown_entity(
         }
         let lower = word.to_lowercase();
         if is_question_word(&lower)
+            || is_pronoun(&lower)
             || covered.contains(&position)
             || stopword(&lower)
             || wordnet.verb_forms().contains(&lower)
@@ -339,6 +340,38 @@ pub fn alias_token(index: &IndexReport, word: &str) -> bool {
     aliases(index)
         .iter()
         .any(|(_, alias)| alias.contains(&lower))
+}
+
+/// A pronoun is never an entity, capitalised or not.
+fn is_pronoun(word: &str) -> bool {
+    matches!(
+        word,
+        "i" | "me"
+            | "my"
+            | "mine"
+            | "we"
+            | "us"
+            | "our"
+            | "ours"
+            | "you"
+            | "your"
+            | "yours"
+            | "he"
+            | "him"
+            | "his"
+            | "she"
+            | "her"
+            | "hers"
+            | "it"
+            | "its"
+            | "they"
+            | "them"
+            | "their"
+            | "theirs"
+            | "who"
+            | "whom"
+            | "whose"
+    )
 }
 
 pub fn unknown_word(tokens: &[String], wordnet: &WordNet) -> String {

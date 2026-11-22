@@ -694,7 +694,7 @@ fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<
 /// Exact phrase containment; no stemming, no edit distance.
 fn passages(document: &str, term: &str) -> Vec<Row> {
     let needle = term.to_lowercase();
-    if needle.split_whitespace().count() < 2 {
+    if needle.is_empty() {
         return Vec::new();
     }
     let mut rows = Vec::new();
@@ -776,6 +776,21 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
     }
 }
 
+/// The definiendum is the subject's head: `ownership`, `the implicate order`,
+/// `closures` for `closure`. `unlike closures fn` is not `closure`.
+fn definiendum(subject: &str, term: &str) -> bool {
+    let subject = subject.trim().to_lowercase();
+    let subject = ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| subject.strip_prefix(article))
+        .unwrap_or(&subject);
+    subject == term
+        || subject == format!("{term}s")
+        || subject == format!("{term}es")
+        || subject.ends_with(&format!(" {term}"))
+        || subject.ends_with(&format!(" {term}s"))
+}
+
 /// The term a `what is` question asks about, articles stripped.
 fn definition_term(question: &str) -> String {
     let lower = question.to_lowercase();
@@ -816,9 +831,9 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         .iter()
         .filter(|claim| claim.pattern == "definition")
         .filter(|claim| {
-            // The definiendum, not the definiens: a sentence that merely
-            // mentions the term on the right-hand side does not define it.
-            claim.subject.to_lowercase().contains(term)
+            // The definiendum is the head of the subject phrase, not any
+            // phrase that happens to contain the term.
+            definiendum(&claim.subject, term)
         })
         .map(|claim| Definition {
             page: claim.page,

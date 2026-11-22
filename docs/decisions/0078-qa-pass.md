@@ -2,8 +2,8 @@
 
 **Status:** Accepted (2026-11-22).
 **Context:** the four qualification items worked on their fixtures. A user does
-not ask the fixture. This pass ran a ledger of natural questions over a novel,
-a technical book, a physics scan, and a philosophy text, and fixed the shapes
+not ask the fixture. This pass ran 37 natural questions over a novel, a
+technical book, a physics scan, and a philosophy text, and fixed the shapes
 that answered wrongly or refused what the document attests.
 
 ## Ledger
@@ -46,6 +46,10 @@ Every row was checked against the page text by hand.
 | Dune | how many say events | A — 32 (non-profile kind, discovery) |
 | Bohm | who is Everett | A — 87 mentions |
 | HTML5 | who are the main characters? | U — the proxy is profile-only; no cast |
+| Dune | how many people did Stilgar kill? | A — 1 (kill, not a death of Stilgar) |
+| HTML5 | what is a canvas? | A — passages |
+| HTML5 | how do I use canvas? | U/A — `I` is a pronoun, not a foreign entity |
+| Rust | what is a closure? | A — plural copula, "anonymous functions" |
 
 No unsatisfied reasonable query remains. The two `U` rows that are not a shape
 limit (`chapter 5` has no admitted use event; `who wrote the HTML5 Cookbook`
@@ -85,10 +89,32 @@ when two entities tie at the same length.
 **Passive subject.** `was Alia possessed?` fills the patient; `who possessed
 Alia?` fills the agent. The subject of a passive clause is not its agent.
 
+**Plural copula.** `closures are anonymous functions` is a definition. A
+plural copula may omit the article, but not be an adverb + adjective
+(`are typically short`) or an adjective + preposition (`are similar to`), and a
+multi-word subject with a verb is a clause, not a definiendum. Gate:
+`plural_copula_defines_a_noun_phrase`; the 20-row pattern gold stays exact.
+
+**Single-word passages.** `what is canvas?` / `what is the holomovement?` has
+no definition claim but the document discusses the term. Passages are no longer
+limited to multi-word phrases; an empty term still refuses. Gate:
+`definition_phrases_and_document_self_reference`.
+
+**Pronouns.** `how do I use canvas?` refuses because `I` is not an entity.
+Pronouns are skipped in `unknown_entity`; they are not foreign names. Gate: the
+same test.
+
 **Profile fallback.** A profile has only entity and relation shapes. `who is
 Alia?`, `what is a kwisatz haderach`, and `how many say events` now fall back to
 discovery instead of printing the profile's capability list. Gate: the profile
 fixture in `tests/ask.rs` answers `who is Alia?` and never prints `can answer:`.
+
+**A misread role falls back.** A death relation has no agent role.
+`how many people did Stilgar kill?` was read as "Stilgar died" (count 0). When
+an active subject is not a patient of any attested event of the relation, the
+profile has the wrong reading; discovery answers the kill (count 1). An empty
+answer to a well-formed role is still the document's answer (`who was possessed
+by Alia?` stays empty). Gate: `an_active_kill_is_not_read_as_a_death`.
 
 **Claims are not a profile shape.** `what are the main claims?` names the
 claims ledger; a PDF or text document refuses with the `.rhl` and `--lexicon`

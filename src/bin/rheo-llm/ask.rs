@@ -383,6 +383,30 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         refused: refused.len(),
         out_of_scope,
     };
+    // A relation with no agent role cannot bind an active subject. If that
+    // subject is not a patient of any attested event either, the profile has
+    // read the wrong role: `Stilgar killed` is the agent of a kill, not the
+    // patient of a death. The general reader may read it.
+    let misread = queries.iter().any(|query| match query {
+        Query::Relation(query) => {
+            let Some((role, entity)) = &query.filter else {
+                return false;
+            };
+            let has_agent = profile
+                .relations
+                .iter()
+                .find(|relation| relation.id == query.relation)
+                .is_some_and(|relation| relation.roles.iter().any(|role| role == "agent"));
+            let is_patient = event_rows
+                .iter()
+                .any(|row| row.event == query.relation && row.roles.get("patient") == Some(entity));
+            role == "patient" && !has_agent && !is_patient
+        }
+        Query::Entities => false,
+    });
+    if misread {
+        return ask_discover(&discovery_args(options));
+    }
     let against = options
         .against
         .as_ref()

@@ -470,7 +470,9 @@ fn definition_phrases_and_document_self_reference() {
                 === page 2 ===\n\
                 The implicate order enfolds the explicate.\n\
                 === page 3 ===\n\
-                Stilgar wrote a letter.\n";
+                Stilgar wrote a letter.\n\
+                The canvas appears in this chapter.\n\
+                How do I use canvas?\n";
     let index = index::build(text, None);
     let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
     let graph = graph::build(text, &index, &wordnet);
@@ -493,6 +495,29 @@ fn definition_phrases_and_document_self_reference() {
     .to_string();
     assert!(answer.contains("passages: implicate order"), "{answer}");
     assert!(answer.contains("passages, not a definition"), "{answer}");
+
+    // A single word with no definition claim is shown as passages too.
+    let answer = query::reply_with_text(
+        "What is canvas?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("canvas")
+    .to_string();
+    assert!(answer.contains("passages: canvas"), "{answer}");
+
+    // A pronoun is not a foreign entity.
+    let answer = query::ask("How do I use canvas?", &index, &graph, &wordnet);
+    assert!(
+        answer
+            .as_ref()
+            .err()
+            .is_none_or(|error| !error.contains("`I` is not an entity")),
+        "{answer:?}"
+    );
 
     // `this` is the ledger, not an entity in it.
     let answer = query::ask("Who wrote this?", &index, &graph, &wordnet).expect("this");

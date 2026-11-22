@@ -75,6 +75,17 @@ fn profile_falls_back_to_discovery_for_other_shapes() {
 }
 
 #[test]
+fn an_active_kill_is_not_read_as_a_death() {
+    // The death relation has no agent role. A subject that is not a death
+    // patient must not be reported as one: `Ghanima kill` is not `Ghanima
+    // died`.
+    let (output, dir) = ask("misread", "how many did Ghanima kill?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("patient=Ghanima"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn main_entities_use_the_profile_proxy() {
     let (output, dir) = ask("main", "who are the main characters?", &["--limit", "3"]);
     let stdout = String::from_utf8_lossy(&output.stdout);

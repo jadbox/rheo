@@ -138,6 +138,9 @@ fn definitions(
                     | "this"
                     | "it"
                     | "there"
+                    | "unlike"
+                    | "like"
+                    | "despite"
                     | "they"
                     | "he"
                     | "she"
@@ -147,15 +150,37 @@ fn definitions(
             )
         });
         let repeated = words.len() >= 2 && words[words.len() - 1] == words[words.len() - 2];
+        // A multi-word subject that contains a verb is a clause: `text asserts
+        // that process` is not a definiendum. A single word may be a noun whose
+        // form coincides with a verb (`closures`).
+        let verb_in_subject = words.len() > 1 && words.iter().any(|word| verbs.contains(*word));
         let passive = tokens
             .get(index + 1)
             .is_some_and(|token| verbs.contains(token));
-        // A definition is a noun phrase: `is a set of rules`. `the whole is
-        // prior` and `... is primitive` are predications, not definitions.
-        let article = tokens
-            .get(index + 1)
-            .is_some_and(|token| matches!(token.as_str(), "a" | "an" | "the"));
-        if words.len() <= 4 && !clause && !repeated && !passive && article {
+        // A singular definition is a noun phrase: `is a set of rules`. A plural
+        // one may omit the article (`are anonymous functions`) but not be an
+        // adverb + adjective or an adjective + preposition.
+        let object_head = tokens.get(index + 1);
+        let object_second = tokens.get(index + 2);
+        let adverb = object_head.is_some_and(|token| token.ends_with("ly"));
+        let preposition = object_second.is_some_and(|token| {
+            matches!(
+                token.as_str(),
+                "to" | "of" | "for" | "in" | "with" | "by" | "on" | "at" | "from" | "as" | "than"
+            )
+        });
+        let noun_phrase = tokens[index] == "are"
+            && object.split_whitespace().count() >= 2
+            && !adverb
+            && !preposition;
+        let article = object_head.is_some_and(|token| matches!(token.as_str(), "a" | "an" | "the"));
+        if words.len() <= 4
+            && !clause
+            && !repeated
+            && !verb_in_subject
+            && !passive
+            && (article || noun_phrase)
+        {
             push_definition(
                 &mut out,
                 sentence,
@@ -493,6 +518,21 @@ mod tests {
         assert!(
             passive.iter().all(|parse| parse.pattern != "definition"),
             "{passive:?}"
+        );
+    }
+
+    #[test]
+    fn plural_copula_defines_a_noun_phrase() {
+        let parsed = parse_sentence(
+            "Closures are anonymous functions you can save in a variable.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|parse| parse.pattern == "definition" && parse.subject == "closures"),
+            "{parsed:?}"
         );
     }
 
