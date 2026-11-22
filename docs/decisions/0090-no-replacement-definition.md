@@ -37,13 +37,14 @@ The candidate is a cue-bearing sentence, not a score:
 | set | before | after |
 |---|---|---|
 | blind Rust definition gold | 7/20 (0.35) | **16/20 (0.80)** |
-| held-out 46 (Atiyoga + HTML5) | 34/46 (0.74) | **43/46 (0.93)** after P1.4 and the role short-name bridge |
+| held-out 46 (Atiyoga + HTML5) | 34/46 (0.74) | **46/46 (1.00)** after `0094`; 43/46 after P1.4 and the role bridge |
 | false answers | 0 | **0** |
 
 The 46 did **not** fall; it rose. P1.4 then added the head-coverage rule (an
 alias must cover the term head), possessive/relative requirements, appositive /
 parenthetical / colon shapes, `use the` / `allows for` / API shapes: the 46 rose to **41/46 (0.89)**, then **43/46 (0.93)** with the
-role short-name bridge (the p46 summarize agent). The blind Rust gold moved 16/20 -> **14/20 (0.70)**:
+role short-name bridge (the p46 summarize agent), then **46/46 (1.00)** with
+the field (`0094`). The blind Rust gold moved 16/20 -> **14/20 (0.70)**:
 the 46 is the product gold; the blind cost is recorded. Daily 25/25; agent 32/32
 citations at the time (33/33 after P1.3); suite 370 (372 after P1.3).
 
@@ -56,9 +57,8 @@ and can follow the evidence; the certificate carries both.
 
 ## Residual
 
-- One Rust definition remains: `trait` (the chapter analogy at p250 versus an
-  attested contextual sentence and a universal property). `closure`, `lifetime`,
-  and `macro` are fixed by the boundary and predicate rules in `0093`.
+- No blind definition miss remains. `closure`, `lifetime`, and `macro` are fixed
+  by `0093`; `trait` is fixed by the field scope rank in `0094`.
 - Some descriptive definitions are not copulas; the cue set covers the measured
   forms, not every English definition.
 - The evidence rows can be long; the `Definition` display is definition-first,
@@ -79,12 +79,8 @@ and can follow the evidence; the certificate carries both.
   (`includes a new Geolocation API`), and the canvas context expects p196
   (`getContext`); both are better than the earlier usage rows.
 
-Result: held-out **43/46 (0.93)**, 0 false; blind Rust **19/20 (0.95)** after
-the sentence-boundary and predicate rules (`0093`). The remaining 3 held-out
-rows are 2 definitions (`basis that is primordially pure`, `Primordial Basis's
-essence`) and `Did Mipham ...` (the yes/no sees a `Meditation` entity in the
-phrase). The blind residual is `trait`, a section-selection choice among
-attested definitions.
+Result: held-out **46/46 (1.00)**, 0 false; blind Rust **20/20 (1.00)** after
+the sentence-boundary, predicate, and field rules (`0093`, `0094`).
 
 ## Falsifiers
 

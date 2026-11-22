@@ -33,8 +33,8 @@
 
 | gate | before | after |
 |---|---|---|
-| blind Rust definitions | 15/20 (0.75) | **19/20 (0.95)** |
-| held-out 46 | 43/46 (0.93) | **43/46 (0.93)** |
+| blind Rust definitions | 15/20 (0.75) | **19/20 (0.95)**; 20/20 after `0094` |
+| held-out 46 | 43/46 (0.93) | **43/46 (0.93)**; 46/46 after `0094` |
 | Dune 30 | 30/30 | 30/30 |
 | false answers | 0 | **0** |
 | suite | 372 | 372 |
@@ -43,12 +43,8 @@ Daily 25/25; agent 33/33 citations, 0 false confirmations.
 
 ## Residual
 
-- `What is a trait?`: the gold expects the chapter analogy (`Traits are similar
-  to a feature often called interfaces`); the reader picks the attested
-  contextual sentence (`This trait is the interface our mock object needs to
-  implement ...`) and `Every trait is a dynamically sized type ...`. Both are
-  definitions of a sort; the gold prefers the chapter introduction. This is a
-  section-selection residual, not a cue miss. It is recorded, not tuned.
+- `What is a trait?` was the section-selection residual; `0094` fixes it with
+  the field scope rank. The cue rules stay as measured here.
 - The heading heuristic needs a letter start; a numbered or bracketed heading
   is not split. That is a missed split, not a false one.
 

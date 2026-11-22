@@ -6,9 +6,9 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**43/46 (0.93), 0 false answers**, target 0.90 (31/46 before the hyphen
-normalization). **P1.0 is measured and in:** the consensus question gate
+**Plan state:** P0 measured and **target met**: the held-out prompt gold is
+**46/46 (1.00), 0 false answers**, target 0.90 (31/46 before the hyphen
+normalization). The blind Rust definition gold is **20/20 (1.00), 0 false**. **P1.0 is measured and in:** the consensus question gate
 (`0087`) abstains on 3 ambiguous prompts the single parse answered, keeps 4
 controls correct, and does not change the Dune 30/30 or held-out 31/46 at the
 time; 34/46 after the hyphen normalization. **P1.1 is in:** the blind Rust
@@ -16,10 +16,11 @@ definition gold is **16/20 (0.80), 0 false**; the additive definition claim did
 not replace the evidence; P1.4 and the role short-name bridge raised the 46 to 43/46 (`0090`, `0091`). **P1.3 is in:**
 unique two-token short names resolve; titles/ties do not; a one-mention
 candidate is a labelled mention (`0091`). **P1.0b is in:** first/aggregate use an event-set consensus; yes/no and
-comparison refuse a kind tie (`0092`). **P1.5 is the active item:** a derived
-whole-document field for definition scope and phrase grouping, then a checked
-counterfactual surface; the P2 model parser is deferred until a measured syntax
-residual appears. Design:
+comparison refuse a kind tie (`0092`). **P1.5 is in:** the derived
+whole-document field (`0094`) fixed definition scope, phrase grouping, the two
+p42 definitions, and the `trait` blind row; the checked counterfactual surface
+is next. The P2 model parser is deferred until a measured syntax residual
+appears. Design:
 [`docs/brainstorming/2026-11-22-whole-document-field.md`](./docs/brainstorming/2026-11-22-whole-document-field.md). The next-task decision
 is
 [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
@@ -34,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 372 tests, strict-green; daily 25/25; agent 33/33 citations,
+deterministic path. 374 tests, strict-green; daily 25/25; agent 33/33 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -45,20 +46,20 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
-## P1.5 Whole-document field (active, design)
+## P1.5 Whole-document field (measured, `0094`)
 
 The design is
 [`docs/brainstorming/2026-11-22-whole-document-field.md`](./docs/brainstorming/2026-11-22-whole-document-field.md).
 The field is a derived `FieldReport` over `IndexReport` + `GraphReport` +
 `DocScope`, never a store.
 
-- [ ] P1.5a `FieldReport` per region: roster + kinds + claims + definition
-      candidates + scope; reconstructs from the ledger.
-- [ ] P1.5b Definition scope rank: a scope title that names the term outranks a
-      later contextual usage; gate blind 19/20 -> 20/20 (`trait`) and the two
-      p42 definitions; 0 false.
-- [ ] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
-      mention in yes/no; gate held-out 43/46 -> 44/46; no new false.
+- [x] P1.5a `FieldReport` per region: roster + kinds + claims + definition
+      candidates + scope; reconstructs from the ledger; two field tests.
+- [x] P1.5b Definition scope rank: a scope title that names the term outranks a
+      later contextual usage; blind 19/20 -> 20/20 (`trait`), held-out p42
+      definitions; 0 false.
+- [x] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
+      mention in yes/no; held-out 43/46 -> 46/46; no new false.
 - [ ] P1.5d `ask --what-if <atom>=false`: retracted closure, changed answers,
       branch certificate; gate a 10-query counterfactual gold, 0 unsupported
       changes.
@@ -136,8 +137,9 @@ the two-tier/default design is
       mention (`Milarepa`). Dune 30/30; daily 25/25; 0 false merges (`0091`).
 - [x] P1.4 Head/possessive/relative definition rules: an alias must cover the
       term head; `X's Y`/`X that is Y` requirements; appositive/parenthetical/
-      colon/`Use the`/`allows for`/API shapes. Held-out **36/46 → 43/46 (0.93)**; blind Rust 16/20 → 19/20 (0.95); 0 false
-      (`0090`, `0091`).
+      colon/`Use the`/`allows for`/API shapes. Held-out 36/46 → 43/46 after
+      P1.4, 46/46 after `0094`; blind Rust 16/20 → 19/20 after `0093`, 20/20
+      after `0094`; 0 false (`0090`, `0091`, `0093`, `0094`).
 - [ ] P2.0 `QuestionForm`/proposer seam; the deterministic proposer is the first
       implementation; the model is a tie-breaker, not the default; no new
       dependency.

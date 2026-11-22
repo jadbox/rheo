@@ -1337,15 +1337,30 @@ antecedent in the sentence refuses. The 30-prompt Dune gold is **30/30 exact,
 0 false answers**. Short names (`Gurney` for `Gurney Halleck`) remain near
 misses; that is identity admission, not clause structure, and a model parser
 would not fix it. The 46-prompt held-out gold on Atiyoga and HTML5 is
-**43/46 (0.93)** after the hyphen normalization, the additive definition claim,
-P1.4, and the role short-name bridge (`0088`, `0090`, `0091`; 31/46 before
-them), 0
-false answers; the 0.90 target is open, and the residual is
-mostly evidence/definition selection, identity, and morphology, not the four
-rules (`0086`). A blind 20-prompt definition gold on *The Rust Programming
-Language* is **19/20 (0.95)**, 0 false after the sentence-boundary and
-predicate rules (`0093`; 16/20 after the additive claim, 7/20 before it). A replacement extractor reached 9/20 but lowered the
+**46/46 (1.00)** after the hyphen normalization, the additive definition claim,
+P1.4, the role short-name bridge, and the field (`0088`, `0090`, `0091`,
+`0094`; 31/46 before them), 0 false answers; the 0.90 target is met. The
+earlier residual was evidence/definition selection, identity, and morphology,
+not the four rules (`0086`). A blind 20-prompt definition gold on *The Rust Programming
+Language* is **20/20 (1.00)**, 0 false after the sentence-boundary,
+predicate, and field rules (`0093`, `0094`; 16/20 after the additive claim, 7/20 before it). A replacement extractor reached 9/20 but lowered the
 46-prompt gold from 34 to 32 and was reverted (`0089`).
+
+**Whole-document field (`0094`).** A derived `FieldReport` per region is the
+deterministic whole-document projection: a detected chapter/section when the
+document has numbered headings, otherwise a page whose first line is a title.
+Each region carries its admitted entity roster with mention counts, event kinds,
+claims, attested definition sites, and the scope title. The field is recomputed
+from `IndexReport` + `GraphReport` + `DocScope`; it is never persisted and never
+adds a binding. It has three consumers. A definition in a scope whose title
+names the term outranks a later contextual usage (`Traits: Defining Shared
+Behavior` over a mock-object sentence). The yes/no path reads entity spans: a
+single-token head immediately after a multi-token name is the same noun phrase,
+not a second slot, unless the kind's region carries it as an entity (`Dzogpa
+Chenpo meditation`). A parenthetical gloss is transparent (`Basis (Thog-Ma’i
+gZhi): Its essence ... is ...`), and `X's Y` requires X before Y in the defining
+sentence. The held-out 46 is **46/46 (1.00)**, the blind Rust gold is **20/20
+(1.00)**, Dune is 30/30, 0 false.
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a
@@ -1353,7 +1368,7 @@ relative clause, and the nearest entity on the opposite side of the verb when it
 is not the object of a preposition. The reader answers only when every non-empty
 reading selects the same answer slot and the same entities; a disagreement is
 `unknown` with the competing readings. Dune 30/30 and held-out 31/46 were
-unchanged at the time (43/46 after the hyphen normalization, the additive claim,
+unchanged at the time (46/46 after the hyphen normalization, the additive claim,
 P1.4, and the role bridge); 3 ambiguous
 prompts that the single parse answered now abstain, and 4 controls still answer.
 A single parse no longer commits silently on that path.

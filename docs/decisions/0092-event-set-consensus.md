@@ -25,12 +25,12 @@ No gold movement, by design: the gate is a safety completion, not a new answer.
 
 | gate | result |
 |---|---|
-| held-out 46 | 43/46 (0.93), 0 false |
+| held-out 46 | 46/46 (1.00), 0 false after `0094` |
 | Dune 30 | 30/30 |
-| blind Rust | 19/20 (0.95) after the sentence-boundary rules (`0093`) |
+| blind Rust | 20/20 (1.00) after the field (`0094`) |
 | daily | 25/25 |
 | agent | 33/33 citations, 0 false |
-| suite | 372 tests |
+| suite | 374 tests |
 
 ## Residual
 

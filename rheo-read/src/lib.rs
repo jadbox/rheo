@@ -6,6 +6,7 @@
 
 pub mod closure;
 pub mod cues;
+pub mod field;
 pub mod graph;
 pub mod index;
 pub mod patterns;

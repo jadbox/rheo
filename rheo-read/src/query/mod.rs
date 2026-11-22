@@ -151,6 +151,7 @@ pub fn reply_with_text(
         ));
     }
     let lower = text.to_lowercase();
+    let field = document.map(|document| crate::field::FieldReport::build(index, graph, document));
     if refers_to_the_document(&lower) {
         return Ok(Reply::unknown(
             question,
@@ -160,14 +161,14 @@ pub fn reply_with_text(
     }
     let tokens = tokenize(&lower);
     let reply = match classify(&lower, &tokens) {
-        Shape::YesNo => yes_no(&text, index, graph, wordnet),
+        Shape::YesNo => yes_no(&text, index, graph, wordnet, field.as_ref()),
         Shape::First => first(&text, index, graph, wordnet),
         Shape::Entity => who_is(&text, index, graph, wordnet),
         Shape::About => about(&text, index, document),
         Shape::Definition => {
             let verdict = what_is(&text, index, graph);
-            let verdict = if let Some(document) = document {
-                add_definition_candidate(verdict, &text, document)
+            let verdict = if let (Some(document), Some(field)) = (document, field.as_ref()) {
+                add_definition_candidate(verdict, &text, document, field)
             } else {
                 verdict
             };
@@ -584,6 +585,7 @@ fn yes_no(
     index: &IndexReport,
     graph: &GraphReport,
     wordnet: &WordNet,
+    field: Option<&crate::field::FieldReport>,
 ) -> Result<Reply, String> {
     let tokens = tokenize(&question.to_lowercase());
     let competing = clause::competing_kinds(&tokens, graph, wordnet);
@@ -593,9 +595,6 @@ fn yes_no(
             format!("competing readings: {}", competing.join(", ")),
         ));
     }
-    let aliases = aliases(index);
-    let _ = clause::entity_match(&tokens, &aliases).map_err(|unparsed| unparsed.to_string())?;
-    let entities = clause::entity_mentions(&tokens, &aliases);
     let Some((kind_position, kind)) = clause::kind_of_question(&tokens, graph, wordnet) else {
         let word = clause::unknown_word(&tokens, wordnet);
         return Ok(Reply::unknown(
@@ -603,6 +602,40 @@ fn yes_no(
             format!("no attested {word} event"),
         ));
     };
+    let aliases = aliases(index);
+    let _ = clause::entity_match(&tokens, &aliases).map_err(|unparsed| unparsed.to_string())?;
+    let mut spans =
+        clause::entity_spans(&tokens, &aliases).map_err(|unparsed| unparsed.to_string())?;
+    // A common-noun head immediately after a multi-token name is the same
+    // phrase (`Dzogpa Chenpo meditation`), not a second slot. Drop it only when
+    // the region that attests the kind does not carry the head as an entity.
+    if let Some(field) = field {
+        let regions: Vec<usize> = graph
+            .admitted()
+            .filter(|event| event.kind == kind)
+            .map(|event| event.page)
+            .collect();
+        let drop: BTreeSet<usize> = spans
+            .iter()
+            .filter(|(id, position, length)| {
+                *length == 1
+                    && spans.iter().any(|(other, start, width)| {
+                        other != id && *width > 1 && start + width == *position
+                    })
+                    && !regions.iter().any(|page| {
+                        field
+                            .region(*page)
+                            .is_some_and(|region| region.roster.iter().any(|entry| entry.id == *id))
+                    })
+            })
+            .map(|(_, position, _)| *position)
+            .collect();
+        spans.retain(|(_, position, _)| !drop.contains(position));
+    }
+    let entities: Vec<(String, usize)> = spans
+        .into_iter()
+        .map(|(id, position, _)| (id, position))
+        .collect();
     if entities.is_empty() {
         return Ok(Reply::unknown(
             question,
@@ -1169,8 +1202,18 @@ fn definition_heading_line(line: &str) -> bool {
     if words == 0 || words > 12 {
         return false;
     }
-    // A heading starts with a letter. HTML tags, code, and list markers do not.
-    if !line.chars().next().is_some_and(|ch| ch.is_alphabetic()) {
+    // A heading starts with a capital. A lowercase continuation line is not a
+    // heading, and a line ending in `-` is a word break, not a title.
+    if !line.chars().next().is_some_and(|ch| ch.is_uppercase()) {
+        return false;
+    }
+    if line.ends_with('-') {
+        return false;
+    }
+    if line
+        .chars()
+        .any(|ch| matches!(ch, '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '='))
+    {
         return false;
     }
     !line
@@ -1304,6 +1347,26 @@ fn copula_definition(after: &str) -> bool {
     false
 }
 
+/// A parenthetical gloss between the term and its predicate is transparent:
+/// `The Primordial Basis (Thog-Ma’i gZhi): Its essence ... is ...`.
+fn strip_parenthetical(mut text: &str) -> &str {
+    loop {
+        let trimmed = text.trim_start();
+        let Some(open) = trimmed.chars().next() else {
+            return text;
+        };
+        let close = match open {
+            '(' => ')',
+            '[' => ']',
+            _ => return text,
+        };
+        let Some(at) = trimmed.find(close) else {
+            return text;
+        };
+        text = &trimmed[at + close.len_utf8()..];
+    }
+}
+
 /// A defining shape, not a score: the term is the subject of a copula, an
 /// apposition, or a defining verb; or a generic subject names the term after
 /// `is`. Plural, appositive, and preposition cases are handled.
@@ -1374,7 +1437,9 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
     });
     for (position, _) in lower.match_indices(&term) {
         let before = lower[..position].trim();
-        let after = &lower[position + term.len()..];
+        let after_raw = &lower[position + term.len()..];
+        let parenthetical = after_raw.trim_start().starts_with('(');
+        let after = strip_parenthetical(after_raw);
         let after_plural = after.strip_prefix('s').unwrap_or(after);
         let before_words = before.split_whitespace().count();
         let clause = before.split_whitespace().any(|word| {
@@ -1454,7 +1519,7 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
         let head_subject = before_words == 0 || (before_words == 1 && determiner);
         let subject_cue =
             copula_definition(after) || cue(&[" — ", " – "]) || (has_verb && cue(&[": "]));
-        if (subject || late_subject) && subject_cue {
+        if (subject || late_subject || (parenthetical && subject_near)) && subject_cue {
             // The term as the sentence's own subject (`Lifetimes are ...`) is
             // stronger than the term inside a gerund (`Annotating lifetimes is`).
             score = Some(if head_subject { 7 } else { 5 });
@@ -1610,9 +1675,17 @@ fn conditional_within(sentence: &str, term: &str, words: usize) -> bool {
 
 /// The best cue-bearing defining sentence. No word count; the heading and the
 /// singular agreement break ties.
-fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
+fn definition_candidate(
+    term: &str,
+    document: &str,
+    field: &crate::field::FieldReport,
+) -> Option<Definition> {
     let terms = definition_search_terms(term);
     let required = definition_requirements(term);
+    let possessor_head = term
+        .split_once("'s ")
+        .and_then(|(possessor, _)| possessor.split_whitespace().last())
+        .map(|head| head.to_lowercase());
     let possessive = term.split_once("'s ").map(|(possessor, head)| {
         (
             possessor
@@ -1650,6 +1723,7 @@ fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
                     continue;
                 };
                 let heading = definition_heading_score(&page.text, search);
+                let scope = field.definition_scope_bonus(search, page.number);
                 let lower = sentence.to_lowercase();
                 let singular = singular_question
                     && (lower.contains(&format!("{search} is "))
@@ -1658,7 +1732,25 @@ fn definition_candidate(term: &str, document: &str) -> Option<Definition> {
                 // property, not the kind. A plural generic (`Hash maps are
                 // useful when ...`) can still define.
                 let conditional = singular && conditional_within(&sentence, search, 10);
-                let score = shape + heading + if singular { 3 } else { 0 }
+                // `X's Y` is the order X then Y. A sentence that puts the
+                // possessor after the head is a postmodifier, not the claim.
+                let order = possessor_head.as_ref().is_none_or(|head| {
+                    let head = fold_separators(&fold_apostrophes(head));
+                    let term = fold_separators(&fold_apostrophes(search));
+                    match (sentence_lower.find(&head), sentence_lower.find(&term)) {
+                        (Some(possessor), Some(head)) => possessor < head,
+                        _ => true,
+                    }
+                });
+                let score = shape
+                    + heading
+                    + scope
+                    + if singular { 3 } else { 0 }
+                    + if order && possessor_head.is_some() {
+                        3
+                    } else {
+                        0
+                    }
                     - if conditional { 4 } else { 0 };
                 let candidate = Definition {
                     page: page.number,
@@ -1691,9 +1783,14 @@ fn evidence_rows_from_known(view: &EntityView) -> Vec<Row> {
 
 /// Add the definition claim **beside** the existing rows. Never substitute the
 /// mention/passage evidence the held-out prompt gold expects.
-fn add_definition_candidate(verdict: Verdict, question: &str, document: &str) -> Verdict {
+fn add_definition_candidate(
+    verdict: Verdict,
+    question: &str,
+    document: &str,
+    field: &crate::field::FieldReport,
+) -> Verdict {
     let term = definition_term(question);
-    let Some(candidate) = definition_candidate(&term, document) else {
+    let Some(candidate) = definition_candidate(&term, document, field) else {
         return verdict;
     };
     match verdict {

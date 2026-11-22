@@ -157,10 +157,11 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
   antecedent is a separate model decision.
 - **Represent joint agency.** A coordinated subject is checked separately, not
   upgraded to one joint event.
-- **Generalize to unseen technical prose yet.** The held-out 46-prompt gold is
-  **43/46 (0.93)** (31/46 before the hyphen normalization and P1.4; `0088`; `0090`); the top
-  evidence is often the wrong passage. The next phase is evidence/definition
-  selection, then an opt-in UD parser. See
+- **Claim general prose coverage.** Three golds are measured, not a proof: the
+  held-out 46 is **46/46 (1.00)** (31/46 before the hyphen normalization and
+  P1.4; `0088`, `0090`, `0094`) and the blind Rust definition gold is **20/20**
+  (`0093`, `0094`). The open work is the checked `--what-if` surface, then an
+  opt-in UD parser only if a syntax residual appears. See
   [`0086`](./docs/decisions/0086-heldout-generalization.md).
 
 Those are boundaries, not gaps to be filled by a fluent model.
@@ -349,17 +350,18 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **372 tests**; the reader golds are
+Every gate is measured. The current suite is **374 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
-(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**43/46,
-0.93**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md) and [`0090`](./docs/decisions/0090-no-replacement-definition.md)),
+(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
+1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),
 and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
 ([`0087`](./docs/decisions/0087-consensus-question-form.md)); a count or a first
 page compares event sets, and a yes/no or comparison refuses a kind tie
 ([`0092`](./docs/decisions/0092-event-set-consensus.md)). A 20-prompt blind
-Rust definition gold is **19/20 (0.95)**, 0 false after the sentence-boundary
-and predicate rules ([`0093`](./docs/decisions/0093-definition-sentence-boundary.md);
-16/20 after the additive claim, 7/20 before it, `0089`). Every gold test
+Rust definition gold is **20/20 (1.00)**, 0 false after the sentence-boundary,
+predicate, and field rules ([`0093`](./docs/decisions/0093-definition-sentence-boundary.md),
+[`0094`](./docs/decisions/0094-field-report.md); 16/20 after the additive claim,
+7/20 before it, `0089`). Every gold test
 skips when its corpus is absent, so a gate run uses the strict form. The corpus,
 the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
 recorded numbers are in [`tasks.md`](./tasks.md).

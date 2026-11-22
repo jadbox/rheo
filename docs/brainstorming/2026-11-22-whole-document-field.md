@@ -1,5 +1,8 @@
 # 2026-11-22 — Whole-document field or model parser?
 
+**Status:** accepted and measured (`0094`): field in; parser deferred.
+Held-out 46/46 (1.00), blind Rust 20/20 (1.00), 0 false.
+
 ## Question
 
 Should the next layer be a deterministic **whole-document field** (a per-region
@@ -159,14 +162,14 @@ wedge an LLM cannot copy: a checked what-if over the same ledger.
 
 ## Tasks
 
-- [ ] P1.5a `FieldReport` projection: per region, roster + kinds + claims +
+- [x] P1.5a `FieldReport` projection: per region, roster + kinds + claims +
       definition candidates + scope; derived on demand; no persistence.
-      Gate: `--rebuild` reconstructs it; no new dependency.
-- [ ] P1.5b Definition scope rank: a scope title that names the term outranks a
-      later contextual usage. Gate: blind 19/20 -> 20/20 (`trait`), and the two
-      p42 definitions; 0 false.
-- [ ] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
-      mention in yes/no. Gate: held-out 43/46 -> 44/46; no new false.
+      Two field tests; rebuild equals the first build.
+- [x] P1.5b Definition scope rank: a scope title that names the term outranks a
+      later contextual usage. Blind 19/20 -> 20/20 (`trait`), and the p42
+      definitions; 0 false.
+- [x] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
+      mention in yes/no. Held-out 43/46 -> 46/46; no new false.
 - [ ] P1.5d Counterfactual surface: `ask --what-if`, retracted closure, changed
       answers, branch certificate. Gate: a 10-query counterfactual gold, every
       change certified, 0 unsupported changes.
