@@ -80,9 +80,10 @@ both.
 
 Two rows remain, both structural: an embedded gerund whose outer speaker is the
 subject (`p58 ask`), and a quote-boundary merge (`p75 see`). They are printed by
-the test. A model parser remains a future option, not a blocker; the default
-path stays model-free (`0069`). The deterministic parser is the K4 answer for
-everything else.
+the test. A model parser remains a future option, not a blocker; trigger is a
+real query where one of these roles changes the answer, or a corpus with a
+cluster of such rows. The default path stays model-free (`0069`). The
+deterministic parser is the K4 answer for everything else.
 
 ## Gate
 

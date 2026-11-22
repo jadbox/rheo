@@ -69,8 +69,8 @@ daily 25/25, agent 32/32 citations, 0 false confirmations.
 - The profile certificate records the curated `events.tsv` attestations; a
   pattern-only candidate that the profile gate admitted is not in the
   certificate. No current answer row relies on one.
-- There is no signature. The check detects a tampered certificate and a
-  resealed role swap against the ledger; it does not authenticate the author.
+- The threat model is local tampering against the source. Author authentication
+  is out of scope, not a gap.
 
 ## Falsifiers
 
@@ -84,5 +84,5 @@ daily 25/25, agent 32/32 citations, 0 false confirmations.
 - **Integrity as the whole story.** It was not enough.
 - **Comparing the cache ledger instead of rebuilding.** The rebuild is the
   check; the cache is not a second source.
-- **A signature.** Not needed for the local tamper model; it is a separate
-  authenticity boundary.
+- **A signature.** Not needed; author authentication is a separate boundary
+  outside this threat model.
