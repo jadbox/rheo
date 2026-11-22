@@ -75,6 +75,20 @@ fn profile_falls_back_to_discovery_for_other_shapes() {
 }
 
 #[test]
+fn profile_page_scope_is_an_interval() {
+    let (output, dir) = ask("pagescope", "how many people died on page 2?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("count: 2"), "{stdout}");
+    assert!(stdout.contains("p2–p2"), "{stdout}");
+
+    let (output, dir2) = ask("pagescope2", "how many people died on pages 1-2?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("count: 3"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+    let _ = fs::remove_dir_all(dir2);
+}
+
+#[test]
 fn profile_arithmetic_and_ranking_fall_back() {
     // The profile has no numeric or ranking shape. It must not silently
     // ignore the operator and print its death table; the general reader

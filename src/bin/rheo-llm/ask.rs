@@ -119,6 +119,7 @@ type EventData = (
 );
 
 struct Scope {
+    start_page: usize,
     end_page: usize,
     end_scope: Option<String>,
     admitted: usize,
@@ -258,7 +259,22 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .map(|path| load_scenes(path))
         .transpose()?;
     let last_page = pages.iter().map(|page| page.number).max().unwrap_or(1);
-    let end_page = determine_end_page(options, scenes.as_deref(), last_page)?;
+    // A page cue in the question is the same scope shape as `--through-page`,
+    // but an interval. A flag is the override.
+    let (start_page, end_page) = match page_cue(options.question()) {
+        Some((start, end)) if options.through_page.is_none() => {
+            if start == 0 || end > last_page || start > end {
+                return Err(format!(
+                    "page scope p{start}–p{end} is outside the document (1–{last_page})"
+                ));
+            }
+            (start, end)
+        }
+        _ => (
+            1,
+            determine_end_page(options, scenes.as_deref(), last_page)?,
+        ),
+    };
     let end_scope = scenes
         .as_deref()
         .and_then(|scenes| scene_for_page(scenes, end_page))
@@ -380,6 +396,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     };
 
     let scope = Scope {
+        start_page,
         end_page,
         end_scope,
         admitted: event_rows.len(),
@@ -1123,9 +1140,38 @@ fn asks_about(question: &str) -> bool {
         .any(|prefix| lower.starts_with(prefix))
 }
 
+/// `on page 185`, `pages 180-185`, `page 180 to 185`. An interval; a single
+/// page is a one-page interval.
+fn page_cue(question: &str) -> Option<(usize, usize)> {
+    let words = tokens(question);
+    for (index, word) in words.iter().enumerate() {
+        if word != "page" && word != "pages" {
+            continue;
+        }
+        let next = words.get(index + 1)?;
+        if let Some((left, right)) = next.split_once('-')
+            && let (Ok(left), Ok(right)) = (left.parse::<usize>(), right.parse::<usize>())
+        {
+            return Some((left.min(right), left.max(right)));
+        }
+        let first = next.parse::<usize>().ok()?;
+        let join = words.get(index + 2).map(String::as_str);
+        if (join == Some("to") || join == Some("through"))
+            && let Some(second) = words.get(index + 3).and_then(|w| w.parse::<usize>().ok())
+        {
+            return Some((first, second));
+        }
+        if let Some(second) = join.and_then(|w| w.parse::<usize>().ok()) {
+            return Some((first.min(second), first.max(second)));
+        }
+        return Some((first, first));
+    }
+    None
+}
+
 fn asks_scoped(question: &str) -> bool {
     let lower = question.to_lowercase();
-    let cue = ["page ", "pages ", "chapter ", "section ", "part "]
+    let cue = ["chapter ", "section ", "part "]
         .iter()
         .any(|cue| lower.contains(cue));
     let comparison = [
@@ -2233,7 +2279,9 @@ fn validate_narrative(
         };
         let expected: BTreeSet<(String, String, usize, String, usize, String)> = events
             .values()
-            .filter(|(kind, page, _, _, _, _)| kind == &query.relation && *page <= scope.end_page)
+            .filter(|(kind, page, _, _, _, _)| {
+                kind == &query.relation && *page >= scope.start_page && *page <= scope.end_page
+            })
             .filter(|(_, _, _, _, _, roles)| {
                 query
                     .filter
@@ -2777,7 +2825,11 @@ fn selected_events<'a>(
     scope: &Scope,
 ) -> Vec<&'a EventRow> {
     rows.iter()
-        .filter(|row| row.event == query.relation && row.page <= scope.end_page)
+        .filter(|row| {
+            row.event == query.relation
+                && row.page >= scope.start_page
+                && row.page <= scope.end_page
+        })
         .filter(|row| {
             query
                 .filter
@@ -2805,9 +2857,13 @@ fn print_text(answer: &Answer<'_>) {
             Query::Entities => None,
         })
         .collect();
-    let scope_label = match &scope.end_scope {
-        Some(scope_id) => format!("p{} (scope {scope_id})", scope.end_page),
-        None => format!("p{}", scope.end_page),
+    let scope_label = if scope.start_page > 1 {
+        format!("p{}–p{}", scope.start_page, scope.end_page)
+    } else {
+        match &scope.end_scope {
+            Some(scope_id) => format!("through p{} (scope {scope_id})", scope.end_page),
+            None => format!("through p{}", scope.end_page),
+        }
     };
     let plan = queries
         .iter()
@@ -2819,7 +2875,7 @@ fn print_text(answer: &Answer<'_>) {
         .join(" + ");
     println!("question: {}", options.question());
     println!(
-        "plan: {plan} (document: {}; scope: through {scope_label})",
+        "plan: {plan} (document: {}; scope: {scope_label})",
         options.document
     );
     if options.explain {
@@ -2985,7 +3041,7 @@ fn print_text(answer: &Answer<'_>) {
     println!(
         "  - the set is what the declared cue admits; a case not labelled this way is outside."
     );
-    println!("  - scope is through {scope_label}; later pages are out of scope.");
+    println!("  - scope is {scope_label}; later pages are out of scope.");
     if let Some(status) = answer.validation {
         println!("\nvalidation: {status}");
     }
@@ -3237,11 +3293,15 @@ fn print_json(answer: &Answer<'_>) {
             (
                 "scope",
                 Json::object(vec![
-                    ("start", Json::number(1)),
+                    ("start", Json::number(scope.start_page)),
                     ("end", Json::number(scope.end_page)),
                     (
                         "label",
-                        Json::string(format!("through p{}", scope.end_page))
+                        Json::string(if scope.start_page > 1 {
+                            format!("p{}–p{}", scope.start_page, scope.end_page)
+                        } else {
+                            format!("through p{}", scope.end_page)
+                        })
                     ),
                     ("end_page", Json::number(scope.end_page)),
                     (
