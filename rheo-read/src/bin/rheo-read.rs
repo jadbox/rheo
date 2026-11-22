@@ -306,11 +306,27 @@ fn run() -> Result<ExitCode, String> {
             eprintln!("explain: plan/proof is in the answer");
         }
         if json_mode {
+            // Rows are fields, not prose: an agent must never parse `answer` to
+            // find a page. `rows` is empty unless the status is `answer`.
+            let rows = reply
+                .rows()
+                .into_iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "page": row.page,
+                        "quote": row.quote,
+                        "id": row.id,
+                        "proof": row.proof,
+                    })
+                })
+                .collect::<Vec<_>>();
             let mut fields = serde_json::json!({
                 "question": question,
                 "status": reply.verdict.status(),
+                "reason": reply.reason(),
                 "answer": answer,
                 "count": reply.verdict.count(),
+                "rows": rows,
                 "notes": reply.notes,
                 "document_hash": format!("{:016x}", document_hash),
                 "roster": roster_hash != 0,

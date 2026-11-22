@@ -1466,7 +1466,7 @@ Usage:
   rheo-llm <file.rhl> -p "<ground query>" [-p "<query>" ...] [--json] [--proof]
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
-  rheo-llm ask <document> "<question>" [options]
+  rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
   rheo-llm pdf <file.pdf> [options]
   rheo-llm audit <file.rhl> [--json]
   rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
@@ -1480,7 +1480,7 @@ Usage:
 
 Commands:
   (default)   answer ground queries from a .rhl program
-  ask         cited narrative questions over a document
+  ask         cited questions over a document: rows and proof, or unknown
   pdf         extract page-marked text from a PDF (poppler/tesseract)
   audit       verify the proof DAG and scan contradictions
   branch      answer under a hypothesis
@@ -1494,7 +1494,7 @@ Options:
   -p <query>     answer a ground query; repeatable
   --as-of <span> answer at a discourse span
   --stats        print fact, rule, timing, and hash counts
-  --json         machine-readable output
+  --json         machine-readable output; ask emits status, reason, and rows
   --proof        include rendered proofs in JSON output
   --say          emit a cited sentence from a proven atom
   --lexicon      phrase lexicon for --say (requires --say)
@@ -1507,6 +1507,8 @@ Options:
   --             end options for the default and pdf commands
   -h, --help     show this help
   --version      print version
+
+`rheo` is the short alias for `rheo-llm`, from the same checkout.
 
 Examples:
   ./rheo-llm tests/gold/dzogchen-inner.rhl \

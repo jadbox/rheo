@@ -128,6 +128,61 @@ fn counts_compose_with_exact_arithmetic() {
 }
 
 #[test]
+fn json_rows_are_structural() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("rheo-json-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    fs::write(dir.join("book.txt"), COUNT_TEXT).expect("text");
+    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let run = |question: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+            .arg("--ask")
+            .arg("--text")
+            .arg(dir.join("book.txt"))
+            .arg("--question")
+            .arg(question)
+            .arg("--roster")
+            .arg(dir.join("characters.tsv"))
+            .arg("--wordnet")
+            .arg(&wordnet_dir)
+            .arg("--cache")
+            .arg(dir.join("cache"))
+            .arg("--json")
+            .output()
+            .expect("ask");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).expect("json")
+    };
+
+    let answer = run("how many kill events");
+    assert_eq!(answer["status"], "answer", "{answer}");
+    let rows = answer["rows"].as_array().expect("rows");
+    assert_eq!(rows.len(), 3, "{answer}");
+    assert!(rows[0]["page"].as_u64().is_some_and(|page| page >= 1));
+    assert!(!rows[0]["quote"].as_str().unwrap_or_default().is_empty());
+    assert!(
+        rows[0]["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("e_"))
+    );
+
+    // A refusal is a field, not a sentence to parse.
+    let unknown = run("how many fly events");
+    assert_eq!(unknown["status"], "unknown", "{unknown}");
+    assert_eq!(unknown["rows"].as_array().map(Vec::len), Some(0));
+    assert!(
+        unknown["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("fly")),
+        "{unknown}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn overview_projects_the_ledger_without_prose() {
     let Some((index, graph, _wordnet)) = count_corpus() else {
         eprintln!("skip: WordNet not found");

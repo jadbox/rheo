@@ -8,7 +8,7 @@ pub mod clause;
 pub mod numeric;
 mod reply;
 
-pub use reply::{Definition, EntityRow, Group, Reply, Row, Value, Verdict, Witness};
+pub use reply::{Definition, EntityRow, Evidence, Group, Reply, Row, Value, Verdict, Witness};
 
 use crate::graph::{EventRow as AdmittedEvent, GraphReport};
 use crate::index::IndexReport;
@@ -402,7 +402,12 @@ fn most_verdict(
             page: events.first().map(|event| event.page).unwrap_or(0),
             proofs: events
                 .iter()
-                .map(|event| (event.id.clone(), event.page))
+                .map(|event| Evidence {
+                    page: event.page,
+                    quote: clean(&event.sentence),
+                    id: Some(event.id.clone()),
+                    proof: None,
+                })
                 .collect(),
         })
         .collect::<Vec<_>>();

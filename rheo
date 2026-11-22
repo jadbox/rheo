@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# `rheo` — short alias for `rheo-llm` while the rename is pending.
+# The wrapper resolves the checkout, so this works from any directory.
+set -euo pipefail
+root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+exec "$root/rheo-llm" "$@"

@@ -373,6 +373,9 @@ Deferred, with triggers:
 - `--overview` projects pages, entities, events, kinds, and shapes.
 - `-p` is repeatable on `ask`.
 - `pdf` prints per-page OCR progress and dies on a whitespace-only extraction.
+- `ask --json` carries `status`, `reason`, and `rows` (`page`, `quote`, `id`,
+  `proof`); `rows` is empty unless the status is `answer`. See `0072`.
+- `./rheo` is the short alias for `./rheo-llm`.
 - The PDF text cache is keyed by path and size, written atomically, and capped
   at 1 GiB with oldest-first eviction (text -> ledger -> lexicon).
 
@@ -381,6 +384,8 @@ Deferred, with triggers:
 - Retrieval ("where does it say X") — trigger: a five-document trial where the
   user's first question is lexical. R4.1 is the measurement it must beat.
 - Cross-document questions — trigger: a second book in the same session.
+- `rheo-agent plan/run --json` — trigger: an agent driving the loop.
+- Ten-question local-agent trial over one book, with false-confirmation probes.
 - Entity intent in discovery (`who is X`): the entity is known, the shape is
   not. Trigger: fired by `who is Bohr` on the scan trial row.
 

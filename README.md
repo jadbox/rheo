@@ -158,7 +158,12 @@ rheo-llm plan / fold                   action planning, fold view
 ```
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--explain`, `--refresh`,
-and `--discover`. Exit codes: `0` proven, `1` unknown or refused, `2`
+and `--discover`. `./rheo` is the short alias for `./rheo-llm`.
+
+`--json` puts evidence in fields, not prose: `status`, `reason`, and `rows` of
+`{page, quote, id, proof}`. `rows` is empty unless the status is `answer`, so an
+agent cannot read a refusal as an answer. `answer` remains as the human
+transcript. Exit codes: `0` proven, `1` unknown or refused, `2`
 contradiction, `3` error. The engine CLI and `ask` are documented in
 [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) and
 [`docs/decisions/0067-daily-path.md`](./docs/decisions/0067-daily-path.md).

@@ -134,6 +134,22 @@ fn json_uses_generic_rows() {
     assert!(stdout.contains("\"status\":\"admitted\""), "{stdout}");
     assert!(stdout.contains("\"scope\""), "{stdout}");
     assert!(stdout.contains("\"gate\""), "{stdout}");
+    // The agent contract: status, reason, and structural rows.
+    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"reason\":null"), "{stdout}");
+    assert!(stdout.contains("\"rows\":["), "{stdout}");
+    assert!(stdout.contains("\"quote\""), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_refusal_is_json_too() {
+    let (output, dir) = ask("json-refusal", "what is the weather?", &["--json"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("\"status\":\"refused\""), "{stdout}");
+    assert!(stdout.contains("\"rows\":[]"), "{stdout}");
+    assert!(stdout.contains("\"reason\""), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

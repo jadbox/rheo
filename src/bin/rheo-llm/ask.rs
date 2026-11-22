@@ -247,10 +247,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
 
     let queries = match parse_plan(&profile, options.question(), &alias_index) {
         Ok(queries) => queries,
-        Err(message) => {
-            println!("refused: {message}");
-            return Ok(1);
-        }
+        Err(message) => return Ok(refuse(options, &message)),
     };
     let wants_entities = queries.iter().any(|query| matches!(query, Query::Entities));
     let event_types: Vec<String> = queries
@@ -1053,7 +1050,7 @@ Options:
       --limit N          Entity proxy size (default: profile limit)
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
-      --json             Machine-readable rows
+      --json             Machine-readable answer: status, reason, rows
       --explain          Show profile, method, gate counts, refused candidates
       --discover         Delegate to no-profile document discovery (rheo-read)
       --overview         Show what the document holds and what can be asked
@@ -1074,6 +1071,10 @@ Profiles:
 The answer is a cited table plus caveats. Entity rankings use the profile's
 declared salience proxy. Relation rows are admitted only by source
 attestation and carry their role bindings; absence is not evidence of absence.
+
+With --json, evidence is a field, not prose: `rows` carries page, quote, id, and
+proof, and is empty unless `status` is `answer`; `reason` explains `unknown` or
+`refused`. Exit codes: 0 answer, 1 unknown or refused, 3 usage error.
 "#
     );
 }
@@ -1090,10 +1091,7 @@ fn ask_claims(options: &Options) -> Result<u8, String> {
         .ok_or_else(|| "claims mode requires `--lexicon <file.lex>`".to_string())?;
     let intent = match parse_claims_intent(options.question()) {
         Ok(intent) => intent,
-        Err(message) => {
-            println!("refused: {message}");
-            return Ok(1);
-        }
+        Err(message) => return Ok(refuse(options, &message)),
     };
     let input = fs::read_to_string(&options.document)
         .map_err(|error| format!("{}: {error}", options.document))?;
@@ -2467,6 +2465,26 @@ fn print_text(answer: &Answer<'_>) {
     }
 }
 
+/// A refusal is a field, not a sentence: an agent must not parse text to learn
+/// that there is no answer.
+fn refuse(options: &Options, message: &str) -> u8 {
+    if options.json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("question", Json::string(options.question())),
+                ("status", Json::string("refused")),
+                ("reason", Json::string(message)),
+                ("rows", Json::Array(Vec::new())),
+            ])
+            .render()
+        );
+    } else {
+        println!("refused: {message}");
+    }
+    1
+}
+
 fn print_json(answer: &Answer<'_>) {
     let options = answer.options;
     let queries = answer.queries;
@@ -2585,11 +2603,32 @@ fn print_json(answer: &Answer<'_>) {
             Query::Relation(query) => Json::string(relation_label(profile, &query.relation)),
         })
         .collect();
+    let mut seen = BTreeSet::new();
+    let rows: Vec<Json> = queries
+        .iter()
+        .filter_map(|query| match query {
+            Query::Relation(query) => Some(query),
+            Query::Entities => None,
+        })
+        .flat_map(|query| selected_events(event_rows, query, scope))
+        .filter(|row| seen.insert(row.id.clone()))
+        .map(|row| {
+            Json::object(vec![
+                ("page", Json::number(row.page)),
+                ("quote", Json::string(&row.sentence)),
+                ("id", Json::string(&row.id)),
+                ("proof", Json::Null),
+            ])
+        })
+        .collect();
     println!(
         "{}",
         Json::object(vec![
             ("document", Json::string(&options.document)),
             ("question", Json::string(options.question())),
+            ("status", Json::string("answer")),
+            ("reason", Json::Null),
+            ("rows", Json::Array(rows)),
             ("profile", Json::string(&profile.title)),
             ("entity_label", Json::string(&profile.entity_label)),
             ("intersection_label", Json::string(&profile.intersection_label)),

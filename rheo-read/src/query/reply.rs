@@ -48,6 +48,67 @@ impl Reply {
         }
     }
 
+    /// The rows an agent can cite. Empty unless the verdict is an answer.
+    pub fn rows(&self) -> Vec<Evidence> {
+        match &self.verdict {
+            Verdict::Witness(witness) => vec![Evidence {
+                page: witness.page,
+                quote: witness.sentence.clone(),
+                id: Some(witness.proof.clone()),
+                proof: Some(witness.proof.clone()),
+            }],
+            Verdict::Definition { claims, .. } => claims
+                .iter()
+                .map(|claim| Evidence {
+                    page: claim.page,
+                    quote: claim.sentence.clone(),
+                    id: None,
+                    proof: None,
+                })
+                .collect(),
+            Verdict::First { rows, .. } => rows
+                .iter()
+                .map(|row| Evidence {
+                    page: row.page,
+                    quote: row.sentence.clone(),
+                    id: row.proof.clone(),
+                    proof: row.proof.clone(),
+                })
+                .collect(),
+            Verdict::Entities { rows, .. } => rows
+                .iter()
+                .map(|row| Evidence {
+                    page: row.page,
+                    quote: row.sentence.clone(),
+                    id: None,
+                    proof: Some(row.proof.clone()),
+                })
+                .collect(),
+            Verdict::Count { rows, .. } | Verdict::Threshold { rows, .. } => rows
+                .iter()
+                .map(|row| Evidence {
+                    page: row.page,
+                    quote: row.sentence.clone(),
+                    id: Some(row.label.clone()),
+                    proof: row.proof.clone(),
+                })
+                .collect(),
+            Verdict::Most { groups, .. } => groups
+                .iter()
+                .flat_map(|group| group.proofs.iter().cloned())
+                .collect(),
+            Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
+        }
+    }
+
+    /// Why there is no answer. `None` when there is one.
+    pub fn reason(&self) -> Option<&str> {
+        match &self.verdict {
+            Verdict::Unknown(reason) | Verdict::Refused(reason) => Some(reason),
+            _ => None,
+        }
+    }
+
     /// `(compare, limit, attested)` for a threshold question.
     pub fn threshold(&self) -> Option<(Compare, u128, u128)> {
         match &self.verdict {
@@ -180,7 +241,17 @@ pub struct EntityRow {
 pub struct Group {
     pub label: String,
     pub page: usize,
-    pub proofs: Vec<(String, usize)>,
+    pub proofs: Vec<Evidence>,
+}
+
+/// One machine-readable row: the page, the sentence, and the support.
+#[derive(Debug, Clone)]
+pub struct Evidence {
+    pub page: usize,
+    pub quote: String,
+    /// The ledger id when there is one, else the display label.
+    pub id: Option<String>,
+    pub proof: Option<String>,
 }
 
 impl fmt::Display for Reply {
@@ -284,8 +355,13 @@ impl fmt::Display for Verdict {
                         "  - {} — {count} event(s) — p{}",
                         group.label, group.page
                     )?;
-                    for (proof, page) in &group.proofs {
-                        writeln!(formatter, "    proof: {proof} — p{page}")?;
+                    for evidence in &group.proofs {
+                        writeln!(
+                            formatter,
+                            "    proof: {} — p{}",
+                            evidence.id.as_deref().unwrap_or_default(),
+                            evidence.page
+                        )?;
                     }
                 }
                 if *tie {
