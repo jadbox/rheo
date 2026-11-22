@@ -1769,6 +1769,12 @@ fn load_entities(path: &Path) -> Result<Vec<Entity>, String> {
 fn build_aliases(entities: &[Entity]) -> Vec<(String, Vec<String>)> {
     let mut aliases = Vec::new();
     for entity in entities {
+        // The display name is a surface too: `Paul Atreides` must match even
+        // when the roster's aliases are only `Paul`.
+        let display = tokens(&entity.display);
+        if !display.is_empty() {
+            aliases.push((entity.id.clone(), display));
+        }
         for alias in &entity.aliases {
             aliases.push((entity.id.clone(), alias.clone()));
         }
@@ -2600,7 +2606,10 @@ fn foreign_name(
     ];
     let mut known: BTreeSet<String> = tokens(&profile.title).into_iter().collect();
     for (_, alias) in aliases {
-        known.extend(alias.iter().cloned());
+        // `Paul Atreides` is two known words, not one foreign phrase.
+        for phrase in alias {
+            known.extend(tokens(phrase));
+        }
     }
     for word in question.split_whitespace() {
         let word = word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'' && ch != '-');

@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-11-22).
 **Context:** the four qualification items worked on their fixtures. A user does
-not ask the fixture. This pass ran 41 natural questions over a novel, a
+not ask the fixture. This pass ran 43 natural questions over a novel, a
 technical book, a physics scan, and a philosophy text, and fixed the shapes
 that answered wrongly or refused what the document attests.
 
@@ -49,6 +49,8 @@ Every row was checked against the page text by hand.
 | Dune | how many people did Stilgar kill? | A — 1 (kill, not a death of Stilgar) |
 | Dune | how many people did Paul kill? | U — the profile has no agent for death |
 | Dune | how many people did Alia kill? | U — no attested kill |
+| Dune | who is Paul Atreides? | A — 15 mentions |
+| Dune | who did Paul Atreides kill? | U — no attested kill |
 | HTML5 | what is a canvas? | A — passages |
 | HTML5 | how do I use canvas? | U/A — `I` is a pronoun, not a foreign entity |
 | Rust | what is a closure? | A — plural copula, "anonymous functions" |
@@ -115,6 +117,11 @@ superlative (`who is possessed most?`, `... divided by two`) are also
 discovery's shapes: the profile has no exact numeric or ranking form. Gate: the
 profile fixture in `tests/ask.rs` answers `who is Alia?` and a profile
 arithmetic or superlative question, and never prints `can answer:`.
+
+**Display name is a surface.** The profile roster's `Paul Atreides` was a
+display, not an alias; only `Paul` matched, so the full name refused as a
+foreign `Atreides`. The display is now a query surface and is counted once per
+occurrence. Gate: `who is Paul Atreides?` answers; mention counts are unchanged.
 
 **A misread role falls back.** A death relation has no agent role.
 `how many people did Stilgar kill?` was read as "Stilgar died" (count 0), and
