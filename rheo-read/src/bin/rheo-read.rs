@@ -21,7 +21,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 16;
+const READER_VERSION: u32 = 17;
 
 fn main() -> ExitCode {
     match run() {
@@ -59,6 +59,7 @@ fn run() -> Result<ExitCode, String> {
     let mut scenes = None;
     let mut out = None;
     let mut cert = None;
+    let mut check_cert = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -173,6 +174,14 @@ fn run() -> Result<ExitCode, String> {
                 );
                 index += 2;
             }
+            "--check-cert" => {
+                check_cert = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--check-cert` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--patterns" => {
                 patterns_mode = true;
                 index += 1;
@@ -234,6 +243,82 @@ fn run() -> Result<ExitCode, String> {
             }
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
+    }
+    if let Some(cert_path) = check_cert {
+        let text = text.ok_or_else(|| "`--check-cert` requires `--text`".to_string())?;
+        let wordnet = wordnet.ok_or_else(|| "`--check-cert` requires `--wordnet`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let roster = match roster {
+            Some(path) => Some(index::Roster::load(Path::new(&path))?),
+            None => None,
+        };
+        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+        let graph = graph::build(&text, &report, &wordnet);
+        let input =
+            std::fs::read_to_string(&cert_path).map_err(|error| format!("{cert_path}: {error}"))?;
+        let certificate = rheo_reason::reader_cert::Certificate::parse(&input)?;
+        if certificate.kind != "discovery" {
+            return Err(format!(
+                "certificate kind `{}` is not a discovery certificate",
+                certificate.kind
+            ));
+        }
+        let page_pairs: Vec<(usize, String)> = rheo_read::reader::pages(&text)
+            .into_iter()
+            .map(|page| (page.number, page.text))
+            .collect();
+        certificate.verify(&text, &page_pairs)?;
+        let entities: std::collections::BTreeMap<String, String> = report
+            .admitted()
+            .map(|entity| (entity.id.clone(), entity.display.clone()))
+            .collect();
+        if certificate.entities != entities {
+            return Err("certificate entities differ from the rebuilt index".to_string());
+        }
+        let facts: std::collections::BTreeMap<
+            String,
+            (
+                String,
+                usize,
+                std::collections::BTreeMap<String, String>,
+                String,
+            ),
+        > = graph
+            .admitted()
+            .map(|event| {
+                (
+                    event.id.clone(),
+                    (
+                        event.kind.clone(),
+                        event.page,
+                        event.roles.clone(),
+                        event.sentence.clone(),
+                    ),
+                )
+            })
+            .collect();
+        if certificate.facts.len() != facts.len() {
+            return Err("certificate fact count differs from the rebuilt graph".to_string());
+        }
+        for fact in &certificate.facts {
+            let Some(expected) = facts.get(&fact.id) else {
+                return Err(format!("fact `{}` is not in the rebuilt graph", fact.id));
+            };
+            if expected.0 != fact.kind
+                || expected.1 != fact.page
+                || expected.2 != fact.roles
+                || expected.3 != fact.quote
+            {
+                return Err(format!("fact `{}` differs from the rebuilt graph", fact.id));
+            }
+        }
+        println!(
+            "certificate: rebuilt ok ({} facts, text {:016x})",
+            certificate.facts.len(),
+            certificate.text_hash
+        );
+        return Ok(ExitCode::SUCCESS);
     }
     if index_mode {
         let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
@@ -342,7 +427,8 @@ fn run() -> Result<ExitCode, String> {
             let entities = report
                 .admitted()
                 .map(|entity| (entity.id.clone(), entity.display.clone()));
-            let certificate = rheo_reason::reader_cert::Certificate::new(&text, entities, facts);
+            let certificate =
+                rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
             certificate.write(std::path::Path::new(path))?;
             eprintln!(
                 "certificate: {} facts, {} bytes -> {path}",

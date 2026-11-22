@@ -56,48 +56,44 @@ A rule-based NP/chunk parser replaces the head-only rule:
   (`heard Tyekanik retire`);
 - a phrase window stops at a sentence comma/colon, so `Beta, the guards…` keeps
   Beta and `Halleck was loyal…` is a clause;
-- a fronted PP/`As` subject falls back to a unique entity in the phrase.
+- an intransitive verb takes no patient (`stood`, `remained`, `became`, `turned`);
+- a body-part possessive is not a patient (`turned his back`);
+- `it to X` and a colon quote are recipients/complements, not patients;
+- a reduced passive (`Duncan Idaho, a mentat brought … by the Tleilaxu`) and a
+  relative passive (`… the baliset which had been sent … by Gurney`) bind the
+  patient/agent from the source, not the nearest entity;
+- a title, discourse marker, or fronted PP uses the first/last entity before
+  the verb.
 
 Measured after the parser:
 
 ```text
-rows=48 found=43 agent=41 patient=41 exact=40
-agent=0.85 patient=0.85 exact=0.83
+rows=48 found=47 agent=46 patient=47 exact=46
+agent=0.96 patient=0.98 exact=0.96
 ```
 
-The 5 misses are title-prefixed or fronted clauses (`p13 send/sit`, `p27 feel`,
-`p38 give`, `p75 see`); the 5 role mismatches are a reduced passive
-(`brought … by the Tleilaxu`), a lost `it to` (`mentioned it to Ghanima`), a
-body-part possessive (`turned his back`), a trimmed quote (`Have you noticed,
-Stil`), and an embedded gerund (`asking you…`). The test prints all ten.
+The 2 residual rows are an embedded gerund (`asking you…`, `p58 ask`) and a
+merged quote (`He comes under false --" Jessica …`, `p75 see`). The test prints
+both.
 
-## Residual — the K4 decision
+## Residual
 
-The remaining errors are syntactic, not lexical:
-
-- an agent NP whose head is not an entity: `her Bene Gesserit knowledge told
-  Alia` (agent = knowledge, not Bene Gesserit); `the cult of Muad'Dib had turned
-  sour` (agent = cult, not Muad'Dib);
-- a clause object admitted as a patient: `said Halleck was loyal` (Halleck is
-  the embedded subject); `heard Tyekanik retire`;
-- a passive inversion: `brought back … by the Tleilaxu` (patient = Duncan,
-  agent = Tleilaxu; the reader has agent = Duncan).
-
-The deterministic option was chosen and implemented without a new dependency:
-the parser above. A model parser (option 2) remains a future option, not a
-blocker; the residual is recorded and the test prints it. The default path stays
-model-free (`0069`).
+Two rows remain, both structural: an embedded gerund whose outer speaker is the
+subject (`p58 ask`), and a quote-boundary merge (`p75 see`). They are printed by
+the test. A model parser remains a future option, not a blocker; the default
+path stays model-free (`0069`). The deterministic parser is the K4 answer for
+everything else.
 
 ## Gate
 
 `rheo-read/tests/roles.rs::dune_role_gold_measures_binding` builds the Dune
-graph with `index::build_filtered` and measures the gold: `found ≥ 42`,
-patient accuracy `≥ 0.80`, exact `≥ 0.75` (0.85 / 0.83 measured). The test
-prints the full measurement and the ten residual rows.
+graph with `index::build_filtered` and measures the gold: `found ≥ 45`,
+patient accuracy `≥ 0.90`, exact `≥ 0.90` (0.96 / 0.98 / 0.96 measured). The
+test prints the measurement and the two residual rows.
 
 ## Falsifiers
 
-- A patient-accuracy regression below 0.70, or a false patient binding.
+- A patient-accuracy regression below 0.90, or a false patient binding.
 - A gold row that no admitted event matches (the gold is invalid).
 - A parser added without the user's boundary decision.
 

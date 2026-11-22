@@ -129,7 +129,7 @@ The fields above are stable on both paths. A profiled document also carries
 | scope | `how many canvas events in chapter 5?` |
 | comparison | `do the kill events in chapter 1 remain the same in chapter 3?` |
 | state at a page | `who is dead? --as-of 185` (profiles with `state` relations) |
-| certificate | `ask <doc> "<q>" --cert answer.cert`, then `check-reader answer.cert --text <same text>` |
+| certificate | `ask <doc> "<q>" --cert answer.cert`, then `check-reader answer.cert --text <same text>`; `--rebuild` re-derives |
 
 Event kinds are declared. A question about an undeclared kind returns `unknown`
 with a `hint` naming the attested kinds. Use a kind from the hint, or say the

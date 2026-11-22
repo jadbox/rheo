@@ -1307,9 +1307,9 @@ id, which is a `fact` in a `reader 1` certificate, or `src:pN:<quote hash>` for
 an occurrence. `--cert` writes observed facts (page, quote, roles) and a text
 hash; `check-reader <cert> --text <text>` verifies the text hash, certificate
 hash, page, quote, and role entity. Dune: 1,056 facts, 158 KB, 231 ms p95;
-Bohm: 130 facts, 40 KB, 52 ms p95. The certificate is integrity, not
-authenticity: a recomputed-hash role swap passes; the role is attested by the
-reader gate, not re-derived by the check.
+Bohm: 130 facts, 40 KB, 52 ms p95. The fast check is integrity; `check-reader
+--rebuild` re-runs the profile or reader extraction and compares every fact, so
+a resealed role swap fails (`0084`). Dune rebuild 4.49 s; profile 31 ms.
 
 **QA pass (`0078`).** Forty-eight natural questions over a novel, a technical
 book, a physics scan, and a philosophy text. A copula definition (`X is a Y`)

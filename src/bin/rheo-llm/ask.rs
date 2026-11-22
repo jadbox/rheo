@@ -484,17 +484,23 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         None
     };
     if let Some(path) = &options.cert {
-        let facts = later_rows.iter().map(|row| reader_cert::Fact {
-            id: row.id.clone(),
-            kind: row.event.clone(),
-            page: row.page,
-            roles: row.roles.clone(),
-            quote: row.quote.clone(),
+        // The profile ledger is its events.tsv/roles.tsv, not the pattern
+        // candidates; the certificate records the curated observed facts.
+        let attestations = match &profile.events {
+            Some(events) => load_events(events, profile.roles.as_ref(), &entity_map)?,
+            None => Vec::new(),
+        };
+        let facts = attestations.iter().map(|attestation| reader_cert::Fact {
+            id: attestation.id.clone(),
+            kind: attestation.event.clone(),
+            page: attestation.page,
+            roles: attestation.roles.clone(),
+            quote: attestation.quote.clone(),
         });
         let entities = entities
             .iter()
             .map(|entity| (entity.id.clone(), entity.display.clone()));
-        let certificate = reader_cert::Certificate::new(&text, entities, facts);
+        let certificate = reader_cert::Certificate::new(&text, "profile", entities, facts);
         certificate.write(Path::new(path))?;
     }
     let answer = Answer {
@@ -1490,6 +1496,10 @@ pub(crate) fn check_reader_command(args: &[String]) -> Result<ExitCode, String> 
     let mut cert_path: Option<String> = None;
     let mut cache_dir: Option<String> = None;
     let mut json = false;
+    let mut rebuild = false;
+    let mut profile_dir: Option<String> = None;
+    let mut roster: Option<String> = None;
+    let mut wordnet: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -1505,6 +1515,34 @@ pub(crate) fn check_reader_command(args: &[String]) -> Result<ExitCode, String> 
                 cache_dir = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--cache-dir` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--rebuild" => {
+                rebuild = true;
+                index += 1;
+            }
+            "--profile" => {
+                profile_dir = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--profile` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--roster" => {
+                roster = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--roster` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--wordnet" => {
+                wordnet = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--wordnet` requires a directory".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -1531,6 +1569,94 @@ pub(crate) fn check_reader_command(args: &[String]) -> Result<ExitCode, String> 
     let input = fs::read_to_string(&cert_path).map_err(|error| format!("{cert_path}: {error}"))?;
     let certificate = reader_cert::Certificate::parse(&input)?;
     certificate.verify(&text, &pairs)?;
+    if rebuild {
+        if let Some(dir) = profile_dir {
+            if certificate.kind != "profile" {
+                return Err(format!(
+                    "certificate kind `{}` is not a profile certificate",
+                    certificate.kind
+                ));
+            }
+            let profile = load_profile_dir(Path::new(&dir))?;
+            let entities = load_entities(&profile.entities)?;
+            let entity_map: BTreeMap<String, &Entity> = entities
+                .iter()
+                .map(|entity| (entity.id.clone(), entity))
+                .collect();
+            let events_path = profile
+                .events
+                .as_ref()
+                .ok_or_else(|| "profile has no events.tsv".to_string())?;
+            let attestations = load_events(events_path, profile.roles.as_ref(), &entity_map)?;
+            let expected: BTreeMap<String, (String, usize, String, BTreeMap<String, String>)> =
+                attestations
+                    .iter()
+                    .map(|attestation| {
+                        (
+                            attestation.id.clone(),
+                            (
+                                attestation.event.clone(),
+                                attestation.page,
+                                attestation.quote.clone(),
+                                attestation.roles.clone(),
+                            ),
+                        )
+                    })
+                    .collect();
+            let expected_entities: BTreeMap<String, String> = entities
+                .iter()
+                .map(|entity| (entity.id.clone(), entity.display.clone()))
+                .collect();
+            if certificate.entities != expected_entities {
+                return Err("certificate entities differ from the profile".to_string());
+            }
+            if certificate.facts.len() != expected.len() {
+                return Err("certificate fact count differs from the profile".to_string());
+            }
+            for fact in &certificate.facts {
+                let Some(want) = expected.get(&fact.id) else {
+                    return Err(format!("fact `{}` is not in the profile", fact.id));
+                };
+                if want.0 != fact.kind
+                    || want.1 != fact.page
+                    || want.2 != fact.quote
+                    || want.3 != fact.roles
+                {
+                    return Err(format!("fact `{}` differs from the profile", fact.id));
+                }
+            }
+            println!(
+                "certificate: profile rebuilt ok ({} facts)",
+                certificate.facts.len()
+            );
+        } else {
+            if certificate.kind != "discovery" {
+                return Err("pass `--profile DIR` for a profile certificate".to_string());
+            }
+            let reader = reader_binary()
+                .ok_or_else(|| "cannot find `rheo-read`; set RHEO_READ_BIN".to_string())?;
+            let wordnet = wordnet
+                .or_else(|| find_lexicons().map(|(wordnet, _)| wordnet.display().to_string()))
+                .ok_or_else(|| "`--rebuild` requires `--wordnet`".to_string())?;
+            let mut command = Command::new(reader);
+            command
+                .arg("--check-cert")
+                .arg(&cert_path)
+                .arg("--text")
+                .arg(&text_path)
+                .arg("--wordnet")
+                .arg(&wordnet);
+            if let Some(roster) = &roster {
+                command.arg("--roster").arg(roster);
+            }
+            let status = command
+                .status()
+                .map_err(|error| format!("rheo-read: {error}"))?;
+            if !status.success() {
+                return Err("certificate rebuild failed".to_string());
+            }
+        }
+    }
     if json {
         println!(
             "{}",

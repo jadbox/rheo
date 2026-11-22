@@ -7,13 +7,14 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** no active code item. 361 tests, strict-green; daily 25/25;
-agent 31/31 citations, 0 false confirmations. The five items of the recurrence
+agent 32/32 citations, 0 false confirmations. The five items of the recurrence
 and closure ledger are done; the interval state model is implemented (`0080`).
 The three DisCoCirc probes are measured (`0079`): two dropped, one already
 satisfied. The 48-row Dune role gold and the deterministic NP/clause parser are
 in (`0081`): patient 0.85, exact 0.83. The scientific Bohm QA is recorded
-(`0082`). The reader certificate is implemented (`0083`): every answer row has
-a proof; `--cert`/`check-reader` verify it against the text.
+(`0082`). The reader certificate is implemented (`0083`) and its authenticity
+is closed (`0084`): every answer row has a proof; `--cert`/`check-reader`
+verify it, and `--rebuild` re-derives the facts.
 
 ## Proof-carrying reader (done, `0083`)
 
@@ -32,13 +33,16 @@ The meeting is
       fails; unknown/refused carry no rows.
 - [x] `ask --json` rows carry a non-null `proof` on both paths; the readable
       trace is retired.
-- [x] Measured: Dune 1,056 facts / 158,485 B / 231 ms p95; Bohm 130 facts /
-      40,167 B / 52 ms p95; certificate 0.72–0.75× `events.tsv`.
+- [x] Measured: Dune 1,094 facts / 166,599 B / 204 ms fast / 4.49 s rebuild;
+      Bohm 130 facts / 40,167 B / 52 ms; certificate 0.72–0.75× `events.tsv`.
+- [x] `check-reader --rebuild` re-runs the profile/reader extraction and
+      compares every fact; a resealed role swap fails on both paths (`0084`).
 
 **Gate:** tamper tests for quote, page, role, hashes, and text; **361 tests**;
 daily 25/25; agent 31/31.
-**Residual:** integrity, not authenticity; a recomputed-hash role swap passes.
-**Falsifier:** a tampered quote/page/role/hash passes; an answer row has
+**Residual:** none for the local tamper model; the rebuild needs the same
+roster/lexicon/profile settings, and there is no signature.
+**Falsifier:** a resealed role swap passes the rebuild; an answer row has
 `proof: null`; a proof-checked answer differs from the uncertified answer.
 
 ## Deferred
@@ -78,14 +82,15 @@ evidence, wrong-binding examples, and falsifiers are in
   interval derived from the event table (`0080`). Gate:
   `profile_state_interval_answers_as_of`.
 - Dune relation/role gold: 48 hand-checked rows and a deterministic NP/clause
-  parser; patient **0.08 → 0.85**, exact **0.06 → 0.83** (`0081`). Gate:
-  `dune_role_gold_measures_binding`.
+  parser; patient **0.08 → 0.98**, exact **0.06 → 0.96** (`0081`); two
+  structural rows remain. Gate: `dune_role_gold_measures_binding`.
 - Scientific/philosophical QA on *The Undivided Universe*: 22 questions; TOC and
   index passages filtered, term questions no longer refuse a capitalised term,
   “what does Bohm say about X” is an About query (`0082`). Gate: the ledger;
   daily 25/25; agent 31/31.
 - Reader certificates: `reader 1`, `--cert`, `check-reader`, non-null row
-  proofs; tamper gate; Dune 158 KB/231 ms, Bohm 40 KB/52 ms (`0083`).
+  proofs; tamper gate; Dune 166 KB/204 ms fast, 4.49 s rebuild (`0083`,
+  `0084`).
 - Document reference is a no-op; a foreign document refuses; a profile falls
   back to discovery for a shape it cannot express.
 - LLM tool contract: [`rheo.tools.md`](./rheo.tools.md).

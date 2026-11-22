@@ -89,13 +89,34 @@ pub fn propose(
         // a patient. A later entity in a PP is never the patient.
         let mut roles = BTreeMap::new();
         if parse.pattern == "relation_passive" {
-            let Some(patient) = resolve_np(&parse.sentence, &parse.subject, roster) else {
-                continue;
+            // A relative subject (`… the baliset which had been sent …`) is
+            // the antecedent, not the preceding sentence subject.
+            let relative = parse
+                .subject
+                .split_whitespace()
+                .any(|word| matches!(word, "which" | "who" | "that"))
+                || parse
+                    .sentence
+                    .split_whitespace()
+                    .any(|word| matches!(word, "which" | "who" | "that"));
+            let patient = if relative {
+                let words: Vec<String> = normalize_phrase(&parse.subject)
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect();
+                resolve_tail(&words, roster)
+            } else {
+                resolve_np(&parse.sentence, &parse.subject, roster)
             };
-            roles.insert("patient".to_string(), patient);
+            if let Some(patient) = patient {
+                roles.insert("patient".to_string(), patient);
+            }
             if let Some(agent) = resolve_by(&parse.object, roster) {
                 roles.insert("agent".to_string(), agent);
             }
+        } else if let Some((agent, patient)) = reduced_passive(parse, roster, wordnet) {
+            roles.insert("patient".to_string(), patient);
+            roles.insert("agent".to_string(), agent);
         } else {
             let agent = resolve_np(&parse.sentence, &parse.subject, roster);
             let patient = resolve_object(
@@ -478,6 +499,36 @@ fn preceded_by_possessive(sentence: &str, phrase: &str) -> bool {
     false
 }
 
+/// The last alias occurrence in the phrase, not the first.
+fn resolve_last(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
+    let text = normalize_phrase(phrase);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut best_end = 0usize;
+    let mut best_len = 0usize;
+    let mut found = BTreeSet::new();
+    for (alias, id) in roster {
+        let alias_words: Vec<&str> = alias.split_whitespace().collect();
+        if alias_words.is_empty() || alias_words.len() > words.len() {
+            continue;
+        }
+        for start in 0..=words.len() - alias_words.len() {
+            if words[start..start + alias_words.len()] != alias_words[..] {
+                continue;
+            }
+            let end = start + alias_words.len();
+            if end > best_end || (end == best_end && alias_words.len() > best_len) {
+                best_end = end;
+                best_len = alias_words.len();
+                found.clear();
+                found.insert(id.clone());
+            } else if end == best_end && alias_words.len() == best_len {
+                found.insert(id.clone());
+            }
+        }
+    }
+    (found.len() == 1).then(|| found.into_iter().next().unwrap())
+}
+
 /// An alias ending at the last word: `knowledge`, `back`, `Duncan Idaho`.
 fn resolve_tail(words: &[String], roster: &BTreeMap<String, String>) -> Option<String> {
     let last = words.last()?;
@@ -517,7 +568,136 @@ fn resolve_np(sentence: &str, phrase: &str, roster: &BTreeMap<String, String>) -
     if preceded_by_possessive(sentence, phrase) {
         return resolve_tail(&words, roster);
     }
-    resolve_phrase(&words.join(" "), roster)
+    if let Some(entity) = resolve_phrase(&words.join(" "), roster) {
+        return Some(entity);
+    }
+    // No entity in the leading region. A title, discourse marker, or fronted
+    // PP precedes the subject: take the last entity before the verb.
+    let sentence_first = normalize_phrase(sentence)
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let phrase_first = normalize_phrase(phrase)
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    if matches!(
+        sentence_first.as_str(),
+        "at" | "in"
+            | "on"
+            | "after"
+            | "before"
+            | "during"
+            | "with"
+            | "from"
+            | "by"
+            | "for"
+            | "under"
+            | "over"
+            | "through"
+            | "as"
+            | "when"
+            | "while"
+            | "because"
+            | "although"
+            | "besides"
+            | "however"
+            | "then"
+            | "now"
+            | "and"
+            | "but"
+    ) || matches!(
+        phrase_first.as_str(),
+        "book"
+            | "chapter"
+            | "part"
+            | "volume"
+            | "section"
+            | "contents"
+            | "index"
+            | "preface"
+            | "appendix"
+            | "note"
+            | "besides"
+            | "however"
+    ) {
+        return resolve_last(phrase, roster);
+    }
+    None
+}
+
+fn is_intransitive(verb: &str) -> bool {
+    matches!(
+        verb,
+        "stand"
+            | "stood"
+            | "sit"
+            | "sat"
+            | "walk"
+            | "walked"
+            | "run"
+            | "ran"
+            | "move"
+            | "moved"
+            | "remain"
+            | "remained"
+            | "become"
+            | "became"
+            | "turn"
+            | "turned"
+            | "fall"
+            | "fell"
+            | "rise"
+            | "rose"
+            | "arrive"
+            | "arrived"
+            | "leave"
+            | "left"
+            | "come"
+            | "came"
+            | "go"
+            | "went"
+            | "appear"
+            | "appeared"
+            | "seem"
+            | "seemed"
+            | "happen"
+            | "happened"
+            | "live"
+            | "lived"
+            | "wait"
+            | "waited"
+            | "stay"
+            | "stayed"
+    )
+}
+
+fn is_body_part(word: &str) -> bool {
+    matches!(
+        word,
+        "back"
+            | "front"
+            | "side"
+            | "head"
+            | "hand"
+            | "hands"
+            | "face"
+            | "eye"
+            | "eyes"
+            | "arm"
+            | "arms"
+            | "leg"
+            | "legs"
+            | "body"
+            | "shoulder"
+            | "shoulders"
+            | "heart"
+            | "mind"
+            | "voice"
+            | "smile"
+    )
 }
 
 fn is_perception(verb: &str) -> bool {
@@ -616,13 +796,24 @@ fn resolve_object(
         return None;
     }
     let first = &words[0];
-    if first.ends_with("ly") || wordnet.verb_forms().contains(first) {
+    if first.ends_with("ly") || wordnet.verb_forms().contains(first) || is_intransitive(verb) {
         return None;
     }
     if !is_perception(verb) && is_clause(&words, wordnet) {
         return None;
     }
+    let sentence_norm = normalize_phrase(sentence);
+    let phrase_norm = normalize_phrase(phrase);
+    if sentence_norm.contains(&format!("it to {phrase_norm}"))
+        || sentence_norm.contains(&format!("them to {phrase_norm}"))
+        || sentence_norm.contains(&format!("{}:", verb))
+    {
+        return None;
+    }
     if preceded_by_possessive(sentence, phrase) {
+        if words.last().is_some_and(|word| is_body_part(word)) {
+            return None;
+        }
         return resolve_tail(&words, roster);
     }
     resolve_phrase(&words.join(" "), roster)
@@ -630,6 +821,31 @@ fn resolve_object(
 
 fn resolve_by(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {
     resolve_phrase(phrase, roster)
+}
+
+fn reduced_passive(
+    parse: &PatternParse,
+    roster: &BTreeMap<String, String>,
+    wordnet: &WordNet,
+) -> Option<(String, String)> {
+    if parse.subject.split_whitespace().count() < 3 || !wordnet.verb_forms().contains(&parse.verb) {
+        return None;
+    }
+    let position = parse.object.find(" by ")?;
+    let before = &parse.object[..position];
+    let first = normalize_phrase(before)
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    // `herself caught by everything` is an active complement, not a reduced
+    // passive; `back from the dead by the Tleilaxu` is one.
+    if is_pronoun(&first) || before.split_whitespace().count() > 4 {
+        return None;
+    }
+    let agent = resolve_phrase(&parse.object[position + 4..], roster)?;
+    let patient = resolve_last(&parse.subject, roster)?;
+    Some((agent, patient))
 }
 
 fn resolve_phrase(phrase: &str, roster: &BTreeMap<String, String>) -> Option<String> {

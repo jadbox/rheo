@@ -392,12 +392,12 @@ pub fn evaluate(candidates: &[Candidate], gold: &[Attestation]) -> Metrics {
     }
 }
 
-pub(crate) struct Page {
-    pub(crate) number: usize,
-    pub(crate) text: String,
+pub struct Page {
+    pub number: usize,
+    pub text: String,
 }
 
-pub(crate) fn pages(text: &str) -> Vec<Page> {
+pub fn pages(text: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut next = 1usize;
     for chunk in text.split('\u{c}') {

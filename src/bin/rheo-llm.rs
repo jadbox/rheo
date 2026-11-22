@@ -10,7 +10,7 @@
 //!   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
 //!   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
 //!   rheo-llm check <file.rheom> [--json]
-//!   rheo-llm check-reader <reader.cert> --text <document> [--json]
+//!   rheo-llm check-reader <reader.cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
 //!   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
 //!   rheo-llm fold <file.rhl> [--predicate <pred>]
 //!
@@ -1475,7 +1475,7 @@ Usage:
   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
   rheo-llm check <file.rheom> [--json]
-  rheo-llm check-reader <cert> --text <document> [--json]
+  rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
   rheo-llm help [command]

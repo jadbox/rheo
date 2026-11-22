@@ -38,6 +38,8 @@ pub struct Fact {
 
 #[derive(Debug, Clone)]
 pub struct Certificate {
+    /// `discovery` or `profile`: which extractor produced the facts.
+    pub kind: String,
     pub text_hash: u64,
     pub entities: BTreeMap<String, String>,
     pub facts: Vec<Fact>,
@@ -48,12 +50,14 @@ impl Certificate {
     /// Build and hash a certificate. Facts are sorted by id.
     pub fn new(
         text: &str,
+        kind: &str,
         entities: impl IntoIterator<Item = (String, String)>,
         facts: impl IntoIterator<Item = Fact>,
     ) -> Self {
         let mut facts: Vec<Fact> = facts.into_iter().collect();
         facts.sort_by(|left, right| left.id.cmp(&right.id));
         let mut certificate = Self {
+            kind: kind.to_string(),
             text_hash: fnv1a64(text.as_bytes()),
             entities: entities.into_iter().collect(),
             facts,
@@ -68,6 +72,7 @@ impl Certificate {
         let mut out = String::new();
         out.push_str(FORMAT);
         out.push('\n');
+        out.push_str(&format!("config\t{}\n", escape(&self.kind)));
         out.push_str(&format!("text\t{:016x}\n", self.text_hash));
         for (id, display) in &self.entities {
             out.push_str(&format!("entity\t{}\t{}\n", escape(id), escape(display)));
@@ -107,6 +112,7 @@ impl Certificate {
         if first != FORMAT {
             return Err(format!("expected `{FORMAT}`, got `{first}`"));
         }
+        let mut kind = None;
         let mut text_hash = None;
         let mut entities = BTreeMap::new();
         let mut facts = Vec::new();
@@ -115,6 +121,9 @@ impl Certificate {
             let line_no = index + 2;
             let fields: Vec<&str> = line.split('\t').collect();
             match fields.first().copied() {
+                Some("config") if fields.len() == 2 => {
+                    kind = Some(unescape(fields[1]));
+                }
                 Some("text") if fields.len() == 2 => {
                     text_hash = Some(parse_hex(fields[1], line_no)?);
                 }
@@ -147,6 +156,7 @@ impl Certificate {
             }
         }
         Ok(Self {
+            kind: kind.ok_or_else(|| "missing config kind".to_string())?,
             text_hash: text_hash.ok_or_else(|| "missing text hash".to_string())?,
             entities,
             facts,
@@ -268,6 +278,7 @@ mod tests {
         let pages = vec![(1, "Stilgar killed Agarves.".to_string())];
         let cert = Certificate::new(
             text,
+            "discovery",
             [
                 ("stilgar".to_string(), "Stilgar".to_string()),
                 ("agarves".to_string(), "Agarves".to_string()),

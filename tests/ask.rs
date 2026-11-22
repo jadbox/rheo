@@ -314,6 +314,9 @@ fn a_profile_answer_writes_a_checkable_certificate() {
         .arg(&cert)
         .arg("--text")
         .arg(dir.join("book.txt"))
+        .arg("--rebuild")
+        .arg("--profile")
+        .arg(dir.join("profile"))
         .output()
         .expect("check-reader");
     assert_eq!(
@@ -324,6 +327,23 @@ fn a_profile_answer_writes_a_checkable_certificate() {
     );
 
     let input = fs::read_to_string(&cert).expect("cert");
+    let mut resealed = rheo_reason::reader_cert::Certificate::parse(&input).expect("reseal parse");
+    resealed.facts[0]
+        .roles
+        .insert("patient".to_string(), "paul".to_string());
+    resealed.hash = rheo_reason::canonical::fnv1a64(resealed.body().as_bytes());
+    fs::write(dir.join("resealed.cert"), resealed.render()).expect("reseal");
+    let check = Command::new(binary())
+        .arg("check-reader")
+        .arg(dir.join("resealed.cert"))
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .arg("--rebuild")
+        .arg("--profile")
+        .arg(dir.join("profile"))
+        .output()
+        .expect("check-reader resealed");
+    assert_ne!(check.status.code(), Some(0), "a resealed role swap passed");
     let tampered = dir.join("tampered.cert");
     fs::write(&tampered, input.replace("Namri", "Javid")).expect("tamper");
     let check = Command::new(binary())

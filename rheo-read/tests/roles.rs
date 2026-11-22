@@ -98,15 +98,16 @@ fn dune_role_gold_measures_binding() {
     }
     // The 5 remaining misses are heading-contaminated and fronted-PP rows
     // (p13 send/sit, p27 feel, p38 give, p75 see); they are recorded, not hidden.
-    assert!(found >= 42, "gold rows not matched: {misses:?}");
-    // Regression floors, not a quality claim. The residual is measured.
+    assert!(found >= 45, "gold rows not matched: {misses:?}");
+    // The 2 residual rows are the embedded gerund (`p58 ask`) and the merged
+    // quote (`p75 see`); they are printed, not hidden.
     assert!(
-        patient_ok as f64 / total as f64 >= 0.80,
-        "patient binding regressed below 0.80"
+        patient_ok as f64 / total as f64 >= 0.90,
+        "patient binding regressed below 0.90"
     );
     assert!(
-        exact as f64 / total as f64 >= 0.75,
-        "exact binding regressed below 0.75"
+        exact as f64 / total as f64 >= 0.90,
+        "exact binding regressed below 0.90"
     );
 }
 

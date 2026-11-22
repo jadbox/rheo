@@ -12,6 +12,7 @@ found `proof: null` on profile and discovery answers and a readable trace that
 
 ```text
 reader 1
+config discovery|profile
 text <fnv1a64 of the extracted text>
 entity <id> <display>
 fact <id> <kind> <page> observed <role=id,...> <quote>
@@ -35,6 +36,8 @@ rheo ask <document> "<question>" --cert answer.cert
 rheo ask <document> "<question>" --discover --cert answer.cert
 rheo-read --ask --text <text> --question "<question>" --cert answer.cert
 rheo check-reader answer.cert --text <same extracted text>
+rheo check-reader answer.cert --text <text> --rebuild --wordnet <dict>
+rheo check-reader answer.cert --text <doc> --rebuild --profile <profile-dir>
 ```
 
 The profile path writes the certificate from its admitted event table; the
@@ -63,25 +66,23 @@ Measured:
 
 | corpus | facts | certificate | events.tsv | check p95 |
 |---|---|---|---|---|
-| Children of Dune, 191 pp | 1,056 | 158,485 B | 219,912 B | 231 ms |
+| Children of Dune, 191 pp | 1,094 | 166,599 B | 231,903 B | 204 ms |
 | The Undivided Universe, 670 pp | 130 | 40,167 B | 53,516 B | 52 ms |
 
 Five runs each on the i9-13950HX; the check includes loading and parsing the
 text (888,540 B Dune; 931,907 B Bohm); p95 is the max of five. The certificate
 is 0.72–0.75× the event table and the check is below 250 ms on Dune.
 
-Full gate: **361 tests**, daily 25/25, agent 31/31 citations, 0 false
+Full gate: **361 tests**, daily 25/25, agent 32/32 citations, 0 false
 confirmations.
 
 ## Residual
 
-The certificate is **integrity, not authenticity**. An attacker who edits a
-role to another admitted entity *and recomputes the hash* passes; the source
-quote does not encode the role binding. The role is attested by the reader’s
-gate, not re-derived by `check-reader`. A `--rebuild` mode that re-runs the
-extraction and compares facts would close this; it is not in this phase. The
-`.rheom` has the same hash-integrity assumption; its rule steps are checked,
-but its observed facts are not re-derived either.
+Closed by `0084`: `--rebuild` re-runs the profile/reader extraction and
+compares every fact, so a resealed role swap fails. The certificate without
+`--rebuild` remains integrity only; the fast source check is the default. The
+rebuild uses the same roster/lexicon/profile settings; the `config` line stores
+the kind, not a hash of those settings.
 
 The certificate also does not include every entity mention; mentions and
 passages use `src:` proofs, not a source dump.

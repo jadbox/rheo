@@ -507,6 +507,46 @@ fn a_discovery_answer_writes_a_checkable_certificate() {
         tampered.verify(&text, &[(1, text.clone())]).is_err(),
         "tampered certificate passed"
     );
+
+    let check = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+        .arg("--check-cert")
+        .arg(&cert)
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .arg("--roster")
+        .arg(dir.join("characters.tsv"))
+        .arg("--wordnet")
+        .arg(&wordnet_dir)
+        .output()
+        .expect("check-cert");
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let mut resealed = rheo_reason::reader_cert::Certificate::parse(&input).expect("reseal parse");
+    resealed.facts[0]
+        .roles
+        .insert("agent".to_string(), "javid".to_string());
+    resealed.hash = rheo_reason::canonical::fnv1a64(resealed.body().as_bytes());
+    fs::write(dir.join("resealed.cert"), resealed.render()).expect("reseal");
+    let check = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+        .arg("--check-cert")
+        .arg(dir.join("resealed.cert"))
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .arg("--roster")
+        .arg(dir.join("characters.tsv"))
+        .arg("--wordnet")
+        .arg(&wordnet_dir)
+        .output()
+        .expect("check-cert resealed");
+    assert_ne!(
+        check.status.code(),
+        Some(0),
+        "a resealed role swap passed the rebuild"
+    );
     let _ = fs::remove_dir_all(dir);
 }
 
