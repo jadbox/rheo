@@ -46,6 +46,29 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.9 Generic LP models (design)
+
+The generic `rheo-math::lp::Model` already covers min/max, equality, and arbitrary
+linear constraints. `make` is a flow template, not the general surface. The next
+layer is a declarative model with source ids and units, a multi-parameter
+`study` binder, exact unit checks, and intervals for approximate values. Design:
+[`docs/brainstorming/2026-11-22-generic-lp.md`](./docs/brainstorming/2026-11-22-generic-lp.md).
+
+- [ ] P1.9a Declarative model file with source ids and units.
+- [ ] P1.9b `study`: bind several cited answers to named parameters; refuse a
+      missing or uncited parameter.
+- [ ] P1.9c Unit table and dimensional check; a mismatch refuses.
+- [ ] P1.9d Interval coefficients; robust plan or `unknown`.
+- [ ] P1.9e Farm, diet, and transport as data-only models, 10 queries each,
+      zero Rust changes, 0 unsupported.
+- [ ] P1.9f Templates as data; no Rust per domain.
+- [ ] P1.9g Model proposer deferred; trigger is a blind model gold after P1.9e.
+
+**Falsifier:** a new domain needs Rust; a coefficient lacks a span or unit; an
+approximate value is exact; a model is infeasible.
+**Losers:** per-domain modules, `make` as the universal surface, an LLM model
+proposer now, exact-only coefficients.
+
 ## P1.8 Book measurement → LP (first gold, `0099`)
 
 The guide is local (`sources/`, git-ignored). The reader answers measurement
