@@ -16,9 +16,11 @@ definition gold is **16/20 (0.80), 0 false**; the additive definition claim did
 not replace the evidence; P1.4 and the role short-name bridge raised the 46 to 43/46 (`0090`, `0091`). **P1.3 is in:**
 unique two-token short names resolve; titles/ties do not; a one-mention
 candidate is a labelled mention (`0091`). **P1.0b is in:** first/aggregate use an event-set consensus; yes/no and
-comparison refuse a kind tie (`0092`). The next active item is the **blind
-definition section selection** (the two p42 definitions), then **P2 a model
-tie-breaker** if a syntactic residual appears.. The next-task decision
+comparison refuse a kind tie (`0092`). **P1.5 is the active item:** a derived
+whole-document field for definition scope and phrase grouping, then a checked
+counterfactual surface; the P2 model parser is deferred until a measured syntax
+residual appears. Design:
+[`docs/brainstorming/2026-11-22-whole-document-field.md`](./docs/brainstorming/2026-11-22-whole-document-field.md). The next-task decision
 is
 [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
 the definition measurement is
@@ -42,6 +44,31 @@ exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
 Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+
+## P1.5 Whole-document field (active, design)
+
+The design is
+[`docs/brainstorming/2026-11-22-whole-document-field.md`](./docs/brainstorming/2026-11-22-whole-document-field.md).
+The field is a derived `FieldReport` over `IndexReport` + `GraphReport` +
+`DocScope`, never a store.
+
+- [ ] P1.5a `FieldReport` per region: roster + kinds + claims + definition
+      candidates + scope; reconstructs from the ledger.
+- [ ] P1.5b Definition scope rank: a scope title that names the term outranks a
+      later contextual usage; gate blind 19/20 -> 20/20 (`trait`) and the two
+      p42 definitions; 0 false.
+- [ ] P1.5c Phrase grouping from the roster: `Dzogpa Chenpo meditation` is one
+      mention in yes/no; gate held-out 43/46 -> 44/46; no new false.
+- [ ] P1.5d `ask --what-if <atom>=false`: retracted closure, changed answers,
+      branch certificate; gate a 10-query counterfactual gold, 0 unsupported
+      changes.
+- [ ] P2 parser: deferred. Trigger: a measured syntax residual after P1.5.
+
+**Falsifier:** the field moves no gold row; a field row lacks a span/proof; the
+field needs a manual sync hook; a counterfactual changes a fact without a branch
+certificate.
+**Losers:** open-domain breadth, the P2 parser now, a persisted field store, a
+chat UI before an auditable surface.
 
 ## P1.0 Consensus question form (measured, `0087`)
 
