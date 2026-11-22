@@ -137,6 +137,12 @@ sidecar uses a UD model per language; the predicate schema and VerbNet are
 English, so event/role answers need a per-language frame table later. No
 implementation in this phase.
 
+**Refinement (`2026-11-22-consensus-question-form.md`).** The deterministic
+proposer enumerates the plausible `QuestionForm`s and answers only when their
+answer sets agree; disagreement is `unknown`. The model is a tie-breaker for the
+ambiguous set or a language without a pack, not the default. That is the safety
+layer that makes a misparse abstain instead of answering.
+
 ## Tasks
 
 - [ ] P1.1 Definition/evidence selector: rank copula/appositive passages, exclude

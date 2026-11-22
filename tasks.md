@@ -7,9 +7,12 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**31/46 (0.67), 0 false answers**, target 0.90. The next active item is **P1:
-evidence/definition selection and identity**, then P2: the two-tier proposer
-(UD sidecar). The design is accepted in
+**31/46 (0.67), 0 false answers**, target 0.90. The next active item is **P1.0:
+a language-neutral `QuestionForm` and consensus/abstention gate** (the safety
+answer to a misparse), then **P1.1 evidence/identity**, then **P2 a model
+tie-breaker**. The consensus design is
+[`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md);
+the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
@@ -23,6 +26,35 @@ exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
 Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+
+## P1.0 Consensus question form (next, `2026-11-22-consensus-question-form.md`)
+
+**Question:** when the plausible readings of a question disagree, should the
+reader commit to one parse or abstain? The meeting is
+[`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md).
+
+- [ ] `QuestionForm` + `Binding`: kind, slots, spans, matrix marker,
+      relative/coordination/scope annotations; expose the binding in `--json`
+      and notes.
+- [ ] Enumerate all plausible forms from the current rules; filter to attested
+      kinds, aliases, and verb forms. The scoring becomes a filter, not a
+      commitment.
+- [ ] Consensus gate: if the non-empty answer sets agree, answer; if they
+      disagree or one is empty, `unknown` with the readings; if all are empty,
+      `unknown`.
+- [ ] Measure on Dune 30 and held-out 46: forms per question, abstentions, wrong
+      answers prevented, correct answers lost.
+- [ ] Extract English surface data into `lang/en` with no behavior change; a
+      second pack only with a gold and a form-neutral check.
+- [ ] Model tie-breaker only if the ambiguous set is material: shadow, gated,
+      UDPipe 1 English (~15 MB, CC BY-NC-SA, downloaded, not committed);
+      measure abstention reduction and wrong answers.
+
+**Falsifier:** the gate abstains on questions the deterministic parser answers
+correctly without preventing a wrong answer; it does not reduce wrong answers; a
+form needs a second parser to represent relative/coordination/scope.
+**Losers:** a single committed parse; a model parser now; a confidence score; a
+second engine per language.
 
 ## Robustness: held-out generalization (measured, `0086`)
 
@@ -45,13 +77,14 @@ the two-tier/default design is
 - [ ] P1.3 Identity short-name gate with provenance; one-mention names return a
       labelled candidate mention, not a hard refusal; 0 false merges.
 - [ ] P1.4 Reuse the clause rules in the definition path; head-noun slot.
-- [ ] P2.0 `Proposal`/`Proposer` seam; the deterministic proposer is the first
-      implementation; no new dependency.
+- [ ] P2.0 `QuestionForm`/proposer seam; the deterministic proposer is the first
+      implementation; the model is a tie-breaker, not the default; no new
+      dependency.
 - [ ] P2.1 UDPipe sidecar prototype, **no ONNX**; CoNLL-U/JSON lines; pinned
-      weights; shadow mode; measure held-out exact, p50/p95, peak RSS. Use the
-      UDPipe 1 English UD 2.5 model (~15 MB, **CC BY-NC-SA 4.0**), downloaded
-      into `training/parsers/` (git-ignored) with a pinned SHA-256; never commit
-      it. The base install stays model-free.
+      weights; shadow mode; measure abstention reduction, held-out exact,
+      p50/p95, peak RSS. Use the UDPipe 1 English UD 2.5 model (~15 MB,
+      **CC BY-NC-SA 4.0**), downloaded into `training/parsers/` (git-ignored)
+      with a pinned SHA-256; never commit it. The base install stays model-free.
 - [ ] P2.2 Gate manifest `parser.gate = passed` keyed by model hash; `auto`
       resolves to the model only when it matches; `--no-model` forces
       deterministic. Base install model-free; `--with-parser` is opt-out.
