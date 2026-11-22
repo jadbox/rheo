@@ -10,8 +10,12 @@
 **31/46 (0.67), 0 false answers**, target 0.90. **P1.0 is measured and in:** the
 consensus question gate (`0087`) abstains on 3 ambiguous prompts the single
 parse answered, keeps 4 controls correct, and does not change the Dune 30/30 or
-held-out 31/46. The next active item is **P1.1 evidence/identity**, then **P2 a
-model tie-breaker**. The consensus design is
+held-out 31/46. The next active item is **P1.1 definition/evidence** — a
+definition is a source-attested claim, not the longest passage — with a blind
+third-document gold; then **P1.3 identity**, then **P2 a model tie-breaker**.
+The next-task decision is
+[`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
+the consensus design is
 [`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md);
 the measurement is [`docs/decisions/0087-consensus-question-form.md`](./docs/decisions/0087-consensus-question-form.md);
 the two-tier/default design is
@@ -76,8 +80,12 @@ the two-tier/default design is
 - [x] Residual: evidence/definition selection 6, identity/short name 3,
       morphology 2, definition-term phrase 1, possessive/relative definition 2,
       query slot 1.
-- [ ] P1.1 Definition/evidence selector: rank copula/appositive passages,
-      exclude TOC/index/headers; the defining sentence first.
+- [ ] P1.1a Blind definition gold: 20 `what is X` prompts on the HTML5 Pocket
+      Reference (or Rust book), authored from the source before running; status
+      plus a defining quote.
+- [ ] P1.1b Definition claim/appositive extractor: term as subject head;
+      copula, apposition, or descriptive defining sentence; exclude
+      TOC/index/header; return the claim with a span, not the longest passage.
 - [ ] P1.2 Hyphen normalization: `self-light` / `self light`,
       `heat-assimilated` / `heat assimilated`; keep the surface.
 - [ ] P1.3 Identity short-name gate with provenance; one-mention names return a
