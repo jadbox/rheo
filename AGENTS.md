@@ -91,6 +91,7 @@ not "the relevant sections".**
 - [`docs/decisions/0076-kind-admission.md`](./docs/decisions/0076-kind-admission.md) — event kinds are declared, not every WordNet verb; `RHEO_KINDS` extends; Dune 640 kinds → 71.
 - [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md) — answers carry closure, later activity, and a derived temporal caveat; `remain` is not a comparison without two scopes.
 - [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md) — a 28-query QA ledger over four documents; copula definitions, passages, document self-reference, and profile first/threshold.
+- [`docs/decisions/0079-discocirc-review.md`](./docs/decisions/0079-discocirc-review.md) — DisCoCirc measured: pronoun resolution 0.45 precision (dropped), narrative projection 192× overview (dropped), normal form already satisfied by HTML5 compaction.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
