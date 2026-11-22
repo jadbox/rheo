@@ -762,7 +762,11 @@ pub fn select_consensus_events<'a>(
                     .as_ref()
                     .map(|(id, slot)| format!("{} as {}", display(index, id), slot.role()))
                     .unwrap_or_else(|| "no mention".to_string());
-                format!("{} with {mention} -> {} events", selection.kind, events.len())
+                format!(
+                    "{} with {mention} -> {} events",
+                    selection.kind,
+                    events.len()
+                )
             })
             .collect();
         return Err(readings);
@@ -1056,11 +1060,7 @@ pub fn kinds_of_question(
 
 /// The distinct kinds that tie at the top score. A yes/no or a comparison
 /// refuses on such a tie; the first/aggregate path compares event sets.
-pub fn competing_kinds(
-    tokens: &[String],
-    graph: &GraphReport,
-    wordnet: &WordNet,
-) -> Vec<String> {
+pub fn competing_kinds(tokens: &[String], graph: &GraphReport, wordnet: &WordNet) -> Vec<String> {
     let kinds = kinds_of_question(tokens, graph, wordnet);
     let Some(top) = kinds.first().map(|(_, _, score)| *score) else {
         return Vec::new();

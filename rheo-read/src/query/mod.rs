@@ -751,20 +751,20 @@ fn first(
 ) -> Result<Reply, String> {
     let alternatives = compile_alternatives(question, index, graph, wordnet)
         .map_err(|unparsed| unparsed.to_string())?;
-    let (selection, mut events, _) = match clause::select_consensus_events(index, graph, &alternatives)
-    {
-        Ok(result) => result,
-        Err(readings) => {
-            let mut reply = Reply::unknown(
-                question,
-                format!("competing readings: {}", readings.join("; ")),
-            );
-            reply
-                .notes
-                .push("the reader answers only when the plausible readings agree".to_string());
-            return Ok(reply);
-        }
-    };
+    let (selection, mut events, _) =
+        match clause::select_consensus_events(index, graph, &alternatives) {
+            Ok(result) => result,
+            Err(readings) => {
+                let mut reply = Reply::unknown(
+                    question,
+                    format!("competing readings: {}", readings.join("; ")),
+                );
+                reply
+                    .notes
+                    .push("the reader answers only when the plausible readings agree".to_string());
+                return Ok(reply);
+            }
+        };
     events.sort_by_key(|event| event.page);
     let Some(min) = events.first().map(|event| event.page) else {
         return Ok(Reply::unknown(
@@ -1649,20 +1649,20 @@ fn aggregate(
         }
         Err(unparsed) => return Err(unparsed.to_string()),
     };
-    let (selection, selected, _) = match clause::select_consensus_events(index, graph, &alternatives)
-    {
-        Ok(result) => result,
-        Err(readings) => {
-            let mut reply = Reply::unknown(
-                question,
-                format!("competing readings: {}", readings.join("; ")),
-            );
-            reply
-                .notes
-                .push("the reader answers only when the plausible readings agree".to_string());
-            return Ok(reply);
-        }
-    };
+    let (selection, selected, _) =
+        match clause::select_consensus_events(index, graph, &alternatives) {
+            Ok(result) => result,
+            Err(readings) => {
+                let mut reply = Reply::unknown(
+                    question,
+                    format!("competing readings: {}", readings.join("; ")),
+                );
+                reply
+                    .notes
+                    .push("the reader answers only when the plausible readings agree".to_string());
+                return Ok(reply);
+            }
+        };
     if selected.is_empty() {
         return Ok(Reply::unknown(
             question,
