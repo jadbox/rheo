@@ -7,19 +7,23 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**34/46 (0.74), 0 false answers**, target 0.90 (31/46 before the hyphen
+**36/46 (0.78), 0 false answers**, target 0.90 (31/46 before the hyphen
 normalization). **P1.0 is measured and in:** the consensus question gate
 (`0087`) abstains on 3 ambiguous prompts the single parse answered, keeps 4
 controls correct, and does not change the Dune 30/30 or held-out 31/46 at the
-time; 34/46 after the hyphen normalization. **P1.1a is in:** the blind Rust
-definition gold is **7/20 (0.35), 0 false** (`0089`). The cue-only extractor
-reached 9/20 but dropped the 46 from 34 to 32; it was reverted (`0089`). The
-next active item is a **no-replacement definition claim** on the blind gold,
-then **P1.3 identity**, then **P2 a model tie-breaker**. The next-task decision
+time; 34/46 after the hyphen normalization. **P1.1 is in:** the blind Rust
+definition gold is **16/20 (0.80), 0 false**; the additive definition claim did
+not replace the evidence and raised the 46 to 36/46 (`0090`). **P1.3 is in:**
+unique two-token short names resolve; titles/ties do not; a one-mention
+candidate is a labelled mention (`0091`). The next active item is **P1.4
+head/possessive/relative definition rules**, then **P1.0b event-set consensus**,
+then **P2 a model tie-breaker**. The next-task decision
 is
 [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
 the definition measurement is
-[`docs/decisions/0089-definition-cue-extractor.md`](./docs/decisions/0089-definition-cue-extractor.md);
+[`docs/decisions/0090-no-replacement-definition.md`](./docs/decisions/0090-no-replacement-definition.md);
+the identity measurement is
+[`docs/decisions/0091-short-name-identity.md`](./docs/decisions/0091-short-name-identity.md);
 the consensus design is
 [`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md);
 the measurement is [`docs/decisions/0087-consensus-question-form.md`](./docs/decisions/0087-consensus-question-form.md);
@@ -27,7 +31,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 370 tests, strict-green; daily 25/25; agent 32/32 citations,
+deterministic path. 372 tests, strict-green; daily 25/25; agent 33/33 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -90,18 +94,18 @@ the two-tier/default design is
 - [x] P1.1a Blind definition gold: 20 `what is X` prompts on *The Rust
       Programming Language* (a third document), authored from the source before
       running; baseline **7/20 (0.35), 0 false** (`0089`).
-- [ ] P1.1b Definition claim/appositive extractor, **no replacement**: add a
-      cue-bearing sentence (term subject + copula/apposition/defining verb;
-      heading; plural/appositive/preposition shapes) without substituting the
-      `Known`/`Passages` rows. The first scorer dropped the 46 from 31 to 29
-      (`0088`); the cue-only extractor reached 9/20 on Rust but dropped the 46
-      from 34 to 32 (`0089`); both were reverted. Gate: blind exact rises and
-      the 46 does not fall.
+- [x] P1.1b Definition claim/appositive extractor, **no replacement**: a
+      cue-bearing sentence added to `claims` with the mention/passage rows kept
+      as `evidence`. Blind Rust **7/20 → 16/20 (0.80)**; held-out **34/46 →
+      36/46 (0.78)**; 0 false (`0090`). The four residual Rust rows are
+      closure/lifetime/macro/trait section selection.
 - [x] P1.2 Hyphen normalization: `self-light` / `self light`,
       `heat-assimilated` / `heat assimilated`, `accom- plishment` / `accomplishment`;
       keep the source surface in the row. Held-out 31/46 → 34/46, 0 false.
-- [ ] P1.3 Identity short-name gate with provenance; one-mention names return a
-      labelled candidate mention, not a hard refusal; 0 false merges.
+- [x] P1.3 Identity short-name gate with provenance: a unique two-token first
+      name resolves (`Gurney`, `Mipham`, `Duncan`); a tie/title/modifier does
+      not (`Paul`, `Baron`, `Bohr`); a one-mention candidate is a labelled
+      mention (`Milarepa`). Dune 30/30; daily 25/25; 0 false merges (`0091`).
 - [ ] P1.4 Reuse the clause rules in the definition path; head-noun slot.
 - [ ] P2.0 `QuestionForm`/proposer seam; the deterministic proposer is the first
       implementation; the model is a tie-breaker, not the default; no new

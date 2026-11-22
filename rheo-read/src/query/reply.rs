@@ -83,7 +83,9 @@ impl Reply {
                     proof: Some(witness.proof.clone()),
                 })
                 .collect(),
-            Verdict::Definition { claims, .. } => claims
+            Verdict::Definition {
+                claims, evidence, ..
+            } => claims
                 .iter()
                 .map(|claim| Evidence {
                     page: claim.page,
@@ -91,6 +93,18 @@ impl Reply {
                     id: Some(source_proof(claim.page, &claim.sentence)),
                     proof: Some(source_proof(claim.page, &claim.sentence)),
                 })
+                .chain(evidence.iter().map(|row| {
+                    let proof = row
+                        .proof
+                        .clone()
+                        .unwrap_or_else(|| source_proof(row.page, &row.sentence));
+                    Evidence {
+                        page: row.page,
+                        quote: row.sentence.clone(),
+                        id: Some(proof.clone()),
+                        proof: Some(proof),
+                    }
+                }))
                 .collect(),
             Verdict::Passages { rows, .. } => rows
                 .iter()
@@ -201,6 +215,9 @@ pub enum Verdict {
     Definition {
         term: String,
         claims: Vec<Definition>,
+        /// The mention/passage rows the answer would have had before the
+        /// definition claim. A claim is added, never substituted.
+        evidence: Vec<Row>,
     },
     /// Sentences that mention a term the document does not admit as an entity.
     /// Occurrence, not definition.
@@ -402,7 +419,9 @@ impl fmt::Display for Verdict {
                 }
                 Ok(())
             }
-            Verdict::Definition { claims, .. } => {
+            Verdict::Definition {
+                claims, evidence, ..
+            } => {
                 for claim in claims {
                     writeln!(formatter, "  - p{} — \"{}\"", claim.page, claim.sentence)?;
                     writeln!(
@@ -410,6 +429,10 @@ impl fmt::Display for Verdict {
                         "    definition: {} = {}",
                         claim.subject, claim.object
                     )?;
+                }
+                if !evidence.is_empty() {
+                    writeln!(formatter, "evidence:")?;
+                    write_rows(formatter, evidence)?;
                 }
                 Ok(())
             }

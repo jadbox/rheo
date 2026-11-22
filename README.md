@@ -158,7 +158,7 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
 - **Represent joint agency.** A coordinated subject is checked separately, not
   upgraded to one joint event.
 - **Generalize to unseen technical prose yet.** The held-out 46-prompt gold is
-  **34/46 (0.74)** (31/46 before the hyphen normalization; `0088`); the top
+  **36/46 (0.78)** (31/46 before the hyphen normalization; `0088`; `0090`); the top
   evidence is often the wrong passage. The next phase is evidence/definition
   selection, then an opt-in UD parser. See
   [`0086`](./docs/decisions/0086-heldout-generalization.md).
@@ -349,14 +349,14 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **370 tests**; the reader golds are
+Every gate is measured. The current suite is **372 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
-(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**34/46,
-0.74**, 31/46 before the hyphen normalization; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md)),
+(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**36/46,
+0.78**, 31/46 before the hyphen normalization; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md) and [`0090`](./docs/decisions/0090-no-replacement-definition.md)),
 and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
 ([`0087`](./docs/decisions/0087-consensus-question-form.md)). A 20-prompt blind
-Rust definition gold records the definition baseline at **7/20 (0.35)**, 0 false
-([`0089`](./docs/decisions/0089-definition-cue-extractor.md)). Every gold test
+Rust definition gold is **16/20 (0.80)**, 0 false after the additive definition
+claim ([`0090`](./docs/decisions/0090-no-replacement-definition.md); 7/20 before it, `0089`). Every gold test
 skips when its corpus is absent, so a gate run uses the strict form. The corpus,
 the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
 recorded numbers are in [`tasks.md`](./tasks.md).

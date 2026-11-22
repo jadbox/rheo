@@ -48,7 +48,7 @@ fn dune_consensus_abstains_on_competing_readings() {
     for question in ambiguous {
         let selection = clause::compile(question, &report, &graph, &wordnet)
             .unwrap_or_else(|unparsed| panic!("{question}: baseline parse: {unparsed}"));
-        let events = clause::select(&graph, &selection);
+        let events = clause::select(&report, &graph, &selection);
         assert!(
             !events.is_empty(),
             "{question}: the baseline did not commit to an answer"

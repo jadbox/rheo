@@ -1337,13 +1337,14 @@ antecedent in the sentence refuses. The 30-prompt Dune gold is **30/30 exact,
 0 false answers**. Short names (`Gurney` for `Gurney Halleck`) remain near
 misses; that is identity admission, not clause structure, and a model parser
 would not fix it. The 46-prompt held-out gold on Atiyoga and HTML5 is
-**34/46 (0.74)** after the hyphen normalization (`0088`; 31/46 before it), 0
+**36/46 (0.78)** after the hyphen normalization and the additive definition
+claim (`0088`, `0090`; 31/46 before them), 0
 false answers; the 0.90 target is open, and the residual is
 mostly evidence/definition selection, identity, and morphology, not the four
 rules (`0086`). A blind 20-prompt definition gold on *The Rust Programming
-Language* is **7/20 (0.35)**, 0 false; a cue-only definition extractor reached
-9/20 but lowered the 46-prompt gold from 34 to 32, so it was reverted (`0089`).
-The definition path must add a claim without replacing the mention/passage rows.
+Language* is **16/20 (0.80)**, 0 false after the additive definition claim
+(`0090`; 7/20 before it). A replacement extractor reached 9/20 but lowered the
+46-prompt gold from 34 to 32 and was reverted (`0089`).
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a
@@ -1351,7 +1352,8 @@ relative clause, and the nearest entity on the opposite side of the verb when it
 is not the object of a preposition. The reader answers only when every non-empty
 reading selects the same answer slot and the same entities; a disagreement is
 `unknown` with the competing readings. Dune 30/30 and held-out 31/46 were
-unchanged at the time (34/46 after the hyphen normalization); 3 ambiguous
+unchanged at the time (36/46 after the hyphen normalization and the additive
+definition claim); 3 ambiguous
 prompts that the single parse answered now abstain, and 4 controls still answer.
 A single parse no longer commits silently on that path.
 Counts, first, yes/no, and comparison still use one parse; an event-set consensus

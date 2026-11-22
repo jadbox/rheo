@@ -36,7 +36,8 @@ held-out 46: 34/46 -> 32/46 (0.70)
 It gained two Rust definitions but lost two held-out answers (`Buddha Mind`,
 `Web Sockets`) because the 46-prompt gold often expects a mention/passage, and
 the candidate replaced it. It was **reverted**; the 46 is back to 34/46 and the
-blind baseline is 7/20.
+blind baseline is 7/20. The additive claim supersedes this attempt: blind 16/20,
+held-out 36/46 (`0090`).
 
 ## What it showed
 

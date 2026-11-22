@@ -29,7 +29,8 @@ statuses were not changed to pass.
 rows=46 exact=31 (0.67) target=0.90 answer=44 unknown=2 refused=0 false_answers=0
 ```
 
-**Update (`0088`).** The hyphen normalization raises this to **34/46 (0.74)**,
+**Update (`0088`/`0090`).** The hyphen normalization and the additive definition
+claim raise this to **36/46 (0.78)**,
 0 false answers. The residual classes are unchanged except the two morphology
 misses (`self-light`, `heat-assimilated`). The selector attempt itself was
 reverted.

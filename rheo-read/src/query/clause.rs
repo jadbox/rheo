@@ -226,7 +226,12 @@ fn answer_slot(mention: Option<usize>, by: Option<usize>, kind: usize, passive: 
     }
 }
 
-pub fn select<'a>(graph: &'a GraphReport, selection: &Selection) -> Vec<&'a EventRow> {
+pub fn select<'a>(
+    index: &IndexReport,
+    graph: &'a GraphReport,
+    selection: &Selection,
+) -> Vec<&'a EventRow> {
+    let short = short_name_map(index);
     let passive_only = selection.mention.is_none()
         && selection.passive
         && graph
@@ -237,7 +242,10 @@ pub fn select<'a>(graph: &'a GraphReport, selection: &Selection) -> Vec<&'a Even
         .filter(|event| event.kind == selection.kind)
         .filter(|event| !passive_only || event.voice == "passive")
         .filter(|event| match &selection.mention {
-            Some((id, slot)) => event.roles.get(slot.role()) == Some(id),
+            Some((id, slot)) => event
+                .roles
+                .get(slot.role())
+                .is_some_and(|value| role_matches(&short, index, value, id)),
             None => true,
         })
         .filter(|event| event.roles.contains_key(selection.answer.role()))
@@ -257,8 +265,119 @@ pub fn aliases(index: &IndexReport) -> Vec<(String, Vec<String>)> {
             }
         }
     }
+    for (token, id) in short_name_map(index) {
+        out.push((id, vec![token]));
+    }
     out.sort_by_key(|left| std::cmp::Reverse(left.1.len()));
     out
+}
+
+/// A unique name token maps to one admitted entity. A title, a stopword, a
+/// direct alias, or a tie is not a short name. The ledger is unchanged; this
+/// is a query-time resolution and a role-alias bridge.
+pub fn short_name_map(index: &IndexReport) -> BTreeMap<String, String> {
+    let mut direct: BTreeSet<String> = BTreeSet::new();
+    let mut token_entities: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for entity in index.admitted() {
+        let mut surfaces: BTreeSet<String> = entity.aliases.clone();
+        surfaces.insert(entity.display.clone());
+        surfaces.insert(entity.id.clone());
+        for surface in surfaces {
+            let tokens = tokenize(&surface);
+            if tokens.is_empty() {
+                continue;
+            }
+            if tokens.len() == 1 {
+                direct.insert(tokens[0].clone());
+            }
+            // A short name is the first token of a two-token name
+            // (`Gurney Halleck`, `Mipham Namgyal`). A modifier of a longer
+            // concept (`Bohr Atomic Physics`) is not a short name for the
+            // person Bohr.
+            if tokens.len() == 2 {
+                let token = &tokens[0];
+                if token.len() >= 3 && !short_name_excluded(token) {
+                    token_entities
+                        .entry(token.clone())
+                        .or_default()
+                        .insert(entity.id.clone());
+                }
+            }
+        }
+    }
+    token_entities
+        .into_iter()
+        .filter(|(token, ids)| ids.len() == 1 && !direct.contains(token))
+        .filter_map(|(token, ids)| ids.into_iter().next().map(|id| (token, id)))
+        .collect()
+}
+
+fn short_name_excluded(token: &str) -> bool {
+    const TITLES: &[&str] = &[
+        "baron", "lady", "lord", "sir", "dame", "dr", "mr", "mrs", "ms", "miss", "saint", "st",
+        "king", "queen", "prince", "princess", "general", "captain", "major", "colonel", "father",
+        "mother", "brother", "sister", "uncle", "aunt", "emperor", "empress", "reverend", "the",
+    ];
+    TITLES.contains(&token) || stopword(token) || is_question_word(token)
+}
+
+/// The event role names a candidate surface whose unique short name is the
+/// admitted query entity (`Mipham` -> `Mipham Namgyal`). The ledger role keeps
+/// its source-attested candidate id; the query answer is the admitted entity.
+pub fn role_matches(
+    short: &BTreeMap<String, String>,
+    index: &IndexReport,
+    value: &str,
+    id: &str,
+) -> bool {
+    if value == id {
+        return true;
+    }
+    let Some(entity) = index.entities.iter().find(|entity| entity.id == value) else {
+        return false;
+    };
+    if entity.status == "admitted" {
+        return false;
+    }
+    short.get(value).is_some_and(|mapped| mapped == id)
+        || entity.display.split_whitespace().any(|token| {
+            short
+                .get(&token.to_lowercase())
+                .is_some_and(|mapped| mapped == id)
+        })
+}
+
+/// A source-attested candidate entity that is not admitted. A one-mention name
+/// is a labelled candidate mention, not a hard refusal.
+pub fn candidate_entity<'a>(
+    index: &'a IndexReport,
+    word: &str,
+) -> Option<&'a crate::index::Entity> {
+    let lower = word.to_lowercase();
+    let lower = lower
+        .strip_suffix("'s")
+        .or_else(|| lower.strip_suffix("’s"))
+        .unwrap_or(&lower);
+    let mut found = Vec::new();
+    for entity in &index.entities {
+        if entity.status == "admitted" {
+            continue;
+        }
+        let surfaces = entity
+            .aliases
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(entity.display.as_str()))
+            .chain(std::iter::once(entity.id.as_str()));
+        if surfaces.into_iter().any(|surface| {
+            tokenize(surface)
+                .iter()
+                .any(|token| token.as_str() == lower)
+        }) {
+            found.push(entity);
+        }
+    }
+    (found.len() == 1).then(|| found[0])
 }
 
 /// A relative marker after the question word begins an embedded clause.
@@ -623,7 +742,7 @@ pub fn select_consensus<'a>(
 ) -> Result<(Selection, Vec<&'a EventRow>, usize), Vec<String>> {
     let mut readings: Vec<(Selection, Vec<&'a EventRow>, BTreeSet<String>)> = Vec::new();
     for selection in selections {
-        let events = select(graph, selection);
+        let events = select(index, graph, selection);
         let answers: BTreeSet<String> = events
             .iter()
             .filter_map(|event| event.roles.get(selection.answer.role()).cloned())

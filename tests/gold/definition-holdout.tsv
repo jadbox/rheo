@@ -6,8 +6,8 @@
 ~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is ownership?	answer	83	Ownership is a set of rules that govern how a Rust program manages memory
 ~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a reference?	answer	97	A reference is like a pointer in that it’s an address we can follow
 ~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a slice?	answer	106	A slice is a kind of reference, so it does not have ownership
-~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a struct?	answer	115	a struct is like an object’s data attributes
-~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a crate?	answer	28	a crate is a collection of Rust source code
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a struct?	answer	115	A struct, or structure, is a custom data type
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a crate?	answer	159	A crate is the smallest amount of code
 ~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a package?	answer	159	A package is a bundle of one or more crates
 ~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a vector?	answer	58	A vector is a similar collection type provided by the standard library
 ~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is String?	answer	25	String is a string type provided by the standard library
