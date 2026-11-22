@@ -242,12 +242,16 @@ case "$engine" in
         ((${#images[@]})) || die "pdftoppm produced no pages"
         if [[ $engine == tesseract ]]; then
             : >"$output"
+            total=${#images[@]}
+            done_pages=0
             for img in "${images[@]}"; do
                 name=${img##*/}
                 name=${name%.png}
                 number=${name##*-}
                 number=$((10#$number))
                 page_txt=$work/page-$number.txt
+                done_pages=$((done_pages + 1))
+                printf 'ocr %d/%d page %d\n' "$done_pages" "$total" "$number" >&2
                 if ! tesseract "$img" "${page_txt%.txt}" -l "$lang" --psm "$psm" \
                     -c preserve_interword_spaces=1 2>"$work/tesseract.err"; then
                     cat "$work/tesseract.err" >&2
@@ -290,6 +294,14 @@ PY
         fi
         ;;
 esac
+
+# A scan that yields whitespace is a failed extraction, not an empty document.
+if ! awk '{
+        sub(/=== page [0-9]+ ===/, "")
+        if ($0 ~ /[[:alnum:]]/) { found = 1; exit }
+    } END { exit(found ? 0 : 1) }' "$output"; then
+    die "no text extracted: pages $first..$last produced whitespace only"
+fi
 
 elapsed=$((SECONDS - started))
 bytes=$(wc -c <"$output")

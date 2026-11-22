@@ -26,7 +26,14 @@ large.
 
 ```bash
 cargo test
+# A gate run: a missing corpus is a failure, not a skip.
+RHEO_REQUIRE_INPUTS=1 cargo test --workspace
 ```
+
+Gold tests skip when a local corpus, lexicon, or book is absent, so a green
+suite can mean "nothing ran" on a fresh checkout. `RHEO_REQUIRE_INPUTS=1` turns
+each missing input into a failure via `tests/environment.rs` and
+`rheo-read/tests/environment.rs`. Use it for every gate run and in CI.
 
 Covers: parse/refuse, grounding, canonical keys, tier join, contradiction,
 interval intersection and containment, term graph, proof render/verify, closure,

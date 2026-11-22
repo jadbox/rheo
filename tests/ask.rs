@@ -147,7 +147,7 @@ fn unsupported_questions_refuse() {
 }
 
 #[test]
-fn missing_profile_refuses() {
+fn missing_profile_falls_back_to_discovery() {
     let dir = temp("missing-profile");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp");
@@ -159,11 +159,16 @@ fn missing_profile_refuses() {
         .arg("who died?")
         .output()
         .expect("ask");
-    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("no profile matched"),
+        String::from_utf8_lossy(&output.stderr).contains("no profile matched; using discovery"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).starts_with("refused:"),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
     );
     let _ = fs::remove_dir_all(dir);
 }

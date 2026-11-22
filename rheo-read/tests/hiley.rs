@@ -107,7 +107,7 @@ fn hiley_heldout_candidates_are_recalled_and_admitted() {
     );
     println!(
         "wordnet: lemmas={} noun_synsets={} verb_synsets={} cues={}",
-        reader.wordnet().lemmas,
+        reader.wordnet().lemma_count,
         reader.wordnet().noun_synsets,
         reader.wordnet().verb_synsets,
         report.stats.wordnet_cues

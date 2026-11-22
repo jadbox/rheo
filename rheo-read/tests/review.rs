@@ -145,7 +145,7 @@ fn review_accepts_a_new_relation_and_ask_answers_it() {
         .expect("ask before admission");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{stdout}");
-    assert!(stdout.contains("refusal:"), "{stdout}");
+    assert!(stdout.contains("refused:"), "{stdout}");
 
     let relation = fs::read_to_string(out.join("profile.fragment.tsv"))
         .expect("profile fragment")

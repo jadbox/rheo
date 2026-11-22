@@ -232,7 +232,6 @@ pub fn unknown_entity(
         }
         let lower = word.to_lowercase();
         if is_question_word(&lower)
-            || is_auxiliary(&lower)
             || alias_words.contains(&lower)
             || stopword(&lower)
             || wordnet.verb_forms().contains(&lower)
@@ -248,8 +247,13 @@ pub fn unknown_entity(
 }
 
 pub fn unknown_word(tokens: &[String], wordnet: &WordNet) -> String {
-    for token in tokens.iter().rev() {
-        if is_question_word(token) || is_auxiliary(token) {
+    for (index, token) in tokens.iter().enumerate().rev() {
+        if is_question_word(token) {
+            continue;
+        }
+        if super::numeric::cue_offset(tokens, index)
+            .is_some_and(|offset| super::numeric::number_at(tokens, index + offset).is_some())
+        {
             continue;
         }
         let lemma = wordnet.inflected_lemma(token);
@@ -259,7 +263,7 @@ pub fn unknown_word(tokens: &[String], wordnet: &WordNet) -> String {
     }
     tokens
         .iter()
-        .find(|token| !is_question_word(token) && !is_auxiliary(token))
+        .find(|token| !is_question_word(token))
         .cloned()
         .unwrap_or_default()
 }
@@ -271,7 +275,7 @@ pub fn kind_of_question(
 ) -> Option<(usize, String)> {
     let mut found: Option<(usize, i32, String)> = None;
     for (position, token) in tokens.iter().enumerate() {
-        if is_question_word(token) || is_auxiliary(token) {
+        if is_question_word(token) {
             continue;
         }
         let lemma = wordnet.inflected_lemma(token);
@@ -297,7 +301,7 @@ pub fn kind_of_question(
             continue;
         }
         let mut score = 0i32;
-        if position > 0 && is_auxiliary(&tokens[position - 1]) {
+        if position > 0 && crate::closure::is_auxiliary(&tokens[position - 1]) {
             score += 3;
         }
         if token.ends_with("ed") || token.ends_with("ing") {
@@ -313,42 +317,8 @@ pub fn kind_of_question(
     found.map(|(position, _, lemma)| (position, lemma))
 }
 
-pub fn is_auxiliary(token: &str) -> bool {
-    matches!(
-        token,
-        "is" | "are"
-            | "was"
-            | "were"
-            | "be"
-            | "been"
-            | "being"
-            | "has"
-            | "have"
-            | "had"
-            | "do"
-            | "does"
-            | "did"
-    )
-}
-
 pub fn is_question_word(token: &str) -> bool {
-    matches!(
-        token,
-        "who"
-            | "whom"
-            | "what"
-            | "which"
-            | "did"
-            | "does"
-            | "was"
-            | "were"
-            | "is"
-            | "are"
-            | "the"
-            | "a"
-            | "an"
-            | "by"
-    )
+    crate::closure::is_function_word(token)
 }
 
 #[cfg(test)]

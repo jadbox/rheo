@@ -314,7 +314,10 @@ Rules:
 - **A derived fact's interval is the intersection of its premises' intervals.**
   An empty intersection derives nothing.
 
-Anything outside the fragment is a `Refusal`, not a guess.
+Anything outside the fragment is a `Refusal`, not a guess. A refusal is not an
+unknown: `Refused` means the question is malformed (negation, division by zero,
+an ambiguous or unknown entity), `Unknown` means the question is well formed and
+the ledger cannot settle it. Both exit non-zero; only `Unknown` is silence.
 
 ### Why Datalog
 
@@ -1188,8 +1191,27 @@ scripts/bench.sh --facts 10000 --samples 1000
 The root `./rheo-llm` wrapper resolves the checkout, honors
 `RHEO_LLM_BIN`, and uses `RHEO_LLM_RELEASE=1` for a release build. `pdf`
 delegates to `scripts/pdf-to-text.sh`: poppler for a text layer, Tesseract for
-an image-only scan. The output is page-marked text, not `.rhl`; encoding still
-requires a lexicon and schema.
+an image-only scan. OCR prints `ocr N/total page P`, and a run that yields
+whitespace dies rather than writing an empty document. The output is
+page-marked text, not `.rhl`; encoding still requires a lexicon and schema.
+
+**Daily path.** `rheo-llm ask <document> "<question>"` needs no flags. A
+document with no matching profile falls back to discovery, once, on stderr;
+discovery resolves WordNet/VerbNet from `RHEO_LEXICONS`, the working directory,
+or the checkout above the binary. `-p` is repeatable.
+`--overview` projects the same complex without prose: pages, sentences,
+entities, events, claims, attested kinds, and the shapes the grammar answers.
+Every `unknown:` carries a deterministic `hint:` — attested kinds by frequency
+and the supported shapes, never a fuzzy match. The PDF text and the ledger are
+cached under content hashes; an *answer* is not cached, because a cut through
+the ledger belongs to the question that asked it. The ask path loads only lemma
+membership from WordNet and caches the extraction beside the ledger; a query on
+a one-page document costs ~50 ms warm instead of ~1.1 s. The PDF text cache is
+keyed by path and size, written through a part file, and capped at 1 GiB with
+oldest-first eviction; the entry in use and the lexicon artifact are never
+evicted. A ledger that exists but
+cannot be read reports `ledger: rebuild (<reason>)` rather than rebuilding in
+silence.
 
 **Ask (pilot).** `rheo-llm ask <document> "<question>"` reads a document profile
 rather than hard-coding domain concepts. A profile declares entities, scopes,

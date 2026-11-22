@@ -34,7 +34,7 @@ enum Query {
 
 struct Options {
     document: String,
-    question: String,
+    questions: Vec<String>,
     profile: Option<String>,
     limit: Option<usize>,
     json: bool,
@@ -45,6 +45,17 @@ struct Options {
     through_page: Option<usize>,
     through_scope: Option<String>,
     against: Option<String>,
+}
+
+impl Options {
+    /// The question currently being answered. `ask` answers the list one at a
+    /// time so a batch reports each result on its own.
+    fn question(&self) -> &str {
+        self.questions
+            .first()
+            .map(String::as_str)
+            .unwrap_or_default()
+    }
 }
 
 struct Entity {
@@ -150,16 +161,29 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
-    if args.iter().any(|arg| arg == "--discover") {
-        return ask_discover(args);
+    if args
+        .iter()
+        .any(|arg| arg == "--discover" || arg == "--overview")
+    {
+        return Ok(ExitCode::from(ask_discover(args)?));
     }
-    let options = parse_options(args)?;
+    let mut options = parse_options(args)?;
+    let questions = std::mem::take(&mut options.questions);
+    let mut failed = false;
+    for question in questions {
+        options.questions = vec![question];
+        failed |= ask_one(&options)? != 0;
+    }
+    Ok(ExitCode::from(u8::from(failed)))
+}
+
+fn ask_one(options: &Options) -> Result<u8, String> {
     if Path::new(&options.document)
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("rhl"))
     {
-        return ask_claims(&options);
+        return ask_claims(options);
     }
     let text = load_document(
         &options.document,
@@ -180,7 +204,25 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         .take(6000)
         .collect::<String>()
         .to_lowercase();
-    let profile = load_profile(options.profile.as_deref(), &title)?;
+    let Some(profile) = load_profile(options.profile.as_deref(), &title)? else {
+        eprintln!("no profile matched; using discovery");
+        let mut args = vec![
+            "--discover".to_string(),
+            options.document.clone(),
+            options.question().to_string(),
+        ];
+        if let Some(dir) = &options.cache_dir {
+            args.push("--cache-dir".to_string());
+            args.push(dir.clone());
+        }
+        if options.json {
+            args.push("--json".to_string());
+        }
+        if options.explain {
+            args.push("--explain".to_string());
+        }
+        return ask_discover(&args);
+    };
     let entities = load_entities(&profile.entities)?;
     if entities.is_empty() {
         return Err(format!("{}: no entities", profile.entities.display()));
@@ -197,17 +239,17 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         .map(|path| load_scenes(path))
         .transpose()?;
     let last_page = pages.iter().map(|page| page.number).max().unwrap_or(1);
-    let end_page = determine_end_page(&options, scenes.as_deref(), last_page)?;
+    let end_page = determine_end_page(options, scenes.as_deref(), last_page)?;
     let end_scope = scenes
         .as_deref()
         .and_then(|scenes| scene_for_page(scenes, end_page))
         .map(|scene| scene.id.clone());
 
-    let queries = match parse_plan(&profile, &options.question, &alias_index) {
+    let queries = match parse_plan(&profile, options.question(), &alias_index) {
         Ok(queries) => queries,
         Err(message) => {
-            println!("refusal: {message}");
-            return Ok(ExitCode::from(1));
+            println!("refused: {message}");
+            return Ok(1);
         }
     };
     let wants_entities = queries.iter().any(|query| matches!(query, Query::Entities));
@@ -330,7 +372,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         None
     };
     let answer = Answer {
-        options: &options,
+        options,
         queries: &queries,
         profile: &profile,
         entities: &entities,
@@ -345,12 +387,13 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     } else {
         print_text(&answer);
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(0)
 }
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut document: Option<String> = None;
-    let mut question: Vec<String> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut questions: Vec<String> = Vec::new();
     let mut profile: Option<String> = None;
     let mut limit: Option<usize> = None;
     let mut json = false;
@@ -442,9 +485,17 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 refresh = true;
                 index += 1;
             }
+            "-p" | "--question" => {
+                questions.push(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`-p` requires a question".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--" => {
                 for value in args.iter().skip(index + 1) {
-                    push_positional(&mut document, &mut question, value)?;
+                    push_positional(&mut document, &mut words, value)?;
                 }
                 break;
             }
@@ -452,7 +503,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 return Err(format!("unknown option `{value}`"));
             }
             value => {
-                push_positional(&mut document, &mut question, value)?;
+                push_positional(&mut document, &mut words, value)?;
                 index += 1;
             }
         }
@@ -461,13 +512,15 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         return Err("`--through-page` and `--through-scope` are mutually exclusive".to_string());
     }
     let document = document.ok_or_else(|| "`ask` requires a document; see --help".to_string())?;
-    let question = question.join(" ");
-    if question.trim().is_empty() {
+    if !words.is_empty() {
+        questions.insert(0, words.join(" "));
+    }
+    if questions.iter().all(|question| question.trim().is_empty()) {
         return Err("`ask` requires a question; see --help".to_string());
     }
     Ok(Options {
         document,
-        question,
+        questions,
         profile,
         limit,
         json,
@@ -613,9 +666,9 @@ fn find_entity(tokens: &[String], aliases: &[(String, Vec<String>)]) -> Option<(
     None
 }
 
-fn load_profile(explicit: Option<&str>, title: &str) -> Result<Profile, String> {
+fn load_profile(explicit: Option<&str>, title: &str) -> Result<Option<Profile>, String> {
     if let Some(dir) = explicit {
-        return load_profile_dir(Path::new(dir));
+        return load_profile_dir(Path::new(dir)).map(Some);
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpora/profiles");
     let entries = fs::read_dir(&root).map_err(|error| format!("{}: {error}", root.display()))?;
@@ -639,8 +692,8 @@ fn load_profile(explicit: Option<&str>, title: &str) -> Result<Profile, String> 
         }
     }
     match matches.len() {
-        0 => Err("no profile matched this document; pass `--profile <dir>`".to_string()),
-        1 => Ok(matches.remove(0)),
+        0 => Ok(None),
+        1 => Ok(Some(matches.remove(0))),
         _ => Err("multiple profiles matched; pass `--profile <dir>`".to_string()),
     }
 }
@@ -853,7 +906,8 @@ fn resolve_path(dir: &Path, value: &str) -> PathBuf {
     }
 }
 
-fn ask_discover(args: &[String]) -> Result<ExitCode, String> {
+fn ask_discover(args: &[String]) -> Result<u8, String> {
+    let overview = args.iter().any(|arg| arg == "--overview");
     let positional: Vec<usize> = args
         .iter()
         .enumerate()
@@ -861,32 +915,111 @@ fn ask_discover(args: &[String]) -> Result<ExitCode, String> {
         .map(|(index, _)| index)
         .take(2)
         .collect();
-    if positional.len() < 2 {
+    let wanted = if overview { 1 } else { 2 };
+    if positional.len() < wanted {
         return Err("`--discover` expects <document> \"<question>\"".to_string());
     }
-    let document = &args[positional[0]];
-    let question = &args[positional[1]];
-    let mut rest: Vec<&String> = args
+    let document = args[positional[0]].clone();
+    let question = positional.get(1).map(|index| args[*index].clone());
+    let cache = rest_cache(args);
+    let mut rest: Vec<String> = args
         .iter()
         .enumerate()
         .filter(|(index, arg)| !positional.contains(index) && arg.as_str() != "--discover")
-        .map(|(_, arg)| arg)
+        .map(|(_, arg)| arg.clone())
         .collect();
+    // `ask` calls it `--cache-dir`; `rheo-read` calls it `--cache`.
+    for arg in &mut rest {
+        if arg == "--cache-dir" {
+            *arg = "--cache".to_string();
+        }
+    }
     let reader = reader_binary().ok_or_else(|| {
         "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
     })?;
-    let mut command = std::process::Command::new(reader);
-    command
-        .arg("--ask")
-        .arg("--text")
-        .arg(document)
-        .arg("--question")
-        .arg(question);
-    command.args(rest.drain(..));
+    // `rheo-read` reads text. Extract a PDF through the same cache `ask` uses.
+    let document = if document.to_lowercase().ends_with(".pdf") {
+        let text = load_document(&document, cache.as_deref(), false)?;
+        discovery_text(&text, cache.as_deref())?
+    } else {
+        document
+    };
+    // The daily path carries no lexicon flags: resolve them here.
+    if !rest.iter().any(|arg| arg == "--wordnet") {
+        match find_lexicons() {
+            Some((wordnet, verbnet)) => {
+                rest.push("--wordnet".to_string());
+                rest.push(wordnet.display().to_string());
+                if let Some(verbnet) = verbnet {
+                    rest.push("--verbnet".to_string());
+                    rest.push(verbnet.display().to_string());
+                }
+            }
+            None => {
+                eprintln!("note: no WordNet found; set RHEO_LEXICONS to the lexicons directory")
+            }
+        }
+    }
+    let mut command = Command::new(reader);
+    command.arg("--ask").arg("--text").arg(&document);
+    if let Some(question) = &question {
+        command.arg("--question").arg(question);
+    }
+    command.args(&rest);
     let status = command
         .status()
         .map_err(|error| format!("rheo-read: {error}"))?;
-    Ok(ExitCode::from(status.code().unwrap_or(3) as u8))
+    Ok(status.code().unwrap_or(3) as u8)
+}
+
+/// `RHEO_LEXICONS`, the working directory, or the checkout above the binary.
+fn find_lexicons() -> Option<(std::path::PathBuf, Option<std::path::PathBuf>)> {
+    let mut starts: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
+        starts.push(std::path::PathBuf::from(dir));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    if let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+    {
+        starts.push(exe);
+    }
+    for start in starts {
+        let mut current = Some(start.as_path());
+        while let Some(dir) = current {
+            let roots = [dir.to_path_buf(), dir.join("training/lexicons")];
+            if let Some(root) = roots
+                .into_iter()
+                .find(|root| root.join("wordnet-3.1/dict").is_dir())
+            {
+                let wordnet = root.join("wordnet-3.1/dict");
+                let verbnet = root.join("verbnet-3.3");
+                return Some((wordnet, verbnet.is_dir().then_some(verbnet)));
+            }
+            current = dir.parent();
+        }
+    }
+    None
+}
+
+fn rest_cache(args: &[String]) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == "--cache-dir" || pair[0] == "--cache")
+        .map(|pair| pair[1].clone())
+}
+
+/// The extracted text of a PDF, written where discovery can read it.
+fn discovery_text(text: &str, cache: Option<&str>) -> Result<String, String> {
+    let dir = cache.map(PathBuf::from).unwrap_or_else(default_cache_dir);
+    fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    let path = dir.join(format!("discover-{:016x}.txt", hasher.finish()));
+    fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path.display().to_string())
 }
 
 fn reader_binary() -> Option<std::path::PathBuf> {
@@ -908,7 +1041,7 @@ fn reader_binary() -> Option<std::path::PathBuf> {
 
 fn print_help() {
     print!(
-        r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [options]
+        r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [-p "<question>" ...] [options]
 
 The document profile defines the supported relations, cues, roles, entities,
 salience method, scope table, and labels. The CLI does not hard-code "main",
@@ -923,6 +1056,8 @@ Options:
       --json             Machine-readable rows
       --explain          Show profile, method, gate counts, refused candidates
       --discover         Delegate to no-profile document discovery (rheo-read)
+      --overview         Show what the document holds and what can be asked
+  -p, --question Q       Ask another question in the same invocation
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --lexicon FILE     Lexicon for claims mode (.rhl input)
@@ -931,7 +1066,10 @@ Options:
 Profiles:
   corpora/profiles/<name>/profile.tsv
   A profile names its entities, events, relations, roles, scopes, and labels.
-  Children of Dune is auto-detected; other documents need --profile.
+  Children of Dune is auto-detected. A document with no profile falls back to
+  discovery, so `ask book.pdf "who died?"` works with no flags. Discovery
+  finds WordNet/VerbNet from RHEO_LEXICONS, the current directory, or the
+  checkout above the binary.
 
 The answer is a cited table plus caveats. Entity rankings use the profile's
 declared salience proxy. Relation rows are admitted only by source
@@ -945,16 +1083,16 @@ enum ClaimsIntent {
     About(String),
 }
 
-fn ask_claims(options: &Options) -> Result<ExitCode, String> {
+fn ask_claims(options: &Options) -> Result<u8, String> {
     let lexicon_path = options
         .lexicon
         .as_ref()
         .ok_or_else(|| "claims mode requires `--lexicon <file.lex>`".to_string())?;
-    let intent = match parse_claims_intent(&options.question) {
+    let intent = match parse_claims_intent(options.question()) {
         Ok(intent) => intent,
         Err(message) => {
-            println!("refusal: {message}");
-            return Ok(ExitCode::from(1));
+            println!("refused: {message}");
+            return Ok(1);
         }
     };
     let input = fs::read_to_string(&options.document)
@@ -995,8 +1133,8 @@ fn ask_claims(options: &Options) -> Result<ExitCode, String> {
     }
     rows.sort();
     if rows.is_empty() {
-        println!("no claims matched `{}`", options.question);
-        return Ok(ExitCode::from(1));
+        println!("no claims matched `{}`", options.question());
+        return Ok(1);
     }
 
     if options.json {
@@ -1014,7 +1152,7 @@ fn ask_claims(options: &Options) -> Result<ExitCode, String> {
             "{}",
             Json::object(vec![
                 ("document", Json::string(&options.document)),
-                ("question", Json::string(&options.question)),
+                ("question", Json::string(options.question())),
                 ("plan", Json::Array(vec![Json::string("claims")])),
                 ("claims", Json::Array(items)),
                 (
@@ -1025,7 +1163,7 @@ fn ask_claims(options: &Options) -> Result<ExitCode, String> {
             .render()
         );
     } else {
-        println!("question: {}", options.question);
+        println!("question: {}", options.question());
         println!("plan: claims (source-attested)");
         if options.explain {
             println!("method: engine `asserts` facts + lexicon phrases + source spans");
@@ -1035,7 +1173,7 @@ fn ask_claims(options: &Options) -> Result<ExitCode, String> {
             println!("  - {claim}  [@src(\"{span}\")]");
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(0)
 }
 
 fn parse_claims_intent(question: &str) -> Result<ClaimsIntent, String> {
@@ -1092,18 +1230,28 @@ fn load_document(path: &str, cache_dir: Option<&str>, refresh: bool) -> Result<S
             ));
         }
         eprintln!("extracting: {path}");
+        // Write beside the cache entry, not into it: a killed extraction must
+        // not look like a cached document to the next question.
+        let partial = PathBuf::from(format!("{}.part", output.display()));
+        let _ = fs::remove_file(&partial);
         let status = Command::new("bash")
             .arg(&script)
             .arg("--output")
-            .arg(&output)
+            .arg(&partial)
             .arg(source)
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
             .status()
             .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
         if !status.success() {
+            let _ = fs::remove_file(&partial);
             return Err(format!("pdf-to-text.sh failed with {status}"));
         }
+        fs::rename(&partial, &output).map_err(|error| {
+            let _ = fs::remove_file(&partial);
+            format!("{}: {error}", output.display())
+        })?;
+        trim_cache(&cache, &output, CACHE_LIMIT);
         eprintln!("cache: {}", output.display());
     }
     fs::read_to_string(&output).map_err(|error| format!("{}: {error}", output.display()))
@@ -1144,19 +1292,84 @@ fn sanitize(value: &str) -> String {
     }
 }
 
+/// One gigabyte. Text and ledgers are cheap to rebuild next to a scan.
+const CACHE_LIMIT: u64 = 1 << 30;
+
+/// Keep the cache directory under `limit`: the oldest entries go first. The
+/// entry just written and the lexicon artifact are never evicted.
+fn trim_cache(cache: &Path, keep: &Path, limit: u64) {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    let mut items: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path == keep || name.starts_with("wordnet-ask-") {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let modified = metadata
+            .modified()
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let size = if metadata.is_dir() {
+            directory_size(&path)
+        } else {
+            metadata.len()
+        };
+        items.push((path, size, modified));
+    }
+    let mut total: u64 = items.iter().map(|(_, size, _)| *size).sum();
+    if total <= limit {
+        return;
+    }
+    items.sort_by_key(|(_, _, modified)| *modified);
+    for (path, size, _) in items {
+        if total <= limit {
+            break;
+        }
+        let removed = if path.is_dir() {
+            fs::remove_dir_all(&path).is_ok()
+        } else {
+            fs::remove_file(&path).is_ok()
+        };
+        if removed {
+            total = total.saturating_sub(size);
+        }
+    }
+}
+
+fn directory_size(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0;
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        total += if metadata.is_dir() {
+            directory_size(&entry.path())
+        } else {
+            metadata.len()
+        };
+    }
+    total
+}
+
 fn file_key(path: &Path) -> Result<u64, String> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let canonical = path
         .canonicalize()
         .map_err(|error| format!("{}: {error}", path.display()))?;
     canonical.hash(&mut hasher);
+    // Path plus size, not mtime: OCR is expensive and `touch` must not re-run
+    // it. An in-place replacement of the same size is the price; `--refresh`
+    // is the escape hatch.
     if let Ok(metadata) = fs::metadata(path) {
         metadata.len().hash(&mut hasher);
-        if let Ok(modified) = metadata.modified()
-            && let Ok(duration) = modified.duration_since(std::time::UNIX_EPOCH)
-        {
-            duration.as_nanos().hash(&mut hasher);
-        }
     }
     Ok(hasher.finish())
 }
@@ -2113,7 +2326,7 @@ fn print_text(answer: &Answer<'_>) {
         })
         .collect::<Vec<_>>()
         .join(" + ");
-    println!("question: {}", options.question);
+    println!("question: {}", options.question());
     println!(
         "plan: {plan} (document: {}; scope: through {scope_label})",
         options.document
@@ -2376,7 +2589,7 @@ fn print_json(answer: &Answer<'_>) {
         "{}",
         Json::object(vec![
             ("document", Json::string(&options.document)),
-            ("question", Json::string(&options.question)),
+            ("question", Json::string(options.question())),
             ("profile", Json::string(&profile.title)),
             ("entity_label", Json::string(&profile.entity_label)),
             ("intersection_label", Json::string(&profile.intersection_label)),
@@ -2431,4 +2644,77 @@ fn truncate(text: &str, limit: usize) -> String {
     let mut out: String = text.chars().take(limit).collect();
     out.push('…');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_questions_are_kept_in_order() {
+        let args = [
+            "book.pdf",
+            "-p",
+            "who died?",
+            "-p",
+            "how many died?",
+            "--json",
+        ]
+        .map(str::to_string);
+        let options = parse_options(&args).expect("options");
+        assert_eq!(options.questions, vec!["who died?", "how many died?"]);
+        assert!(options.json);
+    }
+
+    #[test]
+    fn a_positional_question_still_works() {
+        let args = ["book.pdf", "who", "died?"].map(str::to_string);
+        let options = parse_options(&args).expect("options");
+        assert_eq!(options.questions, vec!["who died?"]);
+    }
+
+    #[test]
+    fn the_cache_key_ignores_mtime() {
+        let path = std::env::temp_dir().join(format!("rheo-key-{}.pdf", std::process::id()));
+        fs::write(&path, b"first body").expect("write");
+        let first = file_key(&path).expect("key");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&path, b"other body").expect("rewrite");
+        assert_eq!(file_key(&path).expect("key"), first);
+        fs::write(&path, b"a longer body").expect("grow");
+        assert_ne!(file_key(&path).expect("key"), first);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn trim_evicts_the_oldest_entries_first() {
+        let cache = std::env::temp_dir().join(format!("rheo-trim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&cache);
+        fs::create_dir_all(&cache).expect("cache");
+        for (name, size) in [("old.txt", 600usize), ("new.txt", 600), ("keep.txt", 100)] {
+            fs::write(cache.join(name), vec![b'x'; size]).expect("entry");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        fs::write(cache.join("wordnet-ask-deadbeef.lex"), b"xx").expect("lexicon");
+        trim_cache(&cache, &cache.join("keep.txt"), 800);
+        assert!(
+            cache.join("keep.txt").is_file(),
+            "the entry in use survives"
+        );
+        assert!(
+            cache.join("wordnet-ask-deadbeef.lex").is_file(),
+            "lexicon survives"
+        );
+        assert!(!cache.join("old.txt").exists(), "oldest goes first");
+        let _ = fs::remove_dir_all(cache);
+    }
+
+    #[test]
+    fn lexicons_resolve_from_a_checkout() {
+        let Some((wordnet, _verbnet)) = find_lexicons() else {
+            eprintln!("skip: no lexicons on this machine");
+            return;
+        };
+        assert!(wordnet.join("data.noun").is_file(), "{}", wordnet.display());
+    }
 }

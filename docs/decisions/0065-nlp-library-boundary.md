@@ -1,6 +1,6 @@
 # 0065 — NLP library boundary: no hand-written English parser
 
-**Status:** Accepted (2026-11-21).
+**Status:** Accepted (the `anno` choice superseded by `0069`) (2026-11-21).
 **Context:** The no-roster ledger accumulated hand-written surface rules:
 titles, possessives, contractions, common-word lists, pronoun compatibility.
 This is the start of an English parser. The engine should consume NLP

@@ -13,6 +13,8 @@ pub struct Reply {
     pub question: String,
     pub verdict: Verdict,
     pub notes: Vec<String>,
+    /// What the ledger can answer, so a refusal names a next step.
+    pub hint: Option<String>,
 }
 
 impl Reply {
@@ -21,6 +23,7 @@ impl Reply {
             question: question.to_string(),
             verdict,
             notes: Vec::new(),
+            hint: None,
         }
     }
 
@@ -30,6 +33,11 @@ impl Reply {
 
     pub fn refused(question: &str, reason: impl Into<String>) -> Self {
         Self::new(question, Verdict::Refused(reason.into()))
+    }
+
+    pub fn hint(mut self, hint: Option<String>) -> Self {
+        self.hint = hint;
+        self
     }
 
     /// The exact arithmetic behind a count, when the question asked for it.
@@ -183,6 +191,9 @@ impl fmt::Display for Reply {
         write!(formatter, "{}", self.verdict)?;
         for note in &self.notes {
             writeln!(formatter, "note: {note}")?;
+        }
+        if let Some(hint) = &self.hint {
+            writeln!(formatter, "hint: {hint}")?;
         }
         Ok(())
     }

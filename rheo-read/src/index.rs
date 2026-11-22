@@ -126,19 +126,10 @@ pub fn build_filtered(
     roster: Option<&Roster>,
     wordnet: Option<&WordNet>,
 ) -> IndexReport {
-    build_internal(text, roster, wordnet, false)
+    build_internal(text, roster, wordnet)
 }
 
-pub fn build_nlp(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>) -> IndexReport {
-    build_internal(text, roster, wordnet, true)
-}
-
-fn build_internal(
-    text: &str,
-    roster: Option<&Roster>,
-    wordnet: Option<&WordNet>,
-    use_nlp: bool,
-) -> IndexReport {
+fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>) -> IndexReport {
     let pages = pages(text);
     let mut raw: BTreeMap<String, RawEntity> = BTreeMap::new();
     let mut sentence_list = Vec::new();
@@ -157,35 +148,20 @@ fn build_internal(
                 }
                 *term_counts.entry(token).or_insert(0) += 1;
             }
-            if !use_nlp {
-                for surface in surfaces(&sentence) {
-                    insert_mention(
-                        &mut raw,
-                        &mut entity_words,
-                        &surface,
-                        page.number,
-                        &sentence,
-                        roster,
-                        None,
-                    );
-                }
+            for surface in surfaces(&sentence) {
+                insert_mention(
+                    &mut raw,
+                    &mut entity_words,
+                    &surface,
+                    page.number,
+                    &sentence,
+                    roster,
+                    None,
+                );
             }
         }
     }
 
-    if use_nlp {
-        for mention in crate::nlp::annotate(text) {
-            insert_mention(
-                &mut raw,
-                &mut entity_words,
-                &mention.surface,
-                mention.page,
-                &mention.sentence,
-                roster,
-                Some(mention.canonical),
-            );
-        }
-    }
     let mut key_to_id = BTreeMap::new();
     let mut used = BTreeSet::new();
     for (key, entry) in &raw {
@@ -391,7 +367,12 @@ impl IndexReport {
                 entity.kind,
                 entity.status,
                 entity.mentions.len(),
-                entity.aliases.iter().cloned().collect::<Vec<_>>().join("|")
+                entity
+                    .aliases
+                    .iter()
+                    .map(|alias| clean(alias))
+                    .collect::<Vec<_>>()
+                    .join("|")
             ));
         }
         fs::write(dir.join("entities.tsv"), entities).map_err(|error| error.to_string())?;
@@ -428,7 +409,10 @@ impl IndexReport {
         for candidate in &self.identity_candidates {
             identity.push_str(&format!(
                 "{}\t{}\t{}\t{}\n",
-                candidate.left, candidate.right, candidate.reason, candidate.pages
+                clean(&candidate.left),
+                clean(&candidate.right),
+                clean(&candidate.reason),
+                candidate.pages
             ));
         }
         fs::write(dir.join("identity_candidates.tsv"), identity)
@@ -436,7 +420,7 @@ impl IndexReport {
 
         let mut terms = String::from("# term\tcount\n");
         for term in &self.terms {
-            terms.push_str(&format!("{}\t{}\n", term.term, term.count));
+            terms.push_str(&format!("{}\t{}\n", clean(&term.term), term.count));
         }
         fs::write(dir.join("terms.tsv"), terms).map_err(|error| error.to_string())?;
 

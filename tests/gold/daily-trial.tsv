@@ -1,0 +1,30 @@
+# Daily-path trial: the first command a user would type, no flags.
+# Statuses are a human-checked snapshot, not a claim about the text. Re-derive
+# them when the reader changes; never copy them from the tool's own output.
+#
+# document	question	answer|unknown|refused
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who was possessed?	answer	Alia
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who died?	answer	Agarves
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who are the main characters?	answer
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who killed Agarves?	refused
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	what are the main claims?	refused
+~/Downloads/books/rust_book.pdf	how many type events	answer
+~/Downloads/books/rust_book.pdf	how many use events	answer
+~/Downloads/books/rust_book.pdf	who wrote this	answer
+~/Downloads/books/rust_book.pdf	what is ownership	unknown
+~/Downloads/books/rust_book.pdf	how many error events	unknown
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many give events	answer
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many use events	answer
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	who wrote this	answer
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many dragons flew	unknown
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	what is a geocoder	unknown
+corpora/text/dzogchen-introduction.txt	how many summarize events	answer
+corpora/text/dzogchen-introduction.txt	how many view events	answer
+corpora/text/dzogchen-introduction.txt	did more than 100 purify events happen	unknown
+corpora/text/dzogchen-introduction.txt	how many were not purified	refused
+corpora/text/dzogchen-introduction.txt	what is atiyoga	unknown
+~/Downloads/books/The_Undivided_universe.pdf	what is the quantum potential	unknown
+~/Downloads/books/The_Undivided_universe.pdf	what is the holomovement	unknown
+~/Downloads/books/The_Undivided_universe.pdf	how many wave events	answer	packet
+~/Downloads/books/The_Undivided_universe.pdf	how many represent events	answer
+~/Downloads/books/The_Undivided_universe.pdf	who is Bohr	refused

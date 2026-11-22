@@ -38,12 +38,44 @@ pub fn reply(
     }
     let lower = question.to_lowercase();
     let tokens = tokenize(&lower);
-    match classify(&lower, &tokens) {
+    let reply = match classify(&lower, &tokens) {
         Shape::YesNo => yes_no(question, index, graph, wordnet),
         Shape::First => first(question, index, graph, wordnet),
         Shape::Definition => Ok(Reply::new(question, what_is(question, graph))),
         Shape::Threshold | Shape::Aggregate => aggregate(question, index, graph, wordnet),
         Shape::Intersection => intersection(question, index, graph, wordnet),
+    }?;
+    Ok(attach_hint(reply, graph))
+}
+
+/// A refusal is only useful if it names what would work. `hints` is
+/// deterministic: attested kinds by frequency, never a fuzzy match.
+pub fn hints(graph: &GraphReport) -> Option<String> {
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    for event in graph.admitted() {
+        *kinds.entry(event.kind.as_str()).or_default() += 1;
+    }
+    if kinds.is_empty() {
+        return None;
+    }
+    let mut ranked: Vec<(&str, usize)> = kinds.into_iter().collect();
+    ranked.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(right.0)));
+    let shown = ranked
+        .iter()
+        .take(5)
+        .map(|(kind, _)| *kind)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "attested kinds: {shown}; I answer who, did, first, what is, how many, most"
+    ))
+}
+
+fn attach_hint(reply: Reply, graph: &GraphReport) -> Reply {
+    if matches!(reply.verdict, Verdict::Unknown(_)) && reply.hint.is_none() {
+        reply.hint(hints(graph))
+    } else {
+        reply
     }
 }
 
@@ -88,8 +120,48 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     Shape::Intersection
 }
 
-// ------------------------------------------------------------------ handlers
+/// What this document's ledger holds, and what it can be asked. A projection
+/// of the same complex: counts and shapes, never prose.
+pub fn overview(index: &IndexReport, graph: &GraphReport) -> String {
+    let admitted: Vec<_> = graph.admitted().collect();
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    for event in &admitted {
+        *kinds.entry(event.kind.as_str()).or_default() += 1;
+    }
+    let mut ranked: Vec<(&str, usize)> = kinds.into_iter().collect();
+    ranked.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(right.0)));
+    let shown = ranked
+        .iter()
+        .take(8)
+        .map(|(kind, count)| format!("{kind} ({count})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let hidden = ranked.len().saturating_sub(8);
+    let mut output = format!(
+        "document: pages={} sentences={}\nentities: {} admitted, {} candidates\nevents: {} ({} admitted, {} candidates)\nclaims: {}\n",
+        index.pages,
+        index.sentences,
+        index.admitted().count(),
+        index.entities.len() - index.admitted().count(),
+        graph.events.len(),
+        admitted.len(),
+        graph.events.len() - admitted.len(),
+        graph.claims.len()
+    );
+    if !shown.is_empty() {
+        output.push_str(&format!("kinds: {shown}"));
+        if hidden > 0 {
+            output.push_str(&format!(", … ({hidden} more)"));
+        }
+        output.push('\n');
+    }
+    output.push_str(
+        "shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N, divided by/times/plus/minus\n",
+    );
+    output
+}
 
+// ------------------------------------------------------------------ handlers
 fn yes_no(
     question: &str,
     index: &IndexReport,
@@ -187,6 +259,11 @@ fn what_is(question: &str, graph: &GraphReport) -> Verdict {
         .unwrap_or_default()
         .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
         .trim();
+    // `what is a geocoder` means the term `geocoder`, not `a geocoder`.
+    let term = ["a ", "an ", "the "]
+        .iter()
+        .find_map(|article| term.strip_prefix(article))
+        .unwrap_or(term);
     if term.is_empty() {
         return Verdict::Unknown("empty term".to_string());
     }
@@ -195,8 +272,9 @@ fn what_is(question: &str, graph: &GraphReport) -> Verdict {
         .iter()
         .filter(|claim| claim.pattern == "definition")
         .filter(|claim| {
+            // The definiendum, not the definiens: a sentence that merely
+            // mentions the term on the right-hand side does not define it.
             claim.subject.to_lowercase().contains(term)
-                || claim.object.to_lowercase().contains(term)
         })
         .map(|claim| Definition {
             page: claim.page,

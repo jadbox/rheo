@@ -5,6 +5,8 @@ use std::fs;
 use std::path::Path;
 
 pub struct WordNet {
+    /// Sorted lemma membership. Always present; the ask path needs only this.
+    lemmas: Vec<String>,
     synonyms: BTreeMap<String, BTreeSet<String>>,
     synsets: BTreeMap<String, BTreeSet<String>>,
     exceptions: BTreeMap<String, String>,
@@ -12,11 +14,32 @@ pub struct WordNet {
     verb_forms: BTreeSet<String>,
     pub noun_synsets: usize,
     pub verb_synsets: usize,
-    pub lemmas: usize,
+    pub lemma_count: usize,
+}
+
+fn check_dir(dir: &Path) -> Result<(), String> {
+    if dir.join("data.noun").is_file() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}: no data.noun (wrong --wordnet?)",
+            dir.display()
+        ))
+    }
+}
+
+fn hash(text: &Path) -> u64 {
+    let mut value = 0xcbf29ce484222325u64;
+    for byte in text.display().to_string().bytes() {
+        value ^= u64::from(byte);
+        value = value.wrapping_mul(0x100000001b3);
+    }
+    value
 }
 
 impl WordNet {
     pub fn load(dir: &Path) -> Result<Self, String> {
+        check_dir(dir)?;
         let mut synonyms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut synsets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut verb_lemmas = BTreeSet::new();
@@ -98,8 +121,10 @@ impl WordNet {
                 }
             }
         }
-        let lemmas = synonyms.len();
+        let lemmas = synonyms.keys().cloned().collect::<Vec<_>>();
+        let lemma_count = lemmas.len();
         Ok(Self {
+            lemmas,
             synonyms,
             synsets,
             exceptions,
@@ -107,7 +132,118 @@ impl WordNet {
             verb_forms,
             noun_synsets,
             verb_synsets,
+            lemma_count,
+        })
+    }
+
+    fn has_lemma(&self, word: &str) -> bool {
+        self.lemmas
+            .binary_search_by(|probe| probe.as_str().cmp(word))
+            .is_ok()
+    }
+
+    /// Load only what a query needs: lemma membership, exceptions, verb sets.
+    /// Synonyms and synsets stay empty; the cue path must use `load`.
+    ///
+    /// Parsing WordNet costs ~0.7 s. The ask path caches the extracted maps in
+    /// `cache` and reloads them in milliseconds; the lexicon directory itself is
+    /// never written.
+    pub fn load_ask(dir: &Path, cache: Option<&Path>) -> Result<Self, String> {
+        let artifact = cache.map(|cache| cache.join(format!("wordnet-ask-{:016x}.lex", hash(dir))));
+        if let Some(path) = &artifact
+            && let Some(wordnet) = Self::read_ask(path, dir)
+        {
+            return Ok(wordnet);
+        }
+        let wordnet = Self::parse_ask(dir)?;
+        if let Some(path) = &artifact {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(path, wordnet.write_ask());
+        }
+        Ok(wordnet)
+    }
+
+    fn parse_ask(dir: &Path) -> Result<Self, String> {
+        check_dir(dir)?;
+        let mut lemmas: BTreeSet<String> = BTreeSet::new();
+        let mut verb_lemmas = BTreeSet::new();
+        let mut verb_forms = BTreeSet::new();
+        let mut noun_synsets = 0;
+        let mut verb_synsets = 0;
+        for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
+            let path = dir.join(file);
+            if !path.is_file() {
+                continue;
+            }
+            let input = fs::read_to_string(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            for line in input.lines() {
+                if line.starts_with(' ') || line.is_empty() {
+                    continue;
+                }
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                if fields.len() < 5 {
+                    continue;
+                }
+                let Ok(word_count) = usize::from_str_radix(fields[3], 16) else {
+                    continue;
+                };
+                if file == "data.noun" {
+                    noun_synsets += 1;
+                } else if file == "data.verb" {
+                    verb_synsets += 1;
+                }
+                for index in 0..word_count {
+                    let Some(word) = fields.get(4 + index * 2) else {
+                        break;
+                    };
+                    let word = word.to_lowercase().replace('_', " ");
+                    if word.is_empty() {
+                        continue;
+                    }
+                    lemmas.insert(word.clone());
+                    if file == "data.verb" {
+                        verb_lemmas.insert(word.clone());
+                        verb_forms.insert(word);
+                    }
+                }
+            }
+        }
+        let mut exceptions = BTreeMap::new();
+        for file in ["noun.exc", "verb.exc", "adj.exc", "adv.exc"] {
+            let path = dir.join(file);
+            if !path.is_file() {
+                continue;
+            }
+            let input = fs::read_to_string(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            for line in input.lines() {
+                let mut fields = line.split_whitespace();
+                if let (Some(inflected), Some(lemma)) = (fields.next(), fields.next()) {
+                    let inflected = inflected.to_lowercase();
+                    let lemma = lemma.to_lowercase();
+                    exceptions.insert(inflected.clone(), lemma.clone());
+                    if file == "verb.exc" {
+                        verb_lemmas.insert(lemma.clone());
+                        verb_forms.insert(inflected);
+                        verb_forms.insert(lemma);
+                    }
+                }
+            }
+        }
+        let lemmas = lemmas.into_iter().collect::<Vec<_>>();
+        Ok(Self {
+            lemma_count: lemmas.len(),
             lemmas,
+            synonyms: BTreeMap::new(),
+            synsets: BTreeMap::new(),
+            exceptions,
+            verb_lemmas,
+            verb_forms,
+            noun_synsets,
+            verb_synsets,
         })
     }
 
@@ -116,7 +252,7 @@ impl WordNet {
         if let Some(lemma) = self.exceptions.get(&word) {
             return lemma.clone();
         }
-        if self.synonyms.contains_key(&word) {
+        if self.has_lemma(&word) {
             return word;
         }
         let mut candidates = Vec::new();
@@ -138,7 +274,7 @@ impl WordNet {
             candidates.push(format!("{base}e"));
         }
         for candidate in candidates {
-            if self.synonyms.contains_key(&candidate) {
+            if self.has_lemma(&candidate) {
                 return candidate;
             }
         }
@@ -169,7 +305,7 @@ impl WordNet {
             candidates.push(format!("{base}e"));
         }
         for candidate in candidates {
-            if self.synonyms.contains_key(&candidate) {
+            if self.has_lemma(&candidate) {
                 return candidate;
             }
         }
@@ -177,7 +313,7 @@ impl WordNet {
     }
 
     pub fn is_content(&self, word: &str) -> bool {
-        self.synonyms.contains_key(&self.lemmatize(word))
+        self.has_lemma(&self.lemmatize(word))
     }
 
     pub fn verb_lemmas(&self) -> &BTreeSet<String> {
@@ -190,6 +326,101 @@ impl WordNet {
 
     pub fn synset_words(&self, offset: &str) -> Option<&BTreeSet<String>> {
         self.synsets.get(offset)
+    }
+
+    fn write_ask(&self) -> String {
+        let mut out = format!(
+            "wn-ask 1\n{}\t{}\t{}\nL\n",
+            self.noun_synsets, self.verb_synsets, self.lemma_count
+        );
+        for lemma in &self.lemmas {
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("E\n");
+        for (inflected, lemma) in &self.exceptions {
+            out.push_str(inflected);
+            out.push('\t');
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("V\n");
+        for lemma in &self.verb_lemmas {
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("F\n");
+        for form in &self.verb_forms {
+            out.push_str(form);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// `None` when the artifact is stale or unreadable; the caller re-parses.
+    fn read_ask(path: &Path, dir: &Path) -> Option<Self> {
+        let artifact = fs::metadata(path).ok()?;
+        let written = artifact.modified().ok()?;
+        for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
+            if let Ok(metadata) = fs::metadata(dir.join(file))
+                && let Ok(modified) = metadata.modified()
+                && modified > written
+            {
+                return None;
+            }
+        }
+        let input = fs::read_to_string(path).ok()?;
+        let mut lines = input.lines();
+        if lines.next()? != "wn-ask 1" {
+            return None;
+        }
+        let counts: Vec<&str> = lines.next()?.split('\t').collect();
+        if counts.len() != 3 {
+            return None;
+        }
+        let noun_synsets = counts[0].parse().ok()?;
+        let verb_synsets = counts[1].parse().ok()?;
+        let lemma_count = counts[2].parse().ok()?;
+        if lines.next()? != "L" {
+            return None;
+        }
+        let mut lemmas = Vec::with_capacity(lemma_count);
+        for line in lines.by_ref() {
+            if line == "E" {
+                break;
+            }
+            lemmas.push(line.to_string());
+        }
+        let mut exceptions = BTreeMap::new();
+        for line in lines.by_ref() {
+            if line == "V" {
+                break;
+            }
+            let (inflected, lemma) = line.split_once('\t')?;
+            exceptions.insert(inflected.to_string(), lemma.to_string());
+        }
+        let mut verb_lemmas = BTreeSet::new();
+        for line in lines.by_ref() {
+            if line == "F" {
+                break;
+            }
+            verb_lemmas.insert(line.to_string());
+        }
+        let mut verb_forms = BTreeSet::new();
+        for line in lines {
+            verb_forms.insert(line.to_string());
+        }
+        Some(Self {
+            lemma_count: lemmas.len(),
+            lemmas,
+            synonyms: BTreeMap::new(),
+            synsets: BTreeMap::new(),
+            exceptions,
+            verb_lemmas,
+            verb_forms,
+            noun_synsets,
+            verb_synsets,
+        })
     }
 
     pub fn synonyms(&self, word: &str) -> BTreeSet<String> {

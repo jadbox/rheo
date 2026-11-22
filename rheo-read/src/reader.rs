@@ -8,6 +8,7 @@ use rheo_reason::candidates::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub struct Reader {
     wordnet: WordNet,
@@ -462,31 +463,13 @@ pub(crate) fn tokenize(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// One rule for word boundaries: alphanumeric plus `'`, everything else splits.
-/// Case is preserved; `tokenize` is the lowercase view.
+/// One rule for word boundaries: Unicode word segmentation (UAX #29). Scripts
+/// that write without spaces still yield units, so a CJK sentence is not one
+/// token. Case is preserved; `tokenize` is the lowercase view.
 pub(crate) fn split_words(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    for ch in text.chars() {
-        let ch = if ch == '’' { '\'' } else { ch };
-        if ch.is_alphanumeric() || ch == '\'' {
-            current.push(ch);
-        } else if !current.is_empty() {
-            push_word(&mut out, &current);
-            current.clear();
-        }
-    }
-    if !current.is_empty() {
-        push_word(&mut out, &current);
-    }
-    out
-}
-
-fn push_word(out: &mut Vec<String>, word: &str) {
-    let word = word.trim_matches('\'');
-    if !word.is_empty() {
-        out.push(word.to_string());
-    }
+    text.unicode_words()
+        .map(|word| word.replace('’', "'"))
+        .collect()
 }
 
 pub(crate) fn stopword(word: &str) -> bool {
@@ -595,6 +578,18 @@ pub(crate) fn stopword(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_follow_script_boundaries() {
+        assert_eq!(split_words("don't stop"), vec!["don't", "stop"]);
+        assert_eq!(
+            split_words("state-of-the-art"),
+            vec!["state", "of", "the", "art"]
+        );
+        // A script without spaces must still yield units, not one sentence.
+        assert!(split_words("今日は良い天気です").len() > 1);
+        assert_eq!(tokenize("Don't STOP"), vec!["don't", "stop"]);
+    }
 
     #[test]
     fn stopwords_and_slugs_are_stable() {

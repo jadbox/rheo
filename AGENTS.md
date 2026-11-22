@@ -79,6 +79,11 @@ not "the relevant sections".**
 - [`docs/decisions/0064-dynamic-book-ask.md`](./docs/decisions/0064-dynamic-book-ask.md) — no-profile document ledger: 18/18 Dune entities, 666 events/513 admitted, possession/kill answers, counts/most, cache; roster optional, no-roster target passes.
 - [`docs/decisions/0065-nlp-library-boundary.md`](./docs/decisions/0065-nlp-library-boundary.md) — no hand-written English parser; `anno` with default features off, no ONNX; deterministic fallback and exact gate.
 - [`docs/decisions/0066-robust-identity-events.md`](./docs/decisions/0066-robust-identity-events.md) — evidence-gated identity, 200-mention and 100-event golds, stable IDs, ambiguity, `--discover`, ledger cache, JSON/explain.
+- [`docs/decisions/0067-daily-path.md`](./docs/decisions/0067-daily-path.md) — zero-flag `ask`, lexicon resolution, deterministic refusal hints, `--overview`, answers-only cache, OCR progress.
+- [`docs/decisions/0068-closed-class-tokens.md`](./docs/decisions/0068-closed-class-tokens.md) — closed-class vocabulary as data; UAX #29 tokens; the binary ledger removed after measurement.
+- [`docs/decisions/0069-anno-removed.md`](./docs/decisions/0069-anno-removed.md) — the anno comparison was a strawman; as a surface source it changes no gate, so it is removed; restore recipe recorded.
+- [`docs/decisions/0070-ask-lexicon-cache.md`](./docs/decisions/0070-ask-lexicon-cache.md) — ask loads lemma membership only; 1147 ms → 49–53 ms with a flat artifact keyed by the lexicon directory.
+- [`docs/decisions/0071-daily-cache.md`](./docs/decisions/0071-daily-cache.md) — cache keyed by path and size, written atomically, capped at 1 GiB oldest-first; 25/25 trial including a 407-page scan.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 
@@ -196,6 +201,17 @@ This section is the standing review rule for every reasoner change.
 > **Iteration hygiene.** Commit a green baseline before a risky refactor, so one
 > `git checkout -- <paths>` restores a known state. Keep the core dependency-free
 > enough to test in seconds. Reserve the full corpus runs for a gate.
+>
+> **Build the workspace, not the root package.** `rheo-read` is a separate
+> package. `[workspace] default-members` includes it, so a bare `cargo build`
+> and `cargo test` at the root cover all three members. If you ever add a
+> package, add it to `default-members` too: a stale `rheo-read` will answer from
+> an old ledger, which is how the reader version bump was missed once.
+>
+> **A gate run is strict.** Gold tests skip when a corpus or lexicon is absent,
+> so a green `cargo test` can mean nothing ran. Run
+> `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` to turn a missing input into a
+> failure.
 
 ## Documentation: the whitepaper is the source of truth
 

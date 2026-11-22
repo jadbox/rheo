@@ -218,7 +218,8 @@ superlative answered from mention frequency instead of the requested event.
 - [x] `--ask` and `--graph` accept an optional roster; no roster uses discovery.
 - [x] Full no-roster mention/coreference gold is deferred by the scope decision;
       the Dune no-roster target gate passes.
-- [x] `anno` 0.14.0 integrated behind `--nlp` with `default-features = false`
+- [x] `anno` 0.14.0 was integrated behind `--nlp`; **removed** in `0069` after a
+      fair union comparison changed no gate. One builder now.
       (heuristic/pattern NER, rule-based `SimpleCorefResolver`), **no ONNX** and
       no native runtime.
 - [x] Measured comparison on Dune no-roster: deterministic 169 entities,
@@ -354,6 +355,34 @@ Deferred, with triggers:
   guessed.
 - Units and rates (`10 miles in an hour`) — trigger: a corpus with attested
   units. `corpora/text` has none, and two extractions are broken stubs.
+
+## Daily path (done, 2026-11-21)
+
+`ask` needs no flags. See `0067`.
+
+- Zero-flag discovery: no profile match falls back to `rheo-read` once; lexicons
+  resolve from `RHEO_LEXICONS`, cwd, or the checkout above the binary.
+- `unknown:` carries a deterministic `hint:`: attested kinds and supported
+  shapes.
+- `Refused` is distinct from `Unknown`; answers are not cached, the ledger is.
+- A ledger that cannot be read reports why; it does not rebuild in silence.
+- `scripts/daily-trial.sh`: 25 first-command rows over five documents, one a
+  407-page scan; 25/25. See `0071`.
+- Ask loads lemma membership only, with a flat artifact in the cache:
+  1147 ms -> 49-53 ms warm. See `0070`.
+- `--overview` projects pages, entities, events, kinds, and shapes.
+- `-p` is repeatable on `ask`.
+- `pdf` prints per-page OCR progress and dies on a whitespace-only extraction.
+- The PDF text cache is keyed by path and size, written atomically, and capped
+  at 1 GiB with oldest-first eviction (text -> ledger -> lexicon).
+
+Deferred, with triggers:
+
+- Retrieval ("where does it say X") — trigger: a five-document trial where the
+  user's first question is lexical. R4.1 is the measurement it must beat.
+- Cross-document questions — trigger: a second book in the same session.
+- Entity intent in discovery (`who is X`): the entity is known, the shape is
+  not. Trigger: fired by `who is Bohr` on the scan trial row.
 
 ## Definition of done
 

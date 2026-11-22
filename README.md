@@ -1,359 +1,107 @@
-# rheo-llm — interface to the rheo-reason engine
+# rheo-llm — exact, cited answers over a document
 
-Exact, provenance-native reasoning over a discourse complex.
+One complex, one ledger. A fact is a distinction; a rule is its flux; a query is
+an observer idempotent; a proof is the shadow it casts.
 
-`rheo-reason` is the engine crate: facts, rules, closure, intervals,
-retraction, branches, and proof certificates. `rheo-llm` is the interface
-binary and translator layer: it turns a book or manual into clauses, admits
-only gated candidates, and answers queries against the engine. The engine has
-no learned weights; the translator is measured separately.
+`rheo-llm` reads a PDF or text, builds a document-local ledger of entities,
+events, roles, claims, and spans, and answers a question with **cited rows** or
+`Unknown`. No generated paragraph, no learned weights in the answer path.
 
-## What rheo-llm is
+## What it is
 
-Use it when you need an answer from a document that you can **audit and
-defend**, not a fluent guess. `rheo-llm` turns a PDF into a document-local
-ledger of entities, events, roles, claims, and spans; compiles a question into
-a query over that finite closure; and returns cited rows with a proof, or
-`Unknown` when the missing link is absent. It is built for high-stakes reading:
-every admitted fact has a source span, every inference is labelled, and a wrong
-answer can be traced. A candidate reader may propose parses, but a deterministic
-gate admits only source-attested facts; there are no learned weights in the
-default path and no free-form generated answer.
+Use it when an answer has to be defended. Every admitted fact carries a source
+span, every inference is labelled, and a wrong answer can be traced to the
+sentence that produced it.
 
-It is not an LLM, a pure NLP pipeline, a proof assistant, or Prolog:
-
-| System | What it gives | Where rheo-llm differs |
+| System | What it gives | Where this differs |
 | --- | --- | --- |
-| LLM | Fluent text from learned weights | No token prediction in the answer path. Facts are admitted by a gate; answers are rows plus a proof; unknown abstains. |
-| Pure NLP | Segmentation, NER, POS, parses | NLP proposes candidates. The ledger, closure, intervals, retraction, branches, and `.rheom` certificate decide what is admitted and what follows. |
-| Lean | Interactive formal proofs with dependent types and tactics | Not a general theorem prover. Proofs are provenance DAGs over extracted discourse facts, with intervals, retraction, and a checked certificate. |
-| Prolog | Logic programming with unification, backtracking, cut, and arbitrary terms | Function-free Datalog shape; no unification search, cut, or backtracking. The finite materialized closure is the query path; negation is stratified; every step is checkable. |
-| RAG / vector search | Retrieval followed by generation | No embeddings in the default path. The answer is an exact set of admitted rows with page spans, not a generated paragraph. |
+| LLM | fluent text from learned weights | no token prediction in the answer path; rows plus a proof; unknown abstains |
+| NLP pipeline | segmentation, NER, parses | NLP may propose; a deterministic gate admits only source-attested facts |
+| Lean | interactive proofs with dependent types | not a general prover; proofs are provenance DAGs over discourse facts |
+| Prolog | unification, backtracking, cut, terms | function-free Datalog shape; a finite materialized closure; no search |
+| RAG / vectors | retrieval, then generation | no embeddings or BM25 in the default path (R4.1: lab only) |
 
-The practical difference is the ledger: one schema for facts, events, time,
-scope, provenance, and inference; a query is an observer over that ledger; and
-a proof or certificate is its shadow.
+The engine is `rheo-reason`; `rheo-llm` is the interface and translator. The
+translator is measured separately and maps surface text to `.rhl` only through an
+explicit lexicon.
 
-**Status:** v0.1 baseline. The engine, `.rheom` certificates, dynamic reader, and Dune proof-carrying ask are measured; current gates, limits, and deferred work live in [`tasks.md`](./tasks.md).
+**Status:** v0.1. Measured gates, limits, and deferred work live in
+[`tasks.md`](./tasks.md); the design is [`docs/whitepaper.md`](./docs/whitepaper.md).
 
 ## Quick start
 
 ```bash
-cd ~/github/jadbox/implicate_order/rheo-llm
-cargo test
-
-# Guided tour: HTML and Dzogchen questions, branch, retraction, certificate.
-./demo.sh
-
-# Agent: cited plan, confirmation, sandboxed execution, validation.
-cargo run -p rheo-agent -- ask "run a rust project called demo" --root /tmp/rheo-agent-demo
-
-# R7: write a certificate, then verify it independently.
-cargo run -- rheom examples/sign.rhl -o /tmp/sign.rheom
-cargo run -- check /tmp/sign.rheom --json
-
-# Counterfactual audit: base proofs, branch, retraction, certificate.
-scripts/demo-audit.sh
-
-# Predicate-local retraction: 100 retractions on 10k, proof hash equality.
-cargo test --test retraction -- --nocapture
-
-# R6 translator: 300-record gold, P/R/F1 plus refusals and spans.
-cargo test --test translator -- --nocapture
-
-# Translator admission: candidate tiers/basis, gate refusal, admitted clauses.
-cargo test --test translator_admission
-
-# Argument seed: scope, omission, and prasanga refutation on the engine.
-cargo test --test argument -- --nocapture
-
-# Argument translator gold: 37 records, section split, end-to-end 21/21.
-cargo test --test argument_translator -- --nocapture
-
-# Dzogchen Introduction: engine oracle and 51-record translator gold.
-cargo test --test dzogchen_introduction -- --nocapture
-cargo test --test dzogchen_translator -- --nocapture
-
-# Dzogchen continuum / two stages: engine oracle and 52-record translator gold.
-cargo test --test dzogchen_continuum -- --nocapture
-cargo test --test dzogchen_continuum_translator -- --nocapture
-
-# Dzogchen outer/inner tantras: engine oracle and 49-record translator gold.
-cargo test --test dzogchen_outer_inner -- --nocapture
-cargo test --test dzogchen_outer_inner_translator -- --nocapture
-
-# Dzogchen three inner tantras: engine oracle and 50-record translator gold.
-cargo test --test dzogchen_inner -- --nocapture
-cargo test --test dzogchen_inner_translator -- --nocapture
-
-# Dzogchen Mengagde trainings: engine oracle and 44-record translator gold.
-cargo test --test dzogchen_mengagde -- --nocapture
-cargo test --test dzogchen_mengagde_translator -- --nocapture
-
-# Dzogchen five paths: engine oracle and 52-record translator gold.
-cargo test --test dzogchen_paths -- --nocapture
-cargo test --test dzogchen_paths_translator -- --nocapture
-
-# Composition: one complex, no cross-scope leaks.
-cargo test --test dzogchen_composition -- --nocapture
-
-# P1 gold: death and attainment, 63 facts, 20 queries.
-cargo test --test dzogchen_death -- --nocapture
-
-# P1 deterministic control: 53/63 atoms, recall 0.8413.
-cargo test --test p1_control -- --nocapture
-
-# P1 frozen model gate: 15/63 atoms, 4/4 probes refused.
-cargo test --test p1_model_gate -- --nocapture
-
-# Proof-to-text: cited sentences from proven atoms.
-cargo test --test realize -- --nocapture
-
-# Death boundary: state change is an interval, not a contradiction.
-cargo test --test dzogchen_death_temporal -- --nocapture
-
-# Rust ownership probe: 13/13 rustc agreement, cited rejections.
-cargo test --test rust_ownership -- --nocapture
-
-# Two domains: Rust + Dzogchen, no cross-derivations.
-cargo test --test two_domain_composition -- --nocapture
-
-# Rust boundary: adversarial combinations, 7/7 rustc agreement.
-cargo test --test rust_ownership_boundary -- --nocapture
-
-# Voice coverage: 95/95 proven answers speak, 36/36 unknown silent.
-cargo test --test voice_coverage -- --nocapture
-
-# Rust voice: 20/20 public verdicts speak.
-cargo test --test rust_voice_coverage -- --nocapture
-
-# FizzBuzz: dead naive branch, correct nested version, 30 vs 47 checks.
-cargo test --test fizzbuzz -- --nocapture
-
-# Table optimizer: FizzBuzz 30 checks with proof; access 4 conditions.
-cargo test --test table_optimizer -- --nocapture
-
-# Fold/unfold: rule schemas, cuts, 10k instances.
-cargo test --test fold_view -- --nocapture
-
-# Agent: cited plan, sandbox execution, trace learning.
-cargo test --test project_setup -- --nocapture
-cargo test --test trace_learn -- --nocapture
-cargo test -p rheo-agent --test harness -- --nocapture
-
-# Lexicon ablation: missing values refuse; unaffected records stay exact.
-cargo test --test dzogchen_ablation -- --nocapture
-
-# Withheld vocabulary: recover only through the source-attested gate.
-cargo test --test dzogchen_withheld -- --nocapture
-
-# Reproducible scale report: machine, command, hashes, percentiles.
-scripts/bench.sh --facts 10000 --samples 1000
-
-# R4.1 controls: table vs BM25/BFS, recall and peak RSS.
-scripts/retrieval-bench.sh 10000 50 256
-
-cargo run -- examples/sign.rhl
-cargo run -- examples/sign.rhl -p "sign(bob, treaty)"
-cargo run -- examples/sign.rhl -p "sign(alice, treaty)"   # exit 1
-cargo run -- examples/contradiction.rhl                   # exit 2
-cargo run -- examples/sign.rhl --stats
-
-# State change is an interval boundary, not a contradiction.
-cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch1:p14
-cargo run -- examples/temporal.rhl -p "unsigned(treaty)" --as-of ch4:p21
-
-# Verify every proof node and scan interval-overlap contradictions.
-cargo run -- audit examples/temporal.rhl
-
-# Term aliases: bob and robert are one term; bob is the representative.
-cargo run -- examples/aliases.rhl --stats
-
-# Rule subsumption: the specific rule is dropped; pointwise truth is unchanged.
-cargo run -- examples/subsumption.rhl --stats
-
-# Retract the sentence at span "a"; rederive and report the affected slice.
-cargo run -- retract examples/subsumption.rhl --span a
-
-# Hypothesized seeds: assume q(bob); the rule-derived h(bob) is Hypothetical.
-cargo run -- examples/branch.rhl --stats
+git clone https://github.com/jadbox/rheo-llm && cd rheo-llm
+scripts/fetch-training.sh          # WordNet 3.1 + VerbNet 3.3, git-ignored
+./rheo-llm ask book.pdf "who was possessed?"
 ```
 
-Example output:
+No flags. If no profile matches the document, `ask` falls back to discovery and
+finds the lexicons from `RHEO_LEXICONS`, the working directory, or the checkout
+above the binary.
+
+### A cited answer
 
 ```text
-sign(bob,treaty)  [inferred by rule #0 @src("ch2:p08")]
-  possess(bob,seal)  [observed @src("ch2:p03")]
-  unsigned(treaty)  [observed @src("ch1:p14")]
+$ ./rheo-llm ask children-of-dune.pdf "who was possessed?"
+question: who was possessed?
+plan: possession events (document: children-of-dune.pdf; scope: through p191 (scope s63))
+
+possession events (source-attested; role: patient):
+  - Alia — p79 — scope s24 (order 24) — "possessed by that cahueit of evil, the Baron Vladimir Harkonnen" [agent=Baron Harkonnen, patient=Alia]
+
+caveats:
+  - `possession events` coverage is the admitted subset; absence is not evidence of absence.
 ```
 
-## CLI
+### A count, and a threshold
 
-`rheo-llm` is the static, proof-carrying surface: books, manuals, policy,
-certificates. `rheo-agent` is the impure harness: cited action plans, sandbox
-execution, observed effects, trace learning.
+```text
+$ ./rheo-llm ask book.pdf "how many summarize events"
+count: 4
+  - e_summarize_b1409fa857bf5dd0 — p19 — "Mipham summarizes the view and meditation of Kriyayoga …"
 
-### rheo-llm
-
-The root wrapper runs the CLI from this checkout:
-
-```bash
-./rheo-llm --help
-./rheo-llm --version
-
-# One ground query, with the proof root.
-./rheo-llm examples/sign.rhl -p "sign(bob, treaty)"
-
-# Repeatable queries; exit codes: 0 proven, 1 unknown, 2 contradiction, 3 error.
-./rheo-llm examples/sign.rhl -p "sign(bob, treaty)" -p "sign(alice, treaty)"
-
-# Machine-readable results with rendered proofs.
-./rheo-llm tests/gold/dzogchen-inner.rhl \
-    -p "holds(s_inner, c_ati_quintessence)" --json --proof
-
-# Cited sentence from a lexicon.
-./rheo-llm tests/gold/dzogchen-inner.rhl \
-    -p "holds(s_inner, c_ati_quintessence)" \
-    --say --lexicon corpora/lexicon/dzogchen-inner.lex
-
-# Certificate and independent check.
-./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
-./rheo-llm check /tmp/sign.rheom --json
-
-# Hypothesis, retraction, and audit.
-./rheo-llm branch examples/branch.rhl --assume "q(bob)" -p "h(bob)"
-./rheo-llm retract examples/subsumption.rhl --span a
-./rheo-llm audit examples/temporal.rhl
-
-# PDF text extraction: page-marked text, not yet .rhl.
-./rheo-llm pdf /path/to/book.pdf --first 14 --last 26 --out /tmp/book.txt
-./rheo-llm pdf /path/to/book.pdf --first 1 --last 1 --out -   # stdout
-
-# Ask a cited narrative question (Dune pilot).
-./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
-    "who are the main characters and who died by the end?"
-./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
-    "who was possessed in the story?"
-./rheo-llm ask ~/Downloads/books/Frank\ Herbert.-.Children\ of\ Dune.pdf \
-    "who possessed Alia?"
-
-# The answer is rows plus caveats, not a free-form paragraph:
-#   main characters (mentions proxy): Leto II, Alia, Lady Jessica, ...
-#   explicit deaths (source-attested): Namri p151, Duncan Idaho p167,
-#     Javid p167, Agarves p180, Paul Atreides p183, Alia p185
-#   in both: Duncan Idaho, Paul Atreides, Alia
-#   possession events: Alia p79, agent Baron Harkonnen
-#   caveats: "main" is a proxy; absence is not evidence of absence.
-#   validation: ok (narrative.rhl)
-
-# Claims pilot: exact facts + lexicon phrases + spans.
-./rheo-llm ask tests/gold/hiley-claims.rhl \
-    "what are the main claims?" --lexicon corpora/lexicon/hiley.lex
-./rheo-llm ask tests/gold/hiley-claims.rhl \
-    "what does it say about process?" --lexicon corpora/lexicon/hiley.lex
-
-# Environment overrides.
-RHEO_LLM_RELEASE=1 ./rheo-llm --version
-RHEO_LLM_BIN=/path/to/rheo-llm ./rheo-llm --version
-RHEO_PDF_SCRIPT=/path/to/pdf-to-text.sh ./rheo-llm pdf book.pdf
+$ ./rheo-llm ask book.pdf "did more than 2 summarize events happen"
+attested: 4
+compare: 4 > 2
+verdict: yes
 ```
 
-`pdf` delegates to [`scripts/pdf-to-text.sh`](./scripts/pdf-to-text.sh):
-poppler for a text layer, Tesseract for an image-only scan. The page markers
-are the citation basis for later encoding; the command does not guess a
-lexicon or schema.
+A count is a presentation of a proven number; the rows stay as the proof.
+Absence is never zero: no attested event means `unknown`, not `0/2`.
 
-`ask` is the pilot end-user surface. A document profile defines entities,
-scopes, labels, relations, cues, roles, and salience; the CLI does not hard-code
-`--characters`, `--deaths`, `--top`, or a possession flag. The Dune profile is
-`corpora/profiles/dune/profile.tsv`; `--profile` selects another. Questions
-compile from the declared relations: who was possessed, who possessed Alia, who
-was possessed by Baron Harkonnen, and possessed ∧ died. Claims mode supports
-“main claims” and “what does it say about <term>?” over `.rhl`. Every row has a
-page or source span; unsupported questions refuse. The role-aware
-`narrative.rhl` corpus validates the cited rows automatically. Cue expansion is
-sense-indexed and reviewed (`cue_lexicon cues.tsv`); broad ownership/death
-synonyms are rejected. The K1 reader proposes candidates for the exact gate;
-K3 adds pattern parses; K5 adds the review/profile compiler. K2 frame mapping
-and K4 model/parser are deferred with triggers.
+### A refusal that helps
 
-### rheo-agent
-
-```bash
-cargo run -p rheo-agent -- --help
-
-# Cited plan.
-cargo run -p rheo-agent -- plan tests/gold/project-setup.rhl \
-    --goal init_rust_project
-
-# Plan, confirm, execute in a read-only-host workspace, observe.
-cargo run -p rheo-agent -- run tests/gold/project-setup.rhl \
-    --goal run_rust_project --root /tmp/rheo-hello --yes --trace /tmp/hello.trace
-
-# Natural-language request from the fixed intent set.
-cargo run -p rheo-agent -- ask "run a rust project called demo" \
-    --root /tmp/rheo-demo --yes
-
-# Learn an action law from traces, check admission, and plan with it.
-# Generate the three traces first with `run --trace`.
-cargo run -p rheo-agent -- learn /tmp/one.trace /tmp/two.trace \
-    --heldout /tmp/held.trace \
-    --admit tests/gold/python-base.rhl --out /tmp/python-learned.rhl \
-    --action venv_py --name py_demo --goal init_python_venv
+```text
+$ ./rheo-llm ask book.pdf "how many dragons flew"
+unknown: no attested fly event
+hint: attested kinds: summarize, mother, view, body, character; I answer who, did, first, what is, how many, most
 ```
 
-### rheo-read (K1/K3/K5)
+`unknown` means the question is well formed and the ledger cannot settle it.
+`refused` means the question is outside the fragment — negation, division by
+zero, an ambiguous name — and says why.
 
-The offline candidate reader uses local WordNet 3.1 and VerbNet 3.3:
+### What the document holds
 
-```bash
-cargo test -p rheo-read --test hiley -- --nocapture
-cargo test -p rheo-read --test patterns -- --nocapture
-cargo test -p rheo-read --test review -- --nocapture
-
-cargo run -p rheo-read --bin rheo-read -- \
-    --text /tmp/hiley-pages-6-10.txt \
-    --gold tests/gold/hiley-heldout.tsv \
-    --wordnet training/lexicons/wordnet-3.1/dict \
-    --verbnet training/lexicons/verbnet-3.3/verbnet3.3
-
-# Sense-indexed cue expansion and pattern parses.
-cargo run -p rheo-read --bin rheo-read -- --patterns --text book.txt \
-    --out /tmp/patterns.tsv
-
-# Review a proposal slice into profile/events/roles/narrative fragments.
-cargo run -p rheo-read --bin rheo-read -- --review --text book.txt \
-    --roster characters.tsv --decisions decisions.tsv --out /tmp/review \
-    --wordnet training/lexicons/wordnet-3.1/dict
-
-# No profile, no roster: index the document, build the event graph, ask.
-cargo run -q -p rheo-read --bin rheo-read -- --ask \
-    --text /tmp/dune.txt --question "who was possessed in the story?" \
-    --wordnet training/lexicons/wordnet-3.1/dict
-
-# `--nlp` uses anno heuristic NER/coref (no ONNX). It measured worse on Dune
-# (target 0/3, coref 3/5) than the deterministic fallback (3/3, 5/5), so
-# deterministic remains the default.
-# Unknowns refuse: "what wisdom is most given?" -> no attested give event.
-
-# One CLI path; the ledger is cached and reused for new questions.
-./rheo-llm ask book.txt "who killed Agarves?" --discover \
-    --wordnet training/lexicons/wordnet-3.1/dict --json --explain
+```text
+$ ./rheo-llm ask book.pdf --overview
+document: pages=13 sentences=309
+entities: 20 admitted, 341 candidates
+events: 27 (23 admitted, 4 candidates)
+claims: 8
+kinds: summarize (4), mother (2), view (2), body (1), character (1), …
+shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N, divided by/times/plus/minus
 ```
 
-K1 generates noun-phrase candidates with WordNet/VerbNet cue expansion and sends
-them through `rheo_reason::candidates::gate`. Hiley pages 6–10 are held out:
-11/11 recall, admission precision 1.0000, spans 12/12. Candidate precision is
-0.0094 by design: high recall, exact gate. K3 pattern gold is 20/20 parses at
-per-pattern precision/recall 1.0. K5 review turns an accepted proposal into a
-profile relation, event, roles, and narrative facts; `ask` answers the new
-question. See
-[`docs/decisions/0060-wordnet-verbnet-reader.md`](./docs/decisions/0060-wordnet-verbnet-reader.md)
-and [`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md).
-The no-profile, no-roster path is [`0064-dynamic-book-ask.md`](./docs/decisions/0064-dynamic-book-ask.md).
+## What it will not do
 
-See [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) for the CLI
-boundary.
+- **Retrieval.** “Where does it say X” has no default path; BM25/BFS lost the R4.1
+  measurement and remain lab controls.
+- **Summaries.** No generated prose. A claim is a row with a span.
+- **Guess.** An unmapped term refuses; an unsupported shape refuses with a hint.
+
+Those are boundaries, not gaps to be filled by a fluent model.
 
 ## The fragment
 
@@ -378,74 +126,119 @@ rule @src("ch2:p08") sign(?a, ?d) :- possess(?a, seal), unsigned(?d).
 query sign(bob, treaty).
 ```
 
-Rules are range-restricted; variables are `?name`; strong negation is allowed
-in facts; facts and rules require `@src("...")`. Aliases merge ground terms only
-— predicates, arities, variables, and negated atoms are refused. The scaffold
-rejects negated body literals, nested terms, equality, and aggregates.
+Rules are range-restricted, variables are `?name`, and every fact and rule
+carries `@src("...")`. Strong negation is allowed in facts; body negation is
+stratified and needs a declared `closed` predicate. Nested terms, equality,
+aggregates, and negative heads are refused. Aliases merge ground terms only.
 
-The fragment is **Datalog-shaped**, not Prolog: function-free, bottom-up closure,
-span-tagged, with a proof DAG. Prolog is an oracle, `egg` is a lab experiment for
-canonicalization, and `rheo-algebra` is the one geometric algebra. The reasoning
-is in [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md).
+The shape is Datalog, not Prolog: bottom-up closure, a proof DAG, no search.
+`Prolog` is an oracle, `egg` is a lab experiment, and `rheo-algebra` is the one
+geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md).
+
+## Guarantees
+
+- **Every clause has a span.** A clause without one is refused.
+- **Tiers are explicit.** `Observed`, `Inferred`, `Predicted`, `Hypothesized`,
+  `Hypothetical`. Observation never upgrades; inference is labelled.
+- **State change is an interval**, not a contradiction. `--as-of` decides the
+  state.
+- **A certificate is checked, not trusted.** `.rheom` carries the closure and its
+  hashes; `check` verifies every step, support, tier, interval, and root without
+  re-running it.
+
+## CLI
+
+```text
+rheo-llm ask <document> "<question>"   cited answer over a document
+rheo-llm pdf <document>                page-marked text (poppler, Tesseract)
+rheo-llm <file.rhl> -p "<query>"       ground query with a proof
+rheo-llm rheom / check                 write and verify a certificate
+rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
+rheo-llm plan / fold                   action planning, fold view
+```
+
+`ask` accepts `-p` repeatedly, `--json`, `--overview`, `--explain`, `--refresh`,
+and `--discover`. Exit codes: `0` proven, `1` unknown or refused, `2`
+contradiction, `3` error. The engine CLI and `ask` are documented in
+[`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) and
+[`docs/decisions/0067-daily-path.md`](./docs/decisions/0067-daily-path.md).
+
+`pdf` delegates to [`scripts/pdf-to-text.sh`](./scripts/pdf-to-text.sh). A text
+layer uses poppler; a scan is OCR'd at 300 dpi with per-page progress, and a
+whitespace-only run fails rather than writing an empty document.
+
+`rheo-agent` is the impure counterpart: cited plans, sandboxed execution,
+observed effects, trace learning.
+
+```bash
+cargo run -p rheo-agent -- ask "run a rust project called demo" --root /tmp/rheo-demo --yes
+```
+
+`rheo-read` is the offline candidate reader: WordNet/VerbNet cues, pattern
+parses, and review into a profile. It proposes; the exact gate admits. See
+[`0060`](./docs/decisions/0060-wordnet-verbnet-reader.md),
+[`0063`](./docs/decisions/0063-dynamic-reader.md), and
+[`0064`](./docs/decisions/0064-dynamic-book-ask.md).
 
 ## Design
 
 One complex, two projections, one order, one ledger:
 
 - **One complex:** terms, facts, rule applications, and a proof DAG.
-- **Two projections in principle:** `Q = 0` symbolic incidence is the engine;
-  the `Q = g` geometric bridge was measured and deleted (R5).
+- **Two projections in principle:** `Q = 0` symbolic incidence is the engine; the
+  `Q = g` geometric bridge was measured and deleted (R5).
 - **One order:** the discourse span, with validity intervals.
 - **One ledger:** tier, support set, and a checkable `.rheom` certificate.
 
-Read [`docs/whitepaper.md`](./docs/whitepaper.md) for the full design,
-[`docs/philosophy.md`](./docs/philosophy.md) for the inherited ontology, and
+Start with [`docs/whitepaper.md`](./docs/whitepaper.md), then
+[`docs/philosophy.md`](./docs/philosophy.md) for the ontology and
 [`docs/demo.md`](./docs/demo.md) for the counterfactual compliance demo.
 
 ## Layout
 
 ```text
-src/syntax.rs      parser and AST for .rhl
-src/canonical.rs   ground atoms, canonical keys, stable hashes
-src/complex.rs     fact set, tiers, spans, term graph
-src/proof.rs       proof DAG, renderer, verifier
-src/reason.rs      closure and answers
-src/rheom.rs       deterministic .rheom certificate writer/parser/verifier
-src/retrieval.rs   BM25 and term-graph BFS lab controls (R4.1)
-src/json.rs        dependency-free JSON writer for --json
-src/translator.rs  lexicon/schema translator (R6; separate from the engine)
-src/bin/rheo-llm.rs
-src/bin/rheo-bench.rs  reproducible benchmark
-src/bin/rheo-retrieval.rs  retrieval measurement harness
-rheo-agent/        thin sandboxed harness over the planner
-rheo-read/         offline reader: cues, patterns, review ledger
-rheo-llm          root wrapper for the CLI
-examples/          small .rhl programs
-tests/             integration tests and gold/held-out fixtures
-docs/              whitepaper, testing plan, philosophy, demo, decisions
-training/          downloaded lexical resources (git-ignored; see README)
-scripts/           PDF OCR, corpus preparation, gold/held-out generation, benchmark wrappers
-corpora/lexicon/   committed translator lexicon (R6)
-corpora/profiles/  document profiles: entities, events, relations, roles, scopes
-corpora/text/      local, git-ignored source text
+src/                 engine: syntax, canonical keys, complex, proof, closure,
+                     intervals, branches, .rheom, translator
+src/bin/             rheo-llm, rheo-bench, rheo-branch, rheo-retrieval
+rheo-read/           offline reader: cues, patterns, review, discover + query
+rheo-agent/          sandboxed action harness: plan, run, learn
+rheo-llm             checkout wrapper for the CLI
+examples/            small .rhl programs
+tests/               integration tests and gold/held-out fixtures
+docs/                whitepaper, testing, philosophy, demo, decisions
+scripts/             OCR, corpus preparation, the daily trial, benchmarks
+training/            downloaded lexicons (git-ignored; see its README)
+corpora/lexicon/     committed translator lexicon
+corpora/profiles/    document profiles: entities, events, roles, scopes
+corpora/text/        local source text (git-ignored)
 ```
+
+Three packages share one workspace. `cargo build` and `cargo test` at the root
+cover all of them (`default-members`).
 
 ## Relationship to dzog3d
 
-The project consumes the shared algebra by path:
+The shared algebra is a path dependency:
 
 ```toml
 rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
 ```
 
-It does not depend on `rheo-dzog`, the renderer, `wgpu`, or `bevy`. The graphics
-workspace is read-only from here; see [`AGENTS.md`](./AGENTS.md).
+No `rheo-dzog`, renderer, `wgpu`, or `bevy`. The graphics workspace is read-only
+from here; see [`AGENTS.md`](./AGENTS.md).
 
 ## Testing
 
-Start with the synthetic and book gold sets in [`docs/testing.md`](./docs/testing.md).
-The Kiwix `wikipedia_en_top_nopic` ZIM is about **2.75 GB** and is for scale and
-translator robustness, not truth gold. It is never committed.
+```bash
+cargo test                                     # quick loop
+RHEO_REQUIRE_INPUTS=1 cargo test --workspace   # the gate: a missing corpus fails
+scripts/daily-trial.sh                         # first-command trial over local books
+```
+
+Every gate is measured; the current suite is **329 tests**, and every gold test
+skips when its corpus is absent, so a gate run uses the strict form. The corpus,
+the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
+recorded numbers are in [`tasks.md`](./tasks.md).
 
 ## License
 

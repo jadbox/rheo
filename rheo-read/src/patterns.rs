@@ -2,6 +2,7 @@
 //! relations, and explicit negation. Each parse carries a page and sentence
 //! span. Multiple parses are kept; the gate decides.
 
+use crate::closure::{is_auxiliary, is_determiner};
 use crate::reader::{pages, sentences, stopword, tokenize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -113,15 +114,20 @@ fn definitions(
         .iter()
         .position(|token| token == "means" || token == "mean")
     {
-        push_definition(
-            &mut out,
-            sentence,
-            page,
-            "definition",
-            phrase(&tokens[..index], true),
-            tokens[index].clone(),
-            phrase(&tokens[index + 1..], false),
-        );
+        let subject = phrase(&tokens[..index], true);
+        // `the mean self-acceleration` is an adjective, not a definition cue.
+        // A definiendum is short; a clause that happens to contain `mean` is not.
+        if subject.split_whitespace().count() <= 5 {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                "definition",
+                subject,
+                tokens[index].clone(),
+                phrase(&tokens[index + 1..], false),
+            );
+        }
     }
     if let Some(index) = tokens
         .iter()
@@ -359,44 +365,6 @@ fn is_definition_verb(token: &str) -> bool {
     )
 }
 
-fn is_auxiliary(token: &str) -> bool {
-    matches!(
-        token,
-        "is" | "are"
-            | "was"
-            | "were"
-            | "be"
-            | "been"
-            | "being"
-            | "has"
-            | "have"
-            | "had"
-            | "do"
-            | "does"
-            | "did"
-    )
-}
-
-fn is_determiner(token: &str) -> bool {
-    matches!(
-        token,
-        "the"
-            | "a"
-            | "an"
-            | "this"
-            | "that"
-            | "these"
-            | "those"
-            | "his"
-            | "her"
-            | "their"
-            | "its"
-            | "our"
-            | "my"
-            | "your"
-    )
-}
-
 trait ReplaceFirst {
     fn replace_first(self, prefix: &str) -> String;
 }
@@ -444,6 +412,25 @@ mod tests {
         .into_iter()
         .map(str::to_string)
         .collect()
+    }
+
+    #[test]
+    fn mean_as_an_adjective_is_not_a_definition() {
+        let parsed = parse_sentence(
+            "As explained earlier the quantum potential merely represents the mean self-acceleration of the particle.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            parsed.iter().all(|parse| parse.pattern != "definition"),
+            "{parsed:?}"
+        );
+        // `means` with a short definiendum still is one.
+        let parsed = parse_sentence("Process means the primitive notion.", 1, &verbs());
+        assert!(
+            parsed.iter().any(|parse| parse.pattern == "definition"),
+            "{parsed:?}"
+        );
     }
 
     #[test]

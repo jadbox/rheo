@@ -66,6 +66,14 @@ fn query_answers_without_a_profile() {
     let what = query::ask("What is process?", &index, &graph, &wordnet).expect("what");
     assert!(what.contains("primitive notion"), "{what}");
 
+    // An article before the term is not part of it.
+    let articled = query::ask("What is the process?", &index, &graph, &wordnet).expect("articled");
+    assert!(articled.contains("primitive notion"), "{articled}");
+
+    // A term on the right-hand side of a definition is not its definiendum.
+    let definiens = query::ask("What is primitive?", &index, &graph, &wordnet).expect("definiens");
+    assert!(definiens.contains("no definition"), "{definiens}");
+
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -73,8 +81,10 @@ const COUNT_TEXT: &str = "=== page 1 ===\nStilgar had killed Agarves.\n=== page 
 const COUNT_ROSTER: &str = "stilgar\tStilgar\tStilgar\nagarves\tAgarves\tAgarves\njavid\tJavid\tJavid\nnamri\tNamri\tNamri\nalia\tAlia\tAlia\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n";
 
 fn count_corpus() -> Option<(index::IndexReport, graph::GraphReport, WordNet)> {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let wordnet_dir = wordnet_dir()?;
-    let dir = std::env::temp_dir().join(format!("rheo-count-{}", std::process::id()));
+    let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rheo-count-{}-{unique}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp");
     fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
@@ -109,6 +119,25 @@ fn counts_compose_with_exact_arithmetic() {
     let unknown = ask("how many fly events divided by two").expect("unknown");
     assert!(unknown.starts_with("unknown:"), "{unknown}");
     assert!(!unknown.contains("value:"), "{unknown}");
+    assert!(unknown.contains("hint: attested kinds:"), "{unknown}");
+    assert!(unknown.contains("no attested fly event"), "{unknown}");
+
+    // `how` and `many` are question words, not an event kind.
+    let how = ask("how many dragons flew").expect("how many");
+    assert!(how.contains("no attested fly event"), "{how}");
+}
+
+#[test]
+fn overview_projects_the_ledger_without_prose() {
+    let Some((index, graph, _wordnet)) = count_corpus() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let overview = query::overview(&index, &graph);
+    assert!(overview.contains("pages="), "{overview}");
+    assert!(overview.contains("kinds:"), "{overview}");
+    assert!(overview.contains("shapes:"), "{overview}");
+    assert!(!overview.contains("question:"), "{overview}");
 }
 
 #[test]
@@ -233,13 +262,19 @@ fn ask_cache_is_idempotent() {
     assert_eq!(first.status.code(), Some(0));
     assert_eq!(second.status.code(), Some(0));
     assert_eq!(first.stdout, second.stdout);
+    // No answer cache: only the ledger is stored, so a query always re-runs.
     assert_eq!(
         fs::read_dir(&cache)
             .expect("cache")
             .filter_map(Result::ok)
             .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("txt"))
             .count(),
-        1
+        0
+    );
+    assert!(
+        String::from_utf8_lossy(&second.stderr).contains("ledger: cached"),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
     );
     let ledgers: Vec<_> = fs::read_dir(&cache)
         .expect("cache")

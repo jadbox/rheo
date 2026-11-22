@@ -1,0 +1,71 @@
+//! Closed-class vocabulary: data, not branches.
+//!
+//! These are the words the grammar skips. A new word is a row; a new language
+//! is a table, not a match arm. Only English is populated: WordNet, VerbNet,
+//! and every cue in this crate are English, so a second language is a lexicon
+//! bundle, not a word list.
+
+pub fn is_interrogative(token: &str) -> bool {
+    INTERROGATIVES.contains(&token)
+}
+
+pub fn is_determiner(token: &str) -> bool {
+    DETERMINERS.contains(&token)
+}
+
+pub fn is_preposition(token: &str) -> bool {
+    PREPOSITIONS.contains(&token)
+}
+
+pub fn is_auxiliary(token: &str) -> bool {
+    AUXILIARIES.contains(&token)
+}
+
+/// Everything the grammar may skip when it looks for a verb or a kind.
+pub fn is_function_word(token: &str) -> bool {
+    is_interrogative(token) || is_determiner(token) || is_preposition(token) || is_auxiliary(token)
+}
+
+/// Wh-words, including the determiners that follow them (`how many`).
+const INTERROGATIVES: &[&str] = &[
+    "who", "whom", "whose", "what", "which", "how", "many", "much", "when", "where", "why",
+];
+
+/// Articles, demonstratives, and possessives used attributively.
+const DETERMINERS: &[&str] = &[
+    "the", "a", "an", "this", "that", "these", "those", "his", "her", "their", "its", "our", "my",
+    "your",
+];
+
+const PREPOSITIONS: &[&str] = &[
+    "by", "of", "in", "on", "at", "to", "from", "with", "for", "into", "through",
+];
+
+const AUXILIARIES: &[&str] = &[
+    "is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "do", "does", "did",
+    "can", "will", "would", "could", "should", "may", "might", "must",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_classes_are_disjoint_from_content_words() {
+        for word in ["who", "how", "many", "whose"] {
+            assert!(is_interrogative(word), "{word}");
+        }
+        for word in ["the", "these", "their"] {
+            assert!(is_determiner(word), "{word}");
+        }
+        for word in ["by", "with"] {
+            assert!(is_preposition(word), "{word}");
+        }
+        for word in ["was", "did", "could"] {
+            assert!(is_auxiliary(word), "{word}");
+        }
+        for word in ["possessed", "purify", "Arrakis", "ownership"] {
+            assert!(!is_function_word(word), "{word}");
+        }
+    }
+}

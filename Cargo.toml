@@ -1,5 +1,8 @@
 [workspace]
 members = [".", "rheo-agent", "rheo-read"]
+# `cargo build` and `cargo test` in the root select these. Without it, the root
+# package alone is selected and `rheo-read` silently goes stale.
+default-members = [".", "rheo-agent", "rheo-read"]
 resolver = "2"
 
 [package]

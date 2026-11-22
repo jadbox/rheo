@@ -31,16 +31,13 @@ fn identity_is_measured_on_mentions_and_pairs() {
 
     let roster_index = index::build_filtered(&text, Some(&roster), Some(&wordnet));
     let deterministic = index::build_filtered(&text, None, Some(&wordnet));
-    let annotated = index::build_nlp(&text, None, Some(&wordnet));
 
     let roster_score = score_mentions(&roster_index, &mentions, &canon);
     let deterministic_score = score_mentions(&deterministic, &mentions, &canon);
-    let annotated_score = score_mentions(&annotated, &mentions, &canon);
     let deterministic_pairs = score_pairs(&deterministic, &pairs);
-    let annotated_pairs = score_pairs(&annotated, &pairs);
 
     println!(
-        "identity: roster recall={}/{} precision={:.4}; deterministic recall={}/{} precision={:.4} pairs={}/{} false_merges={}; anno recall={}/{} precision={:.4} pairs={}/{} false_merges={}",
+        "identity: roster recall={}/{} precision={:.4}; deterministic recall={}/{} precision={:.4} pairs={}/{} false_merges={}",
         roster_score.correct,
         mentions.len(),
         roster_score.precision(),
@@ -50,12 +47,6 @@ fn identity_is_measured_on_mentions_and_pairs() {
         deterministic_pairs.correct,
         pairs.len(),
         deterministic_pairs.false_merges,
-        annotated_score.correct,
-        mentions.len(),
-        annotated_score.precision(),
-        annotated_pairs.correct,
-        pairs.len(),
-        annotated_pairs.false_merges
     );
     assert_eq!(
         roster_score.correct,
@@ -71,18 +62,9 @@ fn identity_is_measured_on_mentions_and_pairs() {
         deterministic_pairs.false_merges, 0,
         "deterministic false merges"
     );
-    assert!(
-        deterministic_score.correct >= annotated_score.correct,
-        "anno mention recall"
-    );
-    assert!(
-        deterministic_pairs.correct >= annotated_pairs.correct,
-        "anno pair accuracy"
-    );
-    assert!(
-        deterministic_pairs.false_merges <= annotated_pairs.false_merges,
-        "anno false merges"
-    );
+    // `anno` was measured here and removed (`0069`): as a replacement it scored
+    // 175/200 mentions and 5/8 pairs with one false merge; as a surface source
+    // it changed no gate. The restore recipe is in that note.
 }
 
 struct MentionScore {

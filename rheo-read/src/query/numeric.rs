@@ -212,6 +212,17 @@ fn gcd(a: i128, b: i128) -> i128 {
     if b == 0 { a.max(1) } else { gcd(b, a % b) }
 }
 
+/// Where the number of an arithmetic cue sits, if this token is one.
+/// `subtract from`-style phrases are not supported; only these four.
+pub fn cue_offset(tokens: &[String], index: usize) -> Option<usize> {
+    let at = |offset: usize| tokens.get(index + offset).map(String::as_str);
+    match at(0) {
+        Some("divided" | "divide") if at(1) == Some("by") => Some(2),
+        Some("times" | "plus" | "minus") => Some(1),
+        _ => None,
+    }
+}
+
 /// `divided by`, `times`, `plus`, `minus` take effect only when a number
 /// follows. `how many times did he die` is a count, not a multiplication.
 /// A `divided by` that carries no number is reported, not ignored.
@@ -221,15 +232,15 @@ pub fn parse_ops(tokens: &[String]) -> (Vec<Op>, Vec<String>) {
     let mut index = 0;
     while index < tokens.len() {
         let at = |offset: usize| tokens.get(index + offset).map(String::as_str);
-        let (op, offset, definite): (fn(i128) -> Op, usize, bool) = match at(0) {
-            Some("divided" | "divide") if at(1) == Some("by") => (Op::Div, 2, true),
-            Some("times") => (Op::Mul, 1, false),
-            Some("plus") => (Op::Add, 1, false),
-            Some("minus") => (Op::Sub, 1, false),
-            _ => {
-                index += 1;
-                continue;
-            }
+        let Some(offset) = cue_offset(tokens, index) else {
+            index += 1;
+            continue;
+        };
+        let (op, definite): (fn(i128) -> Op, bool) = match at(0) {
+            Some("divided" | "divide") => (Op::Div, true),
+            Some("times") => (Op::Mul, false),
+            Some("plus") => (Op::Add, false),
+            _ => (Op::Sub, false),
         };
         match number_at(tokens, index + offset) {
             Some((amount, used)) => {

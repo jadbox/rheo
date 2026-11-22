@@ -18,6 +18,10 @@ use rheo_read::wordnet::WordNet;
 use std::path::Path;
 use std::process::ExitCode;
 
+/// Bump when the reader's output changes. A ledger keyed only by the input hash
+/// will serve output from the previous code otherwise.
+const READER_VERSION: u32 = 6;
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -36,9 +40,9 @@ fn run() -> Result<ExitCode, String> {
     let mut verbnet = None;
     let mut seeds = None;
     let mut index_mode = false;
-    let mut nlp_mode = false;
     let mut graph_mode = false;
     let mut ask_mode = false;
+    let mut overview_mode = false;
     let mut json_mode = false;
     let mut explain_mode = false;
     let mut question = None;
@@ -93,16 +97,17 @@ fn run() -> Result<ExitCode, String> {
                 index_mode = true;
                 index += 1;
             }
-            "--nlp" => {
-                nlp_mode = true;
-                index += 1;
-            }
             "--graph" => {
                 graph_mode = true;
                 index += 1;
             }
             "--ask" => {
                 ask_mode = true;
+                index += 1;
+            }
+            "--overview" => {
+                ask_mode = true;
+                overview_mode = true;
                 index += 1;
             }
             "--json" => {
@@ -203,11 +208,7 @@ fn run() -> Result<ExitCode, String> {
             Some(path) => Some(WordNet::load(Path::new(&path))?),
             None => None,
         };
-        let report = if nlp_mode {
-            index::build_nlp(&text, roster.as_ref(), wordnet.as_ref())
-        } else {
-            index::build_filtered(&text, roster.as_ref(), wordnet.as_ref())
-        };
+        let report = index::build_filtered(&text, roster.as_ref(), wordnet.as_ref());
         report.write(Path::new(&out))?;
         println!("{} out={out}", report.summary());
         return Ok(ExitCode::SUCCESS);
@@ -222,11 +223,7 @@ fn run() -> Result<ExitCode, String> {
             None => None,
         };
         let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = if nlp_mode {
-            index::build_nlp(&text, roster.as_ref(), Some(&wordnet))
-        } else {
-            index::build_filtered(&text, roster.as_ref(), Some(&wordnet))
-        };
+        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
         report.write(Path::new(&out))?;
         let graph = graph::build(&text, &report, &wordnet);
         graph.write(Path::new(&out))?;
@@ -236,11 +233,14 @@ fn run() -> Result<ExitCode, String> {
     }
     if ask_mode {
         let text = text.ok_or_else(|| "`--ask` requires `--text`".to_string())?;
-        let question = question.ok_or_else(|| "`--ask` requires `--question`".to_string())?;
+        let question = match question {
+            Some(question) => question,
+            None if overview_mode => String::new(),
+            None => return Err("`--ask` requires `--question`".to_string()),
+        };
         let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
         let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
-        let nlp_hash = u64::from(nlp_mode);
         let cache_dir = cache
             .map(std::path::PathBuf::from)
             .or_else(|| {
@@ -250,43 +250,13 @@ fn run() -> Result<ExitCode, String> {
             })
             .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
         let document_hash = index::document_hash(&text);
-        let question_hash = fnv(&question);
-        let cache_path = cache_dir.join(format!(
-            "{document_hash:016x}-{roster_hash:016x}-{nlp_hash}-index-v1-{question_hash:016x}.txt"
-        ));
-        if !json_mode && let Ok(answer) = std::fs::read_to_string(&cache_path) {
-            if explain_mode {
-                eprintln!("explain: answer cache {}", cache_path.display());
-            }
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "question": question,
-                        "status": if answer.starts_with("unknown:") { "unknown" } else { "answer" },
-                        "answer": answer,
-                        "document_hash": format!("{:016x}", document_hash),
-                        "roster": roster_hash != 0,
-                        "nlp": nlp_mode,
-                        "cached": true,
-                    })
-                );
-            } else {
-                print!("{answer}");
-            }
-            return Ok(if answer.starts_with("unknown:") {
-                ExitCode::from(1)
-            } else {
-                ExitCode::SUCCESS
-            });
-        }
         let roster = match roster {
             Some(path) => Some(index::Roster::load(Path::new(&path))?),
             None => None,
         };
-        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let wordnet = WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?;
         let ledger_dir = cache_dir.join(format!(
-            "ledger-{document_hash:016x}-{roster_hash:016x}-{nlp_hash}"
+            "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
         ));
         let cached = match (
             index::IndexReport::load(&ledger_dir),
@@ -297,17 +267,20 @@ fn run() -> Result<ExitCode, String> {
             {
                 Some((index, graph))
             }
-            _ => None,
+            (index, graph) => {
+                let reason = match (index, graph) {
+                    (Err(error), _) | (_, Err(error)) => error,
+                    _ => "document hash changed".to_string(),
+                };
+                eprintln!("ledger: rebuild ({reason})");
+                None
+            }
         };
         let (report, graph) = if let Some(cached) = cached {
             eprintln!("ledger: cached {}", ledger_dir.display());
             cached
         } else {
-            let report = if nlp_mode {
-                index::build_nlp(&text, roster.as_ref(), Some(&wordnet))
-            } else {
-                index::build_filtered(&text, roster.as_ref(), Some(&wordnet))
-            };
+            let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
             eprintln!("{}", report.summary());
             let graph = graph::build(&text, &report, &wordnet);
             eprintln!("{}", graph.summary());
@@ -315,17 +288,17 @@ fn run() -> Result<ExitCode, String> {
             graph.write(&ledger_dir)?;
             (report, graph)
         };
+        if overview_mode {
+            print!("{}", query::overview(&report, &graph));
+            return Ok(ExitCode::SUCCESS);
+        }
         let reply = match query::reply(&question, &report, &graph, &wordnet) {
             Ok(reply) => reply,
-            Err(message) => query::Reply::refused(&question, message),
+            Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
         };
         let answer = reply.to_string();
-        if !json_mode {
-            if let Some(parent) = cache_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(&cache_path, &answer);
-        }
+        // Only answers are cached: a refusal is cheap to recompute and would
+        // go stale the moment the grammar or the hint changes.
         if explain_mode {
             eprintln!("explain: {}", report.summary());
             eprintln!("explain: {}", graph.summary());
@@ -341,8 +314,6 @@ fn run() -> Result<ExitCode, String> {
                 "notes": reply.notes,
                 "document_hash": format!("{:016x}", document_hash),
                 "roster": roster_hash != 0,
-                "nlp": nlp_mode,
-                "cached": false,
             });
             if let Some(value) = reply.value() {
                 fields["value"] = serde_json::json!({
@@ -509,7 +480,7 @@ fn run() -> Result<ExitCode, String> {
     );
     println!(
         "wordnet: lemmas={} noun_synsets={} verb_synsets={} cues={}",
-        reader.wordnet().lemmas,
+        reader.wordnet().lemma_count,
         reader.wordnet().noun_synsets,
         reader.wordnet().verb_synsets,
         report.stats.wordnet_cues
@@ -586,12 +557,14 @@ fn print_help() {
          or:    rheo-read --seeds <seeds.tsv> --out <cues.tsv> \
          --wordnet <dir> --verbnet <dir>\n\
          or:    rheo-read --index --text <file.txt> --out <dir> [--roster <characters.tsv>] \
-         [--nlp]\n\
+        \n\
          or:    rheo-read --graph --text <file.txt> --out <dir> [--roster <characters.tsv>] \
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
-         [--roster <characters.tsv>] [--nlp] --wordnet <dir> [--cache <dir>] \
+         [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>] \
          [--json] [--explain]\n\
+         or:    rheo-read --overview --text <file.txt> [--roster <characters.tsv>] \
+         --wordnet <dir>\n\
          or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
          [--verbs <file>]\n\
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \
