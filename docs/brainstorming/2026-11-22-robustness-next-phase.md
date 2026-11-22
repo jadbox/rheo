@@ -149,6 +149,15 @@ gate ≥ 0.95 and 0 wrong bindings. The 0.45 resolver in `0079` is the warning.
       merges.
 - [ ] Record the loser in `docs/decisions/0086-...` once the phase is measured.
 
+## Result (`0086`)
+
+The P0 held-out gold ran on **Atiyoga** and **HTML5 Cookbook**: 46 prompts,
+**31/46 (0.67), 0 false answers**. The 0.90 target is not met. The residual is
+6 evidence/definition-selection misses, 3 identity/short-name misses, 2
+morphology misses, 1 definition-term phrase miss, 2 possessive/relative
+definition misses, and 1 query-slot miss. The four clause rules were not the
+main residual. See `docs/decisions/0086-heldout-generalization.md`.
+
 ## Falsifier
 
 - A held-out prompt answers the wrong event, or a non-answer prints rows: the

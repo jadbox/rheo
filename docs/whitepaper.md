@@ -1336,7 +1336,10 @@ coordinated subject with no explicit object, refuse. A subject pronoun with no
 antecedent in the sentence refuses. The 30-prompt Dune gold is **30/30 exact,
 0 false answers**. Short names (`Gurney` for `Gurney Halleck`) remain near
 misses; that is identity admission, not clause structure, and a model parser
-would not fix it.
+would not fix it. The 46-prompt held-out gold on Atiyoga and HTML5 is
+**31/46 (0.67), 0 false answers**; the 0.90 target is open, and the residual is
+mostly evidence/definition selection, identity, and morphology, not the four
+rules (`0086`).
 
 
 Output is a proof tree with spans:

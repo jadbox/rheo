@@ -6,43 +6,51 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** one active item: the **P0 held-out prompt gold** over Bohm and
-HTML5, to test whether the clause rules generalize beyond Dune. 367 tests,
-strict-green; daily 25/25; agent 32/32 citations, 0 false confirmations. The
-five items of the recurrence and closure ledger are done; the interval state
-model is implemented (`0080`). The three DisCoCirc probes are measured (`0079`):
-two dropped, one already satisfied. The 48-row Dune role gold and the
-deterministic NP/clause parser are in (`0081`): patient 0.98, exact 0.96. The
-prompt clause rules are in (`0085`): a 30-prompt Dune gold is 30/30 exact with 0
-false answers. The scientific Bohm QA is recorded (`0082`). The reader
-certificate is implemented (`0083`) and its authenticity is closed (`0084`):
-every answer row has a proof; `--cert`/`check-reader` verify it, and `--rebuild`
-re-derives the facts.
+**Plan state:** P0 measured and **below target**: the held-out prompt gold is
+**31/46 (0.67), 0 false answers**, target 0.90. The next active item is **P1:
+evidence/definition selection and identity**, then P2: an opt-in model structure
+layer. 368 tests, strict-green; daily 25/25; agent 32/32 citations, 0 false
+confirmations. The five items of the recurrence and closure ledger are done; the
+interval state model is implemented (`0080`). The three DisCoCirc probes are
+measured (`0079`): two dropped, one already satisfied. The 48-row Dune role gold
+and the deterministic NP/clause parser are in (`0081`): patient 0.98, exact
+0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is 30/30
+exact with 0 false answers. The held-out result is `0086`. The scientific Bohm
+QA is recorded (`0082`). The reader certificate is implemented (`0083`) and its
+authenticity is closed (`0084`): every answer row has a proof;
+`--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
-## Robustness: held-out prompt gold (next, `2026-11-22-robustness-next-phase.md`)
+## Robustness: held-out generalization (measured, `0086`)
 
 **Question:** does the clause parser generalize beyond Dune, or is the 30/30 a
 self-graded exam? The meeting is
-[`docs/brainstorming/2026-11-22-robustness-next-phase.md`](./docs/brainstorming/2026-11-22-robustness-next-phase.md).
+[`docs/brainstorming/2026-11-22-robustness-next-phase.md`](./docs/brainstorming/2026-11-22-robustness-next-phase.md);
+the measurement and model-parser boundary are
+[`docs/decisions/0086-heldout-generalization.md`](./docs/decisions/0086-heldout-generalization.md).
 
-- [ ] `tests/gold/prompt-holdout-bohm.tsv`: 30 prompts from *The Undivided
-      Universe*, authored blind from the source before running; definitions,
-      relative/control, multi-sentence, possessive, coordination.
-- [ ] `tests/gold/prompt-holdout-html5.tsv`: 20 prompts from the HTML5
-      Cookbook, the same classes over technical terms, plus a scope and a
-      definition.
-- [ ] Judge status plus cited page and answer label, not a Dune event id; run
-      the real `ask` path and record the false-answer count and residual class.
-- [ ] Gate: exact ≥ 0.90, false answers = 0. If it fails, record the residual;
-      do not edit the gold to pass.
-- [ ] Only if the residual is identity: a conservative short-name gate with a
-      positive/negative pair gold and 0 false merges; `Paul` refuses while it is
-      ambiguous between `Paul Atreides` and `Paul Muad'Dib`.
+- [x] 29 Atiyoga + 17 HTML5 Cookbook prompts, authored from the source before
+      running; status plus cited page/quote, not a Dune event id.
+- [x] Measured **31/46 (0.67), 0 false answers**. The 0.90 target is not met.
+- [x] Residual: evidence/definition selection 6, identity/short name 3,
+      morphology 2, definition-term phrase 1, possessive/relative definition 2,
+      query slot 1.
+- [ ] P1 deterministic: rank the defining passage, not the first mention;
+      normalize hyphenated compounds; a provenance short-name gate; reuse the
+      clause rules in the definition path; use the head noun for the slot.
+- [ ] P2 opt-in model structure layer, **no ONNX**: UDPipe first, then
+      spaCy/Stanza/SuPar. UD dependencies map to agent/patient; the gate still
+      admits. Record the parser hash in `reader 1`; measure on the same gold and
+      a multilingual gold.
+- [ ] P3 coreference only with a 100-pronoun gold at ≥ 0.95 and 0 wrong
+      bindings.
 
-**Falsifier:** a held-out prompt answers the wrong event, or a non-answer prints
-rows; the rules do not generalize.
-**Losers:** a short-name prefix merge now; a model parser now; cross-sentence
-pronoun resolution now.
+**Gate:** P1 raises exact above the 0.60 regression floor on the same 46 rows
+without a false answer; P2 must change a gate on the held-out or multilingual
+gold or be deleted. The target is 0.90.
+**Falsifier:** P1 fixes fewer than half of the 15 misses; a parser sidecar
+changes no gate, or produces a false answer or a non-deterministic answer.
+**Losers:** a model parser alone; the first mention as the answer; a prefix
+short-name merge; ONNX; a hand-rolled full parser.
 
 ## Proof-carrying reader (done, `0083`)
 
@@ -66,7 +74,7 @@ The meeting is
 - [x] `check-reader --rebuild` re-runs the profile/reader extraction and
       compares every fact; a resealed role swap fails on both paths (`0084`).
 
-**Gate:** tamper tests for quote, page, role, hashes, and text; **367 tests**;
+**Gate:** tamper tests for quote, page, role, hashes, and text; **368 tests**;
 daily 25/25; agent 32/32.
 **Residual:** none for the local tamper model; the rebuild needs the same
 roster/lexicon/profile settings, and there is no signature.
@@ -75,12 +83,12 @@ roster/lexicon/profile settings, and there is no signature.
 
 ## Deferred
 
-- **Same-prompt pronoun resolution** (P2): trigger is a frequent coreference
+- **Same-prompt pronoun resolution** (P3): trigger is a frequent coreference
   residual in the held-out gold; its own pronoun gold, gate ≥ 0.95 and 0 wrong
   bindings. The 0.45 resolver in `0079` is the warning.
-- **Opt-in model parser**: trigger is a measured syntactic residual class the
-  deterministic rules cannot remove after a real attempt; same gold plus a
-  held-out set.
+- **Opt-in model parser**: now P2, not deferred. Stage A evidence/identity comes
+  first; the parser is measured on the same 46-prompt gold and a multilingual
+  gold, and deleted if it changes no gate.
 
 ## What was worth borrowing (DisCoCirc; measured, not adopted)
 

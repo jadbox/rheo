@@ -150,6 +150,10 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
   antecedent is a separate model decision.
 - **Represent joint agency.** A coordinated subject is checked separately, not
   upgraded to one joint event.
+- **Generalize to unseen technical prose yet.** The held-out 46-prompt gold on
+  Atiyoga and HTML5 is **31/46 (0.67)**, target 0.90; the top evidence is often
+  the wrong passage. The next phase is evidence/definition selection, then an
+  opt-in UD parser. See [`0086`](./docs/decisions/0086-heldout-generalization.md).
 
 Those are boundaries, not gaps to be filled by a fluent model.
 
@@ -322,10 +326,12 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **367 tests**; the reader golds are
-a 48-row role gold (patient 0.98, exact 0.96) and a 30-prompt clause gold (30/30
-exact, 0 false answers). Every gold test skips when its corpus is absent, so a
-gate run uses the strict form. The corpus, the tiers, and each gold are in
+Every gate is measured. The current suite is **368 tests**; the reader golds are
+a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
+(30/30 exact), and a 46-prompt held-out gold on Atiyoga and HTML5 (**31/46,
+0.67**, target 0.90 not met; see [`0086`](./docs/decisions/0086-heldout-generalization.md)).
+Every gold test skips when its corpus is absent, so a gate run uses the strict
+form. The corpus, the tiers, and each gold are in
 [`docs/testing.md`](./docs/testing.md); the recorded numbers are in
 [`tasks.md`](./tasks.md).
 

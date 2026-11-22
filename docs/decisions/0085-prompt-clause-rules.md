@@ -43,7 +43,7 @@ rows=30 exact=30 (1.00) answer=18 unknown=6 refused=6 false_answers=0
 
 A non-answer that prints rows is a **false answer**, not a near miss. The test
 fails on one. Before the rules the same class produced three false answers in
-ten prompts; after the rules, zero. Full gate: **367 tests**, daily 25/25,
+ten prompts; after the rules, zero. Full gate: **368 tests**, daily 25/25,
 agent 32/32 citations, 0 false confirmations.
 
 ## What a model parser would and would not fix
@@ -73,6 +73,12 @@ The trigger for revisiting is a **measured wrong-answer class** that the rules
 cannot remove after a real fix attempt: a prompt gold below 0.90 exact with a
 residual that is syntactic, or a corpus cluster of such rows. A model parser is
 then opt-in, with the same 30-prompt gold plus its own held-out set.
+
+**Update (`0086`).** The held-out 46-prompt gold on Atiyoga and HTML5 is
+**31/46 (0.67), 0 false answers**. The residual is mostly evidence/definition
+selection, identity, and morphology, not the four clause rules. The model parser
+is P2, after the deterministic evidence/identity fixes; it is an opt-in UD
+sidecar, no ONNX.
 
 ## Residual
 

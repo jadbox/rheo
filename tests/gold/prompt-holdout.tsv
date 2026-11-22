@@ -1,0 +1,51 @@
+# Held-out prompt gold: two documents the clause rules were not tuned on.
+# The questions and expected statuses were authored from the source text before
+# running the reader. `page` is the printed page marker; `quote` is a substring
+# that must appear in one cited row. `-` means no page/quote requirement.
+# document	question	status	page	quote
+corpora/text/dzogchen-atiyoga.txt	What is the Primordial Basis?	answer	42	primordially pure like an immaculate crystal
+corpora/text/dzogchen-atiyoga.txt	What is Atiyoga?	answer	42	Three Divisions of Atiyoga
+corpora/text/dzogchen-atiyoga.txt	What is Dzogchen?	answer	57	Dzogchen, Mahamudra, Madhyamaka
+corpora/text/dzogchen-atiyoga.txt	What is rigpa?	answer	46	In Rigpa Khuchug it is said
+corpora/text/dzogchen-atiyoga.txt	What is the Great Perfection?	answer	50	it is (called) the Great Perfection
+corpora/text/dzogchen-atiyoga.txt	What is Mengagde?	answer	44	In Mengagde (there are four categories)
+corpora/text/dzogchen-atiyoga.txt	What is the Innermost Secret?	answer	42	View of the Innermost Secret Category
+corpora/text/dzogchen-atiyoga.txt	What is the crystal?	answer	42	immaculate crystal
+corpora/text/dzogchen-atiyoga.txt	What is spontaneous accomplishment?	answer	42	spontaneous accomplishment
+corpora/text/dzogchen-atiyoga.txt	What is the subtle self-light?	answer	42	self-light
+corpora/text/dzogchen-atiyoga.txt	What is the profound clarity?	answer	42	profound clarity
+corpora/text/dzogchen-atiyoga.txt	What is the heat-assimilated energy?	answer	42	heat-assimilated energy
+corpora/text/dzogchen-atiyoga.txt	What is the pervasive energy?	answer	42	Pervasive energy
+corpora/text/dzogchen-atiyoga.txt	What is Buddha Mind?	answer	42	Buddha Mind
+corpora/text/dzogchen-atiyoga.txt	What is the natural ultimate sphere?	answer	54	natural ultimate sphere
+corpora/text/dzogchen-atiyoga.txt	Who is Longchen Rabjam?	answer	42	statements by Longchen Rabjam
+corpora/text/dzogchen-atiyoga.txt	Who summarizes the Dzogpa Chenpo meditation?	answer	46	Mipham summarizes the Dzogpa Chenpo meditation
+corpora/text/dzogchen-atiyoga.txt	What does Mipham summarize?	answer	46	Mipham summarizes the Dzogpa Chenpo meditation
+corpora/text/dzogchen-atiyoga.txt	What does Longchen Rabjam say about the view?	answer	42	statements by Longchen Rabjam on the view
+corpora/text/dzogchen-atiyoga.txt	The Primordial Basis is primordially pure. What is the Primordial Basis?	answer	42	primordially pure like an immaculate crystal
+corpora/text/dzogchen-atiyoga.txt	What is the basis that is primordially pure?	answer	42	primordially pure like an immaculate crystal
+corpora/text/dzogchen-atiyoga.txt	Who is the master who summarizes the Dzogpa Chenpo meditation?	answer	46	Mipham summarizes the Dzogpa Chenpo meditation
+corpora/text/dzogchen-atiyoga.txt	Did Mipham summarize the Dzogpa Chenpo meditation?	answer	46	Mipham summarizes the Dzogpa Chenpo meditation
+corpora/text/dzogchen-atiyoga.txt	What does the text say about the Primordial Basis?	answer	42	The Primordial Basis (Thog-Ma’i gZhi)
+corpora/text/dzogchen-atiyoga.txt	Who wrote this?	unknown	-	-
+corpora/text/dzogchen-atiyoga.txt	What is the Primordial Basis's essence?	answer	42	Its essence
+corpora/text/dzogchen-atiyoga.txt	What is the base?	answer	54	based in the (mortal) body
+corpora/text/dzogchen-atiyoga.txt	Who is Milarepa?	answer	57	Milarepa (1040-1123) sings
+corpora/text/dzogchen-atiyoga.txt	Did Longchen Rabjam summarize the Dzogpa Chenpo meditation?	unknown	-	-
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the canvas element?	answer	193	This simple element allows
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the video element?	answer	125	Use the video element with the addition of a src attribute
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the audio element?	answer	107	native audio via the new audio element
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the article element?	answer	31	wrapped in an article element
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the section element?	answer	-	section element is not meant to stand in for any old div
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the figure element?	answer	42	image with the figure element
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the figcaption element?	answer	155	figcaption element may provide
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the details element?	answer	45	Contain the full content with the details element
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the summary element?	answer	46	The summary element indicates
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the datalist element?	answer	89	Use the HTML5 datalist element
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the Geolocation API?	answer	173	supports the GeoLocation feature natively
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What are Web Workers?	answer	236	otherwise known as Web Workers
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What are Web Sockets?	answer	242	Web Sockets use between client and server
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the History API?	answer	244	commonly referred to as the History API
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is a custom data attribute?	answer	140	custom data attributes
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	What is the canvas element's context?	answer	116	getContext
+~/.cache/rheo-llm/HTML5_Cookbook__1449396798-668008dd4f695620.txt	The canvas element is used for drawing. What is the canvas element?	answer	193	This simple element allows
