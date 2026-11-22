@@ -57,6 +57,11 @@ impl Reply {
         self
     }
 
+    /// The measurement, when the answer is a number with a unit.
+    pub fn measured(&self) -> Option<(&str, &str, usize, &str)> {
+        self.verdict.measured()
+    }
+
     /// The exact calculation, when the answer is arithmetic.
     pub fn calculated(&self) -> Option<(&str, &str, &str)> {
         self.verdict.calculated()
@@ -167,6 +172,12 @@ impl Reply {
                 .flat_map(|group| group.proofs.iter().cloned())
                 .collect(),
             Verdict::Calculated { .. } => Vec::new(),
+            Verdict::Measurement { page, sentence, .. } => vec![Evidence {
+                page: *page,
+                quote: sentence.clone(),
+                id: Some(source_proof(*page, sentence)),
+                proof: Some(source_proof(*page, sentence)),
+            }],
             Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
         }
     }
@@ -242,6 +253,14 @@ pub enum Verdict {
         exact: String,
         proof: String,
     },
+    /// A number and unit stated in the document.
+    Measurement {
+        subject: String,
+        value: String,
+        unit: String,
+        page: usize,
+        sentence: String,
+    },
     /// A count, optionally after exact arithmetic.
     Count {
         count: u128,
@@ -304,6 +323,20 @@ impl Verdict {
     pub fn is_unknown(&self) -> bool {
         matches!(self, Verdict::Unknown(_))
     }
+    /// The measurement, when the answer is a number with a unit.
+    pub fn measured(&self) -> Option<(&str, &str, usize, &str)> {
+        match self {
+            Verdict::Measurement {
+                value,
+                unit,
+                page,
+                sentence,
+                ..
+            } => Some((value.as_str(), unit.as_str(), *page, sentence.as_str())),
+            _ => None,
+        }
+    }
+
     /// The exact calculation, when the answer is arithmetic.
     pub fn calculated(&self) -> Option<(&str, &str, &str)> {
         match self {
@@ -496,6 +529,16 @@ impl fmt::Display for Verdict {
                 writeln!(formatter, "computed: {expression}")?;
                 writeln!(formatter, "exact: {exact}")?;
                 writeln!(formatter, "proof: {proof}")
+            }
+            Verdict::Measurement {
+                subject,
+                value,
+                unit,
+                page,
+                sentence,
+            } => {
+                writeln!(formatter, "measurement: {subject} = {value} {unit}")?;
+                writeln!(formatter, "  - p{page} — \"{sentence}\"")
             }
             Verdict::Count { count, value, rows } => {
                 writeln!(formatter, "count: {count}")?;

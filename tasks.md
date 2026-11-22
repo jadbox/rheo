@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 397 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 401 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -45,6 +45,27 @@ exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
 Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+
+## P1.8 Book measurement → LP (first gold, `0099`)
+
+The guide is local (`sources/`, git-ignored). The reader answers measurement
+questions with a span; `rheo-agent make --param action.resource=value` binds the
+cited number into the model.
+
+- [x] `how long/wide/high/large ...` measurement path with `Verdict::Measurement`;
+      6/6 guide gold, 0 false.
+- [x] `--param` override for one `consumes` value; the certificate covers the
+      modified model.
+- [x] First book+LP gold: 7-inch/37-inch/31-inch facing boards → `119/18` board
+      feet → `make_table.lumber`; cost **27**, counts 2 tables / 3 chairs.
+- [ ] A second domain (diet or farm) with two or three bound parameters.
+- [ ] Unit normalization (inches/feet, grams/servings) with exact factors.
+- [ ] Approximate phrases (`about 2`, `up to 15`) as intervals or refusals.
+- [ ] A `study` command that binds several `@ask` results in one certificate.
+
+**Falsifier:** a measurement without the dimension word; a param without a
+citation; a plan that violates demand after the override.
+**Losers:** measurement-as-conversion; auto-extracted catalogs; uncited params.
 
 ## P1.7 Math and LP (make plan wired, `0098`)
 

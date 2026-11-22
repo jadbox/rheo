@@ -606,6 +606,14 @@ fn run() -> Result<ExitCode, String> {
                 "document_hash": format!("{:016x}", document_hash),
                 "roster": roster_hash != 0,
             });
+            if let Some((value, unit, page, sentence)) = reply.measured() {
+                fields["measurement"] = serde_json::json!({
+                    "value": value,
+                    "unit": unit,
+                    "page": page,
+                    "sentence": sentence,
+                });
+            }
             if let Some((expression, exact, proof)) = reply.calculated() {
                 fields["calculation"] = serde_json::json!({
                     "expression": expression,

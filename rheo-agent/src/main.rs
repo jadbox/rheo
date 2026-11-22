@@ -655,6 +655,7 @@ fn solve_command(args: &[String]) -> Result<ExitCode, String> {
 
 struct MakePlan {
     goal: String,
+    params: Vec<(String, String, f64)>,
     counts: Vec<(String, f64)>,
     cost: f64,
     balances: BTreeMap<String, f64>,
@@ -664,6 +665,7 @@ struct MakePlan {
 fn make_command(args: &[String]) -> Result<ExitCode, String> {
     let mut path: Option<String> = None;
     let mut goal: Option<String> = None;
+    let mut params: Vec<(String, String, f64)> = Vec::new();
     let mut json = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -680,6 +682,25 @@ fn make_command(args: &[String]) -> Result<ExitCode, String> {
                 );
                 index += 2;
             }
+            "--param" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--param` requires `action.resource=value`".to_string())?;
+                let (key, value) = value
+                    .split_once('=')
+                    .ok_or_else(|| "`--param` requires `action.resource=value`".to_string())?;
+                let (action, resource) = key
+                    .split_once('.')
+                    .ok_or_else(|| "`--param` requires `action.resource=value`".to_string())?;
+                let value: f64 = value
+                    .parse()
+                    .map_err(|_| format!("`--param {key}` has no number"))?;
+                if !value.is_finite() || value < 0.0 {
+                    return Err(format!("`--param {key}` must be finite and non-negative"));
+                }
+                params.push((action.to_string(), resource.to_string(), value));
+                index += 2;
+            }
             value if value.starts_with('-') => {
                 return Err(format!("unknown make option `{value}`"));
             }
@@ -691,8 +712,17 @@ fn make_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let path = path.ok_or_else(|| "`make` expects a catalog `.rhl`".to_string())?;
     let goal = goal.ok_or_else(|| "`make` requires `--goal <name>`".to_string())?;
-    let catalog = load_catalog(&path)?;
-    let plan = make_plan(&catalog, &goal)?;
+    let mut catalog = load_catalog(&path)?;
+    for (action, resource, value) in &params {
+        let definition = catalog
+            .actions
+            .iter_mut()
+            .find(|definition| &definition.name == action)
+            .ok_or_else(|| format!("`--param` names unknown action `{action}`"))?;
+        definition.consumes.insert(resource.clone(), *value);
+    }
+    let mut plan = make_plan(&catalog, &goal)?;
+    plan.params = params;
     if json {
         let counts: serde_json::Map<String, serde_json::Value> = plan
             .counts
@@ -705,6 +735,9 @@ fn make_command(args: &[String]) -> Result<ExitCode, String> {
                 "status": "optimal",
                 "goal": plan.goal,
                 "cost": plan.cost,
+                "params": plan.params.iter().map(|(action, resource, value)| {
+                    serde_json::json!({"action": action, "resource": resource, "value": value})
+                }).collect::<Vec<_>>(),
                 "counts": counts,
                 "balances": plan.balances,
                 "certificate": plan.certificate,
@@ -713,6 +746,9 @@ fn make_command(args: &[String]) -> Result<ExitCode, String> {
     } else {
         println!("goal: {}", plan.goal);
         println!("cost: {}", plan.cost);
+        for (action, resource, value) in &plan.params {
+            println!("param: {action}.{resource} = {value}");
+        }
         println!("plan:");
         for (name, count) in &plan.counts {
             println!("  {name} x {count}");
@@ -755,6 +791,12 @@ fn make_plan(catalog: &Catalog, goal: &str) -> Result<MakePlan, String> {
         .keys()
         .chain(catalog.capacities.keys())
         .chain(demand.keys())
+        .chain(
+            catalog
+                .actions
+                .iter()
+                .flat_map(|action| action.consumes.keys().chain(action.produces.keys())),
+        )
         .map(String::as_str)
         .collect();
     let mut constraints = Vec::new();
@@ -824,6 +866,7 @@ fn make_plan(catalog: &Catalog, goal: &str) -> Result<MakePlan, String> {
     }
     Ok(MakePlan {
         goal: goal.to_string(),
+        params: Vec::new(),
         counts,
         cost: solution.objective,
         balances,

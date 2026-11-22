@@ -1,0 +1,47 @@
+% Carpentry make-plan: the table's lumber coefficient is bound from the guide.
+% `make_table` starts at zero; `--param make_table.lumber=<book feet>` supplies
+% the measured 2 x 37" + 2 x 31" facing boards at 1" x 7" (952/144 board feet).
+
+sort action.
+sort condition.
+sort goal.
+sort command.
+sort kind.
+sort value.
+sort resource.
+sort number.
+
+pred action(action).
+pred command(action, command).
+pred requires(action, condition).
+pred creates(action, condition).
+pred deletes(action, condition).
+pred initial(condition).
+pred goal(goal, condition).
+pred observe(condition, kind, value).
+pred probe(condition, kind, value).
+pred cost(action, number).
+pred consumes(action, resource, number).
+pred produces(action, resource, number).
+pred integer(action).
+pred supply(resource, number).
+pred capacity(resource, number).
+pred demand(goal, resource, number).
+
+fact @src("carpentry:p71") action(make_table).
+fact @src("carpentry:p71") command(make_table, "make table").
+fact @src("carpentry:p71") cost(make_table, "9").
+fact @src("carpentry:p71") consumes(make_table, lumber, "0").
+fact @src("carpentry:p71") produces(make_table, table, "1").
+fact @src("carpentry:p71") integer(make_table).
+
+fact @src("carpentry:p190") action(make_chair).
+fact @src("carpentry:p190") command(make_chair, "make chair").
+fact @src("carpentry:p190") cost(make_chair, "3").
+fact @src("carpentry:p190") consumes(make_chair, lumber, "3").
+fact @src("carpentry:p190") produces(make_chair, chair, "1").
+fact @src("carpentry:p190") integer(make_chair).
+
+fact @src("carpentry:p71") supply(lumber, "24").
+fact @src("carpentry:p71") demand(furnish, table, "2").
+fact @src("carpentry:p190") demand(furnish, chair, "3").

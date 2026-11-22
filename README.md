@@ -179,9 +179,14 @@ objective: 41
   by = 13
 certificate: ...
 
-$ cargo run -p rheo-agent -- make tests/gold/make-plan.rhl --goal furnish
+$ ./rheo-llm ask sources/carpentry-for-boys.txt "How wide are the facing boards?"
+measurement: facing boards = 7 inches
+  - p71 — "These boards are each 1 inch thick and 7 inches wide."
+
+$ cargo run -p rheo-agent -- make tests/gold/carpentry-make.rhl --goal furnish \
+    --param make_table.lumber=6.611111111111
 goal: furnish
-cost: 37
+cost: 27
 plan:
   buy_wood x 2
   hire_labor x 2
@@ -195,8 +200,11 @@ command takes a **declared** model (`max`/`min`, variables, objective,
 constraints), checks every bound within `1e-6`, returns integer values exactly,
 and certifies the model and solution. `make` builds the model from catalog
 `cost`, `consumes`, `produces`, `supply`, `capacity`, and `demand` facts; the
-three-goal gold is 37/21/36 (`0098`). It does not extract a model from prose
-(`0096`, `0097`).
+three-goal gold is 37/21/36 (`0098`). A measurement question answers with a
+page-attested value; `--param action.resource=value` binds one cited number into
+the model. The first book+LP gold turns the guide's 1"×7" facing boards into
+119/18 board feet and a cost-27 plan (`0099`). It does not extract a model from
+prose (`0096`, `0097`).
 
 ## What it will not do
 
@@ -408,7 +416,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **397 tests**; the reader golds are
+Every gate is measured. The current suite is **401 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

@@ -243,6 +243,7 @@ name = "rheo-agent"
 version = "0.1.0"
 dependencies = [
  "rheo-math",
+ "rheo-read",
  "rheo-reason",
  "serde_json",
 ]

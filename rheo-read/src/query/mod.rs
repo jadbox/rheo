@@ -6,6 +6,7 @@
 
 pub mod calculation;
 pub mod clause;
+pub mod measurement;
 pub mod numeric;
 mod reply;
 pub mod whatif;
@@ -67,6 +68,9 @@ pub fn reply_with_text(
     document: Option<&str>,
 ) -> Result<Reply, String> {
     if let Some(reply) = calculation_reply(question) {
+        return Ok(reply);
+    }
+    if let Some(reply) = measurement_reply(question, document) {
         return Ok(reply);
     }
     // A multi-sentence prompt answers its last interrogative, not the first
@@ -551,6 +555,35 @@ pub fn calculation_reply(question: &str) -> Option<Reply> {
         Ok(None) => None,
         Err(reason) => Some(Reply::refused(question, reason)),
     }
+}
+
+/// A measurement question, when the document states a number with a unit.
+/// `None` falls through; a measurement question with no span is `Unknown`.
+pub fn measurement_reply(question: &str, document: Option<&str>) -> Option<Reply> {
+    let query = measurement::parse(question)?;
+    let document = document?;
+    Some(match measurement::find(document, &query) {
+        Some(found) => {
+            let mut reply = Reply::new(
+                question,
+                Verdict::Measurement {
+                    subject: found.subject,
+                    value: found.value,
+                    unit: found.unit,
+                    page: found.page,
+                    sentence: found.sentence,
+                },
+            );
+            reply
+                .notes
+                .push("measurement is span-attested, not converted".to_string());
+            reply
+        }
+        None => Reply::unknown(
+            question,
+            format!("no measurement for `{}` in the document", query.subject),
+        ),
+    })
 }
 
 pub fn overview(index: &IndexReport, graph: &GraphReport) -> String {

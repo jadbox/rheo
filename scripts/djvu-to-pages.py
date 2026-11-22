@@ -36,7 +36,8 @@ def main() -> int:
                 words = [word.text or "" for word in line.findall(".//WORD")]
                 if words:
                     lines.append(" ".join(words))
-            out.write(f"\n=== page {number} ===\n")
+            # `reader::pages` splits on a form feed and then reads the marker.
+            out.write(f"\u000c=== page {number} ===\n")
             out.write("\n".join(lines))
             out.write("\n")
             pages += 1

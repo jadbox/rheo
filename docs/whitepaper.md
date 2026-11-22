@@ -1392,7 +1392,11 @@ calculation gold is 20/20 exact; the LP gold is 10/10. `rheo-agent make` builds
 the model from catalog `cost`, `consumes`, `produces`, `integer`, `supply`,
 `capacity`, and `demand` facts, solves for action counts, checks the net
 balances, and certifies the counts and cost; the three-goal gold is 37/21/36
-(`0098`). Neither surface invents a model or an operand: the expression or the
+(`0098`). A measurement question returns the printed number and unit with its
+page (`Verdict::Measurement`); `make --param action.resource=value` binds one
+cited number into the model. The first book+LP gold turns the guide's 1"×7"
+facing boards into 119/18 board feet and a cost-27 plan (`0099`). Neither
+surface invents a model or an operand: the expression, the measured span, or the
 catalog is the source.
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
