@@ -581,6 +581,11 @@ fn parse_plan(
     aliases: &[(String, Vec<String>)],
 ) -> Result<Vec<Query>, String> {
     let lower = question.to_lowercase();
+    if let Some(name) = foreign_name(question, profile, aliases) {
+        return Err(format!(
+            "`{name}` is not an entity in this document; one document per question (cross-document is not supported)"
+        ));
+    }
     if lower.starts_with("confirm that ") || lower.starts_with("is it true that ") {
         return Err(
             "cannot confirm a compound claim; ask the relation (`who was possessed?`, `who died?`)"
@@ -2384,6 +2389,40 @@ fn sentences(text: &str) -> Vec<String> {
     out
 }
 
+/// A capitalised name the document does not know. It is either a typo or
+/// another document; either way it must not be silently ignored, because that
+/// would answer a cross-document question from this document's rows.
+fn foreign_name(
+    question: &str,
+    profile: &Profile,
+    aliases: &[(String, Vec<String>)],
+) -> Option<String> {
+    const FUNCTION: &[&str] = &[
+        "who", "whom", "whose", "what", "which", "how", "many", "much", "when", "where", "why",
+        "did", "does", "do", "was", "were", "is", "are", "the", "a", "an", "in", "on", "at", "by",
+        "of", "to", "for", "from", "with", "this", "that", "these", "those", "and", "or", "but",
+        "if", "then", "than", "as", "it", "its", "he", "she", "they", "them", "his", "her",
+        "their", "we", "our", "you", "your", "my", "i", "chapter", "section", "part", "page",
+        "pages", "book", "file", "document", "paper", "text", "confirm", "true",
+    ];
+    let mut known: BTreeSet<String> = tokens(&profile.title).into_iter().collect();
+    for (_, alias) in aliases {
+        known.extend(alias.iter().cloned());
+    }
+    for word in question.split_whitespace() {
+        let word = word.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'' && ch != '-');
+        if word.is_empty() || !word.chars().next().is_some_and(char::is_uppercase) {
+            continue;
+        }
+        let lower = word.to_lowercase();
+        if FUNCTION.contains(&lower.as_str()) || known.contains(&lower) {
+            continue;
+        }
+        return Some(word.to_string());
+    }
+    None
+}
+
 fn tokens(text: &str) -> Vec<String> {
     normalize(text)
         .split_whitespace()
@@ -2607,6 +2646,9 @@ fn refuse(options: &Options, message: &str) -> u8 {
                 ("question", Json::string(options.question())),
                 ("status", Json::string("refused")),
                 ("reason", Json::string(message)),
+                ("hint", Json::Null),
+                ("count", Json::Null),
+                ("scope", Json::Null),
                 ("rows", Json::Array(Vec::new())),
             ])
             .render()
@@ -2760,6 +2802,12 @@ fn print_json(answer: &Answer<'_>) {
             ("question", Json::string(options.question())),
             ("status", Json::string("answer")),
             ("reason", Json::Null),
+            ("hint", Json::Null),
+            ("count", Json::Null),
+            ("value", Json::Null),
+            ("threshold", Json::Null),
+            ("comparison", Json::Null),
+            ("notes", Json::Array(Vec::new())),
             ("rows", Json::Array(rows)),
             ("profile", Json::string(&profile.title)),
             ("entity_label", Json::string(&profile.entity_label)),
@@ -2773,6 +2821,12 @@ fn print_json(answer: &Answer<'_>) {
             (
                 "scope",
                 Json::object(vec![
+                    ("start", Json::number(1)),
+                    ("end", Json::number(scope.end_page)),
+                    (
+                        "label",
+                        Json::string(format!("through p{}", scope.end_page))
+                    ),
                     ("end_page", Json::number(scope.end_page)),
                     (
                         "end_scope",

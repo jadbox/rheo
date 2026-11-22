@@ -91,7 +91,9 @@ pub fn reply_scoped(
         text.as_str()
     };
     if let Some(entity) = clause::unknown_entity(check, index, graph, wordnet) {
-        return Err(format!("unknown entity `{entity}`"));
+        return Err(format!(
+            "`{entity}` is not an entity in this document; one document per question (cross-document is not supported)"
+        ));
     }
     let lower = text.to_lowercase();
     let tokens = tokenize(&lower);

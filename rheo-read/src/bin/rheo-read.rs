@@ -385,6 +385,7 @@ fn run() -> Result<ExitCode, String> {
                         "label": scope.label,
                     })
                 }),
+                "hint": reply.hint,
                 "notes": reply.notes,
                 "document_hash": format!("{:016x}", document_hash),
                 "roster": roster_hash != 0,
