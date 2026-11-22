@@ -2,22 +2,24 @@
 # Statuses are a human-checked snapshot, not a claim about the text. Re-derive
 # them when the reader changes; never copy them from the tool's own output.
 # Declared kind admission (`0076`) changed six statuses: noise nouns refuse, and
-# entity intent answers `what is X` for a known name.
+# entity intent answers `what is X` for a known name. The QA pass (`0078`)
+# re-derived five: a copula definition, a phrase passage, document
+# self-reference, and a profile `who killed X` answer.
 #
 # document	question	answer|unknown|refused
 ~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who was possessed?	answer	Alia
 ~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who died?	answer	Agarves
 ~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who are the main characters?	answer
-~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who killed Agarves?	refused
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	who killed Agarves?	answer	Stilgar — p180
 ~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	what are the main claims?	refused
 ~/Downloads/books/rust_book.pdf	how many type events	unknown
 ~/Downloads/books/rust_book.pdf	how many use events	answer
-~/Downloads/books/rust_book.pdf	who wrote this	answer
-~/Downloads/books/rust_book.pdf	what is ownership	unknown
+~/Downloads/books/rust_book.pdf	who wrote this	unknown
+~/Downloads/books/rust_book.pdf	what is ownership	answer	a set of rules
 ~/Downloads/books/rust_book.pdf	how many error events	unknown
 ~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many give events	answer
 ~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many use events	answer
-~/Downloads/books/HTML5 Cookbook (1449396798).pdf	who wrote this	answer
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	who wrote this	unknown
 ~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many dragons flew	unknown
 ~/Downloads/books/HTML5 Cookbook (1449396798).pdf	what is a geocoder	answer
 corpora/text/dzogchen-introduction.txt	how many summarize events	answer
@@ -25,7 +27,7 @@ corpora/text/dzogchen-introduction.txt	how many view events	unknown
 corpora/text/dzogchen-introduction.txt	did more than 100 purify events happen	unknown
 corpora/text/dzogchen-introduction.txt	how many were not purified	refused
 corpora/text/dzogchen-introduction.txt	what is atiyoga	answer
-~/Downloads/books/The_Undivided_universe.pdf	what is the quantum potential	unknown
+~/Downloads/books/The_Undivided_universe.pdf	what is the quantum potential	answer	quantum potential
 ~/Downloads/books/The_Undivided_universe.pdf	what is the holomovement	unknown
 ~/Downloads/books/The_Undivided_universe.pdf	how many wave events	unknown
 ~/Downloads/books/The_Undivided_universe.pdf	how many represent events	answer

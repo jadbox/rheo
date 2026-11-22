@@ -21,7 +21,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 12;
+const READER_VERSION: u32 = 13;
 
 fn main() -> ExitCode {
     match run() {
@@ -343,7 +343,14 @@ fn run() -> Result<ExitCode, String> {
                 return Ok(ExitCode::from(1));
             }
         };
-        let reply = match query::reply_scoped(&question, &report, &graph, &wordnet, scope) {
+        let reply = match query::reply_with_text(
+            &question,
+            &report,
+            &graph,
+            &wordnet,
+            scope,
+            Some(&text),
+        ) {
             Ok(reply) => reply,
             Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
         };

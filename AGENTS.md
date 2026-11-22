@@ -90,6 +90,7 @@ not "the relevant sections".**
 - [`docs/decisions/0075-scope-and-comparison.md`](./docs/decisions/0075-scope-and-comparison.md) — scope parsed from the question (page/chapter/section, flags as override), sections in the ledger, and same/differs across two scopes by canonical set difference.
 - [`docs/decisions/0076-kind-admission.md`](./docs/decisions/0076-kind-admission.md) — event kinds are declared, not every WordNet verb; `RHEO_KINDS` extends; Dune 640 kinds → 71.
 - [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md) — answers carry closure, later activity, and a derived temporal caveat; `remain` is not a comparison without two scopes.
+- [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md) — a 28-query QA ledger over four documents; copula definitions, passages, document self-reference, and profile first/threshold.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

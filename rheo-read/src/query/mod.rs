@@ -48,6 +48,19 @@ pub fn reply_scoped(
     wordnet: &WordNet,
     flag: Option<Scope>,
 ) -> Result<Reply, String> {
+    reply_with_text(question, index, graph, wordnet, flag, None)
+}
+
+/// The same question, with the document text available for a phrase the ledger
+/// does not admit as an entity. Occurrence is not a definition and is labelled.
+pub fn reply_with_text(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+    flag: Option<Scope>,
+    document: Option<&str>,
+) -> Result<Reply, String> {
     let extracted = scope::extract(&tokenize(&question.to_lowercase()));
     // A comparison needs exactly two scopes. `remain` in `how many remain
     // events` is then an ordinary kind, not a comparison.
@@ -83,6 +96,16 @@ pub fn reply_scoped(
         }
         None => graph,
     };
+    // Every reply names its page boundary, including an early refusal.
+    let answer_scope = chosen.clone().unwrap_or_else(|| Scope {
+        start: 1,
+        end: graph
+            .admitted()
+            .map(|event| event.page)
+            .max()
+            .unwrap_or(index.pages),
+        label: "whole document".to_string(),
+    });
     let text = extracted.raw_question;
     // A plain question keeps its original case, so a capitalised unknown name
     // still refuses. A scoped question is checked on the cleaned text, where
@@ -93,18 +116,49 @@ pub fn reply_scoped(
         text.as_str()
     };
     if let Some(entity) = clause::unknown_entity(check, index, graph, wordnet) {
+        let suggestions = entity_suggestions(index, &entity);
+        let hint = if suggestions.is_empty() {
+            String::new()
+        } else {
+            format!("; did you mean {}", suggestions.join(", "))
+        };
+        // A near miss inside an admitted alias is a suggestion, not a
+        // foreign document. It is still not an entity, so a yes/no claim
+        // cannot confirm on the remaining name alone.
+        if clause::alias_token(index, &entity) {
+            return Ok(Reply::unknown(
+                question,
+                format!("no entity named `{entity}` in this document{hint}"),
+            )
+            .at(answer_scope));
+        }
         return Err(format!(
-            "`{entity}` is not an entity in this document; one document per question (cross-document is not supported)"
+            "`{entity}` is not an entity in this document{hint}; one document per question (cross-document is not supported)"
         ));
     }
     let lower = text.to_lowercase();
+    if refers_to_the_document(&lower) {
+        return Ok(Reply::unknown(
+            question,
+            "the question is about the document itself; the ledger indexes its content, not its authorship",
+        )
+        .at(answer_scope));
+    }
     let tokens = tokenize(&lower);
     let reply = match classify(&lower, &tokens) {
         Shape::YesNo => yes_no(&text, index, graph, wordnet),
         Shape::First => first(&text, index, graph, wordnet),
         Shape::Entity => who_is(&text, index, graph, wordnet),
+        Shape::About => about(&text, index, document),
         Shape::Definition => {
-            let mut reply = Reply::new(&text, what_is(&text, index, graph));
+            let verdict = what_is(&text, index, graph);
+            if matches!(verdict, Verdict::Unknown(_))
+                && let Some(document) = document
+                && let Some(reply) = definition_passages(&text, document)
+            {
+                return Ok(reply.at(answer_scope));
+            }
+            let mut reply = Reply::new(&text, verdict);
             if matches!(reply.verdict, Verdict::Known(_)) {
                 reply.notes.push("mentions, not a definition".to_string());
             }
@@ -117,17 +171,7 @@ pub fn reply_scoped(
     // Every answer names its page boundary. A comparison carries its two
     // scopes in the verdict; everything else is scoped or whole-document.
     if !matches!(reply.verdict, Verdict::Comparison { .. }) {
-        let last_page = graph
-            .admitted()
-            .map(|event| event.page)
-            .max()
-            .unwrap_or(index.pages);
-        let scope = chosen.unwrap_or(Scope {
-            start: 1,
-            end: last_page,
-            label: "whole document".to_string(),
-        });
-        reply = reply.at(scope);
+        reply = reply.at(answer_scope);
     }
     // The temporal caveat follows the declared profile of the answered kind.
     if matches!(
@@ -157,7 +201,14 @@ pub fn reply_scoped(
         };
         for entity in event.roles.values() {
             for next in graph.admitted().filter(|next| {
-                next.page > evidence.page && next.roles.values().any(|value| value == entity)
+                next.page > evidence.page
+                    && next.roles.values().any(|value| value == entity)
+                    // Two signals, not every later sentence: the same action
+                    // recurring, or the entity as patient/theme of another.
+                    && (next.kind == event.kind
+                        || ["patient", "theme"]
+                            .iter()
+                            .any(|role| next.roles.get(*role) == Some(entity)))
             }) {
                 if seen.insert((entity.clone(), next.page, next.kind.clone())) {
                     later.push(format!(
@@ -328,6 +379,7 @@ enum Shape {
     YesNo,
     First,
     Entity,
+    About,
     Definition,
     Aggregate,
     Intersection,
@@ -359,6 +411,12 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
         .any(|prefix| lower.starts_with(prefix))
     {
         return Shape::Entity;
+    }
+    if ["what does it say about ", "what about ", "tell me about "]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+    {
+        return Shape::About;
     }
     if lower.starts_with("what is ") || lower.starts_with("what are ") {
         return Shape::Definition;
@@ -547,6 +605,119 @@ fn first(
     Ok(Reply::new(question, Verdict::First { page: min, rows }))
 }
 
+/// `this`, `this book`, `the document` name the ledger itself, not an entity
+/// in it. There is no author relation to answer from.
+fn refers_to_the_document(lower: &str) -> bool {
+    ["this book", "this document", "the book", "the document"]
+        .iter()
+        .any(|phrase| lower.contains(phrase))
+        || lower
+            .trim_end_matches(['?', '.', '!'])
+            .trim_end()
+            .ends_with(" this")
+}
+
+/// Exact token containment in a display or alias. A suggestion is not a merge:
+/// the user must ask for the full name.
+fn entity_suggestions(index: &IndexReport, term: &str) -> Vec<String> {
+    let term = term.to_lowercase();
+    let mut suggestions: Vec<String> = index
+        .admitted()
+        .filter(|known| {
+            std::iter::once(&known.display)
+                .chain(known.aliases.iter())
+                .any(|alias| {
+                    alias
+                        .to_lowercase()
+                        .split(|ch: char| !ch.is_alphanumeric())
+                        .any(|token| token == term)
+                })
+        })
+        .map(|known| known.display.clone())
+        .collect();
+    suggestions.sort();
+    suggestions.dedup();
+    suggestions.truncate(3);
+    suggestions
+}
+
+/// `what does it say about X`: the same mentions as `who is X`, for a term
+/// rather than a person. An unsupported term refuses with a suggestion.
+fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<Reply, String> {
+    let lower = question.to_lowercase();
+    let term = ["what does it say about ", "what about ", "tell me about "]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix))
+        .unwrap_or_default()
+        .trim();
+    let term = term.strip_prefix("the ").unwrap_or(term);
+    if term.is_empty() {
+        return Ok(Reply::unknown(question, "empty term"));
+    }
+    if let Some((id, _)) = clause::entity_match(&tokenize(term), &aliases(index))
+        .map_err(|unparsed| unparsed.to_string())?
+        && let Some(entity) = index.admitted().find(|entity| entity.id == id)
+    {
+        let mut reply = Reply::new(question, Verdict::Known(entity_view(entity)));
+        reply.notes.push("mentions, not a definition".to_string());
+        return Ok(reply);
+    }
+    // A phrase the ledger does not admit as an entity: show the passages that
+    // contain it. Occurrence, not a definition.
+    if let Some(document) = document {
+        let rows = passages(document, term);
+        if !rows.is_empty() {
+            let mut reply = Reply::new(
+                question,
+                Verdict::Passages {
+                    term: term.to_string(),
+                    rows,
+                },
+            );
+            reply.notes.push("passages, not a definition".to_string());
+            return Ok(reply);
+        }
+    }
+    let suggestions = entity_suggestions(index, term);
+    let hint = if suggestions.is_empty() {
+        String::new()
+    } else {
+        format!("; did you mean {}", suggestions.join(", "))
+    };
+    Ok(Reply::unknown(
+        question,
+        format!("no entity named `{term}` in this document{hint}"),
+    ))
+}
+
+/// The first sentence on each page that contains the phrase, up to five pages.
+/// Exact phrase containment; no stemming, no edit distance.
+fn passages(document: &str, term: &str) -> Vec<Row> {
+    let needle = term.to_lowercase();
+    if needle.split_whitespace().count() < 2 {
+        return Vec::new();
+    }
+    let mut rows = Vec::new();
+    for page in crate::reader::pages(document) {
+        let Some(sentence) = crate::reader::sentences(&page.text)
+            .into_iter()
+            .find(|sentence| sentence.to_lowercase().contains(&needle))
+        else {
+            continue;
+        };
+        rows.push(Row {
+            label: term.to_string(),
+            page: page.number,
+            sentence,
+            proof: None,
+        });
+        if rows.len() >= 5 {
+            break;
+        }
+    }
+    rows
+}
+
 /// `who is X`: the document's own entity, its type, and where it appears.
 /// A relation question (`who is possessed`) keeps the event path.
 fn who_is(
@@ -562,7 +733,22 @@ fn who_is(
     let mentions =
         clause::entity_match(&tokens, &aliases(index)).map_err(|unparsed| unparsed.to_string())?;
     let Some((id, _)) = mentions else {
-        return Ok(Reply::unknown(question, "no named entity in the question"));
+        let term = tokens
+            .iter()
+            .rev()
+            .find(|token| !clause::is_question_word(token))
+            .cloned()
+            .unwrap_or_default();
+        let suggestions = entity_suggestions(index, &term);
+        let hint = if suggestions.is_empty() {
+            String::new()
+        } else {
+            format!("; did you mean {}", suggestions.join(", "))
+        };
+        return Ok(Reply::unknown(
+            question,
+            format!("no entity named `{term}` in this document{hint}"),
+        ));
     };
     let Some(entity) = index.admitted().find(|entity| entity.id == id) else {
         return Ok(Reply::unknown(
@@ -590,7 +776,8 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
     }
 }
 
-fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict {
+/// The term a `what is` question asks about, articles stripped.
+fn definition_term(question: &str) -> String {
     let lower = question.to_lowercase();
     let term = lower
         .strip_prefix("what is ")
@@ -598,11 +785,29 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
         .unwrap_or_default()
         .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
         .trim();
-    // `what is a geocoder` means the term `geocoder`, not `a geocoder`.
     let term = ["a ", "an ", "the "]
         .iter()
         .find_map(|article| term.strip_prefix(article))
         .unwrap_or(term);
+    term.to_string()
+}
+
+/// No definition claim, but the document says something: show the passages.
+/// Occurrence is not a definition and is labelled as such.
+fn definition_passages(question: &str, document: &str) -> Option<Reply> {
+    let term = definition_term(question);
+    let rows = passages(document, &term);
+    if rows.is_empty() {
+        return None;
+    }
+    let mut reply = Reply::new(question, Verdict::Passages { term, rows });
+    reply.notes.push("passages, not a definition".to_string());
+    Some(reply)
+}
+
+fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict {
+    let term = definition_term(question);
+    let term = term.as_str();
     if term.is_empty() {
         return Verdict::Unknown("empty term".to_string());
     }

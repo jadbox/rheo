@@ -82,6 +82,15 @@ impl Reply {
                     proof: None,
                 })
                 .collect(),
+            Verdict::Passages { rows, .. } => rows
+                .iter()
+                .map(|row| Evidence {
+                    page: row.page,
+                    quote: row.sentence.clone(),
+                    id: None,
+                    proof: row.proof.clone(),
+                })
+                .collect(),
             Verdict::First { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
@@ -181,6 +190,9 @@ pub enum Verdict {
         term: String,
         claims: Vec<Definition>,
     },
+    /// Sentences that mention a term the document does not admit as an entity.
+    /// Occurrence, not definition.
+    Passages { term: String, rows: Vec<Row> },
     /// The earliest page with a witness.
     First { page: usize, rows: Vec<Row> },
     /// Entity rows, optionally narrowed to an intersection.
@@ -371,6 +383,10 @@ impl fmt::Display for Verdict {
                     )?;
                 }
                 Ok(())
+            }
+            Verdict::Passages { term, rows } => {
+                writeln!(formatter, "passages: {term}")?;
+                write_rows(formatter, rows)
             }
             Verdict::First { page, rows } => {
                 writeln!(formatter, "first: p{page}")?;

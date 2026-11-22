@@ -8,7 +8,7 @@ use crate::graph::{EventRow, GraphReport};
 use crate::index::IndexReport;
 use crate::reader::{split_words, stopword, tokenize};
 use crate::wordnet::WordNet;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,7 @@ pub enum Unparsed {
     Empty,
     Negation,
     NoKind(String),
+    NoEntity(String),
     Ambiguous(String),
 }
 
@@ -56,6 +57,9 @@ impl Unparsed {
     pub fn unknown(&self) -> String {
         match self {
             Unparsed::NoKind(word) => format!("no attested {word} event"),
+            Unparsed::NoEntity(phrase) => {
+                format!("no entity named `{phrase}` in this document")
+            }
             other => other.to_string(),
         }
     }
@@ -67,6 +71,9 @@ impl fmt::Display for Unparsed {
             Unparsed::Empty => formatter.write_str("empty question"),
             Unparsed::Negation => formatter.write_str("negation is not supported"),
             Unparsed::NoKind(word) => write!(formatter, "no attested event kind for `{word}`"),
+            Unparsed::NoEntity(phrase) => {
+                write!(formatter, "no entity named `{phrase}` in this document")
+            }
             Unparsed::Ambiguous(text) => write!(formatter, "ambiguous entity at `{text}`"),
         }
     }
@@ -107,6 +114,22 @@ pub fn compile(
         kind_position,
         passive,
     );
+    // A `who <verb> <phrase>` question with no admitted entity names an object
+    // the ledger cannot filter on. Answering every event of that kind would
+    // attribute someone else's action to the asked subject.
+    let who_question = tokens
+        .first()
+        .is_some_and(|token| matches!(token.as_str(), "who" | "whom" | "whose"));
+    if who_question && entity.is_none() && answer == Slot::Subject {
+        let trailing: Vec<&str> = tokens[kind_position + 1..]
+            .iter()
+            .map(String::as_str)
+            .filter(|token| !trailing_word(token))
+            .collect();
+        if !trailing.is_empty() {
+            return Err(Unparsed::NoEntity(trailing.join(" ")));
+        }
+    }
     let mention = entity.map(|(id, _)| (id, answer.other()));
     Ok(Selection {
         kind,
@@ -114,6 +137,37 @@ pub fn compile(
         answer,
         passive,
     })
+}
+
+/// Adverbs and comparison words that may follow the verb without naming an
+/// object. Anything else is an object the question asks about.
+fn trailing_word(token: &str) -> bool {
+    matches!(
+        token,
+        "first"
+            | "last"
+            | "most"
+            | "least"
+            | "then"
+            | "later"
+            | "before"
+            | "after"
+            | "now"
+            | "today"
+            | "once"
+            | "again"
+            | "happen"
+            | "happened"
+            | "event"
+            | "events"
+            | "people"
+            | "person"
+            | "persons"
+            | "time"
+            | "times"
+            | "case"
+            | "cases"
+    ) || token.chars().all(|ch| !ch.is_alphanumeric())
 }
 
 /// Which slot we report. A mention before the verb fills the subject, so the
@@ -177,18 +231,30 @@ pub fn entity_match(
     aliases: &[(String, Vec<String>)],
 ) -> Result<Option<(String, usize)>, Unparsed> {
     for index in 0..tokens.len() {
-        let mut found = BTreeSet::new();
+        // The longest matching alias wins: `HTML5 Cookbook` is more specific
+        // than `HTML5`. Ambiguity remains when two entities tie at that length.
+        let mut found: BTreeMap<String, usize> = BTreeMap::new();
         for (id, alias) in aliases {
             if tokens[index..].starts_with(alias) {
-                found.insert(id.clone());
+                found
+                    .entry(id.clone())
+                    .and_modify(|length| *length = (*length).max(alias.len()))
+                    .or_insert(alias.len());
             }
         }
-        if found.len() > 1 {
+        if found.is_empty() {
+            continue;
+        }
+        let longest = found.values().copied().max().unwrap_or(0);
+        let best: Vec<&String> = found
+            .iter()
+            .filter(|(_, length)| **length == longest)
+            .map(|(id, _)| id)
+            .collect();
+        if best.len() > 1 {
             return Err(Unparsed::Ambiguous(tokens[index..].join(" ")));
         }
-        if let Some(id) = found.into_iter().next() {
-            return Ok(Some((id, index)));
-        }
+        return Ok(Some((best[0].clone(), index)));
     }
     Ok(None)
 }
@@ -232,17 +298,26 @@ pub fn unknown_entity(
     wordnet: &WordNet,
 ) -> Option<String> {
     let words = split_words(question);
-    let alias_words: BTreeSet<String> = aliases(index)
-        .into_iter()
-        .flat_map(|(_, alias)| alias)
-        .collect();
+    let tokens: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+    // A word is only known if it sits inside a *matched* alias. `Paul` is not
+    // an entity because `Paul Atreides` contains the word: a suggestion is not
+    // a merge, and dropping the name would confirm the claim on the other
+    // entity alone.
+    let mut covered = BTreeSet::new();
+    for (_, alias) in aliases(index) {
+        for start in 0..tokens.len() {
+            if tokens[start..].starts_with(&alias) {
+                covered.extend(start..start + alias.len());
+            }
+        }
+    }
     for (position, word) in words.iter().enumerate() {
         if position == 0 || !word.chars().next().is_some_and(char::is_uppercase) {
             continue;
         }
         let lower = word.to_lowercase();
         if is_question_word(&lower)
-            || alias_words.contains(&lower)
+            || covered.contains(&position)
             || stopword(&lower)
             || wordnet.verb_forms().contains(&lower)
             || graph
@@ -254,6 +329,16 @@ pub fn unknown_entity(
         return Some(word.clone());
     }
     None
+}
+
+/// The word is a token of an admitted alias but not a match on its own:
+/// `Bohr` inside `Bohr Atomic Physics`. A suggestion is worth making; a
+/// foreign name is not.
+pub fn alias_token(index: &IndexReport, word: &str) -> bool {
+    let lower = word.to_lowercase();
+    aliases(index)
+        .iter()
+        .any(|(_, alias)| alias.contains(&lower))
 }
 
 pub fn unknown_word(tokens: &[String], wordnet: &WordNet) -> String {

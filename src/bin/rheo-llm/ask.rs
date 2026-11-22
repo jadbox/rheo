@@ -71,6 +71,9 @@ struct EntityRow {
     id: String,
     display: String,
     mentions: usize,
+    /// The first mention, so a machine row carries a page and a quote.
+    page: usize,
+    quote: String,
 }
 
 struct EventRow {
@@ -217,6 +220,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         || options.section.is_some()
         || options.pages.is_some()
         || asks_scoped(options.question())
+        || asks_about(options.question())
     {
         return ask_discover(&discovery_args(options));
     }
@@ -248,7 +252,10 @@ fn ask_one(options: &Options) -> Result<u8, String> {
 
     let queries = match parse_plan(&profile, options.question(), &alias_index) {
         Ok(queries) => queries,
-        Err(message) => return Ok(refuse(options, &message)),
+        Err(refusal) if refusal.fallback => {
+            return ask_discover(&discovery_args(options));
+        }
+        Err(refusal) => return Ok(refuse(options, &refusal.message)),
     };
     let wants_entities = queries.iter().any(|query| matches!(query, Query::Entities));
     let event_types: Vec<String> = queries
@@ -336,10 +343,13 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .iter()
         .filter_map(|(id, count)| {
             let entity = entity_map.get(id)?;
+            let (page, quote) = first_mention(&pages, entity)?;
             Some(EntityRow {
                 id: id.clone(),
                 display: entity.display.clone(),
                 mentions: *count,
+                page,
+                quote,
             })
         })
         .collect();
@@ -594,33 +604,74 @@ fn push_positional(
     Ok(())
 }
 
+struct PlanRefusal {
+    message: String,
+    /// The profile cannot answer this shape; the general reader may.
+    fallback: bool,
+}
+
+impl PlanRefusal {
+    fn refuse(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            fallback: false,
+        }
+    }
+
+    fn fallback(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            fallback: true,
+        }
+    }
+}
+
 fn parse_plan(
     profile: &Profile,
     question: &str,
     aliases: &[(String, Vec<String>)],
-) -> Result<Vec<Query>, String> {
+) -> Result<Vec<Query>, PlanRefusal> {
     let lower = question.to_lowercase();
-    if let Some(name) = foreign_name(question, profile, aliases) {
-        return Err(format!(
-            "`{name}` is not an entity in this document; one document per question (cross-document is not supported)"
+    if ["this book", "this document", "the book", "the document"]
+        .iter()
+        .any(|phrase| lower.contains(phrase))
+        || lower
+            .trim_end_matches(['?', '.', '!'])
+            .trim_end()
+            .ends_with(" this")
+    {
+        // The profile has no author relation; the general reader refuses too.
+        return Err(PlanRefusal::fallback(
+            "the question is about the document itself",
         ));
     }
+    if let Some(name) = foreign_name(question, profile, aliases) {
+        return Err(PlanRefusal::refuse(format!(
+            "`{name}` is not an entity in this document; one document per question (cross-document is not supported)"
+        )));
+    }
     if lower.starts_with("confirm that ") || lower.starts_with("is it true that ") {
-        return Err(
-            "cannot confirm a compound claim; ask the relation (`who was possessed?`, `who died?`)"
-                .to_string(),
-        );
+        // The general reader has a slot-correct yes/no; let it answer.
+        return Err(PlanRefusal::fallback(
+            "cannot confirm a compound claim on the profile path",
+        ));
     }
     let q_tokens = tokens(question);
+    let passive = q_tokens.iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "was" | "were" | "is" | "are" | "been" | "being"
+        )
+    });
     if q_tokens.iter().any(|token| {
         matches!(
             token.as_str(),
             "not" | "never" | "no" | "without" | "cannot" | "none"
         ) || token.contains("n't")
     }) {
-        return Err(
-            "negation is not yet supported; I can answer the positive relation".to_string(),
-        );
+        return Err(PlanRefusal::refuse(
+            "negation is not yet supported; I can answer the positive relation",
+        ));
     }
     let mut queries = Vec::new();
     if profile
@@ -649,16 +700,33 @@ fn parse_plan(
                 role = secondary.clone();
                 filter = Some((primary.clone(), entity.clone()));
             } else {
-                filter = Some((secondary.clone(), entity.clone()));
+                // Subject before the verb: patient in a passive clause, agent
+                // otherwise. `was Alia possessed` is not `Alia possessed`.
+                let slot = if passive { &primary } else { secondary };
+                filter = Some((slot.clone(), entity.clone()));
             }
-        } else if let Some((_, position)) = &entity_match
-            && secondary.is_none()
-            && *position > cue_position
+        } else if let Some((entity, position)) = &entity_match
+            && *position < cue_position
         {
-            return Err(format!(
-                "relation `{}` has no agent role; I can answer who was {}",
-                relation.id, relation.label
-            ));
+            // The subject names the patient in a passive clause and the agent
+            // in an active one. `was Alia possessed` is not `Alia possessed`.
+            let slot = if passive {
+                &primary
+            } else {
+                secondary.as_ref().unwrap_or(&primary)
+            };
+            filter = Some((slot.clone(), entity.clone()));
+        } else if let Some((entity, position)) = &entity_match
+            && secondary.is_none()
+        {
+            if *position > cue_position {
+                return Err(PlanRefusal::fallback(format!(
+                    "relation `{}` has no agent role; I can answer who was {}",
+                    relation.id, relation.label
+                )));
+            }
+            // The entity precedes the verb: it fills the relation's only role.
+            filter = Some((primary.clone(), entity.clone()));
         }
         queries.push(Query::Relation(RelationQuery {
             relation: relation.id.clone(),
@@ -682,7 +750,7 @@ fn parse_plan(
                 relation.roles.join(", ")
             ));
         }
-        return Err(message);
+        return Err(PlanRefusal::refuse(message));
     }
     let roles: BTreeSet<&str> = queries
         .iter()
@@ -692,7 +760,9 @@ fn parse_plan(
         })
         .collect();
     if roles.len() > 1 {
-        return Err("combined questions must select the same role".to_string());
+        return Err(PlanRefusal::refuse(
+            "combined questions must select the same role",
+        ));
     }
     Ok(queries)
 }
@@ -967,6 +1037,15 @@ fn resolve_path(dir: &Path, value: &str) -> PathBuf {
 /// A scope or comparison cue in the question means the discovery path, even
 /// when a profile matched. The authoritative parse stays in `rheo-read`; this
 /// only decides which path owns the question.
+/// `what does it say about X` is a mention query; the profile path has no such
+/// shape, so it goes to discovery.
+fn asks_about(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    ["what does it say about ", "what about ", "tell me about "]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
 fn asks_scoped(question: &str) -> bool {
     let lower = question.to_lowercase();
     let cue = ["page ", "pages ", "chapter ", "section ", "part "]
@@ -2385,6 +2464,24 @@ fn gate_events(
     (rows, refused, out_of_scope)
 }
 
+/// The first page and sentence that names the entity. Mention counts are
+/// whole-document; the row still needs one citable page.
+fn first_mention(pages: &[Page], entity: &Entity) -> Option<(usize, String)> {
+    let aliases: Vec<String> = std::iter::once(&entity.display)
+        .chain(entity.aliases.iter().flatten())
+        .map(|alias| alias.to_lowercase())
+        .collect();
+    for page in pages {
+        for sentence in sentences(&page.text) {
+            let lower = sentence.to_lowercase();
+            if aliases.iter().any(|alias| lower.contains(alias)) {
+                return Some((page.number, sentence));
+            }
+        }
+    }
+    None
+}
+
 fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0usize;
@@ -2466,6 +2563,89 @@ fn entity_display(entities: &[Entity], id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Compare {
+    Gt,
+    Lt,
+    Ge,
+    Le,
+    Eq,
+}
+
+impl Compare {
+    fn symbol(self) -> &'static str {
+        match self {
+            Compare::Gt => ">",
+            Compare::Lt => "<",
+            Compare::Ge => ">=",
+            Compare::Le => "<=",
+            Compare::Eq => "==",
+        }
+    }
+
+    fn holds(self, attested: u128, limit: u128) -> bool {
+        match self {
+            Compare::Gt => attested > limit,
+            Compare::Lt => attested < limit,
+            Compare::Ge => attested >= limit,
+            Compare::Le => attested <= limit,
+            Compare::Eq => attested == limit,
+        }
+    }
+}
+
+/// `more than N`, `fewer than N`, `at least N`, `at most N`, `exactly N`.
+fn threshold_cue(question: &str) -> Option<(Compare, u128)> {
+    let words = tokens(question);
+    for (index, word) in words.iter().enumerate() {
+        let at = |offset: usize| words.get(index + offset).map(String::as_str);
+        let before = |offset: usize| {
+            index
+                .checked_sub(offset)
+                .and_then(|position| words.get(position))
+                .map(String::as_str)
+        };
+        let (compare, offset) = match word.as_str() {
+            "more" if at(1) == Some("than") => (Compare::Gt, 2),
+            "less" | "fewer" if at(1) == Some("than") => (Compare::Lt, 2),
+            "least" if before(1) == Some("at") => (Compare::Ge, 1),
+            "most" if before(1) == Some("at") => (Compare::Le, 1),
+            "exactly" => (Compare::Eq, 1),
+            _ => continue,
+        };
+        if let Some(limit) = at(offset).and_then(|value| value.parse::<u128>().ok()) {
+            return Some((compare, limit));
+        }
+    }
+    None
+}
+
+/// The earliest page only, when the question asks for `first`.
+fn narrow_first(selected: Vec<&EventRow>, first: bool) -> (Vec<&EventRow>, Option<usize>) {
+    if !first {
+        return (selected, None);
+    }
+    let Some(page) = selected.iter().map(|row| row.page).min() else {
+        return (selected, None);
+    };
+    (
+        selected
+            .into_iter()
+            .filter(|row| row.page == page)
+            .collect(),
+        Some(page),
+    )
+}
+
+/// `who died first?` asks for the earliest page, not every row.
+fn asks_first(question: &str) -> bool {
+    question
+        .trim_end_matches(['?', '.', '!'])
+        .split_whitespace()
+        .next_back()
+        == Some("first")
+}
+
 /// The same answer entity in a later event, inside the scope. Worded as
 /// activity: a mention is not a recovery and is not claimed as one.
 fn later_activity(
@@ -2485,6 +2665,9 @@ fn later_activity(
             row.page > event.page
                 && row.page <= scope.end_page
                 && row.roles.values().any(|value| value == entity)
+                // The same action recurring, or the entity as patient of
+                // another event. A later unrelated act is not a qualification.
+                && (row.event == event.event || row.roles.get("patient") == Some(entity))
         }) {
             if seen.insert((entity.clone(), next.page, next.event.clone())) {
                 out.push(format!(
@@ -2580,9 +2763,33 @@ fn print_text(answer: &Answer<'_>) {
         }
     }
 
+    let counted = options.question().to_lowercase().contains("how many")
+        && relation_queries.len() == 1
+        && !has_entities;
+    let threshold = threshold_cue(options.question());
+    let first = asks_first(options.question());
     for query in &relation_queries {
         let label = relation_label(profile, &query.relation);
-        let selected = selected_events(event_rows, query, scope);
+        let (selected, first_page) = narrow_first(selected_events(event_rows, query, scope), first);
+        if let Some(page) = first_page {
+            println!("first: p{page}");
+        }
+        if counted {
+            println!("count: {}", selected.len());
+        }
+        if let Some((compare, limit)) = threshold {
+            let attested = selected.len() as u128;
+            println!("attested: {attested}");
+            println!("compare: {attested} {} {limit}", compare.symbol());
+            println!(
+                "verdict: {}",
+                if compare.holds(attested, limit) {
+                    "yes"
+                } else {
+                    "no"
+                }
+            );
+        }
         let filter = query
             .filter
             .as_ref()
@@ -2731,6 +2938,8 @@ fn print_json(answer: &Answer<'_>) {
     let later_rows = answer.later_rows;
     let candidates = answer.candidates;
     let scope = answer.scope;
+    let threshold = threshold_cue(options.question());
+    let first = asks_first(options.question());
     let entities_json = entity_rows
         .iter()
         .map(|row| {
@@ -2843,17 +3052,25 @@ fn print_json(answer: &Answer<'_>) {
     let mut seen = BTreeSet::new();
     let rows: Vec<Json> = queries
         .iter()
-        .filter_map(|query| match query {
-            Query::Relation(query) => Some(query),
-            Query::Entities => None,
+        .flat_map(|query| match query {
+            Query::Relation(query) => {
+                narrow_first(selected_events(event_rows, query, scope), first)
+                    .0
+                    .into_iter()
+                    .map(|row| (row.page, row.sentence.clone(), row.id.clone()))
+                    .collect::<Vec<_>>()
+            }
+            Query::Entities => entity_rows
+                .iter()
+                .map(|row| (row.page, row.quote.clone(), row.id.clone()))
+                .collect(),
         })
-        .flat_map(|query| selected_events(event_rows, query, scope))
-        .filter(|row| seen.insert(row.id.clone()))
-        .map(|row| {
+        .filter(|(_, _, id)| seen.insert(id.clone()))
+        .map(|(page, quote, id)| {
             Json::object(vec![
-                ("page", Json::number(row.page)),
-                ("quote", Json::string(&row.sentence)),
-                ("id", Json::string(&row.id)),
+                ("page", Json::number(page)),
+                ("quote", Json::string(quote)),
+                ("id", Json::string(id)),
                 ("proof", Json::Null),
             ])
         })
@@ -2866,9 +3083,41 @@ fn print_json(answer: &Answer<'_>) {
             ("status", Json::string("answer")),
             ("reason", Json::Null),
             ("hint", Json::Null),
-            ("count", Json::Null),
+            (
+                "count",
+                if (options.question().to_lowercase().contains("how many")
+                    || threshold.is_some())
+                    && queries.len() == 1
+                    && let Query::Relation(query) = &queries[0]
+                {
+                    Json::number(
+                        narrow_first(selected_events(event_rows, query, scope), first)
+                            .0
+                            .len(),
+                    )
+                } else {
+                    Json::Null
+                }
+            ),
             ("value", Json::Null),
-            ("threshold", Json::Null),
+            (
+                "threshold",
+                threshold.map_or(Json::Null, |(compare, limit)| {
+                    let attested = match queries {
+                        [Query::Relation(query)] => {
+                            narrow_first(selected_events(event_rows, query, scope), first)
+                                .0
+                                .len() as u128
+                        }
+                        _ => 0,
+                    };
+                    Json::object(vec![
+                        ("compare", Json::string(compare.symbol())),
+                        ("limit", Json::number(limit)),
+                        ("holds", Json::bool(compare.holds(attested, limit))),
+                    ])
+                })
+            ),
             ("comparison", Json::Null),
             (
                 "notes",

@@ -48,6 +48,16 @@ fn query_answers_without_a_profile() {
 
     assert!(query::ask("who was not possessed?", &index, &graph, &wordnet).is_err());
     assert!(query::ask("who ruled Arrakis?", &index, &graph, &wordnet).is_err());
+    // An object phrase that names no admitted entity does not answer every
+    // event of the kind.
+    let unresolved = query::ask("who killed the zorblax?", &index, &graph, &wordnet);
+    assert!(
+        unresolved
+            .as_ref()
+            .err()
+            .is_some_and(|error| error.contains("no entity named")),
+        "{unresolved:?}"
+    );
 
     let confirm = query::ask(
         "Confirm that Stilgar killed Agarves.",
@@ -447,6 +457,47 @@ fn dune_questions_get_cited_answers_without_a_profile() {
         possessor.lines().count(),
         killed.lines().count()
     );
+}
+
+#[test]
+fn definition_phrases_and_document_self_reference() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let text = "=== page 1 ===\nOwnership is a set of rules that govern memory.\n\
+                The implicate order is discussed here.\n\
+                === page 2 ===\n\
+                The implicate order enfolds the explicate.\n\
+                === page 3 ===\n\
+                Stilgar wrote a letter.\n";
+    let index = index::build(text, None);
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let graph = graph::build(text, &index, &wordnet);
+
+    // A copula definition is a definition.
+    let answer = query::ask("What is ownership?", &index, &graph, &wordnet).expect("ownership");
+    assert!(answer.contains("set of rules"), "{answer}");
+
+    // A phrase with no definition claim is shown as passages, labelled. The
+    // text is what the reader has and the ledger does not.
+    let answer = query::reply_with_text(
+        "What is the implicate order?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("implicate order")
+    .to_string();
+    assert!(answer.contains("passages: implicate order"), "{answer}");
+    assert!(answer.contains("passages, not a definition"), "{answer}");
+
+    // `this` is the ledger, not an entity in it.
+    let answer = query::ask("Who wrote this?", &index, &graph, &wordnet).expect("this");
+    assert!(answer.starts_with("unknown:"), "{answer}");
+    assert!(answer.contains("document itself"), "{answer}");
 }
 
 fn wordnet_dir() -> Option<PathBuf> {

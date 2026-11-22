@@ -1289,6 +1289,19 @@ correction review, and the optional model proposer are deferred by the recorded
 scope decision. `rheo-agent` remains a separate impure harness for action plans,
 sandbox execution, observations, and trace learning.
 
+**QA pass (`0078`).** Twenty-eight natural questions over a novel, a technical
+book, a physics scan, and a philosophy text. A copula definition (`X is a Y`)
+requires a short definiendum and an article-led definiens; a phrase with no
+definition claim returns the first sentence per page that contains it, labelled
+`passages, not a definition`; `this`/`this book` name the ledger and refuse
+authorship; an unresolved object in a `who` question refuses rather than
+answering every event of the kind; the profile path answers `first` and a
+threshold; the longest alias wins; a passive subject fills the patient; and
+closed-class capitals are not entities. The ledger has no unsatisfied
+reasonable query. Every fix is a general rule with a test; the QA document
+records the losers.
+
+
 Output is a proof tree with spans:
 
 ```text

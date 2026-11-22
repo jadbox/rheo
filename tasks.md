@@ -18,7 +18,7 @@ match, closure, temporal profile, later activity, boundary. Counterfactuals are
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Plan state:** 346 tests, strict-green. Daily path and agent contract done
+**Plan state:** 348 tests, strict-green. QA pass complete (`0078`). Daily path and agent contract done
 (`0067`, `0072`); structure and scope done (`0073`, `0075`); kind admission done
 (`0076`). The document-reference refusal is implemented, uncommitted.
 
@@ -48,14 +48,14 @@ match, closure, temporal profile, later activity, boundary. Counterfactuals are
    so this stays deferred.
 
 5. **QA pass over useful user queries** — fiction and non-fiction, varying
-   complexity: who/what/count/threshold/scope/comparison/entity/definition, over
-   a novel, a technical book, a physics scan, and a philosophy book. Record each
-   query, the answer, and whether it is satisfactory (exact or honestly
-   refused). Improve the CLI where the shape is reasonable but the answer is not:
-   a profile that cannot answer a shape should fall back to discovery rather than
-   refuse. Gate: a QA ledger with no unsatisfied-reasonable query; every
-   unsupported query refuses with a reason. Falsifier: a natural question
-   answered wrongly, or refused where the document attests it.
+   complexity. *Done:* 28 queries over Dune, the HTML5 Cookbook, the Rust Book,
+   and the Bohm/Hiley scan; ledger in
+   [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md). No
+   unsatisfied reasonable query. Fixed: copula definitions, passages for a
+   phrase with no definition, document self-reference, unresolved objects,
+   profile `first`/threshold, longest alias, passive subject, and closed-class
+   capitals (`Which` is not an entity). Gate: the ledger; the new tests in
+   `rheo-read/tests/query.rs` and `patterns.rs`.
 
 Each item ships alone and can be dropped.
 

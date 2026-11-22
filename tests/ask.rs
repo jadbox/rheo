@@ -446,10 +446,13 @@ fn death_without_agent_role_refuses() {
     let (output, dir) = ask("killed", "who killed Alia?", &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{stdout}");
+    // The profile cannot express an agent for death; it falls back to the
+    // general reader, which also refuses this fixture. Either way: no rows.
     assert!(
-        stdout.contains("relation `death` has no agent role"),
+        stdout.contains("has no agent role") || stdout.contains("no attested event kind"),
         "{stdout}"
     );
+    assert!(!stdout.contains("  - "), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

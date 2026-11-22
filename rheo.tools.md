@@ -106,13 +106,14 @@ Fields:
 |---|---|
 | yes/no | `did Stilgar kill Agarves?`, `confirm that Stilgar killed Agarves` |
 | who | `who was possessed?` |
-| first | `who killed first?` |
-| definition | `what is process?` |
+| first | `who killed first?` (profiles too) |
+| definition | `what is process?` (a phrase with no definition returns passages) |
 | entity | `who is JavaScript?`, `what is a geocoder?` |
+| passages | `what does it say about the implicate order?` |
 | count | `how many kill events?` |
 | superlative | `who is possessed most?` |
 | conjunction | `who was possessed and who died?` |
-| threshold | `did more than 10 people die?` |
+| threshold | `did more than 10 people die?` (profiles too) |
 | arithmetic | `how many kill events divided by two?` |
 | scope | `how many canvas events in chapter 5?` |
 | comparison | `do the kill events in chapter 1 remain the same in chapter 3?` |

@@ -110,6 +110,63 @@ fn definitions(
         );
         return out;
     }
+    // Copula definition: `Ownership is a set of rules`. The definiendum is a
+    // short noun phrase before the first copula; a clause that merely contains
+    // `is` is filtered by that bound and by the term filter in `what_is`.
+    if let Some(index) = tokens
+        .iter()
+        .position(|token| token == "is" || token == "are")
+    {
+        let subject = phrase(&tokens[..index], true);
+        let object = phrase(&tokens[index + 1..], false);
+        let words: Vec<&str> = subject.split_whitespace().collect();
+        // A conjunction, pronoun, or repeated heading is a clause, not a
+        // definiendum; a passive `is moved` has no definiens.
+        let clause = words.first().is_some_and(|word| {
+            matches!(
+                *word,
+                "because"
+                    | "although"
+                    | "though"
+                    | "if"
+                    | "when"
+                    | "while"
+                    | "since"
+                    | "as"
+                    | "that"
+                    | "which"
+                    | "this"
+                    | "it"
+                    | "there"
+                    | "they"
+                    | "he"
+                    | "she"
+                    | "we"
+                    | "you"
+                    | "i"
+            )
+        });
+        let repeated = words.len() >= 2 && words[words.len() - 1] == words[words.len() - 2];
+        let passive = tokens
+            .get(index + 1)
+            .is_some_and(|token| verbs.contains(token));
+        // A definition is a noun phrase: `is a set of rules`. `the whole is
+        // prior` and `... is primitive` are predications, not definitions.
+        let article = tokens
+            .get(index + 1)
+            .is_some_and(|token| matches!(token.as_str(), "a" | "an" | "the"));
+        if words.len() <= 4 && !clause && !repeated && !passive && article {
+            push_definition(
+                &mut out,
+                sentence,
+                page,
+                "definition",
+                subject,
+                tokens[index].clone(),
+                object,
+            );
+        }
+    }
     if let Some(index) = tokens
         .iter()
         .position(|token| token == "means" || token == "mean")
@@ -412,6 +469,31 @@ mod tests {
         .into_iter()
         .map(str::to_string)
         .collect()
+    }
+
+    #[test]
+    fn copula_defines_a_short_subject_only() {
+        let parsed = parse_sentence("Ownership is a set of rules.", 1, &verbs());
+        assert!(
+            parsed.iter().any(|parse| parse.pattern == "definition"),
+            "{parsed:?}"
+        );
+        // A subordinate clause is not a definiendum.
+        let clause = parse_sentence(
+            "Because ownership is a new concept, it takes time.",
+            1,
+            &verbs(),
+        );
+        assert!(
+            clause.iter().all(|parse| parse.pattern != "definition"),
+            "{clause:?}"
+        );
+        // A passive `is <verb>` has no definiens.
+        let passive = parse_sentence("Ownership is defined out of the discussion.", 1, &verbs());
+        assert!(
+            passive.iter().all(|parse| parse.pattern != "definition"),
+            "{passive:?}"
+        );
     }
 
     #[test]

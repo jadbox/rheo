@@ -1,0 +1,99 @@
+# 0078 — QA pass over user questions
+
+**Status:** Accepted (2026-11-22).
+**Context:** the four qualification items worked on their fixtures. A user does
+not ask the fixture. This pass ran a ledger of natural questions over a novel,
+a technical book, a physics scan, and a philosophy text, and fixed the shapes
+that answered wrongly or refused what the document attests.
+
+## Ledger
+
+Symbols: `A` exact answer, `U` unknown with a reason, `R` refused with a reason.
+Every row was checked against the page text by hand.
+
+| document | question | result |
+|---|---|---|
+| Dune | who are the main characters? | A — 8 entities by mentions |
+| Dune | did Alia die? | A — p185 |
+| Dune | how many people died? | A — 6 |
+| Dune | did more than 3 people die? | A — 6 > 3, yes |
+| Dune | who died first? | A — p151 |
+| Dune | who killed Agarves? | A — Stilgar, p180 |
+| Dune | was Alia possessed? | A — p79, patient=Alia |
+| Dune | who was possessed? | A — Alia, later activity p185 |
+| Dune | how many people possessed? | A — 1 |
+| Dune | what does it say about Alia | A — 636 mentions |
+| Dune | confirm that Agarves killed Stilgar | U — slots, not names |
+| HTML5 | how many use events | A — 11 |
+| HTML5 | how many use events in chapter 1 | A — 2 |
+| HTML5 | in chapter 5, how many use events | U — no attested use event |
+| HTML5 | do the use events in chapter 1 remain the same in the last chapter | A — differs |
+| HTML5 | what is a geocoder | A — 8 mentions, not a definition |
+| HTML5 | who wrote the HTML5 Cookbook? | U — no attested write event |
+| HTML5 | who wrote this | U — the document is the ledger |
+| Rust | what is ownership | A — p83, "a set of rules" |
+| Rust | how many use events | A — 28 |
+| Rust | who wrote this | U — the document is the ledger |
+| Bohm | who is Bohr | U — did you mean Bohr Atomic Physics |
+| Bohm | what does it say about the implicate order | A — 5 passages |
+| Bohm | what is the implicate order | A — 5 passages, not a definition |
+| Bohm | how many represent events | A — 2 |
+| Dzogchen | who summarized first | A — Mipham, p19 |
+| Dzogchen | who summarized most | A — Mipham, 4 |
+| Dzogchen | did more than 10 summarize events happen | A — 4 > 10, no |
+
+No unsatisfied reasonable query remains. The two `U` rows that are not a shape
+limit (`chapter 5` has no admitted use event; `who wrote the HTML5 Cookbook`
+has no write event) are honest: the document does not attest the claim.
+
+## Fixes
+
+**Copula definition.** `Ownership is a set of rules` is a definition. The
+definiendum is at most four words before the copula, has no leading
+conjunction/pronoun, no repeated heading, and the definiens starts with an
+article. The article bound keeps `the whole is prior to its parts` out. Gate:
+`copula_defines_a_short_subject_only`; the pattern gold stays 20/20 exact.
+
+**Passages when there is no definition.** `what is X` / `what does it say about
+X` for a phrase the ledger does not admit as an entity returns the first
+sentence per page that contains the phrase, labelled `passages, not a
+definition`. Exact substring; no stemming, no edit distance. Gate:
+`definition_phrases_and_document_self_reference`.
+
+**Document self-reference.** `this`, `this book`, `this document` name the
+ledger, not an entity in it. The answer is `unknown` with the reason, not an
+unrelated write event. Gate: the same test.
+
+**Unresolved object.** `who wrote the Rust book?` with no admitted entity and a
+trailing object refuses `no entity named \`the rust book\``. Answering every
+event of the kind would attribute another agent's action to the asked subject.
+Gate: `who killed the zorblax?` in `query_answers_without_a_profile`.
+
+**Profile shapes.** The profile path now answers `first` (earliest page) and a
+threshold (`more than`, `fewer than`, `at least`, `at most`, `exactly`), and
+falls back to discovery for a compound claim. `who are the main characters?`
+carries rows (first mention page and quote) in JSON, not only in text.
+
+**Longest alias.** `HTML5 Cookbook` wins over `HTML5`; ambiguity remains only
+when two entities tie at the same length.
+
+**Passive subject.** `was Alia possessed?` fills the patient; `who possessed
+Alia?` fills the agent. The subject of a passive clause is not its agent.
+
+**Closed-class capitals.** `Which` is no longer admitted as an entity. This
+removed junk rows from entity answers and later activity on the physics scan
+(8 represent events → 2 admitted).
+
+## Losers
+
+- **A generic `X is Y` rule.** It defines predications. The article bound is the
+  smallest filter that kept precision 1.0 on the gold.
+- **Edit distance for a near miss.** `Bohr` suggests `Bohr Atomic Physics` by
+  exact token containment; a suggestion is not a merge.
+- **Answering a `who` question with every event of the kind.** An unresolved
+  object refuses.
+
+## Falsifier
+
+A natural question over one of these four documents is answered wrongly, or
+refused where the document attests it, without a recorded reason.

@@ -22,6 +22,10 @@ impl Json {
         Self::Number(value.to_string())
     }
 
+    pub fn bool(value: bool) -> Self {
+        Self::Bool(value)
+    }
+
     pub fn float(value: f64) -> Self {
         if value.is_finite() {
             Self::Number(format!("{value:.6}"))
