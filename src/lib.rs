@@ -29,6 +29,7 @@ pub mod realize;
 pub mod reason;
 pub mod retrieval;
 pub mod rheom;
+pub mod schema;
 pub mod syntax;
 pub mod table;
 pub mod trace;

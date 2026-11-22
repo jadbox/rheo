@@ -1289,7 +1289,12 @@ correction review, and the optional model proposer are deferred by the recorded
 scope decision. `rheo-agent` remains a separate impure harness for action plans,
 sandbox execution, observations, and trace learning.
 
-**QA pass (`0078`).** Twenty-eight natural questions over a novel, a technical
+**One schema.** The declared event kinds and their temporal profiles live in
+`rheo-reason`; `rheo-read` re-exports them. The profile path derives its caveat
+from the answered relation, so an event, a state, and a process each carry the
+right qualification on both paths.
+
+**QA pass (`0078`).** Forty-eight natural questions over a novel, a technical
 book, a physics scan, and a philosophy text. A copula definition (`X is a Y`)
 requires a short definiendum and an article-led definiens; a phrase with no
 definition claim returns the first sentence per page that contains it, labelled

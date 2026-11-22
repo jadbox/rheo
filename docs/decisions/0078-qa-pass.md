@@ -123,6 +123,12 @@ discovery's shapes: the profile has no exact numeric or ranking form. Gate: the
 profile fixture in `tests/ask.rs` answers `who is Alia?` and a profile
 arithmetic or superlative question, and never prints `can answer:`.
 
+**One schema, both paths.** The temporal schema (`event`/`state`/`process`) now
+lives in `rheo-reason`; `rheo-read` re-exports it. The profile path derives its
+caveat from the answered relation instead of repeating an event sentence, so an
+entity-only answer no longer carries an event caveat. Gate: the profile output
+for a relation and for `main characters`; the schema tests.
+
 **A page cue is an interval.** A page cue in the question routed a profiled
 document to discovery, which does not know the profile's `die` kind: `how many
 people died on page 185?` returned `unknown`. The profile now parses a page

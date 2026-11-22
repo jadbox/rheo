@@ -6,7 +6,7 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active item. 352 tests, strict-green; daily 25/25; agent
+**Plan state:** no active item. 353 tests, strict-green; daily 25/25; agent
 27/27 citations, 0 false confirmations. The five items of the recurrence and
 closure ledger are done or explicitly deferred.
 

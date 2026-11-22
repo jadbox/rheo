@@ -3045,9 +3045,15 @@ fn print_text(answer: &Answer<'_>) {
             relation_label(profile, &query.relation)
         );
     }
-    println!(
-        "  - a row is an attested event at its page, not a permanent state; a later recovery, return, or reversal would be a separate event and is not excluded."
-    );
+    // The caveat is the declared temporal profile of the answered kinds, not
+    // one sentence repeated for every question.
+    let mut caveats = BTreeSet::new();
+    for query in &relation_queries {
+        caveats.insert(rheo_reason::schema::temporal(&query.relation).caveat());
+    }
+    for caveat in caveats {
+        println!("  - {caveat}");
+    }
     println!(
         "  - the set is what the declared cue admits; a case not labelled this way is outside."
     );

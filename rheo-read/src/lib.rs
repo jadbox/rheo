@@ -12,7 +12,7 @@ pub mod patterns;
 pub mod query;
 pub mod reader;
 pub mod review;
-pub mod schema;
+pub use rheo_reason::schema;
 pub mod scope;
 pub mod structure;
 pub mod verbnet;
