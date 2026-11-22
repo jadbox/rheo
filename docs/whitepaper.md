@@ -1302,6 +1302,15 @@ page is ambiguous and is dropped; an entity with no state event is `Unknown`,
 not assumed alive. The interval is a projection of the event table, never a
 second store (`0080`).
 
+**Reader certificates (`0083`).** Every answer row carries a proof: an event
+id, which is a `fact` in a `reader 1` certificate, or `src:pN:<quote hash>` for
+an occurrence. `--cert` writes observed facts (page, quote, roles) and a text
+hash; `check-reader <cert> --text <text>` verifies the text hash, certificate
+hash, page, quote, and role entity. Dune: 1,056 facts, 158 KB, 231 ms p95;
+Bohm: 130 facts, 40 KB, 52 ms p95. The certificate is integrity, not
+authenticity: a recomputed-hash role swap passes; the role is attested by the
+reader gate, not re-derived by the check.
+
 **QA pass (`0078`).** Forty-eight natural questions over a novel, a technical
 book, a physics scan, and a philosophy text. A copula definition (`X is a Y`)
 requires a short definiendum and an article-led definiens; a phrase with no

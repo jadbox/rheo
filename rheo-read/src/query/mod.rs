@@ -278,7 +278,7 @@ fn evidence(event: &AdmittedEvent) -> Evidence {
         page: event.page,
         quote: clean(&event.sentence),
         id: Some(event.id.clone()),
-        proof: None,
+        proof: Some(event.id.clone()),
     }
 }
 
@@ -1062,7 +1062,7 @@ fn most_verdict(
                     page: event.page,
                     quote: clean(&event.sentence),
                     id: Some(event.id.clone()),
-                    proof: None,
+                    proof: Some(event.id.clone()),
                 })
                 .collect(),
         })
@@ -1117,7 +1117,7 @@ fn intersection(
     let multiple = selections.len() > 1;
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    for (event, role, entity) in &rows {
+    for (event, _role, entity) in &rows {
         if multiple && !common.contains(entity) {
             continue;
         }
@@ -1135,21 +1135,7 @@ fn intersection(
                 .map(|(role, value)| (role.clone(), display(index, value)))
                 .collect(),
             id: event.id.clone(),
-            proof: format!(
-                "{}({}), event_page({}, {}), event_quote({}, \"{}\"), {}({}, {})",
-                event.kind,
-                event.id,
-                event.id,
-                event.page,
-                event.id,
-                event
-                    .sentence
-                    .replace(['\t', '\n'], " ")
-                    .replace('"', "\\\""),
-                role,
-                event.id,
-                entity
-            ),
+            proof: event.id.clone(),
         });
     }
     Ok(Reply::new(
@@ -1193,7 +1179,7 @@ fn proof_rows(selected: &[&AdmittedEvent]) -> Vec<Row> {
             label: event.id.clone(),
             page: event.page,
             sentence: clean(&event.sentence),
-            proof: None,
+            proof: Some(event.id.clone()),
         })
         .collect()
 }

@@ -5,6 +5,7 @@
 //! drift apart.
 
 use crate::query::numeric::{Compare, Fraction};
+use rheo_reason::reader_cert::source_proof;
 use std::fmt;
 
 // ---------------------------------------------------------------- reply type
@@ -78,8 +79,8 @@ impl Reply {
                 .map(|claim| Evidence {
                     page: claim.page,
                     quote: claim.sentence.clone(),
-                    id: None,
-                    proof: None,
+                    id: Some(source_proof(claim.page, &claim.sentence)),
+                    proof: Some(source_proof(claim.page, &claim.sentence)),
                 })
                 .collect(),
             Verdict::Passages { rows, .. } => rows
@@ -87,8 +88,8 @@ impl Reply {
                 .map(|row| Evidence {
                     page: row.page,
                     quote: row.sentence.clone(),
-                    id: None,
-                    proof: row.proof.clone(),
+                    id: Some(source_proof(row.page, &row.sentence)),
+                    proof: Some(source_proof(row.page, &row.sentence)),
                 })
                 .collect(),
             Verdict::First { rows, .. } => rows
@@ -96,8 +97,8 @@ impl Reply {
                 .map(|row| Evidence {
                     page: row.page,
                     quote: row.sentence.clone(),
-                    id: row.proof.clone(),
-                    proof: row.proof.clone(),
+                    id: Some(row.label.clone()),
+                    proof: Some(row.label.clone()),
                 })
                 .collect(),
             Verdict::Entities { rows, .. } => rows
@@ -106,7 +107,7 @@ impl Reply {
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.id.clone()),
-                    proof: Some(row.proof.clone()),
+                    proof: Some(row.id.clone()),
                 })
                 .collect(),
             Verdict::Count { rows, .. } | Verdict::Threshold { rows, .. } => rows
@@ -115,7 +116,7 @@ impl Reply {
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.label.clone()),
-                    proof: row.proof.clone(),
+                    proof: Some(row.label.clone()),
                 })
                 .collect(),
             Verdict::Comparison {
@@ -129,8 +130,8 @@ impl Reply {
                 .map(|(page, sentence)| Evidence {
                     page: *page,
                     quote: sentence.clone(),
-                    id: None,
-                    proof: None,
+                    id: Some(source_proof(*page, sentence)),
+                    proof: Some(source_proof(*page, sentence)),
                 })
                 .collect(),
             Verdict::Most { groups, .. } => groups

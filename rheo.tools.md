@@ -86,7 +86,9 @@ Fields:
   it answers. `null` otherwise.
 - `count` — a proven count for count questions; `null` otherwise.
 - `rows` — `[{page, quote, id, proof}]`; empty unless `status` is `answer`.
-  `id` and `proof` may be `null`.
+  Every answer row has a `proof`: an event id (a `fact` id in the reader
+  certificate) or `src:pN:<quote hash>` for a passage, mention, or definition.
+  `id` may be `null` for an occurrence.
 - `scope` — present always: `{start, end, label}`. An unscoped answer is
   `label: "whole document"`; a comparison is the exception and carries `left`/
   `right` in `comparison` (`scope` may be `null`). A profiled document adds
@@ -127,6 +129,7 @@ The fields above are stable on both paths. A profiled document also carries
 | scope | `how many canvas events in chapter 5?` |
 | comparison | `do the kill events in chapter 1 remain the same in chapter 3?` |
 | state at a page | `who is dead? --as-of 185` (profiles with `state` relations) |
+| certificate | `ask <doc> "<q>" --cert answer.cert`, then `check-reader answer.cert --text <same text>` |
 
 Event kinds are declared. A question about an undeclared kind returns `unknown`
 with a `hint` naming the attested kinds. Use a kind from the hint, or say the

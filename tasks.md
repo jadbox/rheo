@@ -6,37 +6,38 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active code item. 356 tests, strict-green; daily 25/25;
+**Plan state:** no active code item. 361 tests, strict-green; daily 25/25;
 agent 31/31 citations, 0 false confirmations. The five items of the recurrence
 and closure ledger are done; the interval state model is implemented (`0080`).
 The three DisCoCirc probes are measured (`0079`): two dropped, one already
 satisfied. The 48-row Dune role gold and the deterministic NP/clause parser are
 in (`0081`): patient 0.85, exact 0.83. The scientific Bohm QA is recorded
-(`0082`). The next phase is accepted: the proof-carrying reader
-([brainstorm](./docs/brainstorming/2026-11-22-proof-carrying-reader.md)).
+(`0082`). The reader certificate is implemented (`0083`): every answer row has
+a proof; `--cert`/`check-reader` verify it against the text.
 
-## Next phase — proof-carrying reader (accepted, not started)
+## Proof-carrying reader (done, `0083`)
 
 **Question:** every reader answer should carry a source-attested certificate,
 checked independently, instead of `proof: null` or an uncheckable trace string.
 The meeting is
 [`docs/brainstorming/2026-11-22-proof-carrying-reader.md`](./docs/brainstorming/2026-11-22-proof-carrying-reader.md).
 
-- [ ] Define the reader certificate: `event`, `event_kind`, `event_page`,
-      `event_quote`, `event_role`, `passage`/`mention`, a text hash, and a tier;
-      spans are source labels, quotes are checked against the text.
-- [ ] Emit the certificate from `rheo-read` (`--rheom`/`--certify`); the answer
-      names its row fact ids; no second store.
-- [ ] Add `reader-check` (or extend `check`) to verify quote, page, role,
-      entity, text hash, and row references; a tampered quote/page/role fails;
-      unknown/refused carry no proof.
-- [ ] `ask --json` rows carry a non-null `proof` for every answer row, on both
-      the profile and discovery paths; retire the readable trace.
-- [ ] Measure certificate size and check p95 on Dune and the Bohm book; set the
-      budget from the measurement.
+- [x] Define the `reader 1` certificate: observed facts (`id`, `kind`, `page`,
+      `roles`, `quote`), entities, and a text hash; quotes are checked against
+      the text.
+- [x] Emit from `rheo-read` and the profile path (`--cert`); the answer rows
+      name fact ids or `src:pN:<hash>` proofs; no second store.
+- [x] `check-reader <cert> --text <text>` verifies text hash, certificate hash,
+      page, quote, role entity, and fact ids; a tampered quote/page/role/hash
+      fails; unknown/refused carry no rows.
+- [x] `ask --json` rows carry a non-null `proof` on both paths; the readable
+      trace is retired.
+- [x] Measured: Dune 1,056 facts / 158,485 B / 231 ms p95; Bohm 130 facts /
+      40,167 B / 52 ms p95; certificate 0.72–0.75× `events.tsv`.
 
-**Gate:** tamper tests for quote, page, role, and text hash; all 356 tests;
-daily 25/25; agent 31/31; certificate size and check time recorded.
+**Gate:** tamper tests for quote, page, role, hashes, and text; **361 tests**;
+daily 25/25; agent 31/31.
+**Residual:** integrity, not authenticity; a recomputed-hash role swap passes.
 **Falsifier:** a tampered quote/page/role/hash passes; an answer row has
 `proof: null`; a proof-checked answer differs from the uncertified answer.
 
@@ -83,6 +84,8 @@ evidence, wrong-binding examples, and falsifiers are in
   index passages filtered, term questions no longer refuse a capitalised term,
   “what does Bohm say about X” is an About query (`0082`). Gate: the ledger;
   daily 25/25; agent 31/31.
+- Reader certificates: `reader 1`, `--cert`, `check-reader`, non-null row
+  proofs; tamper gate; Dune 158 KB/231 ms, Bohm 40 KB/52 ms (`0083`).
 - Document reference is a no-op; a foreign document refuses; a profile falls
   back to discovery for a shape it cannot express.
 - LLM tool contract: [`rheo.tools.md`](./rheo.tools.md).

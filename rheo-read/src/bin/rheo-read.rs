@@ -58,6 +58,7 @@ fn run() -> Result<ExitCode, String> {
     let mut verbs_file = None;
     let mut scenes = None;
     let mut out = None;
+    let mut cert = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -160,6 +161,14 @@ fn run() -> Result<ExitCode, String> {
                 cache = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--cache` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--cert" => {
+                cert = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--cert` requires a path".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -320,6 +329,27 @@ fn run() -> Result<ExitCode, String> {
             graph.write(&ledger_dir)?;
             (report, graph)
         };
+        if let Some(path) = &cert {
+            let facts = graph
+                .admitted()
+                .map(|event| rheo_reason::reader_cert::Fact {
+                    id: event.id.clone(),
+                    kind: event.kind.clone(),
+                    page: event.page,
+                    roles: event.roles.clone(),
+                    quote: event.sentence.clone(),
+                });
+            let entities = report
+                .admitted()
+                .map(|entity| (entity.id.clone(), entity.display.clone()));
+            let certificate = rheo_reason::reader_cert::Certificate::new(&text, entities, facts);
+            certificate.write(std::path::Path::new(path))?;
+            eprintln!(
+                "certificate: {} facts, {} bytes -> {path}",
+                certificate.facts.len(),
+                certificate.render().len()
+            );
+        }
         if overview_mode {
             print!("{}", query::overview(&report, &graph));
             return Ok(ExitCode::SUCCESS);

@@ -464,6 +464,53 @@ fn dune_questions_get_cited_answers_without_a_profile() {
 }
 
 #[test]
+fn a_discovery_answer_writes_a_checkable_certificate() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("rheo-cert-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    fs::write(dir.join("book.txt"), COUNT_TEXT).expect("text");
+    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let cert = dir.join("answer.cert");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+        .arg("--ask")
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .arg("--question")
+        .arg("how many kill events")
+        .arg("--roster")
+        .arg(dir.join("characters.tsv"))
+        .arg("--wordnet")
+        .arg(&wordnet_dir)
+        .arg("--cache")
+        .arg(dir.join("cache"))
+        .arg("--cert")
+        .arg(&cert)
+        .arg("--json")
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"proof\":\"e_"), "{stdout}");
+    let input = fs::read_to_string(&cert).expect("cert");
+    let certificate = rheo_reason::reader_cert::Certificate::parse(&input).expect("parse");
+    let text = fs::read_to_string(dir.join("book.txt")).expect("text");
+    certificate
+        .verify(&text, &[(1, text.clone())])
+        .expect("verify");
+    let tampered = input.replace("Agarves", "Paul");
+    let tampered = rheo_reason::reader_cert::Certificate::parse(&tampered).expect("parse tamper");
+    assert!(
+        tampered.verify(&text, &[(1, text.clone())]).is_err(),
+        "tampered certificate passed"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_contents_page_is_not_a_passage() {
     let text = "=== page 1 ===\nContents ix\n1.1 Canvas 12\n1.2 Order 15\n\u{c}=== page 2 ===\nThe canvas appears in this chapter as a drawing surface.\n";
     let wordnet = WordNet::load(&wordnet_dir().expect("wordnet")).expect("wordnet");

@@ -298,6 +298,46 @@ fn json_uses_generic_rows() {
 }
 
 #[test]
+fn a_profile_answer_writes_a_checkable_certificate() {
+    let cert = temp("cert").join("answer.cert");
+    let (output, dir) = ask(
+        "cert",
+        "who died?",
+        &["--cert", cert.to_str().expect("path"), "--json"],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"proof\":\"e_"), "{stdout}");
+    assert!(cert.is_file(), "certificate not written");
+
+    let check = Command::new(binary())
+        .arg("check-reader")
+        .arg(&cert)
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .output()
+        .expect("check-reader");
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let input = fs::read_to_string(&cert).expect("cert");
+    let tampered = dir.join("tampered.cert");
+    fs::write(&tampered, input.replace("Namri", "Javid")).expect("tamper");
+    let check = Command::new(binary())
+        .arg("check-reader")
+        .arg(&tampered)
+        .arg("--text")
+        .arg(dir.join("book.txt"))
+        .output()
+        .expect("check-reader tampered");
+    assert_ne!(check.status.code(), Some(0), "tampered certificate passed");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_refusal_is_json_too() {
     // Negation is outside the fragment; the refusal keeps its shape.
     let (output, dir) = ask("json-refusal", "who was not possessed?", &["--json"]);

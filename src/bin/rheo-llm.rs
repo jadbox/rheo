@@ -10,6 +10,7 @@
 //!   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
 //!   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
 //!   rheo-llm check <file.rheom> [--json]
+//!   rheo-llm check-reader <reader.cert> --text <document> [--json]
 //!   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
 //!   rheo-llm fold <file.rhl> [--predicate <pred>]
 //!
@@ -58,6 +59,7 @@ fn run() -> Result<ExitCode, String> {
         Some("retract") => return retract_command(&args[1..]),
         Some("rheom") => return rheom_command(&args[1..]),
         Some("check") => return check_command(&args[1..]),
+        Some("check-reader") => return ask::check_reader_command(&args[1..]),
         Some("fold") => return fold_command(&args[1..]),
         Some("plan") => return plan_command(&args[1..]),
         _ => {}
@@ -1473,6 +1475,7 @@ Usage:
   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
   rheo-llm check <file.rheom> [--json]
+  rheo-llm check-reader <cert> --text <document> [--json]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
   rheo-llm help [command]

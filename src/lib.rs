@@ -25,6 +25,7 @@ pub mod measure;
 mod overlay;
 pub mod plan;
 pub mod proof;
+pub mod reader_cert;
 pub mod realize;
 pub mod reason;
 pub mod retrieval;

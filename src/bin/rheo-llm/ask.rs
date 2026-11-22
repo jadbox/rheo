@@ -8,6 +8,7 @@ use rheo_reason::candidates::{
     Attestation, Candidate, CandidateSource, GateDecision, gate, normalize,
 };
 use rheo_reason::json::Json;
+use rheo_reason::reader_cert;
 use rheo_reason::realize::realize_answer;
 use rheo_reason::translator::Lexicon;
 use rheo_reason::{evaluate, parse_program};
@@ -49,6 +50,7 @@ struct Options {
     section: Option<String>,
     pages: Option<String>,
     against: Option<String>,
+    cert: Option<String>,
 }
 
 impl Options {
@@ -481,6 +483,20 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     } else {
         None
     };
+    if let Some(path) = &options.cert {
+        let facts = later_rows.iter().map(|row| reader_cert::Fact {
+            id: row.id.clone(),
+            kind: row.event.clone(),
+            page: row.page,
+            roles: row.roles.clone(),
+            quote: row.quote.clone(),
+        });
+        let entities = entities
+            .iter()
+            .map(|entity| (entity.id.clone(), entity.display.clone()));
+        let certificate = reader_cert::Certificate::new(&text, entities, facts);
+        certificate.write(Path::new(path))?;
+    }
     let answer = Answer {
         options,
         queries: &queries,
@@ -519,6 +535,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut section: Option<String> = None;
     let mut pages: Option<String> = None;
     let mut against: Option<String> = None;
+    let mut cert: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -628,6 +645,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--cert" => {
+                cert = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--cert` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
@@ -690,6 +715,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         section,
         pages,
         against,
+        cert,
     })
 }
 
@@ -1280,6 +1306,10 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--pages".to_string());
         args.push(pages.clone());
     }
+    if let Some(cert) = &options.cert {
+        args.push("--cert".to_string());
+        args.push(cert.clone());
+    }
     args
 }
 
@@ -1301,6 +1331,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--as-of",
     "--profile",
     "--against",
+    "--cert",
 ];
 
 fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
@@ -1452,6 +1483,77 @@ fn reader_binary() -> Option<std::path::PathBuf> {
     None
 }
 
+/// `check-reader <cert> --text <document>`: verify a source-attested reader
+/// certificate against the exact text it was built from.
+pub(crate) fn check_reader_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut text_path: Option<String> = None;
+    let mut cert_path: Option<String> = None;
+    let mut cache_dir: Option<String> = None;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--text" => {
+                text_path = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--text` requires a document".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--cache-dir" => {
+                cache_dir = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--cache-dir` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            value if !value.starts_with("--") => {
+                cert_path = Some(value.to_string());
+                index += 1;
+            }
+            other => return Err(format!("unknown check-reader argument `{other}`")),
+        }
+    }
+    let cert_path = cert_path.ok_or_else(|| "`check-reader` requires a certificate".to_string())?;
+    let text_path = text_path.ok_or_else(|| "`check-reader` requires `--text`".to_string())?;
+    let text = load_document(&text_path, cache_dir.as_deref(), false)?;
+    let pages = parse_pages(&text);
+    let pairs: Vec<(usize, String)> = pages
+        .iter()
+        .map(|page| (page.number, page.text.clone()))
+        .collect();
+    let input = fs::read_to_string(&cert_path).map_err(|error| format!("{cert_path}: {error}"))?;
+    let certificate = reader_cert::Certificate::parse(&input)?;
+    certificate.verify(&text, &pairs)?;
+    if json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("status", Json::string("ok")),
+                ("facts", Json::number(certificate.facts.len())),
+                (
+                    "text_hash",
+                    Json::string(format!("{:016x}", certificate.text_hash))
+                ),
+            ])
+            .render()
+        );
+    } else {
+        println!(
+            "certificate: ok ({} facts, text {:016x})",
+            certificate.facts.len(),
+            certificate.text_hash
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn print_help() {
     print!(
         r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [-p "<question>" ...] [options]
@@ -1463,6 +1565,7 @@ salience method, scope table, and labels. The CLI does not hard-code "main",
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)
       --against FILE     Validate the answer against a narrative .rhl
+      --cert FILE        Write a source-attested reader certificate
       --limit N          Entity proxy size (default: profile limit)
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
@@ -3383,7 +3486,7 @@ fn print_json(answer: &Answer<'_>) {
             .collect::<Vec<_>>(),
             Query::Entities => entity_rows
                 .iter()
-                .map(|row| (row.page, row.quote.clone(), row.id.clone()))
+                .map(|row| (row.page, row.quote.clone(), format!("entity:{}", row.id)))
                 .collect(),
         })
         .filter(|(_, _, id)| seen.insert(id.clone()))
@@ -3391,8 +3494,8 @@ fn print_json(answer: &Answer<'_>) {
             Json::object(vec![
                 ("page", Json::number(page)),
                 ("quote", Json::string(quote)),
-                ("id", Json::string(id)),
-                ("proof", Json::Null),
+                ("id", Json::string(&id)),
+                ("proof", Json::string(id)),
             ])
         })
         .collect();
