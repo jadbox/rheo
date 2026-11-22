@@ -57,8 +57,9 @@ deferred; the working tree is clean. Daily path and agent contract done (`0067`,
    unsatisfied reasonable query. Fixed: copula definitions, passages for a
    phrase with no definition, document self-reference, unresolved objects,
    profile `first`/threshold, longest alias, passive subject, and closed-class
-   capitals (`Which` is not an entity). Gate: the ledger; the new tests in
-   `rheo-read/tests/query.rs` and `patterns.rs`.
+   capitals (`Which` is not an entity), and a profile falls back to discovery
+   for a shape it cannot express. Gate: the ledger; the new tests in
+   `rheo-read/tests/query.rs`, `patterns.rs`, and `tests/ask.rs`.
 
 Each item ships alone and can be dropped.
 

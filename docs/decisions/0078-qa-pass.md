@@ -41,6 +41,11 @@ Every row was checked against the page text by hand.
 | Dzogchen | who summarized first | A — Mipham, p19 |
 | Dzogchen | who summarized most | A — Mipham, 4 |
 | Dzogchen | did more than 10 summarize events happen | A — 4 > 10, no |
+| Dune | who is Alia? | A — 636 mentions (profile falls back) |
+| Dune | what is a kwisatz haderach | A — 9 mentions |
+| Dune | how many say events | A — 32 (non-profile kind, discovery) |
+| Bohm | who is Everett | A — 87 mentions |
+| HTML5 | who are the main characters? | U — the proxy is profile-only; no cast |
 
 No unsatisfied reasonable query remains. The two `U` rows that are not a shape
 limit (`chapter 5` has no admitted use event; `who wrote the HTML5 Cookbook`
@@ -79,6 +84,16 @@ when two entities tie at the same length.
 
 **Passive subject.** `was Alia possessed?` fills the patient; `who possessed
 Alia?` fills the agent. The subject of a passive clause is not its agent.
+
+**Profile fallback.** A profile has only entity and relation shapes. `who is
+Alia?`, `what is a kwisatz haderach`, and `how many say events` now fall back to
+discovery instead of printing the profile's capability list. Gate: the profile
+fixture in `tests/ask.rs` answers `who is Alia?` and never prints `can answer:`.
+
+**Claims are not a profile shape.** `what are the main claims?` names the
+claims ledger; a PDF or text document refuses with the `.rhl` and `--lexicon`
+requirement instead of answering `no definition for main claims`. A mention
+query (`what does it say about X`) is not a claims query.
 
 **Closed-class capitals.** `Which` is no longer admitted as an entity. This
 removed junk rows from entity answers and later activity on the physics scan

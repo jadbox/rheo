@@ -194,6 +194,17 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     {
         return ask_claims(options);
     }
+    // A claims question names the claims ledger, not a profile or a ledger of
+    // mentions. `what does it say about X` is a mention query and is not this.
+    if matches!(
+        parse_claims_intent(options.question()),
+        Ok(ClaimsIntent::All)
+    ) {
+        return Ok(refuse(
+            options,
+            "claims need a `.rhl` ledger: ask <book.rhl> \"<claim question>\" --lexicon <file.lex>",
+        ));
+    }
     let text = load_document(
         &options.document,
         options.cache_dir.as_deref(),
@@ -735,22 +746,12 @@ fn parse_plan(
         }));
     }
     if queries.is_empty() {
-        let mut message = format!("profile `{}` can answer:", profile.title);
-        if !profile.salience_phrases.is_empty() {
-            message.push_str(&format!(
-                "\n  entities: {}",
-                profile.salience_phrases.join(", ")
-            ));
-        }
-        for relation in &profile.relations {
-            message.push_str(&format!(
-                "\n  {}: {} (roles: {})",
-                relation.label,
-                relation.cues.iter().cloned().collect::<Vec<_>>().join(", "),
-                relation.roles.join(", ")
-            ));
-        }
-        return Err(PlanRefusal::refuse(message));
+        // The profile cannot express this shape. The general reader may:
+        // entity, definition, passages, and non-profile kinds are its own.
+        return Err(PlanRefusal::fallback(format!(
+            "profile `{}` has no shape for this question",
+            profile.title
+        )));
     }
     let roles: BTreeSet<&str> = queries
         .iter()

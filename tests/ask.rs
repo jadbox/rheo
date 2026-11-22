@@ -54,6 +54,27 @@ fn ask(name: &str, question: &str, extra: &[&str]) -> (std::process::Output, Pat
 }
 
 #[test]
+fn profile_falls_back_to_discovery_for_other_shapes() {
+    // The profile has no entity or definition shape; the general reader does.
+    let (output, dir) = ask("fallback", "who is Alia?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("Alia —"), "{stdout}");
+    assert!(stdout.contains("3 mentions"), "{stdout}");
+    assert!(!stdout.contains("can answer:"), "{stdout}");
+
+    let (output, dir2) = ask("fallback2", "what is a kwisatz haderach", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Kwisatz") || stdout.contains("no definition"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("can answer:"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+    let _ = fs::remove_dir_all(dir2);
+}
+
+#[test]
 fn main_entities_use_the_profile_proxy() {
     let (output, dir) = ask("main", "who are the main characters?", &["--limit", "3"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -144,7 +165,8 @@ fn json_uses_generic_rows() {
 
 #[test]
 fn a_refusal_is_json_too() {
-    let (output, dir) = ask("json-refusal", "what is the weather?", &["--json"]);
+    // Negation is outside the fragment; the refusal keeps its shape.
+    let (output, dir) = ask("json-refusal", "who was not possessed?", &["--json"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{stdout}");
     assert!(stdout.contains("\"status\":\"refused\""), "{stdout}");
@@ -154,11 +176,13 @@ fn a_refusal_is_json_too() {
 }
 
 #[test]
-fn unsupported_questions_refuse() {
+fn unsupported_questions_fall_back_to_discovery() {
+    // The profile has no definition shape; discovery says why it is unknown.
     let (output, dir) = ask("unsupported", "what is the weather?", &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{stdout}");
-    assert!(stdout.contains("can answer"), "{stdout}");
+    assert!(stdout.contains("no definition"), "{stdout}");
+    assert!(!stdout.contains("can answer"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 
