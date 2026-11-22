@@ -449,6 +449,7 @@ fn ask_cache_is_idempotent() {
             .arg(&wordnet_dir)
             .arg("--cache")
             .arg(&cache)
+            .arg("--explain")
             .output()
             .expect("ask")
     };

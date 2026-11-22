@@ -208,8 +208,13 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .collect::<String>()
         .to_lowercase();
     // Structure scopes are a discovery feature; a profile that matched still
-    // routes here when a chapter or page range is asked for.
-    if options.chapter.is_some() || options.section.is_some() || options.pages.is_some() {
+    // routes here when a chapter, section, page range, or comparison is asked
+    // for — including when the scope is only in the question.
+    if options.chapter.is_some()
+        || options.section.is_some()
+        || options.pages.is_some()
+        || asks_scoped(options.question())
+    {
         return ask_discover(&discovery_args(options));
     }
     let Some(profile) = load_profile(options.profile.as_deref(), &title)? else {
@@ -935,6 +940,29 @@ fn resolve_path(dir: &Path, value: &str) -> PathBuf {
     }
 }
 
+/// A scope or comparison cue in the question means the discovery path, even
+/// when a profile matched. The authoritative parse stays in `rheo-read`; this
+/// only decides which path owns the question.
+fn asks_scoped(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    let cue = ["page ", "pages ", "chapter ", "section ", "part "]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let comparison = [
+        " remain",
+        " same",
+        " differ",
+        " change",
+        " changed",
+        " still",
+        " consistent",
+        " match",
+    ]
+    .iter()
+    .any(|word| lower.contains(word));
+    cue || comparison
+}
+
 fn discovery_args(options: &Options) -> Vec<String> {
     let mut args = vec![
         "--discover".to_string(),
@@ -1284,7 +1312,7 @@ fn load_document(path: &str, cache_dir: Option<&str>, refresh: bool) -> Result<S
     let key = file_key(source)?;
     let output = cache.join(format!("{stem}-{key:016x}.txt"));
     if output.is_file() && !refresh {
-        eprintln!("cache: {}", output.display());
+        // Quiet on a hit: the question's output is the answer, not the cache.
     } else {
         let script = pdf_script_path();
         if !script.is_file() {
@@ -2812,6 +2840,16 @@ mod tests {
         );
         assert!(!cache.join("old.txt").exists(), "oldest goes first");
         let _ = fs::remove_dir_all(cache);
+    }
+
+    #[test]
+    fn scoped_questions_route_to_discovery() {
+        assert!(asks_scoped("who died in chapter 5"));
+        assert!(asks_scoped(
+            "do the feel events remain the same in pages 1 60"
+        ));
+        assert!(asks_scoped("what changed in chapter 2"));
+        assert!(!asks_scoped("who are the main characters?"));
     }
 
     #[test]

@@ -307,7 +307,9 @@ fn run() -> Result<ExitCode, String> {
             }
         };
         let (report, graph) = if let Some(cached) = cached {
-            eprintln!("ledger: cached {}", ledger_dir.display());
+            if explain_mode {
+                eprintln!("ledger: cached {}", ledger_dir.display());
+            }
             cached
         } else {
             let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));

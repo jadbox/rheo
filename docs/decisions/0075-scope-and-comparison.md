@@ -10,7 +10,7 @@ two scopes and ask whether something is the same in both.
 `rheo-read/src/scope.rs` reads the question, not the flags:
 
 - cues: `page N`, `pages A-B` (or two numbers), `chapter N`, `part N`,
-  `section N.M`;
+  `section N.M`, and `first`/`last` before a level (`the last chapter`);
 - the cue word is required, so `more than 50` stays a threshold and `5.5`
   without `section` is not a scope;
 - the scope phrase is removed before the question is classified, so the rest is
@@ -19,7 +19,9 @@ two scopes and ask whether something is the same in both.
   `consistent`, `match`.
 
 Flags remain the machine override and feed the same resolver. When a flag and a
-question cue disagree, the tool refuses; it does not choose.
+question cue disagree, the tool refuses; it does not choose. A question that
+carries a scope or comparison cue routes to discovery even on a profiled book,
+because the profile path has its own declared scopes and no chapter parser.
 
 | cues | comparison | result |
 |---|---|---|

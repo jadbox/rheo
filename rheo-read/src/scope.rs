@@ -66,6 +66,17 @@ pub fn extract(tokens: &[String]) -> Extracted {
 
 fn parse_cue(tokens: &[String], index: usize) -> Option<(Cue, usize)> {
     let value = tokens.get(index + 1)?;
+    // `the last chapter` puts the modifier before the cue.
+    if matches!(tokens[index].as_str(), "first" | "last") {
+        let level = value.as_str();
+        let cue = match level {
+            "chapter" => Cue::Chapter(tokens[index].clone()),
+            "part" => Cue::Part(tokens[index].clone()),
+            "section" => Cue::Section(tokens[index].clone()),
+            _ => return None,
+        };
+        return Some((cue, 2));
+    }
     match tokens[index].as_str() {
         "page" => Some((Cue::Page(number(value)?), 2)),
         "pages" => {
@@ -82,6 +93,11 @@ fn parse_cue(tokens: &[String], index: usize) -> Option<(Cue, usize)> {
                 .trim_matches(|ch: char| !ch.is_alphanumeric())
                 .to_string();
             if number.is_empty() {
+                return None;
+            }
+            if !number.chars().all(|ch| ch.is_ascii_digit())
+                && !matches!(number.as_str(), "first" | "last")
+            {
                 return None;
             }
             let cue = if tokens[index] == "chapter" {
@@ -123,10 +139,14 @@ pub fn resolve(cue: &Cue, structure: &[DocScope]) -> Result<Resolved, String> {
 }
 
 fn find(structure: &[DocScope], level: &str, number: &str) -> Result<Resolved, String> {
-    let Some(scope) = structure
-        .iter()
-        .find(|scope| scope.level == level && scope.number == number)
-    else {
+    let scope = match number {
+        "first" => structure.iter().find(|scope| scope.level == level),
+        "last" => structure.iter().rev().find(|scope| scope.level == level),
+        _ => structure
+            .iter()
+            .find(|scope| scope.level == level && scope.number == number),
+    };
+    let Some(scope) = scope else {
         let have = structure
             .iter()
             .filter(|scope| scope.level == level)
@@ -134,7 +154,7 @@ fn find(structure: &[DocScope], level: &str, number: &str) -> Result<Resolved, S
             .collect::<Vec<_>>();
         if have.is_empty() {
             return Err(format!(
-                "no {level} structure detected ({level} {number} refused)"
+                "no {level} structure detected ({level} {number} refused); use page ranges (`pages A B`)"
             ));
         }
         return Err(format!(
@@ -142,7 +162,7 @@ fn find(structure: &[DocScope], level: &str, number: &str) -> Result<Resolved, S
             have.join(", ")
         ));
     };
-    Ok((scope.start, scope.end, format!("{level} {number}")))
+    Ok((scope.start, scope.end, format!("{level} {}", scope.number)))
 }
 
 /// Intersect several constraints on one scope. Empty means the constraints
@@ -199,6 +219,33 @@ mod tests {
         ));
         assert!(extracted.comparison);
         assert_eq!(extracted.cues.len(), 2);
+    }
+
+    #[test]
+    fn the_last_chapter_is_a_cue_and_resolves_to_the_last_one() {
+        let extracted = extract(&tokens(
+            "do the feel events in chapter 1 remain the same in the last chapter",
+        ));
+        assert_eq!(extracted.cues.len(), 2);
+        assert!(matches!(&extracted.cues[1], Cue::Chapter(number) if number == "last"));
+        let structure = vec![
+            crate::structure::DocScope {
+                level: "chapter".to_string(),
+                number: "1".to_string(),
+                title: "CHAPTER 1".to_string(),
+                start: 1,
+                end: 10,
+            },
+            crate::structure::DocScope {
+                level: "chapter".to_string(),
+                number: "2".to_string(),
+                title: "CHAPTER 2".to_string(),
+                start: 11,
+                end: 20,
+            },
+        ];
+        let last = resolve(&extracted.cues[1], &structure).expect("last");
+        assert_eq!((last.0, last.1), (11, 20));
     }
 
     #[test]
