@@ -1168,7 +1168,7 @@ fn definition_heading_score(page_text: &str, term: &str) -> i32 {
         return 0;
     }
     let mut best = 0;
-    for line in page_text.lines().take(40) {
+    for line in page_text.lines() {
         let line = line.trim();
         let words = line.split_whitespace().count();
         if words == 0 || words > 12 || line.ends_with('.') {
@@ -1300,6 +1300,11 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                     | "since"
                     | "that"
                     | "which"
+                    | "who"
+                    | "whom"
+                    | "whose"
+                    | "what"
+                    | "how"
             )
         });
         let preposition = before.split_whitespace().rev().take(3).any(|word| {
@@ -1315,9 +1320,25 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                     | "from"
                     | "into"
                     | "through"
+                    | "onto"
+                    | "upon"
+                    | "under"
+                    | "over"
+                    | "behind"
+                    | "inside"
+                    | "outside"
+                    | "within"
             )
         });
-        let subject = before_words <= 4 && !clause && !preposition;
+        let repeated = before.ends_with(&term);
+        let subject = (before_words <= 4 || repeated) && !clause && (!preposition || repeated);
+        let determiner_near = before.split_whitespace().rev().take(2).any(|word| {
+            matches!(
+                word,
+                "a" | "an" | "the" | "this" | "these" | "those" | "its"
+            )
+        });
+        let subject_near = !clause && !preposition && determiner_near;
         let determiner = before_words == 0
             || before.split_whitespace().next().is_some_and(|word| {
                 matches!(
@@ -1379,7 +1400,10 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
         }
         let appositive_start =
             after.starts_with(',') || after.starts_with(" or ") || after.starts_with(" — ");
-        if score.is_none() && appositive_start && ((subject && determiner) || late_subject) {
+        if score.is_none()
+            && appositive_start
+            && ((subject && determiner) || late_subject || subject_near)
+        {
             let window = after
                 .split_whitespace()
                 .take(10)

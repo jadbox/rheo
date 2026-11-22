@@ -80,7 +80,7 @@ and can follow the evidence; the certificate carries both.
   (`includes a new Geolocation API`), and the canvas context expects p196
   (`getContext`); both are better than the earlier usage rows.
 
-Result: held-out **43/46 (0.93)**, 0 false; blind Rust **14/20 (0.70)**. The
+Result: held-out **43/46 (0.93)**, 0 false; blind Rust **15/20 (0.75)** after the heading/shape polish. The
 remaining 3 rows are 2 definitions (`basis that is primordially pure`,
 `Primordial Basis's essence`) and `Did Mipham ...` (the yes/no sees a
 `Meditation` entity in the phrase). The blind

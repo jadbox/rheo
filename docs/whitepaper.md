@@ -1343,8 +1343,9 @@ them), 0
 false answers; the 0.90 target is open, and the residual is
 mostly evidence/definition selection, identity, and morphology, not the four
 rules (`0086`). A blind 20-prompt definition gold on *The Rust Programming
-Language* is **14/20 (0.70)**, 0 false after the P1.4 head/relative rules
-(`0090`; 16/20 after the additive claim, 7/20 before it). A replacement extractor reached 9/20 but lowered the
+Language* is **15/20 (0.75)**, 0 false after the P1.4 head/relative rules and
+the heading/shape polish (`0090`; 16/20 after the additive claim, 7/20 before
+it). A replacement extractor reached 9/20 but lowered the
 46-prompt gold from 34 to 32 and was reverted (`0089`).
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into

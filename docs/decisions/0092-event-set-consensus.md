@@ -27,7 +27,7 @@ No gold movement, by design: the gate is a safety completion, not a new answer.
 |---|---|
 | held-out 46 | 43/46 (0.93), 0 false |
 | Dune 30 | 30/30 |
-| blind Rust | 14/20 (0.70) |
+| blind Rust | 15/20 (0.75) after the heading/shape polish |
 | daily | 25/25 |
 | agent | 33/33 citations, 0 false |
 | suite | 372 tests |
