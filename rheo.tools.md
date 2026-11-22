@@ -170,6 +170,8 @@ rheo ask book.pdf --overview
 ## Limits
 
 - No retrieval, no summary, no paraphrase.
+- A multi-sentence prompt answers its last interrogative; a pronoun with no
+  antecedent in that sentence refuses. Ask one question per call.
 - No cross-document reasoning; one ledger per question.
 - No dates, units, or rates; counts are exact integers or rationals.
 - A PDF must have a text layer or be OCR-able; a scan costs seconds per page on

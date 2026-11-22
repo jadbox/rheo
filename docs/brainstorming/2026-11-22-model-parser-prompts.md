@@ -101,16 +101,24 @@ model-parser case.
 
 ## Tasks
 
-- [ ] `tests/gold/dune-role-prompts.tsv`: 30 prompts, expected status, event,
-      and role; run the real `ask` path.
-- [ ] Multi-sentence prompts answer the last interrogative, not the first
+- [x] `tests/gold/dune-role-prompts.tsv`: 30 prompts, expected status and
+      event ids; run the real `query::reply_with_text` path.
+- [x] Multi-sentence prompts answer the last interrogative, not the first
       event; an ambiguous prompt refuses.
-- [ ] Relative/control: answer the matrix event, not the embedded `kill`.
-- [ ] Possessive aliases: `Paul's` resolves to `Paul` for the possessor; the
-      head noun decides the role.
-- [ ] Coordinated subjects: `Stilgar and Gurney` yields both agents.
-- [ ] Re-measure the 30 prompts; if exact < 0.90, record the residual class and
-      consider an opt-in model parser with the same gold.
+- [x] Relative/control: answer the matrix event, not the embedded `kill`.
+- [x] Possessive: `X's` matches `X` for admission, but the possessor is not the
+      head. `Jessica's mother` refuses because `mother` is not an entity.
+- [x] Coordinated entities in one slot compile per entity and intersect; a
+      coordinated yes/no checks each and cites every witness.
+- [x] Re-measured: **30/30 exact, 0 false answers**. The residual is short-name
+      admission (`Gurney` → `Gurney Halleck`) and coreference, which a parser
+      does not fix.
+
+## Result
+
+`docs/decisions/0085-prompt-clause-rules.md`. The four rules removed the three
+false answers; no model parser adopted. The trigger is a measured syntactic
+wrong-answer class that the rules cannot remove after a real fix attempt.
 
 ## Falsifier
 

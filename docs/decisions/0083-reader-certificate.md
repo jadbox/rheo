@@ -73,7 +73,7 @@ Five runs each on the i9-13950HX; the check includes loading and parsing the
 text (888,540 B Dune; 931,907 B Bohm); p95 is the max of five. The certificate
 is 0.72–0.75× the event table and the check is below 250 ms on Dune.
 
-Full gate: **361 tests**, daily 25/25, agent 32/32 citations, 0 false
+Full gate: **367 tests**, daily 25/25, agent 32/32 citations, 0 false
 confirmations.
 
 ## Residual

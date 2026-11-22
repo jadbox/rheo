@@ -74,6 +74,15 @@ impl Reply {
                 id: Some(witness.proof.clone()),
                 proof: Some(witness.proof.clone()),
             }],
+            Verdict::Witnesses(witnesses) => witnesses
+                .iter()
+                .map(|witness| Evidence {
+                    page: witness.page,
+                    quote: witness.sentence.clone(),
+                    id: Some(witness.proof.clone()),
+                    proof: Some(witness.proof.clone()),
+                })
+                .collect(),
             Verdict::Definition { claims, .. } => claims
                 .iter()
                 .map(|claim| Evidence {
@@ -186,6 +195,8 @@ impl Reply {
 pub enum Verdict {
     /// A yes/no question matched a witness event.
     Witness(Witness),
+    /// Coordinated subjects: one witness per subject, every row cited.
+    Witnesses(Vec<Witness>),
     /// A definition lookup, keyed by term.
     Definition {
         term: String,
@@ -245,7 +256,7 @@ impl Verdict {
     fn headed(&self) -> bool {
         !matches!(
             self,
-            Verdict::Witness(_) | Verdict::Unknown(_) | Verdict::Refused(_)
+            Verdict::Witness(_) | Verdict::Witnesses(_) | Verdict::Unknown(_) | Verdict::Refused(_)
         )
     }
 
@@ -377,6 +388,19 @@ impl fmt::Display for Verdict {
                 )?;
                 writeln!(formatter, "  proof: {}", witness.proof)?;
                 writeln!(formatter, "  roles: {}", joined(&witness.roles))
+            }
+            Verdict::Witnesses(witnesses) => {
+                writeln!(formatter, "each attested: {} witnesses", witnesses.len())?;
+                for witness in witnesses {
+                    writeln!(
+                        formatter,
+                        "  - {} — p{} — \"{}\"",
+                        witness.kind, witness.page, witness.sentence
+                    )?;
+                    writeln!(formatter, "    proof: {}", witness.proof)?;
+                    writeln!(formatter, "    roles: {}", joined(&witness.roles))?;
+                }
+                Ok(())
             }
             Verdict::Definition { claims, .. } => {
                 for claim in claims {

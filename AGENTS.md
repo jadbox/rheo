@@ -97,6 +97,7 @@ not "the relevant sections".**
 - [`docs/decisions/0082-bohm-scientific-qa.md`](./docs/decisions/0082-bohm-scientific-qa.md) — 22 scientific/philosophical questions on *The Undivided Universe*; contents/index passages filtered, term questions and “what does X say about” handled.
 - [`docs/decisions/0083-reader-certificate.md`](./docs/decisions/0083-reader-certificate.md) — `reader 1` observed-fact certificates; `--cert`/`check-reader`; every answer row has an event id or `src:` proof; tamper gate; Dune 166 KB/204 ms, Bohm 40 KB/52 ms.
 - [`docs/decisions/0084-reader-certificate-authenticity.md`](./docs/decisions/0084-reader-certificate-authenticity.md) — `check-reader --rebuild` re-runs the profile/reader extraction; a resealed role swap fails; Dune 4.49 s rebuild, profile 31 ms.
+- [`docs/decisions/0085-prompt-clause-rules.md`](./docs/decisions/0085-prompt-clause-rules.md) — last interrogative, matrix verb (relative/control), possessive head, coordinated entities; 30-prompt Dune gold 30/30 exact, 0 false answers; no model parser.
 - [`docs/brainstorming/2026-11-22-proof-carrying-reader.md`](./docs/brainstorming/2026-11-22-proof-carrying-reader.md) — the meeting that chose the reader certificate; `proof: null` and the readable trace are the losers.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.

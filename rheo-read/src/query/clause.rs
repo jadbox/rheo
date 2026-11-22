@@ -50,6 +50,16 @@ pub enum Unparsed {
     NoKind(String),
     NoEntity(String),
     Ambiguous(String),
+    /// A possessive names the possessor, not the head of the phrase.
+    Possessive {
+        possessor: String,
+        head: String,
+    },
+    /// The only entity is inside a relative clause; the matrix subject or
+    /// object is a description the ledger does not carry.
+    Relative(String),
+    /// A pronoun whose antecedent is in an earlier sentence.
+    Pronoun(String),
 }
 
 impl Unparsed {
@@ -75,6 +85,18 @@ impl fmt::Display for Unparsed {
                 write!(formatter, "no entity named `{phrase}` in this document")
             }
             Unparsed::Ambiguous(text) => write!(formatter, "ambiguous entity at `{text}`"),
+            Unparsed::Possessive { possessor, head } => write!(
+                formatter,
+                "`{possessor}` is a possessor, not the head of the phrase; `{head}` is not an entity"
+            ),
+            Unparsed::Relative(phrase) => write!(
+                formatter,
+                "`{phrase}` is inside a relative clause; the matrix subject or object is not an entity"
+            ),
+            Unparsed::Pronoun(pronoun) => write!(
+                formatter,
+                "`{pronoun}` is a pronoun; the reader does not resolve an antecedent across sentences"
+            ),
         }
     }
 }
@@ -97,11 +119,24 @@ pub fn compile(
     }) {
         return Err(Unparsed::Negation);
     }
-    let entity = entity_match(&tokens, &aliases(index))?;
+    let aliases = aliases(index);
     let by = tokens.iter().position(|token| token == "by");
     let Some((kind_position, kind)) = kind_of_question(&tokens, graph, wordnet) else {
         return Err(Unparsed::NoKind(unknown_word(&tokens, wordnet)));
     };
+    let entity = entity_match_matrix(&tokens, &aliases, kind_position)?;
+    if let Some((id, _, end, true)) = &entity {
+        let head = tokens.get(*end).cloned().unwrap_or_default();
+        return Err(Unparsed::Possessive {
+            possessor: display(index, id),
+            head,
+        });
+    }
+    if entity.is_none()
+        && let Some(pronoun) = subject_pronoun(&tokens[..kind_position])
+    {
+        return Err(Unparsed::Pronoun(pronoun));
+    }
     let passive = tokens[..kind_position].iter().any(|token| {
         matches!(
             token.as_str(),
@@ -109,7 +144,7 @@ pub fn compile(
         )
     });
     let answer = answer_slot(
-        entity.as_ref().map(|(_, position)| *position),
+        entity.as_ref().map(|(_, position, _, _)| *position),
         by,
         kind_position,
         passive,
@@ -130,7 +165,7 @@ pub fn compile(
             return Err(Unparsed::NoEntity(trailing.join(" ")));
         }
     }
-    let mention = entity.map(|(id, _)| (id, answer.other()));
+    let mention = entity.map(|(id, _, _, _)| (id, answer.other()));
     Ok(Selection {
         kind,
         mention,
@@ -226,35 +261,173 @@ pub fn aliases(index: &IndexReport) -> Vec<(String, Vec<String>)> {
     out
 }
 
+/// A relative marker after the question word begins an embedded clause.
+/// `Who` at position zero is the question word, not a relative marker.
+fn is_relative_marker(tokens: &[String], position: usize) -> bool {
+    position > 0
+        && matches!(
+            tokens[position].as_str(),
+            "who" | "whom" | "whose" | "which" | "that"
+        )
+}
+
+/// A subject pronoun whose antecedent is not in this sentence.
+fn subject_pronoun(tokens: &[String]) -> Option<String> {
+    tokens
+        .iter()
+        .find(|token| {
+            matches!(
+                token.as_str(),
+                "i" | "we" | "you" | "he" | "she" | "it" | "they"
+            )
+        })
+        .cloned()
+}
+
+/// A verb is embedded when the nearest content word before it is an
+/// infinitive `to` or a relative marker. `who killed` is the matrix in
+/// `Who killed the man who served X?`; `served` is embedded.
+fn is_embedded(tokens: &[String], position: usize) -> bool {
+    let mut previous = position;
+    while previous > 0 {
+        previous -= 1;
+        if crate::closure::is_auxiliary(&tokens[previous]) {
+            continue;
+        }
+        if tokens[previous] == "to" {
+            return true;
+        }
+        return is_relative_marker(tokens, previous);
+    }
+    false
+}
+
+/// Strip a possessive `'s` before matching, and remember which tokens carried
+/// it. `Jessica's` names Jessica as a possessor; it does not become Jessica.
+fn normalize_possessives(tokens: &[String]) -> (Vec<String>, Vec<bool>) {
+    let mut normalized = Vec::with_capacity(tokens.len());
+    let mut possessive = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        match token
+            .strip_suffix("'s")
+            .or_else(|| token.strip_suffix("’s"))
+        {
+            Some(base) => {
+                normalized.push(base.to_string());
+                possessive.push(true);
+            }
+            None => {
+                normalized.push(token.clone());
+                possessive.push(false);
+            }
+        }
+    }
+    (normalized, possessive)
+}
+
+/// The longest alias at `index`, and the ambiguity if two entities tie.
+fn match_at(
+    tokens: &[String],
+    aliases: &[(String, Vec<String>)],
+    index: usize,
+) -> Result<Option<(String, usize)>, Unparsed> {
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    for (id, alias) in aliases {
+        if tokens[index..].starts_with(alias) {
+            found
+                .entry(id.clone())
+                .and_modify(|length| *length = (*length).max(alias.len()))
+                .or_insert(alias.len());
+        }
+    }
+    if found.is_empty() {
+        return Ok(None);
+    }
+    let longest = found.values().copied().max().unwrap_or(0);
+    let best: Vec<&String> = found
+        .iter()
+        .filter(|(_, length)| **length == longest)
+        .map(|(id, _)| id)
+        .collect();
+    if best.len() > 1 {
+        return Err(Unparsed::Ambiguous(tokens[index..].join(" ")));
+    }
+    Ok(Some((best[0].clone(), longest)))
+}
+
+/// Every non-overlapping entity mention: id, start token, length.
+pub fn entity_spans(
+    tokens: &[String],
+    aliases: &[(String, Vec<String>)],
+) -> Result<Vec<(String, usize, usize)>, Unparsed> {
+    let (normalized, _) = normalize_possessives(tokens);
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < normalized.len() {
+        match match_at(&normalized, aliases, index)? {
+            Some((id, length)) => {
+                out.push((id, index, length));
+                index += length;
+            }
+            None => index += 1,
+        }
+    }
+    Ok(out)
+}
+
 pub fn entity_match(
     tokens: &[String],
     aliases: &[(String, Vec<String>)],
 ) -> Result<Option<(String, usize)>, Unparsed> {
-    for index in 0..tokens.len() {
+    let (normalized, _) = normalize_possessives(tokens);
+    for index in 0..normalized.len() {
         // The longest matching alias wins: `HTML5 Cookbook` is more specific
         // than `HTML5`. Ambiguity remains when two entities tie at that length.
-        let mut found: BTreeMap<String, usize> = BTreeMap::new();
-        for (id, alias) in aliases {
-            if tokens[index..].starts_with(alias) {
-                found
-                    .entry(id.clone())
-                    .and_modify(|length| *length = (*length).max(alias.len()))
-                    .or_insert(alias.len());
+        if let Some((id, _)) = match_at(&normalized, aliases, index)? {
+            return Ok(Some((id, index)));
+        }
+    }
+    Ok(None)
+}
+
+/// A token is inside a relative clause when it follows the relative marker and
+/// precedes the matrix verb (or follows the matrix verb when the relative comes
+/// after it). The antecedent immediately before the marker is outside.
+pub fn inside_relative(tokens: &[String], start: usize, kind: usize) -> bool {
+    (1..tokens.len()).any(|marker| {
+        is_relative_marker(tokens, marker)
+            && if kind > marker {
+                start > marker && start < kind
+            } else {
+                start > marker
             }
-        }
-        if found.is_empty() {
-            continue;
-        }
-        let longest = found.values().copied().max().unwrap_or(0);
-        let best: Vec<&String> = found
-            .iter()
-            .filter(|(_, length)| **length == longest)
-            .map(|(id, _)| id)
-            .collect();
-        if best.len() > 1 {
-            return Err(Unparsed::Ambiguous(tokens[index..].join(" ")));
-        }
-        return Ok(Some((best[0].clone(), index)));
+    })
+}
+
+/// The matrix entity: the first mention outside a relative clause. If every
+/// mention is inside the relative clause, the description that is the matrix
+/// subject or object is not an entity, so refuse instead of binding a part.
+pub fn entity_match_matrix(
+    tokens: &[String],
+    aliases: &[(String, Vec<String>)],
+    kind: usize,
+) -> Result<Option<(String, usize, usize, bool)>, Unparsed> {
+    let (_, possessive) = normalize_possessives(tokens);
+    let spans = entity_spans(tokens, aliases)?;
+    if let Some((id, start, length)) = spans
+        .iter()
+        .find(|(_, start, _)| !inside_relative(tokens, *start, kind))
+    {
+        let last = start + length - 1;
+        return Ok(Some((
+            id.clone(),
+            *start,
+            *start + *length,
+            possessive[last],
+        )));
+    }
+    if let Some((id, _, _)) = spans.first() {
+        return Err(Unparsed::Relative(id.clone()));
     }
     Ok(None)
 }
@@ -273,11 +446,12 @@ pub fn entity_mentions(
     tokens: &[String],
     aliases: &[(String, Vec<String>)],
 ) -> Vec<(String, usize)> {
+    let (normalized, _) = normalize_possessives(tokens);
     let mut out: Vec<(String, usize)> = Vec::new();
-    for index in 0..tokens.len() {
+    for index in 0..normalized.len() {
         let mut found = BTreeSet::new();
         for (id, alias) in aliases {
-            if tokens[index..].starts_with(alias) {
+            if normalized[index..].starts_with(alias) {
                 found.insert(id.clone());
             }
         }
@@ -299,14 +473,15 @@ pub fn unknown_entity(
 ) -> Option<String> {
     let words = split_words(question);
     let tokens: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+    let (normalized, _) = normalize_possessives(&tokens);
     // A word is only known if it sits inside a *matched* alias. `Paul` is not
     // an entity because `Paul Atreides` contains the word: a suggestion is not
     // a merge, and dropping the name would confirm the claim on the other
     // entity alone.
     let mut covered = BTreeSet::new();
     for (_, alias) in aliases(index) {
-        for start in 0..tokens.len() {
-            if tokens[start..].starts_with(&alias) {
+        for start in 0..normalized.len() {
+            if normalized[start..].starts_with(&alias) {
                 covered.extend(start..start + alias.len());
             }
         }
@@ -315,7 +490,7 @@ pub fn unknown_entity(
         if position == 0 || !word.chars().next().is_some_and(char::is_uppercase) {
             continue;
         }
-        let lower = word.to_lowercase();
+        let lower = normalized[position].clone();
         if is_question_word(&lower)
             || is_pronoun(&lower)
             || covered.contains(&position)
@@ -337,9 +512,13 @@ pub fn unknown_entity(
 /// foreign name is not.
 pub fn alias_token(index: &IndexReport, word: &str) -> bool {
     let lower = word.to_lowercase();
+    let lower = lower
+        .strip_suffix("'s")
+        .or_else(|| lower.strip_suffix("’s"))
+        .unwrap_or(&lower);
     aliases(index)
         .iter()
-        .any(|(_, alias)| alias.contains(&lower))
+        .any(|(_, alias)| alias.iter().any(|token| token.as_str() == lower))
 }
 
 /// A pronoun is never an entity, capitalised or not.
@@ -404,6 +583,12 @@ pub fn kind_of_question(
     let mut found: Option<(usize, i32, String)> = None;
     for (position, token) in tokens.iter().enumerate() {
         if is_question_word(token) {
+            continue;
+        }
+        // An infinitive complement or a relative clause is not the matrix
+        // predicate. `tell to kill` answers `tell`; `the man who killed`
+        // answers the verb outside the relative.
+        if is_embedded(tokens, position) {
             continue;
         }
         let lemma = wordnet.inflected_lemma(token);
@@ -478,5 +663,50 @@ mod tests {
         assert_eq!(answer_slot(Some(4), Some(3), 2, false), Slot::Object);
         // no mention, passive voice: report the patient.
         assert_eq!(answer_slot(None, None, 2, true), Slot::Object);
+    }
+
+    fn words(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn an_infinitive_or_relative_verb_is_embedded() {
+        let tokens = words("who did stilgar tell to kill agarves");
+        assert!(is_embedded(&tokens, 5), "kill is the infinitive");
+        assert!(!is_embedded(&tokens, 3), "tell is the matrix");
+        let tokens = words("who did the man who killed agarves serve");
+        assert!(is_embedded(&tokens, 5), "killed is in the relative");
+        assert!(!is_embedded(&tokens, 7), "serve is the matrix");
+        let tokens = words("who killed the man who served agarves");
+        assert!(!is_embedded(&tokens, 1), "killed is the matrix");
+        assert!(is_embedded(&tokens, 5), "served is in the relative");
+    }
+
+    #[test]
+    fn a_possessive_is_the_possessor_not_the_head() {
+        let tokens = tokenize("who did jessica's mother fear");
+        assert_eq!(tokens[2], "jessica's");
+        let (normalized, possessive) = normalize_possessives(&tokens);
+        assert_eq!(normalized[2], "jessica");
+        assert!(possessive[2]);
+        assert!(!possessive[3]);
+    }
+
+    #[test]
+    fn an_entity_inside_a_relative_is_not_the_matrix_entity() {
+        let tokens = tokenize("who did the man who killed agarves serve");
+        let aliases = vec![("agarves".to_string(), vec!["agarves".to_string()])];
+        let result = entity_match_matrix(&tokens, &aliases, 7);
+        assert!(matches!(result, Err(Unparsed::Relative(_))), "{result:?}");
+
+        let tokens = tokenize("who did stilgar who killed agarves serve");
+        let aliases = vec![
+            ("stilgar".to_string(), vec!["stilgar".to_string()]),
+            ("agarves".to_string(), vec!["agarves".to_string()]),
+        ];
+        let found = entity_match_matrix(&tokens, &aliases, 7)
+            .expect("one matrix entity")
+            .expect("a mention");
+        assert_eq!(found.0, "stilgar");
     }
 }

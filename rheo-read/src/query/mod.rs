@@ -17,7 +17,7 @@ use crate::index::IndexReport;
 use crate::reader::tokenize;
 use crate::scope;
 use crate::wordnet::WordNet;
-use clause::{Selection, Unparsed, aliases, compile, display, select};
+use clause::{Selection, Unparsed, aliases, compile, display, entity_spans, select};
 use numeric::{evaluate, parse_ops, parse_threshold, render};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,7 +61,10 @@ pub fn reply_with_text(
     flag: Option<Scope>,
     document: Option<&str>,
 ) -> Result<Reply, String> {
-    let extracted = scope::extract(&tokenize(&question.to_lowercase()));
+    // A multi-sentence prompt answers its last interrogative, not the first
+    // event. The earlier sentence is context the reader does not merge.
+    let focus = last_interrogative(question).unwrap_or(question);
+    let extracted = scope::extract(&tokenize(&focus.to_lowercase()));
     // A comparison needs exactly two scopes. `remain` in `how many remain
     // events` is then an ordinary kind, not a comparison.
     if extracted.comparison && extracted.cues.len() == 2 {
@@ -111,7 +114,7 @@ pub fn reply_with_text(
     // still refuses. A scoped question is checked on the cleaned text, where
     // the scope phrase (and its capitals) is gone.
     let check = if extracted.cues.is_empty() {
-        question
+        focus
     } else {
         text.as_str()
     };
@@ -183,6 +186,7 @@ pub fn reply_with_text(
     if matches!(
         reply.verdict,
         Verdict::Witness(_)
+            | Verdict::Witnesses(_)
             | Verdict::First { .. }
             | Verdict::Count { .. }
             | Verdict::Threshold { .. }
@@ -398,6 +402,59 @@ enum Shape {
     Intersection,
 }
 
+/// The last interrogative sentence of a multi-sentence prompt. A single
+/// sentence, or a prompt with no interrogative, keeps its whole text.
+fn last_interrogative(question: &str) -> Option<&str> {
+    let mut sentences: Vec<&str> = Vec::new();
+    let mut start = 0;
+    for (index, ch) in question.char_indices() {
+        if !matches!(ch, '.' | '?' | '!') {
+            continue;
+        }
+        let end = index + ch.len_utf8();
+        if question[end..]
+            .chars()
+            .next()
+            .is_some_and(|next| !next.is_whitespace())
+        {
+            continue;
+        }
+        let sentence = question[start..end].trim();
+        if !sentence.is_empty() {
+            sentences.push(sentence);
+        }
+        start = end;
+    }
+    if start < question.len() {
+        let sentence = question[start..].trim();
+        if !sentence.is_empty() {
+            sentences.push(sentence);
+        }
+    }
+    if sentences.len() < 2 {
+        return None;
+    }
+    sentences
+        .iter()
+        .rev()
+        .find(|sentence| is_interrogative(sentence))
+        .copied()
+}
+
+fn is_interrogative(sentence: &str) -> bool {
+    if sentence.trim_end().ends_with('?') {
+        return true;
+    }
+    let lower = sentence.trim_start().to_lowercase();
+    [
+        "who ", "whom ", "whose ", "what ", "when ", "where ", "why ", "how ", "which ", "did ",
+        "does ", "do ", "was ", "were ", "is ", "are ", "can ", "could ", "would ", "should ",
+        "will ",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
 fn classify(lower: &str, tokens: &[String]) -> Shape {
     let count = lower.contains("how many");
     // Threshold before yes/no: `did more than N ...` compares a count, it does
@@ -528,6 +585,18 @@ fn yes_no(
             format!("no recognized entity in the question for {kind}"),
         ));
     }
+    // An entity inside a relative clause is a part of the description, not the
+    // matrix subject or object. If only such entities remain, refuse.
+    let entities: Vec<(String, usize)> = entities
+        .into_iter()
+        .filter(|(_, position)| !clause::inside_relative(&tokens, *position, kind_position))
+        .collect();
+    if entities.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            "the matrix subject or object is inside a relative clause and is not an entity",
+        ));
+    }
     // A claim is about slots, not names: the entity before the verb fills the
     // subject, the one after fills the object, and `by` inverts the reading.
     // Comparing names alone confirms the reverse of every true claim.
@@ -557,25 +626,79 @@ fn yes_no(
             (id.as_str(), slot)
         })
         .collect();
+    let witness = |event: &AdmittedEvent| Witness {
+        kind: kind.clone(),
+        page: event.page,
+        sentence: clean(&event.sentence),
+        proof: event.id.clone(),
+        roles: event
+            .roles
+            .iter()
+            .map(|(role, entity)| (role.clone(), display(index, entity)))
+            .collect(),
+    };
+    // Coordinated subjects: every entity must be witnessed. The role table is
+    // single-valued, so one event cannot carry two agents; distributing is the
+    // honest reading. Two coordinated slots at once are refused.
+    let mut by_slot: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (entity, slot) in &claimed {
+        by_slot.entry(slot).or_default().push(entity);
+    }
+    let multi: Vec<(&str, &Vec<&str>)> = by_slot
+        .iter()
+        .filter(|(_, ids)| ids.len() > 1)
+        .map(|(slot, ids)| (*slot, ids))
+        .collect();
+    if multi.len() > 1 {
+        return Ok(Reply::unknown(
+            question,
+            "coordinated subjects and objects at once are not supported",
+        ));
+    }
+    if let Some(&(slot, ids)) = multi.first() {
+        // Without an explicit other slot, "A and B <verb>" is a joint or
+        // reciprocal claim the role table cannot represent. Ask each.
+        if by_slot.len() < 2 {
+            return Ok(Reply::unknown(
+                question,
+                "coordinated subjects need an explicit object; ask each separately",
+            ));
+        }
+        let mut witnesses = Vec::new();
+        for &entity in ids {
+            let check: Vec<(&str, &str)> = claimed
+                .iter()
+                .filter(|(id, other)| *other != slot || *id == entity)
+                .cloned()
+                .collect();
+            let Some(event) = graph.admitted().find(|event| {
+                event.kind == kind
+                    && check
+                        .iter()
+                        .all(|(id, slot)| event.roles.get(*slot).is_some_and(|value| value == id))
+            }) else {
+                return Ok(Reply::unknown(
+                    question,
+                    format!(
+                        "no attested {kind} event with {} as {slot}",
+                        display(index, entity)
+                    ),
+                ));
+            };
+            witnesses.push(witness(event));
+        }
+        let mut reply = Reply::new(question, Verdict::Witnesses(witnesses));
+        reply.notes.push(
+            "coordinated subjects are checked separately, not as one joint event".to_string(),
+        );
+        return Ok(reply);
+    }
     for event in graph.admitted().filter(|event| event.kind == kind) {
         if claimed
             .iter()
             .all(|(entity, slot)| event.roles.get(*slot).is_some_and(|value| value == entity))
         {
-            return Ok(Reply::new(
-                question,
-                Verdict::Witness(Witness {
-                    kind: kind.clone(),
-                    page: event.page,
-                    sentence: clean(&event.sentence),
-                    proof: event.id.clone(),
-                    roles: event
-                        .roles
-                        .iter()
-                        .map(|(role, entity)| (role.clone(), display(index, entity)))
-                        .collect(),
-                }),
-            ));
+            return Ok(Reply::new(question, Verdict::Witness(witness(event))));
         }
     }
     Ok(Reply::unknown(
@@ -639,6 +762,10 @@ fn refers_to_the_document(lower: &str) -> bool {
 /// the user must ask for the full name.
 fn entity_suggestions(index: &IndexReport, term: &str) -> Vec<String> {
     let term = term.to_lowercase();
+    let term = term
+        .strip_suffix("'s")
+        .or_else(|| term.strip_suffix("’s"))
+        .unwrap_or(&term);
     let mut suggestions: Vec<String> = index
         .admitted()
         .filter(|known| {
@@ -1074,6 +1201,60 @@ fn most_verdict(
     }
 }
 
+/// `A and B` joining two entities in the same slot: compile the question once
+/// per entity and intersect the answers. A predicate coordination (`possessed
+/// and died`) is not this; it falls through to the clause split.
+fn coordinated(
+    tokens: &[String],
+    alias_list: &[(String, Vec<String>)],
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Result<Option<Vec<Selection>>, String> {
+    let Some((kind_position, _)) = clause::kind_of_question(tokens, graph, wordnet) else {
+        return Ok(None);
+    };
+    let spans = entity_spans(tokens, alias_list).map_err(|unparsed| unparsed.to_string())?;
+    let Some(and) = tokens.iter().position(|token| token == "and") else {
+        return Ok(None);
+    };
+    let left = spans
+        .iter()
+        .find(|(_, start, length)| start + length == and);
+    let right = spans.iter().find(|(_, start, _)| *start == and + 1);
+    let (Some(left), Some(right)) = (left, right) else {
+        return Ok(None);
+    };
+    let slot = |position: usize| {
+        if position < kind_position {
+            clause::Slot::Subject
+        } else {
+            clause::Slot::Object
+        }
+    };
+    if slot(left.1) != slot(right.1) {
+        return Ok(None);
+    }
+    let pair = [left, right];
+    let mut out = Vec::new();
+    for (which, _) in pair.iter().enumerate() {
+        let remove = &pair[1 - which];
+        let kept: Vec<&str> = tokens
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| {
+                *position != and && !(*position >= remove.1 && *position < remove.1 + remove.2)
+            })
+            .map(|(_, token)| token.as_str())
+            .collect();
+        let question = kept.join(" ");
+        let selection =
+            compile(&question, index, graph, wordnet).map_err(|unparsed| unparsed.to_string())?;
+        out.push(selection);
+    }
+    Ok(Some(out))
+}
+
 fn intersection(
     question: &str,
     index: &IndexReport,
@@ -1081,11 +1262,16 @@ fn intersection(
     wordnet: &WordNet,
 ) -> Result<Reply, String> {
     let lower = question.to_lowercase();
-    let selections = lower
-        .split(" and ")
-        .map(|clause| compile(clause, index, graph, wordnet))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|unparsed| unparsed.to_string())?;
+    let tokens = tokenize(&lower);
+    let alias_list = aliases(index);
+    let selections = match coordinated(&tokens, &alias_list, index, graph, wordnet)? {
+        Some(selections) => selections,
+        None => lower
+            .split(" and ")
+            .map(|clause| compile(clause, index, graph, wordnet))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|unparsed| unparsed.to_string())?,
+    };
     let mut sets = Vec::new();
     let mut rows: Vec<(&AdmittedEvent, &'static str, String)> = Vec::new();
     for selection in &selections {
@@ -1115,6 +1301,12 @@ fn intersection(
         common = common.intersection(set).cloned().collect();
     }
     let multiple = selections.len() > 1;
+    if multiple && common.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            "no common answer across the coordinated clauses",
+        ));
+    }
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for (event, _role, entity) in &rows {
@@ -1248,6 +1440,19 @@ mod tests {
         assert_eq!(
             Reply::unknown("q", "no attested kill event").to_string(),
             "unknown: no attested kill event\n"
+        );
+    }
+
+    #[test]
+    fn a_multi_sentence_prompt_answers_the_last_interrogative() {
+        assert_eq!(
+            last_interrogative("Stilgar killed Agarves. Who did he serve?"),
+            Some("Who did he serve?")
+        );
+        assert_eq!(last_interrogative("Who killed Agarves?"), None);
+        assert_eq!(
+            last_interrogative("Who killed Agarves? Explain."),
+            Some("Who killed Agarves?")
         );
     }
 

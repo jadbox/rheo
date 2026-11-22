@@ -214,6 +214,11 @@ fn ask_one(options: &Options) -> Result<u8, String> {
             "claims need a `.rhl` ledger: ask <book.rhl> \"<claim question>\" --lexicon <file.lex>",
         ));
     }
+    // A multi-sentence prompt answers its last interrogative. The general
+    // reader owns that rule; the profile plan reads one question.
+    if options.as_of.is_none() && has_multiple_sentences(options.question()) {
+        return ask_discover(&discovery_args(options));
+    }
     let text = load_document(
         &options.document,
         options.cache_dir.as_deref(),
@@ -1223,6 +1228,29 @@ fn asks_about(question: &str) -> bool {
         .iter()
         .any(|prefix| lower.starts_with(prefix))
         || lower.contains(" say about ")
+}
+
+/// True when the prompt has more than one sentence boundary. The discovery
+/// reader answers the last interrogative; the profile plan reads one question.
+fn has_multiple_sentences(question: &str) -> bool {
+    let mut count = 0;
+    for (index, ch) in question.char_indices() {
+        if !matches!(ch, '.' | '?' | '!') {
+            continue;
+        }
+        let end = index + ch.len_utf8();
+        if question[end..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+        {
+            count += 1;
+            if count > 1 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `on page 185`, `pages 180-185`, `page 180 to 185`. An interval; a single
@@ -2959,7 +2987,11 @@ fn foreign_name(
             continue;
         }
         let lower = word.to_lowercase();
-        if FUNCTION.contains(&lower.as_str()) || known.contains(&lower) {
+        let lower = lower
+            .strip_suffix("'s")
+            .or_else(|| lower.strip_suffix("’s"))
+            .unwrap_or(&lower);
+        if FUNCTION.contains(&lower) || known.contains(lower) {
             continue;
         }
         return Some(word.to_string());
@@ -3824,6 +3856,14 @@ mod tests {
         let args = ["book.pdf", "who", "died?"].map(str::to_string);
         let options = parse_options(&args).expect("options");
         assert_eq!(options.questions, vec!["who died?"]);
+    }
+
+    #[test]
+    fn a_multi_sentence_prompt_is_routed_to_the_last_interrogative() {
+        assert!(has_multiple_sentences(
+            "Stilgar killed Agarves. Who did he serve?"
+        ));
+        assert!(!has_multiple_sentences("Who killed Agarves?"));
     }
 
     #[test]

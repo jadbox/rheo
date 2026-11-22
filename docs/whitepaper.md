@@ -1323,6 +1323,21 @@ closed-class capitals are not entities. The ledger has no unsatisfied
 reasonable query. Every fix is a general rule with a test; the QA document
 records the losers.
 
+**Prompt clauses (`0085`).** A multi-sentence prompt answers its last
+interrogative; an earlier sentence is context the reader does not merge. A
+relative clause or an infinitive complement is not the matrix predicate, so
+`who did Stilgar tell to kill Agarves` selects `tell`. A mention inside a
+relative clause is not the matrix subject or object; if no mention is outside,
+the question refuses. A possessive names the possessor, not the head noun, so
+`Jessica's mother` refuses unless `mother` is an entity. Coordinated entities in
+one slot compile once per entity and intersect the answers; a coordinated yes/no
+checks each entity and cites every witness; two coordinated slots, or a
+coordinated subject with no explicit object, refuse. A subject pronoun with no
+antecedent in the sentence refuses. The 30-prompt Dune gold is **30/30 exact,
+0 false answers**. Short names (`Gurney` for `Gurney Halleck`) remain near
+misses; that is identity admission, not clause structure, and a model parser
+would not fix it.
+
 
 Output is a proof tree with spans:
 

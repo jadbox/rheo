@@ -6,15 +6,16 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active code item. 361 tests, strict-green; daily 25/25;
+**Plan state:** no active code item. 367 tests, strict-green; daily 25/25;
 agent 32/32 citations, 0 false confirmations. The five items of the recurrence
 and closure ledger are done; the interval state model is implemented (`0080`).
 The three DisCoCirc probes are measured (`0079`): two dropped, one already
 satisfied. The 48-row Dune role gold and the deterministic NP/clause parser are
-in (`0081`): patient 0.85, exact 0.83. The scientific Bohm QA is recorded
-(`0082`). The reader certificate is implemented (`0083`) and its authenticity
-is closed (`0084`): every answer row has a proof; `--cert`/`check-reader`
-verify it, and `--rebuild` re-derives the facts.
+in (`0081`): patient 0.98, exact 0.96. The prompt clause rules are in (`0085`):
+a 30-prompt Dune gold is 30/30 exact with 0 false answers. The scientific Bohm
+QA is recorded (`0082`). The reader certificate is implemented (`0083`) and its
+authenticity is closed (`0084`): every answer row has a proof;
+`--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
 ## Proof-carrying reader (done, `0083`)
 
@@ -38,8 +39,8 @@ The meeting is
 - [x] `check-reader --rebuild` re-runs the profile/reader extraction and
       compares every fact; a resealed role swap fails on both paths (`0084`).
 
-**Gate:** tamper tests for quote, page, role, hashes, and text; **361 tests**;
-daily 25/25; agent 31/31.
+**Gate:** tamper tests for quote, page, role, hashes, and text; **367 tests**;
+daily 25/25; agent 32/32.
 **Residual:** none for the local tamper model; the rebuild needs the same
 roster/lexicon/profile settings, and there is no signature.
 **Falsifier:** a resealed role swap passes the rebuild; an answer row has
@@ -84,10 +85,15 @@ evidence, wrong-binding examples, and falsifiers are in
 - Dune relation/role gold: 48 hand-checked rows and a deterministic NP/clause
   parser; patient **0.08 → 0.98**, exact **0.06 → 0.96** (`0081`); two
   structural rows remain. Gate: `dune_role_gold_measures_binding`.
+- Prompt clause rules (`0085`): a multi-sentence prompt answers its last
+  interrogative; a relative or infinitive verb is not the matrix kind; a
+  possessive names the possessor, not the head noun; coordinated entities
+  compile per entity and intersect. 30-prompt Dune gold **30/30 exact, 0 false
+  answers**. Gate: `dune_prompt_gold_answers_or_refuses`.
 - Scientific/philosophical QA on *The Undivided Universe*: 22 questions; TOC and
   index passages filtered, term questions no longer refuse a capitalised term,
   “what does Bohm say about X” is an About query (`0082`). Gate: the ledger;
-  daily 25/25; agent 31/31.
+  daily 25/25; agent 32/32.
 - Reader certificates: `reader 1`, `--cert`, `check-reader`, non-null row
   proofs; tamper gate; Dune 166 KB/204 ms fast, 4.49 s rebuild (`0083`,
   `0084`).
