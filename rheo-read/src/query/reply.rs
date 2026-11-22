@@ -15,6 +15,16 @@ pub struct Reply {
     pub notes: Vec<String>,
     /// What the ledger can answer, so a refusal names a next step.
     pub hint: Option<String>,
+    /// The page range the question was asked in, when it was scoped.
+    pub scope: Option<Scope>,
+}
+
+/// A page range the question was restricted to, with the name it was asked by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub start: usize,
+    pub end: usize,
+    pub label: String,
 }
 
 impl Reply {
@@ -24,6 +34,7 @@ impl Reply {
             verdict,
             notes: Vec::new(),
             hint: None,
+            scope: None,
         }
     }
 
@@ -37,6 +48,11 @@ impl Reply {
 
     pub fn hint(mut self, hint: Option<String>) -> Self {
         self.hint = hint;
+        self
+    }
+
+    pub fn at(mut self, scope: Scope) -> Self {
+        self.scope = Some(scope);
         self
     }
 
@@ -93,6 +109,21 @@ impl Reply {
                     proof: row.proof.clone(),
                 })
                 .collect(),
+            Verdict::Comparison {
+                left_only,
+                right_only,
+                ..
+            } => left_only.iter().chain(right_only.iter()).cloned().collect(),
+            Verdict::Known(view) => view
+                .mentions
+                .iter()
+                .map(|(page, sentence)| Evidence {
+                    page: *page,
+                    quote: sentence.clone(),
+                    id: None,
+                    proof: None,
+                })
+                .collect(),
             Verdict::Most { groups, .. } => groups
                 .iter()
                 .flat_map(|group| group.proofs.iter().cloned())
@@ -105,6 +136,25 @@ impl Reply {
     pub fn reason(&self) -> Option<&str> {
         match &self.verdict {
             Verdict::Unknown(reason) | Verdict::Refused(reason) => Some(reason),
+            _ => None,
+        }
+    }
+
+    /// `(left, right, shared, same)` for a scope comparison.
+    pub fn comparison(&self) -> Option<(&Scope, &Scope, usize, bool)> {
+        match &self.verdict {
+            Verdict::Comparison {
+                left,
+                right,
+                shared,
+                left_only,
+                right_only,
+            } => Some((
+                left,
+                right,
+                *shared,
+                left_only.is_empty() && right_only.is_empty(),
+            )),
             _ => None,
         }
     }
@@ -151,6 +201,16 @@ pub enum Verdict {
         compare: Compare,
         limit: u128,
         rows: Vec<Row>,
+    },
+    /// An entity the document knows: type and mentions, not a definition.
+    Known(EntityView),
+    /// The same predicate in two scopes: shared, and what exists on one side.
+    Comparison {
+        left: Scope,
+        right: Scope,
+        shared: usize,
+        left_only: Vec<Evidence>,
+        right_only: Vec<Evidence>,
     },
     /// The largest or smallest per-entity group.
     Most {
@@ -238,6 +298,12 @@ pub struct EntityRow {
     pub proof: String,
 }
 
+pub struct EntityView {
+    pub label: String,
+    pub kind: String,
+    pub mentions: Vec<(usize, String)>,
+}
+
 pub struct Group {
     pub label: String,
     pub page: usize,
@@ -258,6 +324,13 @@ impl fmt::Display for Reply {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.verdict.headed() {
             writeln!(formatter, "question: {}", self.question)?;
+        }
+        if let Some(scope) = &self.scope {
+            writeln!(
+                formatter,
+                "scope: {} (p{}–p{})",
+                scope.label, scope.start, scope.end
+            )?;
         }
         write!(formatter, "{}", self.verdict)?;
         for note in &self.notes {
@@ -346,6 +419,49 @@ impl fmt::Display for Verdict {
                     }
                 )?;
                 write_rows(formatter, rows)
+            }
+            Verdict::Comparison {
+                left,
+                right,
+                shared,
+                left_only,
+                right_only,
+            } => {
+                writeln!(
+                    formatter,
+                    "comparison: {} (p{}–p{}) vs {} (p{}–p{})",
+                    left.label, left.start, left.end, right.label, right.start, right.end
+                )?;
+                writeln!(formatter, "shared: {shared}")?;
+                for (title, rows) in [
+                    ("only in the left", left_only),
+                    ("only in the right", right_only),
+                ] {
+                    writeln!(formatter, "{title}: {}", rows.len())?;
+                    for evidence in rows {
+                        writeln!(formatter, "  - p{} — \"{}\"", evidence.page, evidence.quote)?;
+                    }
+                }
+                let same = left_only.is_empty() && right_only.is_empty();
+                writeln!(
+                    formatter,
+                    "verdict: {}",
+                    if same { "same" } else { "differs" }
+                )?;
+                Ok(())
+            }
+            Verdict::Known(view) => {
+                writeln!(
+                    formatter,
+                    "  - {} — {} — {} mentions",
+                    view.label,
+                    view.kind,
+                    view.mentions.len()
+                )?;
+                for (page, sentence) in &view.mentions {
+                    writeln!(formatter, "    - p{page} — \"{sentence}\"")?;
+                }
+                Ok(())
             }
             Verdict::Most { count, groups, tie } => {
                 writeln!(formatter, "count: {count}")?;

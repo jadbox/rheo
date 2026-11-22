@@ -58,6 +58,9 @@ pub struct IndexReport {
     pub identity_candidates: Vec<IdentityCandidate>,
     pub terms: Vec<Term>,
     pub pronouns: Vec<PronounRow>,
+    /// Chapters and parts detected from standalone headings. Empty when the
+    /// text has none; a query scoped to a chapter then refuses.
+    pub structure: Vec<crate::structure::DocScope>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -131,6 +134,7 @@ pub fn build_filtered(
 
 fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>) -> IndexReport {
     let pages = pages(text);
+    let structure = crate::structure::detect(text);
     let mut raw: BTreeMap<String, RawEntity> = BTreeMap::new();
     let mut sentence_list = Vec::new();
     let mut term_counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -242,6 +246,7 @@ fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>
         identity_candidates,
         terms,
         pronouns,
+        structure,
     }
 }
 
@@ -295,6 +300,25 @@ impl IndexReport {
                 });
             }
         }
+        let mut structure = Vec::new();
+        if let Ok(input) = fs::read_to_string(dir.join("structure.tsv")) {
+            for line in input.lines() {
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                let fields: Vec<&str> = line.split('\t').collect();
+                if fields.len() != 5 {
+                    continue;
+                }
+                structure.push(crate::structure::DocScope {
+                    level: fields[0].to_string(),
+                    number: fields[1].to_string(),
+                    title: fields[2].to_string(),
+                    start: fields[3].parse().unwrap_or(0),
+                    end: fields[4].parse().unwrap_or(0),
+                });
+            }
+        }
         let mut terms = Vec::new();
         for line in tsv(dir.join("terms.tsv"))? {
             terms.push(Term {
@@ -339,6 +363,7 @@ impl IndexReport {
             identity_candidates,
             terms,
             pronouns,
+            structure,
         })
     }
 
@@ -404,6 +429,19 @@ impl IndexReport {
         }
         fs::write(dir.join("mentions.tsv"), mentions).map_err(|error| error.to_string())?;
         fs::write(dir.join("aliases.tsv"), aliases).map_err(|error| error.to_string())?;
+
+        let mut structure = String::from("# level\tnumber\ttitle\tstart\tend\n");
+        for scope in &self.structure {
+            structure.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{}\n",
+                scope.level,
+                scope.number,
+                clean(&scope.title),
+                scope.start,
+                scope.end
+            ));
+        }
+        fs::write(dir.join("structure.tsv"), structure).map_err(|error| error.to_string())?;
 
         let mut identity = String::from("# left\tright\treason\tpages\n");
         for candidate in &self.identity_candidates {

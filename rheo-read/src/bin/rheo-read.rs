@@ -13,6 +13,7 @@ use rheo_read::patterns;
 use rheo_read::query;
 use rheo_read::reader::{Reader, evaluate, load_gold, seed_verbs};
 use rheo_read::review;
+use rheo_read::scope;
 use rheo_read::verbnet::VerbNet;
 use rheo_read::wordnet::WordNet;
 use std::path::Path;
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 6;
+const READER_VERSION: u32 = 8;
 
 fn main() -> ExitCode {
     match run() {
@@ -43,6 +44,9 @@ fn run() -> Result<ExitCode, String> {
     let mut graph_mode = false;
     let mut ask_mode = false;
     let mut overview_mode = false;
+    let mut chapter: Option<usize> = None;
+    let mut section: Option<String> = None;
+    let mut pages: Option<(usize, usize)> = None;
     let mut json_mode = false;
     let mut explain_mode = false;
     let mut question = None;
@@ -109,6 +113,32 @@ fn run() -> Result<ExitCode, String> {
                 ask_mode = true;
                 overview_mode = true;
                 index += 1;
+            }
+            "--chapter" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--chapter` requires a number".to_string())?;
+                chapter = Some(
+                    value
+                        .parse()
+                        .map_err(|_| "`--chapter` requires a number".to_string())?,
+                );
+                index += 2;
+            }
+            "--section" => {
+                section = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--section` requires a number".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--pages" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--pages` requires A-B".to_string())?;
+                pages = Some(parse_pages_option(value)?);
+                index += 2;
             }
             "--json" => {
                 json_mode = true;
@@ -292,7 +322,26 @@ fn run() -> Result<ExitCode, String> {
             print!("{}", query::overview(&report, &graph));
             return Ok(ExitCode::SUCCESS);
         }
-        let reply = match query::reply(&question, &report, &graph, &wordnet) {
+        let scope = match resolve_scope(&report, chapter, section, pages) {
+            Ok(scope) => scope,
+            Err(message) => {
+                if json_mode {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "question": question,
+                            "status": "refused",
+                            "reason": message,
+                            "rows": [],
+                        })
+                    );
+                } else {
+                    println!("refused: {message}");
+                }
+                return Ok(ExitCode::from(1));
+            }
+        };
+        let reply = match query::reply_scoped(&question, &report, &graph, &wordnet, scope) {
             Ok(reply) => reply,
             Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
         };
@@ -327,6 +376,13 @@ fn run() -> Result<ExitCode, String> {
                 "answer": answer,
                 "count": reply.verdict.count(),
                 "rows": rows,
+                "scope": reply.scope.as_ref().map(|scope| {
+                    serde_json::json!({
+                        "start": scope.start,
+                        "end": scope.end,
+                        "label": scope.label,
+                    })
+                }),
                 "notes": reply.notes,
                 "document_hash": format!("{:016x}", document_hash),
                 "roster": roster_hash != 0,
@@ -336,6 +392,14 @@ fn run() -> Result<ExitCode, String> {
                     "expression": value.expression,
                     "num": value.fraction.num(),
                     "den": value.fraction.den(),
+                });
+            }
+            if let Some((left, right, shared, same)) = reply.comparison() {
+                fields["comparison"] = serde_json::json!({
+                    "left": {"start": left.start, "end": left.end, "label": left.label},
+                    "right": {"start": right.start, "end": right.end, "label": right.label},
+                    "shared": shared,
+                    "same": same,
                 });
             }
             if let Some((compare, limit, attested)) = reply.threshold() {
@@ -563,6 +627,55 @@ fn load_scenes(path: &Path) -> Result<std::collections::BTreeMap<usize, (String,
         }
     }
     Ok(out)
+}
+
+fn parse_pages_option(value: &str) -> Result<(usize, usize), String> {
+    let (start, end) = match value.split_once('-') {
+        Some((start, end)) => (start.trim(), end.trim()),
+        None => (value.trim(), value.trim()),
+    };
+    let start: usize = start
+        .parse()
+        .map_err(|_| format!("`--pages {value}`: not a page"))?;
+    let end: usize = end
+        .parse()
+        .map_err(|_| format!("`--pages {value}`: not a page"))?;
+    if start == 0 || end < start {
+        return Err(format!(
+            "`--pages {value}`: expected A-B with A >= 1 and B >= A"
+        ));
+    }
+    Ok((start, end))
+}
+
+/// `--chapter N` resolves through detected structure; no structure, no guess.
+fn resolve_scope(
+    index: &index::IndexReport,
+    chapter: Option<usize>,
+    section: Option<String>,
+    pages: Option<(usize, usize)>,
+) -> Result<Option<query::Scope>, String> {
+    let mut resolved = Vec::new();
+    if let Some((start, end)) = pages {
+        resolved.push((start, end, format!("pages {start}-{end}")));
+    }
+    if let Some(number) = chapter {
+        resolved.push(scope::resolve(
+            &scope::Cue::Chapter(number.to_string()),
+            &index.structure,
+        )?);
+    }
+    if let Some(number) = &section {
+        resolved.push(scope::resolve(
+            &scope::Cue::Section(number.clone()),
+            &index.structure,
+        )?);
+    }
+    if resolved.is_empty() {
+        return Ok(None);
+    }
+    let (start, end, label) = scope::intersect(&resolved)?;
+    Ok(Some(query::Scope { start, end, label }))
 }
 
 fn print_help() {

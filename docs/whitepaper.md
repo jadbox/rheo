@@ -1200,7 +1200,14 @@ document with no matching profile falls back to discovery, once, on stderr;
 discovery resolves WordNet/VerbNet from `RHEO_LEXICONS`, the working directory,
 or the checkout above the binary. `-p` is repeatable.
 `--overview` projects the same complex without prose: pages, sentences,
-entities, events, claims, attested kinds, and the shapes the grammar answers.
+entities, events, claims, attested kinds, the chapter structure, and the shapes
+the grammar answers. A scope is read from the question (`on page 50`, `in chapter 5`,
+`in section 5.2`) and may be intersected; `--chapter`, `--section`, and
+`--pages` are the machine override, and a disagreement refuses. Chapters come
+only from explicit `Chapter N` headings, sections from dotted `N.M` headings; a
+document without them refuses the scope. Two scopes and a comparison cue
+(`remain the same`, `differ`) compare the attested sets by canonical atom and
+report `same` or `differs` with both citations.
 Every `unknown:` carries a deterministic `hint:` — attested kinds by frequency
 and the supported shapes, never a fuzzy match. The PDF text and the ledger are
 cached under content hashes; an *answer* is not cached, because a cut through

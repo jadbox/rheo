@@ -8,13 +8,16 @@ pub mod clause;
 pub mod numeric;
 mod reply;
 
-pub use reply::{Definition, EntityRow, Evidence, Group, Reply, Row, Value, Verdict, Witness};
+pub use reply::{
+    Definition, EntityRow, EntityView, Evidence, Group, Reply, Row, Scope, Value, Verdict, Witness,
+};
 
 use crate::graph::{EventRow as AdmittedEvent, GraphReport};
 use crate::index::IndexReport;
 use crate::reader::tokenize;
+use crate::scope;
 use crate::wordnet::WordNet;
-use clause::{Selection, Unparsed, aliases, compile, display, find_entities, select};
+use clause::{Selection, Unparsed, aliases, compile, display, select};
 use numeric::{evaluate, parse_ops, parse_threshold, render};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,19 +36,168 @@ pub fn reply(
     graph: &GraphReport,
     wordnet: &WordNet,
 ) -> Result<Reply, String> {
-    if let Some(entity) = clause::unknown_entity(question, index, graph, wordnet) {
+    reply_scoped(question, index, graph, wordnet, None)
+}
+
+/// A question with an optional scope from the flags. Scope cues in the question
+/// itself are parsed here; the two must agree when both are present.
+pub fn reply_scoped(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+    flag: Option<Scope>,
+) -> Result<Reply, String> {
+    let extracted = scope::extract(&tokenize(&question.to_lowercase()));
+    if extracted.comparison {
+        return comparison(question, &extracted, index, graph, wordnet);
+    }
+    let requested = extracted
+        .cues
+        .iter()
+        .map(|cue| scope::resolve(cue, &index.structure))
+        .collect::<Result<Vec<_>, _>>()?;
+    let from_question = if requested.is_empty() {
+        None
+    } else {
+        Some(scope::intersect(&requested)?)
+    };
+    let chosen = match (flag, from_question) {
+        (Some(flag), Some((start, end, _))) if flag.start != start || flag.end != end => {
+            return Err(format!(
+                "scope `{}` (p{}–p{}) disagrees with the question (p{start}–p{end})",
+                flag.label, flag.start, flag.end
+            ));
+        }
+        (Some(flag), _) => Some(flag),
+        (None, Some((start, end, label))) => Some(Scope { start, end, label }),
+        (None, None) => None,
+    };
+    let scoped_graph;
+    let graph = match &chosen {
+        Some(scope) => {
+            scoped_graph = graph.within(scope.start, scope.end);
+            &scoped_graph
+        }
+        None => graph,
+    };
+    let text = extracted.question;
+    if let Some(entity) = clause::unknown_entity(&text, index, graph, wordnet) {
         return Err(format!("unknown entity `{entity}`"));
     }
-    let lower = question.to_lowercase();
+    let lower = text.to_lowercase();
     let tokens = tokenize(&lower);
     let reply = match classify(&lower, &tokens) {
-        Shape::YesNo => yes_no(question, index, graph, wordnet),
-        Shape::First => first(question, index, graph, wordnet),
-        Shape::Definition => Ok(Reply::new(question, what_is(question, graph))),
-        Shape::Threshold | Shape::Aggregate => aggregate(question, index, graph, wordnet),
-        Shape::Intersection => intersection(question, index, graph, wordnet),
+        Shape::YesNo => yes_no(&text, index, graph, wordnet),
+        Shape::First => first(&text, index, graph, wordnet),
+        Shape::Entity => who_is(&text, index, graph, wordnet),
+        Shape::Definition => {
+            let mut reply = Reply::new(&text, what_is(&text, index, graph));
+            if matches!(reply.verdict, Verdict::Known(_)) {
+                reply.notes.push("mentions, not a definition".to_string());
+            }
+            Ok(reply)
+        }
+        Shape::Threshold | Shape::Aggregate => aggregate(&text, index, graph, wordnet),
+        Shape::Intersection => intersection(&text, index, graph, wordnet),
     }?;
-    Ok(attach_hint(reply, graph))
+    let mut reply = attach_hint(reply, graph);
+    reply.question = question.to_string();
+    if let Some(scope) = chosen {
+        reply = reply.at(scope);
+    }
+    Ok(reply)
+}
+
+fn canonical(event: &AdmittedEvent) -> String {
+    let roles = event
+        .roles
+        .iter()
+        .map(|(role, entity)| format!("{role}={entity}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("{}|{roles}", event.kind)
+}
+
+fn evidence(event: &AdmittedEvent) -> Evidence {
+    Evidence {
+        page: event.page,
+        quote: clean(&event.sentence),
+        id: Some(event.id.clone()),
+        proof: None,
+    }
+}
+
+fn comparison(
+    question: &str,
+    extracted: &scope::Extracted,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Result<Reply, String> {
+    if extracted.cues.len() != 2 {
+        return Ok(Reply::unknown(
+            question,
+            "a comparison needs exactly two scopes (for example `chapter 5` and `chapter 8`)",
+        ));
+    }
+    let left = scope::resolve(&extracted.cues[0], &index.structure)?;
+    let right = scope::resolve(&extracted.cues[1], &index.structure)?;
+    let tokens = tokenize(&extracted.question.to_lowercase());
+    let Some((_, kind)) = clause::kind_of_question(&tokens, graph, wordnet) else {
+        return Ok(Reply::unknown(
+            question,
+            "no attested kind to compare in this document",
+        ));
+    };
+    let left_graph = graph.within(left.0, left.1);
+    let right_graph = graph.within(right.0, right.1);
+    let mut left_map: BTreeMap<String, &AdmittedEvent> = BTreeMap::new();
+    for event in left_graph.admitted().filter(|event| event.kind == kind) {
+        left_map.entry(canonical(event)).or_insert(event);
+    }
+    let mut right_map: BTreeMap<String, &AdmittedEvent> = BTreeMap::new();
+    for event in right_graph.admitted().filter(|event| event.kind == kind) {
+        right_map.entry(canonical(event)).or_insert(event);
+    }
+    if left_map.is_empty() && right_map.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            format!("no attested {kind} event in either scope"),
+        ));
+    }
+    let shared = left_map
+        .keys()
+        .filter(|key| right_map.contains_key(*key))
+        .count();
+    let left_only = left_map
+        .iter()
+        .filter(|(key, _)| !right_map.contains_key(*key))
+        .map(|(_, event)| evidence(event))
+        .collect();
+    let right_only = right_map
+        .iter()
+        .filter(|(key, _)| !left_map.contains_key(*key))
+        .map(|(_, event)| evidence(event))
+        .collect();
+    Ok(Reply::new(
+        question,
+        Verdict::Comparison {
+            left: Scope {
+                start: left.0,
+                end: left.1,
+                label: left.2,
+            },
+            right: Scope {
+                start: right.0,
+                end: right.1,
+                label: right.2,
+            },
+            shared,
+            left_only,
+            right_only,
+        },
+    ))
 }
 
 /// A refusal is only useful if it names what would work. `hints` is
@@ -85,6 +237,7 @@ enum Shape {
     Threshold,
     YesNo,
     First,
+    Entity,
     Definition,
     Aggregate,
     Intersection,
@@ -98,6 +251,10 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     if !count && parse_threshold(tokens).is_some() {
         return Shape::Threshold;
     }
+    // `confirm that X did Y` is a yes/no question, not a relation to dump.
+    if lower.starts_with("confirm that ") || lower.starts_with("is it true that ") {
+        return Shape::YesNo;
+    }
     if ["did ", "does ", "do ", "was ", "were ", "is ", "are "]
         .iter()
         .any(|prefix| lower.starts_with(prefix))
@@ -106,6 +263,12 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     }
     if lower.contains(" first") {
         return Shape::First;
+    }
+    if ["who is ", "who was ", "who are ", "who were "]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+    {
+        return Shape::Entity;
     }
     if lower.starts_with("what is ") || lower.starts_with("what are ") {
         return Shape::Definition;
@@ -148,6 +311,20 @@ pub fn overview(index: &IndexReport, graph: &GraphReport) -> String {
         graph.events.len() - admitted.len(),
         graph.claims.len()
     );
+    if !index.structure.is_empty() {
+        let list = index
+            .structure
+            .iter()
+            .map(|scope| {
+                format!(
+                    "{} {} (p{}–{})",
+                    scope.level, scope.number, scope.start, scope.end
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        output.push_str(&format!("structure: {list}\n"));
+    }
     if !shown.is_empty() {
         output.push_str(&format!("kinds: {shown}"));
         if hidden > 0 {
@@ -171,8 +348,8 @@ fn yes_no(
     let tokens = tokenize(&question.to_lowercase());
     let aliases = aliases(index);
     let _ = clause::entity_match(&tokens, &aliases).map_err(|unparsed| unparsed.to_string())?;
-    let entities = find_entities(&tokens, &aliases);
-    let Some((_, kind)) = clause::kind_of_question(&tokens, graph, wordnet) else {
+    let entities = clause::entity_mentions(&tokens, &aliases);
+    let Some((kind_position, kind)) = clause::kind_of_question(&tokens, graph, wordnet) else {
         let word = clause::unknown_word(&tokens, wordnet);
         return Ok(Reply::unknown(
             question,
@@ -185,10 +362,39 @@ fn yes_no(
             format!("no recognized entity in the question for {kind}"),
         ));
     }
+    // A claim is about slots, not names: the entity before the verb fills the
+    // subject, the one after fills the object, and `by` inverts the reading.
+    // Comparing names alone confirms the reverse of every true claim.
+    let by = tokens.iter().position(|token| token == "by");
+    let passive = tokens[..kind_position].iter().any(|token| {
+        matches!(
+            token.as_str(),
+            "was" | "were" | "is" | "are" | "been" | "being"
+        )
+    });
+    let claimed: Vec<(&str, &str)> = entities
+        .iter()
+        .map(|(id, position)| {
+            let slot = if let Some(by) = by {
+                if *position > by && by > kind_position {
+                    "agent"
+                } else if *position < kind_position {
+                    if passive { "patient" } else { "agent" }
+                } else {
+                    "patient"
+                }
+            } else if *position < kind_position {
+                if passive { "patient" } else { "agent" }
+            } else {
+                "patient"
+            };
+            (id.as_str(), slot)
+        })
+        .collect();
     for event in graph.admitted().filter(|event| event.kind == kind) {
-        if entities
+        if claimed
             .iter()
-            .all(|entity| event.roles.values().any(|value| value == entity))
+            .all(|(entity, slot)| event.roles.get(*slot).is_some_and(|value| value == entity))
         {
             return Ok(Reply::new(
                 question,
@@ -212,7 +418,7 @@ fn yes_no(
             "no attested {kind} event with {}",
             entities
                 .iter()
-                .map(|id| display(index, id))
+                .map(|(id, _)| display(index, id))
                 .collect::<Vec<_>>()
                 .join(" and ")
         ),
@@ -251,7 +457,50 @@ fn first(
     Ok(Reply::new(question, Verdict::First { page: min, rows }))
 }
 
-fn what_is(question: &str, graph: &GraphReport) -> Verdict {
+/// `who is X`: the document's own entity, its type, and where it appears.
+/// A relation question (`who is possessed`) keeps the event path.
+fn who_is(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+) -> Result<Reply, String> {
+    let tokens = tokenize(&question.to_lowercase());
+    if clause::kind_of_question(&tokens, graph, wordnet).is_some() {
+        return intersection(question, index, graph, wordnet);
+    }
+    let mentions =
+        clause::entity_match(&tokens, &aliases(index)).map_err(|unparsed| unparsed.to_string())?;
+    let Some((id, _)) = mentions else {
+        return Ok(Reply::unknown(question, "no named entity in the question"));
+    };
+    let Some(entity) = index.admitted().find(|entity| entity.id == id) else {
+        return Ok(Reply::unknown(
+            question,
+            format!("no attested entity `{id}`"),
+        ));
+    };
+    let mut reply = Reply::new(question, Verdict::Known(entity_view(entity)));
+    reply.notes.push("mentions, not a definition".to_string());
+    Ok(reply)
+}
+
+fn entity_view(entity: &crate::index::Entity) -> EntityView {
+    let mut mentions: Vec<(usize, String)> = entity
+        .mentions
+        .iter()
+        .map(|mention| (mention.page, clean(&mention.sentence)))
+        .collect();
+    mentions.sort();
+    mentions.dedup();
+    EntityView {
+        label: entity.display.clone(),
+        kind: entity.kind.clone(),
+        mentions,
+    }
+}
+
+fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict {
     let lower = question.to_lowercase();
     let term = lower
         .strip_prefix("what is ")
@@ -284,6 +533,13 @@ fn what_is(question: &str, graph: &GraphReport) -> Verdict {
         })
         .collect::<Vec<_>>();
     if claims.is_empty() {
+        // No definition claim: the document may still know the term as an
+        // entity. Answer with its mentions and say that is what they are.
+        if let Ok(Some((id, _))) = clause::entity_match(&tokenize(term), &aliases(index))
+            && let Some(entity) = index.admitted().find(|entity| entity.id == id)
+        {
+            return Verdict::Known(entity_view(entity));
+        }
         return Verdict::Unknown(format!("no definition for `{term}`"));
     }
     Verdict::Definition {

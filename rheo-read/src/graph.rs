@@ -97,6 +97,26 @@ impl GraphReport {
         })
     }
 
+    /// A view restricted to a page range. Events and claims outside it are
+    /// absent, so a scoped query cannot cite them.
+    pub fn within(&self, start: usize, end: usize) -> Self {
+        Self {
+            document_hash: self.document_hash,
+            events: self
+                .events
+                .iter()
+                .filter(|event| event.page >= start && event.page <= end)
+                .cloned()
+                .collect(),
+            claims: self
+                .claims
+                .iter()
+                .filter(|claim| claim.page >= start && claim.page <= end)
+                .cloned()
+                .collect(),
+        }
+    }
+
     pub fn admitted(&self) -> impl Iterator<Item = &EventRow> {
         self.events
             .iter()

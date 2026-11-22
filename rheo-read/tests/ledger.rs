@@ -3,6 +3,7 @@
 
 use rheo_read::graph::{ClaimRow, EventRow, GraphReport};
 use rheo_read::index::{Entity, IdentityCandidate, IndexReport, Mention, Term};
+use rheo_read::structure::DocScope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
@@ -47,11 +48,20 @@ fn index_round_trips_tabs_and_newlines() {
             count: 1,
         }],
         pronouns: Vec::new(),
+        structure: vec![DocScope {
+            level: "chapter".to_string(),
+            number: "1".to_string(),
+            title: "CHAPTER\t1".to_string(),
+            start: 1,
+            end: 3,
+        }],
     };
     report.write(&dir).expect("write");
     let loaded = IndexReport::load(&dir).expect("load");
     assert_eq!(loaded.entities.len(), 1);
     assert_eq!(loaded.terms.len(), 1);
+    assert_eq!(loaded.structure.len(), 1);
+    assert_eq!(loaded.structure[0].start, 1);
     let _ = fs::remove_dir_all(dir);
 }
 

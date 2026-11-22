@@ -40,6 +40,22 @@ No flags. If no profile matches the document, `ask` falls back to discovery and
 finds the lexicons from `RHEO_LEXICONS`, the working directory, or the checkout
 above the binary.
 
+### Install a global `rheo`
+
+```bash
+scripts/install.sh                  # ~/.local/bin
+scripts/install.sh --prefix /usr/local
+```
+
+`cargo install` puts `rheo-llm` and `rheo-read` in the prefix, and `rheo` is
+linked to `rheo-llm`, so one binary and one name. The lexicons and the PDF script
+stay in the checkout and are reported:
+
+```bash
+export RHEO_LEXICONS=/path/to/rheo-llm/training/lexicons
+export RHEO_PDF_SCRIPT=/path/to/rheo-llm/scripts/pdf-to-text.sh
+```
+
 ### A cited answer
 
 ```text
@@ -157,8 +173,31 @@ rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
 rheo-llm plan / fold                   action planning, fold view
 ```
 
-`ask` accepts `-p` repeatedly, `--json`, `--overview`, `--explain`, `--refresh`,
-and `--discover`. `./rheo` is the short alias for `./rheo-llm`.
+`ask` accepts `-p` repeatedly, `--json`, `--overview`, `--chapter N`,
+`--pages A-B`, `--explain`, `--refresh`, and `--discover`. `./rheo` is the
+short alias for `./rheo-llm`.
+
+A question can be scoped to the document's own structure:
+
+```bash
+./rheo ask book.pdf "how many canvas events" --chapter 5
+./rheo ask book.pdf "who was possessed" --pages 70-90
+```
+
+The scope can also be in the question itself:
+
+```bash
+./rheo ask book.pdf "how many canvas events in chapter 5"
+./rheo ask book.pdf "on page 130, who was possessed"
+./rheo ask book.pdf "do the kill events in chapter 1 remain the same in chapter 3"
+```
+
+Page, chapter, part, and section (`5.2`) are parsed from the question and
+intersected; the flags are the machine override, and a flag that disagrees with
+the question refuses. Chapters and sections come from standalone headings; a
+document without them refuses the scope rather than guessing a range. A
+comparison is a set difference of the attested claims, not a judgement that two
+phrases mean the same thing.
 
 `--json` puts evidence in fields, not prose: `status`, `reason`, and `rows` of
 `{page, quote, id, proof}`. `rows` is empty unless the status is `answer`, so an

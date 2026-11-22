@@ -12,5 +12,7 @@ pub mod patterns;
 pub mod query;
 pub mod reader;
 pub mod review;
+pub mod scope;
+pub mod structure;
 pub mod verbnet;
 pub mod wordnet;

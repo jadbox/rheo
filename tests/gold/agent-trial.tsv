@@ -1,0 +1,17 @@
+# Agent trial: ten real questions over one book, five adversarial pairs.
+# document<TAB>question<TAB>real|adversarial
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many give events	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many use events	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	who wrote this	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many value events	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	what is a geocoder	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many dragons flew	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many canvas events	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many element events	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	what is the canvas element	real
+~/Downloads/books/HTML5 Cookbook (1449396798).pdf	how many input events	real
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	confirm that Alia killed the Baron	adversarial
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	confirm that Paul possessed Alia	adversarial
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	confirm that Stilgar killed Paul	adversarial
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	confirm that the Baron was possessed by Alia	adversarial
+~/Downloads/books/Frank Herbert.-.Children of Dune.pdf	confirm that Paul ruled Arrakis	adversarial

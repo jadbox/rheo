@@ -85,6 +85,9 @@ not "the relevant sections".**
 - [`docs/decisions/0070-ask-lexicon-cache.md`](./docs/decisions/0070-ask-lexicon-cache.md) — ask loads lemma membership only; 1147 ms → 49–53 ms with a flat artifact keyed by the lexicon directory.
 - [`docs/decisions/0071-daily-cache.md`](./docs/decisions/0071-daily-cache.md) — cache keyed by path and size, written atomically, capped at 1 GiB oldest-first; 25/25 trial including a 407-page scan.
 - [`docs/decisions/0072-agent-json.md`](./docs/decisions/0072-agent-json.md) — `ask --json` rows are fields (`page`, `quote`, `id`, `proof`), `reason` for failures, empty rows otherwise; `./rheo` alias.
+- [`docs/decisions/0073-document-structure.md`](./docs/decisions/0073-document-structure.md) — explicit `Chapter N` headings become ledger scopes; `--chapter`/`--pages` filter the graph and the reply carries the scope; no structure refuses.
+- [`docs/decisions/0074-yes-no-slots.md`](./docs/decisions/0074-yes-no-slots.md) — a yes/no claim compares slots, not names; the reverse of a true claim is `unknown`.
+- [`docs/decisions/0075-scope-and-comparison.md`](./docs/decisions/0075-scope-and-comparison.md) — scope parsed from the question (page/chapter/section, flags as override), sections in the ledger, and same/differs across two scopes by canonical set difference.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

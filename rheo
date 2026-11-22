@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # `rheo` — short alias for `rheo-llm` while the rename is pending.
-# The wrapper resolves the checkout, so this works from any directory.
+# Resolves its own checkout, including through a symlink.
 set -euo pipefail
-root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+
+resolve_root() {
+    local source=${BASH_SOURCE[0]} dir
+    while [[ -L $source ]]; do
+        dir=$(cd -P -- "$(dirname -- "$source")" && pwd)
+        source=$(readlink -- "$source")
+        [[ $source != /* ]] && source=$dir/$source
+    done
+    cd -P -- "$(dirname -- "$source")" && pwd
+}
+
+root=$(resolve_root)
 exec "$root/rheo-llm" "$@"

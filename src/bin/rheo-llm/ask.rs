@@ -44,6 +44,9 @@ struct Options {
     lexicon: Option<String>,
     through_page: Option<usize>,
     through_scope: Option<String>,
+    chapter: Option<usize>,
+    section: Option<String>,
+    pages: Option<String>,
     against: Option<String>,
 }
 
@@ -204,24 +207,14 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .take(6000)
         .collect::<String>()
         .to_lowercase();
+    // Structure scopes are a discovery feature; a profile that matched still
+    // routes here when a chapter or page range is asked for.
+    if options.chapter.is_some() || options.section.is_some() || options.pages.is_some() {
+        return ask_discover(&discovery_args(options));
+    }
     let Some(profile) = load_profile(options.profile.as_deref(), &title)? else {
         eprintln!("no profile matched; using discovery");
-        let mut args = vec![
-            "--discover".to_string(),
-            options.document.clone(),
-            options.question().to_string(),
-        ];
-        if let Some(dir) = &options.cache_dir {
-            args.push("--cache-dir".to_string());
-            args.push(dir.clone());
-        }
-        if options.json {
-            args.push("--json".to_string());
-        }
-        if options.explain {
-            args.push("--explain".to_string());
-        }
-        return ask_discover(&args);
+        return ask_discover(&discovery_args(options));
     };
     let entities = load_entities(&profile.entities)?;
     if entities.is_empty() {
@@ -400,6 +393,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut lexicon: Option<String> = None;
     let mut through_page: Option<usize> = None;
     let mut through_scope: Option<String> = None;
+    let mut chapter: Option<usize> = None;
+    let mut section: Option<String> = None;
+    let mut pages: Option<String> = None;
     let mut against: Option<String> = None;
     let mut index = 0usize;
     while index < args.len() {
@@ -452,6 +448,33 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     return Err("`--through-page` requires a positive number".to_string());
                 }
                 through_page = Some(parsed);
+                index += 2;
+            }
+            "--chapter" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--chapter` requires a number".to_string())?;
+                chapter = Some(
+                    value
+                        .parse()
+                        .map_err(|_| "`--chapter` requires a number".to_string())?,
+                );
+                index += 2;
+            }
+            "--section" => {
+                section = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--section` requires a number".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--pages" => {
+                pages = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--pages` requires A-B".to_string())?
+                        .clone(),
+                );
                 index += 2;
             }
             "--through-scope" => {
@@ -527,6 +550,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         lexicon,
         through_page,
         through_scope,
+        chapter,
+        section,
+        pages,
         against,
     })
 }
@@ -550,6 +576,12 @@ fn parse_plan(
     aliases: &[(String, Vec<String>)],
 ) -> Result<Vec<Query>, String> {
     let lower = question.to_lowercase();
+    if lower.starts_with("confirm that ") || lower.starts_with("is it true that ") {
+        return Err(
+            "cannot confirm a compound claim; ask the relation (`who was possessed?`, `who died?`)"
+                .to_string(),
+        );
+    }
     let q_tokens = tokens(question);
     if q_tokens.iter().any(|token| {
         matches!(
@@ -903,6 +935,37 @@ fn resolve_path(dir: &Path, value: &str) -> PathBuf {
     }
 }
 
+fn discovery_args(options: &Options) -> Vec<String> {
+    let mut args = vec![
+        "--discover".to_string(),
+        options.document.clone(),
+        options.question().to_string(),
+    ];
+    if let Some(dir) = &options.cache_dir {
+        args.push("--cache-dir".to_string());
+        args.push(dir.clone());
+    }
+    if options.json {
+        args.push("--json".to_string());
+    }
+    if options.explain {
+        args.push("--explain".to_string());
+    }
+    if let Some(chapter) = options.chapter {
+        args.push("--chapter".to_string());
+        args.push(chapter.to_string());
+    }
+    if let Some(section) = &options.section {
+        args.push("--section".to_string());
+        args.push(section.clone());
+    }
+    if let Some(pages) = &options.pages {
+        args.push("--pages".to_string());
+        args.push(pages.clone());
+    }
+    args
+}
+
 fn ask_discover(args: &[String]) -> Result<u8, String> {
     let overview = args.iter().any(|arg| arg == "--overview");
     let positional: Vec<usize> = args
@@ -1054,6 +1117,9 @@ Options:
       --explain          Show profile, method, gate counts, refused candidates
       --discover         Delegate to no-profile document discovery (rheo-read)
       --overview         Show what the document holds and what can be asked
+      --chapter N        Ask only within detected chapter N (discovery)
+      --section N.M      Ask only within detected section N.M (discovery)
+      --pages A-B        Ask only within a page range (discovery)
   -p, --question Q       Ask another question in the same invocation
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)

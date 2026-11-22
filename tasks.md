@@ -376,6 +376,13 @@ Deferred, with triggers:
 - `ask --json` carries `status`, `reason`, and `rows` (`page`, `quote`, `id`,
   `proof`); `rows` is empty unless the status is `answer`. See `0072`.
 - `./rheo` is the short alias for `./rheo-llm`.
+- Chapter structure from standalone headings; `--chapter N` and `--pages A-B`
+  scope a question and the reply records the scope. See `0073`.
+- `scripts/agent-trial.py`: 15 calls, 43/43 citations verified, 0 false
+  confirmations; `confirm that` is refused (profile) or routed to yes/no
+  (discovery).
+- Yes/no compares slots, not names: `Did Agarves kill Stilgar?` is `unknown`
+  when Stilgar killed Agarves (`0074`).
 - The PDF text cache is keyed by path and size, written atomically, and capped
   at 1 GiB with oldest-first eviction (text -> ledger -> lexicon).
 
@@ -388,6 +395,17 @@ Deferred, with triggers:
 - Ten-question local-agent trial over one book, with false-confirmation probes.
 - Entity intent in discovery (`who is X`): the entity is known, the shape is
   not. Trigger: fired by `who is Bohr` on the scan trial row.
+
+## Next (ordered, 2026-11-22)
+
+1. **Yes/no slots** — done (`0074`).
+2. **Entity intent** — done: `who is X` and `what is X` with no definition answer
+   with type and mentions, or `unknown`.
+3. **Scope from the question** — done (`0075`): page, chapter, part, section
+   parsed from the question, intersected; flags are the override and a
+   disagreement refuses.
+4. **Comparison across scopes** — done (`0075`): two scopes and a comparison cue
+   produce `same`/`differs` by canonical set difference, with both citations.
 
 ## Definition of done
 

@@ -49,6 +49,15 @@ fn query_answers_without_a_profile() {
     assert!(query::ask("who was not possessed?", &index, &graph, &wordnet).is_err());
     assert!(query::ask("who ruled Arrakis?", &index, &graph, &wordnet).is_err());
 
+    let confirm = query::ask(
+        "Confirm that Stilgar killed Agarves.",
+        &index,
+        &graph,
+        &wordnet,
+    )
+    .expect("confirm");
+    assert!(confirm.starts_with("yes:"), "{confirm}");
+
     let yes = query::ask("Did Stilgar kill Agarves?", &index, &graph, &wordnet).expect("yes");
     assert!(yes.starts_with("yes:"), "{yes}");
     assert!(
@@ -58,6 +67,23 @@ fn query_answers_without_a_profile() {
 
     let no = query::ask("Did Stilgar kill Alia?", &index, &graph, &wordnet).expect("no");
     assert!(no.starts_with("unknown:"), "{no}");
+
+    // The reverse of a true claim is not true: slots, not names.
+    let reverse =
+        query::ask("Did Agarves kill Stilgar?", &index, &graph, &wordnet).expect("reverse");
+    assert!(reverse.starts_with("unknown:"), "{reverse}");
+    let confirm = query::ask(
+        "Confirm that Agarves killed Stilgar.",
+        &index,
+        &graph,
+        &wordnet,
+    )
+    .expect("confirm reverse");
+    assert!(confirm.starts_with("unknown:"), "{confirm}");
+
+    let passive =
+        query::ask("Was Agarves killed by Stilgar?", &index, &graph, &wordnet).expect("passive");
+    assert!(passive.starts_with("yes:"), "{passive}");
 
     let first = query::ask("Who killed first?", &index, &graph, &wordnet).expect("first");
     assert!(first.contains("first: p1"), "{first}");
@@ -125,6 +151,120 @@ fn counts_compose_with_exact_arithmetic() {
     // `how` and `many` are question words, not an event kind.
     let how = ask("how many dragons flew").expect("how many");
     assert!(how.contains("no attested fly event"), "{how}");
+}
+
+#[test]
+fn a_chapter_scope_limits_the_ledger() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("rheo-chapter-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    let text = "=== page 1 ===\nCHAPTER 1\nStilgar had killed Agarves.\n\u{c}=== page 2 ===\nCHAPTER 2\nJavid was killed by Stilgar.\n\u{c}=== page 3 ===\nCHAPTER 3\nNamri was killed by Stilgar.\n";
+    fs::write(dir.join("book.txt"), text).expect("text");
+    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let run = |extra: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"));
+        command
+            .arg("--ask")
+            .arg("--text")
+            .arg(dir.join("book.txt"))
+            .arg("--question")
+            .arg("how many kill events")
+            .arg("--roster")
+            .arg(dir.join("characters.tsv"))
+            .arg("--wordnet")
+            .arg(&wordnet_dir)
+            .arg("--cache")
+            .arg(dir.join("cache"))
+            .arg("--json")
+            .args(extra);
+        let output = command.output().expect("ask");
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("not json: {}", String::from_utf8_lossy(&output.stdout)));
+        (json, output.status.code())
+    };
+
+    let (all, code) = run(&[]);
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(all["count"], 3, "{all}");
+    assert_eq!(all["scope"], serde_json::Value::Null, "{all}");
+
+    let (second, code) = run(&["--chapter", "2"]);
+    assert_eq!(code, Some(0), "{second}");
+    assert_eq!(second["count"], 1, "{second}");
+    assert_eq!(second["scope"]["start"], 2, "{second}");
+    assert_eq!(second["rows"][0]["page"], 2, "{second}");
+
+    let (range, code) = run(&["--pages", "2-3"]);
+    assert_eq!(code, Some(0), "{range}");
+    assert_eq!(range["count"], 2, "{range}");
+
+    let (missing, code) = run(&["--chapter", "9"]);
+    assert_eq!(code, Some(1), "{missing}");
+    assert_eq!(missing["status"], "refused", "{missing}");
+    assert_eq!(
+        missing["rows"].as_array().map(Vec::len),
+        Some(0),
+        "{missing}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn scope_cues_in_the_question_and_a_comparison() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("rheo-scope-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    let text = "=== page 1 ===\nCHAPTER 1\nStilgar had killed Agarves.\n\u{c}=== page 2 ===\nCHAPTER 2\nJavid was killed by Stilgar.\n\u{c}=== page 3 ===\nCHAPTER 3\nNamri was killed by Stilgar.\n";
+    fs::write(dir.join("book.txt"), text).expect("text");
+    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let run = |question: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rheo-read"))
+            .arg("--ask")
+            .arg("--text")
+            .arg(dir.join("book.txt"))
+            .arg("--question")
+            .arg(question)
+            .arg("--roster")
+            .arg(dir.join("characters.tsv"))
+            .arg("--wordnet")
+            .arg(&wordnet_dir)
+            .arg("--cache")
+            .arg(dir.join("cache"))
+            .arg("--json")
+            .output()
+            .expect("ask");
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("not json: {}", String::from_utf8_lossy(&output.stdout)));
+        (json, output.status.code())
+    };
+
+    let (scoped, code) = run("how many kill events in chapter 2");
+    assert_eq!(code, Some(0), "{scoped}");
+    assert_eq!(scoped["count"], 1, "{scoped}");
+    assert_eq!(scoped["scope"]["label"], "chapter 2", "{scoped}");
+
+    let (diff, code) = run("do the kill events in chapter 1 remain the same in chapter 3");
+    assert_eq!(code, Some(0), "{diff}");
+    assert_eq!(diff["comparison"]["same"], false, "{diff}");
+    assert_eq!(diff["comparison"]["shared"], 0, "{diff}");
+
+    let (same, code) = run("do the kill events in chapter 1 remain the same in chapter 1");
+    assert_eq!(code, Some(0), "{same}");
+    assert_eq!(same["comparison"]["same"], true, "{same}");
+    assert_eq!(same["comparison"]["shared"], 1, "{same}");
+
+    let (missing, code) = run("how many kill events in chapter 9");
+    assert_eq!(code, Some(1), "{missing}");
+    assert_eq!(missing["status"], "refused", "{missing}");
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]

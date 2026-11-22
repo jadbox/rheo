@@ -202,12 +202,22 @@ pub fn display(index: &IndexReport, id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-pub fn find_entities(tokens: &[String], aliases: &[(String, Vec<String>)]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
+/// Every entity named in the question, with the first position it occupies.
+pub fn entity_mentions(
+    tokens: &[String],
+    aliases: &[(String, Vec<String>)],
+) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
     for index in 0..tokens.len() {
+        let mut found = BTreeSet::new();
         for (id, alias) in aliases {
             if tokens[index..].starts_with(alias) {
-                out.insert(id.clone());
+                found.insert(id.clone());
+            }
+        }
+        for id in found {
+            if !out.iter().any(|(seen, _)| seen == &id) {
+                out.push((id, index));
             }
         }
     }
