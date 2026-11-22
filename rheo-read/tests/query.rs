@@ -69,6 +69,72 @@ fn query_answers_without_a_profile() {
     let _ = fs::remove_dir_all(dir);
 }
 
+const COUNT_TEXT: &str = "=== page 1 ===\nStilgar had killed Agarves.\n=== page 2 ===\nJavid was killed by Stilgar.\n=== page 3 ===\nNamri was killed by Stilgar.\n=== page 4 ===\nAlia was possessed by Baron Harkonnen.\n";
+const COUNT_ROSTER: &str = "stilgar\tStilgar\tStilgar\nagarves\tAgarves\tAgarves\njavid\tJavid\tJavid\nnamri\tNamri\tNamri\nalia\tAlia\tAlia\nbaron_harkonnen\tBaron Harkonnen\tBaron Harkonnen|Baron\n";
+
+fn count_corpus() -> Option<(index::IndexReport, graph::GraphReport, WordNet)> {
+    let wordnet_dir = wordnet_dir()?;
+    let dir = std::env::temp_dir().join(format!("rheo-count-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
+    let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
+    let index = index::build(COUNT_TEXT, Some(&roster));
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let graph = graph::build(COUNT_TEXT, &index, &wordnet);
+    let _ = fs::remove_dir_all(dir);
+    Some((index, graph, wordnet))
+}
+
+#[test]
+fn counts_compose_with_exact_arithmetic() {
+    let Some((index, graph, wordnet)) = count_corpus() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let ask = |question: &str| query::ask(question, &index, &graph, &wordnet);
+
+    let count = ask("how many kill events").expect("count");
+    assert!(count.contains("count: 3"), "{count}");
+
+    let halved = ask("how many kill events divided by two").expect("divided");
+    assert!(halved.contains("value: 3 / 2 = 3/2"), "{halved}");
+    assert!(halved.contains("  - e_kill"), "{halved}");
+
+    let doubled = ask("how many kill events times two").expect("times");
+    assert!(doubled.contains("value: 3 × 2 = 6"), "{doubled}");
+
+    assert!(ask("how many kill events divided by zero").is_err());
+
+    let unknown = ask("how many fly events divided by two").expect("unknown");
+    assert!(unknown.starts_with("unknown:"), "{unknown}");
+    assert!(!unknown.contains("value:"), "{unknown}");
+}
+
+#[test]
+fn thresholds_compare_against_attested_counts() {
+    let Some((index, graph, wordnet)) = count_corpus() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let ask = |question: &str| query::ask(question, &index, &graph, &wordnet);
+
+    let over = ask("did more than 2 kill events happen").expect("over");
+    assert!(
+        over.contains("attested: 3") && over.contains("verdict: yes"),
+        "{over}"
+    );
+
+    let under = ask("did more than 100 kill events happen").expect("under");
+    assert!(
+        under.contains("compare: 3 > 100") && under.contains("verdict: no"),
+        "{under}"
+    );
+
+    let least = ask("did at least 3 kill events happen").expect("least");
+    assert!(least.contains("verdict: yes"), "{least}");
+}
+
 #[test]
 fn dune_questions_get_cited_answers_without_a_profile() {
     let Some(wordnet_dir) = wordnet_dir() else {

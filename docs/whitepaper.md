@@ -304,7 +304,10 @@ Rules:
   is declared `closed`; a negative literal reads only completed lower strata.
   A strong negative fact (`!p(...)`) is explicit evidence and needs no closure.
 - **No equality, no aggregates, no defaults** in v0.1. Aliases are a union-find
-  over terms, not equality axioms.
+  over terms, not equality axioms. A count is not an aggregate: the query
+  compiler may count admitted events and apply exact rational arithmetic to
+  that count, but the number never enters a rule, a fact, or the ledger. The
+  answer keeps the counted rows as its proof.
 - **Aliases are term-level.** `alias @src("...") a b.` merges ground constants;
   predicates, arities, variables, and negated atoms are refused.
 - **Every fact and rule has a span.** A clause without a span is refused.

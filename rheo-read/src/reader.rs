@@ -456,23 +456,37 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
 }
 
 pub(crate) fn tokenize(text: &str) -> Vec<String> {
+    split_words(text)
+        .into_iter()
+        .map(|word| word.to_lowercase())
+        .collect()
+}
+
+/// One rule for word boundaries: alphanumeric plus `'`, everything else splits.
+/// Case is preserved; `tokenize` is the lowercase view.
+pub(crate) fn split_words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {
         let ch = if ch == '’' { '\'' } else { ch };
         if ch.is_alphanumeric() || ch == '\'' {
-            for lower in ch.to_lowercase() {
-                current.push(lower);
-            }
+            current.push(ch);
         } else if !current.is_empty() {
-            out.push(current.trim_matches('\'').to_string());
+            push_word(&mut out, &current);
             current.clear();
         }
     }
     if !current.is_empty() {
-        out.push(current.trim_matches('\'').to_string());
+        push_word(&mut out, &current);
     }
-    out.into_iter().filter(|token| !token.is_empty()).collect()
+    out
+}
+
+fn push_word(out: &mut Vec<String>, word: &str) {
+    let word = word.trim_matches('\'');
+    if !word.is_empty() {
+        out.push(word.to_string());
+    }
 }
 
 pub(crate) fn stopword(word: &str) -> bool {

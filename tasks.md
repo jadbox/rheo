@@ -335,6 +335,26 @@ Deferred, with triggers:
 These are quality and UX expansions, not blockers for the target ledger. They
 resume when a measured miss on the target or a second book requires them.
 
+## Arithmetic over counts (done, 2026-11-21)
+
+A number is a presentation of a proven count, never a ledger fact. The query
+compiler counts admitted events, then applies exact `i128` rational arithmetic
+(`divided by`, `times`, `plus`, `minus`) or a threshold (`more than`,
+`less`/`fewer than`, `at least`, `at most`, `exactly`). Every answer keeps the
+counted rows as its proof. Absence stays `Unknown`: a null count never becomes
+`0/2`. Division by zero refuses. `--json` carries `count`, `value`, `threshold`,
+and `notes` as fields, not inside the answer text.
+
+Deferred, with triggers:
+
+- Count − count (`how many more X than Y`) — trigger: a question needing two
+  independent counts in one answer.
+- Group threshold (`how many X had more than N Y`) — the per-entity grouping
+  already exists in `aggregate`; it needs question-gold before the phrasing is
+  guessed.
+- Units and rates (`10 miles in an hour`) — trigger: a corpus with attested
+  units. `corpora/text` has none, and two extractions are broken stubs.
+
 ## Definition of done
 
 A user can ask `who`, `did`, `and`, `first`, `how many`, and `most` questions over

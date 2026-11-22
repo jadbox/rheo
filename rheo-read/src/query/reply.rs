@@ -1,0 +1,311 @@
+//! The reply type: one verdict, two projections.
+//!
+//! `Display` is the transcript the terminal prints; the fields are what the
+//! front-end serialises. The two are projections of one value, so they cannot
+//! drift apart.
+
+use crate::query::numeric::{Compare, Fraction};
+use std::fmt;
+
+// ---------------------------------------------------------------- reply type
+
+pub struct Reply {
+    pub question: String,
+    pub verdict: Verdict,
+    pub notes: Vec<String>,
+}
+
+impl Reply {
+    pub(super) fn new(question: &str, verdict: Verdict) -> Self {
+        Self {
+            question: question.to_string(),
+            verdict,
+            notes: Vec::new(),
+        }
+    }
+
+    pub fn unknown(question: &str, reason: impl Into<String>) -> Self {
+        Self::new(question, Verdict::Unknown(reason.into()))
+    }
+
+    pub fn refused(question: &str, reason: impl Into<String>) -> Self {
+        Self::new(question, Verdict::Refused(reason.into()))
+    }
+
+    /// The exact arithmetic behind a count, when the question asked for it.
+    pub fn value(&self) -> Option<&Value> {
+        match &self.verdict {
+            Verdict::Count { value, .. } => value.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// `(compare, limit, attested)` for a threshold question.
+    pub fn threshold(&self) -> Option<(Compare, u128, u128)> {
+        match &self.verdict {
+            Verdict::Threshold {
+                attested,
+                compare,
+                limit,
+                ..
+            } => Some((*compare, *limit, *attested)),
+            _ => None,
+        }
+    }
+}
+
+pub enum Verdict {
+    /// A yes/no question matched a witness event.
+    Witness(Witness),
+    /// A definition lookup, keyed by term.
+    Definition {
+        term: String,
+        claims: Vec<Definition>,
+    },
+    /// The earliest page with a witness.
+    First { page: usize, rows: Vec<Row> },
+    /// Entity rows, optionally narrowed to an intersection.
+    Entities {
+        plan: Vec<String>,
+        rows: Vec<EntityRow>,
+        both: Option<Vec<String>>,
+    },
+    /// A count, optionally after exact arithmetic.
+    Count {
+        count: u128,
+        value: Option<Value>,
+        rows: Vec<Row>,
+    },
+    /// A comparison against a count.
+    Threshold {
+        attested: u128,
+        compare: Compare,
+        limit: u128,
+        rows: Vec<Row>,
+    },
+    /// The largest or smallest per-entity group.
+    Most {
+        count: usize,
+        groups: Vec<Group>,
+        tie: bool,
+    },
+    /// No answer, with the reason.
+    Unknown(String),
+    /// The question is outside the fragment: negation, division by zero,
+    /// an ambiguous entity. Not the same as `Unknown`: the ledger is not
+    /// silent, the question is malformed.
+    Refused(String),
+}
+
+impl Verdict {
+    /// The yes/no and unknown shapes report alone; every other shape opens
+    /// with the question it is answering.
+    fn headed(&self) -> bool {
+        !matches!(
+            self,
+            Verdict::Witness(_) | Verdict::Unknown(_) | Verdict::Refused(_)
+        )
+    }
+
+    pub fn status(&self) -> &'static str {
+        match self {
+            Verdict::Unknown(_) => "unknown",
+            Verdict::Refused(_) => "refused",
+            _ => "answer",
+        }
+    }
+
+    pub fn is_failure(&self) -> bool {
+        matches!(self, Verdict::Unknown(_) | Verdict::Refused(_))
+    }
+
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Verdict::Unknown(_))
+    }
+    /// The count a numeric answer is built on, for machine readers.
+    pub fn count(&self) -> Option<u128> {
+        match self {
+            Verdict::Count { count, .. } => Some(*count),
+            Verdict::Threshold { attested, .. } => Some(*attested),
+            Verdict::Most { count, .. } => Some(*count as u128),
+            _ => None,
+        }
+    }
+}
+
+pub struct Witness {
+    pub kind: String,
+    pub page: usize,
+    pub sentence: String,
+    pub proof: String,
+    pub roles: Vec<(String, String)>,
+}
+
+pub struct Definition {
+    pub page: usize,
+    pub sentence: String,
+    pub subject: String,
+    pub object: String,
+}
+
+pub struct Row {
+    pub label: String,
+    pub page: usize,
+    pub sentence: String,
+    pub proof: Option<String>,
+}
+
+/// A count after arithmetic: the expression as asked, the exact result.
+pub struct Value {
+    pub expression: String,
+    pub fraction: Fraction,
+}
+
+pub struct EntityRow {
+    pub label: String,
+    pub page: usize,
+    pub sentence: String,
+    pub roles: Vec<(String, String)>,
+    pub proof: String,
+}
+
+pub struct Group {
+    pub label: String,
+    pub page: usize,
+    pub proofs: Vec<(String, usize)>,
+}
+
+impl fmt::Display for Reply {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.verdict.headed() {
+            writeln!(formatter, "question: {}", self.question)?;
+        }
+        write!(formatter, "{}", self.verdict)?;
+        for note in &self.notes {
+            writeln!(formatter, "note: {note}")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Verdict {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Verdict::Witness(witness) => {
+                writeln!(
+                    formatter,
+                    "yes: {} — p{} — \"{}\"",
+                    witness.kind, witness.page, witness.sentence
+                )?;
+                writeln!(formatter, "  proof: {}", witness.proof)?;
+                writeln!(formatter, "  roles: {}", joined(&witness.roles))
+            }
+            Verdict::Definition { claims, .. } => {
+                for claim in claims {
+                    writeln!(formatter, "  - p{} — \"{}\"", claim.page, claim.sentence)?;
+                    writeln!(
+                        formatter,
+                        "    definition: {} = {}",
+                        claim.subject, claim.object
+                    )?;
+                }
+                Ok(())
+            }
+            Verdict::First { page, rows } => {
+                writeln!(formatter, "first: p{page}")?;
+                write_rows(formatter, rows)
+            }
+            Verdict::Entities { plan, rows, both } => {
+                writeln!(formatter, "plan: {}", plan.join(" + "))?;
+                writeln!(formatter)?;
+                for row in rows {
+                    writeln!(
+                        formatter,
+                        "  - {} — p{} — \"{}\" [{}]",
+                        row.label,
+                        row.page,
+                        row.sentence,
+                        joined(&row.roles)
+                    )?;
+                    writeln!(formatter, "    proof: {}", row.proof)?;
+                }
+                if let Some(both) = both {
+                    writeln!(formatter)?;
+                    writeln!(formatter, "in both: {}", both.join(", "))?;
+                }
+                Ok(())
+            }
+            Verdict::Count { count, value, rows } => {
+                writeln!(formatter, "count: {count}")?;
+                if let Some(value) = value {
+                    writeln!(
+                        formatter,
+                        "value: {} = {}",
+                        value.expression, value.fraction
+                    )?;
+                }
+                write_rows(formatter, rows)
+            }
+            Verdict::Threshold {
+                attested,
+                compare,
+                limit,
+                rows,
+            } => {
+                writeln!(formatter, "attested: {attested}")?;
+                writeln!(formatter, "compare: {attested} {compare} {limit}")?;
+                writeln!(
+                    formatter,
+                    "verdict: {}",
+                    if compare.holds(*attested, *limit) {
+                        "yes"
+                    } else {
+                        "no"
+                    }
+                )?;
+                write_rows(formatter, rows)
+            }
+            Verdict::Most { count, groups, tie } => {
+                writeln!(formatter, "count: {count}")?;
+                for group in groups {
+                    writeln!(
+                        formatter,
+                        "  - {} — {count} event(s) — p{}",
+                        group.label, group.page
+                    )?;
+                    for (proof, page) in &group.proofs {
+                        writeln!(formatter, "    proof: {proof} — p{page}")?;
+                    }
+                }
+                if *tie {
+                    writeln!(formatter, "ties: reported, not broken")?;
+                }
+                Ok(())
+            }
+            Verdict::Unknown(reason) => writeln!(formatter, "unknown: {reason}"),
+            Verdict::Refused(reason) => writeln!(formatter, "refused: {reason}"),
+        }
+    }
+}
+
+fn write_rows(formatter: &mut fmt::Formatter<'_>, rows: &[Row]) -> fmt::Result {
+    for row in rows {
+        writeln!(
+            formatter,
+            "  - {} — p{} — \"{}\"",
+            row.label, row.page, row.sentence
+        )?;
+        if let Some(proof) = &row.proof {
+            writeln!(formatter, "    proof: {proof}")?;
+        }
+    }
+    Ok(())
+}
+
+fn joined(pairs: &[(String, String)]) -> String {
+    pairs
+        .iter()
+        .map(|(role, entity)| format!("{role}={entity}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}

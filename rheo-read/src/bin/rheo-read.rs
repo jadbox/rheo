@@ -254,7 +254,7 @@ fn run() -> Result<ExitCode, String> {
         let cache_path = cache_dir.join(format!(
             "{document_hash:016x}-{roster_hash:016x}-{nlp_hash}-index-v1-{question_hash:016x}.txt"
         ));
-        if let Ok(answer) = std::fs::read_to_string(&cache_path) {
+        if !json_mode && let Ok(answer) = std::fs::read_to_string(&cache_path) {
             if explain_mode {
                 eprintln!("explain: answer cache {}", cache_path.display());
             }
@@ -315,14 +315,17 @@ fn run() -> Result<ExitCode, String> {
             graph.write(&ledger_dir)?;
             (report, graph)
         };
-        let answer = match query::ask(&question, &report, &graph, &wordnet) {
-            Ok(answer) => answer,
-            Err(message) => format!("unknown: {message}\n"),
+        let reply = match query::reply(&question, &report, &graph, &wordnet) {
+            Ok(reply) => reply,
+            Err(message) => query::Reply::refused(&question, message),
         };
-        if let Some(parent) = cache_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        let answer = reply.to_string();
+        if !json_mode {
+            if let Some(parent) = cache_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&cache_path, &answer);
         }
-        let _ = std::fs::write(&cache_path, &answer);
         if explain_mode {
             eprintln!("explain: {}", report.summary());
             eprintln!("explain: {}", graph.summary());
@@ -330,27 +333,36 @@ fn run() -> Result<ExitCode, String> {
             eprintln!("explain: plan/proof is in the answer");
         }
         if json_mode {
-            let status = if answer.starts_with("unknown:") {
-                "unknown"
-            } else {
-                "answer"
-            };
-            println!(
-                "{}",
-                serde_json::json!({
-                    "question": question,
-                    "status": status,
-                    "answer": answer,
-                    "document_hash": format!("{:016x}", document_hash),
-                    "roster": roster_hash != 0,
-                    "nlp": nlp_mode,
-                    "cached": false,
-                })
-            );
+            let mut fields = serde_json::json!({
+                "question": question,
+                "status": reply.verdict.status(),
+                "answer": answer,
+                "count": reply.verdict.count(),
+                "notes": reply.notes,
+                "document_hash": format!("{:016x}", document_hash),
+                "roster": roster_hash != 0,
+                "nlp": nlp_mode,
+                "cached": false,
+            });
+            if let Some(value) = reply.value() {
+                fields["value"] = serde_json::json!({
+                    "expression": value.expression,
+                    "num": value.fraction.num(),
+                    "den": value.fraction.den(),
+                });
+            }
+            if let Some((compare, limit, attested)) = reply.threshold() {
+                fields["threshold"] = serde_json::json!({
+                    "compare": compare.to_string(),
+                    "limit": limit,
+                    "holds": compare.holds(attested, limit),
+                });
+            }
+            println!("{fields}");
         } else {
             print!("{answer}");
         }
-        if answer.starts_with("unknown:") {
+        if reply.verdict.is_failure() {
             return Ok(ExitCode::from(1));
         }
         return Ok(ExitCode::SUCCESS);
