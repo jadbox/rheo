@@ -20,7 +20,7 @@ match, closure, temporal profile, later activity, boundary. Counterfactuals are
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Plan state:** 350 tests, strict-green. All five items are done or explicitly
+**Plan state:** 352 tests, strict-green. All five items are done or explicitly
 deferred; the working tree is clean. Daily path and agent contract done (`0067`,
 `0072`); structure and scope done (`0073`, `0075`); kind admission done
 (`0076`); qualifications done (`0077`); QA pass done (`0078`).
@@ -51,7 +51,7 @@ deferred; the working tree is clean. Daily path and agent contract done (`0067`,
    so this stays deferred.
 
 5. **QA pass over useful user queries** — fiction and non-fiction, varying
-   complexity. *Done:* 37 queries over Dune, the HTML5 Cookbook, the Rust Book,
+   complexity. *Done:* 39 queries over Dune, the HTML5 Cookbook, the Rust Book,
    and the Bohm/Hiley scan; ledger in
    [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md). No
    unsatisfied reasonable query. Fixed: copula definitions, passages for a

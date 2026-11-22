@@ -661,6 +661,10 @@ impl PlanRefusal {
     }
 }
 
+fn q_tokens_early(question: &str) -> Vec<String> {
+    tokens(question)
+}
+
 fn parse_plan(
     profile: &Profile,
     question: &str,
@@ -678,6 +682,19 @@ fn parse_plan(
         // The profile has no author relation; the general reader refuses too.
         return Err(PlanRefusal::fallback(
             "the question is about the document itself",
+        ));
+    }
+    // The profile has no exact arithmetic or ranking shape; the general
+    // reader does, and its count is over the same declared kinds.
+    let numeric_or_ranking = q_tokens_early(question)
+        .iter()
+        .any(|token| matches!(token.as_str(), "most" | "least"))
+        || ["divided by", "multiplied by", "times", "plus", "minus"]
+            .iter()
+            .any(|cue| lower.contains(cue));
+    if numeric_or_ranking {
+        return Err(PlanRefusal::fallback(
+            "the profile has no arithmetic or ranking shape",
         ));
     }
     if let Some(name) = foreign_name(question, profile, aliases) {

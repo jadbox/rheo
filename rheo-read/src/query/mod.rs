@@ -406,6 +406,14 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     if lower.contains(" first") {
         return Shape::First;
     }
+    // Superlative before entity: `who is possessed most?` asks for a ranking,
+    // not an entity's mentions.
+    if tokens
+        .iter()
+        .any(|token| matches!(token.as_str(), "most" | "least"))
+    {
+        return Shape::Aggregate;
+    }
     if ["who is ", "who was ", "who are ", "who were "]
         .iter()
         .any(|prefix| lower.starts_with(prefix))
@@ -421,11 +429,7 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     if lower.starts_with("what is ") || lower.starts_with("what are ") {
         return Shape::Definition;
     }
-    if count
-        || tokens
-            .iter()
-            .any(|token| matches!(token.as_str(), "most" | "least"))
-    {
+    if count {
         return Shape::Aggregate;
     }
     Shape::Intersection

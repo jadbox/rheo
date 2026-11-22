@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-11-22).
 **Context:** the four qualification items worked on their fixtures. A user does
-not ask the fixture. This pass ran 37 natural questions over a novel, a
+not ask the fixture. This pass ran 39 natural questions over a novel, a
 technical book, a physics scan, and a philosophy text, and fixed the shapes
 that answered wrongly or refused what the document attests.
 
@@ -50,6 +50,8 @@ Every row was checked against the page text by hand.
 | HTML5 | what is a canvas? | A — passages |
 | HTML5 | how do I use canvas? | U/A — `I` is a pronoun, not a foreign entity |
 | Rust | what is a closure? | A — plural copula, "anonymous functions" |
+| Dune | who is possessed most? | A — Alia, 1 event |
+| Dune | how many kill events divided by two? | A — 1/2 exact |
 
 No unsatisfied reasonable query remains. The two `U` rows that are not a shape
 limit (`chapter 5` has no admitted use event; `who wrote the HTML5 Cookbook`
@@ -106,8 +108,11 @@ same test.
 
 **Profile fallback.** A profile has only entity and relation shapes. `who is
 Alia?`, `what is a kwisatz haderach`, and `how many say events` now fall back to
-discovery instead of printing the profile's capability list. Gate: the profile
-fixture in `tests/ask.rs` answers `who is Alia?` and never prints `can answer:`.
+discovery instead of printing the profile's capability list. Arithmetic and a
+superlative (`who is possessed most?`, `... divided by two`) are also
+discovery's shapes: the profile has no exact numeric or ranking form. Gate: the
+profile fixture in `tests/ask.rs` answers `who is Alia?` and a profile
+arithmetic or superlative question, and never prints `can answer:`.
 
 **A misread role falls back.** A death relation has no agent role.
 `how many people did Stilgar kill?` was read as "Stilgar died" (count 0). When

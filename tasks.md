@@ -6,7 +6,7 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active item. 350 tests, strict-green; daily 25/25; agent
+**Plan state:** no active item. 352 tests, strict-green; daily 25/25; agent
 27/27 citations, 0 false confirmations. The five items of the recurrence and
 closure ledger are done or explicitly deferred.
 
@@ -24,7 +24,7 @@ closure ledger are done or explicitly deferred.
 ## Done
 
 - Closure on term answers, later activity on both paths, temporal profile from
-  the schema, and a 37-query QA ledger over four documents (`0077`, `0078`).
+  the schema, and a 39-query QA ledger over four documents (`0077`, `0078`).
 - Document reference is a no-op; a foreign document refuses; a profile falls
   back to discovery for a shape it cannot express.
 - LLM tool contract: [`rheo.tools.md`](./rheo.tools.md).

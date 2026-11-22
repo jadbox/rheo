@@ -75,6 +75,30 @@ fn profile_falls_back_to_discovery_for_other_shapes() {
 }
 
 #[test]
+fn profile_arithmetic_and_ranking_fall_back() {
+    // The profile has no numeric or ranking shape. It must not silently
+    // ignore the operator and print its death table; the general reader
+    // answers (or refuses the unattested kind).
+    let (output, dir) = ask("ranking", "who did Alia kill most?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("explicit deaths"), "{stdout}");
+    assert!(
+        stdout.contains("unknown:") || stdout.contains("event(s)"),
+        "{stdout}"
+    );
+
+    let (output, dir2) = ask("arith", "how many did Alia kill divided by two?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("explicit deaths"), "{stdout}");
+    assert!(
+        stdout.contains("unknown:") || stdout.contains("value:"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(dir);
+    let _ = fs::remove_dir_all(dir2);
+}
+
+#[test]
 fn an_active_kill_is_not_read_as_a_death() {
     // The death relation has no agent role. A subject that is not a death
     // patient must not be reported as one: `Ghanima kill` is not `Ghanima
