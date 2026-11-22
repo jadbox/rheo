@@ -5,7 +5,9 @@
 [`docs/brainstorming/2026-11-22-next-level.md`](./docs/brainstorming/2026-11-22-next-level.md),
 [`docs/decisions/0072-agent-json.md`](./docs/decisions/0072-agent-json.md),
 [`0073`](./docs/decisions/0073-document-structure.md),
-[`0076`](./docs/decisions/0076-kind-admission.md).
+[`0076`](./docs/decisions/0076-kind-admission.md),
+[`0077`](./docs/decisions/0077-answer-qualifications.md),
+[`0078`](./docs/decisions/0078-qa-pass.md).
 
 **Goal.** An answer states the conditions under which it is **complete**, for
 any kind of fact — not only death. The answer carries five qualifications:
@@ -18,9 +20,10 @@ match, closure, temporal profile, later activity, boundary. Counterfactuals are
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Plan state:** 348 tests, strict-green. QA pass complete (`0078`). Daily path and agent contract done
-(`0067`, `0072`); structure and scope done (`0073`, `0075`); kind admission done
-(`0076`). The document-reference refusal is implemented, uncommitted.
+**Plan state:** 348 tests, strict-green. All five items are done or explicitly
+deferred; the working tree is clean. Daily path and agent contract done (`0067`,
+`0072`); structure and scope done (`0073`, `0075`); kind admission done
+(`0076`); qualifications done (`0077`); QA pass done (`0078`).
 
 ## Order
 
