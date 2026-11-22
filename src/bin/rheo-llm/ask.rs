@@ -44,6 +44,7 @@ struct Options {
     lexicon: Option<String>,
     through_page: Option<usize>,
     through_scope: Option<String>,
+    as_of: Option<usize>,
     chapter: Option<usize>,
     section: Option<String>,
     pages: Option<String>,
@@ -132,6 +133,8 @@ struct Relation {
     label: String,
     cues: BTreeSet<String>,
     roles: Vec<String>,
+    /// A state relation (alive/dead) is a timeline, not a punctual event.
+    state: bool,
     /// Cues that take an agent when they are the active verb. A relation with
     /// no agent role cannot bind them; the question falls back to discovery.
     agent_cues: BTreeSet<String>,
@@ -231,6 +234,11 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     // Structure scopes are a discovery feature; a profile that matched still
     // routes here when a chapter, section, page range, or comparison is asked
     // for — including when the scope is only in the question.
+    if options.as_of.is_some()
+        && (options.chapter.is_some() || options.section.is_some() || options.pages.is_some())
+    {
+        return Err("`--as-of` with a chapter, section, or page-range flag is not supported; use a page cue".to_string());
+    }
     if options.chapter.is_some()
         || options.section.is_some()
         || options.pages.is_some()
@@ -240,6 +248,9 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         return ask_discover(&discovery_args(options));
     }
     let Some(profile) = load_profile(options.profile.as_deref(), &title)? else {
+        if options.as_of.is_some() {
+            return Err("`--as-of` requires a profile with a state relation".to_string());
+        }
         eprintln!("no profile matched; using discovery");
         return ask_discover(&discovery_args(options));
     };
@@ -280,6 +291,16 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         .and_then(|scenes| scene_for_page(scenes, end_page))
         .map(|scene| scene.id.clone());
 
+    if let Some(page) = options.as_of {
+        if page > last_page {
+            return Err(format!(
+                "`--as-of {page}` is beyond the document's last page {last_page}"
+            ));
+        }
+        if !profile.relations.iter().any(|relation| relation.state) {
+            return Err("`--as-of` requires a profile with a state relation".to_string());
+        }
+    }
     let queries = match parse_plan(&profile, options.question(), &alias_index) {
         Ok(queries) => queries,
         Err(refusal) if refusal.fallback => {
@@ -287,6 +308,17 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         }
         Err(refusal) => return Ok(refuse(options, &refusal.message)),
     };
+    if options.as_of.is_some()
+        && !queries.iter().any(|query| match query {
+            Query::Relation(query) => profile
+                .relations
+                .iter()
+                .any(|relation| relation.id == query.relation && relation.state),
+            Query::Entities => false,
+        })
+    {
+        return Err("`--as-of` requires a state question (alive/dead)".to_string());
+    }
     let wants_entities = queries.iter().any(|query| matches!(query, Query::Entities));
     let event_types: Vec<String> = queries
         .iter()
@@ -482,6 +514,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut lexicon: Option<String> = None;
     let mut through_page: Option<usize> = None;
     let mut through_scope: Option<String> = None;
+    let mut as_of: Option<usize> = None;
     let mut chapter: Option<usize> = None;
     let mut section: Option<String> = None;
     let mut pages: Option<String> = None;
@@ -537,6 +570,19 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     return Err("`--through-page` requires a positive number".to_string());
                 }
                 through_page = Some(parsed);
+                index += 2;
+            }
+            "--as-of" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--as-of` requires a page number".to_string())?;
+                let parsed: usize = value
+                    .parse()
+                    .map_err(|_| "`--as-of` requires a positive number".to_string())?;
+                if parsed == 0 {
+                    return Err("`--as-of` requires a positive number".to_string());
+                }
+                as_of = Some(parsed);
                 index += 2;
             }
             "--chapter" => {
@@ -639,6 +685,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         lexicon,
         through_page,
         through_scope,
+        as_of,
         chapter,
         section,
         pages,
@@ -966,7 +1013,11 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                     .filter(|phrase| !phrase.is_empty())
                     .collect();
             }
-            Some("relation") if fields.len() == 5 || fields.len() == 6 => {
+            Some(key)
+                if (key == "relation" || key == "state")
+                    && (fields.len() == 5 || fields.len() == 6) =>
+            {
+                let state = key == "state";
                 let id = fields[1].trim();
                 let label = fields[2].trim();
                 let roles = fields[4]
@@ -1019,6 +1070,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                     label: label.to_string(),
                     cues,
                     roles,
+                    state,
                     agent_cues,
                 });
             }
@@ -1245,6 +1297,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--limit",
     "--through-page",
     "--through-scope",
+    "--as-of",
     "--profile",
     "--against",
 ];
@@ -1412,6 +1465,7 @@ Options:
       --limit N          Entity proxy size (default: profile limit)
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
+      --as-of N          Answer a state relation at page N (alive/dead)
       --json             Machine-readable answer: status, reason, rows
       --explain          Show profile, method, gate counts, refused candidates
       --discover         Delegate to no-profile document discovery (rheo-read)
@@ -2829,6 +2883,86 @@ fn later_activity(
     out
 }
 
+/// A state relation at `--as-of`: the latest state event per entity across all
+/// state relations. A tie on the same page is ambiguous and is dropped.
+fn selected_state<'a>(
+    rows: &'a [EventRow],
+    query: &RelationQuery,
+    as_of: usize,
+    states: &BTreeSet<String>,
+) -> Vec<&'a EventRow> {
+    let mut latest: BTreeMap<String, (&'a EventRow, bool)> = BTreeMap::new();
+    for row in rows
+        .iter()
+        .filter(|row| row.page <= as_of && states.contains(&row.event))
+    {
+        let Some(entity) = row.roles.get(&query.role) else {
+            continue;
+        };
+        match latest.get_mut(entity) {
+            None => {
+                latest.insert(entity.clone(), (row, false));
+            }
+            Some((current, ambiguous)) => {
+                if row.page > current.page {
+                    *current = row;
+                    *ambiguous = false;
+                } else if row.page == current.page && row.event != current.event {
+                    *ambiguous = true;
+                }
+            }
+        }
+    }
+    let mut out: Vec<&'a EventRow> = latest
+        .into_values()
+        .filter(|(row, ambiguous)| !*ambiguous && row.event == query.relation)
+        .map(|(row, _)| row)
+        .collect();
+    out.sort_by(|left, right| {
+        left.page
+            .cmp(&right.page)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    out
+}
+
+fn selected_query<'a>(
+    event_rows: &'a [EventRow],
+    later_rows: &'a [EventRow],
+    query: &RelationQuery,
+    scope: &Scope,
+    as_of: Option<usize>,
+    states: &BTreeSet<String>,
+) -> Vec<&'a EventRow> {
+    match as_of {
+        Some(page) if states.contains(&query.relation) => {
+            selected_state(later_rows, query, page, states)
+        }
+        _ => selected_events(event_rows, query, scope),
+    }
+}
+
+/// The interval of the current state: its event page to the page before the
+/// next state event of the same entity, or open.
+fn state_interval(
+    rows: &[EventRow],
+    entity: &str,
+    as_of: usize,
+    states: &BTreeSet<String>,
+    role: &str,
+) -> Option<(usize, Option<usize>)> {
+    let mut events: Vec<&EventRow> = rows
+        .iter()
+        .filter(|row| {
+            states.contains(&row.event) && row.roles.get(role).map(String::as_str) == Some(entity)
+        })
+        .collect();
+    events.sort_by_key(|row| row.page);
+    let current = events.iter().rev().find(|row| row.page <= as_of)?;
+    let next = events.iter().find(|row| row.page > current.page);
+    Some((current.page, next.map(|row| row.page.saturating_sub(1))))
+}
+
 fn selected_events<'a>(
     rows: &'a [EventRow],
     query: &RelationQuery,
@@ -2859,6 +2993,13 @@ fn print_text(answer: &Answer<'_>) {
     let later_rows = answer.later_rows;
     let candidates = answer.candidates;
     let scope = answer.scope;
+    let state_set: BTreeSet<String> = profile
+        .relations
+        .iter()
+        .filter(|relation| relation.state)
+        .map(|relation| relation.id.clone())
+        .collect();
+    let as_of = options.as_of;
     let has_entities = queries.iter().any(|query| matches!(query, Query::Entities));
     let relation_queries: Vec<&RelationQuery> = queries
         .iter()
@@ -2922,7 +3063,10 @@ fn print_text(answer: &Answer<'_>) {
     let first = asks_first(options.question());
     for query in &relation_queries {
         let label = relation_label(profile, &query.relation);
-        let (selected, first_page) = narrow_first(selected_events(event_rows, query, scope), first);
+        let (selected, first_page) = narrow_first(
+            selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+            first,
+        );
         if let Some(page) = first_page {
             println!("first: p{page}");
         }
@@ -2982,9 +3126,19 @@ fn print_text(answer: &Answer<'_>) {
                 row.quote,
                 roles
             );
+            if let Some(page) = as_of
+                && state_set.contains(&query.relation)
+                && let Some((start, end)) =
+                    state_interval(later_rows, entity, page, &state_set, &query.role)
+            {
+                let end = end.map_or("open".to_string(), |page| format!("p{page}"));
+                println!("    state: {} p{start}–{end}", row.event);
+            }
         }
-        for later in later_activity(later_rows, &selected, query, scope, entities) {
-            println!("    {later}");
+        if !(as_of.is_some() && state_set.contains(&query.relation)) {
+            for later in later_activity(later_rows, &selected, query, scope, entities) {
+                println!("    {later}");
+            }
         }
     }
 
@@ -2995,7 +3149,7 @@ fn print_text(answer: &Answer<'_>) {
         }
         for query in &relation_queries {
             sets.push(
-                selected_events(event_rows, query, scope)
+                selected_query(event_rows, later_rows, query, scope, as_of, &state_set)
                     .into_iter()
                     .filter_map(|row| row.roles.get(&query.role).cloned())
                     .collect(),
@@ -3096,6 +3250,13 @@ fn print_json(answer: &Answer<'_>) {
     let later_rows = answer.later_rows;
     let candidates = answer.candidates;
     let scope = answer.scope;
+    let state_set: BTreeSet<String> = profile
+        .relations
+        .iter()
+        .filter(|relation| relation.state)
+        .map(|relation| relation.id.clone())
+        .collect();
+    let as_of = options.as_of;
     let threshold = threshold_cue(options.question());
     let first = asks_first(options.question());
     let entities_json = entity_rows
@@ -3114,7 +3275,7 @@ fn print_json(answer: &Answer<'_>) {
             Query::Relation(query) => Some(query),
         })
         .map(|query| {
-            let selected = selected_events(event_rows, query, scope);
+            let selected = selected_query(event_rows, later_rows, query, scope, as_of, &state_set);
             let events = selected
                 .iter()
                 .map(|row| {
@@ -3168,7 +3329,7 @@ fn print_json(answer: &Answer<'_>) {
     for query in queries {
         if let Query::Relation(query) = query {
             sets.push(
-                selected_events(event_rows, query, scope)
+                selected_query(event_rows, later_rows, query, scope, as_of, &state_set)
                     .into_iter()
                     .filter_map(|row| row.roles.get(&query.role).cloned())
                     .collect(),
@@ -3211,13 +3372,14 @@ fn print_json(answer: &Answer<'_>) {
     let rows: Vec<Json> = queries
         .iter()
         .flat_map(|query| match query {
-            Query::Relation(query) => {
-                narrow_first(selected_events(event_rows, query, scope), first)
-                    .0
-                    .into_iter()
-                    .map(|row| (row.page, row.sentence.clone(), row.id.clone()))
-                    .collect::<Vec<_>>()
-            }
+            Query::Relation(query) => narrow_first(
+                selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+                first,
+            )
+            .0
+            .into_iter()
+            .map(|row| (row.page, row.sentence.clone(), row.id.clone()))
+            .collect::<Vec<_>>(),
             Query::Entities => entity_rows
                 .iter()
                 .map(|row| (row.page, row.quote.clone(), row.id.clone()))
@@ -3238,6 +3400,7 @@ fn print_json(answer: &Answer<'_>) {
         Json::object(vec![
             ("document", Json::string(&options.document)),
             ("question", Json::string(options.question())),
+            ("as_of", options.as_of.map_or(Json::Null, Json::number)),
             ("status", Json::string("answer")),
             ("reason", Json::Null),
             ("hint", Json::Null),
@@ -3249,7 +3412,10 @@ fn print_json(answer: &Answer<'_>) {
                     && let Query::Relation(query) = &queries[0]
                 {
                     Json::number(
-                        narrow_first(selected_events(event_rows, query, scope), first)
+                        narrow_first(
+                    selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+                    first,
+                )
                             .0
                             .len(),
                     )
@@ -3263,7 +3429,10 @@ fn print_json(answer: &Answer<'_>) {
                 threshold.map_or(Json::Null, |(compare, limit)| {
                     let attested = match queries {
                         [Query::Relation(query)] => {
-                            narrow_first(selected_events(event_rows, query, scope), first)
+                            narrow_first(
+                    selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+                    first,
+                )
                                 .0
                                 .len() as u128
                         }
@@ -3287,7 +3456,31 @@ fn print_json(answer: &Answer<'_>) {
                             Query::Entities => None,
                         })
                         .flat_map(|query| {
-                            let selected = selected_events(event_rows, query, scope);
+                            if let Some(page) = as_of
+                                && state_set.contains(&query.relation)
+                            {
+                                let selected = selected_query(
+                                    event_rows, later_rows, query, scope, as_of, &state_set,
+                                );
+                                return selected
+                                    .iter()
+                                    .filter_map(|row| {
+                                        let entity = row.roles.get(&query.role)?;
+                                        let (start, end) = state_interval(
+                                            later_rows, entity, page, &state_set, &query.role,
+                                        )?;
+                                        let end = end
+                                            .map_or("open".to_string(), |page| format!("p{page}"));
+                                        Some(Json::string(format!(
+                                            "state: {} p{start}–{end}",
+                                            row.event
+                                        )))
+                                    })
+                                    .collect::<Vec<_>>();
+                            }
+                            let selected = selected_query(
+                                event_rows, later_rows, query, scope, as_of, &state_set,
+                            );
                             later_activity(later_rows, &selected, query, scope, entities)
                                 .into_iter()
                                 .map(Json::string)
@@ -3340,16 +3533,27 @@ fn print_json(answer: &Answer<'_>) {
             ),
             (
                 "caveats",
-                Json::Array(vec![
-                    Json::string(format!(
-                        "`{}` uses a `{}` proxy; the text does not define importance.",
-                        profile.entity_label, profile.salience
-                    )),
-                    Json::string("relation coverage is the admitted subset; absence is not evidence of absence."),
-                    Json::string("a row is an attested event at its page, not a permanent state; a later recovery, return, or reversal would be a separate event and is not excluded."),
-                    Json::string("the set is what the declared cue admits; a case not labelled this way is outside."),
-                    Json::string("pages after the scope are out of scope."),
-                ]),
+                {
+                    let mut caveats = vec![
+                        Json::string(format!(
+                            "`{}` uses a `{}` proxy; the text does not define importance.",
+                            profile.entity_label, profile.salience
+                        )),
+                        Json::string("relation coverage is the admitted subset; absence is not evidence of absence."),
+                    ];
+                    let mut temporal = BTreeSet::new();
+                    for query in queries {
+                        if let Query::Relation(query) = query {
+                            temporal.insert(
+                                rheo_reason::schema::temporal(&query.relation).caveat(),
+                            );
+                        }
+                    }
+                    caveats.extend(temporal.into_iter().map(Json::string));
+                    caveats.push(Json::string("the set is what the declared cue admits; a case not labelled this way is outside."));
+                    caveats.push(Json::string("pages after the scope are out of scope."));
+                    Json::Array(caveats)
+                },
             ),
         ])
         .render()

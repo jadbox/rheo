@@ -74,6 +74,72 @@ fn profile_falls_back_to_discovery_for_other_shapes() {
     let _ = fs::remove_dir_all(dir2);
 }
 
+const RETURN_TEXT: &str = "=== page 1 ===\nAlice was alive.\n\u{c}=== page 2 ===\nAlice died.\n\u{c}=== page 3 ===\nAlice returned and was alive.\n";
+const RETURN_CHARS: &str = "alice\tAlice\tAlice\n";
+const RETURN_EVENTS: &str = "e_alive_1\talive\t1\tAlice was alive\ne_dead\tdead\t2\tAlice died\ne_alive_2\talive\t3\tAlice returned and was alive\n";
+const RETURN_ROLES: &str =
+    "e_alive_1\tpatient\talice\ne_dead\tpatient\talice\ne_alive_2\tpatient\talice\n";
+const RETURN_PROFILE: &str = "title\tReturn\nmatch\talice was alive\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\nsalience\tmentions\nentity_label\tmain characters\nstate\talive\talive states\talive|living|returned\tpatient\nstate\tdead\tdead states\tdead|died\tpatient\n";
+
+fn ask_return(name: &str, question: &str, extra: &[&str]) -> (std::process::Output, PathBuf) {
+    let dir = temp(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("profile")).expect("return temp");
+    let text = dir.join("book.txt");
+    fs::write(&text, RETURN_TEXT).expect("text");
+    let profile = dir.join("profile");
+    fs::write(profile.join("characters.tsv"), RETURN_CHARS).expect("characters");
+    fs::write(profile.join("events.tsv"), RETURN_EVENTS).expect("events");
+    fs::write(profile.join("roles.tsv"), RETURN_ROLES).expect("roles");
+    fs::write(profile.join("profile.tsv"), RETURN_PROFILE).expect("profile");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg(question)
+        .arg("--profile")
+        .arg(&profile)
+        .args(extra)
+        .output()
+        .expect("ask");
+    (output, dir)
+}
+
+#[test]
+fn profile_state_interval_answers_as_of() {
+    let (output, dir) = ask_return("return1", "who is alive?", &["--as-of", "1"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Alice"), "{stdout}");
+    assert!(stdout.contains("state: alive p1–p1"), "{stdout}");
+
+    let (output, _) = ask_return("return2", "who is dead?", &["--as-of", "2"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Alice"), "{stdout}");
+    assert!(stdout.contains("state: dead p2–p2"), "{stdout}");
+
+    let (output, _) = ask_return("return3", "who is alive?", &["--as-of", "2"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("(no attestations)"), "{stdout}");
+
+    let (output, _) = ask_return("return4", "who is alive?", &["--as-of", "3"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("state: alive p3–open"), "{stdout}");
+
+    let (output, _) = ask_return("return5", "who is dead?", &["--as-of", "3"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("(no attestations)"), "{stdout}");
+
+    let (output, _) = ask_return("return6", "who is dead?", &["--as-of", "2", "--json"]);
+    let json = String::from_utf8_lossy(&output.stdout);
+    assert!(json.contains("\"as_of\":2"), "{json}");
+    assert!(json.contains("state: dead p2–p2"), "{json}");
+
+    // The interval is derived from the event table; a rebuild is identical.
+    let (first, _) = ask_return("return-stable", "who is alive?", &["--as-of", "1"]);
+    let (second, _) = ask_return("return-stable", "who is alive?", &["--as-of", "1"]);
+    assert_eq!(first.stdout, second.stdout, "rebuild changed the answer");
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn profile_page_scope_is_an_interval() {
     let (output, dir) = ask("pagescope", "how many people died on page 2?", &[]);

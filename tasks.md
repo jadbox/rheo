@@ -6,22 +6,21 @@
 [`docs/decisions/0077-answer-qualifications.md`](./docs/decisions/0077-answer-qualifications.md),
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
-**Plan state:** no active item. 353 tests, strict-green; daily 25/25; agent
+**Plan state:** no active item. 354 tests, strict-green; daily 25/25; agent
 27/27 citations, 0 false confirmations. The five items of the recurrence and
-closure ledger are done or explicitly deferred. The three DisCoCirc probes are
-measured (`0079`): two dropped, one already satisfied. Deferred triggers remain
-unmet.
+closure ledger are done; the interval state model is implemented (`0080`). The
+three DisCoCirc probes are measured (`0079`): two dropped, one already
+satisfied. K2/K4 is blocked on a user-supplied gold.
 
 ## Deferred
 
-- **Interval state model.** `dead(X)` from a death event, `alive(X)` ending it.
-  The engine supports it (`0044`); the profiles do not encode it. Trigger: a
-  corpus that asserts a **return**, not merely later activity. Dune has later
-  activity, not a return.
-
-- **K2 VerbNet role mapping / K4 parser.** Trigger: a 30+ relation/role gold
-  where the surface verb is the event predicate, or a measured recall gap that
-  no lexical rule closes (`0063`).
+- **K2 VerbNet role mapping / K4 parser — blocked on the user.** Trigger: a
+  30+ relation/role gold where the surface verb is the event predicate, or a
+  measured recall gap. There is no such gold: `dune-coref.tsv` is 5 entities,
+  `dune-identity-pairs.tsv` is 8 pairs, and the translator golds are clauses,
+  not surface-verb roles. The user must supply or approve a 30+ annotated gold
+  before a frame mapper or parser can be measured; building one now would be a
+  guess, against the measured-gate rule (`0063`).
 
 ## What was worth borrowing (DisCoCirc; measured, not adopted)
 
@@ -51,6 +50,10 @@ evidence, wrong-binding examples, and falsifiers are in
 
 - Closure on term answers, later activity on both paths, temporal profile from
   the schema, and a 48-query QA ledger over four documents (`0077`, `0078`).
+- Profile interval state model: `state` relations and `--as-of`; the synthetic
+  `alive → dead → alive` corpus answers p1 alive, p2 dead, p3 alive, with the
+  interval derived from the event table (`0080`). Gate:
+  `profile_state_interval_answers_as_of`; 354 tests.
 - Document reference is a no-op; a foreign document refuses; a profile falls
   back to discovery for a shape it cannot express.
 - LLM tool contract: [`rheo.tools.md`](./rheo.tools.md).

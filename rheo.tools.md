@@ -96,6 +96,9 @@ Fields:
 - `value` — present only after arithmetic: `{expression, num, den}` (exact
   rational; no floats).
 - `threshold` — present only for a threshold: `{compare, limit, holds}`.
+- `as_of` — present only with `--as-of N`: the page a state relation was
+  resolved at. The row page is the start of the state; `notes` carries the
+  interval (`state: dead p2–p2`).
 - `notes` — qualification lines: the temporal caveat, the closure line, later
   activity for the answer's entities, and `unparsed arithmetic cue`.
 
@@ -123,6 +126,7 @@ The fields above are stable on both paths. A profiled document also carries
 | arithmetic | `how many kill events divided by two?` |
 | scope | `how many canvas events in chapter 5?` |
 | comparison | `do the kill events in chapter 1 remain the same in chapter 3?` |
+| state at a page | `who is dead? --as-of 185` (profiles with `state` relations) |
 
 Event kinds are declared. A question about an undeclared kind returns `unknown`
 with a `hint` naming the attested kinds. Use a kind from the hint, or say the

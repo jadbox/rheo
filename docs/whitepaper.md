@@ -1294,6 +1294,14 @@ sandbox execution, observations, and trace learning.
 from the answered relation, so an event, a state, and a process each carry the
 right qualification on both paths.
 
+**Profile intervals.** A profile line `state <id> <label> <cues> <roles>`
+declares a state timeline. `--as-of N` selects, per entity, the latest state
+event at or before page N across all state relations; the answer prints the
+derived interval (`alive p1–p1`, `dead p2–p2`, `alive p3–open`). A tie on one
+page is ambiguous and is dropped; an entity with no state event is `Unknown`,
+not assumed alive. The interval is a projection of the event table, never a
+second store (`0080`).
+
 **QA pass (`0078`).** Forty-eight natural questions over a novel, a technical
 book, a physics scan, and a philosophy text. A copula definition (`X is a Y`)
 requires a short definiendum and an article-led definiens; a phrase with no
