@@ -17,7 +17,7 @@ relations.
 > abstains.
 
 **Plan state:** Phases 1–4 and 6 are done; Phase 5's deterministic no-roster
-discovery is done, with the optional model proposer deferred. Baseline: **305
+discovery is done, with the optional model proposer deferred. Baseline: **307
 tests**, fmt/clippy/test green. K0/K1/K3/K5 done; K2/K4 deferred with triggers.
 
 ## Contract
@@ -217,15 +217,16 @@ superlative answered from mention frequency instead of the requested event.
 - [x] `--ask` and `--graph` accept an optional roster; no roster uses discovery.
 - [x] Full no-roster mention/coreference gold is deferred by the scope decision;
       the Dune no-roster target gate passes.
-- [x] Optional model proposer is deferred by the scope decision; trigger is a
-      measured no-roster recall gap. Research: `anno` (Rust) is dual
-      MIT/Apache-2.0; use `default-features = false` (heuristic/pattern NER,
-      rule-based `SimpleCorefResolver`) with **no ONNX** and no native runtime.
-      `nlprule` is MIT/Apache code but its LanguageTool data is LGPL-2.1. A
-      model path, if ever needed, must be pure-Rust Candle and separately
-      measured.
+- [x] `anno` 0.14.0 integrated behind `--nlp` with `default-features = false`
+      (heuristic/pattern NER, rule-based `SimpleCorefResolver`), **no ONNX** and
+      no native runtime.
+- [x] Measured comparison on Dune no-roster: deterministic 169 entities,
+      target 3/3, coref 5/5; `anno` 35 entities, target 0/3, coref 2/5.
+      Deterministic remains the default; `anno` is experimental. Loser recorded
+      in decision 0065.
 - [x] Model ablation is deferred with the proposer; no model is enabled by
-      default.
+      default. If a model path is ever needed, pure-Rust Candle is the only
+      candidate.
 
 **Evidence.**
 

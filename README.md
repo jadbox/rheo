@@ -331,7 +331,9 @@ cargo run -q -p rheo-read --bin rheo-read -- --ask \
     --text /tmp/dune.txt --question "who was possessed in the story?" \
     --wordnet training/lexicons/wordnet-3.1/dict
 
-# Answer: Alia — p79, with proof e_possess_79 and agent=Baron Harkonnen.
+# `--nlp` uses anno heuristic NER/coref (no ONNX). It measured worse on Dune
+# (target 0/3, coref 2/5) than the deterministic fallback (3/3, 5/5), so
+# deterministic remains the default.
 # Unknowns refuse: "what wisdom is most given?" -> no attested give event.
 ```
 

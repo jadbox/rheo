@@ -7,6 +7,7 @@
 pub mod cues;
 pub mod graph;
 pub mod index;
+pub mod nlp;
 pub mod patterns;
 pub mod query;
 pub mod reader;

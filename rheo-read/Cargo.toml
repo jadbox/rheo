@@ -8,3 +8,4 @@ description = "Offline candidate reader for rheo-llm: WordNet/VerbNet claims wit
 
 [dependencies]
 rheo-reason = { path = ".." }
+anno = { version = "0.14", default-features = false }

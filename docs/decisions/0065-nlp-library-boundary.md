@@ -54,14 +54,27 @@ candidates, not reimplement English syntax.
 model download for the default path, or its candidate precision is worse than
 the deterministic fallback without improving recall.
 
-## Next measurement
+## Measurement (2026-11-21)
 
-Run both candidate sources on the Dune no-roster target:
+`anno` 0.14.0 with `default-features = false` is integrated behind
+`rheo-read --nlp`; no ONNX, no native runtime, no model download.
 
 ```text
-deterministic: 169 admitted entities, target answers
-anno:          entities, mentions, coref clusters, target answers
+nlp compare: deterministic entities=169 target=3/3 coref=5/5;
+             anno entities=35 target=0/3 coref=2/5
 ```
 
-Admit `anno` as default only if the target still answers exactly and the
-candidate set is at least as precise on the alias/title fixtures.
+- Deterministic: Alia p79, Harkonnen p79, Stilgar p180.
+- `anno` heuristic NER/coref: duplicated `Leto`/`Alia` clusters, wrong possessor,
+  and missed kill/possession targets.
+- `tests/gold/dune-coref.tsv` is the alias/coref gold; `rheo-read/tests/nlp_compare.rs`
+  records the comparison.
+
+**Loser recorded:** `anno` heuristic NER/coref is not the default. The
+deterministic fallback remains; `--nlp` is experimental until a measured
+improvement. No ONNX/`ort` is added.
+
+## Next trigger
+
+Admit `anno` or a pure-Rust Candle proposer only if it beats the deterministic
+fallback on the target and coref gold with zero false accepts.

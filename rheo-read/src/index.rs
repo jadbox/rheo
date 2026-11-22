@@ -117,6 +117,19 @@ pub fn build_filtered(
     roster: Option<&Roster>,
     wordnet: Option<&WordNet>,
 ) -> IndexReport {
+    build_internal(text, roster, wordnet, false)
+}
+
+pub fn build_nlp(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>) -> IndexReport {
+    build_internal(text, roster, wordnet, true)
+}
+
+fn build_internal(
+    text: &str,
+    roster: Option<&Roster>,
+    wordnet: Option<&WordNet>,
+    use_nlp: bool,
+) -> IndexReport {
     let pages = pages(text);
     let mut raw: BTreeMap<String, RawEntity> = BTreeMap::new();
     let mut sentence_list = Vec::new();
@@ -135,58 +148,36 @@ pub fn build_filtered(
                 }
                 *term_counts.entry(token).or_insert(0) += 1;
             }
-            for surface in surfaces(&sentence) {
-                let norm = normalize(&surface);
-                if norm.is_empty() {
-                    continue;
-                }
-                let roster_id = roster.and_then(|roster| {
-                    roster.aliases.get(&norm).or_else(|| {
-                        title_stripped(&norm).and_then(|stripped| roster.aliases.get(&stripped))
-                    })
-                });
-                let (key, roster_match) = match roster_id {
-                    Some(id) => (id.clone(), true),
-                    None => {
-                        if title_only(&norm) {
-                            continue;
-                        }
-                        let key = title_stripped(&norm).unwrap_or(norm.clone());
-                        (key, false)
-                    }
-                };
-                let entry = raw.entry(key.clone()).or_default();
-                if roster_match {
-                    entry.id = key.clone();
-                    entry.roster = true;
-                    entry.display = roster
-                        .and_then(|roster| roster.display(&key))
-                        .map(str::to_string)
-                        .unwrap_or_else(|| display_surface(&surface));
-                } else if display_surface(&surface).split_whitespace().count()
-                    > entry.display.split_whitespace().count()
-                {
-                    entry.display = display_surface(&surface);
-                }
-                if entry.display.is_empty() {
-                    entry.display = display_surface(&surface);
-                }
-                entry.has_title |= has_title(&norm);
-                entry.acronym |= is_acronym(&surface);
-                entry.aliases.insert(display_surface(&surface));
-                entry.mentions.push(Mention {
-                    page: page.number,
-                    surface: surface.clone(),
-                    sentence: sentence.clone(),
-                });
-                for word in normalize(&surface).split_whitespace() {
-                    entity_words.insert(word.to_string());
+            if !use_nlp {
+                for surface in surfaces(&sentence) {
+                    insert_mention(
+                        &mut raw,
+                        &mut entity_words,
+                        &surface,
+                        page.number,
+                        &sentence,
+                        roster,
+                        None,
+                    );
                 }
             }
         }
     }
 
-    if roster.is_none() {
+    if use_nlp {
+        for mention in crate::nlp::annotate(text) {
+            insert_mention(
+                &mut raw,
+                &mut entity_words,
+                &mention.surface,
+                mention.page,
+                &mention.sentence,
+                roster,
+                Some(mention.canonical),
+            );
+        }
+    }
+    if roster.is_none() && !use_nlp {
         merge_title_variants(&mut raw);
     }
     let mut key_to_id = BTreeMap::new();
@@ -420,6 +411,64 @@ impl IndexReport {
                 .sum::<usize>(),
             unresolved
         )
+    }
+}
+
+fn insert_mention(
+    raw: &mut BTreeMap<String, RawEntity>,
+    entity_words: &mut BTreeSet<String>,
+    surface: &str,
+    page: usize,
+    sentence: &str,
+    roster: Option<&Roster>,
+    key_override: Option<String>,
+) {
+    let norm = normalize(surface);
+    if norm.is_empty() {
+        return;
+    }
+    let roster_id = roster.and_then(|roster| {
+        roster
+            .aliases
+            .get(&norm)
+            .or_else(|| title_stripped(&norm).and_then(|stripped| roster.aliases.get(&stripped)))
+    });
+    let (key, roster_match) = match roster_id {
+        Some(id) => (id.clone(), true),
+        None => {
+            if title_only(&norm) {
+                return;
+            }
+            let key = key_override.unwrap_or_else(|| title_stripped(&norm).unwrap_or(norm.clone()));
+            (key, false)
+        }
+    };
+    let entry = raw.entry(key.clone()).or_default();
+    if roster_match {
+        entry.id = key.clone();
+        entry.roster = true;
+        entry.display = roster
+            .and_then(|roster| roster.display(&key))
+            .map(str::to_string)
+            .unwrap_or_else(|| display_surface(surface));
+    } else if display_surface(surface).split_whitespace().count()
+        > entry.display.split_whitespace().count()
+    {
+        entry.display = display_surface(surface);
+    }
+    if entry.display.is_empty() {
+        entry.display = display_surface(surface);
+    }
+    entry.has_title |= has_title(&norm);
+    entry.acronym |= is_acronym(surface);
+    entry.aliases.insert(display_surface(surface));
+    entry.mentions.push(Mention {
+        page,
+        surface: surface.to_string(),
+        sentence: sentence.to_string(),
+    });
+    for word in normalize(surface).split_whitespace() {
+        entity_words.insert(word.to_string());
     }
 }
 

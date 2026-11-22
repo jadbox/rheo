@@ -101,7 +101,7 @@ index/graph counts to stderr; answers stay on stdout.
 - unknown entity/verb/negation refuse;
 - counts and most/least carry event IDs; ties are reported;
 - cache is idempotent;
-- 305 workspace tests, fmt/clippy clean.
+- 307 workspace tests, fmt/clippy clean.
 
 ## Falsifier
 

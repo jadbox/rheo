@@ -36,6 +36,7 @@ fn run() -> Result<ExitCode, String> {
     let mut verbnet = None;
     let mut seeds = None;
     let mut index_mode = false;
+    let mut nlp_mode = false;
     let mut graph_mode = false;
     let mut ask_mode = false;
     let mut question = None;
@@ -88,6 +89,10 @@ fn run() -> Result<ExitCode, String> {
             }
             "--index" => {
                 index_mode = true;
+                index += 1;
+            }
+            "--nlp" => {
+                nlp_mode = true;
                 index += 1;
             }
             "--graph" => {
@@ -188,7 +193,11 @@ fn run() -> Result<ExitCode, String> {
             Some(path) => Some(WordNet::load(Path::new(&path))?),
             None => None,
         };
-        let report = index::build_filtered(&text, roster.as_ref(), wordnet.as_ref());
+        let report = if nlp_mode {
+            index::build_nlp(&text, roster.as_ref(), wordnet.as_ref())
+        } else {
+            index::build_filtered(&text, roster.as_ref(), wordnet.as_ref())
+        };
         report.write(Path::new(&out))?;
         println!("{} out={out}", report.summary());
         return Ok(ExitCode::SUCCESS);
@@ -203,7 +212,11 @@ fn run() -> Result<ExitCode, String> {
             None => None,
         };
         let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+        let report = if nlp_mode {
+            index::build_nlp(&text, roster.as_ref(), Some(&wordnet))
+        } else {
+            index::build_filtered(&text, roster.as_ref(), Some(&wordnet))
+        };
         report.write(Path::new(&out))?;
         let graph = graph::build(&text, &report, &wordnet);
         graph.write(Path::new(&out))?;
@@ -217,6 +230,7 @@ fn run() -> Result<ExitCode, String> {
         let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
         let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
+        let nlp_hash = u64::from(nlp_mode);
         let cache_dir = cache
             .map(std::path::PathBuf::from)
             .or_else(|| {
@@ -228,7 +242,7 @@ fn run() -> Result<ExitCode, String> {
         let document_hash = index::document_hash(&text);
         let question_hash = fnv(&question);
         let cache_path = cache_dir.join(format!(
-            "{document_hash:016x}-{roster_hash:016x}-index-v1-{question_hash:016x}.txt"
+            "{document_hash:016x}-{roster_hash:016x}-{nlp_hash}-index-v1-{question_hash:016x}.txt"
         ));
         if let Ok(answer) = std::fs::read_to_string(&cache_path) {
             print!("{answer}");
@@ -243,7 +257,11 @@ fn run() -> Result<ExitCode, String> {
             None => None,
         };
         let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+        let report = if nlp_mode {
+            index::build_nlp(&text, roster.as_ref(), Some(&wordnet))
+        } else {
+            index::build_filtered(&text, roster.as_ref(), Some(&wordnet))
+        };
         eprintln!("{}", report.summary());
         let graph = graph::build(&text, &report, &wordnet);
         eprintln!("{}", graph.summary());
@@ -479,11 +497,12 @@ fn print_help() {
          --wordnet <dir> --verbnet <dir>\n\
          or:    rheo-read --seeds <seeds.tsv> --out <cues.tsv> \
          --wordnet <dir> --verbnet <dir>\n\
-         or:    rheo-read --index --text <file.txt> --out <dir> [--roster <characters.tsv>]\n\
+         or:    rheo-read --index --text <file.txt> --out <dir> [--roster <characters.tsv>] \
+         [--nlp]\n\
          or:    rheo-read --graph --text <file.txt> --out <dir> [--roster <characters.tsv>] \
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
-         [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>]\n\
+         [--roster <characters.tsv>] [--nlp] --wordnet <dir> [--cache <dir>]\n\
          or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
          [--verbs <file>]\n\
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \
