@@ -117,8 +117,19 @@ pub fn ask(
                 .join(", ")
         ));
         output.push_str(&format!(
-            "    proof: {}({}), {}({}, {})\n",
-            event.kind, event.id, role, event.id, entity
+            "    proof: {}({}), event_page({}, {}), event_quote({}, \"{}\"), {}({}, {})\n",
+            event.kind,
+            event.id,
+            event.id,
+            event.page,
+            event.id,
+            event
+                .sentence
+                .replace(['\t', '\n'], " ")
+                .replace('"', "\\\""),
+            role,
+            event.id,
+            entity
         ));
     }
     if compiled.len() > 1 {
@@ -141,6 +152,7 @@ fn yes_no(
     wordnet: &WordNet,
 ) -> Result<String, String> {
     let tokens = tokenize(&question.to_lowercase());
+    let _ = entity_match(&tokens, &aliases(index))?;
     let entities = find_entities(&tokens, &aliases(index));
     let Some((_, kind)) = kind_of_question(&tokens, graph, wordnet) else {
         return Ok(format!(
@@ -201,7 +213,7 @@ fn first(
             "was" | "were" | "is" | "are" | "been" | "being"
         )
     });
-    let entity = find_entity(&tokens, &aliases(index));
+    let entity = entity_match(&tokens, &aliases(index))?;
     let by = tokens.iter().position(|token| token == "by");
     let clause = Clause {
         kind: kind.clone(),
@@ -294,7 +306,7 @@ fn aggregate(
     let lower = question.to_lowercase();
     let tokens = tokenize(&lower);
     let aliases = aliases(index);
-    let entity = find_entity(&tokens, &aliases);
+    let entity = entity_match(&tokens, &aliases)?;
     let by = tokens.iter().position(|token| token == "by");
     let passive = tokens.iter().any(|token| {
         matches!(
@@ -510,7 +522,7 @@ fn compile(
         return Err("negation is not supported".to_string());
     }
     let aliases = aliases(index);
-    let entity = find_entity(&tokens, &aliases);
+    let entity = entity_match(&tokens, &aliases)?;
     let by = tokens.iter().position(|token| token == "by");
     let Some((kind_position, kind)) = kind_of_question(&tokens, graph, wordnet) else {
         let word = unknown_word(&tokens, wordnet);
@@ -618,15 +630,28 @@ fn aliases(index: &IndexReport) -> Vec<(String, Vec<String>)> {
     out
 }
 
-fn find_entity(tokens: &[String], aliases: &[(String, Vec<String>)]) -> Option<(String, usize)> {
+fn entity_match(
+    tokens: &[String],
+    aliases: &[(String, Vec<String>)],
+) -> Result<Option<(String, usize)>, String> {
     for index in 0..tokens.len() {
+        let mut found = BTreeSet::new();
         for (id, alias) in aliases {
             if tokens[index..].starts_with(alias) {
-                return Some((id.clone(), index));
+                found.insert(id.clone());
             }
         }
+        if found.len() > 1 {
+            return Err(format!(
+                "ambiguous entity at `{}`",
+                tokens[index..].join(" ")
+            ));
+        }
+        if let Some(id) = found.into_iter().next() {
+            return Ok(Some((id, index)));
+        }
     }
-    None
+    Ok(None)
 }
 
 fn is_auxiliary(token: &str) -> bool {
@@ -676,5 +701,15 @@ mod tests {
         assert!(is_question_word("who"));
         assert!(is_question_word("was"));
         assert!(!is_question_word("possessed"));
+    }
+
+    #[test]
+    fn duplicate_alias_is_ambiguous() {
+        let aliases = vec![
+            ("a".to_string(), vec!["baron".to_string()]),
+            ("b".to_string(), vec!["baron".to_string()]),
+        ];
+        let result = entity_match(&["who".to_string(), "baron".to_string()], &aliases);
+        assert!(result.is_err(), "{result:?}");
     }
 }

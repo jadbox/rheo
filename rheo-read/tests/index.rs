@@ -67,6 +67,8 @@ fn index_builds_roster_ledger_and_terms() {
     let input = fs::read_to_string(dir.join("ledger.rhl")).expect("ledger");
     let program = parse_program(&input).expect("ledger parses");
     let knowledge = evaluate(&program).expect("ledger evaluates");
+    let loaded = index::IndexReport::load(&dir).expect("load index");
+    assert_eq!(report, loaded);
     let entities: BTreeSet<String> = knowledge
         .complex
         .iter()
@@ -81,19 +83,30 @@ fn index_builds_roster_ledger_and_terms() {
 }
 
 #[test]
-fn title_variants_merge_and_lady_is_dropped() {
-    let text =
-        "=== page 1 ===\nBaron Harkonnen left. Baron Vladimir Harkonnen arrived. Lady left.\n";
+fn title_variants_are_candidates_not_merged() {
+    let text = "=== page 1 ===\nBaron Harkonnen left. Baron Harkonnen returned. Baron Vladimir Harkonnen arrived. Baron Vladimir Harkonnen spoke. Lady left.\n";
     let report = index::build(text, None);
     let baron = report
         .entities
         .iter()
         .find(|entity| entity.aliases.contains("Baron Harkonnen"))
         .expect("baron");
+    let vladimir = report
+        .entities
+        .iter()
+        .find(|entity| entity.aliases.contains("Baron Vladimir Harkonnen"))
+        .expect("vladimir");
+    assert_ne!(
+        baron.id, vladimir.id,
+        "title variants merged without evidence"
+    );
     assert!(
-        baron.aliases.contains("Baron Vladimir Harkonnen"),
+        report
+            .identity_candidates
+            .iter()
+            .any(|candidate| candidate.left == baron.id && candidate.right == vladimir.id),
         "{:?}",
-        baron.aliases
+        report.identity_candidates
     );
     assert!(
         !report

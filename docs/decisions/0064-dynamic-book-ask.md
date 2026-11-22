@@ -29,7 +29,7 @@ title-variant merging provide identity.
 - Aliases: exact, possessive, case-insensitive, title-stripped. Title-only and
   ambiguous surfaces do not merge.
 - Terms (`wisdom`, `proof`, ...) are separate from named entities.
-- `manifest.tsv` records document hash + extractor version; repeat indexes are
+- `index.manifest.tsv` / `graph.manifest.tsv` record document hash and extractor version; repeat indexes are
   identical.
 
 ## Event graph
@@ -101,7 +101,7 @@ index/graph counts to stderr; answers stay on stdout.
 - unknown entity/verb/negation refuse;
 - counts and most/least carry event IDs; ties are reported;
 - cache is idempotent;
-- 307 workspace tests, fmt/clippy clean.
+- 310 workspace tests, fmt/clippy clean.
 
 ## Falsifier
 

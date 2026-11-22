@@ -1,0 +1,101 @@
+# sentence	kind	voice	agent	patient	status
+Alpha killed Beta.	kill	active	Alpha	Beta	admitted
+Beta was killed by Alpha.	kill	passive	Alpha	Beta	admitted
+Alpha possessed Beta.	possess	active	Alpha	Beta	admitted
+Beta was possessed by Alpha.	possess	passive	Alpha	Beta	admitted
+If Alpha killed Beta, the guards would respond.	kill	active	Alpha	Beta	candidate
+Alpha did not kill Beta.					none
+Alpha could kill Beta.	kill	active	Alpha	Beta	candidate
+Alpha will kill Beta.	kill	active	Alpha	Beta	candidate
+Alpha looked at Beta.					none
+Alpha sagged onto the Beta.					none
+Gamma killed Delta.	kill	active	Gamma	Delta	admitted
+Delta was killed by Gamma.	kill	passive	Gamma	Delta	admitted
+Gamma possessed Delta.	possess	active	Gamma	Delta	admitted
+Delta was possessed by Gamma.	possess	passive	Gamma	Delta	admitted
+If Gamma killed Delta, the guards would respond.	kill	active	Gamma	Delta	candidate
+Gamma did not kill Delta.					none
+Gamma could kill Delta.	kill	active	Gamma	Delta	candidate
+Gamma will kill Delta.	kill	active	Gamma	Delta	candidate
+Gamma looked at Delta.					none
+Gamma sagged onto the Delta.					none
+Epsilon killed Zeta.	kill	active	Epsilon	Zeta	admitted
+Zeta was killed by Epsilon.	kill	passive	Epsilon	Zeta	admitted
+Epsilon possessed Zeta.	possess	active	Epsilon	Zeta	admitted
+Zeta was possessed by Epsilon.	possess	passive	Epsilon	Zeta	admitted
+If Epsilon killed Zeta, the guards would respond.	kill	active	Epsilon	Zeta	candidate
+Epsilon did not kill Zeta.					none
+Epsilon could kill Zeta.	kill	active	Epsilon	Zeta	candidate
+Epsilon will kill Zeta.	kill	active	Epsilon	Zeta	candidate
+Epsilon looked at Zeta.					none
+Epsilon sagged onto the Zeta.					none
+Eta killed Theta.	kill	active	Eta	Theta	admitted
+Theta was killed by Eta.	kill	passive	Eta	Theta	admitted
+Eta possessed Theta.	possess	active	Eta	Theta	admitted
+Theta was possessed by Eta.	possess	passive	Eta	Theta	admitted
+If Eta killed Theta, the guards would respond.	kill	active	Eta	Theta	candidate
+Eta did not kill Theta.					none
+Eta could kill Theta.	kill	active	Eta	Theta	candidate
+Eta will kill Theta.	kill	active	Eta	Theta	candidate
+Eta looked at Theta.					none
+Eta sagged onto the Theta.					none
+Iota killed Kappa.	kill	active	Iota	Kappa	admitted
+Kappa was killed by Iota.	kill	passive	Iota	Kappa	admitted
+Iota possessed Kappa.	possess	active	Iota	Kappa	admitted
+Kappa was possessed by Iota.	possess	passive	Iota	Kappa	admitted
+If Iota killed Kappa, the guards would respond.	kill	active	Iota	Kappa	candidate
+Iota did not kill Kappa.					none
+Iota could kill Kappa.	kill	active	Iota	Kappa	candidate
+Iota will kill Kappa.	kill	active	Iota	Kappa	candidate
+Iota looked at Kappa.					none
+Iota sagged onto the Kappa.					none
+Lambda killed Mu.	kill	active	Lambda	Mu	admitted
+Mu was killed by Lambda.	kill	passive	Lambda	Mu	admitted
+Lambda possessed Mu.	possess	active	Lambda	Mu	admitted
+Mu was possessed by Lambda.	possess	passive	Lambda	Mu	admitted
+If Lambda killed Mu, the guards would respond.	kill	active	Lambda	Mu	candidate
+Lambda did not kill Mu.					none
+Lambda could kill Mu.	kill	active	Lambda	Mu	candidate
+Lambda will kill Mu.	kill	active	Lambda	Mu	candidate
+Lambda looked at Mu.					none
+Lambda sagged onto the Mu.					none
+Nu killed Xi.	kill	active	Nu	Xi	admitted
+Xi was killed by Nu.	kill	passive	Nu	Xi	admitted
+Nu possessed Xi.	possess	active	Nu	Xi	admitted
+Xi was possessed by Nu.	possess	passive	Nu	Xi	admitted
+If Nu killed Xi, the guards would respond.	kill	active	Nu	Xi	candidate
+Nu did not kill Xi.					none
+Nu could kill Xi.	kill	active	Nu	Xi	candidate
+Nu will kill Xi.	kill	active	Nu	Xi	candidate
+Nu looked at Xi.					none
+Nu sagged onto the Xi.					none
+Omicron killed Pi.	kill	active	Omicron	Pi	admitted
+Pi was killed by Omicron.	kill	passive	Omicron	Pi	admitted
+Omicron possessed Pi.	possess	active	Omicron	Pi	admitted
+Pi was possessed by Omicron.	possess	passive	Omicron	Pi	admitted
+If Omicron killed Pi, the guards would respond.	kill	active	Omicron	Pi	candidate
+Omicron did not kill Pi.					none
+Omicron could kill Pi.	kill	active	Omicron	Pi	candidate
+Omicron will kill Pi.	kill	active	Omicron	Pi	candidate
+Omicron looked at Pi.					none
+Omicron sagged onto the Pi.					none
+Rho killed Sigma.	kill	active	Rho	Sigma	admitted
+Sigma was killed by Rho.	kill	passive	Rho	Sigma	admitted
+Rho possessed Sigma.	possess	active	Rho	Sigma	admitted
+Sigma was possessed by Rho.	possess	passive	Rho	Sigma	admitted
+If Rho killed Sigma, the guards would respond.	kill	active	Rho	Sigma	candidate
+Rho did not kill Sigma.					none
+Rho could kill Sigma.	kill	active	Rho	Sigma	candidate
+Rho will kill Sigma.	kill	active	Rho	Sigma	candidate
+Rho looked at Sigma.					none
+Rho sagged onto the Sigma.					none
+Tau killed Upsilon.	kill	active	Tau	Upsilon	admitted
+Upsilon was killed by Tau.	kill	passive	Tau	Upsilon	admitted
+Tau possessed Upsilon.	possess	active	Tau	Upsilon	admitted
+Upsilon was possessed by Tau.	possess	passive	Tau	Upsilon	admitted
+If Tau killed Upsilon, the guards would respond.	kill	active	Tau	Upsilon	candidate
+Tau did not kill Upsilon.					none
+Tau could kill Upsilon.	kill	active	Tau	Upsilon	candidate
+Tau will kill Upsilon.	kill	active	Tau	Upsilon	candidate
+Tau looked at Upsilon.					none
+Tau sagged onto the Upsilon.					none

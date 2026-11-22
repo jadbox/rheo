@@ -78,6 +78,7 @@ not "the relevant sections".**
 - [`docs/decisions/0063-dynamic-reader.md`](./docs/decisions/0063-dynamic-reader.md) — K2.0 held-out questions 31/31; sense-indexed cues 43/3358; K3 pattern gold 20/20; K5 review → profile → ask; K2/K4 deferred.
 - [`docs/decisions/0064-dynamic-book-ask.md`](./docs/decisions/0064-dynamic-book-ask.md) — no-profile document ledger: 18/18 Dune entities, 666 events/513 admitted, possession/kill answers, counts/most, cache; roster optional, no-roster target passes.
 - [`docs/decisions/0065-nlp-library-boundary.md`](./docs/decisions/0065-nlp-library-boundary.md) — no hand-written English parser; `anno` with default features off, no ONNX; deterministic fallback and exact gate.
+- [`docs/decisions/0066-robust-identity-events.md`](./docs/decisions/0066-robust-identity-events.md) — evidence-gated identity, 200-mention and 100-event golds, stable IDs, ambiguity, `--discover`, ledger cache, JSON/explain.
 - [`../implicatemodel/docs/testingtips.md`](../implicatemodel/docs/testingtips.md) — read before writing, running, or judging any test. Metrics certify a reconstruction, not a scene.
 - [`skills.md`](./skills.md) — second-opinion and search tools.
 

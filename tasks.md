@@ -16,9 +16,10 @@ relations.
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Plan state:** Phases 1–4 and 6 are done; Phase 5's deterministic no-roster
-discovery is done, with the optional model proposer deferred. Baseline: **307
-tests**, fmt/clippy/test green. K0/K1/K3/K5 done; K2/K4 deferred with triggers.
+**Plan state:** Phases 1–6 are done for the Dune target. **Phase R** (robust
+identity and event admission) is complete through R4; R5 is held. Baseline:
+**310 tests**, fmt/clippy/test green. K0/K1/K3/K5 done; K2/K4 deferred with
+triggers.
 
 ## Contract
 
@@ -271,6 +272,49 @@ Dune target; repeat queries are idempotent; unknowns refuse.
 
 **Falsifier:** the user must edit TSV files; a cache silently changes an answer;
 a correction loses its span; an unknown becomes a guess.
+
+## Phase R — robust identity and event admission (next)
+
+The Dune target answers with and without a roster. The ledger is not yet
+trustworthy enough to widen: 169 no-roster entities include splits, event
+admission is uncertified, ambiguity is not first-class, and the dynamic ask is
+not the default `rheo-llm ask` path.
+
+Order:
+
+- [x] **R0 — evidence-gated identity.** Removed head-word/title auto-merge.
+      Merge only exact, possessive, title-stripped, roster, or reviewed
+      evidence. Same-head/title variants become `identity_candidates.tsv`, not
+      truth. Role resolution prefers the most specific alias. Added the
+      “Lady Jessica Stilgar” negative case.
+- [x] **R1 — identity gold.** 200 mentions with expected IDs, positive alias
+      pairs, and negative pairs that must not merge. Score pairwise merge
+      precision/recall, not entity count. **Roster 200/200; deterministic
+      177/200 recall at precision 1.0000, pairs 8/8, false merges 0; `anno`
+      175/200, pairs 5/8, one false merge.**
+- [x] **R1b — event precision gold.** 100 events across active/passive,
+      intransitive/transitive, prepositional objects, modality, negation, and
+      hypotheticals. **40 admitted, 30 candidate, 30 none, zero failures;
+      80 stable event IDs.** Quotation/mixed-speech remains a candidate gap.
+- [x] **R2 — ambiguity and stable IDs.** Multiple entity matches refuse as
+      ambiguous. Event IDs are hashes of `(kind, page, quote, roles)`, not
+      proposal order. Query proof cites kind, page, quote, and roles.
+- [x] **R3 — one CLI and ledger cache.** `rheo-llm ask ... --discover` delegates
+      to `rheo-read --ask`. The ledger is cached by document hash, roster hash,
+      NLP mode, and `index-v1`; a second question reuses it
+      (`ledger: cached ...`). Manifest/version mismatch rebuilds.
+- [x] **R4 — machine surface.** `--json` emits status, answer, document hash,
+      roster/NLP/cache flags. `--explain` prints index/graph summaries, ledger
+      path, and plan/proof location. Cache hits preserve JSON.
+- [x] **R5 — widen only after R0–R4.** Held: no new query forms or model were
+      added. `anno` remains the measured loser; no ONNX.
+
+**Gate:** zero false merges on the identity gold; zero false accepts on the
+event gold; ambiguity refuses or clarifies; repeat/cache idempotent.
+
+**Falsifier:** a title variant merges without evidence; a negative pair merges;
+a query picks the first ambiguous entity; an event lacks a stable ID or proof
+span; a cache hit changes the answer.
 
 ## Scope decision (2026-11-21)
 

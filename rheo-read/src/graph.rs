@@ -43,6 +43,60 @@ pub struct GraphReport {
 }
 
 impl GraphReport {
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        let manifest = manifest(dir.join("graph.manifest.tsv"))?;
+        let document_hash = parse_hash(&manifest, "hash")?;
+        let mut events = Vec::new();
+        for (index, line) in tsv(dir.join("events.tsv"))?.into_iter().enumerate() {
+            if line.len() != 7 {
+                return Err(format!("events.tsv:{}: expected 7 columns", index + 1));
+            }
+            let mut roles = BTreeMap::new();
+            if !line[5].is_empty() {
+                for pair in line[5].split(',') {
+                    let Some((role, entity)) = pair.split_once('=') else {
+                        return Err(format!("events.tsv:{}: invalid role binding", index + 1));
+                    };
+                    roles.insert(role.to_string(), entity.to_string());
+                }
+            }
+            events.push(EventRow {
+                id: line[0].clone(),
+                kind: line[1].clone(),
+                page: line[2]
+                    .parse()
+                    .map_err(|_| format!("events.tsv:{}: invalid page", index + 1))?,
+                voice: line[3].clone(),
+                status: line[4].clone(),
+                roles,
+                sentence: line[6].clone(),
+            });
+        }
+        let mut claims = Vec::new();
+        for (index, line) in tsv(dir.join("claims.tsv"))?.into_iter().enumerate() {
+            if line.len() != 8 {
+                return Err(format!("claims.tsv:{}: expected 8 columns", index + 1));
+            }
+            claims.push(ClaimRow {
+                id: line[0].clone(),
+                pattern: line[1].clone(),
+                subject: line[2].clone(),
+                verb: line[3].clone(),
+                object: line[4].clone(),
+                page: line[5]
+                    .parse()
+                    .map_err(|_| format!("claims.tsv:{}: invalid page", index + 1))?,
+                status: line[6].clone(),
+                sentence: line[7].clone(),
+            });
+        }
+        Ok(Self {
+            document_hash,
+            events,
+            claims,
+        })
+    }
+
     pub fn admitted(&self) -> impl Iterator<Item = &EventRow> {
         self.events
             .iter()
@@ -52,7 +106,7 @@ impl GraphReport {
     pub fn write(&self, dir: &Path) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         fs::write(
-            dir.join("manifest.tsv"),
+            dir.join("graph.manifest.tsv"),
             format!(
                 "# key\tvalue\nhash\t{:016x}\nversion\tgraph-v1\nevents\t{}\nclaims\t{}\n",
                 self.document_hash,
@@ -215,11 +269,11 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
     let mut events = Vec::new();
     for proposal in proposals {
         let speculative = speculative(&proposal.sentence);
-        let id = format!(
-            "e_{}_{}_{}",
-            slug(&proposal.relation),
+        let id = event_id(
+            &proposal.relation,
             proposal.page,
-            proposal.id
+            &proposal.sentence,
+            &proposal.roles,
         );
         events.push(EventRow {
             id,
@@ -270,6 +324,55 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         events,
         claims,
     }
+}
+
+fn manifest(path: std::path::PathBuf) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for line in tsv(path)? {
+        if line.len() == 2 {
+            out.insert(line[0].clone(), line[1].clone());
+        }
+    }
+    Ok(out)
+}
+
+fn tsv(path: std::path::PathBuf) -> Result<Vec<Vec<String>>, String> {
+    let input =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(input
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.split('\t').map(str::to_string).collect())
+        .collect())
+}
+
+fn parse_hash(manifest: &BTreeMap<String, String>, key: &str) -> Result<u64, String> {
+    let value = manifest
+        .get(key)
+        .ok_or_else(|| format!("manifest: missing {key}"))?;
+    u64::from_str_radix(value, 16).map_err(|_| format!("manifest: invalid {key}"))
+}
+
+fn event_id(kind: &str, page: usize, sentence: &str, roles: &BTreeMap<String, String>) -> String {
+    let mut hash = 1469598103934665603u64;
+    let mut feed = |text: &str| {
+        for byte in text.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(1099511628211);
+        }
+    };
+    feed(kind);
+    feed("|");
+    feed(&page.to_string());
+    feed("|");
+    feed(sentence);
+    for (role, entity) in roles {
+        feed("|");
+        feed(role);
+        feed("=");
+        feed(entity);
+    }
+    format!("e_{}_{hash:016x}", slug(kind))
 }
 
 fn speculative(sentence: &str) -> bool {

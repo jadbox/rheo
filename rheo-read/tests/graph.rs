@@ -70,6 +70,8 @@ fn graph_binds_roles_and_keeps_speculation_out() {
             .any(|claim| claim.pattern == "depends_on")
     );
     report.write(&dir).expect("write graph");
+    let loaded = graph::GraphReport::load(&dir).expect("load graph");
+    assert_eq!(report, loaded);
     let input = fs::read_to_string(dir.join("graph.rhl")).expect("graph");
     let program = parse_program(&input).expect("graph parses");
     evaluate(&program).expect("graph evaluates");

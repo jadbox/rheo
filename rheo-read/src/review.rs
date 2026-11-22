@@ -355,16 +355,24 @@ fn resolve_phrase(phrase: &str, roster: &BTreeMap<String, String>) -> Option<Str
         return Some(id.clone());
     }
     let words: Vec<&str> = normalized.split_whitespace().collect();
+    let mut best_len = 0usize;
     let mut found = BTreeSet::new();
     for (alias, id) in roster {
         let alias_words: Vec<&str> = alias.split_whitespace().collect();
         if alias_words.is_empty() || alias_words.len() > words.len() {
             continue;
         }
-        if words
+        if !words
             .windows(alias_words.len())
             .any(|window| window == alias_words.as_slice())
         {
+            continue;
+        }
+        if alias_words.len() > best_len {
+            best_len = alias_words.len();
+            found.clear();
+            found.insert(id.clone());
+        } else if alias_words.len() == best_len {
             found.insert(id.clone());
         }
     }

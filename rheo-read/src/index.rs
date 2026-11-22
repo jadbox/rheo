@@ -7,7 +7,7 @@ use crate::reader::{pages, sentences, stopword, tokenize};
 use crate::wordnet::WordNet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mention {
@@ -24,6 +24,14 @@ pub struct Entity {
     pub status: String,
     pub aliases: BTreeSet<String>,
     pub mentions: Vec<Mention>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityCandidate {
+    pub left: String,
+    pub right: String,
+    pub reason: String,
+    pub pages: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +55,7 @@ pub struct IndexReport {
     pub pages: usize,
     pub sentences: usize,
     pub entities: Vec<Entity>,
+    pub identity_candidates: Vec<IdentityCandidate>,
     pub terms: Vec<Term>,
     pub pronouns: Vec<PronounRow>,
 }
@@ -177,9 +186,6 @@ fn build_internal(
             );
         }
     }
-    if roster.is_none() && !use_nlp {
-        merge_title_variants(&mut raw);
-    }
     let mut key_to_id = BTreeMap::new();
     let mut used = BTreeSet::new();
     for (key, entry) in &raw {
@@ -235,6 +241,7 @@ fn build_internal(
         })
         .collect();
     entities.sort_by(|left, right| left.display.cmp(&right.display));
+    let identity_candidates = identity_candidates(&entities);
 
     let mut terms: Vec<Term> = term_counts
         .into_iter()
@@ -256,12 +263,109 @@ fn build_internal(
         pages: pages.len(),
         sentences: sentence_list.len(),
         entities,
+        identity_candidates,
         terms,
         pronouns,
     }
 }
 
 impl IndexReport {
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        let manifest = manifest(dir.join("index.manifest.tsv"))?;
+        let document_hash = parse_hash(&manifest, "hash")?;
+        let pages = parse_usize(&manifest, "pages")?;
+        let sentences = parse_usize(&manifest, "sentences")?;
+        let mut entities: BTreeMap<String, Entity> = BTreeMap::new();
+        for (index, line) in tsv(dir.join("entities.tsv"))?.into_iter().enumerate() {
+            if line.len() != 6 {
+                return Err(format!("entities.tsv:{}: expected 6 columns", index + 1));
+            }
+            let aliases = line[5]
+                .split('|')
+                .filter(|alias| !alias.is_empty())
+                .map(str::to_string)
+                .collect();
+            entities.insert(
+                line[0].clone(),
+                Entity {
+                    id: line[0].clone(),
+                    display: line[1].clone(),
+                    kind: line[2].clone(),
+                    status: line[3].clone(),
+                    aliases,
+                    mentions: Vec::new(),
+                },
+            );
+        }
+        for (index, line) in tsv(dir.join("aliases.tsv"))?.into_iter().enumerate() {
+            if line.len() != 3 {
+                return Err(format!("aliases.tsv:{}: expected 3 columns", index + 1));
+            }
+            if let Some(entity) = entities.get_mut(&line[0]) {
+                entity.aliases.insert(line[1].clone());
+            }
+        }
+        for (index, line) in tsv(dir.join("mentions.tsv"))?.into_iter().enumerate() {
+            if line.len() != 4 {
+                return Err(format!("mentions.tsv:{}: expected 4 columns", index + 1));
+            }
+            if let Some(entity) = entities.get_mut(&line[0]) {
+                entity.mentions.push(Mention {
+                    page: line[1]
+                        .parse()
+                        .map_err(|_| format!("mentions.tsv:{}: invalid page", index + 1))?,
+                    surface: line[2].clone(),
+                    sentence: line[3].clone(),
+                });
+            }
+        }
+        let mut terms = Vec::new();
+        for line in tsv(dir.join("terms.tsv"))? {
+            terms.push(Term {
+                term: line[0].clone(),
+                count: line[1]
+                    .parse()
+                    .map_err(|_| "terms.tsv: invalid count".to_string())?,
+            });
+        }
+        let mut identity_candidates = Vec::new();
+        for line in tsv(dir.join("identity_candidates.tsv"))? {
+            identity_candidates.push(IdentityCandidate {
+                left: line[0].clone(),
+                right: line[1].clone(),
+                reason: line[2].clone(),
+                pages: line[3].clone(),
+            });
+        }
+        let mut pronouns = Vec::new();
+        for line in tsv(dir.join("pronouns.tsv"))? {
+            pronouns.push(PronounRow {
+                page: line[0]
+                    .parse()
+                    .map_err(|_| "pronouns.tsv: invalid page".to_string())?,
+                pronoun: line[1].clone(),
+                entity: (!line[2].is_empty()).then(|| line[2].clone()),
+                candidates: line[3]
+                    .split('|')
+                    .filter(|candidate| !candidate.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+                sentence: line[4].clone(),
+            });
+        }
+        let mut entities: Vec<Entity> = entities.into_values().collect();
+        entities.sort_by(|left, right| left.display.cmp(&right.display));
+        Ok(Self {
+            document_hash,
+            pages,
+            sentences,
+            entities,
+            identity_candidates,
+            terms,
+            pronouns,
+        })
+    }
+
     pub fn admitted(&self) -> impl Iterator<Item = &Entity> {
         self.entities
             .iter()
@@ -271,7 +375,7 @@ impl IndexReport {
     pub fn write(&self, dir: &Path) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         fs::write(
-            dir.join("manifest.tsv"),
+            dir.join("index.manifest.tsv"),
             format!(
                 "# key\tvalue\nhash\t{:016x}\nversion\tindex-v1\npages\t{}\nsentences\t{}\n",
                 self.document_hash, self.pages, self.sentences
@@ -319,6 +423,16 @@ impl IndexReport {
         }
         fs::write(dir.join("mentions.tsv"), mentions).map_err(|error| error.to_string())?;
         fs::write(dir.join("aliases.tsv"), aliases).map_err(|error| error.to_string())?;
+
+        let mut identity = String::from("# left\tright\treason\tpages\n");
+        for candidate in &self.identity_candidates {
+            identity.push_str(&format!(
+                "{}\t{}\t{}\t{}\n",
+                candidate.left, candidate.right, candidate.reason, candidate.pages
+            ));
+        }
+        fs::write(dir.join("identity_candidates.tsv"), identity)
+            .map_err(|error| error.to_string())?;
 
         let mut terms = String::from("# term\tcount\n");
         for term in &self.terms {
@@ -400,7 +514,7 @@ impl IndexReport {
             .filter(|row| row.entity.is_none())
             .count();
         format!(
-            "index: pages={} sentences={} entities={} candidates={} mentions={} pronouns_unresolved={}",
+            "index: pages={} sentences={} entities={} candidates={} mentions={} pronouns_unresolved={} identity_candidates={}",
             self.pages,
             self.sentences,
             admitted,
@@ -409,9 +523,45 @@ impl IndexReport {
                 .iter()
                 .map(|entity| entity.mentions.len())
                 .sum::<usize>(),
-            unresolved
+            unresolved,
+            self.identity_candidates.len()
         )
     }
+}
+
+fn manifest(path: PathBuf) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for line in tsv(path)? {
+        if line.len() == 2 {
+            out.insert(line[0].clone(), line[1].clone());
+        }
+    }
+    Ok(out)
+}
+
+fn tsv(path: PathBuf) -> Result<Vec<Vec<String>>, String> {
+    let input =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(input
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.split('\t').map(str::to_string).collect())
+        .collect())
+}
+
+fn parse_hash(manifest: &BTreeMap<String, String>, key: &str) -> Result<u64, String> {
+    let value = manifest
+        .get(key)
+        .ok_or_else(|| format!("manifest: missing {key}"))?;
+    u64::from_str_radix(value, 16).map_err(|_| format!("manifest: invalid {key}"))
+}
+
+fn parse_usize(manifest: &BTreeMap<String, String>, key: &str) -> Result<usize, String> {
+    manifest
+        .get(key)
+        .ok_or_else(|| format!("manifest: missing {key}"))?
+        .parse()
+        .map_err(|_| format!("manifest: invalid {key}"))
 }
 
 fn insert_mention(
@@ -472,6 +622,49 @@ fn insert_mention(
     }
 }
 
+fn identity_candidates(entities: &[Entity]) -> Vec<IdentityCandidate> {
+    let mut out = Vec::new();
+    let admitted: Vec<&Entity> = entities
+        .iter()
+        .filter(|entity| entity.status == "admitted")
+        .collect();
+    for (index, left) in admitted.iter().enumerate() {
+        let left_norm = normalize(&left.display);
+        let Some(left_head) = left_norm.split_whitespace().last() else {
+            continue;
+        };
+        for right in admitted.iter().skip(index + 1) {
+            let right_norm = normalize(&right.display);
+            let Some(right_head) = right_norm.split_whitespace().last() else {
+                continue;
+            };
+            if left_head != right_head || !has_title(&left_norm) && !has_title(&right_norm) {
+                continue;
+            }
+            let mut pages: BTreeSet<usize> = BTreeSet::new();
+            pages.extend(left.mentions.iter().map(|mention| mention.page));
+            pages.extend(right.mentions.iter().map(|mention| mention.page));
+            out.push(IdentityCandidate {
+                left: left.id.clone(),
+                right: right.id.clone(),
+                reason: "shared_head".to_string(),
+                pages: pages
+                    .into_iter()
+                    .take(8)
+                    .map(|page| page.to_string())
+                    .collect::<Vec<_>>()
+                    .join("|"),
+            });
+        }
+    }
+    out.sort_by(|left, right| {
+        left.left
+            .cmp(&right.left)
+            .then_with(|| left.right.cmp(&right.right))
+    });
+    out
+}
+
 fn frequent_display(mentions: &[Mention]) -> Option<String> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for mention in mentions {
@@ -481,51 +674,6 @@ fn frequent_display(mentions: &[Mention]) -> Option<String> {
         .into_iter()
         .max_by_key(|(surface, count)| (*count, std::cmp::Reverse(surface.len())))
         .map(|(surface, _)| surface)
-}
-
-fn merge_title_variants(raw: &mut BTreeMap<String, RawEntity>) {
-    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (key, entry) in raw.iter() {
-        if !entry.has_title {
-            continue;
-        }
-        if let Some(head) = key.split_whitespace().last()
-            && head.len() >= 4
-        {
-            groups
-                .entry(head.to_string())
-                .or_default()
-                .push(key.clone());
-        }
-    }
-    for keys in groups.into_values() {
-        if keys.len() < 2 {
-            continue;
-        }
-        let target = keys
-            .iter()
-            .max_by_key(|key| raw.get(*key).map_or(0, |entry| entry.mentions.len()))
-            .cloned()
-            .unwrap_or_else(|| keys[0].clone());
-        for key in keys {
-            if key == target {
-                continue;
-            }
-            let Some(other) = raw.remove(&key) else {
-                continue;
-            };
-            let Some(entry) = raw.get_mut(&target) else {
-                continue;
-            };
-            entry.aliases.extend(other.aliases);
-            entry.mentions.extend(other.mentions);
-            entry.has_title |= other.has_title;
-            entry.acronym |= other.acronym;
-            if other.display.split_whitespace().count() > entry.display.split_whitespace().count() {
-                entry.display = other.display;
-            }
-        }
-    }
 }
 
 fn term_stopword(word: &str) -> bool {

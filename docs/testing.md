@@ -107,7 +107,9 @@ Minimum set:
 | `tests/dune_dynamic.rs` | K2.0 held-out questions: 31/31 exact over the Dune PDF; paraphrases, role inversion, scope, negation, unknown relations, and false friends; skips when the PDF is absent. |
 | `rheo-read/tests/index.rs` | Document ledger: 18/18 Dune roster recall, aliases/titles/possessives, unresolved pronouns, terms, `.rhl` parse, idempotent index. |
 | `rheo-read/tests/graph.rs` | Event graph: roster-bound possess/kill roles, speculative/negated events excluded, claims, `graph.rhl` parses and evaluates. |
-| `rheo-read/tests/nlp_compare.rs` | `anno` vs deterministic no-roster Dune: deterministic 169 entities, target 3/3, coref 5/5; `anno` 35 entities, target 0/3, coref 2/5; no ONNX. |
+| `rheo-read/tests/identity.rs` | 200-mention Dune identity gold: roster 200/200; deterministic 177/200 at precision 1.0000, pairs 8/8, zero false merges; `anno` 175/200, pairs 5/8, one false merge. |
+| `rheo-read/tests/events.rs` | 100-event precision gold: 40 admitted, 30 candidate, 30 none, zero failures; stable hashed event IDs. |
+| `rheo-read/tests/nlp_compare.rs` | `anno` vs deterministic no-roster Dune: deterministic 169 entities, target 3/3, coref 5/5; `anno` 35 entities, target 0/3, coref 3/5; no ONNX. |
 | `rheo-read/tests/query.rs` | No-profile ask: possession/kill questions, yes/no, first, what-is definitions, unknown entity/verb/negation, counts/most, exact `unknown` for wisdom, cache idempotence. |
 | `rheo-read/tests/cues.rs` | K2.0 cue lexicon: every admitted Dune cue is a K1 expansion of a declared seed; 13 seeds, 43 admitted cues, no shared cue across relations. |
 | `rheo-read/tests/patterns.rs` | K3 pattern gold: 24 rows, 20 parses, per-pattern precision/recall 1.0; definitions, active/passive relations, negation, refusals. |

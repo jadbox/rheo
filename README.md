@@ -332,9 +332,13 @@ cargo run -q -p rheo-read --bin rheo-read -- --ask \
     --wordnet training/lexicons/wordnet-3.1/dict
 
 # `--nlp` uses anno heuristic NER/coref (no ONNX). It measured worse on Dune
-# (target 0/3, coref 2/5) than the deterministic fallback (3/3, 5/5), so
+# (target 0/3, coref 3/5) than the deterministic fallback (3/3, 5/5), so
 # deterministic remains the default.
 # Unknowns refuse: "what wisdom is most given?" -> no attested give event.
+
+# One CLI path; the ledger is cached and reused for new questions.
+./rheo-llm ask book.txt "who killed Agarves?" --discover \
+    --wordnet training/lexicons/wordnet-3.1/dict --json --explain
 ```
 
 K1 generates noun-phrase candidates with WordNet/VerbNet cue expansion and sends

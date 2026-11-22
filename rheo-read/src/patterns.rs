@@ -251,6 +251,12 @@ fn relations(
         if index > 0 && tokens[index - 1] == "to" {
             continue;
         }
+        if tokens
+            .get(index + 1)
+            .is_some_and(|token| is_preposition(token))
+        {
+            continue;
+        }
         if index > 0
             && matches!(
                 tokens[index - 1].as_str(),
@@ -309,6 +315,32 @@ fn window(tokens: &[String], needle: &[&str]) -> Option<usize> {
             .zip(needle)
             .all(|(a, b)| a == b)
     })
+}
+
+fn is_preposition(token: &str) -> bool {
+    matches!(
+        token,
+        "at" | "onto"
+            | "to"
+            | "with"
+            | "in"
+            | "on"
+            | "for"
+            | "from"
+            | "behind"
+            | "up"
+            | "down"
+            | "as"
+            | "by"
+            | "about"
+            | "over"
+            | "under"
+            | "through"
+            | "into"
+            | "across"
+            | "toward"
+            | "towards"
+    )
 }
 
 fn is_definition_verb(token: &str) -> bool {

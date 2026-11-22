@@ -171,9 +171,18 @@ fn ask_cache_is_idempotent() {
         fs::read_dir(&cache)
             .expect("cache")
             .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("txt"))
             .count(),
         1
     );
+    let ledgers: Vec<_> = fs::read_dir(&cache)
+        .expect("cache")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_dir())
+        .collect();
+    assert_eq!(ledgers.len(), 1);
+    assert!(ledgers[0].path().join("index.manifest.tsv").is_file());
+    assert!(ledgers[0].path().join("graph.manifest.tsv").is_file());
     let _ = fs::remove_dir_all(dir);
 }
 

@@ -1,0 +1,9 @@
+# kind	surface_a	surface_b	evidence
+same	Alia	Lady Alia	title
+same	Lady Jessica	Jessica	title
+same	Stilgar	Lady Stilgar	title
+same	Baron Harkonnen	Harkonnen	head
+different	Baron Harkonnen	Baron Vladimir Harkonnen	candidate title variant
+different	Lady Jessica	Lady Jessica Stilgar	bad surface merge
+different	Paul Atreides	Leto Atreides	different referents, shared head
+different	Duncan Idaho	Idaho	no evidence without roster

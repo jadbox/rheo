@@ -39,6 +39,8 @@ fn run() -> Result<ExitCode, String> {
     let mut nlp_mode = false;
     let mut graph_mode = false;
     let mut ask_mode = false;
+    let mut json_mode = false;
+    let mut explain_mode = false;
     let mut question = None;
     let mut cache = None;
     let mut patterns_mode = false;
@@ -101,6 +103,14 @@ fn run() -> Result<ExitCode, String> {
             }
             "--ask" => {
                 ask_mode = true;
+                index += 1;
+            }
+            "--json" => {
+                json_mode = true;
+                index += 1;
+            }
+            "--explain" => {
+                explain_mode = true;
                 index += 1;
             }
             "--question" => {
@@ -245,7 +255,25 @@ fn run() -> Result<ExitCode, String> {
             "{document_hash:016x}-{roster_hash:016x}-{nlp_hash}-index-v1-{question_hash:016x}.txt"
         ));
         if let Ok(answer) = std::fs::read_to_string(&cache_path) {
-            print!("{answer}");
+            if explain_mode {
+                eprintln!("explain: answer cache {}", cache_path.display());
+            }
+            if json_mode {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "question": question,
+                        "status": if answer.starts_with("unknown:") { "unknown" } else { "answer" },
+                        "answer": answer,
+                        "document_hash": format!("{:016x}", document_hash),
+                        "roster": roster_hash != 0,
+                        "nlp": nlp_mode,
+                        "cached": true,
+                    })
+                );
+            } else {
+                print!("{answer}");
+            }
             return Ok(if answer.starts_with("unknown:") {
                 ExitCode::from(1)
             } else {
@@ -257,14 +285,36 @@ fn run() -> Result<ExitCode, String> {
             None => None,
         };
         let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = if nlp_mode {
-            index::build_nlp(&text, roster.as_ref(), Some(&wordnet))
-        } else {
-            index::build_filtered(&text, roster.as_ref(), Some(&wordnet))
+        let ledger_dir = cache_dir.join(format!(
+            "ledger-{document_hash:016x}-{roster_hash:016x}-{nlp_hash}"
+        ));
+        let cached = match (
+            index::IndexReport::load(&ledger_dir),
+            graph::GraphReport::load(&ledger_dir),
+        ) {
+            (Ok(index), Ok(graph))
+                if index.document_hash == document_hash && graph.document_hash == document_hash =>
+            {
+                Some((index, graph))
+            }
+            _ => None,
         };
-        eprintln!("{}", report.summary());
-        let graph = graph::build(&text, &report, &wordnet);
-        eprintln!("{}", graph.summary());
+        let (report, graph) = if let Some(cached) = cached {
+            eprintln!("ledger: cached {}", ledger_dir.display());
+            cached
+        } else {
+            let report = if nlp_mode {
+                index::build_nlp(&text, roster.as_ref(), Some(&wordnet))
+            } else {
+                index::build_filtered(&text, roster.as_ref(), Some(&wordnet))
+            };
+            eprintln!("{}", report.summary());
+            let graph = graph::build(&text, &report, &wordnet);
+            eprintln!("{}", graph.summary());
+            report.write(&ledger_dir)?;
+            graph.write(&ledger_dir)?;
+            (report, graph)
+        };
         let answer = match query::ask(&question, &report, &graph, &wordnet) {
             Ok(answer) => answer,
             Err(message) => format!("unknown: {message}\n"),
@@ -273,7 +323,33 @@ fn run() -> Result<ExitCode, String> {
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::write(&cache_path, &answer);
-        print!("{answer}");
+        if explain_mode {
+            eprintln!("explain: {}", report.summary());
+            eprintln!("explain: {}", graph.summary());
+            eprintln!("explain: ledger={}", ledger_dir.display());
+            eprintln!("explain: plan/proof is in the answer");
+        }
+        if json_mode {
+            let status = if answer.starts_with("unknown:") {
+                "unknown"
+            } else {
+                "answer"
+            };
+            println!(
+                "{}",
+                serde_json::json!({
+                    "question": question,
+                    "status": status,
+                    "answer": answer,
+                    "document_hash": format!("{:016x}", document_hash),
+                    "roster": roster_hash != 0,
+                    "nlp": nlp_mode,
+                    "cached": false,
+                })
+            );
+        } else {
+            print!("{answer}");
+        }
         if answer.starts_with("unknown:") {
             return Ok(ExitCode::from(1));
         }
@@ -502,7 +578,8 @@ fn print_help() {
          or:    rheo-read --graph --text <file.txt> --out <dir> [--roster <characters.tsv>] \
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
-         [--roster <characters.tsv>] [--nlp] --wordnet <dir> [--cache <dir>]\n\
+         [--roster <characters.tsv>] [--nlp] --wordnet <dir> [--cache <dir>] \
+         [--json] [--explain]\n\
          or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
          [--verbs <file>]\n\
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \

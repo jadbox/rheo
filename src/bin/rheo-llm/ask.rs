@@ -150,6 +150,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
+    if args.iter().any(|arg| arg == "--discover") {
+        return ask_discover(args);
+    }
     let options = parse_options(args)?;
     if Path::new(&options.document)
         .extension()
@@ -850,6 +853,59 @@ fn resolve_path(dir: &Path, value: &str) -> PathBuf {
     }
 }
 
+fn ask_discover(args: &[String]) -> Result<ExitCode, String> {
+    let positional: Vec<usize> = args
+        .iter()
+        .enumerate()
+        .filter(|(_, arg)| !arg.starts_with('-'))
+        .map(|(index, _)| index)
+        .take(2)
+        .collect();
+    if positional.len() < 2 {
+        return Err("`--discover` expects <document> \"<question>\"".to_string());
+    }
+    let document = &args[positional[0]];
+    let question = &args[positional[1]];
+    let mut rest: Vec<&String> = args
+        .iter()
+        .enumerate()
+        .filter(|(index, arg)| !positional.contains(index) && arg.as_str() != "--discover")
+        .map(|(_, arg)| arg)
+        .collect();
+    let reader = reader_binary().ok_or_else(|| {
+        "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+    })?;
+    let mut command = std::process::Command::new(reader);
+    command
+        .arg("--ask")
+        .arg("--text")
+        .arg(document)
+        .arg("--question")
+        .arg(question);
+    command.args(rest.drain(..));
+    let status = command
+        .status()
+        .map_err(|error| format!("rheo-read: {error}"))?;
+    Ok(ExitCode::from(status.code().unwrap_or(3) as u8))
+}
+
+fn reader_binary() -> Option<std::path::PathBuf> {
+    if let Ok(path) = std::env::var("RHEO_READ_BIN") {
+        let path = std::path::PathBuf::from(path);
+        return path.is_file().then_some(path);
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut dir = exe.parent();
+    while let Some(parent) = dir {
+        let candidate = parent.join("rheo-read");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        dir = parent.parent();
+    }
+    None
+}
+
 fn print_help() {
     print!(
         r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [options]
@@ -866,6 +922,7 @@ Options:
       --through-scope ID Scope events through this profile scope
       --json             Machine-readable rows
       --explain          Show profile, method, gate counts, refused candidates
+      --discover         Delegate to no-profile document discovery (rheo-read)
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --lexicon FILE     Lexicon for claims mode (.rhl input)
