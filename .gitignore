@@ -65,7 +65,7 @@ screenshots/
 *~
 .env
 
-# Human-review exports (git-ignored)
+# Human-review exports and local source guides (git-ignored)
 /out/
 sources/
 __pycache__/

@@ -1529,6 +1529,30 @@ associativity, but failed the speed/simplicity gate: `inside` 100k was
 win over the numeric baseline; see
 [`decisions/0004-geometric-bridge-falsified.md`](./decisions/0004-geometric-bridge-falsified.md).
 
+## Local source guides (LP and calculation)
+
+`/sources/` is git-ignored. The first guide is **Carpentry for Boys** by
+J. S. Zerbe (1914, public domain), used for book-grounded make-plan tests.
+
+- Item: `https://archive.org/details/carpentryforboys00zerb`.
+- Text layer: `carpentryforboys00zerb_djvu.xml`.
+- Page markers are **scan pages** (`=== page 72 ===`); the printed page (`46`)
+  is in the OCR header. A gold row cites the scan page and the quote.
+- Reproduce:
+
+```bash
+curl -L -o /tmp/carpentry.xml \
+  https://archive.org/download/carpentryforboys00zerb/carpentryforboys00zerb_djvu.xml
+python3 scripts/djvu-to-pages.py /tmp/carpentry.xml sources/carpentry-for-boys.txt
+```
+
+Quantitative passages for LP tests: the table top is 42 inches; the facing
+boards are 1 inch by 7 inches and 37/31 inches long; the mission chair seat is
+16 inches; the armchair seat is 18 by 18 inches; the stool top is 12 by 12
+inches with 14-inch legs. Bind a cited answer to a catalog `consumes` or
+`produces` fact, solve `rheo-agent make`, and keep both the page span and the LP
+certificate.
+
 ## What not to test yet
 
 Full natural-language understanding; defaults and "usually"; aggregates;
