@@ -131,6 +131,9 @@ struct Relation {
     label: String,
     cues: BTreeSet<String>,
     roles: Vec<String>,
+    /// Cues that take an agent when they are the active verb. A relation with
+    /// no agent role cannot bind them; the question falls back to discovery.
+    agent_cues: BTreeSet<String>,
 }
 
 struct Profile {
@@ -741,6 +744,22 @@ fn parse_plan(
         };
         let primary = relation.roles[0].clone();
         let secondary = relation.roles.get(1).cloned();
+        // An active subject before an agent cue cannot fill a patient-only
+        // relation: `Paul killed` is not `Paul died`.
+        if !passive
+            && secondary.is_none()
+            && q_tokens
+                .get(cue_position)
+                .is_some_and(|cue| relation.agent_cues.contains(cue))
+            && entity_match
+                .as_ref()
+                .is_some_and(|(_, position)| *position < cue_position)
+        {
+            return Err(PlanRefusal::fallback(format!(
+                "relation `{}` has no agent role; I can answer who was {}",
+                relation.id, relation.label
+            )));
+        }
         let mut role = primary.clone();
         let mut filter = None;
         if let (Some(secondary), Some((entity, position))) = (&secondary, &entity_match) {
@@ -930,7 +949,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                     .filter(|phrase| !phrase.is_empty())
                     .collect();
             }
-            Some("relation") if fields.len() == 5 => {
+            Some("relation") if fields.len() == 5 || fields.len() == 6 => {
                 let id = fields[1].trim();
                 let label = fields[2].trim();
                 let roles = fields[4]
@@ -963,11 +982,27 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                         ));
                     }
                 }
+                let agent_cues = match fields.get(5) {
+                    None => BTreeSet::new(),
+                    Some(field) => {
+                        let Some(list) = field.trim().strip_prefix("agent=") else {
+                            return Err(format!(
+                                "{}:{line_no}: relation field must be `agent=<cues>`",
+                                path.display()
+                            ));
+                        };
+                        list.split('|')
+                            .map(|cue| cue.trim().to_lowercase())
+                            .filter(|cue| !cue.is_empty())
+                            .collect()
+                    }
+                };
                 relations.push(Relation {
                     id: id.to_string(),
                     label: label.to_string(),
                     cues,
                     roles,
+                    agent_cues,
                 });
             }
             Some(key) => {

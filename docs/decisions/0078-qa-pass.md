@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-11-22).
 **Context:** the four qualification items worked on their fixtures. A user does
-not ask the fixture. This pass ran 39 natural questions over a novel, a
+not ask the fixture. This pass ran 41 natural questions over a novel, a
 technical book, a physics scan, and a philosophy text, and fixed the shapes
 that answered wrongly or refused what the document attests.
 
@@ -47,6 +47,8 @@ Every row was checked against the page text by hand.
 | Bohm | who is Everett | A — 87 mentions |
 | HTML5 | who are the main characters? | U — the proxy is profile-only; no cast |
 | Dune | how many people did Stilgar kill? | A — 1 (kill, not a death of Stilgar) |
+| Dune | how many people did Paul kill? | U — the profile has no agent for death |
+| Dune | how many people did Alia kill? | U — no attested kill |
 | HTML5 | what is a canvas? | A — passages |
 | HTML5 | how do I use canvas? | U/A — `I` is a pronoun, not a foreign entity |
 | Rust | what is a closure? | A — plural copula, "anonymous functions" |
@@ -115,11 +117,13 @@ profile fixture in `tests/ask.rs` answers `who is Alia?` and a profile
 arithmetic or superlative question, and never prints `can answer:`.
 
 **A misread role falls back.** A death relation has no agent role.
-`how many people did Stilgar kill?` was read as "Stilgar died" (count 0). When
-an active subject is not a patient of any attested event of the relation, the
-profile has the wrong reading; discovery answers the kill (count 1). An empty
-answer to a well-formed role is still the document's answer (`who was possessed
-by Alia?` stays empty). Gate: `an_active_kill_is_not_read_as_a_death`.
+`how many people did Stilgar kill?` was read as "Stilgar died" (count 0), and
+`Paul kill` as Paul's own death (count 1). A profile relation now declares its
+agent cues (`agent=killed|kill|slain|murdered`); an active subject before one
+falls back to discovery, which has the agent. A patient-only reading of a
+well-formed role is still the document's answer (`who was possessed by Alia?`
+stays empty). Gate: `an_active_kill_is_not_read_as_a_death` and the Dune
+dynamic gold.
 
 **Claims are not a profile shape.** `what are the main claims?` names the
 claims ledger; a PDF or text document refuses with the `.rhl` and `--lexicon`
