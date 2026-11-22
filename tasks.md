@@ -406,6 +406,8 @@ Deferred, with triggers:
    disagreement refuses.
 4. **Comparison across scopes** — done (`0075`): two scopes and a comparison cue
    produce `same`/`differs` by canonical set difference, with both citations.
+5. **Kind admission** — done (`0076`): event kinds are declared, not every
+   WordNet verb; Dune 640 kinds → 71, the tail refuses, real counts unchanged.
 
 ## Definition of done
 

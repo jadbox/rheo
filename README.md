@@ -195,7 +195,10 @@ The scope can also be in the question itself:
 Page, chapter, part, and section (`5.2`) are parsed from the question and
 intersected; the flags are the machine override, and a flag that disagrees with
 the question refuses. Chapters and sections come from standalone headings; a
-document without them refuses the scope rather than guessing a range. A
+document without them refuses the scope rather than guessing a range. Event
+kinds are declared, not borrowed from a verb inventory: a question about an
+undeclared kind refuses and names the attested ones. A document can extend the
+set with `RHEO_KINDS=summarize,entail,…`. A
 comparison is a set difference of the attested claims, not a judgement that two
 phrases mean the same thing.
 

@@ -285,9 +285,24 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
     }
     let parses = patterns::parse_text(text, &verbs);
     let proposals = review::propose(&parses, wordnet, &roster);
+    // A predicate is schema-defined (`0002`). `RHEO_KINDS=a,b` extends the
+    // declared set for a document that needs a domain verb; it never restores
+    // the whole WordNet inventory.
+    let mut allowed = crate::schema::default_kinds();
+    if let Ok(list) = std::env::var("RHEO_KINDS") {
+        for kind in list.split(',') {
+            let kind = kind.trim();
+            if !kind.is_empty() {
+                allowed.insert(kind.to_string());
+            }
+        }
+    }
 
     let mut events = Vec::new();
     for proposal in proposals {
+        if !allowed.contains(&proposal.relation) {
+            continue;
+        }
         let speculative = speculative(&proposal.sentence);
         let id = event_id(
             &proposal.relation,

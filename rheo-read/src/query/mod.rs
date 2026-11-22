@@ -82,7 +82,15 @@ pub fn reply_scoped(
         None => graph,
     };
     let text = extracted.question;
-    if let Some(entity) = clause::unknown_entity(&text, index, graph, wordnet) {
+    // A plain question keeps its original case, so a capitalised unknown name
+    // still refuses. A scoped question is checked on the cleaned text, where
+    // the scope phrase (and its capitals) is gone.
+    let check = if extracted.cues.is_empty() {
+        question
+    } else {
+        text.as_str()
+    };
+    if let Some(entity) = clause::unknown_entity(check, index, graph, wordnet) {
         return Err(format!("unknown entity `{entity}`"));
     }
     let lower = text.to_lowercase();

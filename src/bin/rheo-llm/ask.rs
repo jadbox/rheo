@@ -994,28 +994,63 @@ fn discovery_args(options: &Options) -> Vec<String> {
     args
 }
 
+/// Flags that consume the next argument. Without this, a flag's value is
+/// mistaken for the document or the question (`--overview --cache-dir X`).
+const VALUE_FLAGS: &[&str] = &[
+    "--cache",
+    "--cache-dir",
+    "--wordnet",
+    "--verbnet",
+    "--roster",
+    "--lexicon",
+    "--chapter",
+    "--section",
+    "--pages",
+    "--limit",
+    "--through-page",
+    "--through-scope",
+    "--profile",
+    "--against",
+];
+
+fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut positionals = Vec::new();
+    let mut rest = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--discover" {
+            index += 1;
+            continue;
+        }
+        if arg.starts_with('-') {
+            rest.push(arg.clone());
+            if VALUE_FLAGS.contains(&arg.as_str())
+                && let Some(value) = args.get(index + 1)
+            {
+                rest.push(value.clone());
+                index += 2;
+                continue;
+            }
+            index += 1;
+            continue;
+        }
+        positionals.push(arg.clone());
+        index += 1;
+    }
+    (positionals, rest)
+}
+
 fn ask_discover(args: &[String]) -> Result<u8, String> {
     let overview = args.iter().any(|arg| arg == "--overview");
-    let positional: Vec<usize> = args
-        .iter()
-        .enumerate()
-        .filter(|(_, arg)| !arg.starts_with('-'))
-        .map(|(index, _)| index)
-        .take(2)
-        .collect();
+    let (positionals, mut rest) = split_discover(args);
     let wanted = if overview { 1 } else { 2 };
-    if positional.len() < wanted {
+    if positionals.len() < wanted {
         return Err("`--discover` expects <document> \"<question>\"".to_string());
     }
-    let document = args[positional[0]].clone();
-    let question = positional.get(1).map(|index| args[*index].clone());
+    let document = positionals[0].clone();
+    let question = positionals.get(1).cloned();
     let cache = rest_cache(args);
-    let mut rest: Vec<String> = args
-        .iter()
-        .enumerate()
-        .filter(|(index, arg)| !positional.contains(index) && arg.as_str() != "--discover")
-        .map(|(_, arg)| arg.clone())
-        .collect();
     // `ask` calls it `--cache-dir`; `rheo-read` calls it `--cache`.
     for arg in &mut rest {
         if arg == "--cache-dir" {
