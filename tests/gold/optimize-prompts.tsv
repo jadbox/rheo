@@ -1,0 +1,24 @@
+# Domain-free optimization prompt gold: algebraic, workshop, diet, farm,
+# cloud, staffing, cutting, budget, unit conversions, robust intervals,
+# refusals, and pass-through controls. Zero domain vocabulary in the engine.
+# Columns: status	expected_obj	expected_var	expected_val	robust	prompt
+answer	10	x	2	false	Maximize 3x + 2y subject to x + y <= 4, x <= 2, y <= 3
+answer	30	x	6	false	Maximize 5x + 4y (integers) subject to 2x + 3y <= 12
+answer	22	x	8	false	Minimize 2x + 3y subject to x + y >= 10, x <= 8, y <= 8
+answer	4	shelf	4	false	I have 12 feet of lumber. Each shelf needs 30 inches. How many shelves can I make?
+answer	6	loaf	6	false	I have 2.5 kg of flour. Each loaf needs 400 g of flour. How many whole loaves can I make?
+answer	4	book	4	false	I have $50. Each book costs $12. How many books can I buy?
+answer	2200	chair	40	false	I have 100 hours and 80 kg of wood. Chairs earn $40 and use 2 hours and 1 kg of wood. Tables earn $30 and use 1 hour and 2 kg of wood. How many whole chairs and tables maximize profit?
+answer	2200	chair	40	false	I have 100 hours and 80 kg of wood. Chairs earn $40 and use 120 minutes and 1000 g of wood. Tables earn $30 and use 60 minutes and 2000 g of wood. Maximize profit.
+answer	10	oat	5	false	What is the cheapest way to get at least 12 g of protein and 5000 calories? Oats cost $2 and give 3 g of protein and 1000 calories. Beans cost $3 and give 2 g of protein and 1000 calories.
+answer	2400	wheat	6	false	Allocate 10 acres between wheat and corn to maximize profit. We have 28000 liters of water. Wheat earns $200 per acre and uses 2000 liters of water. Corn earns $300 per acre and uses 4000 liters of water.
+answer	24	large_node	2	false	What is the cheapest way to get at least 24 cpu and 32 gb? Small nodes cost $5 and provide 4 cpu and 8 gb. Large nodes cost $12 and provide 12 cpu and 16 gb. Use whole nodes.
+answer	480	night_shift	2	false	What is the cheapest way to get at least 40 coverage? Day shifts cost $100 and provide 8 coverage. Night shifts cost $140 and provide 12 coverage. Use whole shifts.
+answer	3	task	3	true	I have 10 to 12 hours. Each task takes 2 to 3 hours. How many whole tasks can I finish?
+answer	4	item	4	true	I have between $20 and $25. Each item costs between $4 and $5. How many items can I buy?
+answer	3	table	3	false	How many whole tables can I make from 24 board feet of lumber if each table needs 6.5 board feet?
+refused	-	-	-	false	I have about 10 hours. Each task takes 2 hours. How many tasks can I finish?
+refused	-	-	-	false	I have 12 feet of lumber. Each shelf needs 5 pounds. How many shelves can I make?
+refused	-	-	-	false	Maximize 3x + 2y subject to x >= 5, x <= 2
+refused	-	-	-	false	I have $50. Each book costs €12. How many books can I buy?
+passthrough	-	-	-	false	Who is possessed most?

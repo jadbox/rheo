@@ -1,27 +1,34 @@
-//! Explicit calculation questions, evaluated exactly.
+//! Explicit calculation and unit-conversion questions, evaluated exactly.
 //!
-//! Only a question that reduces to numbers and `+ - * / %` is a calculation.
-//! A document question that happens to contain a percentage falls through to
-//! the reader; a malformed arithmetic expression refuses.
+//! Only a question that reduces to numbers, physical units, and `+ - * / %` is
+//! a calculation. A document question falls through to the reader; division by
+//! zero or an incompatible unit dimension refuses.
 
-use rheo_math::{eval, format_exact};
+use rheo_math::{eval, format_exact, units};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Calc {
-    /// The normalized expression, e.g. `12% * 80`.
+    /// The normalized expression, e.g. `12% * 80` or `2 feet + 6 inches`.
     pub expression: String,
-    /// The exact result, e.g. `9.6` or `3/7`.
+    /// The exact result, e.g. `9.6`, `3/7`, or `30 inches`.
     pub exact: String,
-    /// The computation, e.g. `12% * 80 = 9.6`.
+    /// The computation, including any exact unit conversion.
     pub proof: String,
 }
 
-/// `Ok(None)` when the question is not arithmetic; `Err` when it is arithmetic
-/// but malformed (division by zero).
+/// `Ok(None)` when the question is not arithmetic or unit conversion; `Err`
+/// when it is arithmetic/unit-typed but invalid (division by zero or
+/// incompatible dimensions).
 pub fn parse(question: &str) -> Result<Option<Calc>, String> {
+    if let Some(calc) = parse_conversion(question)? {
+        return Ok(Some(calc));
+    }
     let Some(expression) = normalize(question) else {
         return Ok(None);
     };
+    if let Some(calc) = parse_unit_sum(&expression)? {
+        return Ok(Some(calc));
+    }
     if !expression.chars().any(|ch| ch.is_ascii_digit())
         || !expression
             .chars()
@@ -41,6 +48,104 @@ pub fn parse(question: &str) -> Result<Option<Calc>, String> {
         expression: expression.clone(),
         proof: format!("{expression} = {exact}"),
         exact,
+    }))
+}
+
+/// `Convert 12 feet to inches` or `How many inches are in 12 feet?`.
+fn parse_conversion(question: &str) -> Result<Option<Calc>, String> {
+    let text = question.trim().trim_end_matches('?').trim().to_lowercase();
+    if let Some(rest) = text.strip_prefix("convert ") {
+        let Some((lhs, rhs)) = rest.split_once(" to ").or_else(|| rest.split_once(" in ")) else {
+            return Ok(None);
+        };
+        let Ok(qty) = units::parse_quantity(lhs.trim()) else {
+            return Ok(None);
+        };
+        let Some(target) = units::lookup_physical(rhs.trim()) else {
+            return Ok(None);
+        };
+        if units::lookup_physical(&qty.unit.name).is_none() {
+            return Ok(None);
+        }
+        let (converted, _) =
+            units::convert(&qty.value, &qty.unit, &target).map_err(|e| e.to_string())?;
+        let exact = format!("{} {}", format_exact(&converted), target.name);
+        let expression = format!(
+            "{} {} -> {}",
+            format_exact(&qty.value),
+            qty.unit.name,
+            target.name
+        );
+        return Ok(Some(Calc {
+            proof: format!("{} {} = {exact}", format_exact(&qty.value), qty.unit.name),
+            expression,
+            exact,
+        }));
+    }
+    if let Some(rest) = text.strip_prefix("how many ") {
+        let Some((unit_part, qty_part)) = rest
+            .split_once(" are in ")
+            .or_else(|| rest.split_once(" in "))
+        else {
+            return Ok(None);
+        };
+        let Some(target) = units::lookup_physical(unit_part.trim()) else {
+            return Ok(None);
+        };
+        let Ok(qty) = units::parse_quantity(qty_part.trim()) else {
+            return Ok(None);
+        };
+        if units::lookup_physical(&qty.unit.name).is_none() {
+            return Ok(None);
+        }
+        let (converted, _) =
+            units::convert(&qty.value, &qty.unit, &target).map_err(|e| e.to_string())?;
+        let exact = format!("{} {}", format_exact(&converted), target.name);
+        let expression = format!(
+            "{} {} -> {}",
+            format_exact(&qty.value),
+            qty.unit.name,
+            target.name
+        );
+        return Ok(Some(Calc {
+            proof: format!("{} {} = {exact}", format_exact(&qty.value), qty.unit.name),
+            expression,
+            exact,
+        }));
+    }
+    Ok(None)
+}
+
+/// `2 feet + 6 inches`, `3 hours - 45 minutes`, `2 kg + 500 g`.
+/// Only triggers when BOTH sides parse as known physical/currency quantities.
+fn parse_unit_sum(expression: &str) -> Result<Option<Calc>, String> {
+    let (lhs, rhs, add) = if let Some((l, r)) = expression.split_once(" + ") {
+        (l.trim(), r.trim(), true)
+    } else if let Some((l, r)) = expression.split_once(" - ") {
+        (l.trim(), r.trim(), false)
+    } else {
+        return Ok(None);
+    };
+    let (Ok(left), Ok(right)) = (units::parse_quantity(lhs), units::parse_quantity(rhs)) else {
+        return Ok(None);
+    };
+    if units::lookup_physical(&left.unit.name).is_none()
+        || units::lookup_physical(&right.unit.name).is_none()
+    {
+        return Ok(None);
+    }
+    let (result, conversion) =
+        units::combine(&left, &right, add).map_err(|error| error.to_string())?;
+    let exact = format!("{} {}", format_exact(&result.value), result.unit.name);
+    let op = if add { "+" } else { "-" };
+    let proof = match conversion {
+        Some(conv) => format!("{lhs} {op} {rhs} = {exact} ({conv})"),
+        None => format!("{lhs} {op} {rhs} = {exact}"),
+    };
+    Ok(Some(Calc {
+        expression: format!("{lhs} {op} {rhs}"),
+        exact,
+        proof,
     }))
 }
 
@@ -68,7 +173,7 @@ fn normalize(question: &str) -> Option<String> {
         && !text
             .chars()
             .next()
-            .is_some_and(|ch| ch.is_ascii_digit() || ch == '(' || ch == '-')
+            .is_some_and(|ch| ch.is_ascii_digit() || ch == '(' || ch == '-' || ch == '$')
     {
         return None;
     }
@@ -115,6 +220,28 @@ mod tests {
             let calc = parse(question).expect("parse").expect("calculation");
             assert_eq!(calc.exact, exact, "{question}");
         }
+    }
+
+    #[test]
+    fn unit_calculations_and_conversions() {
+        let calc = parse("What is 2 feet + 6 inches?").unwrap().unwrap();
+        assert_eq!(calc.exact, "30 inches");
+        assert!(calc.proof.contains("2 feet = 24 inches"));
+
+        let calc = parse("What is 3 hours - 45 minutes?").unwrap().unwrap();
+        assert_eq!(calc.exact, "135 minutes");
+
+        let calc = parse("Convert 12 feet to inches").unwrap().unwrap();
+        assert_eq!(calc.exact, "144 inches");
+
+        let calc = parse("How many g are in 2.5 kg?").unwrap().unwrap();
+        assert_eq!(calc.exact, "2500 g");
+    }
+
+    #[test]
+    fn incompatible_units_refuse() {
+        assert!(parse("What is 2 feet + 3 pounds?").is_err());
+        assert!(parse("Convert 12 feet to pounds").is_err());
     }
 
     #[test]

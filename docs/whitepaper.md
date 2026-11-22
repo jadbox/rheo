@@ -1395,9 +1395,21 @@ balances, and certifies the counts and cost; the three-goal gold is 37/21/36
 (`0098`). A measurement question returns the printed number and unit with its
 page (`Verdict::Measurement`); `make --param action.resource=value` binds one
 cited number into the model. The first book+LP gold turns the guide's 1"×7"
-facing boards into 119/18 board feet and a cost-27 plan (`0099`). Neither
-surface invents a model or an operand: the expression, the measured span, or the
-catalog is the source.
+facing boards into 119/18 board feet and a cost-27 plan (`0099`). `0100` unifies
+calculation and optimization under one domain-free law in `rheo-math`: an
+exact-rational unit algebra (`units.rs`: length, mass, volume, time, area,
+energy, board measure, digital, currencies, and open named resources; mismatches
+refuse) and a declarative `Spec` (`spec.rs`) with Soyster worst-case robust LP
+over explicit intervals and a sealed FNV-1a certificate over conversions,
+sources, and the checked solution. `rheo-read` projects this law onto natural
+prompts (`optimize.rs`, 20/20 gold, 0 false) and unit arithmetic
+(`calculation.rs`), grounding missing per-item measurements in the attached
+document (`Verdict::Optimized`, labelled `solved, not observed`, with cited
+`src:p…` rows) while refusing vague qualifiers (`about 10`) and dimensional
+mismatches. `rheo-agent study <spec.json> [--text <doc>]` projects the same law
+onto data-only files (`farm`, `diet`, `carpentry`) with zero per-domain Rust.
+Neither surface invents a model or an operand: the expression, the measured
+span, the prompt constraints, or the declared spec is the source.
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a

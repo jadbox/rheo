@@ -1,0 +1,22 @@
+{
+  "sense": "max",
+  "objective_label": "facing_boards",
+  "activities": [
+    {"name": "facing_board", "min": 0, "max": 1000, "integer": true, "objective": 1}
+  ],
+  "constraints": [
+    {
+      "label": "lumber",
+      "unit": "feet",
+      "relation": "<=",
+      "rhs": 10,
+      "source": "stock:10ft",
+      "terms": [
+        {
+          "activity": "facing_board",
+          "coefficient": {"measure": "How long are the two facing boards?"}
+        }
+      ]
+    }
+  ]
+}

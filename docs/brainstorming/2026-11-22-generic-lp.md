@@ -1,5 +1,7 @@
 # 2026-11-22 — Generic LP models or a catalog per domain?
 
+**Status:** accepted and measured (`0100`): `units.rs`, `spec.rs`, domain-free prompt optimizer (20/20), and `rheo-agent study` (3/3 data-only specs); 419 tests, 0 false.
+
 ## Question
 
 Should LP robustness come from extending the `make` catalog for each domain

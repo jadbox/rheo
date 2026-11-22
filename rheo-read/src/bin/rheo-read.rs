@@ -606,6 +606,25 @@ fn run() -> Result<ExitCode, String> {
                 "document_hash": format!("{:016x}", document_hash),
                 "roster": roster_hash != 0,
             });
+            if let Some(opt) = reply.optimized() {
+                let values: serde_json::Map<String, serde_json::Value> = opt
+                    .values
+                    .iter()
+                    .map(|(name, value, _)| (name.clone(), serde_json::json!(value)))
+                    .collect();
+                fields["optimization"] = serde_json::json!({
+                    "sense": opt.sense,
+                    "objective_label": opt.objective_label,
+                    "objective_unit": opt.objective_unit,
+                    "objective": opt.objective,
+                    "values": values,
+                    "integer": opt.integer,
+                    "robust": opt.robust,
+                    "tolerance": opt.tolerance,
+                    "conversions": opt.conversions,
+                    "certificate": opt.certificate,
+                });
+            }
             if let Some((value, unit, page, sentence)) = reply.measured() {
                 fields["measurement"] = serde_json::json!({
                     "value": value,

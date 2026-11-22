@@ -7,6 +7,7 @@
 mod intent;
 
 use rheo_math::lp::{self, Constraint, Model, Relation, Sense, Term, VariableSpec};
+use rheo_math::spec::{ActivitySpec, Spec, SpecConstraint, SpecTerm, ValueSpec};
 use rheo_reason::plan::{Catalog, Observation, Plan};
 use rheo_reason::trace::{ObservedEffect, Trace, TraceStep};
 use rheo_reason::{evaluate, parse_program};
@@ -27,9 +28,11 @@ Usage:
   rheo-agent learn <trace...> [--heldout <trace>] [--admit <base.rhl> --out <file> [--action <name>] [--name <project>] [--goal <name>]]
   rheo-agent solve <model.json> [--json]
   rheo-agent make <catalog.rhl> --goal <name> [--json]
+  rheo-agent study <spec.json> [--text <doc>] [--json]
 
 `solve` takes a declared LP/MILP model and returns a checked solution and a
-certificate. `make` builds the model from action costs, supplies, capacities,
+certificate. `study` solves a unit-checked, source-attested declarative spec
+(with intervals and optional `--text` measurement bindings). `make` builds the model from action costs, supplies, capacities,
 and demands in the catalog. `run` and `ask` execute only with --yes, in the
 given root directory."
     );
@@ -451,6 +454,9 @@ fn run() -> Result<ExitCode, String> {
     }
     if mode == "make" {
         return make_command(&args[1..]);
+    }
+    if mode == "study" {
+        return study_command(&args[1..]);
     }
     if mode != "plan" && mode != "run" && mode != "ask" {
         return Err(format!("unknown command `{mode}`"));
@@ -1022,6 +1028,290 @@ fn parse_model(value: &serde_json::Value) -> Result<Model, String> {
         sense,
         variables,
         objective,
+        constraints,
+    })
+}
+
+fn study_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut path: Option<String> = None;
+    let mut text_path: Option<String> = None;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--text" => {
+                text_path = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--text` requires a document path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown study option `{value}`"));
+            }
+            value => {
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`study` expects a declarative spec JSON".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&input).map_err(|error| format!("{path}: {error}"))?;
+    let document = match text_path {
+        Some(doc_path) => Some(
+            std::fs::read_to_string(&doc_path).map_err(|error| format!("{doc_path}: {error}"))?,
+        ),
+        None => None,
+    };
+    let spec = parse_spec(&value, document.as_deref())?;
+    let solution = spec.solve().map_err(|error| error.to_string())?;
+    if json {
+        let values: serde_json::Map<String, serde_json::Value> = solution
+            .values
+            .iter()
+            .map(|(name, val, _)| (name.clone(), serde_json::json!(val)))
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "optimal",
+                "sense": match solution.sense { Sense::Maximize => "max", Sense::Minimize => "min" },
+                "objective_label": solution.objective_label,
+                "objective_unit": solution.objective_unit,
+                "objective": solution.objective,
+                "values": values,
+                "integer": solution.integer,
+                "robust": solution.robust,
+                "tolerance": solution.tolerance,
+                "conversions": solution.conversions.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                "sources": solution.sources,
+                "certificate": solution.certificate,
+            })
+        );
+    } else {
+        println!("status: optimal");
+        println!(
+            "objective ({}): {}",
+            solution.objective_label, solution.objective
+        );
+        for (name, val, _) in &solution.values {
+            println!("  {name} = {val}");
+        }
+        for conv in &solution.conversions {
+            println!("conversion: {conv}");
+        }
+        for src in &solution.sources {
+            println!("source: {src}");
+        }
+        if solution.robust {
+            println!("mode: robust");
+        }
+        println!("certificate: {}", solution.certificate);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Resolve a JSON value into `(ValueSpec, optional_unit, optional_source)`.
+/// Supports exact numbers/strings, `{"lo": ..., "hi": ...}` intervals, and
+/// `{"measure": "<question>"}` bindings grounded in `--text`.
+fn parse_spec_value(
+    value: &serde_json::Value,
+    default_unit: Option<String>,
+    default_source: Option<String>,
+    document: Option<&str>,
+) -> Result<(ValueSpec, Option<String>, Option<String>), String> {
+    if let Some(num) = value.as_f64() {
+        let exact = rheo_math::parse(&num.to_string()).map_err(|e| e.to_string())?;
+        return Ok((ValueSpec::Exact(exact), default_unit, default_source));
+    }
+    if let Some(text) = value.as_str() {
+        let exact = rheo_math::parse(text).map_err(|e| e.to_string())?;
+        return Ok((ValueSpec::Exact(exact), default_unit, default_source));
+    }
+    if let Some(obj) = value.as_object() {
+        if let Some(question) = obj.get("measure").and_then(|v| v.as_str()) {
+            let doc = document
+                .ok_or_else(|| format!("binding `{question}` requires `--text <document>`"))?;
+            let reply = rheo_read::query::measurement_reply(question, Some(doc))
+                .ok_or_else(|| format!("`{question}` is not a measurement question"))?;
+            let Some((val_str, unit_str, page, sentence)) = reply.measured() else {
+                return Err(format!(
+                    "no attested measurement for `{question}` in the document"
+                ));
+            };
+            let exact = rheo_math::parse(val_str).map_err(|e| e.to_string())?;
+            return Ok((
+                ValueSpec::Exact(exact),
+                Some(unit_str.to_string()),
+                Some(format!("p{page}: {sentence}")),
+            ));
+        }
+        if let (Some(lo), Some(hi)) = (obj.get("lo"), obj.get("hi")) {
+            let lo_exact = json_to_exact(lo)?;
+            let hi_exact = json_to_exact(hi)?;
+            let spec_val =
+                ValueSpec::interval(lo_exact, hi_exact).map_err(|error| error.to_string())?;
+            return Ok((spec_val, default_unit, default_source));
+        }
+    }
+    Err(format!("unsupported spec value `{value}`"))
+}
+
+fn json_to_exact(value: &serde_json::Value) -> Result<rheo_math::Exact, String> {
+    if let Some(n) = value.as_f64() {
+        return rheo_math::parse(&n.to_string()).map_err(|e| e.to_string());
+    }
+    if let Some(s) = value.as_str() {
+        return rheo_math::parse(s).map_err(|e| e.to_string());
+    }
+    Err(format!("expected number or rational string, got `{value}`"))
+}
+
+fn parse_spec(value: &serde_json::Value, document: Option<&str>) -> Result<Spec, String> {
+    let sense = match value.get("sense").and_then(|s| s.as_str()) {
+        Some("max" | "maximize") => Sense::Maximize,
+        Some("min" | "minimize") => Sense::Minimize,
+        _ => return Err("spec `sense` must be `max` or `min`".to_string()),
+    };
+    let objective_label = value
+        .get("objective_label")
+        .and_then(|s| s.as_str())
+        .unwrap_or("objective")
+        .to_string();
+    let objective_unit = value
+        .get("objective_unit")
+        .and_then(|s| s.as_str())
+        .map(str::to_string);
+    let activities: Vec<ActivitySpec> = value
+        .get("activities")
+        .and_then(|a| a.as_array())
+        .ok_or_else(|| "spec needs an `activities` array".to_string())?
+        .iter()
+        .map(|item| {
+            let name = item
+                .get("name")
+                .and_then(|s| s.as_str())
+                .ok_or_else(|| "activity needs a `name`".to_string())?
+                .to_string();
+            let min = item.get("min").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let max = item.get("max").and_then(|v| v.as_f64()).unwrap_or(1e9);
+            let integer = item
+                .get("integer")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let default_unit = item
+                .get("objective_unit")
+                .and_then(|s| s.as_str())
+                .map(str::to_string)
+                .or_else(|| objective_unit.clone());
+            let default_source = item
+                .get("source")
+                .and_then(|s| s.as_str())
+                .map(str::to_string);
+            let obj_raw = item
+                .get("objective")
+                .ok_or_else(|| format!("activity `{name}` needs an `objective`"))?;
+            let (objective, obj_unit, source) =
+                parse_spec_value(obj_raw, default_unit, default_source, document)?;
+            Ok(ActivitySpec {
+                name,
+                min,
+                max,
+                integer,
+                objective,
+                objective_unit: obj_unit,
+                source,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+
+    let constraints: Vec<SpecConstraint> = value
+        .get("constraints")
+        .and_then(|c| c.as_array())
+        .ok_or_else(|| "spec needs a `constraints` array".to_string())?
+        .iter()
+        .enumerate()
+        .map(|(at, item)| {
+            let label = item
+                .get("label")
+                .and_then(|s| s.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("c{}", at + 1));
+            let relation = match item.get("relation").and_then(|s| s.as_str()) {
+                Some("<=" | "le") => Relation::Le,
+                Some(">=" | "ge") => Relation::Ge,
+                Some("==" | "=" | "eq") => Relation::Eq,
+                _ => return Err(format!("constraint `{label}` needs `<=`, `>=`, or `==`")),
+            };
+            let default_unit = item
+                .get("unit")
+                .and_then(|s| s.as_str())
+                .map(str::to_string);
+            let default_source = item
+                .get("source")
+                .and_then(|s| s.as_str())
+                .map(str::to_string);
+            let rhs_raw = item
+                .get("rhs")
+                .ok_or_else(|| format!("constraint `{label}` needs `rhs`"))?;
+            let (rhs, rhs_unit, source) =
+                parse_spec_value(rhs_raw, default_unit.clone(), default_source, document)?;
+            let terms: Vec<SpecTerm> = item
+                .get("terms")
+                .and_then(|t| t.as_array())
+                .ok_or_else(|| format!("constraint `{label}` needs `terms`"))?
+                .iter()
+                .map(|term| {
+                    let activity = term
+                        .get("activity")
+                        .and_then(|s| s.as_str())
+                        .ok_or_else(|| format!("term in `{label}` needs `activity`"))?
+                        .to_string();
+                    let term_unit = term
+                        .get("unit")
+                        .and_then(|s| s.as_str())
+                        .map(str::to_string)
+                        .or_else(|| default_unit.clone());
+                    let term_source = term
+                        .get("source")
+                        .and_then(|s| s.as_str())
+                        .map(str::to_string);
+                    let coeff_raw = term.get("coefficient").ok_or_else(|| {
+                        format!("term `{activity}` in `{label}` needs `coefficient`")
+                    })?;
+                    let (coefficient, unit, src) =
+                        parse_spec_value(coeff_raw, term_unit, term_source, document)?;
+                    Ok(SpecTerm {
+                        activity,
+                        coefficient,
+                        unit,
+                        source: src,
+                    })
+                })
+                .collect::<Result<_, String>>()?;
+            Ok(SpecConstraint {
+                label,
+                terms,
+                relation,
+                rhs,
+                unit: rhs_unit,
+                source,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+
+    Ok(Spec {
+        sense,
+        objective_label,
+        objective_unit,
+        activities,
         constraints,
     })
 }

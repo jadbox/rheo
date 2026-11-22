@@ -1,3 +1,4 @@
+#![cfg(feature = "lp")]
 //! Ten declared models with known optima.
 //!
 //! The gold is the mathematical optimum, not the solver's first output. Every

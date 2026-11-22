@@ -219,6 +219,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     // reader owns that rule; the profile plan reads one question.
     if options.what_if.is_some()
         || looks_counterfactual(options.question())
+        || looks_optimization(options.question())
         || (options.as_of.is_none() && has_multiple_sentences(options.question()))
     {
         return ask_discover(&discovery_args(options));
@@ -746,6 +747,24 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
 
 /// A counterfactual prompt must go to the discovery reader; the profile plan
 /// answers one declarative question and cannot retract a row.
+/// A single-sentence algebraic/capacity optimization or unit conversion routes
+/// straight to the general reader rather than a narrative profile.
+fn looks_optimization(question: &str) -> bool {
+    let lower = question.to_lowercase();
+    let has_digit = lower.chars().any(|ch| ch.is_ascii_digit());
+    if !has_digit {
+        return false;
+    }
+    lower.starts_with("maximize ")
+        || lower.starts_with("minimize ")
+        || lower.starts_with("maximise ")
+        || lower.starts_with("minimise ")
+        || lower.starts_with("convert ")
+        || (lower.contains("how many ") && lower.contains(" can "))
+        || lower.contains("allocate ")
+        || lower.contains("cheapest ")
+}
+
 fn looks_counterfactual(question: &str) -> bool {
     let lower = question.to_lowercase();
     let starts = [

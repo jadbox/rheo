@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 401 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 419 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -46,7 +46,7 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
-## P1.9 Generic LP models (design)
+## P1.9 Generic LP models and prompt optimization (measured, `0100`)
 
 The generic `rheo-math::lp::Model` already covers min/max, equality, and arbitrary
 linear constraints. `make` is a flow template, not the general surface. The next
@@ -54,14 +54,25 @@ layer is a declarative model with source ids and units, a multi-parameter
 `study` binder, exact unit checks, and intervals for approximate values. Design:
 [`docs/brainstorming/2026-11-22-generic-lp.md`](./docs/brainstorming/2026-11-22-generic-lp.md).
 
-- [ ] P1.9a Declarative model file with source ids and units.
-- [ ] P1.9b `study`: bind several cited answers to named parameters; refuse a
-      missing or uncited parameter.
-- [ ] P1.9c Unit table and dimensional check; a mismatch refuses.
-- [ ] P1.9d Interval coefficients; robust plan or `unknown`.
-- [ ] P1.9e Farm, diet, and transport as data-only models, 10 queries each,
-      zero Rust changes, 0 unsupported.
-- [ ] P1.9f Templates as data; no Rust per domain.
+- [x] P1.9a Declarative `rheo_math::spec::Spec` with source ids, units, and
+      intervals (`0100`).
+- [x] P1.9b `rheo-agent study <spec.json> [--text <doc>]`: binds live
+      `{"measure": "..."}` document measurements with page citations; refuses
+      missing text or unattested measurements (`0100`).
+- [x] P1.9c `rheo-math::units`: exact-rational unit table (length, mass, volume,
+      time, area, energy, board measure, digital, currencies, named resources)
+      and dimensional checks; mismatches refuse; unit calculations wired into
+      `rheo-read` (`0100`).
+- [x] P1.9d Soyster worst-case robust LP for explicit intervals (`A to B`,
+      `{"lo", "hi"}`); vague qualifiers (`about 10`) and interval equalities
+      refuse (`0100`).
+- [x] P1.9e Domain-free prompt compiler (`rheo-read/src/query/optimize.rs`):
+      20/20 gold across algebraic, workshop, diet, farm, cloud, staffing,
+      budget, cutting, robust intervals, refusals, and document pass-through,
+      plus document-grounded cutting on `Carpentry for Boys` (3 boards, p72)
+      and 3 data-only `study` specs (`farm`, `diet`, `carpentry`), zero
+      per-domain Rust (`0100`).
+- [x] P1.9f Templates as data (`tests/gold/lp/*.json`); no Rust per domain.
 - [ ] P1.9g Model proposer deferred; trigger is a blind model gold after P1.9e.
 
 **Falsifier:** a new domain needs Rust; a coefficient lacks a span or unit; an

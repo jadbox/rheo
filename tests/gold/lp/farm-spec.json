@@ -1,0 +1,33 @@
+{
+  "sense": "max",
+  "objective_label": "profit",
+  "objective_unit": "USD",
+  "activities": [
+    {"name": "wheat", "min": 0, "max": 100, "objective": 200, "source": "almanac:wheat"},
+    {"name": "corn", "min": 0, "max": 100, "objective": 300, "source": "almanac:corn"}
+  ],
+  "constraints": [
+    {
+      "label": "land",
+      "unit": "acres",
+      "relation": "<=",
+      "rhs": 10,
+      "source": "almanac:land",
+      "terms": [
+        {"activity": "wheat", "coefficient": 1},
+        {"activity": "corn", "coefficient": 1}
+      ]
+    },
+    {
+      "label": "water",
+      "unit": "liters",
+      "relation": "<=",
+      "rhs": {"lo": 28000, "hi": 32000},
+      "source": "almanac:water_interval",
+      "terms": [
+        {"activity": "wheat", "coefficient": 2000},
+        {"activity": "corn", "coefficient": 4000}
+      ]
+    }
+  ]
+}

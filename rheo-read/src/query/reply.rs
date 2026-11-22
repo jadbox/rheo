@@ -57,6 +57,11 @@ impl Reply {
         self
     }
 
+    /// The solved optimization plan, when the question is an optimization.
+    pub fn optimized(&self) -> Option<&Optimization> {
+        self.verdict.optimized()
+    }
+
     /// The measurement, when the answer is a number with a unit.
     pub fn measured(&self) -> Option<(&str, &str, usize, &str)> {
         self.verdict.measured()
@@ -172,6 +177,22 @@ impl Reply {
                 .flat_map(|group| group.proofs.iter().cloned())
                 .collect(),
             Verdict::Calculated { .. } => Vec::new(),
+            Verdict::Optimized(opt) => opt
+                .citations
+                .iter()
+                .map(|row| {
+                    let proof = row
+                        .proof
+                        .clone()
+                        .unwrap_or_else(|| source_proof(row.page, &row.sentence));
+                    Evidence {
+                        page: row.page,
+                        quote: row.sentence.clone(),
+                        id: Some(proof.clone()),
+                        proof: Some(proof),
+                    }
+                })
+                .collect(),
             Verdict::Measurement { page, sentence, .. } => vec![Evidence {
                 page: *page,
                 quote: sentence.clone(),
@@ -253,6 +274,8 @@ pub enum Verdict {
         exact: String,
         proof: String,
     },
+    /// A checked LP/MILP optimization answer; solved, not observed.
+    Optimized(Optimization),
     /// A number and unit stated in the document.
     Measurement {
         subject: String,
@@ -323,6 +346,14 @@ impl Verdict {
     pub fn is_unknown(&self) -> bool {
         matches!(self, Verdict::Unknown(_))
     }
+    /// The solved optimization plan, when the question is an optimization.
+    pub fn optimized(&self) -> Option<&Optimization> {
+        match self {
+            Verdict::Optimized(opt) => Some(opt),
+            _ => None,
+        }
+    }
+
     /// The measurement, when the answer is a number with a unit.
     pub fn measured(&self) -> Option<(&str, &str, usize, &str)> {
         match self {
@@ -358,6 +389,20 @@ impl Verdict {
             _ => None,
         }
     }
+}
+
+pub struct Optimization {
+    pub sense: &'static str,
+    pub objective_label: String,
+    pub objective_unit: Option<String>,
+    pub objective: f64,
+    pub values: Vec<(String, f64, bool)>,
+    pub integer: bool,
+    pub robust: bool,
+    pub tolerance: f64,
+    pub conversions: Vec<String>,
+    pub certificate: String,
+    pub citations: Vec<Row>,
 }
 
 pub struct Witness {
@@ -530,6 +575,37 @@ impl fmt::Display for Verdict {
                 writeln!(formatter, "exact: {exact}")?;
                 writeln!(formatter, "proof: {proof}")
             }
+            Verdict::Optimized(opt) => {
+                let unit_suffix = opt
+                    .objective_unit
+                    .as_deref()
+                    .map(|u| format!(" {u}"))
+                    .unwrap_or_default();
+                let obj = format_opt_num(opt.objective, opt.integer);
+                writeln!(
+                    formatter,
+                    "solved ({}): {} = {obj}{unit_suffix}",
+                    opt.sense, opt.objective_label
+                )?;
+                for (name, value, is_int) in &opt.values {
+                    if *value > 1e-9 || opt.values.len() <= 4 {
+                        writeln!(formatter, "  {name} = {}", format_opt_num(*value, *is_int))?;
+                    }
+                }
+                for conv in &opt.conversions {
+                    writeln!(formatter, "  conversion: {conv}")?;
+                }
+                if !opt.citations.is_empty() {
+                    write_rows(formatter, &opt.citations)?;
+                }
+                if opt.robust {
+                    writeln!(
+                        formatter,
+                        "  mode: robust (worst-case over interval bounds)"
+                    )?;
+                }
+                writeln!(formatter, "  certificate: {}", opt.certificate)
+            }
             Verdict::Measurement {
                 subject,
                 value,
@@ -670,4 +746,13 @@ fn joined(pairs: &[(String, String)]) -> String {
         .map(|(role, entity)| format!("{role}={entity}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn format_opt_num(value: f64, integer: bool) -> String {
+    if integer || (value - value.round()).abs() < 1e-9 {
+        format!("{}", value.round() as i64)
+    } else {
+        let s = format!("{value:.6}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
 }

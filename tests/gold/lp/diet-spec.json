@@ -1,0 +1,33 @@
+{
+  "sense": "min",
+  "objective_label": "cost",
+  "objective_unit": "USD",
+  "activities": [
+    {"name": "oats", "min": 0, "max": 100, "objective": 2, "source": "usda:oats"},
+    {"name": "beans", "min": 0, "max": 100, "objective": 3, "source": "usda:beans"}
+  ],
+  "constraints": [
+    {
+      "label": "protein",
+      "unit": "g",
+      "relation": ">=",
+      "rhs": 12,
+      "source": "usda:protein",
+      "terms": [
+        {"activity": "oats", "coefficient": 3000, "unit": "mg"},
+        {"activity": "beans", "coefficient": 2000, "unit": "mg"}
+      ]
+    },
+    {
+      "label": "energy",
+      "unit": "kcal",
+      "relation": ">=",
+      "rhs": 5,
+      "source": "usda:energy",
+      "terms": [
+        {"activity": "oats", "coefficient": 1000, "unit": "calories"},
+        {"activity": "beans", "coefficient": 1000, "unit": "calories"}
+      ]
+    }
+  ]
+}

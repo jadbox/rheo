@@ -8,11 +8,13 @@ pub mod calculation;
 pub mod clause;
 pub mod measurement;
 pub mod numeric;
+pub mod optimize;
 mod reply;
 pub mod whatif;
 
 pub use reply::{
-    Definition, EntityRow, EntityView, Evidence, Group, Reply, Row, Scope, Value, Verdict, Witness,
+    Definition, EntityRow, EntityView, Evidence, Group, Optimization, Reply, Row, Scope, Value,
+    Verdict, Witness,
 };
 pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
@@ -67,6 +69,9 @@ pub fn reply_with_text(
     flag: Option<Scope>,
     document: Option<&str>,
 ) -> Result<Reply, String> {
+    if let Some(reply) = optimize_reply(question, document) {
+        return Ok(reply);
+    }
     if let Some(reply) = calculation_reply(question) {
         return Ok(reply);
     }
@@ -536,6 +541,53 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
 
 /// What this document's ledger holds, and what it can be asked. A projection
 /// of the same complex: counts and shapes, never prose.
+/// A domain-free optimization question, solved via `rheo-math::spec`.
+/// `None` falls through to the document reader.
+pub fn optimize_reply(question: &str, document: Option<&str>) -> Option<Reply> {
+    match optimize::try_solve(question, document) {
+        optimize::Outcome::NotOptimization => None,
+        optimize::Outcome::Unknown(reason) => Some(Reply::unknown(question, reason)),
+        optimize::Outcome::Refused(reason) => Some(Reply::refused(question, reason)),
+        optimize::Outcome::Solved {
+            solution,
+            citations,
+        } => {
+            let rows: Vec<Row> = citations
+                .into_iter()
+                .map(|c| Row {
+                    label: format!("{} = {} {}", c.label, c.value, c.unit),
+                    page: c.page,
+                    sentence: c.sentence,
+                    proof: None,
+                })
+                .collect();
+            let opt = Optimization {
+                sense: match solution.sense {
+                    rheo_math::lp::Sense::Maximize => "maximize",
+                    rheo_math::lp::Sense::Minimize => "minimize",
+                },
+                objective_label: solution.objective_label,
+                objective_unit: solution.objective_unit,
+                objective: solution.objective,
+                values: solution.values,
+                integer: solution.integer,
+                robust: solution.robust,
+                tolerance: solution.tolerance,
+                conversions: solution
+                    .conversions
+                    .into_iter()
+                    .map(|c| c.to_string())
+                    .collect(),
+                certificate: solution.certificate,
+                citations: rows,
+            };
+            let mut reply = Reply::new(question, Verdict::Optimized(opt));
+            reply.notes.push("solved, not observed".to_string());
+            Some(reply)
+        }
+    }
+}
+
 /// An exact calculation, when the question is arithmetic. `None` falls through
 /// to the document reader; a malformed expression refuses.
 pub fn calculation_reply(question: &str) -> Option<Reply> {
