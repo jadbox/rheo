@@ -239,6 +239,13 @@ pub fn reply_with_text(
     let term_answer = match &reply.verdict {
         Verdict::Definition { .. } => true,
         Verdict::Known(view) => !view.label.chars().next().is_some_and(char::is_uppercase),
+        // A count, first, threshold, most, or comparison selects a kind; the
+        // set is what the cue admits, on this path as on the profile path.
+        Verdict::First { .. }
+        | Verdict::Count { .. }
+        | Verdict::Threshold { .. }
+        | Verdict::Most { .. }
+        | Verdict::Comparison { .. } => true,
         _ => false,
     };
     if term_answer {

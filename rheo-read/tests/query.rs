@@ -153,6 +153,10 @@ fn counts_compose_with_exact_arithmetic() {
 
     let count = ask("how many kill events").expect("count");
     assert!(count.contains("count: 3"), "{count}");
+    assert!(
+        count.contains("the set is what the cue admits"),
+        "a kind count carries the closure note: {count}"
+    );
 
     let halved = ask("how many kill events divided by two").expect("divided");
     assert!(halved.contains("value: 3 / 2 = 3/2"), "{halved}");
