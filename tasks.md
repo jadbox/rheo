@@ -7,14 +7,19 @@
 [`docs/decisions/0078-qa-pass.md`](./docs/decisions/0078-qa-pass.md).
 
 **Plan state:** P0 measured and **below target**: the held-out prompt gold is
-**34/46 (0.74), 0 false answers**, target 0.90 (31/46 before the hyphen normalization). **P1.0 is measured and in:** the
-consensus question gate (`0087`) abstains on 3 ambiguous prompts the single
-parse answered, keeps 4 controls correct, and does not change the Dune 30/30 or
-held-out 31/46 at the time; 34/46 after the hyphen normalization. The next active item is **P1.1 definition/evidence** — a
-definition is a source-attested claim, not the longest passage — with a blind
-third-document gold; then **P1.3 identity**, then **P2 a model tie-breaker**.
-The next-task decision is
+**34/46 (0.74), 0 false answers**, target 0.90 (31/46 before the hyphen
+normalization). **P1.0 is measured and in:** the consensus question gate
+(`0087`) abstains on 3 ambiguous prompts the single parse answered, keeps 4
+controls correct, and does not change the Dune 30/30 or held-out 31/46 at the
+time; 34/46 after the hyphen normalization. **P1.1a is in:** the blind Rust
+definition gold is **7/20 (0.35), 0 false** (`0089`). The cue-only extractor
+reached 9/20 but dropped the 46 from 34 to 32; it was reverted (`0089`). The
+next active item is a **no-replacement definition claim** on the blind gold,
+then **P1.3 identity**, then **P2 a model tie-breaker**. The next-task decision
+is
 [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md);
+the definition measurement is
+[`docs/decisions/0089-definition-cue-extractor.md`](./docs/decisions/0089-definition-cue-extractor.md);
 the consensus design is
 [`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md);
 the measurement is [`docs/decisions/0087-consensus-question-form.md`](./docs/decisions/0087-consensus-question-form.md);
@@ -22,7 +27,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 369 tests, strict-green; daily 25/25; agent 32/32 citations,
+deterministic path. 370 tests, strict-green; daily 25/25; agent 32/32 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -48,7 +53,7 @@ the measurement is
       readings.
 - [x] Measure: Dune 30/30 and held-out 31/46 at the time (34/46 after the hyphen
       normalization); 3 ambiguous prompts that
-      the single parse answered now abstain; 4 controls still answer; 369 tests.
+      the single parse answered now abstain; 4 controls still answer; 370 tests.
 - [ ] Full `QuestionForm`/`Binding` with relative/coordination/scope
       annotations; expose the binding in `--json` and the certificate.
 - [ ] Apply the gate to `first`, `aggregate`, `yes_no`, and `comparison` with an
@@ -82,15 +87,16 @@ the two-tier/default design is
 - [x] Residual: evidence/definition selection 6, identity/short name 3,
       morphology 2, definition-term phrase 1, possessive/relative definition 2,
       query slot 1.
-- [ ] P1.1a Blind definition gold: 20 `what is X` prompts on the HTML5 Pocket
-      Reference (or Rust book), authored from the source before running; status
-      plus a defining quote.
-- [ ] P1.1b Definition claim/appositive extractor: term as subject head;
-      copula, apposition, or descriptive defining sentence; exclude
-      TOC/index/header; return the claim with a span, not the longest passage.
-      The first scorer attempt raised evidence but dropped the 46-prompt exact
-      from 31 to 29; it was reverted (`0088`). The claim extractor accepts only
-      a copula/apposition/defining verb, not a chapter intro alone.
+- [x] P1.1a Blind definition gold: 20 `what is X` prompts on *The Rust
+      Programming Language* (a third document), authored from the source before
+      running; baseline **7/20 (0.35), 0 false** (`0089`).
+- [ ] P1.1b Definition claim/appositive extractor, **no replacement**: add a
+      cue-bearing sentence (term subject + copula/apposition/defining verb;
+      heading; plural/appositive/preposition shapes) without substituting the
+      `Known`/`Passages` rows. The first scorer dropped the 46 from 31 to 29
+      (`0088`); the cue-only extractor reached 9/20 on Rust but dropped the 46
+      from 34 to 32 (`0089`); both were reverted. Gate: blind exact rises and
+      the 46 does not fall.
 - [x] P1.2 Hyphen normalization: `self-light` / `self light`,
       `heat-assimilated` / `heat assimilated`, `accom- plishment` / `accomplishment`;
       keep the source surface in the row. Held-out 31/46 → 34/46, 0 false.
@@ -147,7 +153,7 @@ The meeting is
 - [x] `check-reader --rebuild` re-runs the profile/reader extraction and
       compares every fact; a resealed role swap fails on both paths (`0084`).
 
-**Gate:** tamper tests for quote, page, role, hashes, and text; **369 tests**;
+**Gate:** tamper tests for quote, page, role, hashes, and text; **370 tests**;
 daily 25/25; agent 32/32.
 **Residual:** none for the local tamper model; the rebuild needs the same
 roster/lexicon/profile settings, and there is no signature.

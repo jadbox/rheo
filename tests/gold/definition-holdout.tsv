@@ -1,0 +1,25 @@
+# Blind definition gold: The Rust Programming Language (a third document,
+# different from the HTML5 Cookbook and Atiyoga). Authored from the source
+# before running the reader. `page` is the PDF page marker; `quote` is a
+# defining fragment that must appear in a cited row.
+# document	question	status	page	quote
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is ownership?	answer	83	Ownership is a set of rules that govern how a Rust program manages memory
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a reference?	answer	97	A reference is like a pointer in that it’s an address we can follow
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a slice?	answer	106	A slice is a kind of reference, so it does not have ownership
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a struct?	answer	115	a struct is like an object’s data attributes
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a crate?	answer	28	a crate is a collection of Rust source code
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a package?	answer	159	A package is a bundle of one or more crates
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a vector?	answer	58	A vector is a similar collection type provided by the standard library
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is String?	answer	25	String is a string type provided by the standard library
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a hash map?	answer	204	Hash maps are useful when you want to look up data not by using an index
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a closure?	answer	357	Rust’s closures are anonymous functions you can save in a variable
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is an iterator?	answer	371	An iterator is responsible for the logic of iterating over each item
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a channel?	answer	471	A channel is a general programming concept by which data is sent from one thread to another
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a mutex?	answer	479	Mutex is an abbreviation for mutual exclusion
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a lifetime?	answer	261	Lifetimes are another kind of generic that we’ve already been using
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a macro?	answer	583	macros are a way of writing code that writes other code
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is a trait?	answer	250	Traits are similar to a feature often called interfaces
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is the stack?	answer	83	The stack stores values in the order it gets them
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is the heap?	answer	83	The heap is less organized
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is Result?	answer	26	Result is an enumeration, often called an enum
+~/.cache/rheo-llm/rust_book-1c2767a92afd763a.txt	What is Option?	answer	144	This enum is Option<T>

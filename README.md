@@ -349,12 +349,14 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **369 tests**; the reader golds are
+Every gate is measured. The current suite is **370 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**34/46,
 0.74**, 31/46 before the hyphen normalization; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md)),
 and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
-([`0087`](./docs/decisions/0087-consensus-question-form.md)). Every gold test
+([`0087`](./docs/decisions/0087-consensus-question-form.md)). A 20-prompt blind
+Rust definition gold records the definition baseline at **7/20 (0.35)**, 0 false
+([`0089`](./docs/decisions/0089-definition-cue-extractor.md)). Every gold test
 skips when its corpus is absent, so a gate run uses the strict form. The corpus,
 the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
 recorded numbers are in [`tasks.md`](./tasks.md).

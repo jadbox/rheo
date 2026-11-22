@@ -1340,7 +1340,10 @@ would not fix it. The 46-prompt held-out gold on Atiyoga and HTML5 is
 **34/46 (0.74)** after the hyphen normalization (`0088`; 31/46 before it), 0
 false answers; the 0.90 target is open, and the residual is
 mostly evidence/definition selection, identity, and morphology, not the four
-rules (`0086`).
+rules (`0086`). A blind 20-prompt definition gold on *The Rust Programming
+Language* is **7/20 (0.35)**, 0 false; a cue-only definition extractor reached
+9/20 but lowered the 46-prompt gold from 34 to 32, so it was reverted (`0089`).
+The definition path must add a claim without replacing the mention/passage rows.
 
 **Consensus gate (`0087`).** A `who`/intersection event question compiles into
 every plausible `Selection`: the top-score kinds, the primary entity outside a
