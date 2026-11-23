@@ -35,8 +35,10 @@ reasoner.
    guess.
 7. **Research is a declared external tool.** If an explicitly requested
    research query is unknown and the request declares a Perplexity tool, the
-   adapter returns a tool call with the research question. The result is
-   external evidence; it is never admitted into the ledger silently.
+   adapter returns a tool call with the research question. A plain question
+   with no local program or document also routes to the declared research tool.
+   The result is external evidence; it is never admitted into the ledger
+   silently.
 8. **Attachments are resources.** Text, Markdown, and PDF file parts or named
    workspace paths are read through `ask::load_document`, saved under
    `uploads/`, and listed by `resources/list`; an attached `.rhl` may supply
@@ -101,6 +103,7 @@ A following `tool` message is returned as the final assistant content. The MCP
 | OpenCode non-interactive, tool query | `opencode run --standalone --model rheo/rheo-llm` → `rheo_rheo_query` → `{"status":"proven","tier":"observed"}` |
 | OpenCode non-interactive, resources | `list resources` → `rheo_rheo_list_resources`; `read resource rheo:///notes.txt` → the file text |
 | OpenCode non-interactive, Perplexity | one `perplexity_perplexity_ask` call for an unknown `capital(france,paris)`; returned Britannica-cited research |
+| OpenCode non-interactive, human prompt | plain `What is the capital of France?` called `perplexity_perplexity_ask` once and returned the cited answer |
 | Attachments | Markdown and PDF uploads become `uploads/…` resources; an attached `.rhl` answers a query |
 | Bash plan | `rheo_plan` returns `mkdir -p -- planned_demo`; the service root is unchanged |
 | Streaming | `stream: true` returns `chat.completion.chunk` frames and `[DONE]` |

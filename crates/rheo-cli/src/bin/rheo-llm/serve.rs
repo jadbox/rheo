@@ -624,6 +624,15 @@ impl Server {
                 arguments,
             });
         }
+        if allow_tools
+            && looks_like_question(&user)
+            && let Some(name) = research_tool(tools)
+        {
+            return Ok(Intent::ToolCall {
+                name: name.to_string(),
+                arguments: research_arguments(name, &user),
+            });
+        }
         Ok(Intent::Refuse(
             "rheo-llm is an exact engine, not a generative model. Send a JSON \
              {\"program\":\"...\",\"query\":\"...\"} request or enable a rheo tool."
@@ -1689,6 +1698,40 @@ fn jsonrpc_error(id: Value, code: i32, message: &str) -> Reply {
         200,
         json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}),
     )
+}
+
+fn looks_like_question(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.ends_with('?') {
+        return true;
+    }
+    const STARTS: &[&str] = &[
+        "who ",
+        "what ",
+        "when ",
+        "where ",
+        "why ",
+        "how ",
+        "which ",
+        "whose ",
+        "is ",
+        "are ",
+        "was ",
+        "were ",
+        "does ",
+        "did ",
+        "can ",
+        "could ",
+        "should ",
+        "would ",
+        "will ",
+        "tell me ",
+        "explain ",
+        "define ",
+        "summarize ",
+        "summarise ",
+    ];
+    STARTS.iter().any(|start| lower.starts_with(start))
 }
 
 fn research_text(text: &str) -> Option<String> {

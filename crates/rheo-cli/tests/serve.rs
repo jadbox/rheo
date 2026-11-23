@@ -365,6 +365,30 @@ fn unknown_fact_requests_research_when_a_research_tool_is_declared() {
 }
 
 #[test]
+fn human_question_can_use_a_declared_research_tool() {
+    let service = Service::start("human-research");
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"What is the capital of France?"}],
+            "tools":[{"type":"function","function":{"name":"perplexity_perplexity_ask","parameters":{}}}]
+        })),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls");
+    let call = &answer["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "perplexity_perplexity_ask");
+    let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        arguments["messages"][0]["content"],
+        "What is the capital of France?"
+    );
+}
+
+#[test]
 fn bash_plan_is_returned_without_mutating_the_host() {
     let service = Service::start("plan");
     wait_for_health(&service);

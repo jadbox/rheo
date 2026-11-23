@@ -382,8 +382,9 @@ The service exposes OpenAI chat/tool calling and MCP `tools/list`,
 `tools/call`, `resources/list`, and `resources/read` on loopback. Tools are
 `rheo_query`, `rheo_check`, `rheo_read_resource`, `rheo_list_resources`, and
 `rheo_plan`; plan returns commands only. Uploaded text/Markdown/PDF files become
-resources, and an uploaded `.rhl` can supply the program. No model, no action
-execution, no edit application.
+resources, an uploaded `.rhl` can supply the program, and a plain question can
+use a declared Perplexity tool. No local model, no action execution, no edit
+application.
 
 `--suggest` never invents facts: every suggested query is verified against the
 ledger (`basis: src:p…`), and any template instantiation labels unattested user

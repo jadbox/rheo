@@ -61,8 +61,9 @@ its authenticity is closed (`0084`): every answer row has a proof;
 - [x] Research: an unknown explicitly requested query with a declared
       Perplexity tool returns one `perplexity_*` tool call; result is external,
       not admitted.
-- [x] OpenCode Perplexity test: one call for `capital(france,paris)`; the
-      returned answer cited Britannica.
+- [x] OpenCode Perplexity test: one call for `capital(france,paris)` and one
+      for the plain question `What is the capital of France?`; both returned a
+      Britannica-cited answer.
 - [x] 121 workspace suites; `crates/rheo-cli/tests/serve.rs` covers chat, tool
       call, resources, attachments, research, plan, and start/status/stop.
 - [x] OpenCode non-interactive (`opencode run --standalone`) executed
