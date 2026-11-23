@@ -46,6 +46,30 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.24 Concise answer block (`0116`)
+
+Text answers open with `answer:` before the detailed ledger projection: one
+row with relation/quote/origin, or a count plus up to six `Entity (pN)`
+entries. JSON is unchanged.
+
+- [x] `print_text` summary; multi-row count; single-row origin; 500 tests.
+
+**Falsifier:** a multi-row answer prints one row as the answer; a summary line
+has no page.
+
+## P1.23 Typo, conjunction, and title cue (`0115`)
+
+`How did Namri die and who killed Narmi in Dune?` no longer cross-document
+refuses: the conjoined questions split, the transposition is a suggestion, and
+`in Dune` is the document title.
+
+- [x] `adjacent_transposition`, `split_conjoined_questions`,
+      `strip_document_title`, `transposed_entity`, `PlanRefusal::unknown`;
+      reader suggestion; tests.
+
+**Falsifier:** a near miss merges identities; a coordinated noun phrase splits;
+the title token reaches the reader as an entity.
+
 ## P1.22 Manner context (`0114`)
 
 `How did …?` keeps the attested event row and adds up to two preceding
@@ -83,7 +107,9 @@ with bash steps in prompt order.
 - [x] stdio LSP client (framing, progress wait, retries, clean shutdown);
       UTF-16 ranges; atomic in-root edit application; `list`, `describe`,
       `where`, `rename`, `format`; symbol detail/signature/docs via hover;
-      mixed edit-then-`cargo check`; 13 crate tests, 1 live test, 33 CLI tests.
+      mixed edit-then-`cargo check`; literal function location with file,
+      start/end lines, docs, and source span; 21 crate tests, 3 live tests,
+      33 CLI tests.
 
 ## P1.21 One plan resolver (`0112`)
 

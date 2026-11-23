@@ -156,6 +156,27 @@ fn a_how_question_projects_preceding_context() {
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
 
+#[test]
+fn a_transposed_name_suggests_and_a_conjoined_question_splits() {
+    let (output, dir) = ask("typo", "How did Namri die and who killed Narmi?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("question: How did Namri die"), "{stdout}");
+    assert!(
+        stdout.contains("no entity named `Narmi` in this document; did you mean Namri?"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("cross-document"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_coordinated_noun_phrase_is_not_split() {
+    let (output, dir) = ask("coordination", "Who are Namri and Duncan Idaho?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("question: Who are Namri\n"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
 const RETURN_TEXT: &str = "=== page 1 ===\nAlice was alive.\n\u{c}=== page 2 ===\nAlice died.\n\u{c}=== page 3 ===\nAlice returned and was alive.\n";
 const RETURN_CHARS: &str = "alice\tAlice\tAlice\n";
 const RETURN_EVENTS: &str = "e_alive_1\talive\t1\tAlice was alive\ne_dead\tdead\t2\tAlice died\ne_alive_2\talive\t3\tAlice returned and was alive\n";

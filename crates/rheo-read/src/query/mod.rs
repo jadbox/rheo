@@ -185,6 +185,19 @@ pub fn reply_with_plugins(
             )
             .at(answer_scope));
         }
+        // One adjacent transposition (`Narmi`/`Namri`) is a typo suggestion,
+        // not a cross-document claim.
+        let typo = suggestions
+            .first()
+            .cloned()
+            .or_else(|| transposed_entity(index, &entity));
+        if let Some(suggestion) = typo {
+            return Ok(Reply::unknown(
+                question,
+                format!("no entity named `{entity}` in this document; did you mean {suggestion}?"),
+            )
+            .at(answer_scope));
+        }
         return Err(format!(
             "`{entity}` is not an entity in this document{hint}; one document per question (cross-document is not supported)"
         ));
@@ -1082,6 +1095,21 @@ fn entity_suggestions(index: &IndexReport, term: &str) -> Vec<String> {
 
 /// `what <noun> are [there]` / `which <noun> are ...` (after `in the book` is
 /// stripped) asks for passages/entities about `<noun>`, not an event kind.
+fn transposed_entity(index: &IndexReport, term: &str) -> Option<String> {
+    let mut found: Vec<String> = index
+        .admitted()
+        .filter(|entity| {
+            std::iter::once(&entity.display)
+                .chain(entity.aliases.iter())
+                .any(|surface| rheo_reason::typo::adjacent_transposition(term, surface))
+        })
+        .map(|entity| entity.display.clone())
+        .collect();
+    found.sort();
+    found.dedup();
+    (found.len() == 1).then(|| found.remove(0))
+}
+
 fn what_noun_are(lower: &str) -> Option<String> {
     let trimmed = lower.trim().trim_end_matches(['?', '.', '!']).trim();
     let rest = trimmed

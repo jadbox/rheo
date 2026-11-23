@@ -323,6 +323,17 @@ rheo-llm -p "show the function that prints 'hello'"  function file, lines, docs,
 `--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`, and
 `--discover`. `./rheo` is the short alias for `./rheo-llm`.
 
+Text answers open with a concise block before the ledger projection:
+
+```text
+answer: Namri — p151
+  death: "The Fremen emitted one outraged squeal, jerked backward, and fell."
+  origin: Gurney Halleck — p151 — "In the same movement, Halleck ... knife aimed directly for the face."
+```
+
+For several rows it summarises `answer: 6 explicit deaths` and up to six
+`Name (pN)` entries (`0116`). `--json` keeps the structured rows.
+
 ```bash
 # Discover verified, cited questions a document can answer (suggested, not observed)
 ./rheo ask book.pdf --suggest --limit 5

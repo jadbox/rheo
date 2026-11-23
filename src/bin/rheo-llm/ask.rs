@@ -34,6 +34,7 @@ enum Query {
     Relation(RelationQuery),
 }
 
+#[derive(Clone)]
 struct Options {
     document: String,
     questions: Vec<String>,
@@ -302,6 +303,9 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         if options.as_of.is_some() {
             return Err("`--as-of` requires a profile with a state relation".to_string());
         }
+        if let Some(code) = answer_conjoined(options)? {
+            return Ok(code);
+        }
         eprintln!("no profile matched; using discovery");
         return ask_discover(&discovery_args(options));
     };
@@ -352,12 +356,26 @@ fn ask_one(options: &Options) -> Result<u8, String> {
             return Err("`--as-of` requires a profile with a state relation".to_string());
         }
     }
-    let queries = match parse_plan(&profile, options.question(), &alias_index) {
+    let queries = match parse_plan(&profile, options.question(), &alias_index, &entities) {
         Ok(queries) => queries,
         Err(refusal) if refusal.fallback => {
+            if let Some(code) = answer_conjoined(options)? {
+                return Ok(code);
+            }
             return ask_discover(&discovery_args(options));
         }
-        Err(refusal) => return Ok(refuse(options, &refusal.message)),
+        Err(refusal) if refusal.unknown => {
+            if let Some(code) = answer_conjoined(options)? {
+                return Ok(code);
+            }
+            return Ok(unknown(options, &refusal.message));
+        }
+        Err(refusal) => {
+            if let Some(code) = answer_conjoined(options)? {
+                return Ok(code);
+            }
+            return Ok(refuse(options, &refusal.message));
+        }
     };
     if options.as_of.is_some()
         && !queries.iter().any(|query| match query {
@@ -611,6 +629,84 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         print_text(&answer);
     }
     Ok(0)
+}
+
+/// One sentence may ask two questions (`How did X die and who killed X?`).
+/// Split at ` and ` / ` then ` only when the next word opens a new question;
+/// a coordinated noun phrase (`X and Y`) stays one question.
+fn split_conjoined_questions(question: &str) -> Vec<String> {
+    const OPENERS: &[&str] = &[
+        "who", "whom", "whose", "what", "which", "how", "when", "where", "why", "did", "does",
+        "do", "is", "are", "was", "were", "can", "could", "would", "should", "will", "shall",
+        "has", "have", "had",
+    ];
+    let lower = question.to_ascii_lowercase();
+    for marker in [" and ", " then "] {
+        let mut search = 0usize;
+        while let Some(at) = lower[search..].find(marker) {
+            let split = search + at;
+            let after = &lower[split + marker.len()..];
+            let opener = after
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|ch: char| !ch.is_alphanumeric());
+            if OPENERS.contains(&opener) {
+                let left = question[..split].trim();
+                let right = question[split + marker.len()..].trim();
+                if !left.is_empty() && !right.is_empty() {
+                    let mut parts = split_conjoined_questions(left);
+                    parts.extend(split_conjoined_questions(right));
+                    return parts;
+                }
+            }
+            search = split + marker.len();
+        }
+    }
+    vec![question.trim().to_string()]
+}
+
+/// `in Dune` names the document, not an entity: strip a trailing capitalised
+/// word that is a token of the document's filename stem.
+fn strip_document_title(question: &str, document: &str) -> String {
+    let stem = Path::new(document)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("");
+    let title_tokens: BTreeSet<String> = stem
+        .split(|ch: char| !ch.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|token| token.len() >= 3)
+        .collect();
+    let mut out = question.to_string();
+    for token in title_tokens {
+        let needle = format!(" in {token}");
+        let lower = out.to_ascii_lowercase();
+        if let Some(at) = lower.rfind(&needle) {
+            // Only when the question spells it capitalised (a title, not a word).
+            let original = &out[at + 4..at + 4 + token.len()];
+            if original.chars().next().is_some_and(char::is_uppercase) {
+                out = format!("{}{}", out[..at].trim_end(), &out[at + needle.len()..]);
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Answer each part of a conjoined question when the whole one cannot be
+/// planned. `None` when the prompt is a single question.
+fn answer_conjoined(options: &Options) -> Result<Option<u8>, String> {
+    let parts = split_conjoined_questions(options.question());
+    if parts.len() <= 1 {
+        return Ok(None);
+    }
+    let mut failed = 0u8;
+    for part in parts {
+        let mut sub = options.clone();
+        sub.questions = vec![part];
+        failed |= ask_one(&sub)?;
+    }
+    Ok(Some(failed))
 }
 
 fn asks_manner(question: &str) -> bool {
@@ -963,6 +1059,8 @@ struct PlanRefusal {
     message: String,
     /// The profile cannot answer this shape; the general reader may.
     fallback: bool,
+    /// The question names no entity; report `unknown` with a suggestion.
+    unknown: bool,
 }
 
 impl PlanRefusal {
@@ -970,6 +1068,7 @@ impl PlanRefusal {
         Self {
             message: message.into(),
             fallback: false,
+            unknown: false,
         }
     }
 
@@ -977,6 +1076,15 @@ impl PlanRefusal {
         Self {
             message: message.into(),
             fallback: true,
+            unknown: false,
+        }
+    }
+
+    fn unknown(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            fallback: false,
+            unknown: true,
         }
     }
 }
@@ -1018,6 +1126,7 @@ fn parse_plan(
     profile: &Profile,
     question: &str,
     aliases: &[(String, Vec<String>)],
+    entities: &[Entity],
 ) -> Result<Vec<Query>, PlanRefusal> {
     let stripped = strip_in_book_cue(question);
     let question = stripped.as_str();
@@ -1053,6 +1162,11 @@ fn parse_plan(
         ));
     }
     if let Some(name) = foreign_name(question, profile, aliases) {
+        if let Some(suggestion) = transposed_entity(&name, entities) {
+            return Err(PlanRefusal::unknown(format!(
+                "no entity named `{name}` in this document; did you mean {suggestion}?"
+            )));
+        }
         return Err(PlanRefusal::refuse(format!(
             "`{name}` is not an entity in this document; one document per question (cross-document is not supported)"
         )));
@@ -1749,7 +1863,10 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         }
         (
             positionals[0].clone(),
-            positionals.get(1).filter(|q| !q.trim().is_empty()).cloned(),
+            positionals
+                .get(1)
+                .filter(|q| !q.trim().is_empty())
+                .map(|q| strip_document_title(q, &positionals[0])),
         )
     };
     // `ask` calls it `--cache-dir`; `rheo-read` calls it `--cache`.
@@ -3643,6 +3760,19 @@ fn foreign_name(
     None
 }
 
+fn transposed_entity(name: &str, entities: &[Entity]) -> Option<String> {
+    let mut found: Vec<String> = Vec::new();
+    for entity in entities {
+        let near = std::iter::once(&entity.display)
+            .chain(entity.aliases.iter().flatten())
+            .any(|surface| rheo_reason::typo::adjacent_transposition(name, surface));
+        if near && !found.contains(&entity.display) {
+            found.push(entity.display.clone());
+        }
+    }
+    (found.len() == 1).then(|| found.remove(0))
+}
+
 fn tokens(text: &str) -> Vec<String> {
     normalize(text)
         .split_whitespace()
@@ -3915,6 +4045,11 @@ fn print_text(answer: &Answer<'_>) {
             Query::Entities => None,
         })
         .collect();
+    let counted = options.question().to_lowercase().contains("how many")
+        && relation_queries.len() == 1
+        && !has_entities;
+    let threshold = threshold_cue(options.question());
+    let first = asks_first(options.question());
     let scope_label = if scope.start_page > 1 {
         format!("p{}–p{}", scope.start_page, scope.end_page)
     } else {
@@ -3936,6 +4071,74 @@ fn print_text(answer: &Answer<'_>) {
         "plan: {plan} (document: {}; scope: {scope_label})",
         options.document
     );
+    println!();
+    if has_entities {
+        let shown = entity_rows
+            .iter()
+            .take(3)
+            .map(|row| row.display.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let more = entity_rows.len().saturating_sub(3);
+        let suffix = if more > 0 {
+            format!(" (+{more} more)")
+        } else {
+            String::new()
+        };
+        println!(
+            "answer: {} {}{suffix}",
+            entity_rows.len(),
+            profile.entity_label
+        );
+        if !shown.is_empty() {
+            println!("  {shown}");
+        }
+    }
+    for query in &relation_queries {
+        let (selected, _) = narrow_first(
+            selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+            first,
+        );
+        let label = relation_label(profile, &query.relation).to_lowercase();
+        if selected.is_empty() {
+            println!("answer: no attestation for {label}");
+        } else if counted || selected.len() > 1 {
+            println!("answer: {} {label}", selected.len());
+            let shown = selected
+                .iter()
+                .take(6)
+                .map(|row| {
+                    let entity = row
+                        .roles
+                        .get(&query.role)
+                        .map(|id| entity_display(entities, id))
+                        .unwrap_or_default();
+                    format!("{entity} (p{})", row.page)
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = selected.len().saturating_sub(6);
+            let suffix = if more > 0 {
+                format!(" (+{more} more)")
+            } else {
+                String::new()
+            };
+            println!("  {shown}{suffix}");
+        } else if let Some(row) = selected.first() {
+            let entity = row
+                .roles
+                .get(&query.role)
+                .map(|id| entity_display(entities, id))
+                .unwrap_or_default();
+            println!("answer: {entity} — p{}", row.page);
+            println!("  {}: \"{}\"", query.relation, row.quote);
+            if let Some(block) = context.get(&row.id)
+                && let Some((origin, line)) = &block.origin
+            {
+                println!("  origin: {origin} — p{} — \"{line}\"", row.page);
+            }
+        }
+    }
     if options.explain {
         println!("profile: {}", profile.title);
         if let Some(path) = &profile.cue_lexicon {
@@ -3963,11 +4166,6 @@ fn print_text(answer: &Answer<'_>) {
         }
     }
 
-    let counted = options.question().to_lowercase().contains("how many")
-        && relation_queries.len() == 1
-        && !has_entities;
-    let threshold = threshold_cue(options.question());
-    let first = asks_first(options.question());
     for query in &relation_queries {
         let label = relation_label(profile, &query.relation);
         let (selected, first_page) = narrow_first(
@@ -4138,6 +4336,27 @@ fn print_text(answer: &Answer<'_>) {
 
 /// A refusal is a field, not a sentence: an agent must not parse text to learn
 /// that there is no answer.
+fn unknown(options: &Options, message: &str) -> u8 {
+    if options.json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("question", Json::string(options.question())),
+                ("status", Json::string("unknown")),
+                ("reason", Json::string(message)),
+                ("hint", Json::Null),
+                ("count", Json::Null),
+                ("scope", Json::Null),
+                ("rows", Json::Array(Vec::new())),
+            ])
+            .render()
+        );
+    } else {
+        println!("unknown: {message}");
+    }
+    1
+}
+
 fn refuse(options: &Options, message: &str) -> u8 {
     if options.json {
         println!(
@@ -4694,6 +4913,51 @@ mod tests {
         assert!(strip_suggest_intent("What if Stilgar had not killed Agarves?").is_none());
         assert!(strip_suggest_intent("Who suggested that?").is_none());
         assert!(strip_suggest_intent("The book suggests using cat.").is_none());
+    }
+
+    #[test]
+    fn conjoined_questions_split_but_noun_phrases_do_not() {
+        assert_eq!(
+            split_conjoined_questions("How did Namri die and who killed Namri?"),
+            vec!["How did Namri die", "who killed Namri?"]
+        );
+        assert_eq!(
+            split_conjoined_questions("Who are Namri and Duncan Idaho?"),
+            vec!["Who are Namri and Duncan Idaho?"]
+        );
+        assert_eq!(
+            split_conjoined_questions("What is ownership and what is a closure?"),
+            vec!["What is ownership", "what is a closure?"]
+        );
+    }
+
+    #[test]
+    fn a_document_title_cue_is_not_an_entity() {
+        assert_eq!(
+            strip_document_title(
+                "who killed Namri in Dune?",
+                "/books/Frank Herbert.-.Children of Dune.pdf"
+            ),
+            "who killed Namri?"
+        );
+        assert_eq!(
+            strip_document_title("who is Paul Atreides?", "/books/Children of Dune.pdf"),
+            "who is Paul Atreides?"
+        );
+    }
+
+    #[test]
+    fn a_transposed_name_matches_one_entity() {
+        let entities = vec![Entity {
+            id: "namri".to_string(),
+            display: "Namri".to_string(),
+            aliases: vec![vec!["namri".to_string()], vec!["namri's".to_string()]],
+        }];
+        assert_eq!(
+            transposed_entity("Narmi", &entities),
+            Some("Namri".to_string())
+        );
+        assert_eq!(transposed_entity("Bohr", &entities), None);
     }
 
     #[test]
