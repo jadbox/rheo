@@ -13,7 +13,7 @@ mod search;
 mod text;
 
 pub use api::{ApiCandidate, discover_api};
-pub use client::{FUNCTION, METHOD, Session, Symbol, kind_name};
+pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name};
 pub use search::{FunctionMatch, Located, find_functions};
 use std::path::{Path, PathBuf};
 pub use text::{FileEdit, Position, Range, TextEdit, position_of};

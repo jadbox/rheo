@@ -53,8 +53,9 @@ machine-applicable and help-span suggestions into a previewed repair plan,
 bounded to two rounds. No applicable fix stops with the errors.
 
 - [x] JSON diagnostic parser, byte-to-UTF-16 spans, per-file repair edits,
-      approval/`--yes`, E0384 `mut`, E0433 `use std::fs;`, no-fix exit 1,
-      `--no-verify`, JSON verification; 32 binary and 36 CLI tests.
+      approval/`--yes`, E0384 `mut`, E0433 `use std::fs;`, standard LSP quick
+      fixes as the fallback, no-fix exit 1, `--no-verify`, JSON verification;
+      34 binary and 36 CLI tests.
 
 **Falsifier:** a failed check exits 0; a non-machine suggestion is applied
 without preview; more than two rounds; a warning fails the gate.

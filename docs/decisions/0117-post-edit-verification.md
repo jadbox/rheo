@@ -27,7 +27,14 @@ the errors.
 5. **One oracle.** The compiler's JSON byte offsets (`byte_start`/`byte_end`)
    become UTF-16 positions; edits are grouped per file and overlap is resolved
    first-wins. No second parser and no model-invented fix.
-6. **The surface is explicit.** Text mode prints `verify: cargo check: …`, the
+6. **Language-server quick fixes are the second source.** When rustc offers no
+   applicable suggestion, the host asks the language server for
+   `textDocument/codeAction` at the primary span, with the compiler diagnostic
+   and `only: ["quickfix"]`. Actions with edits are ranked: `isPreferred`, then
+   `Import …` actions, then the shortest edit that mentions the unresolved
+   identifier (`std::fs` before `std::os::linux::fs`). The request is standard
+   LSP; only the diagnostic producer is Rust-specific.
+7. **The surface is explicit.** Text mode prints `verify: cargo check: …`, the
    diagnostics, and `repair:`. JSON carries
    `"verification":{"status":"ok|failed|aborted|skipped","rounds":N,"errors":[…]}`;
    accepted repair edits also appear in `edits`. `--no-verify` skips the gate.
@@ -40,17 +47,21 @@ the errors.
 | same replacement followed by an explicit `cargo check` | the check step fails, but the gate still runs, repairs, and re-checks; exit 0 |
 | replace `add` with `fs::write` without an import | E0433; repair inserts `use std::fs;` from the compiler's help span; re-check ok |
 | replace `add` with `1 + true` | E0277 with no applicable fix; errors printed, `no compiler-suggested fix`, exit 1 |
+| synthetic E0433 with no rustc suggestion | rust-analyzer returns `Import std::fs`; the repair applies it, `cargo check` passes (module test) |
 | `--no-verify` on the same broken edit | no check, exit 0, file left broken |
 | `--json --yes` repair | `verification.status=ok`, `rounds=1`, both the edit and repair in `edits` |
-| `cargo test -p rheo-reason --bin rheo-llm` | 32 passed, including diagnostic parsing and non-error filtering |
+| `cargo test -p rheo-reason --bin rheo-llm` | 34 passed, including diagnostic parsing, quick-fix ranking, and the live LSP fallback |
 | `cargo test --test cli` | 36 passed, including repair, import repair, no-suggestion failure, and `--no-verify` |
 
 ## Boundary
 
 - Verification runs only for plans that contain an LSP edit and only for a
   project with `Cargo.toml` at the root.
-- Suggestions are rustc's; rust-analyzer code actions are not consulted yet.
-  Fixes that need semantics (wrong type, missing method) stop at the errors.
+- The compiler suggestion path is rustc-specific. The fallback uses standard LSP
+  quick fixes, so another language server can supply them when its compiler
+  diagnostics are wired in.
+- Fixes that need semantics beyond both sources (wrong type, missing method)
+  stop at the errors.
 - Warnings never fail; a warning-only change is `ok`.
 - Repair edits are not re-planned through the LSP clause grammar; they are
   compiler suggestions with a preview and approval.

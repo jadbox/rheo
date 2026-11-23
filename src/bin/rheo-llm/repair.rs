@@ -28,6 +28,8 @@ pub struct Diagnostic {
     pub file: Option<PathBuf>,
     pub line: Option<u32>,
     pub column: Option<u32>,
+    pub byte_start: Option<u64>,
+    pub byte_end: Option<u64>,
     pub suggestions: Vec<Suggestion>,
 }
 
@@ -51,6 +53,23 @@ impl Diagnostic {
             })
             .unwrap_or_else(|| "compiler".to_string());
         format!("error{code}: {} ({location})", self.message)
+    }
+}
+
+impl Diagnostic {
+    fn span(&self, root: &Path) -> Option<(PathBuf, Range)> {
+        let file = self.file.as_ref()?;
+        let start = self.byte_start?;
+        let end = self.byte_end?;
+        let path = resolve(root, file).ok()?;
+        let text = std::fs::read_to_string(&path).ok()?;
+        Some((
+            path,
+            Range {
+                start: position_of(&text, start as usize),
+                end: position_of(&text, end as usize),
+            },
+        ))
     }
 }
 
@@ -161,6 +180,125 @@ pub fn repair(root: &Path, check: &Check) -> Result<Option<EditStep>, String> {
     }))
 }
 
+/// Fall back to the language server's quick fixes when the compiler offered
+/// none. The request is standard LSP (`textDocument/codeAction`, `only:
+/// quickfix`); only the diagnostic source is Rust-specific.
+pub fn lsp_repair(root: &Path, check: &Check) -> Result<Option<EditStep>, String> {
+    if check.diagnostics.is_empty() {
+        return Ok(None);
+    }
+    let mut session = plugin_lsp::Session::open(root)?;
+    let mut chosen = None;
+    for diagnostic in &check.diagnostics {
+        let Some((path, range)) = diagnostic.span(root) else {
+            continue;
+        };
+        let value = diagnostic_value(diagnostic, range);
+        let actions = session.code_actions(&path, range, &value)?;
+        if let Some(action) = choose_action(diagnostic, &actions) {
+            chosen = Some((action.clone(), diagnostic.message.clone()));
+            break;
+        }
+    }
+    session.shutdown();
+    let Some((action, message)) = chosen else {
+        return Ok(None);
+    };
+    Ok(Some(EditStep {
+        title: format!("apply `{}`", action.title),
+        files: action.edits,
+        basis: Some(("lsp".to_string(), message)),
+    }))
+}
+
+fn choose_action<'a>(
+    diagnostic: &Diagnostic,
+    actions: &'a [plugin_lsp::CodeAction],
+) -> Option<&'a plugin_lsp::CodeAction> {
+    if actions.is_empty() {
+        return None;
+    }
+    // The request asks for imports when it can; a "Qualify with" action also
+    // compiles, but the import is the intended, reusable fix.
+    let imports: Vec<&plugin_lsp::CodeAction> = actions
+        .iter()
+        .filter(|action| action.title.to_ascii_lowercase().starts_with("import "))
+        .collect();
+    let pool: Vec<&plugin_lsp::CodeAction> = if imports.is_empty() {
+        actions.iter().collect()
+    } else {
+        imports
+    };
+    if let Some(preferred) = pool.iter().find(|action| action.preferred) {
+        return Some(preferred);
+    }
+    // Import fixes often arrive as several candidates; prefer the shortest
+    // edit that mentions the unresolved name (`std::fs` over `std::os::linux::fs`).
+    if let Some(identifier) = backticked_identifier(&diagnostic.message) {
+        let mut candidates: Vec<(&&plugin_lsp::CodeAction, usize)> = pool
+            .iter()
+            .filter_map(|action| {
+                let text = action_text(action);
+                (text.contains(&identifier)).then_some((action, text.len()))
+            })
+            .collect();
+        candidates.sort_by_key(|(_, length)| *length);
+        if let Some((action, _)) = candidates.first() {
+            return Some(*action);
+        }
+    }
+    pool.first().copied()
+}
+
+fn backticked_identifier(message: &str) -> Option<String> {
+    let start = message.find('`')? + 1;
+    let end = message[start..].find('`')? + start;
+    let text = &message[start..end];
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn action_text(action: &plugin_lsp::CodeAction) -> String {
+    action
+        .edits
+        .iter()
+        .flat_map(|file| file.edits.iter())
+        .map(|edit| edit.new_text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn diagnostic_value(diagnostic: &Diagnostic, range: Range) -> Value {
+    let mut fields = vec![
+        ("range", range_value(range)),
+        ("severity", Value::number(1)),
+        ("source", Value::string("rustc")),
+        ("message", Value::string(&diagnostic.message)),
+    ];
+    if let Some(code) = &diagnostic.code {
+        fields.push(("code", Value::string(code)));
+    }
+    Value::object(fields)
+}
+
+fn range_value(range: Range) -> Value {
+    Value::object(vec![
+        (
+            "start",
+            Value::object(vec![
+                ("line", Value::number(range.start.line)),
+                ("character", Value::number(range.start.character)),
+            ]),
+        ),
+        (
+            "end",
+            Value::object(vec![
+                ("line", Value::number(range.end.line)),
+                ("character", Value::number(range.end.character)),
+            ]),
+        ),
+    ])
+}
+
 fn is_applicable(suggestion: &Suggestion) -> bool {
     match suggestion.applicability.as_deref() {
         Some("MachineApplicable") => true,
@@ -244,12 +382,22 @@ fn parse_diagnostics(stdout: &str) -> Vec<Diagnostic> {
             .and_then(|span| span.get("column_start"))
             .and_then(Value::as_i64)
             .map(|column| column as u32);
+        let byte_start = primary
+            .and_then(|span| span.get("byte_start"))
+            .and_then(Value::as_i64)
+            .map(|offset| offset.max(0) as u64);
+        let byte_end = primary
+            .and_then(|span| span.get("byte_end"))
+            .and_then(Value::as_i64)
+            .map(|offset| offset.max(0) as u64);
         diagnostics.push(Diagnostic {
             message: text,
             code,
             file,
             line,
             column,
+            byte_start,
+            byte_end,
             suggestions,
         });
     }
@@ -306,6 +454,104 @@ mod tests {
         assert_eq!(diagnostics[0].code.as_deref(), Some("E0384"));
         assert_eq!(diagnostics[0].suggestions.len(), 1);
         assert!(is_applicable(&diagnostics[0].suggestions[0]));
+    }
+
+    #[test]
+    fn chooses_the_shortest_import_fix() {
+        let action = |text: &str| plugin_lsp::CodeAction {
+            title: text.to_string(),
+            kind: Some("quickfix".to_string()),
+            preferred: false,
+            edits: vec![plugin_lsp::FileEdit {
+                path: PathBuf::from("src/lib.rs"),
+                edits: vec![plugin_lsp::TextEdit {
+                    range: Range {
+                        start: plugin_lsp::Position {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: plugin_lsp::Position {
+                            line: 0,
+                            character: 0,
+                        },
+                    },
+                    new_text: text.to_string(),
+                }],
+                previews: Vec::new(),
+            }],
+        };
+        let diagnostic = Diagnostic {
+            message: "cannot find module or crate `fs` in this scope".to_string(),
+            code: Some("E0433".to_string()),
+            file: None,
+            line: None,
+            column: None,
+            byte_start: None,
+            byte_end: None,
+            suggestions: Vec::new(),
+        };
+        let long = action("use std::os::linux::fs;\n\n");
+        let short = action("use std::fs;\n\n");
+        let actions = [long, short];
+        let chosen = choose_action(&diagnostic, &actions).expect("action");
+        assert_eq!(action_text(chosen), "use std::fs;\n\n");
+    }
+
+    #[test]
+    fn lsp_repair_uses_a_quick_fix() {
+        if !std::process::Command::new("rust-analyzer")
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+        {
+            if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+                panic!("RHEO_REQUIRE_INPUTS is set but rust-analyzer is not installed");
+            }
+            eprintln!("skip: rust-analyzer not installed");
+            return;
+        }
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tmpagent")
+            .join(format!("repair-lsp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).expect("src");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"repair_lsp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        let source = "pub fn save() { let _ = fs::write(\"x\", \"y\"); }\n";
+        std::fs::write(root.join("src/lib.rs"), source).expect("lib");
+        let start = source.find("fs::").expect("fs") as u64;
+        let check = Check {
+            ok: false,
+            diagnostics: vec![Diagnostic {
+                message: "cannot find module or crate `fs` in this scope".to_string(),
+                code: Some("E0433".to_string()),
+                file: Some(PathBuf::from("src/lib.rs")),
+                line: Some(1),
+                column: Some(start as u32 + 1),
+                byte_start: Some(start),
+                byte_end: Some(start + 2),
+                suggestions: Vec::new(),
+            }],
+        };
+        let fix = lsp_repair(&root, &check).expect("lsp repair").expect("fix");
+        assert_eq!(
+            fix.basis.as_ref().map(|basis| basis.0.as_str()),
+            Some("lsp")
+        );
+        plugin_lsp::apply(&root, &fix).expect("apply");
+        let text = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
+        assert!(text.contains("use std::fs;"), "{text}");
+        let status = std::process::Command::new("cargo")
+            .args(["check", "--quiet"])
+            .current_dir(&root)
+            .status()
+            .expect("cargo check");
+        assert!(status.success());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

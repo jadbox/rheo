@@ -875,10 +875,24 @@ fn verify_and_repair(request: &Request, root: &Path) -> Result<VerifyOutcome, St
             outcome.diagnostics = check.diagnostics;
             return Ok(outcome);
         }
-        let Some(fix) = crate::repair::repair(root, &check)? else {
-            outcome.ok = false;
-            outcome.diagnostics = check.diagnostics;
-            return Ok(outcome);
+        let fix = match crate::repair::repair(root, &check)? {
+            Some(fix) => fix,
+            None => match crate::repair::lsp_repair(root, &check) {
+                Ok(Some(fix)) => fix,
+                Ok(None) => {
+                    outcome.ok = false;
+                    outcome.diagnostics = check.diagnostics;
+                    return Ok(outcome);
+                }
+                Err(error) => {
+                    if !request.json {
+                        eprintln!("note: code actions unavailable: {error}");
+                    }
+                    outcome.ok = false;
+                    outcome.diagnostics = check.diagnostics;
+                    return Ok(outcome);
+                }
+            },
         };
         if outcome.rounds >= MAX_REPAIR_ROUNDS {
             outcome.ok = false;

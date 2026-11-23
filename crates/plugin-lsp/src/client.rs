@@ -126,6 +126,14 @@ enum Message {
 }
 
 #[derive(Debug, Clone)]
+pub struct CodeAction {
+    pub title: String,
+    pub kind: Option<String>,
+    pub preferred: bool,
+    pub edits: Vec<FileEdit>,
+}
+
+#[derive(Debug, Clone)]
 pub struct Completion {
     pub name: String,
     pub kind: u32,
@@ -278,6 +286,23 @@ impl Session {
                                 Value::String("markdown".to_string()),
                                 Value::String("plaintext".to_string()),
                             ]),
+                        )]),
+                    ),
+                    (
+                        "codeAction",
+                        Value::object(vec![(
+                            "codeActionLiteralSupport",
+                            Value::object(vec![(
+                                "codeActionKind",
+                                Value::object(vec![(
+                                    "valueSet",
+                                    Value::Array(vec![
+                                        Value::String("quickfix".to_string()),
+                                        Value::String("refactor".to_string()),
+                                        Value::String("source".to_string()),
+                                    ]),
+                                )]),
+                            )]),
                         )]),
                     ),
                     (
@@ -511,6 +536,69 @@ impl Session {
             completion.raw = resolved;
         }
         Ok(())
+    }
+
+    /// Quick fixes at a diagnostic range. The request is standard LSP; the
+    /// caller supplies the diagnostic (from rustc here, from any compiler in a
+    /// different host).
+    pub fn code_actions(
+        &mut self,
+        path: &Path,
+        range: Range,
+        diagnostic: &Value,
+    ) -> Result<Vec<CodeAction>, String> {
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/codeAction",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                ("range", range_value(range)),
+                (
+                    "context",
+                    Value::object(vec![
+                        ("diagnostics", Value::Array(vec![diagnostic.clone()])),
+                        (
+                            "only",
+                            Value::Array(vec![Value::String("quickfix".to_string())]),
+                        ),
+                    ]),
+                ),
+            ]),
+        )?;
+        let Some(actions) = result.as_array() else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for action in actions {
+            let Some(title) = action.get("title").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(edit) = action.get("edit") else {
+                continue;
+            };
+            let Ok(files) = parse_workspace_edit(edit) else {
+                continue;
+            };
+            if files.is_empty() {
+                continue;
+            }
+            out.push(CodeAction {
+                title: title.to_string(),
+                kind: action
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                preferred: action
+                    .get("isPreferred")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                edits: files,
+            });
+        }
+        Ok(out)
     }
 
     /// Hover at a symbol position: signature and doc comment.
@@ -828,6 +916,25 @@ fn classify(value: Value) -> Option<Message> {
         }),
         (None, None) => None,
     }
+}
+
+fn range_value(range: Range) -> Value {
+    Value::object(vec![
+        (
+            "start",
+            Value::object(vec![
+                ("line", Value::number(range.start.line)),
+                ("character", Value::number(range.start.character)),
+            ]),
+        ),
+        (
+            "end",
+            Value::object(vec![
+                ("line", Value::number(range.end.line)),
+                ("character", Value::number(range.end.character)),
+            ]),
+        ),
+    ])
 }
 
 fn parse_completion(item: &Value) -> Option<Completion> {
