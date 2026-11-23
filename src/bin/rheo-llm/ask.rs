@@ -775,6 +775,12 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if !words.is_empty() {
         questions.insert(0, words.join(" "));
     }
+    for question in &mut questions {
+        if let Some(cleaned) = strip_suggest_intent(question) {
+            suggest = true;
+            *question = cleaned;
+        }
+    }
     let document = match document.or_else(|| prompt_document.map(|path| path.display().to_string()))
     {
         Some(doc) => doc,
@@ -1400,6 +1406,60 @@ fn asks_how_to(question: &str) -> bool {
     ]
     .iter()
     .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Detect explicit user intent asking for a suggestion (`suggest ...`,
+/// `can you suggest ...`, `what do you suggest?`), returning the cleaned
+/// inner question (or `""` for general S1 book suggestions).
+fn strip_suggest_intent(question: &str) -> Option<String> {
+    let trimmed = question.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for general in [
+        "what do you suggest",
+        "what would you suggest",
+        "what could i ask",
+        "what can i ask",
+        "what else can i ask",
+        "suggest questions",
+        "suggest some questions",
+        "suggest a question",
+    ] {
+        if lower.starts_with(general) {
+            return Some(String::new());
+        }
+    }
+    for prefix in [
+        "can you suggest ",
+        "could you suggest ",
+        "would you suggest ",
+        "please suggest ",
+        "suggest ",
+        "what if i want to ",
+        "what if i need to ",
+    ] {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim();
+            let rest_low = rest.to_ascii_lowercase();
+            for bridge in ["a way to ", "how to "] {
+                if rest_low.starts_with(bridge) {
+                    return Some(format!("how to {}", rest[bridge.len()..].trim()));
+                }
+            }
+            if prefix.starts_with("what if i ") {
+                return Some(format!("how to {rest}"));
+            }
+            return Some(rest.to_string());
+        }
+    }
+    for prefix in ["how might i ", "how might we ", "how might you "] {
+        if lower.starts_with(prefix) {
+            return Some(format!("how to {}", trimmed[prefix.len()..].trim()));
+        }
+    }
+    if lower.starts_with("could it ") {
+        return Some(trimmed["could it ".len()..].trim().to_string());
+    }
+    None
 }
 
 /// True when the prompt has more than one sentence boundary. The discovery
@@ -4406,6 +4466,34 @@ mod tests {
             strip_in_book_cue("Who wrote this book?"),
             "Who wrote this book?"
         );
+    }
+
+    #[test]
+    fn suggest_intent_auto_enables_without_false_positives() {
+        assert_eq!(
+            strip_suggest_intent("suggest how to create a file with \"hello cat\" in bash"),
+            Some("how to create a file with \"hello cat\" in bash".to_string())
+        );
+        assert_eq!(
+            strip_suggest_intent("Can you suggest a way to sort ls by name?"),
+            Some("how to sort ls by name?".to_string())
+        );
+        assert_eq!(
+            strip_suggest_intent("How might I create a file in bash?"),
+            Some("how to create a file in bash?".to_string())
+        );
+        assert_eq!(
+            strip_suggest_intent("What if I want to create a file in bash?"),
+            Some("how to create a file in bash?".to_string())
+        );
+        assert_eq!(
+            strip_suggest_intent("What do you suggest?"),
+            Some(String::new())
+        );
+        assert_eq!(strip_suggest_intent("What can I ask?"), Some(String::new()));
+        assert!(strip_suggest_intent("What if Stilgar had not killed Agarves?").is_none());
+        assert!(strip_suggest_intent("Who suggested that?").is_none());
+        assert!(strip_suggest_intent("The book suggests using cat.").is_none());
     }
 
     #[test]
