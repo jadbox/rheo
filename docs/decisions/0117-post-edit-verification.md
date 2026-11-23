@@ -37,6 +37,7 @@ the errors.
 | check | result |
 |---|---|
 | replace `add` with an immutable reassignment | `verify: cargo check: 1 error` E0384; repair inserts `mut `; re-check ok; exit 0; file has `let mut total` |
+| same replacement followed by an explicit `cargo check` | the check step fails, but the gate still runs, repairs, and re-checks; exit 0 |
 | replace `add` with `fs::write` without an import | E0433; repair inserts `use std::fs;` from the compiler's help span; re-check ok |
 | replace `add` with `1 + true` | E0277 with no applicable fix; errors printed, `no compiler-suggested fix`, exit 1 |
 | `--no-verify` on the same broken edit | no check, exit 0, file left broken |

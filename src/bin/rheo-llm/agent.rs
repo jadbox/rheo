@@ -328,6 +328,7 @@ fn run_plan(
     let mut executor = plugin_bash::Executor::new(root);
     let mut edits: Vec<plugin_lsp::Applied> = Vec::new();
     let mut pending: Vec<&plugin_lsp::EditStep> = Vec::new();
+    let mut failed_shell: Option<String> = None;
     for step in steps {
         match step {
             PlanStep::Edit(edit) => pending.push(edit),
@@ -337,6 +338,7 @@ fn run_plan(
                 }
                 executor.run_step(root, step)?;
                 if !executor.verified {
+                    failed_shell = Some(step.command.clone());
                     break;
                 }
             }
@@ -357,15 +359,24 @@ fn run_plan(
     }
 
     let mut verification = VerifyOutcome::skipped();
+    // A plan that explicitly runs `cargo check` marks the execution failed
+    // before the gate can repair it; that check is the gate's cue, not a
+    // terminal failure. Other failed commands still stop here.
+    let check_failed = failed_shell
+        .as_deref()
+        .is_some_and(|command| command.contains("cargo check"));
     if request.verify
-        && executor.verified
+        && (executor.verified || check_failed)
         && steps.iter().any(|step| matches!(step, PlanStep::Edit(_)))
         && root.join("Cargo.toml").is_file()
     {
         match verify_and_repair(request, root) {
             Ok(outcome) => {
                 edits.extend(outcome.applied.clone());
-                if !outcome.ok {
+                if outcome.ok && check_failed {
+                    executor.verified = true;
+                    executor.exit = 0;
+                } else if !outcome.ok {
                     executor.verified = false;
                     executor.exit = 1;
                 }

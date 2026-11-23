@@ -689,8 +689,10 @@ fn agent_repairs_compiler_errors() {
     }
     let dir = rust_project("repair");
     let prompt = "replace the function add in src/lib.rs with \"pub fn add(a: i32, b: i32) -> i32 { let total = 0; total += a; total }\"";
+    // The explicit check fails before the gate; the gate must still repair it.
+    let check_prompt = format!("{prompt} and then run cargo check");
     let output = Command::new(binary())
-        .args(["-p", prompt, "--yes", "--root"])
+        .args(["-p", &check_prompt, "--yes", "--root"])
         .arg(&dir)
         .output()
         .expect("compiler repair");
