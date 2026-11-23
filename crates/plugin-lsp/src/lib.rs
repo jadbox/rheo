@@ -7,6 +7,7 @@
 
 mod client;
 pub mod json;
+mod mutate;
 mod search;
 mod text;
 
@@ -48,8 +49,15 @@ pub struct Applied {
 
 /// Whether any clause in `prompt` is an LSP clause. Cheap: no server.
 pub fn detects(prompt: &str) -> bool {
+    // The whole prompt first: a quoted source may contain separators
+    // (commas, `and`, `;`) that must not split the clause.
+    if detects_clause(prompt.trim()) {
+        return true;
+    }
     prompt
-        .split([';', ','])
+        .split(';')
+        .flat_map(|part| part.split(", then "))
+        .flat_map(|part| part.split(" and then "))
         .flat_map(|part| part.split(" and "))
         .flat_map(|part| part.split(" then "))
         .any(|clause| detects_clause(clause.trim()))
@@ -60,6 +68,9 @@ pub fn detects_clause(clause: &str) -> bool {
         || parse_list(clause).is_some()
         || parse_where(clause).is_some()
         || parse_describe(clause).is_some()
+        || parse_create(clause).is_some()
+        || parse_update(clause).is_some()
+        || parse_remove(clause).is_some()
         || parse_find(clause).is_some()
         || parse_format(clause).is_some()
 }
@@ -70,6 +81,43 @@ pub fn plan_clause(
     clause: &str,
     root: &Path,
 ) -> Option<Result<Step, String>> {
+    if let Some(create) = parse_create(clause) {
+        return Some(
+            mutate::plan_create(
+                session,
+                root,
+                &create.file,
+                &create.source,
+                create.name.as_deref(),
+            )
+            .map(Step::Edit),
+        );
+    }
+    if let Some(update) = parse_update(clause) {
+        return Some(
+            mutate::plan_replace(
+                session,
+                root,
+                &update.name,
+                &update.source,
+                update.file.as_deref(),
+                update.kind,
+            )
+            .map(Step::Edit),
+        );
+    }
+    if let Some(remove) = parse_remove(clause) {
+        return Some(
+            mutate::plan_remove(
+                session,
+                root,
+                &remove.name,
+                remove.file.as_deref(),
+                remove.kind,
+            )
+            .map(Step::Edit),
+        );
+    }
     if let Some(rename) = parse_rename(clause) {
         return Some(plan_rename(session, rename, root));
     }
@@ -94,34 +142,50 @@ pub fn plan_clause(
 /// Apply an approved edit: stage every file, then rename into place. Every
 /// path must stay inside `root`.
 pub fn apply(root: &Path, step: &EditStep) -> Result<Applied, String> {
+    apply_many(root, &[step])
+}
+
+/// Apply several edit steps planned against the same snapshot. Edits are merged
+/// per file and applied once, so ranges from separate clauses stay consistent.
+pub fn apply_many(root: &Path, steps: &[&EditStep]) -> Result<Applied, String> {
     let root = root
         .canonicalize()
         .map_err(|error| format!("{}: {error}", root.display()))?;
-    // Compute every updated file first: a bad range or an escaping path must
-    // fail before any file is written.
+    // Resolve and group by file. A bad range or escaping path must fail before
+    // any file is written.
+    let mut by_file: std::collections::BTreeMap<PathBuf, Vec<TextEdit>> =
+        std::collections::BTreeMap::new();
+    for step in steps {
+        for file in &step.files {
+            if file.edits.is_empty() {
+                continue;
+            }
+            let candidate = if file.path.is_absolute() {
+                file.path.clone()
+            } else {
+                root.join(&file.path)
+            };
+            let path = candidate
+                .canonicalize()
+                .map_err(|error| format!("{}: {error}", candidate.display()))?;
+            if !path.starts_with(&root) {
+                return Err(format!(
+                    "edit path `{}` escapes the workspace root",
+                    path.display()
+                ));
+            }
+            by_file.entry(path).or_default().extend(file.edits.clone());
+        }
+    }
     let mut updates: Vec<(PathBuf, String, usize)> = Vec::new();
-    for file in &step.files {
-        if file.edits.is_empty() {
-            continue;
-        }
-        let candidate = if file.path.is_absolute() {
-            file.path.clone()
-        } else {
-            root.join(&file.path)
-        };
-        let path = candidate
-            .canonicalize()
-            .map_err(|error| format!("{}: {error}", candidate.display()))?;
-        if !path.starts_with(&root) {
-            return Err(format!(
-                "edit path `{}` escapes the workspace root",
-                path.display()
-            ));
-        }
+    for (path, edits) in by_file {
         let text = std::fs::read_to_string(&path)
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        let updated = text::apply_edits(&text, &file.edits)?;
-        updates.push((path, updated, file.edits.len()));
+        let updated = text::apply_edits(&text, &edits)?;
+        updates.push((path, updated, edits.len()));
+    }
+    if updates.is_empty() {
+        return Err("no edits to apply".to_string());
     }
 
     // Stage all temporary files, then rename them into place. A staging error
@@ -190,6 +254,25 @@ struct FormatClause {
     file: PathBuf,
 }
 
+struct CreateClause {
+    source: String,
+    name: Option<String>,
+    file: PathBuf,
+}
+
+struct UpdateClause {
+    name: String,
+    source: String,
+    file: Option<PathBuf>,
+    kind: Option<u32>,
+}
+
+struct RemoveClause {
+    name: String,
+    file: Option<PathBuf>,
+    kind: Option<u32>,
+}
+
 fn parse_rename(clause: &str) -> Option<RenameClause> {
     let text = trim_sentence(clause);
     let (prefix_len, kind) = [
@@ -219,6 +302,103 @@ fn parse_rename(clause: &str) -> Option<RenameClause> {
         file,
         kind,
     })
+}
+
+fn parse_create(clause: &str) -> Option<CreateClause> {
+    let text = trim_sentence(clause);
+    let (rest, public) = [
+        ("add a public function ", true),
+        ("create a public function ", true),
+        ("add the public function ", true),
+        ("add a function ", false),
+        ("add the function ", false),
+        ("create a function ", false),
+        ("create the function ", false),
+        ("add function ", false),
+        ("create function ", false),
+    ]
+    .iter()
+    .find_map(|(prefix, public)| {
+        strip_prefix_ci(text, prefix).map(|rest| (rest.trim_start(), *public))
+    })?;
+    if let Some((source, open, end)) = quoted_span_with_index(rest) {
+        if !mutate::is_function_source(&source) {
+            return None;
+        }
+        let file = file_from_after(&rest[end..])
+            .or_else(|| split_tail_file_with(&rest[..open], &[" to ", " in "]).1)?;
+        let name = mutate::function_name_in_source(&source);
+        return Some(CreateClause { source, name, file });
+    }
+    let (name_part, file) = split_tail_file_with(rest, &[" to ", " in "]);
+    let name = unquote(name_part.trim());
+    if !is_identifier(&name) {
+        return None;
+    }
+    let source = format!(
+        "{}fn {name}() {{\n    todo!()\n}}",
+        if public { "pub " } else { "" }
+    );
+    Some(CreateClause {
+        source,
+        name: Some(name),
+        file: file?,
+    })
+}
+
+fn parse_update(clause: &str) -> Option<UpdateClause> {
+    let text = trim_sentence(clause);
+    let (rest, kind) = [
+        ("replace the function ", None),
+        ("replace the method ", Some(METHOD)),
+        ("update the function ", None),
+        ("update the method ", Some(METHOD)),
+        ("rewrite the function ", None),
+        ("rewrite the method ", Some(METHOD)),
+        ("replace function ", None),
+        ("update function ", None),
+        ("rewrite function ", None),
+    ]
+    .iter()
+    .find_map(|(prefix, kind)| strip_prefix_ci(text, prefix).map(|rest| (rest, *kind)))?;
+    let (source, open, end) = quoted_span_with_index(rest)?;
+    if !mutate::is_function_source(&source) {
+        return None;
+    }
+    let before = strip_tail_cue(&rest[..open], &[" with ", " to ", " as "]);
+    let (name_part, file_before) = split_tail_file_with(before, &[" in ", " to "]);
+    let name = unquote(name_part.trim());
+    if !is_symbol_name(&name) {
+        return None;
+    }
+    let file = file_before.or_else(|| file_from_after(&rest[end..]));
+    Some(UpdateClause {
+        name,
+        source,
+        file,
+        kind,
+    })
+}
+
+fn parse_remove(clause: &str) -> Option<RemoveClause> {
+    let text = trim_sentence(clause);
+    let (rest, kind) = [
+        ("remove the function ", None),
+        ("remove the method ", Some(METHOD)),
+        ("delete the function ", None),
+        ("delete the method ", Some(METHOD)),
+        ("drop the function ", None),
+        ("remove function ", None),
+        ("delete function ", None),
+    ]
+    .iter()
+    .find_map(|(prefix, kind)| strip_prefix_ci(text, prefix).map(|rest| (rest, *kind)))?;
+    let (name_part, file) = split_tail_file_with(rest, &[" from ", " in "]);
+    let name = unquote(name_part.trim());
+    if !is_symbol_name(&name) {
+        return None;
+    }
+    Some(RemoveClause { name, file, kind })
 }
 
 fn parse_list(clause: &str) -> Option<ListClause> {
@@ -555,6 +735,15 @@ struct FindClause {
 fn parse_find(clause: &str) -> Option<FindClause> {
     let text = trim_sentence(clause);
     let lower = text.to_ascii_lowercase();
+    // Mutation clauses quote source; they are not literal searches.
+    if [
+        "add ", "create ", "replace ", "update ", "rewrite ", "remove ", "delete ", "rename ",
+    ]
+    .iter()
+    .any(|verb| lower.starts_with(verb))
+    {
+        return None;
+    }
     if !lower.contains("function") && !lower.contains(" fn ") {
         return None;
     }
@@ -612,20 +801,61 @@ fn plan_find(session: &mut Session, clause: FindClause, root: &Path) -> Result<S
 }
 
 fn quoted_span(text: &str) -> Option<String> {
+    quoted_span_with_index(text).map(|(content, _, _)| content)
+}
+
+/// `(content, opening quote index, index after the closing quote)`.
+fn quoted_span_with_index(text: &str) -> Option<(String, usize, usize)> {
     let mut quote = None;
     let mut start = 0usize;
+    let mut open = 0usize;
     for (index, ch) in text.char_indices() {
         match quote {
-            Some(open) if ch == open => return Some(text[start..index].to_string()),
+            Some(open_quote) if ch == open_quote => {
+                return Some((text[start..index].to_string(), open, index + ch.len_utf8()));
+            }
             Some(_) => {}
             None if ch == '"' || ch == '\'' => {
                 quote = Some(ch);
+                open = index;
                 start = index + ch.len_utf8();
             }
             None => {}
         }
     }
     None
+}
+
+fn file_from_after(text: &str) -> Option<PathBuf> {
+    let text = text.trim_start();
+    for prefix in ["to ", "in ", "into ", "from ", "at "] {
+        if let Some(rest) = strip_prefix_ci(text, prefix) {
+            return clean_file(rest);
+        }
+    }
+    clean_file(text)
+}
+
+fn strip_tail_cue<'a>(text: &'a str, cues: &[&str]) -> &'a str {
+    let lower = text.to_ascii_lowercase();
+    for cue in cues {
+        if let Some(index) = lower.rfind(cue) {
+            return &text[..index];
+        }
+    }
+    text
+}
+
+fn split_tail_file_with<'a>(text: &'a str, cues: &[&str]) -> (&'a str, Option<PathBuf>) {
+    let lower = text.to_ascii_lowercase();
+    for cue in cues {
+        if let Some(index) = lower.rfind(cue)
+            && let Some(file) = clean_file(&text[index + cue.len()..])
+        {
+            return (&text[..index], Some(file));
+        }
+    }
+    (text, None)
 }
 
 fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Result<Step, String> {
@@ -645,7 +875,7 @@ fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Resu
     }))
 }
 
-fn resolve_file(root: &Path, file: &Path) -> Result<PathBuf, String> {
+pub(crate) fn resolve_file(root: &Path, file: &Path) -> Result<PathBuf, String> {
     let candidate = if file.is_absolute() {
         file.to_path_buf()
     } else {
@@ -666,7 +896,7 @@ fn resolve_file(root: &Path, file: &Path) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-fn display_path(path: &Path, root: &Path) -> String {
+pub(crate) fn display_path(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .display()
@@ -734,13 +964,7 @@ fn unquote(text: &str) -> String {
 
 /// Split `old in src/lib.rs` into `("old", Some("src/lib.rs"))`.
 fn split_tail_file(text: &str) -> (&str, Option<PathBuf>) {
-    let lower = text.to_ascii_lowercase();
-    if let Some(index) = lower.rfind(" in ")
-        && let Some(file) = clean_file(&text[index + 4..])
-    {
-        return (&text[..index], Some(file));
-    }
-    (text, None)
+    split_tail_file_with(text, &[" in "])
 }
 
 fn strip_where_suffix(text: &str) -> &str {
@@ -899,6 +1123,58 @@ mod tests {
     }
 
     #[test]
+    fn parses_function_mutations() {
+        let create = parse_create("add a function square to src/lib.rs").expect("create");
+        assert_eq!(create.name.as_deref(), Some("square"));
+        assert_eq!(create.file, PathBuf::from("src/lib.rs"));
+        assert!(create.source.contains("fn square()"), "{}", create.source);
+
+        let create = parse_create(
+            "add the function \"pub fn cube(v: i32) -> i32 { v * v * v }\" to src/lib.rs",
+        )
+        .expect("create source");
+        assert_eq!(create.name.as_deref(), Some("cube"));
+        assert!(
+            create.source.starts_with("pub fn cube"),
+            "{}",
+            create.source
+        );
+
+        let update = parse_update(
+            "replace the function subtract in src/lib.rs with \"fn subtract(a: i32) -> i32 { a }\"",
+        )
+        .expect("update");
+        assert_eq!(update.name, "subtract");
+        assert_eq!(update.file, Some(PathBuf::from("src/lib.rs")));
+
+        let update = parse_update(
+            "update the function subtract with \"fn subtract(a: i32) -> i32 { a }\" in src/lib.rs",
+        )
+        .expect("update file after source");
+        assert_eq!(update.file, Some(PathBuf::from("src/lib.rs")));
+
+        let remove = parse_remove("remove the function greet from src/lib.rs").expect("remove");
+        assert_eq!(remove.name, "greet");
+        assert_eq!(remove.file, Some(PathBuf::from("src/lib.rs")));
+        assert_eq!(remove.kind, None);
+
+        let method = parse_remove("remove the method add from src/lib.rs").expect("method");
+        assert_eq!(method.kind, Some(METHOD));
+        assert_eq!(
+            parse_update("replace the method add in src/lib.rs with \"fn add(&mut self) {}\"")
+                .expect("method update")
+                .kind,
+            Some(METHOD)
+        );
+
+        assert!(
+            parse_find("replace the function subtract in src/lib.rs with \"fn subtract() {}\"")
+                .is_none()
+        );
+        assert!(parse_find("remove the function greet from src/lib.rs").is_none());
+    }
+
+    #[test]
     fn parses_literal_function_searches() {
         let find =
             parse_find("Show me the function that console prints 'hello word'").expect("find");
@@ -927,9 +1203,50 @@ mod tests {
         assert!(detects("describe add, then run cargo check"));
         assert!(detects("describe add; run cargo check"));
         assert!(detects("rename add to sum and then run cargo check"));
+        assert!(detects(
+            "replace the function add in src/lib.rs with \"fn add(a: i32, b: i32) {}\""
+        ));
         assert!(!detects(
             "create a file named notes.txt with the text \"x\""
         ));
+    }
+
+    #[test]
+    fn apply_many_merges_edits_from_separate_steps() {
+        let root = scratch("many");
+        let file = root.join("lib.rs");
+        std::fs::write(&file, "pub fn add() {}\npub fn sub() {}\n").expect("lib");
+        let edit = |line: u32, old: &str, new: &str| FileEdit {
+            path: file.clone(),
+            edits: vec![TextEdit {
+                range: Range {
+                    start: Position { line, character: 7 },
+                    end: Position {
+                        line,
+                        character: 7 + old.len() as u32,
+                    },
+                },
+                new_text: new.to_string(),
+            }],
+            previews: Vec::new(),
+        };
+        let first = EditStep {
+            title: "first".to_string(),
+            files: vec![edit(0, "add", "sum")],
+            basis: None,
+        };
+        let second = EditStep {
+            title: "second".to_string(),
+            files: vec![edit(1, "sub", "diff")],
+            basis: None,
+        };
+        let applied = apply_many(&root, &[&first, &second]).expect("apply many");
+        assert_eq!(applied.edits, 2);
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("read"),
+            "pub fn sum() {}\npub fn diff() {}\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

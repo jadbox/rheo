@@ -1931,8 +1931,10 @@ The planner is a clause compiler, not a language model (decision `0112`):
    file, line span, signature, and doc comment. `list`/`describe` expose the
    inputs, output, and docs; a literal search resolves to the smallest
    enclosing function with its file, start/end lines, docs, and source span;
-   `rename` and `format` return workspace edits that are staged and renamed into
-   place, only inside the root. The host composes shell, edit, and report
+   `rename`, `format`, create, replace, and remove return edits anchored by
+   those ranges, staged and renamed into place only inside the root. Consecutive
+   edits share one snapshot and merge per file; an edit after a shell step
+   refuses rather than using a stale range. The host composes shell, edit, and report
    steps in prompt order, so an edit can be followed by `cargo check`; the LSP
    crate does not depend on the bash crate.
 8. **Filename targets are operands, not documents.** A recognized action never

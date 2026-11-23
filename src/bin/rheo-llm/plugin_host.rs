@@ -167,10 +167,10 @@ impl CliRegistry {
     pub(crate) fn plan_action(
         &self,
         ctx: &ActionContext<'_>,
-    ) -> Option<Result<Vec<PlanStep>, String>> {
+    ) -> Option<(&'static str, Result<Vec<PlanStep>, String>)> {
         for plugin in &self.plugins {
             if let Some(out) = plugin.plan_action(ctx) {
-                return Some(out);
+                return Some((plugin.name(), out));
             }
         }
         None

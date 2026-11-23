@@ -101,15 +101,18 @@ pub(crate) fn maybe_run_with_root(
     };
     let steps = match registry.plan_action(&ctx) {
         None => return Ok(None),
-        Some(Ok(steps)) if !steps.is_empty() => steps,
-        Some(Ok(_)) => return Ok(None),
-        Some(Err(error)) => {
-            // The planner could not resolve a help step; let the BashHelp
-            // fallback answer with cited options rather than a hard error.
-            if let Some(fallback) = registry.resolve_fallback(&FallbackContext {
-                question: &request.prompt,
-                suggest: false,
-            }) {
+        Some((_plugin, Ok(steps))) if !steps.is_empty() => steps,
+        Some((_plugin, Ok(_))) => return Ok(None),
+        Some((plugin, Err(error))) => {
+            // A shell planner that could not resolve a flag gets the cited
+            // --help fallback. A code-intelligence refusal is a hard error: a
+            // command help listing would hide the real reason.
+            if plugin != "lsp"
+                && let Some(fallback) = registry.resolve_fallback(&FallbackContext {
+                    question: &request.prompt,
+                    suggest: false,
+                })
+            {
                 eprintln!("help: {}", fallback.source);
                 for (line, quote) in fallback.lines {
                     println!("  {line} — {quote}");
@@ -247,6 +250,18 @@ fn run_plan(
     root: &Path,
     steps: &[PlanStep],
 ) -> Result<Option<ExitCode>, String> {
+    // Edits are planned against the pre-execution snapshot. A shell step before
+    // an edit could change the file and make the later range stale.
+    let mut seen_shell = false;
+    for step in steps {
+        match step {
+            PlanStep::Shell(_) => seen_shell = true,
+            PlanStep::Edit(_) if seen_shell => {
+                return Err("place all code edits before shell steps in one prompt".to_string());
+            }
+            _ => {}
+        }
+    }
     // Read-only reports are observations, not actions: print and exit.
     if !steps.is_empty() && steps.iter().all(PlanStep::is_read_only) {
         if request.json {
@@ -305,23 +320,19 @@ fn run_plan(
 
     let mut executor = plugin_bash::Executor::new(root);
     let mut edits: Vec<plugin_lsp::Applied> = Vec::new();
+    let mut pending: Vec<&plugin_lsp::EditStep> = Vec::new();
     for step in steps {
         match step {
+            PlanStep::Edit(edit) => pending.push(edit),
             PlanStep::Shell(step) => {
+                if !flush_edits(root, &mut pending, &mut edits, &mut executor) {
+                    break;
+                }
                 executor.run_step(root, step)?;
                 if !executor.verified {
                     break;
                 }
             }
-            PlanStep::Edit(edit) => match plugin_lsp::apply(root, edit) {
-                Ok(applied) => edits.push(applied),
-                Err(error) => {
-                    executor.verified = false;
-                    executor.exit = 1;
-                    executor.stderr = error;
-                    break;
-                }
-            },
             PlanStep::Report(report) => {
                 if !request.json {
                     print_report(report);
@@ -333,6 +344,9 @@ fn run_plan(
                 }
             }
         }
+    }
+    if executor.verified {
+        flush_edits(root, &mut pending, &mut edits, &mut executor);
     }
 
     if request.json {
@@ -407,6 +421,32 @@ fn run_plan(
     }))
 }
 
+/// Apply all edits planned since the last shell step together. Ranges from
+/// separate clauses were computed against the same snapshot, so merging them
+/// keeps the offsets consistent.
+fn flush_edits(
+    root: &Path,
+    pending: &mut Vec<&plugin_lsp::EditStep>,
+    applied: &mut Vec<plugin_lsp::Applied>,
+    executor: &mut plugin_bash::Executor,
+) -> bool {
+    if pending.is_empty() {
+        return true;
+    }
+    match plugin_lsp::apply_many(root, pending) {
+        Ok(result) => applied.push(result),
+        Err(error) => {
+            executor.verified = false;
+            executor.exit = 1;
+            executor.stderr = error;
+            pending.clear();
+            return false;
+        }
+    }
+    pending.clear();
+    true
+}
+
 fn print_report(report: &plugin_lsp::Report) {
     println!("{}", report.title);
     for line in &report.lines {
@@ -441,12 +481,21 @@ fn print_plan(steps: &[PlanStep]) {
                     if let Some(first) = file.path.file_name() {
                         println!("     file: {}", first.to_string_lossy());
                     }
-                    for (line, old, new) in file.previews.iter().take(8) {
-                        println!("     {line}: - {}", compact(old));
-                        println!("     {line}: + {}", compact(new));
+                    // Whitespace-only formatting edits are numerous and
+                    // unreadable; count them instead of listing each one.
+                    let visible: Vec<_> = file
+                        .previews
+                        .iter()
+                        .filter(|(_, old, new)| !(old.trim().is_empty() && new.trim().is_empty()))
+                        .collect();
+                    for (line, old, new) in visible.iter().take(8) {
+                        print_edit_text(*line, '-', old);
+                        print_edit_text(*line, '+', new);
                     }
-                    if file.previews.len() > 8 {
-                        println!("     ... {} more edits", file.previews.len() - 8);
+                    if visible.len() > 8 {
+                        println!("     ... {} more edits", visible.len() - 8);
+                    } else if visible.is_empty() {
+                        println!("     ({} formatting edits)", file.previews.len());
                     }
                 }
                 print_basis(edit.basis.as_ref());
@@ -480,8 +529,37 @@ fn print_basis(basis: Option<&(String, String)>) {
     }
 }
 
-fn compact(text: &str) -> String {
-    plugin_bash::compact_quote(text)
+fn print_edit_text(line: u32, sign: char, text: &str) {
+    let mut lines = text.lines();
+    match lines.next() {
+        Some(first) => {
+            println!("     {line}: {sign} {}", truncate(first, 100));
+            let mut shown = 0usize;
+            let mut remaining = 0usize;
+            for line in lines {
+                if shown < 12 {
+                    println!("        {sign} {}", truncate(line, 100));
+                    shown += 1;
+                } else {
+                    remaining += 1;
+                }
+            }
+            if remaining > 0 {
+                println!("        … {remaining} more lines");
+            }
+        }
+        None => println!("     {line}: {sign}"),
+    }
+}
+
+fn truncate(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        text.to_string()
+    } else {
+        let mut out: String = text.chars().take(limit.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
 }
 
 fn steps_json(steps: &[PlanStep]) -> Json {
@@ -500,13 +578,34 @@ fn steps_json(steps: &[PlanStep]) -> Json {
                         .iter()
                         .map(|file| {
                             let edits: Vec<Json> = file
-                                .previews
+                                .edits
                                 .iter()
-                                .map(|(line, old, new)| {
+                                .zip(file.previews.iter())
+                                .map(|(edit, (line, old, new))| {
                                     Json::object(vec![
                                         ("line", Json::number(*line)),
                                         ("old", Json::string(old)),
                                         ("new", Json::string(new)),
+                                        (
+                                            "start",
+                                            Json::object(vec![
+                                                ("line", Json::number(edit.range.start.line)),
+                                                (
+                                                    "character",
+                                                    Json::number(edit.range.start.character),
+                                                ),
+                                            ]),
+                                        ),
+                                        (
+                                            "end",
+                                            Json::object(vec![
+                                                ("line", Json::number(edit.range.end.line)),
+                                                (
+                                                    "character",
+                                                    Json::number(edit.range.end.character),
+                                                ),
+                                            ]),
+                                        ),
                                     ])
                                 })
                                 .collect();

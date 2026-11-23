@@ -59,7 +59,21 @@ should consume it rather than parse Rust by hand.
    shows one-based lines; JSON includes `line_base: 1`, the body, the docs, and
    `body_truncated`. This is the anchor a later clause can edit by range; the
    search itself is a literal `contains`, not a regex or a second parser.
-9. **The clause fragment is small and deterministic.** `list [all] functions in
+9. **Function mutations are range edits with guards.** `add a function <name>
+   to <file>` inserts a stub after the last top-level function (refusing a
+   duplicate); a quoted `fn` source is inserted verbatim. `replace the
+   function <name> in <file> with "<source>"` replaces the declaration from the
+   signature (keeping old docs) unless the source carries its own docs or
+   attributes (then the whole range, docs included); the new name must match.
+   `remove/delete the function <name> from <file>` deletes the full declaration
+   and one adjacent blank line. `method` selects kind 6. All edits are anchored
+   by `documentSymbol` ranges.
+10. **Multiple edits share one snapshot.** Consecutive edit steps are merged
+    per file and applied once, so ranges from separate clauses stay consistent.
+    A shell step before a code edit refuses (`place all code edits before shell
+    steps`), because the later range would be stale. An LSP planning error is
+    hard: the bash `--help` fallback applies only to the shell planner.
+11. **The clause fragment is small and deterministic.** `list [all] functions in
    <file>`, `describe <name>`, `where is <name> defined`, `rename <old> to
    <new> [in <file>]`, `format <file>`. Parsers preserve the case of identifiers
    and paths, accept `the file` and `as`, and split detection on `,`/`;`/
@@ -76,13 +90,20 @@ should consume it rather than parse Rust by hand.
 | `format src/lib.rs` | one-liner expanded to rustfmt form; 10 edits, idempotent on a formatted file |
 | `show me the function that console prints 'hello world'` | `src/lib.rs:18-21 — greet (function)`, match line 20, docs, full source span; JSON `kind: located` with `start_line`, `end_line`, `docs`, `body` |
 | `which function prints "hello world"` / `find the function with hello` | same function; the unquoted search also matches the doc comment |
-| `crates/plugin-lsp` tests | 21 unit + 3 live rust-analyzer tests (rename, format, locate) |
+| `add a function square to src/lib.rs` | inserts `fn square() { todo!() }` after the last top-level function; a duplicate name refuses |
+| `add the function "pub fn cube(...)" to src/lib.rs` | inserts the quoted source verbatim |
+| `replace the function subtract ... with "..."` | replaces the signature through the closing brace; old docs kept when the source has none, replaced when it does; a mismatched name refuses |
+| `remove the method add from src/lib.rs` | deletes the method and one adjacent blank line |
+| create + replace + remove + `cargo check` in one prompt | one session, ranges from the same snapshot, 3 edits merged, `cargo check` exit 0 |
+| `run cargo check and then add a function ...` | refuses: `place all code edits before shell steps` |
+| `crates/plugin-lsp` tests | 23 unit + 4 live rust-analyzer tests (rename, format, locate, mutate) |
 | `cargo test --test cli` | 33 passed, including signature/docs and rename+compile |
 
 The live tests write `tmpagent/lsp-live-<pid>-*`, rename across `lib.rs` and
-`main.rs`, apply the edits, run `cargo check`, format an unformatted file, and
-locate a function by a literal (case-sensitive and ignoring case); they remove
-the project. The live and CLI tests skip when rust-analyzer is
+`main.rs`, apply the edits, run `cargo check`, format an unformatted file,
+locate a function by a literal (case-sensitive and ignoring case), and
+create/replace/remove functions with a duplicate refusal; they remove the
+project. The live and CLI tests skip when rust-analyzer is
 absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
 
 ## Boundary
@@ -96,6 +117,11 @@ absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
 - Location searches are literal and case-sensitive by default (`ignoring case`
   opts in). They skip `target`, hidden directories, and `vendor`; cap at 20k
   files, 4 MiB per file, 20 matches per file, and 20 functions, with notes.
+- Mutations are top-level functions or methods selected by name; creating a
+  method inside an impl, reordering items, and reference-aware removal are not
+  implemented. A removal can break callers; `cargo check` follows the edit.
+- A quoted source cannot contain the quote character used to wrap it; use the
+  other quote type. Escapes are not interpreted.
 - Edits are whole-file rewrites from accepted ranges; no partial buffer
   synchronization and no multi-cursor state.
 - `describe`/`list` reports are computed before execution, so a report earlier

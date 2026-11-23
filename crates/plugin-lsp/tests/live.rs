@@ -203,3 +203,52 @@ fn live_rust_analyzer_format_applies() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn live_rust_analyzer_mutates_functions() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("mutate").canonicalize().expect("canonical root");
+    let plan = |clause: &str| -> Result<plugin_lsp::EditStep, String> {
+        let mut session = Session::open(&root).expect("session");
+        let step = plugin_lsp::plan_clause(&mut session, clause, &root)
+            .expect("recognized clause")
+            .expect("plan");
+        session.shutdown();
+        match step {
+            plugin_lsp::Step::Edit(edit) => Ok(edit),
+            other => panic!("expected an edit: {other:?}"),
+        }
+    };
+
+    let create = plan("add a function square to src/lib.rs").expect("create");
+    plugin_lsp::apply(&root, &create).expect("apply create");
+    let replace = plan(
+        "replace the function subtract in src/lib.rs with \"pub fn subtract(a: i32, b: i32) -> i32 { a - b }\"",
+    )
+    .expect("replace");
+    plugin_lsp::apply(&root, &replace).expect("apply replace");
+    let remove = plan("remove the method add from src/lib.rs").expect("remove");
+    plugin_lsp::apply(&root, &remove).expect("apply remove");
+
+    let mut session = Session::open(&root).expect("session");
+    let refused =
+        plugin_lsp::plan_clause(&mut session, "add a function square to src/lib.rs", &root)
+            .expect("recognized clause")
+            .expect_err("duplicate must refuse");
+    session.shutdown();
+    assert!(refused.contains("already exists"), "{refused}");
+
+    let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("fn square()"), "{lib}");
+    assert!(lib.contains("pub fn subtract(a: i32"), "{lib}");
+    assert!(!lib.contains("pub fn add(&mut self"), "{lib}");
+    let status = Command::new("cargo")
+        .args(["check", "--quiet"])
+        .current_dir(&root)
+        .status()
+        .expect("cargo check");
+    assert!(status.success());
+    let _ = std::fs::remove_dir_all(&root);
+}

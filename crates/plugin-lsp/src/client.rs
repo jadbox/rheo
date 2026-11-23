@@ -1023,7 +1023,7 @@ fn parse_range(value: Option<&Value>) -> Result<Range, String> {
     })
 }
 
-fn file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
+pub(crate) fn file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
     let text =
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut previews = Vec::with_capacity(edits.len());

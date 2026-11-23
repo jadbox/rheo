@@ -640,6 +640,49 @@ fn agent_lsp_reads_signatures_and_docs() {
 }
 
 #[test]
+fn agent_lsp_mutates_functions() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let dir = rust_project("mutate");
+    let prompt = "add a function square to src/lib.rs and then replace the function subtract in src/lib.rs with \"pub fn subtract(a: i32, b: i32) -> i32 { a - b }\" and then remove the method add from src/lib.rs and then run cargo check";
+    let output = Command::new(binary())
+        .args(["-p", prompt, "--yes", "--root"])
+        .arg(&dir)
+        .output()
+        .expect("lsp mutate");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let lib = fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("fn square()"), "{lib}");
+    assert!(lib.contains("pub fn subtract(a: i32"), "{lib}");
+    assert!(!lib.contains("pub fn add(&mut self"), "{lib}");
+    assert!(stdout.contains("edited src/lib.rs: 3 edits"), "{stdout}");
+
+    // Edits are planned against the pre-execution snapshot; a shell step
+    // before an edit must refuse rather than use a stale range.
+    let guard_dir = rust_project("mutate-order");
+    let guard = Command::new(binary())
+        .args([
+            "-p",
+            "run cargo check and then add a function square to src/lib.rs",
+            "--root",
+        ])
+        .arg(&guard_dir)
+        .output()
+        .expect("lsp edit order");
+    let stderr = String::from_utf8_lossy(&guard.stderr);
+    assert_eq!(guard.status.code(), Some(3), "{stderr}");
+    assert!(
+        stderr.contains("place all code edits before shell steps"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&guard_dir);
+}
+
+#[test]
 fn agent_lsp_renames_and_compiles() {
     if !require_rust_analyzer() {
         return;
