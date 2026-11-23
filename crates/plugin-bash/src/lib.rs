@@ -12,18 +12,9 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-/// One page of the optional source document used for plan provenance.
-#[derive(Debug, Clone)]
-pub struct Page {
-    pub number: usize,
-    pub text: String,
-}
-
-/// `(source, quote)` for a command flag or document line.
-pub type Basis = (String, String);
-
-/// A `--help` / `man` lookup: `(command, modifier) -> (source, matched flags)`.
-pub type HelpLookup<'a> = dyn Fn(&str, &str) -> Option<(String, Vec<(String, String)>)> + 'a;
+/// Neutral plugin protocol types, re-exported so the bash planner's public
+/// signature does not change.
+pub use plugin_api::{Basis, HelpLookup, Page};
 
 #[derive(Debug, Clone)]
 pub enum Check {

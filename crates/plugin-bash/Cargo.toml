@@ -7,3 +7,4 @@ license = "MIT OR Apache-2.0"
 description = "Bash action planning, attested command catalog, and sandboxed execution for the rheo agent plugin."
 
 [dependencies]
+plugin-api = { path = "../plugin-api" }

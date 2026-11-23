@@ -356,8 +356,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "plugin-api"
+version = "0.1.0"
+
+[[package]]
 name = "plugin-bash"
 version = "0.1.0"
+dependencies = [
+ "plugin-api",
+]
 
 [[package]]
 name = "plugin-calc"
@@ -459,6 +466,7 @@ dependencies = [
 name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
+ "plugin-api",
  "plugin-bash",
  "plugin-calc",
  "plugin-lp",

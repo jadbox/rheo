@@ -29,6 +29,8 @@ grammar (`printf`, `cat`, `mv`, `--help` lookup, `bwrap` execution). Only the
    pages are passed into `plugin-bash`; the attested command catalog belongs
    there. The bash book is already in the global library.
 6. **Package layout:** `crates/plugin-bash` (plugin domain), `crates/plugin-agent`
+   (**update 2026-11-23:** the historical `plugin-agent` crate was removed by
+   `0109`; the plugin interface is capability-based per `0118`)
    (file-based agent tools), `crates/plugin-calc`, `crates/plugin-lp`.
 
 ## Measurement

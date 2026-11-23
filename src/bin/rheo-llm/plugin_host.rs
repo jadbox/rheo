@@ -1,30 +1,25 @@
 //! Static build-time plugin host for the `rheo-llm` CLI.
 //!
-//! Plugins register in `plugins.rs` at the repository root via
-//! `plugins::register(&mut registry)`. Hooks cover prompt ingest (`normalize`),
-//! pre-ledger resolution (`math-lp`), post-unknown fallback, command `--help`
-//! lookup, and action planning/execution (`agent`).
+//! A plugin declares capabilities one at a time: `pre`, `normalize`,
+//! `fallback`, `help`, or `action`. `plugins.rs` registers each capability
+//! separately and the registry keeps one vector per capability. Shared
+//! contexts live in `plugin-api`; plugin crates never depend on one another.
+//! The host still owns plan composition, approval, execution, and
+//! verification (see `docs/decisions/0118-plugin-foundation.md`).
 
 use crate::cmd_help;
+pub(crate) use plugin_api::{
+    ActionContext, FallbackContext, FallbackOutput, PreContext, PreOutput,
+};
 use plugin_bash::{self, Step};
 use plugin_lp::Answer;
 use plugin_lsp::{self, EditStep, Report};
 use rheo_reason::json::Json;
+#[cfg(test)]
 use std::path::Path;
 
-pub(crate) struct FallbackContext<'a> {
-    pub(crate) question: &'a str,
-    #[allow(dead_code)]
-    pub(crate) suggest: bool,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct FallbackOutput {
-    pub(crate) source: String,
-    pub(crate) lines: Vec<(String, String)>,
-}
-
-/// One step of a mixed plan: a shell command, a code edit, or a read report.
+/// One step of a mixed plan: a shell command, a code edit, a read report, or a
+/// located function.
 #[derive(Debug, Clone)]
 pub(crate) enum PlanStep {
     Shell(Step),
@@ -40,86 +35,134 @@ impl PlanStep {
     }
 }
 
-pub(crate) struct PreContext<'a> {
-    pub(crate) question: &'a str,
-}
-
-pub(crate) struct PreOutput {
-    pub(crate) text: String,
-    pub(crate) json: String,
-    pub(crate) exit: u8,
-}
-
-pub(crate) struct ActionContext<'a> {
-    pub(crate) prompt: &'a str,
-    pub(crate) root: &'a Path,
-    pub(crate) pages: &'a [plugin_bash::Page],
-    pub(crate) help: &'a plugin_bash::HelpLookup<'a>,
-}
-
-pub(crate) trait CliPlugin: Send + Sync {
+/// Common metadata for one static plugin.
+pub(crate) trait Plugin: Send + Sync {
     fn name(&self) -> &'static str;
+}
 
-    fn normalize(&self, _question: &str) -> Option<String> {
-        None
-    }
+/// Exact pre-ledger resolution (`calc`, `math-lp`).
+pub(crate) trait PrePlugin: Plugin {
+    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput>;
+}
 
-    fn resolve_fallback(&self, _ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
-        None
-    }
+/// Cited-command-help fallback after the ledger is unknown.
+pub(crate) trait FallbackPlugin: Plugin {
+    fn resolve_fallback(&self, ctx: &FallbackContext<'_>) -> Option<FallbackOutput>;
+}
 
+/// Optional prompt normalization before routing. No built-in plugin uses it
+/// today; the ask surface still calls it.
+pub(crate) trait NormalizePlugin: Plugin {
+    fn normalize(&self, question: &str) -> Option<String>;
+}
+
+/// Command `--help`/`man` lookup used by action planning.
+pub(crate) trait HelpProvider: Plugin {
     fn lookup_command_flags(
         &self,
-        _cmd: &str,
-        _modifier: &str,
-    ) -> Option<(String, Vec<(String, String)>)> {
-        None
-    }
-
-    fn resolve_pre(&self, _ctx: &PreContext<'_>) -> Option<PreOutput> {
-        None
-    }
-
-    fn detects_action(&self, _prompt: &str) -> bool {
-        false
-    }
-
-    fn plan_action(&self, _ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, String>> {
-        None
-    }
+        cmd: &str,
+        modifier: &str,
+    ) -> Option<(String, Vec<(String, String)>)>;
 }
 
+/// Why an action plan failed. Only a help-resolution failure may fall back to
+/// the cited `--help` surface; a code-intelligence refusal is hard.
+#[derive(Debug, Clone)]
+pub(crate) enum PlanFailure {
+    Help(String),
+    Refuse(String),
+}
+
+/// A prompt action planner.
+pub(crate) trait ActionPlugin: Plugin {
+    fn detects_action(&self, prompt: &str) -> bool;
+    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, PlanFailure>>;
+}
+
+/// Capability-separated plugin registry. Registration order is precedence
+/// within a capability; the name order follows first registration.
 #[derive(Default)]
 pub(crate) struct CliRegistry {
-    plugins: Vec<Box<dyn CliPlugin>>,
+    order: Vec<&'static str>,
+    normalize: Vec<Box<dyn NormalizePlugin>>,
+    pre: Vec<Box<dyn PrePlugin>>,
+    fallback: Vec<Box<dyn FallbackPlugin>>,
+    help: Vec<Box<dyn HelpProvider>>,
+    actions: Vec<Box<dyn ActionPlugin>>,
 }
 
 impl CliRegistry {
     pub(crate) fn load() -> Self {
-        let mut reg = Self {
-            plugins: Vec::new(),
-        };
+        let mut reg = Self::default();
         crate::plugins::register(&mut reg);
         reg
     }
 
-    pub(crate) fn register(&mut self, plugin: Box<dyn CliPlugin>) {
-        if !self.has(plugin.name()) {
-            self.plugins.push(plugin);
+    fn note(&mut self, name: &'static str) {
+        if !self.order.contains(&name) {
+            self.order.push(name);
         }
     }
 
-    pub(crate) fn has(&self, name: &str) -> bool {
-        self.plugins.iter().any(|plugin| plugin.name() == name)
+    #[allow(dead_code)]
+    pub(crate) fn register_normalize(&mut self, plugin: Box<dyn NormalizePlugin>) {
+        if !self
+            .normalize
+            .iter()
+            .any(|existing| existing.name() == plugin.name())
+        {
+            self.note(plugin.name());
+            self.normalize.push(plugin);
+        }
     }
 
-    pub(crate) fn names(&self) -> Vec<&'static str> {
-        self.plugins.iter().map(|plugin| plugin.name()).collect()
+    pub(crate) fn register_pre(&mut self, plugin: Box<dyn PrePlugin>) {
+        if !self
+            .pre
+            .iter()
+            .any(|existing| existing.name() == plugin.name())
+        {
+            self.note(plugin.name());
+            self.pre.push(plugin);
+        }
+    }
+
+    pub(crate) fn register_fallback(&mut self, plugin: Box<dyn FallbackPlugin>) {
+        if !self
+            .fallback
+            .iter()
+            .any(|existing| existing.name() == plugin.name())
+        {
+            self.note(plugin.name());
+            self.fallback.push(plugin);
+        }
+    }
+
+    pub(crate) fn register_help(&mut self, plugin: Box<dyn HelpProvider>) {
+        if !self
+            .help
+            .iter()
+            .any(|existing| existing.name() == plugin.name())
+        {
+            self.note(plugin.name());
+            self.help.push(plugin);
+        }
+    }
+
+    pub(crate) fn register_action(&mut self, plugin: Box<dyn ActionPlugin>) {
+        if !self
+            .actions
+            .iter()
+            .any(|existing| existing.name() == plugin.name())
+        {
+            self.note(plugin.name());
+            self.actions.push(plugin);
+        }
     }
 
     pub(crate) fn normalize(&self, question: &str) -> String {
         let mut out = question.to_string();
-        for plugin in &self.plugins {
+        for plugin in &self.normalize {
             if let Some(next) = plugin.normalize(&out) {
                 out = next;
             }
@@ -127,13 +170,22 @@ impl CliRegistry {
         out
     }
 
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.order.contains(&name)
+    }
+
+    pub(crate) fn names(&self) -> Vec<&'static str> {
+        self.order.clone()
+    }
+
+    pub(crate) fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
+        self.pre.iter().find_map(|plugin| plugin.resolve_pre(ctx))
+    }
+
     pub(crate) fn resolve_fallback(&self, ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
-        for plugin in &self.plugins {
-            if let Some(out) = plugin.resolve_fallback(ctx) {
-                return Some(out);
-            }
-        }
-        None
+        self.fallback
+            .iter()
+            .find_map(|plugin| plugin.resolve_fallback(ctx))
     }
 
     pub(crate) fn lookup_command_flags(
@@ -141,25 +193,13 @@ impl CliRegistry {
         cmd: &str,
         modifier: &str,
     ) -> Option<(String, Vec<(String, String)>)> {
-        for plugin in &self.plugins {
-            if let Some(found) = plugin.lookup_command_flags(cmd, modifier) {
-                return Some(found);
-            }
-        }
-        None
-    }
-
-    pub(crate) fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
-        for plugin in &self.plugins {
-            if let Some(out) = plugin.resolve_pre(ctx) {
-                return Some(out);
-            }
-        }
-        None
+        self.help
+            .iter()
+            .find_map(|plugin| plugin.lookup_command_flags(cmd, modifier))
     }
 
     pub(crate) fn detects_action(&self, prompt: &str) -> bool {
-        self.plugins
+        self.actions
             .iter()
             .any(|plugin| plugin.detects_action(prompt))
     }
@@ -167,24 +207,23 @@ impl CliRegistry {
     pub(crate) fn plan_action(
         &self,
         ctx: &ActionContext<'_>,
-    ) -> Option<(&'static str, Result<Vec<PlanStep>, String>)> {
-        for plugin in &self.plugins {
-            if let Some(out) = plugin.plan_action(ctx) {
-                return Some((plugin.name(), out));
-            }
-        }
-        None
+    ) -> Option<Result<Vec<PlanStep>, PlanFailure>> {
+        self.actions
+            .iter()
+            .find_map(|plugin| plugin.plan_action(ctx))
     }
 }
 
 /// Basic prompt/response math: exact arithmetic and unit conversion.
 pub(crate) struct CalcPlugin;
 
-impl CliPlugin for CalcPlugin {
+impl Plugin for CalcPlugin {
     fn name(&self) -> &'static str {
         "calc"
     }
+}
 
+impl PrePlugin for CalcPlugin {
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
         match plugin_calc::parse(ctx.question) {
             Ok(Some(calc)) => Some(PreOutput {
@@ -216,11 +255,13 @@ impl CliPlugin for CalcPlugin {
 /// Soyster robust LP (`plugin-lp`).
 pub(crate) struct MathLpPlugin;
 
-impl CliPlugin for MathLpPlugin {
+impl Plugin for MathLpPlugin {
     fn name(&self) -> &'static str {
         "math-lp"
     }
+}
 
+impl PrePlugin for MathLpPlugin {
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
         match plugin_lp::answer(ctx.question, None) {
             Answer::Solved {
@@ -372,11 +413,13 @@ fn strip_word<'a>(text: &'a str, word: &str) -> &'a str {
 /// `--help`/`man` fallback and flag lookup that planning depends on.
 pub(crate) struct AgentPlugin;
 
-impl CliPlugin for AgentPlugin {
+impl Plugin for AgentPlugin {
     fn name(&self) -> &'static str {
         "agent"
     }
+}
 
+impl FallbackPlugin for AgentPlugin {
     fn resolve_fallback(&self, ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
         let cmd = cmd_help::detect_command(ctx.question)?;
         let help = cmd_help::fetch(&cmd)?;
@@ -402,7 +445,9 @@ impl CliPlugin for AgentPlugin {
             lines,
         })
     }
+}
 
+impl HelpProvider for AgentPlugin {
     fn lookup_command_flags(
         &self,
         cmd: &str,
@@ -425,19 +470,22 @@ impl CliPlugin for AgentPlugin {
         }
         Some((help.source, matched))
     }
+}
 
+impl ActionPlugin for AgentPlugin {
     fn detects_action(&self, prompt: &str) -> bool {
         looks_actionable(&clean_action_prompt(prompt))
     }
 
-    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, String>> {
+    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, PlanFailure>> {
         let prompt = clean_action_prompt(ctx.prompt);
         if !looks_actionable(&prompt) {
             return None;
         }
         Some(
             plugin_bash::plan(&prompt, ctx.root, ctx.pages, ctx.help)
-                .map(|steps| steps.into_iter().map(PlanStep::Shell).collect()),
+                .map(|steps| steps.into_iter().map(PlanStep::Shell).collect())
+                .map_err(PlanFailure::Help),
         )
     }
 }
@@ -446,16 +494,18 @@ impl CliPlugin for AgentPlugin {
 /// prompt order. Registered before `agent`: pure shell prompts fall through.
 pub(crate) struct LspPlugin;
 
-impl CliPlugin for LspPlugin {
+impl Plugin for LspPlugin {
     fn name(&self) -> &'static str {
         "lsp"
     }
+}
 
+impl ActionPlugin for LspPlugin {
     fn detects_action(&self, prompt: &str) -> bool {
         plugin_lsp::detects(&clean_action_prompt(prompt))
     }
 
-    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, String>> {
+    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, PlanFailure>> {
         let prompt = clean_action_prompt(ctx.prompt);
         let clauses = plugin_bash::split_clauses(&prompt);
         if !clauses
@@ -469,21 +519,24 @@ impl CliPlugin for LspPlugin {
 }
 
 /// One LSP session per prompt, one bash planner state across shell clauses.
-fn plan_mixed(clauses: &[String], ctx: &ActionContext<'_>) -> Result<Vec<PlanStep>, String> {
-    let mut session = plugin_lsp::Session::open(ctx.root)?;
+fn plan_mixed(clauses: &[String], ctx: &ActionContext<'_>) -> Result<Vec<PlanStep>, PlanFailure> {
+    let mut session = plugin_lsp::Session::open(ctx.root).map_err(PlanFailure::Refuse)?;
     let mut planner = plugin_bash::Planner::new(ctx.root);
-    let planned = (|| -> Result<Vec<PlanStep>, String> {
+    let planned = (|| -> Result<Vec<PlanStep>, PlanFailure> {
         let mut steps = Vec::new();
         for clause in clauses {
             if let Some(step) = plugin_lsp::plan_clause(&mut session, clause, ctx.root) {
-                steps.push(match step? {
+                steps.push(match step.map_err(PlanFailure::Refuse)? {
                     plugin_lsp::Step::Report(report) => PlanStep::Report(report),
                     plugin_lsp::Step::Located(located) => PlanStep::Located(located),
                     plugin_lsp::Step::Edit(edit) => PlanStep::Edit(edit),
                 });
                 continue;
             }
-            for step in planner.clause(clause, ctx.root, ctx.pages, ctx.help)? {
+            for step in planner
+                .clause(clause, ctx.root, ctx.pages, ctx.help)
+                .map_err(PlanFailure::Help)?
+            {
                 steps.push(PlanStep::Shell(step));
             }
         }
@@ -578,11 +631,13 @@ mod tests {
 
     struct Named(&'static str);
 
-    impl CliPlugin for Named {
+    impl Plugin for Named {
         fn name(&self) -> &'static str {
             self.0
         }
+    }
 
+    impl FallbackPlugin for Named {
         fn resolve_fallback(&self, _ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
             Some(FallbackOutput {
                 source: self.0.to_string(),
@@ -594,8 +649,8 @@ mod tests {
     #[test]
     fn registry_runs_plugins_in_registration_order() {
         let mut registry = CliRegistry::default();
-        registry.register(Box::new(Named("first")));
-        registry.register(Box::new(Named("second")));
+        registry.register_fallback(Box::new(Named("first")));
+        registry.register_fallback(Box::new(Named("second")));
         assert_eq!(registry.names(), vec!["first", "second"]);
         let output = registry
             .resolve_fallback(&FallbackContext {

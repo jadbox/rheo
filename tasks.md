@@ -46,6 +46,21 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.26 Plugin foundation (`0118`)
+
+The CLI plugin host uses capability traits and neutral contexts instead of a
+seven-hook grab bag. Phase 1 keeps behavior and names stable; the roadmap covers
+open plan steps, one clause composer, a verifier capability, language profiles,
+and optional plugin linkage.
+
+- [x] `plugin-api` contexts (`Page`, `Basis`, `HelpLookup`, pre/fallback/action),
+      `Plugin` + pre/normalize/fallback/help/action capabilities, typed
+      `PlanFailure`; `rheo plugins` still `calc, math-lp, lsp, agent`;
+      34 binary, 36 CLI, 120 workspace tests.
+
+**Falsifier:** a plugin context names a plugin crate; a plugin name decides the
+fallback; a new capability edits unrelated plugins; reader behavior changes.
+
 ## P1.25 Post-edit compiler gate (`0117`)
 
 After a code edit, run `cargo check --message-format=json`; turn rustc's

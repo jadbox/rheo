@@ -1,5 +1,8 @@
 # 0113 — `plugin-lsp`: code intelligence through rust-analyzer
 
+**Update (2026-11-23):** the plugin interface is capability-based and shared
+contexts live in `plugin-api` (`0118`); the LSP behavior below is unchanged.
+
 **Status:** Accepted (2026-11-23, measured).
 **Context:** The agent could read a document and run shell steps, but it had no
 structured view of the code it was asked to change. A rename had to be a text
@@ -37,9 +40,10 @@ should consume it rather than parse Rust by hand.
    leave earlier files committed. Resource operations
    refuse.
 5. **The host composes plan kinds in prompt order.** A plan step is
-   `Shell`, `Edit`, or `Report`. The `lsp` plugin splits the prompt with the
-   bash clause splitter; LSP clauses become edits/reports, the rest go to one
-   stateful bash `Planner`. One session serves the whole prompt, so
+   `Shell`, `Edit`, `Located`, or `Report`. The `lsp` plugin splits the prompt
+   with the bash clause splitter; LSP clauses become edits/reports, the rest go
+   to one stateful bash `Planner`. (`0118` records the interface review; moving
+   this composition out of the plugin is phase 2.) One session serves the whole prompt, so
    `rename add to sum in src/lib.rs and then run cargo check` edits, then
    compiles.
 6. **Reports are observations; edits need approval.** A plan of only reports
@@ -128,9 +132,10 @@ absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
 - rust-analyzer is the only server, selected by `RHEO_RUST_ANALYZER`; the
   plugin does not embed a language parser.
 - Implemented requests: `documentSymbol`, `workspace/symbol`, `hover`,
-  `rename`, `formatting`. Code actions, completion, diagnostics, and
-  server-initiated `workspace/applyEdit` are not consumed; an apply request is
-  declined.
+  `rename`, `formatting`, `completion`/`completionItem/resolve`, and
+  `codeAction` (the verifier's quick-fix fallback). Server-initiated
+  `workspace/applyEdit` and publish diagnostics are not consumed; an apply
+  request is declined.
 - Location searches are literal and case-sensitive by default (`ignoring case`
   opts in). They skip `target`, hidden directories, and `vendor`; cap at 20k
   files, 4 MiB per file, 20 matches per file, and 20 functions, with notes.

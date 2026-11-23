@@ -102,18 +102,15 @@ pub(crate) fn maybe_run_with_root(
     };
     let steps = match registry.plan_action(&ctx) {
         None => return Ok(None),
-        Some((_plugin, Ok(steps))) if !steps.is_empty() => steps,
-        Some((_plugin, Ok(_))) => return Ok(None),
-        Some((plugin, Err(error))) => {
-            // A shell planner that could not resolve a flag gets the cited
-            // --help fallback. A code-intelligence refusal is a hard error: a
-            // command help listing would hide the real reason.
-            if plugin != "lsp"
-                && let Some(fallback) = registry.resolve_fallback(&FallbackContext {
-                    question: &request.prompt,
-                    suggest: false,
-                })
-            {
+        Some(Ok(steps)) if !steps.is_empty() => steps,
+        Some(Ok(_)) => return Ok(None),
+        Some(Err(crate::plugin_host::PlanFailure::Help(error))) => {
+            // The shell planner could not resolve a flag; offer the cited
+            // --help surface, or return the error if nothing is attested.
+            if let Some(fallback) = registry.resolve_fallback(&FallbackContext {
+                question: &request.prompt,
+                suggest: false,
+            }) {
                 eprintln!("help: {}", fallback.source);
                 for (line, quote) in fallback.lines {
                     println!("  {line} — {quote}");
@@ -122,6 +119,9 @@ pub(crate) fn maybe_run_with_root(
             }
             return Err(error);
         }
+        // A code-intelligence refusal is hard: a command help listing would
+        // hide the real reason.
+        Some(Err(crate::plugin_host::PlanFailure::Refuse(error))) => return Err(error),
     };
     run_plan(&request, &root, &steps)
 }

@@ -63,7 +63,8 @@ the errors.
   project with `Cargo.toml` at the root.
 - The compiler suggestion path is rustc-specific. The fallback uses standard LSP
   quick fixes, so another language server can supply them when its compiler
-  diagnostics are wired in.
+  diagnostics are wired in; the gate itself is still cargo/Rust, and a
+  `Verifier` capability is deferred in `0118`.
 - Fixes that need semantics beyond both sources (wrong type, missing method)
   stop at the errors.
 - Warnings never fail; a warning-only change is `ok`.

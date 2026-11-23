@@ -370,6 +370,7 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 
 # Static build-time plugins (configured in ./plugins.rs)
 ./rheo plugins   # calc, math-lp, lsp, agent
+# Capabilities: pre, normalize, fallback, help, action (plugin-api contexts)
 ```
 
 `--suggest` never invents facts: every suggested query is verified against the
@@ -458,6 +459,7 @@ src/bin/             rheo-llm, rheo-bench, rheo-branch, rheo-retrieval
 crates/rheo-read/    offline reader: cues, patterns, review, discover + query
 crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
+crates/plugin-api/   neutral plugin capabilities and shared contexts
 crates/plugin-bash/  agent bash grammar, executor, attested command catalog
 crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format
 crates/plugin-calc/  basic math plugin

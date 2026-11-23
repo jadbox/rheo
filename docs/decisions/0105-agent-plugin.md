@@ -2,6 +2,7 @@
 
 **Status:** Accepted (2026-11-23, measured).
 **Update (2026-11-23):** the bash planner/executor now lives in `plugin-bash` (`0108`), not `rheo-reason`.
+**Update (2026-11-23):** the registry is capability-based and registers `calc`, `math-lp`, `lsp`, and `agent` (`0118`); the lists below are historical.
 **Update (2026-11-23):** single-line file writes use `printf` (heredoc only for
 multi-line), planner basis prints one document and an unquoted quote, and
 contextual how-to action prompts are normalized before
