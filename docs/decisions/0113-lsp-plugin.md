@@ -73,7 +73,20 @@ should consume it rather than parse Rust by hand.
     A shell step before a code edit refuses (`place all code edits before shell
     steps`), because the later range would be stale. An LSP planning error is
     hard: the bash `--help` fallback applies only to the shell planner.
-11. **The clause fragment is small and deterministic.** `list [all] functions in
+11. **API discovery is completion-based.** A probe function is appended to a
+    real file in an unsaved buffer, opened immediately after `initialized`.
+    `textDocument/completion` resolves the typed prefix; `completionItem/resolve`
+    supplies documentation and the server's own `use` edit. Candidates are
+    ranked by name, docs matching the request's context words, safety, and an
+    import path. Nothing is hard-coded to `std::fs` or any crate:
+    `std::fs::write` is found because rust-analyzer offers it.
+12. **A discovered write call is composed, not guessed.** `make <function>
+    write <value> to <path> in <file>` discovers a `write` function, requires a
+    `Result` return and an existing parameter/local for the value, and inserts
+    `<fn>(path, value)?;` after the function's opening brace with the server's
+    import. The argument order comes from the docs example; one-line functions
+    and methods refuse. The caller's `cargo check` is the final gate.
+13. **The clause fragment is small and deterministic.** `list [all] functions in
    <file>`, `describe <name>`, `where is <name> defined`, `rename <old> to
    <new> [in <file>]`, `format <file>`. Parsers preserve the case of identifiers
    and paths, accept `the file` and `as`, and split detection on `,`/`;`/
@@ -96,14 +109,18 @@ should consume it rather than parse Rust by hand.
 | `remove the method add from src/lib.rs` | deletes the method and one adjacent blank line |
 | create + replace + remove + `cargo check` in one prompt | one session, ranges from the same snapshot, 3 edits merged, `cargo check` exit 0 |
 | `run cargo check and then add a function ...` | refuses: `place all code edits before shell steps` |
-| `crates/plugin-lsp` tests | 23 unit + 4 live rust-analyzer tests (rename, format, locate, mutate) |
-| `cargo test --test cli` | 33 passed, including signature/docs and rename+compile |
+| `find an API to write a file` | `std::fs::write — fn(P, C) -> Result<(), Error>`, `use std::fs::write;`, docs "Writes a slice as the entire contents of a file." |
+| `import the function that writes a file in src/lib.rs` | `use std::fs::write;` inserted from the server's edit; `cargo check` exit 0; a re-run reports already imported; `import write` alone refuses as ambiguous |
+| `make save_report write the report to "report.txt" in src/lib.rs` | discovers `std::fs::write`, imports it, inserts `write("report.txt", report)?;` after `{`; `cargo check` exit 0 |
+| `crates/plugin-lsp` tests | 25 unit + 5 live rust-analyzer tests (rename, format, locate, mutate, API discovery) |
+| `cargo test --test cli` | 35 passed, including discovery, import, and the write call |
 
 The live tests write `tmpagent/lsp-live-<pid>-*`, rename across `lib.rs` and
 `main.rs`, apply the edits, run `cargo check`, format an unformatted file,
-locate a function by a literal (case-sensitive and ignoring case), and
-create/replace/remove functions with a duplicate refusal; they remove the
-project. The live and CLI tests skip when rust-analyzer is
+locate a function by a literal (case-sensitive and ignoring case),
+create/replace/remove functions with a duplicate refusal, discover
+`std::fs::write` through completions, and compose a write call; they remove
+the project. The live and CLI tests skip when rust-analyzer is
 absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
 
 ## Boundary
@@ -122,6 +139,12 @@ absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
   implemented. A removal can break callers; `cargo check` follows the edit.
 - A quoted source cannot contain the quote character used to wrap it; use the
   other quote type. Escapes are not interpreted.
+- API discovery finds names the server can complete. A verb the server does not
+  know (`save` rather than `write`) returns no candidates; bridging arbitrary
+  verbs needs the lexicon or a model proposer, not a hidden synonym table.
+- The write-call template expects a two-argument free function and a docs
+  example with the path first; methods, one-line bodies, and other signatures
+  refuse. `cargo check` follows the edit.
 - Edits are whole-file rewrites from accepted ranges; no partial buffer
   synchronization and no multi-cursor state.
 - `describe`/`list` reports are computed before execution, so a report earlier

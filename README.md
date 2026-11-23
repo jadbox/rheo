@@ -318,6 +318,8 @@ rheo-llm -p "describe add" --root <crate>        rust-analyzer signature and doc
 rheo-llm -p "rename add to sum in src/lib.rs"    workspace edit (approval required)
 rheo-llm -p "show the function that prints 'hello'"  function file, lines, docs, source
 rheo-llm -p "add a function square to src/lib.rs"    insert, replace, or remove a function
+rheo-llm -p "find an API to write a file"           discover an API and its import
+rheo-llm -p "make save_report write the report to \"out.txt\" in src/lib.rs"
 ```
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,

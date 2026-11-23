@@ -49,7 +49,7 @@ fn project(name: &str) -> PathBuf {
         .open(root.join("src/lib.rs"))
         .expect("open lib")
         .write_all(
-            b"\n/// Say hello in a console.\npub fn greet() {\n    println!(\"hello world\");\n}\n",
+            b"\n/// Say hello in a console.\npub fn greet() {\n    println!(\"hello world\");\n}\n\n/// Save the report.\npub fn save_report(report: &str) -> std::io::Result<()> {\n    Ok(())\n}\n",
         )
         .expect("greet");
     std::fs::write(
@@ -244,6 +244,51 @@ fn live_rust_analyzer_mutates_functions() {
     assert!(lib.contains("fn square()"), "{lib}");
     assert!(lib.contains("pub fn subtract(a: i32"), "{lib}");
     assert!(!lib.contains("pub fn add(&mut self"), "{lib}");
+    let status = Command::new("cargo")
+        .args(["check", "--quiet"])
+        .current_dir(&root)
+        .status()
+        .expect("cargo check");
+    assert!(status.success());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn live_rust_analyzer_discovers_and_uses_a_write_api() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("api").canonicalize().expect("canonical root");
+    let candidates =
+        plugin_lsp::discover_api(&root, "write", &["file".to_string()], None).expect("discover");
+    let fs_write = candidates
+        .iter()
+        .find(|candidate| candidate.import_path.as_deref() == Some("std::fs::write"))
+        .expect("std::fs::write candidate");
+    assert!(
+        fs_write.docs.as_deref().unwrap_or("").contains("file"),
+        "{:?}",
+        fs_write.docs
+    );
+
+    let mut session = Session::open(&root).expect("session");
+    let step = plugin_lsp::plan_clause(
+        &mut session,
+        "make save_report write the report to \"report.txt\" in src/lib.rs",
+        &root,
+    )
+    .expect("recognized clause")
+    .expect("plan");
+    session.shutdown();
+    match step {
+        plugin_lsp::Step::Edit(edit) => {
+            plugin_lsp::apply(&root, &edit).expect("apply");
+        }
+        other => panic!("expected an edit: {other:?}"),
+    }
+    let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("use std::fs::write;"), "{lib}");
+    assert!(lib.contains("write(\"report.txt\", report)?;"), "{lib}");
     let status = Command::new("cargo")
         .args(["check", "--quiet"])
         .current_dir(&root)

@@ -179,7 +179,7 @@ fn insertion_line(symbols: &[Symbol], text: &str) -> u32 {
         .unwrap_or_else(|| text.lines().count() as u32)
 }
 
-fn select(
+pub(crate) fn select(
     session: &mut Session,
     root: &Path,
     name: &str,

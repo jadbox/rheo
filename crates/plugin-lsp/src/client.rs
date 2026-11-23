@@ -125,6 +125,19 @@ enum Message {
     Closed,
 }
 
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub name: String,
+    pub kind: u32,
+    pub detail: Option<String>,
+    pub docs: Option<String>,
+    /// Auto-import paths from `data.imports` (`std::fs::write`).
+    pub imports: Vec<String>,
+    /// The server's own import edits (`use std::fs::write;`).
+    pub edits: Vec<TextEdit>,
+    raw: Value,
+}
+
 pub struct Session {
     child: Child,
     stdin: ChildStdin,
@@ -141,6 +154,16 @@ pub struct Session {
 impl Session {
     /// Start rust-analyzer in `root` and complete the initialize handshake.
     pub fn open(root: &Path) -> Result<Self, String> {
+        Self::open_inner(root, None)
+    }
+
+    /// Start with an unsaved buffer for `path`. The overlay is sent before the
+    /// server indexes, so completions and hovers see it.
+    pub fn open_with_buffer(root: &Path, path: &Path, text: String) -> Result<Self, String> {
+        Self::open_inner(root, Some((path, text)))
+    }
+
+    fn open_inner(root: &Path, overlay: Option<(&Path, String)>) -> Result<Self, String> {
         let root = root
             .canonicalize()
             .map_err(|error| format!("{}: {error}", root.display()))?;
@@ -192,7 +215,24 @@ impl Session {
             last_progress: Instant::now(),
             stderr: stderr_tail,
         };
-        if let Err(error) = session.initialize(&root).and_then(|_| session.wait_ready()) {
+        session.initialize(&root)?;
+        session.notify("initialized", Value::Object(BTreeMap::new()));
+        if let Some((path, text)) = overlay {
+            let uri = file_uri(path)?;
+            session.notify(
+                "textDocument/didOpen",
+                Value::object(vec![(
+                    "textDocument",
+                    Value::object(vec![
+                        ("uri", Value::String(uri)),
+                        ("languageId", Value::String("rust".to_string())),
+                        ("version", Value::number(1)),
+                        ("text", Value::String(text)),
+                    ]),
+                )]),
+            );
+        }
+        if let Err(error) = session.wait_ready() {
             let _ = session.child.kill();
             let _ = session.child.wait();
             return Err(error);
@@ -241,6 +281,22 @@ impl Session {
                         )]),
                     ),
                     (
+                        "completion",
+                        Value::object(vec![(
+                            "completionItem",
+                            Value::object(vec![(
+                                "resolveSupport",
+                                Value::object(vec![(
+                                    "properties",
+                                    Value::Array(vec![
+                                        Value::String("documentation".to_string()),
+                                        Value::String("additionalTextEdits".to_string()),
+                                    ]),
+                                )]),
+                            )]),
+                        )]),
+                    ),
+                    (
                         "synchronization",
                         Value::object(vec![("didSave", Value::Bool(true))]),
                     ),
@@ -258,7 +314,6 @@ impl Session {
             ("initializationOptions", Value::Object(BTreeMap::new())),
         ]);
         self.request("initialize", params)?;
-        self.notify("initialized", Value::Object(BTreeMap::new()));
         Ok(())
     }
 
@@ -402,6 +457,60 @@ impl Session {
             return Ok(Vec::new());
         }
         Ok(vec![file_edit(path, edits)?])
+    }
+
+    /// Completions at a position. The caller is responsible for the buffer
+    /// content; a discovery session opens a probe buffer before indexing.
+    pub fn completion(
+        &mut self,
+        path: &Path,
+        position: Position,
+    ) -> Result<Vec<Completion>, String> {
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/completion",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                (
+                    "position",
+                    Value::object(vec![
+                        ("line", Value::number(position.line)),
+                        ("character", Value::number(position.character)),
+                    ]),
+                ),
+                (
+                    "context",
+                    Value::object(vec![("triggerKind", Value::number(1))]),
+                ),
+            ]),
+        )?;
+        let items = result
+            .get("items")
+            .and_then(Value::as_array)
+            .or_else(|| result.as_array())
+            .unwrap_or(&[]);
+        Ok(items.iter().filter_map(parse_completion).collect())
+    }
+
+    /// Resolve documentation and the auto-import edits for a completion item.
+    pub fn resolve(&mut self, completion: &mut Completion) -> Result<(), String> {
+        let resolved = self.request("completionItem/resolve", completion.raw.clone())?;
+        if let Some(parsed) = parse_completion(&resolved) {
+            if completion.docs.is_none() {
+                completion.docs = parsed.docs;
+            }
+            if completion.edits.is_empty() {
+                completion.edits = parsed.edits;
+            }
+            if completion.imports.is_empty() {
+                completion.imports = parsed.imports;
+            }
+            completion.raw = resolved;
+        }
+        Ok(())
     }
 
     /// Hover at a symbol position: signature and doc comment.
@@ -718,6 +827,73 @@ fn classify(value: Value) -> Option<Message> {
             params: value.get("params").cloned().unwrap_or(Value::Null),
         }),
         (None, None) => None,
+    }
+}
+
+fn parse_completion(item: &Value) -> Option<Completion> {
+    let label = item.get("label").and_then(Value::as_str)?;
+    let name = label
+        .split(['(', '\u{2026}'])
+        .next()
+        .unwrap_or(label)
+        .trim()
+        .to_string();
+    let detail = item
+        .get("detail")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let docs = markup_text(item.get("documentation"));
+    let imports = item
+        .get("data")
+        .and_then(|data| data.get("imports"))
+        .and_then(Value::as_array)
+        .map(|imports| {
+            imports
+                .iter()
+                .filter_map(|import| {
+                    import
+                        .get("full_import_path")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let edits = item
+        .get("additionalTextEdits")
+        .map(|value| parse_text_edits(value).unwrap_or_default())
+        .unwrap_or_default();
+    Some(Completion {
+        name,
+        kind: item.get("kind").and_then(Value::as_i64).unwrap_or(0) as u32,
+        detail,
+        docs,
+        imports,
+        edits,
+        raw: item.clone(),
+    })
+}
+
+fn markup_text(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Object(_) => value?
+            .get("value")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Value::Array(items) => {
+            let text = items
+                .iter()
+                .filter_map(|item| {
+                    item.get("value")
+                        .and_then(Value::as_str)
+                        .or_else(|| item.as_str())
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            (!text.is_empty()).then_some(text)
+        }
+        _ => None,
     }
 }
 

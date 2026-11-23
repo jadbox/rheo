@@ -1934,9 +1934,12 @@ The planner is a clause compiler, not a language model (decision `0112`):
    `rename`, `format`, create, replace, and remove return edits anchored by
    those ranges, staged and renamed into place only inside the root. Consecutive
    edits share one snapshot and merge per file; an edit after a shell step
-   refuses rather than using a stale range. The host composes shell, edit, and report
-   steps in prompt order, so an edit can be followed by `cargo check`; the LSP
-   crate does not depend on the bash crate.
+   refuses rather than using a stale range. A scratch completion buffer
+   discovers APIs and their imports from the server (e.g. `std::fs::write`);
+   a constrained write-call planner composes the discovered call with the
+   function's own values. The host composes shell, edit, and report steps in
+   prompt order, so an edit can be followed by `cargo check`; the LSP crate
+   does not depend on the bash crate.
 8. **Filename targets are operands, not documents.** A recognized action never
    lets an in-prompt path hijack the basis document (`append "x" to notes.txt`
    does not read `notes.txt`).

@@ -254,7 +254,7 @@ pub fn find_functions(
     })
 }
 
-fn rust_files(root: &Path) -> Result<(Vec<PathBuf>, bool), String> {
+pub(crate) fn rust_files(root: &Path) -> Result<(Vec<PathBuf>, bool), String> {
     let mut files = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {

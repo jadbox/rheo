@@ -5,12 +5,14 @@
 //! The CLI host composes its steps with shell steps; neither crate depends on
 //! the other.
 
+mod api;
 mod client;
 pub mod json;
 mod mutate;
 mod search;
 mod text;
 
+pub use api::{ApiCandidate, discover_api};
 pub use client::{FUNCTION, METHOD, Session, Symbol, kind_name};
 pub use search::{FunctionMatch, Located, find_functions};
 use std::path::{Path, PathBuf};
@@ -71,6 +73,9 @@ pub fn detects_clause(clause: &str) -> bool {
         || parse_create(clause).is_some()
         || parse_update(clause).is_some()
         || parse_remove(clause).is_some()
+        || parse_write_call(clause).is_some()
+        || parse_api(clause).is_some()
+        || parse_import(clause).is_some()
         || parse_find(clause).is_some()
         || parse_format(clause).is_some()
 }
@@ -117,6 +122,25 @@ pub fn plan_clause(
             )
             .map(Step::Edit),
         );
+    }
+    if let Some(call) = parse_write_call(clause) {
+        return Some(
+            api::plan_write_call(
+                session,
+                root,
+                &call.name,
+                &call.value,
+                &call.path,
+                &call.file,
+            )
+            .map(Step::Edit),
+        );
+    }
+    if let Some(api) = parse_api(clause) {
+        return Some(plan_api(api, root));
+    }
+    if let Some(import) = parse_import(clause) {
+        return Some(plan_import(import, root));
     }
     if let Some(rename) = parse_rename(clause) {
         return Some(plan_rename(session, rename, root));
@@ -271,6 +295,26 @@ struct RemoveClause {
     name: String,
     file: Option<PathBuf>,
     kind: Option<u32>,
+}
+
+struct ApiClause {
+    prefix: String,
+    context: Vec<String>,
+    phrase: String,
+    file: Option<PathBuf>,
+}
+
+struct ImportClause {
+    name: String,
+    context: Vec<String>,
+    file: PathBuf,
+}
+
+struct WriteCallClause {
+    name: String,
+    value: String,
+    path: String,
+    file: PathBuf,
 }
 
 fn parse_rename(clause: &str) -> Option<RenameClause> {
@@ -725,6 +769,229 @@ fn plan_describe(session: &mut Session, clause: WhereClause, root: &Path) -> Res
     }))
 }
 
+fn parse_api(clause: &str) -> Option<ApiClause> {
+    let text = trim_sentence(clause);
+    let body = [
+        "find the standard library function that ",
+        "find the standard library function to ",
+        "find the built-in function that ",
+        "find the builtin function that ",
+        "find the built-in function to ",
+        "find an api to ",
+        "find the api to ",
+        "find a function to ",
+        "find the function to ",
+        "what function ",
+        "which function ",
+        "what api ",
+        "which api ",
+    ]
+    .iter()
+    .find_map(|prefix| strip_prefix_ci(text, prefix))?;
+    let (body, file) = split_tail_file_with(body, &[" in "]);
+    let word = body.split_whitespace().next()?;
+    let prefix = stem_verb(word);
+    let context = context_words(body);
+    (prefix.len() >= 3).then_some(ApiClause {
+        prefix,
+        context,
+        phrase: body.trim().to_string(),
+        file,
+    })
+}
+
+fn plan_api(clause: ApiClause, root: &Path) -> Result<Step, String> {
+    let candidates = discover_api(
+        root,
+        &clause.prefix,
+        &clause.context,
+        clause.file.as_deref(),
+    )?;
+    if candidates.is_empty() {
+        return Err(format!(
+            "no API the server knows starts with `{}`",
+            clause.prefix
+        ));
+    }
+    let mut lines = Vec::new();
+    for candidate in candidates.iter().take(8) {
+        lines.push(candidate.summary());
+        if let Some(import) = candidate.import_text() {
+            lines.push(format!("  import: {import}"));
+        }
+        if let Some(docs) = &candidate.docs {
+            lines.push(format!("  docs: {}", compact_docs(docs)));
+        }
+    }
+    Ok(Step::Report(Report {
+        title: format!("APIs for \"{}\"", clause.phrase),
+        lines,
+    }))
+}
+
+fn parse_import(clause: &str) -> Option<ImportClause> {
+    let text = trim_sentence(clause);
+    let rest = [
+        "import the function that ",
+        "import the function ",
+        "add an import for ",
+        "add the import ",
+        "import ",
+    ]
+    .iter()
+    .find_map(|prefix| strip_prefix_ci(text, prefix))?;
+    let (name_part, file) = split_tail_file_with(rest, &[" in ", " to "]);
+    let file = file?;
+    let word = name_part.split_whitespace().next()?;
+    let name = stem_verb(word);
+    if !is_identifier(&name) {
+        return None;
+    }
+    let context = context_words(name_part);
+    Some(ImportClause {
+        name,
+        context,
+        file,
+    })
+}
+
+fn plan_import(clause: ImportClause, root: &Path) -> Result<Step, String> {
+    let path = resolve_file(root, &clause.file)?;
+    let text =
+        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if let Some(line) = existing_import(&text, &clause.name) {
+        return Ok(Step::Report(Report {
+            title: format!(
+                "{} already imports `{}`",
+                display_path(&path, root),
+                clause.name
+            ),
+            lines: vec![line],
+        }));
+    }
+    let candidates = discover_api(root, &clause.name, &clause.context, Some(&clause.file))?;
+    if candidates.is_empty() {
+        return Err(format!(
+            "no importable API the server knows starts with `{}`",
+            clause.name
+        ));
+    }
+    let importable: Vec<&ApiCandidate> = candidates
+        .iter()
+        .filter(|candidate| candidate.import_path.is_some())
+        .collect();
+    if importable.is_empty() {
+        return Ok(Step::Report(Report {
+            title: format!("`{}` is already in scope; no import needed", clause.name),
+            lines: Vec::new(),
+        }));
+    }
+    if importable.len() > 1 && importable[0].score == importable[1].score {
+        let listing = importable
+            .iter()
+            .take(4)
+            .map(|candidate| candidate.summary())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "`{}` is ambiguous; add a context word (e.g. `for files`): {listing}",
+            clause.name
+        ));
+    }
+    let candidate = importable[0];
+    let import_path = candidate
+        .import_path
+        .as_ref()
+        .ok_or_else(|| format!("`{}` has no import path", candidate.name))?;
+    let import_text = format!("use {import_path};");
+    if text.lines().any(|line| line.trim() == import_text) {
+        return Ok(Step::Report(Report {
+            title: format!(
+                "{} already imports {import_path}",
+                display_path(&path, root)
+            ),
+            lines: Vec::new(),
+        }));
+    }
+    let edit = candidate
+        .import_edits
+        .iter()
+        .find(|edit| (edit.range.start.line as usize) <= text.lines().count())
+        .cloned()
+        .unwrap_or_else(|| construct_import(&text, import_path));
+    Ok(Step::Edit(EditStep {
+        title: format!("import {import_path} into {}", display_path(&path, root)),
+        files: vec![client::file_edit(&path, vec![edit])?],
+        basis: Some(("rust-analyzer".to_string(), import_text)),
+    }))
+}
+
+pub(crate) fn construct_import(text: &str, import_path: &str) -> TextEdit {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut last_use = None;
+    let mut first_item = None;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("use ") {
+            last_use = Some(index as u32);
+        }
+        if !trimmed.is_empty()
+            && !trimmed.starts_with("//")
+            && !trimmed.starts_with("#![")
+            && !trimmed.starts_with("/*")
+            && first_item.is_none()
+        {
+            first_item = Some(index as u32);
+        }
+    }
+    let line = last_use.map(|line| line + 1).or(first_item).unwrap_or(0);
+    TextEdit {
+        range: Range {
+            start: Position { line, character: 0 },
+            end: Position { line, character: 0 },
+        },
+        new_text: format!("use {import_path};\n"),
+    }
+}
+
+fn parse_write_call(clause: &str) -> Option<WriteCallClause> {
+    let text = trim_sentence(clause);
+    let rest = [
+        "make the function ",
+        "make function ",
+        "make ",
+        "modify the function ",
+        "modify function ",
+        "modify ",
+        "update the function ",
+        "update function ",
+        "change the function ",
+        "change ",
+    ]
+    .iter()
+    .find_map(|prefix| strip_prefix_ci(text, prefix))?;
+    let (name_part, after) = split_outside_quotes(rest, " write ")?;
+    let (value_part, path_file) = split_outside_quotes(after, " to ")?;
+    let (path_part, file) = split_tail_file_with(path_file, &[" in "]);
+    let file = file?;
+    let name = unquote(name_part.trim());
+    let value = unquote(value_part.trim());
+    let value = value.strip_prefix("the ").unwrap_or(&value).to_string();
+    let path = unquote(path_part.trim());
+    if !is_identifier(&name)
+        || !is_identifier(&value)
+        || !(path.contains('.') || path.contains('/'))
+    {
+        return None;
+    }
+    Some(WriteCallClause {
+        name,
+        value,
+        path,
+        file,
+    })
+}
+
 struct FindClause {
     literal: String,
     ignore_case: bool,
@@ -923,6 +1190,93 @@ fn strip_suffix_ci<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
         .map(|_| &text[..start])
 }
 
+fn stem_verb(word: &str) -> String {
+    let word = word.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
+    let lowercase = word.to_ascii_lowercase();
+    if lowercase.len() > 4 && lowercase.ends_with('s') && !lowercase.ends_with("ss") {
+        word[..word.len() - 1].to_string()
+    } else {
+        word.to_string()
+    }
+}
+
+pub(crate) fn existing_import(text: &str, name: &str) -> Option<String> {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("use ") {
+            continue;
+        }
+        let found = trimmed
+            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .any(|word| word == name);
+        if found {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+fn context_words(text: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "find",
+        "the",
+        "an",
+        "api",
+        "apis",
+        "function",
+        "functions",
+        "method",
+        "methods",
+        "standard",
+        "library",
+        "built",
+        "builtin",
+        "crate",
+        "crates",
+        "to",
+        "that",
+        "for",
+        "of",
+        "in",
+        "on",
+        "with",
+        "and",
+        "or",
+        "what",
+        "which",
+        "this",
+        "use",
+        "using",
+        "import",
+        "add",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    text.to_ascii_lowercase()
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .filter(|word| word.len() >= 3 && !STOP.contains(word))
+        .map(|word| {
+            if word.len() > 4 && word.ends_with('s') && !word.ends_with("ss") {
+                word[..word.len() - 1].to_string()
+            } else {
+                word.to_string()
+            }
+        })
+        .filter(|word| seen.insert(word.clone()))
+        .collect()
+}
+
+fn compact_docs(docs: &str) -> String {
+    let paragraph = docs.split("\n\n").next().unwrap_or(docs);
+    let text = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= 240 {
+        text
+    } else {
+        let mut out: String = text.chars().take(239).collect();
+        out.push('…');
+        out
+    }
+}
+
 fn trim_sentence(text: &str) -> &str {
     let text = text.trim();
     if text.ends_with(['"', '\'']) {
@@ -1119,6 +1473,21 @@ mod tests {
         assert_eq!(
             parse_rename("rename add as sum").expect("rename").new,
             "sum"
+        );
+    }
+
+    #[test]
+    fn parses_a_discovered_write_call() {
+        let call =
+            parse_write_call("make save_report write the report to \"report.txt\" in src/lib.rs")
+                .expect("write call");
+        assert_eq!(call.name, "save_report");
+        assert_eq!(call.value, "report");
+        assert_eq!(call.path, "report.txt");
+        assert_eq!(call.file, PathBuf::from("src/lib.rs"));
+        assert!(
+            parse_write_call("make save_report save the report to report.txt in src/lib.rs")
+                .is_none()
         );
     }
 

@@ -550,7 +550,7 @@ fn rust_project(name: &str) -> PathBuf {
     .expect("rust manifest");
     fs::write(
         dir.join("src/lib.rs"),
-        "//! Demo.\n\n/// Add two numbers.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Subtract.\npub fn subtract(left: i32, right: i32) -> i32 {\n    left - right\n}\n\n/// Say hello in a console.\npub fn greet() {\n    println!(\"hello world\");\n}\n\npub struct Calculator {\n    pub total: i32,\n}\n\nimpl Calculator {\n    pub fn new() -> Self {\n        Self { total: 0 }\n    }\n\n    pub fn add(&mut self, value: i32) {\n        self.total = add(self.total, value);\n    }\n}\n",
+        "//! Demo.\n\n/// Add two numbers.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Subtract.\npub fn subtract(left: i32, right: i32) -> i32 {\n    left - right\n}\n\n/// Say hello in a console.\npub fn greet() {\n    println!(\"hello world\");\n}\n\n/// Save the report.\npub fn save_report(report: &str) -> std::io::Result<()> {\n    Ok(())\n}\n\npub struct Calculator {\n    pub total: i32,\n}\n\nimpl Calculator {\n    pub fn new() -> Self {\n        Self { total: 0 }\n    }\n\n    pub fn add(&mut self, value: i32) {\n        self.total = add(self.total, value);\n    }\n}\n",
     )
     .expect("rust lib");
     fs::write(
@@ -680,6 +680,47 @@ fn agent_lsp_mutates_functions() {
     );
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&guard_dir);
+}
+
+#[test]
+fn agent_lsp_discovers_and_uses_a_write_api() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let dir = rust_project("api");
+    let find = Command::new(binary())
+        .args(["-p", "find an API to write a file", "--root"])
+        .arg(&dir)
+        .output()
+        .expect("lsp api");
+    let stdout = String::from_utf8_lossy(&find.stdout);
+    assert_eq!(find.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("std::fs::write"), "{stdout}");
+    assert!(stdout.contains("use std::fs::write;"), "{stdout}");
+
+    let write = Command::new(binary())
+        .args([
+            "-p",
+            "make save_report write the report to \"report.txt\" in src/lib.rs",
+            "--yes",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("lsp write");
+    let stdout = String::from_utf8_lossy(&write.stdout);
+    let stderr = String::from_utf8_lossy(&write.stderr);
+    assert_eq!(write.status.code(), Some(0), "{stdout}{stderr}");
+    let lib = fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("use std::fs::write;"), "{lib}");
+    assert!(lib.contains("write(\"report.txt\", report)?;"), "{lib}");
+    let status = Command::new("cargo")
+        .args(["check", "--quiet"])
+        .current_dir(&dir)
+        .status()
+        .expect("cargo check");
+    assert!(status.success());
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
