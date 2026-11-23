@@ -197,18 +197,54 @@ fn pdf_missing_script_refuses() {
 }
 
 #[test]
-fn pdf_input_suggests_the_pdf_subcommand() {
+fn a_pdf_argument_routes_to_ask_and_extracts() {
     let dir = temp("suggestion");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("suggestion temp");
     let input = dir.join("book.pdf");
     fs::write(&input, b"not a real pdf").expect("book pdf");
+    let script = fake_pdf(&dir);
     let output = Command::new(binary())
         .arg(&input)
+        .args(["-p", "Hello PDF"])
+        .env("RHEO_PDF_SCRIPT", &script)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .env("XDG_CACHE_HOME", dir.join("cache"))
         .output()
         .expect("pdf input");
-    assert_eq!(output.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("use `rheo-llm pdf"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("extracting:"), "{stderr}");
+    assert!(!stderr.contains("use `rheo-llm pdf"), "{stderr}");
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_prompt_can_name_its_document() {
+    let dir = temp("prompt-doc");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("prompt doc temp");
+    let input = dir.join("book.pdf");
+    fs::write(&input, b"not a real pdf").expect("book pdf");
+    let script = fake_pdf(&dir);
+    for (index, prompt) in [
+        format!("{} who is hello?", input.display()),
+        format!("who is hello? Use the file: {}", input.display()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let output = Command::new(binary())
+            .args(["-p", &prompt])
+            .env("RHEO_PDF_SCRIPT", &script)
+            .env("RHEO_READ_BIN", "/bin/true")
+            .env("XDG_CACHE_HOME", dir.join(format!("cache-{index}")))
+            .output()
+            .expect("prompt document");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("extracting:"), "{stderr}");
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 

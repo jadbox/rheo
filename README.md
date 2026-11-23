@@ -305,6 +305,8 @@ geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decis
 
 ```text
 rheo-llm ask <document> "<question>"   cited answer over a document
+rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
+rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
 rheo-llm check-reader <cert> --text    verify a reader certificate
 rheo-llm pdf <document>                page-marked text (poppler, Tesseract)
 rheo-llm <file.rhl> -p "<query>"       ground query with a proof
@@ -316,6 +318,13 @@ rheo-llm plan / fold                   action planning, fold view
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--chapter N`,
 `--pages A-B`, `--explain`, `--refresh`, `--cert`, and `--discover`. `./rheo`
 is the short alias for `./rheo-llm`.
+
+A `.pdf` argument to the default command routes to `ask`: the text is extracted
+once into `~/.cache/rheo-llm` (keyed by canonical path and size, not mtime) and
+reused; a miss prints `extracting:` on stderr. `--refresh` re-extracts. The
+document may also be named in the prompt itself — `./book.pdf who was luke?` or
+`who was luke? Use the file: ./book.pdf` — and the clause is removed before the
+question is answered.
 
 A question can be scoped to the document's own structure:
 
@@ -423,7 +432,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **419 tests**; the reader golds are
+Every gate is measured. The current suite is **424 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

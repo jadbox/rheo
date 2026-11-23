@@ -1166,6 +1166,7 @@ v0.1:
 ./rheo-llm --help
 ./rheo-llm --version
 ./rheo-llm ask children-of-dune.pdf "who are the main characters and who died by the end?"
+./rheo-llm -p "who was possessed?" children-of-dune.pdf   # routed to ask
 ./rheo-llm ask tests/gold/hiley-claims.rhl "what are the main claims?" --lexicon corpora/lexicon/hiley.lex
 ./rheo-llm examples/sign.rhl -p "sign(bob, treaty)"
 ./rheo-llm examples/sign.rhl --stats
@@ -1189,8 +1190,13 @@ scripts/bench.sh --facts 10000 --samples 1000
 ```
 
 The root `./rheo-llm` wrapper resolves the checkout, honors
-`RHEO_LLM_BIN`, and uses `RHEO_LLM_RELEASE=1` for a release build. `pdf`
-delegates to `scripts/pdf-to-text.sh`: poppler for a text layer, Tesseract for
+`RHEO_LLM_BIN`, and uses `RHEO_LLM_RELEASE=1` for a release build. A `.pdf`
+positional is routed to `ask`, so `./rheo-llm -p "<question>" book.pdf` is the
+same command. A prompt may also name its document (`./book.pdf who was luke?`
+or `Use the file: book.pdf`); the clause is removed before answering. The text
+is extracted once into the cache keyed by canonical path and size, not mtime,
+and reused (`--refresh` re-extracts). `pdf` delegates to
+`scripts/pdf-to-text.sh`: poppler for a text layer, Tesseract for
 an image-only scan. OCR prints `ocr N/total page P`, and a run that yields
 whitespace dies rather than writing an empty document. The output is
 page-marked text, not `.rhl`; encoding still requires a lexicon and schema.

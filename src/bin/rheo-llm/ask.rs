@@ -535,6 +535,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut document: Option<String> = None;
+    let mut prompt_document: Option<PathBuf> = None;
     let mut words: Vec<String> = Vec::new();
     let mut questions: Vec<String> = Vec::new();
     let mut profile: Option<String> = None;
@@ -691,15 +692,28 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 1;
             }
             "-p" | "--question" => {
-                questions.push(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`-p` requires a question".to_string())?
-                        .clone(),
-                );
+                let question = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`-p` requires a question".to_string())?
+                    .clone();
+                if let Some((path, cleaned)) = document_in_question(&question) {
+                    prompt_document.get_or_insert(path);
+                    questions.push(cleaned);
+                } else {
+                    questions.push(question);
+                }
                 index += 2;
             }
             "--" => {
                 for value in args.iter().skip(index + 1) {
+                    if document.is_none()
+                        && let Some((path, cleaned)) = document_in_question(value)
+                        && !cleaned.is_empty()
+                    {
+                        prompt_document.get_or_insert(path);
+                        questions.push(cleaned);
+                        continue;
+                    }
                     push_positional(&mut document, &mut words, value)?;
                 }
                 break;
@@ -708,7 +722,15 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 return Err(format!("unknown option `{value}`"));
             }
             value => {
-                push_positional(&mut document, &mut words, value)?;
+                if document.is_none()
+                    && let Some((path, cleaned)) = document_in_question(value)
+                    && !cleaned.is_empty()
+                {
+                    prompt_document.get_or_insert(path);
+                    questions.push(cleaned);
+                } else {
+                    push_positional(&mut document, &mut words, value)?;
+                }
                 index += 1;
             }
         }
@@ -716,7 +738,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if through_page.is_some() && through_scope.is_some() {
         return Err("`--through-page` and `--through-scope` are mutually exclusive".to_string());
     }
-    let document = document.ok_or_else(|| "`ask` requires a document; see --help".to_string())?;
+    let document = document
+        .or_else(|| prompt_document.map(|path| path.display().to_string()))
+        .ok_or_else(|| "`ask` requires a document; see --help".to_string())?;
     if !words.is_empty() {
         questions.insert(0, words.join(" "));
     }
@@ -1988,6 +2012,171 @@ fn load_document(path: &str, cache_dir: Option<&str>, refresh: bool) -> Result<S
         eprintln!("cache: {}", output.display());
     }
     fs::read_to_string(&output).map_err(|error| format!("{}: {error}", output.display()))
+}
+
+/// Markers that name a document inside the prompt itself.
+const DOCUMENT_MARKERS: &[&str] = &[
+    "use the document:",
+    "using the document:",
+    "from the document:",
+    "use the file:",
+    "using the file:",
+    "from the file:",
+    "in the file:",
+    "use file:",
+    "using file:",
+    "from file:",
+    "in file:",
+    "the file:",
+    "document:",
+    "file:",
+];
+
+/// A document named in the prompt: `Use the file: ~/book.pdf` or a bare
+/// existing path (`./book.pdf who was luke?`). The clause is removed from the
+/// question, so the answer is about the question, not the path.
+pub(crate) fn document_in_question(question: &str) -> Option<(PathBuf, String)> {
+    marked_document(question).or_else(|| bare_document(question))
+}
+
+fn marked_document(question: &str) -> Option<(PathBuf, String)> {
+    let lower = question.to_ascii_lowercase();
+    let (start, marker_len) = DOCUMENT_MARKERS
+        .iter()
+        .filter_map(|marker| lower.find(marker).map(|at| (at, marker.len())))
+        .filter(|(at, _)| {
+            question[..*at]
+                .chars()
+                .next_back()
+                .is_none_or(|ch| !ch.is_alphanumeric())
+        })
+        .min_by_key(|(at, _)| *at)?;
+    let after_marker = start + marker_len;
+    let rest = question[after_marker..].trim_start();
+    let trimmed = question[after_marker..].len() - rest.len();
+    let (path, consumed) = document_path(rest)?;
+    let end = after_marker + trimmed + consumed;
+    Some((path, without_clause(question, start, end)))
+}
+
+/// A bare existing document path anywhere in the prompt. The longest path
+/// ending at a document extension wins, so spaces inside a path are kept.
+fn bare_document(question: &str) -> Option<(PathBuf, String)> {
+    let lower = question.to_ascii_lowercase();
+    let mut ends: Vec<usize> = Vec::new();
+    for extension in ["pdf", "txt", "markdown", "md"] {
+        let needle = format!(".{extension}");
+        for (at, _) in lower.match_indices(&needle) {
+            let end = at + needle.len();
+            let after = lower[end..].chars().next();
+            if after.is_none_or(|ch| !ch.is_alphanumeric()) && !ends.contains(&end) {
+                ends.push(end);
+            }
+        }
+    }
+    ends.sort_unstable();
+    for end in ends {
+        let mut starts: Vec<usize> = question[..end]
+            .char_indices()
+            .filter(|(_, ch)| ch.is_whitespace() || matches!(ch, '"' | '\'' | '(' | '['))
+            .map(|(at, ch)| at + ch.len_utf8())
+            .collect();
+        starts.insert(0, 0);
+        for start in starts {
+            let path = expand_document_path(question[start..end].trim());
+            if is_document_file(&path) {
+                return Some((path, without_clause(question, start, end)));
+            }
+        }
+    }
+    None
+}
+
+/// The longest prefix of `text` that names an existing document, with the byte
+/// length consumed. The path may contain escaped or plain spaces.
+fn document_path(text: &str) -> Option<(PathBuf, usize)> {
+    let mut ends: Vec<usize> = text.match_indices(' ').map(|(at, _)| at).collect();
+    ends.push(text.len());
+    for end in ends.into_iter().rev() {
+        let path = expand_document_path(&text[..end]);
+        if is_document_file(&path) || is_ledger_file(&path) {
+            return Some((path, end));
+        }
+    }
+    None
+}
+
+/// `\ ` → ` `, a leading `~` → `$HOME`, and matching quotes removed.
+fn expand_document_path(raw: &str) -> PathBuf {
+    let mut text = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                text.push(next);
+            }
+        } else {
+            text.push(ch);
+        }
+    }
+    let text = text.trim();
+    let text = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            text.strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(text);
+    if let Some(rest) = text.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest);
+    }
+    PathBuf::from(text)
+}
+
+/// A reader document: PDF, text, or Markdown. A `.rhl` is a program by default.
+pub(crate) fn is_document_file(path: &Path) -> bool {
+    has_extension(path, &["pdf", "txt", "md", "markdown"])
+}
+
+fn is_ledger_file(path: &Path) -> bool {
+    has_extension(path, &["rhl"])
+}
+
+fn has_extension(path: &Path, known: &[&str]) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                known
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            })
+}
+
+/// Remove a document clause and the joiners left behind.
+fn without_clause(question: &str, start: usize, end: usize) -> String {
+    let before = question[..start].trim_end_matches([' ', '\t', '"', '\'', ',', ';', ':']);
+    let after = question[end..].trim_start_matches([' ', '\t', '"', '\'', ',', ';', ':', '.']);
+    tidy_question(&format!("{before} {after}"))
+}
+
+/// Drop the joiners left behind when a document clause is removed.
+fn tidy_question(text: &str) -> String {
+    let mut out = text.trim().to_string();
+    loop {
+        let trimmed = ["and ", "then ", ", ", "; ", ". ", "? "]
+            .iter()
+            .find_map(|prefix| out.strip_prefix(prefix))
+            .map(|rest| rest.trim_start().to_string());
+        match trimmed {
+            Some(next) if next.len() < out.len() => out = next,
+            _ => return out,
+        }
+    }
 }
 
 fn default_cache_dir() -> PathBuf {
@@ -3914,6 +4103,41 @@ mod tests {
         let args = ["book.pdf", "who", "died?"].map(str::to_string);
         let options = parse_options(&args).expect("options");
         assert_eq!(options.questions, vec!["who died?"]);
+    }
+
+    #[test]
+    fn a_prompt_can_name_its_document() {
+        let dir = std::env::temp_dir().join(format!("rheo-docq-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        let book = dir.join("My Book.txt");
+        fs::write(&book, "text").expect("book");
+        let escaped = book.display().to_string().replace(' ', "\\ ");
+        let question = format!("Who died? Use the file:  {escaped} ");
+        let (path, cleaned) = document_in_question(&question).expect("document");
+        assert_eq!(path, book);
+        assert_eq!(cleaned, "Who died?");
+
+        let args = ["-p".to_string(), question.clone()];
+        let options = parse_options(&args).expect("options");
+        assert_eq!(options.document, book.display().to_string());
+        assert_eq!(options.questions, vec!["Who died?"]);
+
+        let options = parse_options(std::slice::from_ref(&question)).expect("positional options");
+        assert_eq!(options.document, book.display().to_string());
+        assert_eq!(options.questions, vec!["Who died?"]);
+
+        let with_positional = ["other.txt".to_string(), "-p".to_string(), question];
+        let options = parse_options(&with_positional).expect("positional wins");
+        assert_eq!(options.document, "other.txt");
+        assert_eq!(options.questions, vec!["Who died?"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_word_without_a_path_is_not_a_document() {
+        assert!(document_in_question("How do I create a file: hello cat?").is_none());
+        assert!(document_in_question("Update the profile: alice").is_none());
     }
 
     #[test]

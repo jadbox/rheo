@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 419 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 424 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -45,6 +45,20 @@ exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
 Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+
+## P1.10 Prompt document routing (`0101`)
+
+The default command routes to `ask` when a positional is a reader document
+(`pdf`, `txt`, `md`) or when a prompt names one — `Use the file: <path>` or a
+bare existing path (`./book.pdf who was luke?`). The clause is removed before
+answering, `~` and `\ ` resolve exactly, and `.rhl` stays a program. PDF text is
+extracted once into the cache keyed by canonical path and size.
+
+- [x] Positional document routing and in-prompt marked/bare paths (`0101`).
+- [x] Three CLI tests plus two `ask` unit tests; 424 tests, 0 false.
+
+**Falsifier:** a `.rhl` program is diverted; a path with spaces is truncated; a
+missing file is treated as a document.
 
 ## P1.9 Generic LP models and prompt optimization (measured, `0100`)
 

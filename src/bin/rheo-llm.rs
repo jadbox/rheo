@@ -69,6 +69,14 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
+    // A document argument (or a document named inside a prompt) is a reading
+    // task, not a `.rhl` program. `ask` extracts a PDF once and caches the text,
+    // so `rheo -p "..." book.pdf`, `rheo -p "./book.pdf who died?"`, and
+    // `rheo ask book.pdf "..."` are the same command.
+    if routes_to_ask(&args) {
+        return ask::ask_command(&args);
+    }
+
     let mut path: Option<String> = None;
     let mut query_args: Vec<String> = Vec::new();
     let mut as_of_source: Option<String> = None;
@@ -150,11 +158,6 @@ fn run() -> Result<ExitCode, String> {
         return Err("`--lexicon` requires `--say`".to_string());
     }
     let path = path.ok_or_else(|| "missing input file; see --help".to_string())?;
-    if path.to_ascii_lowercase().ends_with(".pdf") {
-        return Err(format!(
-            "PDF input: use `rheo-llm pdf {path}` (see `rheo-llm pdf --help`)"
-        ));
-    }
     let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
     let knowledge = evaluate(&program)?;
@@ -248,6 +251,37 @@ fn run() -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::from(exit))
+}
+
+/// A document argument or an in-prompt document path routes to `ask`.
+/// `.rhl` stays a program: only a marked `Use the file: x.rhl` reaches `ask`.
+fn routes_to_ask(args: &[String]) -> bool {
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-p" | "--question" => {
+                if args
+                    .get(index + 1)
+                    .is_some_and(|question| ask::document_in_question(question).is_some())
+                {
+                    return true;
+                }
+                index += 2;
+            }
+            value if value.starts_with('-') => index += 1,
+            value => {
+                let path = Path::new(value);
+                if ask::is_document_file(path) {
+                    return true;
+                }
+                if !path.is_file() && ask::document_in_question(value).is_some() {
+                    return true;
+                }
+                index += 1;
+            }
+        }
+    }
+    false
 }
 
 fn print_sentence(
@@ -1469,6 +1503,8 @@ Usage:
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
   rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
+  rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
+  rheo-llm -p "<question> ./book.pdf"       a document named in the prompt
   rheo-llm pdf <file.pdf> [options]
   rheo-llm audit <file.rhl> [--json]
   rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
@@ -1524,14 +1560,20 @@ Examples:
   ./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
   ./rheo-llm check /tmp/sign.rheom --json
   ./rheo-llm ask book.pdf "who are the main characters and who died by the end?"
+  ./rheo-llm -p "who died by the end?" book.pdf   # ask, extracting once
+  ./rheo-llm -p "./book.pdf who was luke?"         # document in the prompt
   ./rheo-llm ask book.txt "If Mipham had not summarized X, who would summarize it?"
   ./rheo-llm pdf book.pdf --first 14 --last 26 --out book.txt
   ./rheo-llm pdf book.pdf --first 1 --last 1 --out -   # text to stdout
 
 PDF:
-  `pdf` delegates to scripts/pdf-to-text.sh. The output is page-marked text,
-  not .rhl. Encode the relevant pages with a lexicon and schema before querying.
-  A missing script or OCR dependency is an explicit error.
+  A `.pdf` argument, or a document path inside the prompt (`./book.pdf who was
+  luke?` or `Use the file: book.pdf`), is routed to `ask`, which extracts
+  page-marked text once into the cache and then answers; `--refresh`
+  re-extracts. `pdf` alone delegates to scripts/pdf-to-text.sh and prints
+  page-marked text, not .rhl. Encode the relevant pages with a lexicon and
+  schema before querying. A missing script or OCR dependency is an explicit
+  error.
 
 Environment:
   RHEO_LLM_BIN       run this binary instead of cargo
@@ -1541,4 +1583,34 @@ Environment:
 Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 "#
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::routes_to_ask;
+
+    #[test]
+    fn a_document_argument_is_a_reading_task_not_a_program() {
+        let path = std::env::temp_dir().join(format!("rheo-pdf-{}.pdf", std::process::id()));
+        std::fs::write(&path, b"%PDF-1.4").expect("write");
+        assert!(routes_to_ask(&[path.display().to_string()]));
+        assert!(!routes_to_ask(&["who died.pdf".to_string()]));
+        assert!(!routes_to_ask(&["book.rhl".to_string()]));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_prompt_can_name_its_document() {
+        let path = std::env::temp_dir().join(format!("rheo-docq-{}.txt", std::process::id()));
+        std::fs::write(&path, "text").expect("write");
+        let bare = format!("{} who was luke?", path.display());
+        assert!(routes_to_ask(&["-p".to_string(), bare]));
+        let marked = format!("who was luke? Use the file: {}", path.display());
+        assert!(routes_to_ask(&["-p".to_string(), marked]));
+        assert!(!routes_to_ask(&[
+            "-p".to_string(),
+            "who was luke?".to_string()
+        ]));
+        let _ = std::fs::remove_file(path);
+    }
 }
