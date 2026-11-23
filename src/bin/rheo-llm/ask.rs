@@ -884,6 +884,29 @@ impl PlanRefusal {
     }
 }
 
+fn strip_in_book_cue(question: &str) -> String {
+    let mut out = question.to_string();
+    for cue in [
+        "in this document",
+        "in the document",
+        "in this book",
+        "in the book",
+    ] {
+        let lower = out.to_lowercase();
+        if let Some(at) = lower.find(cue) {
+            let before = out[..at].trim_end();
+            let after = out[at + cue.len()..].trim_start();
+            out = match (before.is_empty(), after.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => after.to_string(),
+                (false, true) => before.to_string(),
+                (false, false) => format!("{before} {after}"),
+            };
+        }
+    }
+    out
+}
+
 fn q_tokens_early(question: &str) -> Vec<String> {
     tokens(question)
 }
@@ -893,10 +916,16 @@ fn parse_plan(
     question: &str,
     aliases: &[(String, Vec<String>)],
 ) -> Result<Vec<Query>, PlanRefusal> {
+    let stripped = strip_in_book_cue(question);
+    let question = stripped.as_str();
     let lower = question.to_lowercase();
     if ["this book", "this document", "the book", "the document"]
         .iter()
-        .any(|phrase| lower.contains(phrase))
+        .any(|phrase| {
+            lower
+                .match_indices(phrase)
+                .any(|(at, _)| !lower[..at].ends_with("in "))
+        })
         || lower
             .trim_end_matches(['?', '.', '!'])
             .trim_end()

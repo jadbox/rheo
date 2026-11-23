@@ -127,11 +127,11 @@ pub fn reply_with_text(
             .unwrap_or(index.pages),
         label: "whole document".to_string(),
     });
-    let text = extracted.raw_question;
+    let text = strip_whole_document_cue(&extracted.raw_question);
     // A plain question keeps its original case, so a capitalised unknown name
     // still refuses. A scoped question is checked on the cleaned text, where
     // the scope phrase (and its capitals) is gone.
-    let check = if extracted.cues.is_empty() {
+    let check = if extracted.cues.is_empty() && text == extracted.raw_question {
         focus
     } else {
         text.as_str()
@@ -949,10 +949,37 @@ fn first(
 
 /// `this`, `this book`, `the document` name the ledger itself, not an entity
 /// in it. There is no author relation to answer from.
+fn strip_whole_document_cue(text: &str) -> String {
+    let mut out = text.to_string();
+    for cue in [
+        "in this document",
+        "in the document",
+        "in this book",
+        "in the book",
+    ] {
+        let lower = out.to_lowercase();
+        if let Some(at) = lower.find(cue) {
+            let before = out[..at].trim_end();
+            let after = out[at + cue.len()..].trim_start();
+            out = match (before.is_empty(), after.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => after.to_string(),
+                (false, true) => before.to_string(),
+                (false, false) => format!("{before} {after}"),
+            };
+        }
+    }
+    out
+}
+
 fn refers_to_the_document(lower: &str) -> bool {
     ["this book", "this document", "the book", "the document"]
         .iter()
-        .any(|phrase| lower.contains(phrase))
+        .any(|phrase| {
+            lower
+                .match_indices(phrase)
+                .any(|(at, _)| !lower[..at].ends_with("in "))
+        })
         || lower
             .trim_end_matches(['?', '.', '!'])
             .trim_end()

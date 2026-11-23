@@ -635,6 +635,15 @@ fn definition_phrases_and_document_self_reference() {
     let answer = query::ask("Who wrote this?", &index, &graph, &wordnet).expect("this");
     assert!(answer.starts_with("unknown:"), "{answer}");
     assert!(answer.contains("document itself"), "{answer}");
+
+    let answer = query::ask("Who wrote this book?", &index, &graph, &wordnet).expect("this book");
+    assert!(answer.starts_with("unknown:"), "{answer}");
+    assert!(answer.contains("document itself"), "{answer}");
+
+    // `in the book` / `in this book` is a whole-document scope, not authorship.
+    let answer =
+        query::ask("What is ownership in the book?", &index, &graph, &wordnet).expect("in book");
+    assert!(answer.contains("set of rules"), "{answer}");
 }
 
 fn wordnet_dir() -> Option<PathBuf> {
