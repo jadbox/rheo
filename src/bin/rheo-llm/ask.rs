@@ -162,6 +162,13 @@ struct Profile {
     relations: Vec<Relation>,
 }
 
+struct ContextBlock {
+    /// Preceding same-paragraph sentences that explain the manner.
+    lines: Vec<String>,
+    /// The first non-participant known entity in the earliest line.
+    origin: Option<(String, String)>,
+}
+
 struct Answer<'a> {
     options: &'a Options,
     queries: &'a [Query],
@@ -175,6 +182,9 @@ struct Answer<'a> {
     candidates: &'a [Candidate],
     scope: &'a Scope,
     validation: Option<&'a str>,
+    /// Preceding manner/cause sentences for the event rows of a `How did ...?`
+    /// question, keyed by event id. Context, never an assertion.
+    context: &'a BTreeMap<String, ContextBlock>,
 }
 
 /// Run pre-ledger plugins (math first) before any document resolution.
@@ -542,6 +552,46 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         let certificate = reader_cert::Certificate::new(&text, "profile", entities, facts);
         certificate.write(Path::new(path))?;
     }
+    // A `How did ...?` question asks for manner, not only the event. Project the
+    // preceding same-paragraph sentences that name a participant or a causal
+    // connective; the event row stays the only assertion.
+    let context = if asks_manner(options.question()) {
+        let known: Vec<(String, String)> = entities
+            .iter()
+            .flat_map(|entity| {
+                std::iter::once((entity.display.clone(), entity.display.clone())).chain(
+                    entity
+                        .aliases
+                        .iter()
+                        .map(|alias| (alias.join(" "), entity.display.clone())),
+                )
+            })
+            .filter(|(surface, _)| !surface.trim().is_empty())
+            .collect();
+        let mut map: BTreeMap<String, ContextBlock> = BTreeMap::new();
+        for row in &event_rows {
+            if map.contains_key(&row.id) {
+                continue;
+            }
+            let Some(page) = pages.iter().find(|page| page.number == row.page) else {
+                continue;
+            };
+            let participants: Vec<String> = row
+                .roles
+                .values()
+                .map(|id| entity_display(&entities, id))
+                .collect();
+            let lines =
+                rheo_reason::context::cause_context(&page.text, &row.quote, &participants, 2);
+            let origin = rheo_reason::context::origin(&lines, &known, &participants);
+            if !lines.is_empty() || origin.is_some() {
+                map.insert(row.id.clone(), ContextBlock { lines, origin });
+            }
+        }
+        map
+    } else {
+        BTreeMap::new()
+    };
     let answer = Answer {
         options,
         queries: &queries,
@@ -553,6 +603,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         candidates: &refused,
         scope: &scope,
         validation: validation.as_deref(),
+        context: &context,
     };
     if options.json {
         print_json(&answer);
@@ -560,6 +611,21 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         print_text(&answer);
     }
     Ok(0)
+}
+
+fn asks_manner(question: &str) -> bool {
+    let lower = question.trim_start().to_lowercase();
+    [
+        "how did ",
+        "how was ",
+        "how were ",
+        "how does ",
+        "how do ",
+        "in what way ",
+        "by what ",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
 }
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
@@ -3833,6 +3899,7 @@ fn print_text(answer: &Answer<'_>) {
     let later_rows = answer.later_rows;
     let candidates = answer.candidates;
     let scope = answer.scope;
+    let context = answer.context;
     let state_set: BTreeSet<String> = profile
         .relations
         .iter()
@@ -3966,6 +4033,18 @@ fn print_text(answer: &Answer<'_>) {
                 row.quote,
                 roles
             );
+            if let Some(block) = context.get(&row.id) {
+                if !block.lines.is_empty() {
+                    println!("    context (preceding, not an assertion):");
+                    for line in &block.lines {
+                        println!("      - p{} — \"{}\"", row.page, line);
+                    }
+                }
+                if let Some((entity, line)) = &block.origin {
+                    println!("    origin (subject in context, not an assertion):");
+                    println!("      - {entity} — p{} — \"{}\"", row.page, line);
+                }
+            }
             if let Some(page) = as_of
                 && state_set.contains(&query.relation)
                 && let Some((start, end)) =
@@ -4139,6 +4218,44 @@ fn print_json(answer: &Answer<'_>) {
                         ("sentence", Json::string(&row.sentence)),
                         ("status", Json::string("admitted")),
                         ("roles", Json::object(roles)),
+                        (
+                            "context",
+                            Json::array(
+                                answer
+                                    .context
+                                    .get(&row.id)
+                                    .map(|block| {
+                                        block
+                                            .lines
+                                            .iter()
+                                            .map(|line| {
+                                                Json::object(vec![
+                                                    ("page", Json::number(row.page)),
+                                                    ("quote", Json::string(line)),
+                                                    ("kind", Json::string("preceding")),
+                                                ])
+                                            })
+                                            .collect()
+                                    })
+                                    .unwrap_or_default(),
+                            ),
+                        ),
+                        (
+                            "origin",
+                            match answer
+                                .context
+                                .get(&row.id)
+                                .and_then(|block| block.origin.as_ref())
+                            {
+                                Some((entity, line)) => Json::object(vec![
+                                    ("entity", Json::string(entity)),
+                                    ("page", Json::number(row.page)),
+                                    ("quote", Json::string(line)),
+                                    ("kind", Json::string("subject_in_context")),
+                                ]),
+                                None => Json::Null,
+                            },
+                        ),
                     ])
                 })
                 .collect();

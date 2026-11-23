@@ -163,6 +163,18 @@ Alia?`), and a positive condition (`Could Jessica see Alia if Paul died?`) is
 refused as unretractable. The branch is the ledger minus that row, and the
 certificate hashes the assumption and both answers (`0095`, `0111`).
 
+A manner question keeps its event row and adds up to two preceding
+same-paragraph sentences that share a participant or a causal connective,
+labelled `context (preceding, not an assertion)` (`0114`):
+
+```text
+- Namri — p151 — "The Fremen ... fell."
+  context (preceding, not an assertion):
+    - p151 — "In the same movement, Halleck ... his own knife aimed directly for the face."
+  origin (subject in context, not an assertion):
+    - Gurney Halleck — p151 — "In the same movement, Halleck ..."
+```
+
 ### Calculation and LP
 
 ```text

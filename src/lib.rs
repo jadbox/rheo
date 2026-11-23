@@ -17,6 +17,7 @@ pub mod candidates;
 pub mod canonical;
 pub mod compaction;
 pub mod complex;
+pub mod context;
 pub mod error;
 pub mod fold;
 mod join;

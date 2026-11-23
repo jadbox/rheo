@@ -9,7 +9,7 @@ const CHARACTERS: &str = "leto\tLeto\tLeto\nghanima\tGhanima\tGhanima\nalia\tAli
 const EVENTS: &str = "e_paul\tdeath\t1\tPaul is dead\ne_namri\tdeath\t2\tNamri's body hit him\ne_duncan\tdeath\t2\tIdaho sagged onto the blade\ne_alia\tdeath\t3\tAlia struck the steps far below\ne_alia_possession\tpossession\t3\tAlia was possessed by Paul\n";
 const ROLES: &str = "e_paul\tpatient\tpaul\ne_namri\tpatient\tnamri\ne_duncan\tpatient\tduncan\ne_alia\tpatient\talia\ne_alia_possession\tpatient\talia\ne_alia_possession\tagent\tpaul\n";
 const SCENES: &str = "a\t1\t1\t1\nb\t2\t2\t2\nc\t3\t3\t3\n";
-const CUE_LEXICON: &str = "possession\ttaken over\tseed\n";
+const CUE_LEXICON: &str = "possession\ttaken over\tseed\ndeath\tdie\tseed\n";
 const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\nsort role.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred event_role(event, role, entity).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(leto).\nfact @src(\"test:profile\") display(leto, \"Leto\").\nfact @src(\"test:mentions\") mention(leto, \"1\").\nfact @src(\"test:profile\") entity(ghanima).\nfact @src(\"test:profile\") display(ghanima, \"Ghanima\").\nfact @src(\"test:mentions\") mention(ghanima, \"1\").\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"3\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"3\").\nfact @src(\"test:profile\") entity(namri).\nfact @src(\"test:profile\") display(namri, \"Namri\").\nfact @src(\"test:mentions\") mention(namri, \"1\").\nfact @src(\"test:profile\") entity(duncan).\nfact @src(\"test:profile\") display(duncan, \"Duncan Idaho\").\nfact @src(\"test:mentions\") mention(duncan, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:profile\") scene(b).\nfact @src(\"test:profile\") scene_order(b, \"2\").\nfact @src(\"test:profile\") scene_pages(b, \"2\", \"2\").\nfact @src(\"test:profile\") scene(c).\nfact @src(\"test:profile\") scene_order(c, \"3\").\nfact @src(\"test:profile\") scene_pages(c, \"3\", \"3\").\nfact @src(\"test:p1\") event(e_paul).\nfact @src(\"test:p1\") event_kind(e_paul, death).\nfact @src(\"test:p1\") event_page(e_paul, \"1\").\nfact @src(\"test:p1\") event_scene(e_paul, a).\nfact @src(\"test:p1\") event_order(e_paul, \"1\").\nfact @src(\"test:p1\") event_quote(e_paul, \"Paul is dead\").\nfact @src(\"test:p1\") event_role(e_paul, patient, paul).\nfact @src(\"test:p2\") event(e_namri).\nfact @src(\"test:p2\") event_kind(e_namri, death).\nfact @src(\"test:p2\") event_page(e_namri, \"2\").\nfact @src(\"test:p2\") event_scene(e_namri, b).\nfact @src(\"test:p2\") event_order(e_namri, \"2\").\nfact @src(\"test:p2\") event_quote(e_namri, \"Namri's body hit him\").\nfact @src(\"test:p2\") event_role(e_namri, patient, namri).\nfact @src(\"test:p2\") event(e_duncan).\nfact @src(\"test:p2\") event_kind(e_duncan, death).\nfact @src(\"test:p2\") event_page(e_duncan, \"2\").\nfact @src(\"test:p2\") event_scene(e_duncan, b).\nfact @src(\"test:p2\") event_order(e_duncan, \"2\").\nfact @src(\"test:p2\") event_quote(e_duncan, \"Idaho sagged onto the blade\").\nfact @src(\"test:p2\") event_role(e_duncan, patient, duncan).\nfact @src(\"test:p3\") event(e_alia).\nfact @src(\"test:p3\") event_kind(e_alia, death).\nfact @src(\"test:p3\") event_page(e_alia, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia, c).\nfact @src(\"test:p3\") event_order(e_alia, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia, \"Alia struck the steps far below\").\nfact @src(\"test:p3\") event_role(e_alia, patient, alia).\nfact @src(\"test:p3\") event(e_alia_possession).\nfact @src(\"test:p3\") event_kind(e_alia_possession, possession).\nfact @src(\"test:p3\") event_page(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia_possession, c).\nfact @src(\"test:p3\") event_order(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia_possession, \"Alia was possessed by Paul\").\nfact @src(\"test:p3\") event_role(e_alia_possession, patient, alia).\nfact @src(\"test:p3\") event_role(e_alia_possession, agent, paul).\nfact @src(\"test:profile\") coverage(entity, \"6\").\nfact @src(\"test:profile\") coverage(scene, \"3\").\nfact @src(\"test:profile\") coverage(event, \"5\").\n";
 
 const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\ncue_lexicon\tcues.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|kill|body|struck|blade|sagged\tpatient\tagent=killed|kill\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\n";
@@ -80,12 +80,10 @@ fn a_declared_event_without_a_relation_cue_refuses() {
     // The fixture kept `body` as a death cue for the legacy row. The real
     // Dune profile does not: a quote must contain a cue of its own relation.
     let profile_path = profile.join("profile.tsv");
-    let strict = fs::read_to_string(&profile_path)
-        .expect("profile")
-        .replace(
-            "died|dead|death|killed|kill|body|struck|blade|sagged",
-            "died|dead|death|killed|kill|struck|sagged",
-        );
+    let strict = fs::read_to_string(&profile_path).expect("profile").replace(
+        "died|dead|death|killed|kill|body|struck|blade|sagged",
+        "died|dead|death|killed|kill|struck|sagged",
+    );
     fs::write(&profile_path, strict).expect("strict profile");
     let output = Command::new(binary())
         .arg("ask")
@@ -101,6 +99,60 @@ fn a_declared_event_without_a_relation_cue_refuses() {
         stderr.contains("quote cites no death cue: Namri's body hit him"),
         "{stderr}"
     );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn a_how_question_projects_preceding_context() {
+    let (text, profile) = setup("cause");
+    // Same page and quote; one sentence before the event explains the manner.
+    let caused = TEXT.replace(
+        "=== page 2 ===\nNamri's body hit him.",
+        "=== page 2 ===\nDuncan came in with his knife aimed for the face. Namri's body hit him.",
+    );
+    fs::write(&text, caused).expect("caused text");
+    let narrative = profile.join("narrative.rhl");
+    let counts = fs::read_to_string(&narrative)
+        .expect("narrative")
+        .replace("mention(duncan, \"1\")", "mention(duncan, \"2\")");
+    fs::write(&narrative, counts).expect("narrative counts");
+
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("How did Namri die?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("context (preceding, not an assertion):"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Duncan came in with his knife aimed for the face."),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("origin (subject in context, not an assertion):"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Duncan Idaho — p2"), "{stdout}");
+
+    // A who-question stays a row list; context is only for manner questions.
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("Who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(!stdout.contains("context (preceding"), "{stdout}");
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
 

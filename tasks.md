@@ -46,6 +46,19 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.22 Manner context (`0114`)
+
+`How did …?` keeps the attested event row and adds up to two preceding
+same-paragraph sentences that name a participant or carry a causal connective.
+Relation-agnostic; labelled `context (preceding, not an assertion)`.
+
+- [x] `rheo-reason::context::cause_context` + `origin`, `asks_manner`,
+      text/JSON context and origin, unit tests, and
+      `a_how_question_projects_preceding_context`; 35 `ask` tests.
+
+**Falsifier:** a `who`/`how many` answer gains context; context crosses a page
+or paragraph; context is presented as an assertion.
+
 ## P1.21 Counterfactual shape, one grammar (`0111`)
 
 The hypothesis may lead or trail the question, and `could` is a yes/no

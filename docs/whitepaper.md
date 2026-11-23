@@ -1216,7 +1216,12 @@ document without them refuses the scope. Two scopes and a comparison cue
 report `same` or `differs` with both citations. Every answer carries its
 qualifications: the temporal caveat of its kind (event, state, process), the
 closure line for a term rather than a named entity, and later activity for the
-answer's entities — never called a recovery.
+answer's entities — never called a recovery. A manner question (`How did …?`,
+`In what way …?`) keeps its attested event row and projects up to two preceding
+same-paragraph sentences that name a participant or carry a causal connective
+(`0114`), shown as `context (preceding, not an assertion)`, plus the earliest
+non-participant known entity in that context as the origin
+(`origin (subject in context, not an assertion)`).
 Every `unknown:` carries a deterministic `hint:` — attested kinds by frequency
 and the supported shapes, never a fuzzy match. Procedural questions (`how do
 I ...`, `how to ...`) are a `HowTo` passage shape rather than an event-role
