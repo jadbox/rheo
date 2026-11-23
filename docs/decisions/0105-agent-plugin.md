@@ -1,6 +1,9 @@
 # 0105 — The default `agent` plugin
 
 **Status:** Accepted (2026-11-23, measured).
+**Update (2026-11-23):** contextual how-to action prompts are normalized before
+detection/planning (`In bash, how do I make a file test.txt with cat in it?`),
+and a file payload drops a trailing `in it` / `in the file`.
 **Context:** Action execution was a separate `rheo --agent` flag, command help
 was a second plugin (`bash-help`), and the planner lived in the binary. The
 agent should be the default: a prompt that asks for shell work should plan,

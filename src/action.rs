@@ -438,7 +438,7 @@ fn strip_file_clause(raw: &str, lower: &str) -> Option<(String, Option<String>, 
         if let Some(pos) = rest_lower.find(sep) {
             let name = clean_name_token(rest[..pos].trim())?;
             let payload_raw = rest[pos + sep.len()..].trim();
-            let payload = unquote(payload_raw);
+            let payload = strip_location_tail(unquote(payload_raw));
             return Some((name, Some(payload), false));
         }
     }
@@ -452,6 +452,17 @@ fn leading_quote(text: &str) -> Option<(String, &str)> {
     let rest = &text[quote.len_utf8()..];
     let end = rest.find(quote)?;
     Some((rest[..end].to_string(), &rest[end + quote.len_utf8()..]))
+}
+
+/// "cat in it" / "hello in the file" -> "cat" / "hello".
+fn strip_location_tail(payload: String) -> String {
+    let lower = payload.to_ascii_lowercase();
+    for suffix in [" in it", " inside", " in the file", " into it"] {
+        if lower.ends_with(suffix) {
+            return payload[..payload.len() - suffix.len()].trim().to_string();
+        }
+    }
+    payload
 }
 
 fn unquote(text: &str) -> String {
@@ -590,6 +601,19 @@ mod tests {
         assert_eq!(steps.len(), 2);
         assert_eq!(steps[0].command, "mkdir -p test");
         assert_eq!(steps[1].command, "cat > hello.txt <<'EOF'\nworld\nEOF");
+    }
+
+    #[test]
+    fn file_payload_drops_a_location_tail() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let steps = plan(
+            "make a file test.txt with cat in it",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(steps[0].command, "cat > test.txt <<'EOF'\ncat\nEOF");
     }
 
     #[test]

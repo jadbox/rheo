@@ -73,6 +73,7 @@ steps resolve attested flags from `--help`/`man`. The planner/executor lives in
 `rheo_reason::action`; the CLI owns approval, JSON, and document basis.
 
 - [x] `AgentPlugin`, `action` module, `--agent` removal, `tmpagent` test root.
+- [x] Contextual how-to action prompts (shell context + framing stripped); payload `in it` tail dropped.
 - [x] 22 CLI tests + 13 action-filtered library tests.
 
 **Falsifier:** a question is hijacked; a plan runs without approval; a path

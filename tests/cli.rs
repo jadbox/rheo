@@ -450,6 +450,36 @@ fn plugins_command_lists_default_static_plugins() {
 }
 
 #[test]
+fn agent_plans_a_contextual_how_to_file_request() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-howto-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("agent howto root");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "In bash, how do I make a file test.txt with cat in it?",
+            "--yes",
+            "--root",
+        ])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", dir.join("lib"))
+        .output()
+        .expect("agent howto");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("cat > test.txt"), "{stdout}");
+    assert_eq!(
+        fs::read_to_string(dir.join("test.txt"))
+            .expect("test.txt")
+            .trim(),
+        "cat"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn math_plugin_answers_before_agent_and_reader() {
     let dir = temp("math-plugin");
     let _ = fs::remove_dir_all(&dir);

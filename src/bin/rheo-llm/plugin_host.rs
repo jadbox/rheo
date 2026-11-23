@@ -321,15 +321,55 @@ impl CliPlugin for AgentPlugin {
     }
 
     fn detects_action(&self, prompt: &str) -> bool {
-        looks_actionable(prompt)
+        looks_actionable(&clean_action_prompt(prompt))
     }
 
     fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
-        if !looks_actionable(ctx.prompt) {
+        let prompt = clean_action_prompt(ctx.prompt);
+        if !looks_actionable(&prompt) {
             return None;
         }
-        Some(action::plan(ctx.prompt, ctx.root, ctx.pages, ctx.help))
+        Some(action::plan(&prompt, ctx.root, ctx.pages, ctx.help))
     }
+}
+
+/// Strip a leading shell context and how-to framing so an imperative action can
+/// be planned: "In bash, how do I make a file..." -> "make a file...".
+fn clean_action_prompt(prompt: &str) -> String {
+    const CONTEXT: &[&str] = &[
+        "in bash, ",
+        "in bash ",
+        "using bash, ",
+        "using bash ",
+        "with bash, ",
+        "with bash ",
+        "bash: ",
+        "bash, ",
+    ];
+    const FRAMING: &[&str] = &[
+        "please ",
+        "how do i ",
+        "how can i ",
+        "how would i ",
+        "how should i ",
+        "how to ",
+        "what is the command to ",
+        "what's the command to ",
+    ];
+    let mut text = prompt.trim().to_string();
+    for _ in 0..2 {
+        let lower = text.to_ascii_lowercase();
+        if let Some(prefix) = CONTEXT.iter().find(|prefix| lower.starts_with(**prefix)) {
+            text = text[prefix.len()..].trim().to_string();
+            continue;
+        }
+        if let Some(prefix) = FRAMING.iter().find(|prefix| lower.starts_with(**prefix)) {
+            text = text[prefix.len()..].trim().to_string();
+            continue;
+        }
+        break;
+    }
+    text
 }
 
 /// Conservative action detection: a supported imperative prefix, and not a
@@ -450,5 +490,36 @@ mod tests {
         assert!(!AgentPlugin.detects_action("run the solver"));
         assert!(!AgentPlugin.detects_action("what is ownership?"));
         assert!(AgentPlugin.detects_action("create a folder called test"));
+    }
+}
+
+#[cfg(test)]
+mod action_prompt_tests {
+    use super::*;
+
+    #[test]
+    fn agent_detects_contextual_how_to_file_creation() {
+        let prompt = "In bash, how do I make a file test.txt with cat in it?";
+        assert!(AgentPlugin.detects_action(prompt));
+        let help = |_cmd: &str, _modifier: &str| None;
+        let ctx = ActionContext {
+            prompt,
+            root: Path::new("/tmp"),
+            pages: &[],
+            help: &help,
+        };
+        let steps = AgentPlugin
+            .plan_action(&ctx)
+            .expect("action")
+            .expect("plan");
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].command.contains("cat > test.txt"), "{steps:?}");
+        assert!(steps[0].command.contains("\ncat\n"), "{steps:?}");
+    }
+
+    #[test]
+    fn how_to_without_an_action_still_falls_through() {
+        assert!(!AgentPlugin.detects_action("How do I use canvas?"));
+        assert!(!AgentPlugin.detects_action("What is ownership in Rust?"));
     }
 }
