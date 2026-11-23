@@ -247,10 +247,92 @@ fn code_tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Find an attested `Filename: ...` code block whose page matches the prompt
-/// content words, plus the commands the page shows after it.
+/// Split `make a hello world rust file that says hello cat` into the program
+/// description and the requested output.
+fn split_output_clause(prompt: &str) -> (String, Option<String>) {
+    let lower = prompt.to_ascii_lowercase();
+    for marker in [
+        " that says ",
+        " that prints ",
+        " which says ",
+        " which prints ",
+        " saying ",
+        " to print ",
+        " prints ",
+        " says ",
+        " outputs ",
+    ] {
+        if let Some(position) = lower.find(marker) {
+            let program = prompt[..position].to_string();
+            let output = prompt[position + marker.len()..]
+                .trim()
+                .trim_end_matches(['?', '.', '!'])
+                .trim()
+                .trim_matches(['"', '\''])
+                .trim();
+            if !output.is_empty() {
+                return (program, Some(output.to_string()));
+            }
+        }
+    }
+    (prompt.to_string(), None)
+}
+
+fn is_print_line(line: &str) -> bool {
+    [
+        "println!",
+        "print!",
+        "puts",
+        "printf",
+        "console.log",
+        "echo",
+    ]
+    .iter()
+    .any(|needle| line.contains(needle))
+}
+
+fn replace_first_literal(line: &str, output: &str) -> Option<String> {
+    let quote_index = line.find(['"', '\''])?;
+    let quote = line.as_bytes()[quote_index] as char;
+    let rest = &line[quote_index + 1..];
+    let end = rest.find(quote)?;
+    let escaped = output
+        .replace('\\', "\\\\")
+        .replace(quote, &format!("\\{quote}"));
+    Some(format!(
+        "{}{}{}",
+        &line[..=quote_index],
+        escaped,
+        &rest[end..]
+    ))
+}
+
+/// Replace the first print literal with the requested output.
+fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
+    let Some(output) = output else {
+        return code.to_vec();
+    };
+    let mut result = Vec::new();
+    let mut replaced = false;
+    for line in code {
+        if !replaced
+            && is_print_line(line)
+            && let Some(new_line) = replace_first_literal(line, output)
+        {
+            result.push(new_line);
+            replaced = true;
+            continue;
+        }
+        result.push(line.clone());
+    }
+    result
+}
+
+/// Find an attested `Filename: ...` code block whose local context matches the
+/// prompt content words, plus the commands the page shows after it.
 fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
-    let tokens = code_tokens(prompt);
+    let (program, output) = split_output_clause(prompt);
+    let tokens = code_tokens(&program);
     if tokens.len() < 2 {
         return None;
     }
@@ -293,14 +375,24 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
             if code.is_empty() {
                 continue;
             }
-            let lower = page.text.to_ascii_lowercase();
+            // Score the code block itself, not the surrounding prose: an
+            // unrelated Cargo.toml must not win because the chapter mentions
+            // the same words.
+            let code_words: std::collections::BTreeSet<String> = code
+                .join(" ")
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| word.len() >= 3)
+                .map(str::to_string)
+                .collect();
             let score = tokens
                 .iter()
-                .filter(|token| lower.contains(token.as_str()))
+                .filter(|token| code_words.contains(*token))
                 .count();
             if score < 2 {
                 continue;
             }
+            let code = substitute_output(&code, output.as_deref());
             let stem = file.split('.').next().unwrap_or(file);
             let mut commands = Vec::new();
             for line in lines.iter().skip(index + 1) {
@@ -970,6 +1062,35 @@ mod tests {
         assert!(steps[0].command.contains("Hello, world!"));
         assert!(steps[0].command.contains("rustc main.rs"));
         assert!(steps[0].command.contains("./main"));
+    }
+
+    #[test]
+    fn selects_the_matching_block_and_rewrites_its_output() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let pages = vec![
+            Page {
+                number: 22,
+                text: "Filename: Cargo.toml\n[package]\nname = \"guessing_game\"\nListing 2-1: Cargo manifest\n".to_string(),
+            },
+            Page {
+                number: 13,
+                text: "Filename: main.rs\nfn main() {\nprintln!(\"Hello, world!\");\n}\nListing 1-1: A program that prints Hello, world!\n$ rustc main.rs\n$ ./main\n".to_string(),
+            },
+        ];
+        let steps = plan(
+            "make a hello world rust file that says hello cat",
+            &root,
+            &pages,
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert!(steps[0].command.contains("cat > main.rs"), "{:?}", steps[0]);
+        assert!(
+            steps[0].command.contains("println!(\"hello cat\");"),
+            "{:?}",
+            steps[0]
+        );
+        assert!(!steps[0].command.contains("Cargo.toml"), "{:?}", steps[0]);
     }
 
     #[test]

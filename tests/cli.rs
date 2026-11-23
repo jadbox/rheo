@@ -454,6 +454,42 @@ fn plugins_command_lists_default_static_plugins() {
 }
 
 #[test]
+fn agent_rewrites_code_example_output() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-output-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let lib = dir.join("lib");
+    fs::create_dir_all(&lib).expect("agent code output lib");
+    fs::write(
+        lib.join("rust.md"),
+        "Filename: Cargo.toml\n[package]\nname = \"guessing_game\"\nListing 2-1: Cargo manifest\n\nFilename: main.rs\nfn main() {\nprintln!(\"Hello, world!\");\n}\nListing 1-1: A program that prints Hello, world!\n$ rustc main.rs\n$ ./main\n",
+    )
+    .expect("rust example");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "How do I make a hello world rust file that says hello cat?",
+            "--root",
+        ])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("agent code output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("main.rs"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("println!(\"hello cat\");"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stdout.contains("Cargo.toml"), "{stdout}{stderr}");
+    assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_plans_from_a_library_code_example() {
     let dir = root()
         .join("tmpagent")

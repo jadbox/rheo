@@ -68,7 +68,7 @@ document’s attested `Filename:` block: write the code, then run the page’s
 commands, with a page basis and approval. No prompt-specific template.
 
 - [x] `plugin-bash` extractor, agent detection, library basis for plain files,
-      synthetic CLI test, 27 CLI tests.
+      block-only scoring, output-clause printing substitution, 28 CLI tests.
 
 ## P1.19 Dynamic `--help` fallback (`0108`)
 
