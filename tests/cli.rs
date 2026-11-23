@@ -425,18 +425,19 @@ fn agent_plugin_plans_sequences_without_a_flag() {
     assert!(ls_out.contains("1. ls --sort=name"), "{ls_out}");
     assert!(ls_out.contains("hello.txt"), "{ls_out}");
 
+    // An unattested modifier is not a hard error: BashHelp lists the closest
+    // options from the command's own help, and never invents a flag.
     let ls_bad = Command::new(binary())
-        .args(["-p", "run ls sorted by unicorn", "--yes", "--root"])
+        .args(["-p", "run ls sorted by unicorn", "--root"])
         .arg(&dir)
         .env("RHEO_LIBRARY_DIR", &lib)
         .output()
         .expect("agent ls bad");
-    assert_eq!(ls_bad.status.code(), Some(3));
-    assert!(
-        String::from_utf8_lossy(&ls_bad.stderr).contains("no attested flag"),
-        "{}",
-        String::from_utf8_lossy(&ls_bad.stderr)
-    );
+    let ls_bad_out = String::from_utf8_lossy(&ls_bad.stdout);
+    let ls_bad_err = String::from_utf8_lossy(&ls_bad.stderr);
+    assert_eq!(ls_bad.status.code(), Some(0), "{ls_bad_out}{ls_bad_err}");
+    assert!(ls_bad_out.contains("ls "), "{ls_bad_out}{ls_bad_err}");
+    assert!(!ls_bad_err.contains("no attested flag"), "{ls_bad_err}");
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -450,6 +451,30 @@ fn plugins_command_lists_default_static_plugins() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("calc, math-lp, agent"), "{stdout}");
+}
+
+#[test]
+fn agent_sorts_ls_by_creation_date() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-ls-date-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("agent ls date root");
+    let output = Command::new(binary())
+        .args(["-p", "Run ls to sort by date created?", "--root"])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", dir.join("lib"))
+        .output()
+        .expect("agent ls date");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stdout.contains("ls "), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("--sort") || stdout.contains("-t") || stdout.contains("--time"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stderr.contains("no attested flag"), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -394,10 +394,15 @@ fn compile_command_help_clause(
             "no attested flag or subcommand in `{source}` for `{modifier}`"
         ));
     }
-    let (flag, quote) = &matched[0];
+    let flags = matched
+        .iter()
+        .map(|(flag, _)| flag.clone())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let quote = matched[0].1.clone();
     Ok(Some(Step {
-        command: format!("{cmd} {flag}"),
-        basis: Some((source, quote.clone())),
+        command: format!("{cmd} {flags}"),
+        basis: Some((source, quote)),
         checks: Vec::new(),
     }))
 }

@@ -296,6 +296,9 @@ impl CliPlugin for AgentPlugin {
         let cmd = cmd_help::detect_command(ctx.question)?;
         let help = cmd_help::fetch(&cmd)?;
         let mut matches = cmd_help::match_options(&help, ctx.question);
+        if matches.is_empty() {
+            matches = cmd_help::match_options_partial(&help, ctx.question, 5);
+        }
         if matches.is_empty()
             && let Some(subcommand) = cmd_help::match_subcommand(&help, ctx.question)
         {
@@ -306,7 +309,7 @@ impl CliPlugin for AgentPlugin {
         }
         let lines = matches
             .into_iter()
-            .take(3)
+            .take(5)
             .map(|(flag, quote)| (format!("{cmd} {flag}"), quote))
             .collect();
         Some(FallbackOutput {

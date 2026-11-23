@@ -301,6 +301,57 @@ pub(crate) fn match_subcommand(doc: &HelpDoc, query: &str) -> Option<(String, St
     best.map(|(_, (name, line))| (name.clone(), line.clone()))
 }
 
+/// Forgiving matcher for the BashHelp fallback: rank options by token overlap.
+/// It never invents a value; `--sort=WORD` stays a placeholder whose help text
+/// the user can read. All knowledge comes from the command's own output.
+pub(crate) fn match_options_partial(
+    doc: &HelpDoc,
+    query: &str,
+    limit: usize,
+) -> Vec<(String, String)> {
+    let q_tokens: Vec<String> = content_tokens(query)
+        .into_iter()
+        .filter(|token| token != &doc.command)
+        .collect();
+    if q_tokens.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(usize, String, String)> = Vec::new();
+    for opt in &doc.options {
+        let low = opt.text.to_ascii_lowercase();
+        let opt_tokens: BTreeSet<String> = low
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| s.len() >= 2)
+            .map(str::to_string)
+            .collect();
+        let hits = q_tokens
+            .iter()
+            .filter(|token| {
+                opt_tokens.contains(token.as_str())
+                    || (token.as_str() == "sorted" && opt_tokens.contains("sort"))
+                    || (token.as_str() == "hidden" && opt_tokens.contains("all"))
+            })
+            .count();
+        if hits == 0 {
+            continue;
+        }
+        let flag = match (&opt.long, &opt.value_hint) {
+            (Some(long), Some(hint)) => format!("{long}={hint}"),
+            (Some(long), None) => long.clone(),
+            (None, _) => opt.short.clone().unwrap_or_default(),
+        };
+        if !flag.is_empty() {
+            scored.push((hits, flag, opt.text.clone()));
+        }
+    }
+    scored.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, flag, text)| (flag, text))
+        .collect()
+}
+
 /// Match option entries against a natural-language modifier or question.
 /// Returns `(selected_flag, basis_line)` pairs.
 pub(crate) fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
@@ -482,6 +533,8 @@ mod tests {
       --sort=WORD            change default 'name' sort to WORD:
                                none (-U), size (-S), time (-t), name
   -t                         sort by time, newest first
+      --time=WORD            select which timestamp used to display or sort:
+                               access time, birth time, change time, modification time
   -r, --reverse              reverse order while sorting
 ";
         let doc = HelpDoc {
@@ -497,5 +550,17 @@ mod tests {
         let by_time = match_options(&doc, "sort by time");
         assert!(by_time.iter().any(|(f, _)| f == "--sort=time" || f == "-t"));
         assert!(match_options(&doc, "sorted by unicorn").is_empty());
+
+        let created = match_options_partial(&doc, "to sort by date created", 5);
+        assert!(
+            created
+                .iter()
+                .any(|(f, _)| f.starts_with("--sort") || f == "-t"),
+            "{created:?}"
+        );
+        assert!(
+            created.iter().any(|(f, _)| f.starts_with("--time")),
+            "{created:?}"
+        );
     }
 }

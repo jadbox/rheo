@@ -12,7 +12,10 @@ grammar (`printf`, `cat`, `mv`, `--help` lookup, `bwrap` execution). Only the
    clause grammar, sandbox execution, and the attested command catalog home.
 2. **`--help` resolves flags and subcommands.** A modifier such as `compile`
    matches the `build` description (`Compile the current package`) and plans
-   `cargo build`; the lookup is cited (`cargo --help`).
+   `cargo build`; the lookup is cited (`cargo --help`). If a `run <cmd>` step
+   remains unresolved, the driver prints the closest options from the command's
+   own help (token overlap, up to five). It never invents a value: `--sort=WORD`
+   stays a placeholder whose choices the user can read.
 3. **`rheo-reason` is domain-free.** `pub mod action` is removed; the engine no
    longer knows bash, `printf`, `mv`, or `bwrap`.
 4. **The plugin hook is the seam.** `CliPlugin::plan_action(&ActionContext)`
@@ -30,7 +33,8 @@ grammar (`printf`, `cat`, `mv`, `--help` lookup, `bwrap` execution). Only the
 | check | result |
 |---|---|
 | `cargo test -p plugin-bash` | 4 passed: multi-step, payload tail, create-then-rename, path refusal |
-| `cargo test --test cli` | 24 passed, including the rename prompt |
+| `cargo test --test cli` | 26 passed, including the rename prompt and the dynamic `ls` fallback |
+| `Run ls to sort by date created?` | BashHelp lists `--sort=WORD`, `--time=WORD` (birth time), no hard-coded value or error |
 | `cargo test --workspace` | passed |
 | clippy | 0 warnings |
 

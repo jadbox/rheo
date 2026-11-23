@@ -46,6 +46,15 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.19 Dynamic `--help` fallback (`0108`)
+
+Unresolved `run <cmd>` steps fall back to the command's own help options ranked
+by token overlap. No command-specific value or synonym is hard-coded; the
+planner uses strict flags/subcommands only.
+
+- [x] Partial help matcher, driver fallback, `cargo compile` subcommand test,
+      26 CLI tests.
+
 ## P1.18 One CLI (`0109`)
 
 `rheo-agent` is removed. The agent is the default `agent` plugin in

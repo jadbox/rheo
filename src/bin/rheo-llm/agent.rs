@@ -6,7 +6,7 @@
 //! human approval and reporting surface.
 
 use crate::ask;
-use crate::plugin_host::{ActionContext, CliRegistry};
+use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
 use plugin_bash::{self, Step};
 use rheo_reason::json::Json;
 use std::io::{self, BufRead, Write};
@@ -86,13 +86,26 @@ pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
         pages: &pages,
         help: &help,
     };
-    let Some(plan) = registry.plan_action(&ctx) else {
-        return Ok(None);
+    let steps = match registry.plan_action(&ctx) {
+        None => return Ok(None),
+        Some(Ok(steps)) if !steps.is_empty() => steps,
+        Some(Ok(_)) => return Ok(None),
+        Some(Err(error)) => {
+            // The planner could not resolve a help step; let the BashHelp
+            // fallback answer with cited options rather than a hard error.
+            if let Some(fallback) = registry.resolve_fallback(&FallbackContext {
+                question: &request.prompt,
+                suggest: false,
+            }) {
+                eprintln!("help: {}", fallback.source);
+                for (line, quote) in fallback.lines {
+                    println!("  {line} — {quote}");
+                }
+                return Ok(Some(ExitCode::SUCCESS));
+            }
+            return Err(error);
+        }
     };
-    let steps = plan?;
-    if steps.is_empty() {
-        return Ok(None);
-    }
     run_plan(&request, &root, &steps)
 }
 
