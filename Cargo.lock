@@ -366,6 +366,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-bash"
+version = "0.1.0"
+
+[[package]]
 name = "plugin-calc"
 version = "0.1.0"
 dependencies = [
@@ -461,6 +465,7 @@ dependencies = [
 name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
+ "plugin-bash",
  "plugin-calc",
  "plugin-lp",
  "rheo-algebra",

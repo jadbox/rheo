@@ -46,6 +46,14 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.17 `plugin-bash` (`0108`)
+
+The bash grammar, `bwrap` executor, and attested-catalog home are in
+`crates/plugin-bash`; `rheo-reason` no longer exposes an `action` module.
+`AgentPlugin` uses the existing `plan_action` hook.
+
+- [x] `plugin-bash` crate, core `action` removal, bin imports, 4 crate tests.
+
 ## P1.16 `plugin-calc` before `plugin-lp` (`0107`)
 
 Basic arithmetic/unit conversion is `plugin-calc`, registered before the LP

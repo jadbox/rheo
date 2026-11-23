@@ -7,7 +7,7 @@
 
 use crate::ask;
 use crate::plugin_host::{ActionContext, CliRegistry};
-use rheo_reason::action::{self, Step};
+use plugin_bash::{self, Step};
 use rheo_reason::json::Json;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -66,12 +66,12 @@ pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
         }
         None => None,
     };
-    let pages: Vec<action::Page> = doc_text
+    let pages: Vec<plugin_bash::Page> = doc_text
         .as_deref()
         .map(|text| {
             ask::parse_pages(text)
                 .into_iter()
-                .map(|page| action::Page {
+                .map(|page| plugin_bash::Page {
                     number: page.number,
                     text: page.text,
                 })
@@ -243,7 +243,7 @@ fn run_plan(request: &Request, root: &Path, steps: &[Step]) -> Result<Option<Exi
         }
     }
 
-    let execution = action::execute(root, steps)?;
+    let execution = plugin_bash::execute(root, steps)?;
     if request.json {
         let checks: Vec<Json> = execution
             .checks
@@ -306,7 +306,10 @@ fn print_plan(steps: &[Step]) {
             println!("     {line}");
         }
         if let Some((source, quote)) = &step.basis {
-            println!("     basis: {source} — {}", action::compact_quote(quote));
+            println!(
+                "     basis: {source} — {}",
+                plugin_bash::compact_quote(quote)
+            );
         }
     }
 }

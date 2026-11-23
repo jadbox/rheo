@@ -6,8 +6,8 @@
 //! lookup, and action planning/execution (`agent`).
 
 use crate::cmd_help;
+use plugin_bash::{self, Step};
 use plugin_lp::Answer;
-use rheo_reason::action::{self, Step};
 use rheo_reason::json::Json;
 use std::path::Path;
 
@@ -36,8 +36,8 @@ pub(crate) struct PreOutput {
 pub(crate) struct ActionContext<'a> {
     pub(crate) prompt: &'a str,
     pub(crate) root: &'a Path,
-    pub(crate) pages: &'a [action::Page],
-    pub(crate) help: &'a action::HelpLookup<'a>,
+    pub(crate) pages: &'a [plugin_bash::Page],
+    pub(crate) help: &'a plugin_bash::HelpLookup<'a>,
 }
 
 pub(crate) trait CliPlugin: Send + Sync {
@@ -329,7 +329,7 @@ impl CliPlugin for AgentPlugin {
         if !looks_actionable(&prompt) {
             return None;
         }
-        Some(action::plan(&prompt, ctx.root, ctx.pages, ctx.help))
+        Some(plugin_bash::plan(&prompt, ctx.root, ctx.pages, ctx.help))
     }
 }
 
@@ -422,7 +422,7 @@ fn looks_actionable(prompt: &str) -> bool {
         .or_else(|| lower.strip_prefix("execute "))
     {
         let command = rest.split_whitespace().next().unwrap_or("");
-        return !command.is_empty() && action::command_on_path(command);
+        return !command.is_empty() && plugin_bash::command_on_path(command);
     }
     const ACTIONS: &[&str] = &[
         "cd ",
