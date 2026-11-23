@@ -29,6 +29,7 @@ pub type HelpLookup<'a> = dyn Fn(&str, &str) -> Option<(String, Vec<(String, Str
 pub enum Check {
     DirExists(PathBuf),
     FileContains { path: PathBuf, text: Option<String> },
+    FileAbsent(PathBuf),
     Cwd(PathBuf),
 }
 
@@ -63,28 +64,40 @@ pub fn plan(
 ) -> Result<Vec<Step>, String> {
     let mut steps = Vec::new();
     let mut cwd = root.to_path_buf();
+    let mut last_file: Option<PathBuf> = None;
+    let mut last_cwd: Option<PathBuf> = None;
     for clause in split_clauses(prompt) {
-        steps.push(compile_clause(&clause, root, &mut cwd, pages, help)?);
+        steps.push(compile_clause(
+            &clause,
+            root,
+            &mut cwd,
+            &mut last_file,
+            &mut last_cwd,
+            pages,
+            help,
+        )?);
     }
     Ok(steps)
 }
 
-/// Run the planned steps in one sandboxed shell, then verify postconditions.
+/// Run each step in the sandbox and verify its postconditions immediately, so
+/// a later rename does not invalidate an earlier file check.
 pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
-    let script = steps
-        .iter()
-        .map(|step| step.command.as_str())
-        .collect::<Vec<_>>()
-        .join(" && ");
-    let output = run_sandboxed(root, &script)?;
-    let exit = output.status.code().unwrap_or(1);
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-
-    let mut verified = exit == 0;
     let mut cwd = root.to_path_buf();
+    let mut exit = 0;
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    let mut verified = true;
     let mut checks = Vec::new();
     for step in steps {
+        let output = run_sandboxed(root, &cwd, &step.command)?;
+        exit = output.status.code().unwrap_or(1);
+        append_output(&mut stdout, &output.stdout);
+        append_output(&mut stderr, &output.stderr);
+        if exit != 0 {
+            verified = false;
+            break;
+        }
         for check in &step.checks {
             let ok = match check {
                 Check::DirExists(rel) => cwd.join(rel).is_dir(),
@@ -97,6 +110,7 @@ pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
                         None => full.is_file(),
                     }
                 }
+                Check::FileAbsent(rel) => !cwd.join(rel).exists(),
                 Check::Cwd(rel) => {
                     let next = cwd.join(rel);
                     if next.is_dir() {
@@ -112,6 +126,12 @@ pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
                 label: describe_check(check),
                 ok,
             });
+            if !ok {
+                break;
+            }
+        }
+        if !verified {
+            break;
         }
     }
     Ok(Execution {
@@ -121,6 +141,18 @@ pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
         checks,
         verified,
     })
+}
+
+fn append_output(buffer: &mut String, bytes: &[u8]) {
+    let text = String::from_utf8_lossy(bytes);
+    let text = text.trim_end();
+    if text.is_empty() {
+        return;
+    }
+    if !buffer.is_empty() {
+        buffer.push('\n');
+    }
+    buffer.push_str(text);
 }
 
 /// Short, single-line description of a check for the approval report.
@@ -159,6 +191,10 @@ fn split_clauses(prompt: &str) -> Vec<String> {
         let rest = &prompt[byte_at..];
         let sep = if rest.starts_with("; ") {
             Some(2)
+        } else if rest.to_ascii_lowercase().starts_with(" and then ") {
+            Some(10)
+        } else if rest.to_ascii_lowercase().starts_with(", then ") {
+            Some(7)
         } else if rest.to_ascii_lowercase().starts_with(" and ") {
             Some(5)
         } else if rest.to_ascii_lowercase().starts_with(" then ") {
@@ -192,6 +228,8 @@ fn compile_clause(
     clause: &str,
     root: &Path,
     cwd: &mut PathBuf,
+    last_file: &mut Option<PathBuf>,
+    last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
     help: &HelpLookup<'_>,
 ) -> Result<Step, String> {
@@ -224,7 +262,42 @@ fn compile_clause(
         });
     }
 
-    // 3. Create/write/append file: `create a file named <name> with [the] text "<body>"`
+    // 3. Rename/move a file: `rename the file as <name>`, `rename <src> to <dst>`, `mv <src> <dst>`
+    if let Some((src_raw, dst_raw)) = strip_rename_clause(clause, &lower) {
+        let src_rel = match src_raw {
+            Some(raw) => safe_rel_path(&raw, root, cwd)?,
+            None => {
+                let last = last_file
+                    .clone()
+                    .ok_or_else(|| "rename needs a source file; name it explicitly".to_string())?;
+                if last_cwd.as_deref() != Some(cwd.as_path()) {
+                    return Err(
+                        "rename source is not in the current directory; name it explicitly"
+                            .to_string(),
+                    );
+                }
+                last
+            }
+        };
+        let dst_rel = safe_rel_path(&dst_raw, root, cwd)?;
+        *last_file = Some(dst_rel.clone());
+        *last_cwd = Some(cwd.clone());
+        let src = shell_quote(&src_rel.display().to_string());
+        let dst = shell_quote(&dst_rel.display().to_string());
+        return Ok(Step {
+            command: format!("mv {src} {dst}"),
+            basis: find_basis(pages, &["mv ", "rename", "move"]),
+            checks: vec![
+                Check::FileContains {
+                    path: dst_rel,
+                    text: None,
+                },
+                Check::FileAbsent(src_rel),
+            ],
+        });
+    }
+
+    // 4. Create/write/append file: `create a file named <name> with [the] text "<body>"`
     if let Some((file_raw, body, append)) = strip_file_clause(clause, &lower) {
         let rel = safe_rel_path(&file_raw, root, cwd)?;
         let quoted = shell_quote(&rel.display().to_string());
@@ -250,6 +323,8 @@ fn compile_clause(
             ),
             None => (format!("touch {quoted}"), TOUCH_NEEDLES),
         };
+        *last_file = Some(rel.clone());
+        *last_cwd = Some(cwd.clone());
         return Ok(Step {
             command,
             basis: find_basis(pages, needles),
@@ -260,14 +335,14 @@ fn compile_clause(
         });
     }
 
-    // 4. Linux command with `--help` / `man` flag lookup:
+    // 5. Linux command with `--help` / `man` flag lookup:
     //    `run ls sorted by name`, `list files sorted by size`, `run du human readable`
     if let Some(step) = compile_command_help_clause(clause, &lower, pages, help)? {
         return Ok(step);
     }
 
     Err(format!(
-        "unsupported action step `{clause}` (supports folder creation, file create/write/append, cd, and `run <cmd> ...`)"
+        "unsupported action step `{clause}` (supports folder creation, file create/write/append, rename/mv, cd, and `run <cmd> ...`)"
     ))
 }
 
@@ -397,6 +472,35 @@ fn strip_mkdir_clause(raw: &str, lower: &str) -> Option<String> {
     ] {
         if lower.starts_with(prefix) {
             return clean_name_token(trimmed_raw[prefix.len()..].trim());
+        }
+    }
+    None
+}
+
+fn strip_rename_clause(raw: &str, lower: &str) -> Option<(Option<String>, String)> {
+    let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
+    for prefix in [
+        "rename the file as ",
+        "rename the file to ",
+        "rename it as ",
+        "rename it to ",
+    ] {
+        if lower.starts_with(prefix) {
+            return clean_name_token(trimmed[prefix.len()..].trim()).map(|dst| (None, dst));
+        }
+    }
+    for prefix in ["rename the file ", "rename file ", "rename ", "mv "] {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim();
+            for separator in [" to ", " as ", " -> "] {
+                if let Some((src, dst)) = rest.split_once(separator) {
+                    return Some((Some(clean_name_token(src)?), clean_name_token(dst)?));
+                }
+            }
+            let mut parts = rest.split_whitespace();
+            let src = parts.next()?;
+            let dst = parts.next()?;
+            return Some((Some(clean_name_token(src)?), clean_name_token(dst)?));
         }
     }
     None
@@ -579,11 +683,12 @@ fn describe_check(check: &Check) -> String {
             text: Some(_),
         } => format!("file {} (content)", path.display()),
         Check::FileContains { path, text: None } => format!("file {}", path.display()),
+        Check::FileAbsent(path) => format!("absent {}", path.display()),
         Check::Cwd(path) => format!("cwd {}", path.display()),
     }
 }
 
-fn run_sandboxed(root: &Path, script: &str) -> Result<std::process::Output, String> {
+fn run_sandboxed(root: &Path, cwd: &Path, script: &str) -> Result<std::process::Output, String> {
     let bwrap = Path::new("/usr/bin/bwrap");
     if bwrap.is_file() {
         let mut cmd = Command::new(bwrap);
@@ -601,13 +706,13 @@ fn run_sandboxed(root: &Path, script: &str) -> Result<std::process::Output, Stri
             .arg(root)
             .args(["--setenv", "LANG", "C.UTF-8"])
             .arg("--chdir")
-            .arg(root)
+            .arg(cwd)
             .args(["bash", "-c", script]);
         return cmd.output().map_err(|error| format!("bwrap: {error}"));
     }
     Command::new("bash")
         .args(["-c", script])
-        .current_dir(root)
+        .current_dir(cwd)
         .output()
         .map_err(|error| format!("bash: {error}"))
 }
@@ -642,6 +747,22 @@ mod tests {
         )
         .expect("plan");
         assert_eq!(steps[0].command, "printf '%s\\n' 'cat' > test.txt");
+    }
+
+    #[test]
+    fn plans_create_then_rename() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let steps = plan(
+            "make a file test.txt with cat in it and then rename the file as hello.txt",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].command, "printf '%s\\n' 'cat' > test.txt");
+        assert_eq!(steps[1].command, "mv test.txt hello.txt");
+        assert!(matches!(steps[1].checks[1], Check::FileAbsent(_)));
     }
 
     #[test]
