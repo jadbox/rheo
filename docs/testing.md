@@ -106,7 +106,7 @@ Minimum set:
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `tests/cli.rs` (agent plugin) | Plan/approval/execution/refusal via `rheo`; bash grammar/executor in `crates/plugin-bash`. |
+| `tests/cli.rs` (agent plugin) | Plan/approval/execution/refusal via `rheo`; bash grammar/executor in `crates/plugin-bash`; post-edit `cargo check`, rustc-suggestion repair, import repair, no-fix failure, and `--no-verify`. |
 | `crates/plugin-lsp/tests/live.rs` | Real rust-analyzer: symbols, hover signature/docs, workspace rename, apply, `cargo check`, formatting, literal function location, create/replace/remove, completion-based API discovery and a composed write call. Skips when the server is absent; `RHEO_REQUIRE_INPUTS=1` turns the skip into a failure. |
 | `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |

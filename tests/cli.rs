@@ -683,6 +683,73 @@ fn agent_lsp_mutates_functions() {
 }
 
 #[test]
+fn agent_repairs_compiler_errors() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let dir = rust_project("repair");
+    let prompt = "replace the function add in src/lib.rs with \"pub fn add(a: i32, b: i32) -> i32 { let total = 0; total += a; total }\"";
+    let output = Command::new(binary())
+        .args(["-p", prompt, "--yes", "--root"])
+        .arg(&dir)
+        .output()
+        .expect("compiler repair");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("verify: cargo check: 1 error"), "{stdout}");
+    assert!(stdout.contains("repair:"), "{stdout}");
+    assert!(stdout.contains("verify: cargo check: ok"), "{stdout}");
+    let lib = fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("let mut total"), "{lib}");
+
+    let no_verify = rust_project("no-verify");
+    let output = Command::new(binary())
+        .args(["-p", prompt, "--yes", "--no-verify", "--root"])
+        .arg(&no_verify)
+        .output()
+        .expect("no verify");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(!stdout.contains("verify:"), "{stdout}");
+    let lib = fs::read_to_string(no_verify.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("let total = 0"), "{lib}");
+    assert!(!lib.contains("let mut total"), "{lib}");
+
+    let import = rust_project("import-repair");
+    let import_prompt = "replace the function add in src/lib.rs with 'pub fn add(a: i32, b: i32) -> i32 { let _ = fs::write(\"x\", \"y\"); a + b }'";
+    let output = Command::new(binary())
+        .args(["-p", import_prompt, "--yes", "--root"])
+        .arg(&import)
+        .output()
+        .expect("import repair");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("error[E0433]"), "{stdout}");
+    assert!(stdout.contains("verify: cargo check: ok"), "{stdout}");
+    let lib = fs::read_to_string(import.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("use std::fs;"), "{lib}");
+    assert!(lib.contains("fs::write(\"x\", \"y\")"), "{lib}");
+
+    let stuck = rust_project("stuck");
+    let stuck_prompt = "replace the function add in src/lib.rs with 'pub fn add(a: i32, b: i32) -> i32 { 1 + true }'";
+    let output = Command::new(binary())
+        .args(["-p", stuck_prompt, "--yes", "--root"])
+        .arg(&stuck)
+        .output()
+        .expect("stuck repair");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("no compiler-suggested fix"), "{stdout}");
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&no_verify);
+    let _ = fs::remove_dir_all(&import);
+    let _ = fs::remove_dir_all(&stuck);
+}
+
+#[test]
 fn agent_lsp_discovers_and_uses_a_write_api() {
     if !require_rust_analyzer() {
         return;

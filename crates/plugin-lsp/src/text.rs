@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Position {
     pub line: u32,
     pub character: u32,
@@ -112,6 +112,30 @@ pub fn apply_edits(text: &str, edits: &[TextEdit]) -> Result<String, String> {
     Ok(out)
 }
 
+/// LSP position for a byte offset (UTF-16 column).
+pub fn position_of(text: &str, offset: usize) -> Position {
+    let offset = offset.min(text.len());
+    let mut line = 0u32;
+    let mut line_start = 0usize;
+    for (index, ch) in text.char_indices() {
+        if index >= offset {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            line_start = index + 1;
+        }
+    }
+    let column = text[line_start..offset]
+        .chars()
+        .map(|ch| ch.len_utf16() as u32)
+        .sum();
+    Position {
+        line,
+        character: column,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,6 +160,39 @@ mod tests {
                 }
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn maps_byte_offsets_to_positions() {
+        let text = "a\nbb\nccc";
+        assert_eq!(
+            position_of(text, 0),
+            Position {
+                line: 0,
+                character: 0
+            }
+        );
+        assert_eq!(
+            position_of(text, 2),
+            Position {
+                line: 1,
+                character: 0
+            }
+        );
+        assert_eq!(
+            position_of(text, 3),
+            Position {
+                line: 1,
+                character: 1
+            }
+        );
+        assert_eq!(
+            position_of(text, 5),
+            Position {
+                line: 2,
+                character: 0
+            }
         );
     }
 

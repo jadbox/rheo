@@ -46,6 +46,19 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.25 Post-edit compiler gate (`0117`)
+
+After a code edit, run `cargo check --message-format=json`; turn rustc's
+machine-applicable and help-span suggestions into a previewed repair plan,
+bounded to two rounds. No applicable fix stops with the errors.
+
+- [x] JSON diagnostic parser, byte-to-UTF-16 spans, per-file repair edits,
+      approval/`--yes`, E0384 `mut`, E0433 `use std::fs;`, no-fix exit 1,
+      `--no-verify`, JSON verification; 32 binary and 36 CLI tests.
+
+**Falsifier:** a failed check exits 0; a non-machine suggestion is applied
+without preview; more than two rounds; a warning fails the gate.
+
 ## P1.24 Concise answer block (`0116`)
 
 Text answers open with `answer:` before the detailed ledger projection: one

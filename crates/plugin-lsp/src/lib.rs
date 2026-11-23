@@ -16,7 +16,7 @@ pub use api::{ApiCandidate, discover_api};
 pub use client::{FUNCTION, METHOD, Session, Symbol, kind_name};
 pub use search::{FunctionMatch, Located, find_functions};
 use std::path::{Path, PathBuf};
-pub use text::{FileEdit, Position, Range, TextEdit};
+pub use text::{FileEdit, Position, Range, TextEdit, position_of};
 
 /// A read-only result: symbol lists, definitions, or formatting status.
 #[derive(Debug, Clone)]
@@ -242,6 +242,11 @@ pub fn apply_many(root: &Path, steps: &[&EditStep]) -> Result<Applied, String> {
         edits += count;
     }
     Ok(Applied { files, edits })
+}
+
+/// Build a previewable file edit from arbitrary text edits.
+pub fn make_file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
+    client::file_edit(path, edits)
 }
 
 fn stage_atomic(path: &Path, text: &str) -> Result<PathBuf, String> {

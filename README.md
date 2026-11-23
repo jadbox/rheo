@@ -322,6 +322,10 @@ rheo-llm -p "find an API to write a file"           discover an API and its impo
 rheo-llm -p "make save_report write the report to \"out.txt\" in src/lib.rs"
 ```
 
+Code edits run `cargo check` afterward; machine-applicable compiler
+suggestions become a previewed repair plan (at most two rounds). `--no-verify`
+skips the gate.
+
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
 `--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`, and
 `--discover`. `./rheo` is the short alias for `./rheo-llm`.

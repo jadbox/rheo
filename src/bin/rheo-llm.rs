@@ -28,6 +28,8 @@ mod library;
 mod plugin_host;
 #[path = "../../plugins.rs"]
 mod plugins;
+#[path = "rheo-llm/repair.rs"]
+mod repair;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
@@ -1623,6 +1625,7 @@ Options:
   --as-of <span> answer at a discourse span
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output; ask emits status, reason, and rows
+  --no-verify    skip the post-edit `cargo check` gate
   --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
   --proof        include rendered proofs in JSON output
   --say          emit a cited sentence from a proven atom

@@ -1943,6 +1943,11 @@ The planner is a clause compiler, not a language model (decision `0112`):
 8. **Filename targets are operands, not documents.** A recognized action never
    lets an in-prompt path hijack the basis document (`append "x" to notes.txt`
    does not read `notes.txt`).
+9. **Edits are checked by the compiler (decision `0117`).** A plan with a code
+   edit runs `cargo check --message-format=json` in the sandbox. rustc's
+   machine-applicable spans and `help` children become a previewed repair plan;
+   at most two rounds, each re-checked. No applicable fix stops the plan with
+   the errors. `--no-verify` skips the gate; warnings never fail it.
 
 Falsifiers for this layer: a prompt-specific flag table; a plan step that
 contains two commands; a basis with no attested page or help line; a file

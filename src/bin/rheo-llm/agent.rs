@@ -21,6 +21,7 @@ struct Request {
     cache_dir: Option<String>,
     refresh: bool,
     top: usize,
+    verify: bool,
 }
 
 /// The prompt text from an invocation, when it can be parsed. Pre-ledger
@@ -135,6 +136,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     let mut cache_dir: Option<String> = None;
     let mut refresh = false;
     let mut top = 5usize;
+    let mut verify = true;
 
     let mut index = 0usize;
     while index < args.len() {
@@ -149,6 +151,10 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
             }
             "--refresh" => {
                 refresh = true;
+                index += 1;
+            }
+            "--no-verify" | "--no-check" => {
+                verify = false;
                 index += 1;
             }
             "--top" => {
@@ -242,6 +248,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
         cache_dir,
         refresh,
         top,
+        verify,
     }))
 }
 
@@ -349,6 +356,28 @@ fn run_plan(
         flush_edits(root, &mut pending, &mut edits, &mut executor);
     }
 
+    let mut verification = VerifyOutcome::skipped();
+    if request.verify
+        && executor.verified
+        && steps.iter().any(|step| matches!(step, PlanStep::Edit(_)))
+        && root.join("Cargo.toml").is_file()
+    {
+        match verify_and_repair(request, root) {
+            Ok(outcome) => {
+                edits.extend(outcome.applied.clone());
+                if !outcome.ok {
+                    executor.verified = false;
+                    executor.exit = 1;
+                }
+                verification = outcome;
+            }
+            Err(error) => {
+                executor.verified = false;
+                executor.stderr = error;
+            }
+        }
+    }
+
     if request.json {
         let checks: Vec<Json> = executor
             .checks
@@ -385,6 +414,7 @@ fn run_plan(
                 ("steps", steps_json(steps)),
                 ("checks", Json::array(checks)),
                 ("edits", Json::array(edited)),
+                ("verification", verification.json()),
             ])
             .render()
         );
@@ -404,6 +434,7 @@ fn run_plan(
                 );
             }
         }
+        verification.print();
         println!("exit: {}", executor.exit);
         for check in &executor.checks {
             println!(
@@ -462,7 +493,11 @@ fn print_located(located: &plugin_lsp::Located) {
 }
 
 fn print_plan(steps: &[PlanStep]) {
-    println!("plan:");
+    print_plan_named("plan", steps);
+}
+
+fn print_plan_named(title: &str, steps: &[PlanStep]) {
+    println!("{title}:");
     for (index, step) in steps.iter().enumerate() {
         match step {
             PlanStep::Shell(step) => {
@@ -700,5 +735,179 @@ fn basis_json(basis: Option<&(String, String)>) -> Json {
             ("quote", Json::string(quote)),
         ]),
         None => Json::Null,
+    }
+}
+
+#[derive(Clone)]
+struct VerifyOutcome {
+    ok: bool,
+    skipped: bool,
+    aborted: bool,
+    rounds: u32,
+    diagnostics: Vec<crate::repair::Diagnostic>,
+    repairs: Vec<plugin_lsp::EditStep>,
+    applied: Vec<plugin_lsp::Applied>,
+}
+
+impl VerifyOutcome {
+    fn skipped() -> Self {
+        Self {
+            ok: true,
+            skipped: true,
+            aborted: false,
+            rounds: 0,
+            diagnostics: Vec::new(),
+            repairs: Vec::new(),
+            applied: Vec::new(),
+        }
+    }
+
+    fn print(&self) {
+        if self.skipped {
+            return;
+        }
+        if self.aborted {
+            println!("verify: aborted by user");
+            return;
+        }
+        if self.ok {
+            println!(
+                "verify: cargo check: ok{}",
+                if self.rounds > 0 {
+                    format!(
+                        " ({} repair round{})",
+                        self.rounds,
+                        if self.rounds == 1 { "" } else { "s" }
+                    )
+                } else {
+                    String::new()
+                }
+            );
+        } else {
+            println!(
+                "verify: cargo check: {} error{}",
+                self.diagnostics.len(),
+                if self.diagnostics.len() == 1 { "" } else { "s" }
+            );
+            for diagnostic in self.diagnostics.iter().take(12) {
+                println!("  {}", diagnostic.summary());
+            }
+            if self.repairs.is_empty() {
+                println!("no compiler-suggested fix; stopping");
+            }
+        }
+    }
+
+    fn json(&self) -> Json {
+        if self.skipped {
+            return Json::object(vec![("status", Json::string("skipped"))]);
+        }
+        let errors: Vec<Json> = self
+            .diagnostics
+            .iter()
+            .map(|diagnostic| {
+                Json::object(vec![
+                    ("message", Json::string(&diagnostic.message)),
+                    (
+                        "code",
+                        diagnostic
+                            .code
+                            .as_ref()
+                            .map(Json::string)
+                            .unwrap_or(Json::Null),
+                    ),
+                    (
+                        "file",
+                        diagnostic
+                            .file
+                            .as_ref()
+                            .map(|file| Json::string(file.display().to_string()))
+                            .unwrap_or(Json::Null),
+                    ),
+                    (
+                        "line",
+                        diagnostic.line.map(Json::number).unwrap_or(Json::Null),
+                    ),
+                    (
+                        "column",
+                        diagnostic.column.map(Json::number).unwrap_or(Json::Null),
+                    ),
+                ])
+            })
+            .collect();
+        Json::object(vec![
+            (
+                "status",
+                Json::string(if self.aborted {
+                    "aborted"
+                } else if self.ok {
+                    "ok"
+                } else {
+                    "failed"
+                }),
+            ),
+            ("rounds", Json::number(self.rounds)),
+            ("errors", Json::array(errors)),
+        ])
+    }
+}
+
+const MAX_REPAIR_ROUNDS: u32 = 2;
+
+fn verify_and_repair(request: &Request, root: &Path) -> Result<VerifyOutcome, String> {
+    let mut outcome = VerifyOutcome::skipped();
+    outcome.skipped = false;
+    loop {
+        let check = crate::repair::cargo_check(root)?;
+        if check.ok {
+            outcome.ok = true;
+            outcome.diagnostics = check.diagnostics;
+            return Ok(outcome);
+        }
+        let Some(fix) = crate::repair::repair(root, &check)? else {
+            outcome.ok = false;
+            outcome.diagnostics = check.diagnostics;
+            return Ok(outcome);
+        };
+        if outcome.rounds >= MAX_REPAIR_ROUNDS {
+            outcome.ok = false;
+            outcome.diagnostics = check.diagnostics;
+            return Ok(outcome);
+        }
+        if !request.json {
+            println!(
+                "verify: cargo check: {} error{}",
+                check.diagnostics.len(),
+                if check.diagnostics.len() == 1 {
+                    ""
+                } else {
+                    "s"
+                }
+            );
+            for diagnostic in check.diagnostics.iter().take(12) {
+                println!("  {}", diagnostic.summary());
+            }
+            print_plan_named("repair", &[PlanStep::Edit(fix.clone())]);
+        }
+        if !request.yes {
+            eprint!("Apply fixes? [y/N]: ");
+            io::stderr().flush().ok();
+            let mut line = String::new();
+            io::stdin()
+                .lock()
+                .read_line(&mut line)
+                .map_err(|error| format!("stdin: {error}"))?;
+            if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                outcome.aborted = true;
+                outcome.ok = false;
+                outcome.diagnostics = check.diagnostics;
+                return Ok(outcome);
+            }
+        }
+        let applied = plugin_lsp::apply(root, &fix)?;
+        outcome.applied.push(applied);
+        outcome.repairs.push(fix);
+        outcome.rounds += 1;
+        outcome.diagnostics = check.diagnostics;
     }
 }
