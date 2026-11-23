@@ -763,12 +763,26 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if through_page.is_some() && through_scope.is_some() {
         return Err("`--through-page` and `--through-scope` are mutually exclusive".to_string());
     }
-    let document = document
-        .or_else(|| prompt_document.map(|path| path.display().to_string()))
-        .ok_or_else(|| "`ask` requires a document; see --help".to_string())?;
+    if let Some(first) = document.as_ref()
+        && prompt_document.is_none()
+        && !Path::new(first).is_file()
+        && crate::library::has_books()
+    {
+        let shifted = document.take().expect("document");
+        words.insert(0, shifted);
+    }
     if !words.is_empty() {
         questions.insert(0, words.join(" "));
     }
+    let document = match document.or_else(|| prompt_document.map(|path| path.display().to_string()))
+    {
+        Some(doc) => doc,
+        None if crate::library::has_books() => {
+            let hint_q = questions.first().map(String::as_str).unwrap_or("");
+            crate::library::resolve_for_question(hint_q)?
+        }
+        None => return Err("`ask` requires a document; see --help".to_string()),
+    };
     if !suggest && questions.iter().all(|question| question.trim().is_empty()) {
         return Err("`ask` requires a question; see --help".to_string());
     }
@@ -1534,12 +1548,18 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let overview = args.iter().any(|arg| arg == "--overview");
     let suggest = args.iter().any(|arg| arg == "--suggest");
     let (positionals, mut rest) = split_discover(args);
-    let wanted = if overview || suggest { 1 } else { 2 };
-    if positionals.len() < wanted {
-        return Err("`--discover` expects <document> \"<question>\"".to_string());
-    }
-    let document = positionals[0].clone();
-    let question = positionals.get(1).filter(|q| !q.trim().is_empty()).cloned();
+    let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
+        (crate::library::resolve_for_question("")?, None)
+    } else {
+        let wanted = if overview || suggest { 1 } else { 2 };
+        if positionals.len() < wanted {
+            return Err("`--discover` expects <document> \"<question>\"".to_string());
+        }
+        (
+            positionals[0].clone(),
+            positionals.get(1).filter(|q| !q.trim().is_empty()).cloned(),
+        )
+    };
     let cache = rest_cache(args);
     // `ask` calls it `--cache-dir`; `rheo-read` calls it `--cache`.
     for arg in &mut rest {

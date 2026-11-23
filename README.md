@@ -305,7 +305,9 @@ geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decis
 
 ```text
 rheo-llm ask <document> "<question>"   cited answer over a document
-rheo-llm suggest <document>              verified queries from the ledger
+rheo-llm suggest [<document>]            verified queries from the ledger
+rheo-llm add <file> [--name <alias>]     save PDF/text to global library
+rheo-llm ls / rm <name>                  list or remove global library books
 rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
 rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
 rheo-llm check-reader <cert> --text    verify a reader certificate
@@ -332,6 +334,12 @@ rheo-llm plan / fold                   action planning, fold view
 
 # Live agent mode (prints `approve running: ...` and prompts [y/N] before bwrap execution)
 ./rheo --agent -p 'using bash.pdf create a folder called test and create a file named hello.txt with the text "world"'
+
+# Global library (~/.config/rheo-llm/library): add once, ask/suggest without naming a file
+./rheo add bash.pdf
+./rheo ls
+./rheo -p 'How do I create a file with "hello cat" in bash?' --suggest
+./rheo rm bash
 ```
 
 `suggest` and `--suggest` never invent facts: every suggested query is verified

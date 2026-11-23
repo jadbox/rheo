@@ -20,6 +20,8 @@
 mod agent;
 #[path = "rheo-llm/ask.rs"]
 mod ask;
+#[path = "rheo-llm/library.rs"]
+mod library;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
@@ -52,6 +54,9 @@ fn run() -> Result<ExitCode, String> {
         Some("help") => return help_command(&args[1..]),
         Some("ask") => return ask::ask_command(&args[1..]),
         Some("suggest") => return ask::suggest_command(&args[1..]),
+        Some("add") => return library::add_command(&args[1..]),
+        Some("rm") => return library::rm_command(&args[1..]),
+        Some("ls") => return library::ls_command(&args[1..]),
         Some("version") | Some("--version") | Some("-V") => {
             print_version();
             return Ok(ExitCode::SUCCESS);
@@ -264,9 +269,12 @@ fn run() -> Result<ExitCode, String> {
 /// `.rhl` stays a program: only a marked `Use the file: x.rhl` reaches `ask`.
 fn routes_to_ask(args: &[String]) -> bool {
     let mut index = 0usize;
+    let mut has_question = false;
+    let mut has_file = false;
     while index < args.len() {
         match args[index].as_str() {
             "-p" | "--question" => {
+                has_question = true;
                 if args
                     .get(index + 1)
                     .is_some_and(|question| ask::document_in_question(question).is_some())
@@ -278,6 +286,9 @@ fn routes_to_ask(args: &[String]) -> bool {
             value if value.starts_with('-') => index += 1,
             value => {
                 let path = Path::new(value);
+                if path.is_file() {
+                    has_file = true;
+                }
                 if ask::is_document_file(path) {
                     return true;
                 }
@@ -288,7 +299,7 @@ fn routes_to_ask(args: &[String]) -> bool {
             }
         }
     }
-    false
+    has_question && !has_file && library::has_books()
 }
 
 fn print_sentence(
@@ -1510,7 +1521,10 @@ Usage:
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
   rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
-  rheo-llm suggest <document> [--limit <n>] [--json]
+  rheo-llm suggest [<document>] [--limit <n>] [--json]
+  rheo-llm add <file> [--name <alias>]     save PDF/text to global library
+  rheo-llm ls [--json]                     list books in global library
+  rheo-llm rm <name>                       remove a book from global library
   rheo-llm --agent -p "<request>" [--root <dir>] [--yes] [--json]
   rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
   rheo-llm -p "<question> ./book.pdf"       a document named in the prompt

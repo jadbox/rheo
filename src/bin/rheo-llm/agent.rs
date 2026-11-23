@@ -117,6 +117,10 @@ pub(crate) fn agent_command(args: &[String]) -> Result<ExitCode, String> {
 
     let doc_text = match &document {
         Some(path) => Some(ask::load_document(path, cache_dir.as_deref(), refresh)?),
+        None if crate::library::has_books() => {
+            let picked = crate::library::resolve_for_question(&prompt)?;
+            Some(ask::load_document(&picked, cache_dir.as_deref(), refresh)?)
+        }
         None => None,
     };
 

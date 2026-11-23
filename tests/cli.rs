@@ -249,6 +249,85 @@ fn a_prompt_can_name_its_document() {
 }
 
 #[test]
+fn global_library_add_ls_ask_and_rm() {
+    let dir = temp("library");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("library temp");
+    let lib = dir.join("lib");
+    let pdf = dir.join("bash.pdf");
+    let txt = dir.join("rust.txt");
+    fs::write(&pdf, b"not a real pdf").expect("pdf");
+    fs::write(
+        &txt,
+        "=== page 1 ===\nOwnership is a set of rules that govern memory in Rust.\n",
+    )
+    .expect("txt");
+    let script = fake_pdf(&dir);
+
+    // 1. Add a PDF (extracts once) and a text file.
+    let add_pdf = Command::new(binary())
+        .arg("add")
+        .arg(&pdf)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_PDF_SCRIPT", &script)
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .output()
+        .expect("add pdf");
+    assert_eq!(
+        add_pdf.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&add_pdf.stderr)
+    );
+    assert!(lib.join("bash.txt").is_file());
+
+    let add_txt = Command::new(binary())
+        .arg("add")
+        .arg(&txt)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("add txt");
+    assert_eq!(add_txt.status.code(), Some(0));
+    assert!(lib.join("rust.txt").is_file());
+
+    // 2. `ls` lists both books.
+    let ls = Command::new(binary())
+        .arg("ls")
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("ls");
+    let ls_out = String::from_utf8_lossy(&ls.stdout);
+    assert_eq!(ls.status.code(), Some(0));
+    assert!(
+        ls_out.contains("bash.txt") && ls_out.contains("rust.txt"),
+        "{ls_out}"
+    );
+
+    // 3. `rheo -p "..."` with no file picks the matching library book.
+    let ask_rust = Command::new(binary())
+        .args(["-p", "What is ownership in Rust?"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask library");
+    let stderr = String::from_utf8_lossy(&ask_rust.stderr);
+    assert_eq!(ask_rust.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("library: rust.txt"), "{stderr}");
+
+    // 4. `rm` removes by stem.
+    let rm = Command::new(binary())
+        .args(["rm", "bash"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("rm");
+    assert_eq!(rm.status.code(), Some(0));
+    assert!(!lib.join("bash.txt").exists());
+    assert!(lib.join("rust.txt").is_file());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_mode_requires_confirmation_and_verifies_effects() {
     let dir = temp("agent-mode");
     let _ = fs::remove_dir_all(&dir);
