@@ -914,4 +914,38 @@ fn how_to_questions_return_cited_passages_or_abstain() {
             .iter()
             .all(|s| s.kind == "query" && !s.basis.is_empty())
     );
+
+    // Unattested capitalized target (`to Downloads`) strips cleanly and binds in S2.
+    let cd_doc = "=== page 1 ===\n\
+                  $ help cd\n\
+                  cd: cd [-L | -P] [dir]\n\
+                  Change the current directory to DIR.\n";
+    let cd_index = index::build(cd_doc, None);
+    let cd_graph = graph::build(cd_doc, &cd_index, &wordnet);
+    let cd_reply = query::reply_with_text(
+        "how do I change current directory to Downloads in bash?",
+        &cd_index,
+        &cd_graph,
+        &wordnet,
+        None,
+        Some(cd_doc),
+    )
+    .expect("how-to cd");
+    assert_eq!(cd_reply.verdict.status(), "answer", "{cd_reply}");
+    assert!(
+        cd_reply
+            .to_string()
+            .contains("target `Downloads` is not attested in the document")
+    );
+    let cd_s2 = query::suggest::for_reply(
+        "how do I change current directory to Downloads in bash?",
+        &cd_reply,
+        &cd_index,
+        &cd_graph,
+        &wordnet,
+        cd_doc,
+        3,
+    );
+    assert_eq!(cd_s2[0].text, "cd Downloads");
+    assert_eq!(cd_s2[0].substitutions, vec!["Downloads".to_string()]);
 }

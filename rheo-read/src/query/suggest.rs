@@ -9,7 +9,9 @@
 //!   into redirection/stdin slots, and record the exact `basis` (`src:p…`) plus
 //!   every unattested `substitution`.
 
-use super::{Reply, Verdict, extract_quotes, reply_with_text};
+use super::{
+    Reply, Verdict, extract_quotes, extract_unattested_target, reply_with_text, strip_how_to_prefix,
+};
 use crate::field::FieldReport;
 use crate::graph::GraphReport;
 use crate::index::IndexReport;
@@ -104,12 +106,13 @@ pub fn for_reply(
     if cited.is_empty() {
         return Vec::new();
     }
-    let page_map: BTreeMap<usize, String> = pages(document)
-        .into_iter()
-        .map(|page| (page.number, page.text))
+    let all_pages = pages(document);
+    let page_map: BTreeMap<usize, String> = all_pages
+        .iter()
+        .map(|page| (page.number, page.text.clone()))
         .collect();
     let quotes = extract_quotes(question);
-    let unattested: Vec<String> = quotes
+    let mut unattested: Vec<String> = quotes
         .into_iter()
         .filter(|q| {
             let needle = q.to_lowercase();
@@ -118,6 +121,24 @@ pub fn for_reply(
                 .any(|text| text.to_lowercase().contains(&needle))
         })
         .collect();
+    let q_lower = question.to_lowercase();
+    if let Some(body) = strip_how_to_prefix(&q_lower) {
+        let mut tokens = tokenize(body);
+        if tokens.len() >= 4
+            && matches!(
+                tokens[tokens.len() - 2].as_str(),
+                "in" | "on" | "under" | "using"
+            )
+            && !matches!(tokens[tokens.len() - 1].as_str(), "a" | "an" | "the")
+        {
+            tokens.truncate(tokens.len() - 2);
+        }
+        if let Some((_, target)) = extract_unattested_target(question, &tokens, &all_pages)
+            && !unattested.contains(&target)
+        {
+            unattested.push(target);
+        }
+    }
 
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -162,7 +183,7 @@ fn gather_candidates(
     let mut defs: Vec<(String, String)> = Vec::new();
     for region in &field.regions {
         for site in &region.definitions {
-            if site.term.split_whitespace().count() <= 4 {
+            if is_clean_def_term(&site.term) {
                 defs.push((
                     format!("What is {}?", site.term),
                     format!("attested definition on p{}", site.page),
@@ -170,7 +191,10 @@ fn gather_candidates(
             }
         }
     }
-    let mut entities: Vec<_> = index.admitted().collect();
+    let mut entities: Vec<_> = index
+        .admitted()
+        .filter(|entity| !entity.display.contains(['\'', '’']))
+        .collect();
     entities.sort_by(|a, b| {
         b.mentions
             .len()
@@ -272,13 +296,33 @@ fn verify_candidates(
     verified
 }
 
+fn is_clean_def_term(term: &str) -> bool {
+    let words: Vec<String> = tokenize(term);
+    if words.is_empty() || words.len() > 4 {
+        return false;
+    }
+    !words.iter().any(|w| {
+        matches!(
+            w.as_str(),
+            "who" | "whom" | "whose" | "which" | "that" | "what" | "him" | "her" | "them" | "it"
+        )
+    })
+}
+
 /// Extract literal command/code lines from a cited passage (or the immediately
 /// following lines on the same page when the passage introduces a code block).
 fn extract_templates(quote: &str, page_text: &str) -> Vec<String> {
     let mut lines: Vec<&str> = quote.lines().map(str::trim).collect();
     if let Some(pos) = page_text.find(quote.lines().next().unwrap_or(quote).trim()) {
+        let before = &page_text[..pos];
+        for prev in before.lines().rev().take(3) {
+            let trimmed = prev.trim();
+            if is_code_template(trimmed) {
+                lines.push(trimmed);
+            }
+        }
         let tail = &page_text[pos..];
-        for extra in tail.lines().skip(lines.len()).take(6) {
+        for extra in tail.lines().skip(quote.lines().count()).take(6) {
             let trimmed = extra.trim();
             if trimmed.is_empty() {
                 continue;
@@ -293,9 +337,20 @@ fn extract_templates(quote: &str, page_text: &str) -> Vec<String> {
             if !cleaned.is_empty() && !out.contains(&cleaned) {
                 out.push(cleaned);
             }
+        } else if let Some(inline) = extract_inline_macro(line)
+            && !out.contains(&inline)
+        {
+            out.push(inline);
         }
     }
     out
+}
+
+fn extract_inline_macro(line: &str) -> Option<String> {
+    let start = line.find("vec![")?;
+    let rest = &line[start..];
+    let end = rest.find(']')?;
+    Some(rest[..=end].to_string())
 }
 
 fn is_code_template(line: &str) -> bool {
@@ -305,8 +360,11 @@ fn is_code_template(line: &str) -> bool {
     if line.starts_with("$ ")
         || line.starts_with("cat >")
         || line.starts_with("cat >>")
+        || line.starts_with("cd ")
+        || line.starts_with("cd:")
         || line.starts_with("echo ")
         || line.starts_with("chmod ")
+        || line.starts_with("let ")
         || line.starts_with("vec![")
         || (line.starts_with('<') && line.ends_with('>'))
     {
@@ -322,11 +380,18 @@ fn is_code_template(line: &str) -> bool {
 
 fn instantiate_template(
     template: &str,
-    unattested_quotes: &[String],
+    unattested: &[String],
     page: usize,
 ) -> (String, String, Vec<String>) {
-    if let Some(payload) = unattested_quotes.first() {
+    if let Some(payload) = unattested.first() {
         let lower = template.to_lowercase();
+        if lower.starts_with("cd:") || lower.starts_with("cd ") {
+            return (
+                format!("cd {payload}"),
+                format!("instantiated from attested `{template}` on p{page}"),
+                vec![payload.clone()],
+            );
+        }
         if lower.starts_with("cat >") || lower.starts_with("cat >>") {
             let target = template
                 .split_whitespace()

@@ -1217,6 +1217,15 @@ fn how_to(
     {
         candidates.push(core);
     }
+    let mut unattested_target: Option<String> = None;
+    let base_tokens: Vec<String> = candidates
+        .last()
+        .map(|s| tokenize(s))
+        .unwrap_or_else(|| tokens.clone());
+    if let Some((trimmed, target)) = extract_unattested_target(focus, &base_tokens, &pages) {
+        candidates.push(trimmed);
+        unattested_target = Some(target);
+    }
     let display_term = candidates.last().cloned().unwrap_or_else(|| full.clone());
     if display_term.is_empty() && attested_quotes.is_empty() {
         return Reply::unknown(question, "empty procedural phrase");
@@ -1275,6 +1284,11 @@ fn how_to(
         reply
             .notes
             .push(format!("quoted `{quote}` is not attested in the document"));
+    }
+    if let Some(target) = unattested_target {
+        reply
+            .notes
+            .push(format!("target `{target}` is not attested in the document"));
     }
     reply
 }
@@ -1355,6 +1369,37 @@ fn strip_trailing_context(tokens: &[String]) -> Option<String> {
         return Some(tokens[..tokens.len() - 2].join(" "));
     }
     None
+}
+
+/// Detect a trailing unquoted target (`to Downloads`, `called Foo`) when at
+/// least two words precede the preposition, the target is capitalized in the
+/// original prompt, and the target does not appear in the scoped pages.
+pub(crate) fn extract_unattested_target(
+    focus: &str,
+    tokens: &[String],
+    pages: &[crate::reader::Page],
+) -> Option<(String, String)> {
+    if tokens.len() < 4 {
+        return None;
+    }
+    let prep = tokens[tokens.len() - 2].as_str();
+    if !matches!(prep, "to" | "into" | "called" | "named" | "for") {
+        return None;
+    }
+    let target_lower = &tokens[tokens.len() - 1];
+    let original = crate::reader::split_words(focus).into_iter().find(|word| {
+        word.eq_ignore_ascii_case(target_lower)
+            && word.chars().next().is_some_and(char::is_uppercase)
+    })?;
+    let attested = pages.iter().any(|page| {
+        tokenize(&page.text)
+            .iter()
+            .any(|token| token == target_lower)
+    });
+    if attested {
+        return None;
+    }
+    Some((tokens[..tokens.len() - 2].join(" "), original))
 }
 
 fn how_to_exact_substring(
