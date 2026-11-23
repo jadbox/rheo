@@ -322,7 +322,7 @@ fn extract_templates(quote: &str, page_text: &str) -> Vec<String> {
             }
         }
         let tail = &page_text[pos..];
-        for extra in tail.lines().skip(quote.lines().count()).take(6) {
+        for extra in tail.lines().skip(quote.lines().count()).take(14) {
             let trimmed = extra.trim();
             if trimmed.is_empty() {
                 continue;
@@ -357,6 +357,9 @@ fn is_code_template(line: &str) -> bool {
     if line.len() < 4 || line.len() > 120 {
         return false;
     }
+    if line.starts_with("</") {
+        return false;
+    }
     if line.starts_with("$ ")
         || line.starts_with("cat >")
         || line.starts_with("cat >>")
@@ -365,8 +368,10 @@ fn is_code_template(line: &str) -> bool {
         || line.starts_with("echo ")
         || line.starts_with("chmod ")
         || line.starts_with("let ")
+        || line.starts_with("var ")
+        || line.starts_with("const ")
         || line.starts_with("vec![")
-        || (line.starts_with('<') && line.ends_with('>'))
+        || (line.starts_with('<') && line.ends_with('>') && line.contains(' '))
     {
         return true;
     }
