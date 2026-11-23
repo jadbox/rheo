@@ -1605,9 +1605,11 @@ the schema/lexicon decision is
 
 ## 16. The agent system (implemented, first slice)
 
-`rheo-agent` is a **harness**, not a second reasoner. It owns conversation,
+The agent is a **harness**, not a second reasoner. It owns conversation,
 execution, and observation. It uses `rheo-llm` for the language boundary and
-`rheo-reason` for the exact closure, proof, fold, and plan validation.
+`rheo-reason` for the exact closure, proof, fold, and plan validation. The
+harness is now the `agent` plugin of the single `rheo` CLI (decision `0109`);
+the historical `rheo-agent` binary and its catalog tools are removed.
 
 > **The magical vision:** one small law of action, many books as its instances,
 > and a proof that the plan actually works. The agent does not just use tools:
@@ -1884,3 +1886,42 @@ parser, no model authority. Execution is a read-only host with a writable
 workspace and no network. The optional model phrasing and folded `.rheom`
 section are deferred. See
 [`decisions/0053-agent-system.md`](./decisions/0053-agent-system.md).
+
+### The current `agent` plugin
+
+The default surface is one CLI, `rheo` / `rheo-llm`. Plugins run in order:
+`calc`, `math-lp`, `agent` (decision `0107`). The `agent` plugin plans bash
+steps from a prompt, shows them, and executes them only with `--yes`.
+
+The planner is a clause compiler, not a language model (decision `0112`):
+
+1. **One grammar, two consumers.** Detection and planning share the same
+   clause strippers (`recognizes` and `compile_clause`); a clause cannot be
+   plannable but undetected. The fragment is `cd`, folder creation,
+   rename/move, copy, delete, file create/write/append, `list ... files`, and
+   `run <cmd> ...`. Anything else refuses.
+2. **A `run` clause is command + operands + modifiers.** Flags, paths,
+   quoted literals, and the object after `for` are operands. Remaining words
+   are modifiers resolved only against the command's own `--help`/`man`: a
+   stemmed set cover (`recursive case insensitive` needs two flags), documented
+   `=VALUE` choices (`--time=creation`), flag-name evidence over prose, and a
+   subcommand's own help (`git status short` -> `git status --short`). A
+   multi-word modifier the help does not explain refuses; the cited help
+   listing is the fallback, never a guessed flag.
+3. **A step is one command.** A plan is an ordered list of single-command
+   steps. A failure stops the plan before the next step, and each step's
+   postcondition is checked immediately in the workspace.
+4. **Basis is attested or absent.** A step's basis is a document page (an
+   attested `Filename:` code block, decision `0110`) or the command's help
+   source. Grammar steps carry no page basis: a random page that happens to
+   contain `mv` is not provenance.
+5. **Evidence is lazy.** A basis document is loaded only when the code-example
+   path could cite it; a plain `mkdir` does not scan a library.
+6. **Filename targets are operands, not documents.** A recognized action never
+   lets an in-prompt path hijack the basis document (`append "x" to notes.txt`
+   does not read `notes.txt`).
+
+Falsifiers for this layer: a prompt-specific flag table; a plan step that
+contains two commands; a basis with no attested page or help line; a file
+create/append plan whose target was treated as a document to read; a flag
+emitted without a `--help`/`man` line.

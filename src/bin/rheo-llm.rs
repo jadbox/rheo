@@ -55,14 +55,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode, String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.first().map(String::as_str) {
-        Some("help") => return help_command(&args[1..]),
-        Some("ask") => return ask::ask_command(&args[1..]),
-        Some("add") => return library::add_command(&args[1..]),
-        Some("rm") => return library::rm_command(&args[1..]),
-        Some("ls") => return library::ls_command(&args[1..]),
-        Some("ledger") => return library::ledger_command(&args[1..]),
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    match raw.first().map(String::as_str) {
+        Some("help") => return help_command(&raw[1..]),
+        Some("ask") => return ask::ask_command(&raw[1..]),
+        Some("add") => return library::add_command(&raw[1..]),
+        Some("rm") => return library::rm_command(&raw[1..]),
+        Some("ls") => return library::ls_command(&raw[1..]),
+        Some("ledger") => return library::ledger_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -79,21 +79,24 @@ fn run() -> Result<ExitCode, String> {
             print_version();
             return Ok(ExitCode::SUCCESS);
         }
-        Some("pdf") => return pdf_command(&args[1..]),
-        Some("audit") => return audit_command(&args[1..]),
-        Some("branch") => return branch_command(&args[1..]),
-        Some("retract") => return retract_command(&args[1..]),
-        Some("rheom") => return rheom_command(&args[1..]),
-        Some("check") => return check_command(&args[1..]),
-        Some("check-reader") => return ask::check_reader_command(&args[1..]),
-        Some("fold") => return fold_command(&args[1..]),
-        Some("plan") => return plan_command(&args[1..]),
+        Some("pdf") => return pdf_command(&raw[1..]),
+        Some("audit") => return audit_command(&raw[1..]),
+        Some("branch") => return branch_command(&raw[1..]),
+        Some("retract") => return retract_command(&raw[1..]),
+        Some("rheom") => return rheom_command(&raw[1..]),
+        Some("check") => return check_command(&raw[1..]),
+        Some("check-reader") => return ask::check_reader_command(&raw[1..]),
+        Some("fold") => return fold_command(&raw[1..]),
+        Some("plan") => return plan_command(&raw[1..]),
         _ => {}
     }
-    if args.is_empty() {
+    if raw.is_empty() {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
+    // `--root` applies to action prompts on the default path. Lift it before
+    // routing so a question carrying `--root` is not rejected by the reader.
+    let (args, root) = lift_root(raw)?;
 
     // A document argument (or a document named inside a prompt) is a reading
     // task, not a `.rhl` program. `ask` extracts a PDF once and caches the text,
@@ -104,7 +107,7 @@ fn run() -> Result<ExitCode, String> {
     if let Some(code) = ask::pre_resolve(&args)? {
         return Ok(code);
     }
-    if let Some(code) = agent::maybe_run(&args)? {
+    if let Some(code) = agent::maybe_run_with_root(&args, root.as_deref())? {
         return Ok(code);
     }
 
@@ -286,6 +289,31 @@ fn run() -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::from(exit))
+}
+
+/// Remove `--root <dir>` (or `--root=<dir>`) from the invocation. The sandbox
+/// root applies to action prompts only, but it must not make a question fail.
+fn lift_root(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut root = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--root" {
+            let value = args
+                .get(index + 1)
+                .ok_or_else(|| "`--root` requires a directory".to_string())?;
+            root = Some(PathBuf::from(value));
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--root=") {
+            root = Some(PathBuf::from(value));
+            index += 1;
+        } else {
+            rest.push(arg.clone());
+            index += 1;
+        }
+    }
+    Ok((rest, root))
 }
 
 /// A document argument or an in-prompt document path routes to `ask`.

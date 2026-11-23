@@ -36,9 +36,20 @@ pub(crate) fn prompt(args: &[String]) -> Option<String> {
 /// Run the agent plugin when the prompt is an action; return `None` otherwise
 /// so the caller falls through to the normal answer path.
 pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
-    let Some(request) = parse_request(args)? else {
+    maybe_run_with_root(args, None)
+}
+
+/// `root` is the global `--root` value lifted before argument routing.
+pub(crate) fn maybe_run_with_root(
+    args: &[String],
+    root: Option<&Path>,
+) -> Result<Option<ExitCode>, String> {
+    let Some(mut request) = parse_request(args)? else {
         return Ok(None);
     };
+    if let Some(root) = root {
+        request.root = Some(root.to_path_buf());
+    }
     let registry = CliRegistry::load();
     if !registry.detects_action(&request.prompt) {
         return Ok(None);
@@ -56,7 +67,10 @@ pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
             request.cache_dir.as_deref(),
             request.refresh,
         )?),
-        None if crate::library::has_books() => {
+        None if plugin_bash::needs_evidence(&crate::plugin_host::clean_action_prompt(
+            &request.prompt,
+        )) && crate::library::has_books() =>
+        {
             let picked = crate::library::resolve_for_basis(&request.prompt, request.top)?;
             Some(ask::load_document(
                 &picked,
@@ -166,7 +180,12 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 let value = args
                     .get(index + 1)
                     .ok_or_else(|| "`-p` requires a prompt".to_string())?;
-                if let Some((path, cleaned)) = ask::document_in_question(value) {
+                // A recognized action's file names are operands, not basis
+                // documents: `append "x" to notes.txt` must not treat an
+                // existing notes.txt as the document to read.
+                if plugin_bash::recognizes(&crate::plugin_host::clean_action_prompt(value)) {
+                    prompts.push(value.clone());
+                } else if let Some((path, cleaned)) = ask::document_in_question(value) {
                     document.get_or_insert_with(|| path.display().to_string());
                     prompts.push(cleaned);
                 } else {

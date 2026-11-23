@@ -370,7 +370,7 @@ fn agent_plugin_plans_sequences_without_a_flag() {
     let stdout = String::from_utf8_lossy(&aborted.stdout);
     assert_eq!(aborted.status.code(), Some(1), "{stdout}");
     assert!(stdout.contains("plan:"), "{stdout}");
-    assert!(stdout.contains("1. mkdir -p test"), "{stdout}");
+    assert!(stdout.contains("1. mkdir -p -- test"), "{stdout}");
     assert!(
         stdout.contains("printf '%s\\n' 'world' > hello.txt"),
         "{stdout}"
@@ -515,6 +515,60 @@ fn agent_plans_from_a_library_code_example() {
     assert!(stdout.contains("Hello, world!"), "{stdout}{stderr}");
     assert!(stdout.contains("rustc main.rs"), "{stdout}{stderr}");
     assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn agent_file_lifecycle() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-file-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("file lifecycle root");
+    let run = |prompt: &str| {
+        Command::new(binary())
+            .args(["-p", prompt, "--yes", "--root"])
+            .arg(&dir)
+            .env("RHEO_LIBRARY_DIR", dir.join("lib"))
+            .output()
+            .expect("file lifecycle step")
+    };
+    let created = run("create a file named hello.txt with the text \"world\"");
+    assert_eq!(created.status.code(), Some(0), "{:?}", created);
+    assert_eq!(
+        fs::read_to_string(dir.join("hello.txt")).expect("hello"),
+        "world\n"
+    );
+    let copied = run("copy hello.txt to copy.txt");
+    assert_eq!(copied.status.code(), Some(0), "{:?}", copied);
+    assert!(dir.join("copy.txt").is_file());
+    let renamed = run("rename copy.txt to moved.txt");
+    assert_eq!(renamed.status.code(), Some(0), "{:?}", renamed);
+    assert!(dir.join("moved.txt").is_file());
+    assert!(!dir.join("copy.txt").exists());
+    let deleted = run("delete moved.txt");
+    assert_eq!(deleted.status.code(), Some(0), "{:?}", deleted);
+    assert!(!dir.join("moved.txt").exists());
+    assert!(dir.join("hello.txt").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn root_is_tolerated_on_a_question() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-root-question-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("lib")).expect("root question lib");
+    let output = Command::new(binary())
+        .args(["-p", "What is ownership in Rust?", "--root"])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", dir.join("lib"))
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("root question");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("unknown option"), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
 

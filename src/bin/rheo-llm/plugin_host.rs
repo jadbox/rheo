@@ -283,6 +283,71 @@ impl CliPlugin for MathLpPlugin {
     }
 }
 
+/// Resolve one modifier clause against a command's own help: exact flag
+/// words, then documented values, then a subcommand whose own help explains
+/// the remaining words (`git status short` -> `git status --short`).
+fn resolve_modifier(
+    cmd: &str,
+    doc: &cmd_help::HelpDoc,
+    modifier: &str,
+) -> Option<Vec<(String, String)>> {
+    // An exact subcommand name is unambiguous: `cargo build with verbose` is
+    // the build command, not the global `--verbose` flag.
+    let first = modifier.split_whitespace().next().unwrap_or("");
+    let exact = cmd_help::exact_subcommand(doc, first);
+    if exact.is_none()
+        && let Some(flags) = resolve_flags(doc, modifier)
+    {
+        return Some(flags);
+    }
+    if let Some((name, line)) = exact {
+        let mut found = vec![(name.clone(), line)];
+        let rest = strip_word(modifier, &name);
+        if !rest.is_empty() {
+            let sub = cmd_help::fetch_sub(cmd, &name)?;
+            found.extend(resolve_flags(&sub, rest)?);
+        }
+        return Some(found);
+    }
+    // A paraphrase match (`compile` -> `build`) names no words to carry over;
+    // its own help may still explain modifiers, but a miss is not a failure.
+    let (name, line) = cmd_help::match_subcommand(doc, modifier)?;
+    let mut found = vec![(name.clone(), line)];
+    if let Some(sub) = cmd_help::fetch_sub(cmd, &name)
+        && let Some(flags) = resolve_flags(&sub, modifier)
+    {
+        found.extend(flags);
+    }
+    Some(found)
+}
+
+/// Flags only: covered words and flag names first, then documented `=VALUE`
+/// choices that the other words do not cover (`date created` -> `creation`).
+fn resolve_flags(doc: &cmd_help::HelpDoc, modifier: &str) -> Option<Vec<(String, String)>> {
+    let strict = cmd_help::match_options(doc, modifier);
+    if !strict.is_empty() {
+        return Some(strict);
+    }
+    let dynamic = cmd_help::match_options_dynamic(doc, modifier, 5);
+    (!dynamic.is_empty()).then_some(dynamic)
+}
+
+/// Remove the matched subcommand word from a clause, keeping the rest.
+fn strip_word<'a>(text: &'a str, word: &str) -> &'a str {
+    match text.find(word) {
+        Some(index) => {
+            let (head, tail) = text.split_at(index);
+            let rest = &tail[word.len()..];
+            if head.trim().is_empty() {
+                rest.trim()
+            } else {
+                text.trim()
+            }
+        }
+        None => text.trim(),
+    }
+}
+
 /// The default agent plugin: action planning/execution plus the read-only
 /// `--help`/`man` fallback and flag lookup that planning depends on.
 pub(crate) struct AgentPlugin;
@@ -324,18 +389,21 @@ impl CliPlugin for AgentPlugin {
         modifier: &str,
     ) -> Option<(String, Vec<(String, String)>)> {
         let help = cmd_help::fetch(cmd)?;
-        let matched = cmd_help::match_options(&help, modifier);
-        if !matched.is_empty() {
-            return Some((help.source, matched));
+        let mut matched = Vec::new();
+        // Independent modifier clauses each bind to their own attested option:
+        // `with human readable sizes and sorted by size` -> `-h --sort=size`.
+        for part in modifier.split(" and ") {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            match resolve_modifier(cmd, &help, part) {
+                Some(found) => matched.extend(found),
+                // The help was read; nothing in it explains this clause.
+                None => return Some((help.source, Vec::new())),
+            }
         }
-        let dynamic = cmd_help::match_options_dynamic(&help, modifier, 5);
-        if !dynamic.is_empty() {
-            return Some((help.source, dynamic));
-        }
-        if let Some(subcommand) = cmd_help::match_subcommand(&help, modifier) {
-            return Some((help.source, vec![subcommand]));
-        }
-        Some((help.source, Vec::new()))
+        Some((help.source, matched))
     }
 
     fn detects_action(&self, prompt: &str) -> bool {
@@ -353,7 +421,7 @@ impl CliPlugin for AgentPlugin {
 
 /// Strip a leading shell context and how-to framing so an imperative action can
 /// be planned: "In bash, how do I make a file..." -> "make a file...".
-fn clean_action_prompt(prompt: &str) -> String {
+pub(crate) fn clean_action_prompt(prompt: &str) -> String {
     const CONTEXT: &[&str] = &[
         "in bash, ",
         "in bash ",
@@ -427,54 +495,7 @@ fn looks_actionable(prompt: &str) -> bool {
     if QUESTIONS.iter().any(|prefix| lower.starts_with(prefix)) {
         return false;
     }
-    // "make a hello world rust file" / "write a program" can be satisfied by
-    // an attested code example in the selected library document.
-    if (lower.starts_with("make a ")
-        || lower.starts_with("create a ")
-        || lower.starts_with("write a "))
-        && (lower.contains(" file") || lower.contains(" program"))
-    {
-        return true;
-    }
-    // Append needs a quoted payload; otherwise "add a chapter" is a request,
-    // not a file write.
-    if lower.starts_with("append ") || lower.starts_with("add ") {
-        return lower.contains('"') || lower.contains('\'');
-    }
-    // `run <cmd>` only counts when `<cmd>` is a real command, so "run the
-    // solver" falls through to the math/answer path instead of becoming a shell
-    // step.
-    if let Some(rest) = lower
-        .strip_prefix("run ")
-        .or_else(|| lower.strip_prefix("execute "))
-    {
-        let command = rest.split_whitespace().next().unwrap_or("");
-        return !command.is_empty() && plugin_bash::command_on_path(command);
-    }
-    const ACTIONS: &[&str] = &[
-        "cd ",
-        "change current directory",
-        "change the current directory",
-        "change working directory",
-        "change directory",
-        "go to ",
-        "enter ",
-        "create a folder",
-        "create folder",
-        "make a folder",
-        "create a directory",
-        "create directory",
-        "make a directory",
-        "mkdir ",
-        "create a file",
-        "create file",
-        "make a file",
-        "write a file",
-        "touch ",
-        "list files",
-        "list directory",
-    ];
-    ACTIONS.iter().any(|prefix| lower.starts_with(prefix))
+    plugin_bash::recognizes(prompt)
 }
 
 #[cfg(test)]

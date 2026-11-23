@@ -221,7 +221,8 @@ fn parse_option_header(trimmed: &str) -> (Option<String>, Option<String>, Option
                 None => (tok, None),
             };
             if flag.len() > 2 {
-                long.get_or_insert_with(|| flag.to_string());
+                // `--verbose...` marks a repeatable flag; the name has no dots.
+                long.get_or_insert_with(|| flag.trim_end_matches('.').to_string());
                 if let Some(v) = val {
                     value_hint.get_or_insert(v);
                 }
@@ -233,7 +234,9 @@ fn parse_option_header(trimmed: &str) -> (Option<String>, Option<String>, Option
     (short, long, value_hint)
 }
 
-/// Parse a `Commands:` section (`build, b    Compile a local package...`).
+/// Parse subcommand tables: a `Commands:` section (`build, b    Compile...`)
+/// or any indented `<name>  <description>` row whose description starts a
+/// sentence (`git --help` uses the latter).
 fn parse_subcommands(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut in_commands = false;
@@ -243,18 +246,20 @@ fn parse_subcommands(text: &str) -> Vec<(String, String)> {
             in_commands = true;
             continue;
         }
-        if !in_commands {
-            continue;
-        }
         if trimmed.is_empty() {
             continue;
         }
-        if !line.starts_with(' ') && !line.starts_with('\t') {
-            break;
+        let indented = line.starts_with(' ') || line.starts_with('\t');
+        if !indented {
+            if in_commands {
+                break;
+            }
+            continue;
         }
-        let Some((names, _)) = trimmed.split_once("  ") else {
+        let Some((names, description)) = trimmed.split_once("  ") else {
             continue;
         };
+        let description = description.trim_start();
         let Some(name) = names
             .split([',', ' '])
             .next()
@@ -265,9 +270,34 @@ fn parse_subcommands(text: &str) -> Vec<(String, String)> {
         if name.starts_with('-') || name.eq_ignore_ascii_case("command") {
             continue;
         }
-        out.push((name.to_string(), trimmed.to_string()));
+        // Generic rows must be a bare lowercase command name followed by a
+        // capitalized description; option tables and prose do not qualify.
+        let generic = !in_commands
+            && name.len() <= 24
+            && name.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.')
+            })
+            && description
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_uppercase() || c == '"' || c == '\'');
+        if in_commands || generic {
+            out.push((name.to_string(), trimmed.to_string()));
+        }
     }
     out
+}
+
+/// Fetch help for a subcommand the parent's own help attests.
+pub(crate) fn fetch_sub(cmd: &str, sub: &str) -> Option<HelpDoc> {
+    let bin = resolve_on_path(cmd)?;
+    let raw = run_probe(&bin, &[sub, "--help"])?;
+    Some(HelpDoc {
+        command: format!("{cmd} {sub}"),
+        source: format!("{cmd} {sub} --help"),
+        options: parse_options(&raw),
+        subcommands: parse_subcommands(&raw),
+    })
 }
 
 /// Match a subcommand by description (`compile` -> `build`).
@@ -327,7 +357,7 @@ fn value_choices(text: &str) -> Vec<String> {
 /// Small suffix stem so `created` matches `creation` and `sorted` matches `sort`.
 fn stem(token: &str) -> String {
     let mut stem = token.to_ascii_lowercase();
-    for suffix in ["ing", "ion", "ed", "es", "s", "e"] {
+    for suffix in ["ly", "ing", "ion", "ed", "es", "s", "e"] {
         if stem.len() > suffix.len() + 2
             && let Some(stripped) = stem.strip_suffix(suffix)
         {
@@ -468,53 +498,89 @@ pub(crate) fn match_options_partial(
 }
 
 /// Match option entries against a natural-language modifier or question.
-/// Returns `(selected_flag, basis_line)` pairs.
+///
+/// The modifier is covered by the smallest set of documented options whose
+/// help text explains all of its content words: `grep recursive case
+/// insensitive` binds `--recursive` and `--ignore-case`. A word no option
+/// explains refuses rather than guessing.
 pub(crate) fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
-    let q_tokens: Vec<String> = content_tokens(query)
+    let q: Vec<(String, String)> = content_tokens(query)
         .into_iter()
-        .filter(|t| t != &doc.command)
+        .filter(|token| token != &doc.command)
+        .map(|token| {
+            let stemmed = stem(&token);
+            (token, stemmed)
+        })
         .collect();
-    if q_tokens.is_empty() {
+    if q.is_empty() {
         return Vec::new();
     }
-    let mut scored: Vec<(usize, String, String)> = Vec::new();
-    for opt in &doc.options {
-        let low = opt.text.to_ascii_lowercase();
-        let opt_tokens: BTreeSet<String> = low
+    struct Candidate {
+        flag: String,
+        named: bool,
+        /// The flag name itself explains a query word (`--message`).
+        name_hit: bool,
+        /// The whole flag name is the query word, not just one of its segments
+        /// (`--message`, not `--allow-empty-message`).
+        name_exact: bool,
+        text: String,
+        order: usize,
+        covers: BTreeSet<usize>,
+    }
+    let mut candidates: Vec<Candidate> = Vec::new();
+    for (order, opt) in doc.options.iter().enumerate() {
+        let opt_stems: BTreeSet<String> = opt
+            .text
+            .to_ascii_lowercase()
             .split(|c: char| !c.is_ascii_alphanumeric())
             .filter(|s| s.len() >= 2)
-            .map(str::to_string)
+            .map(stem)
             .collect();
-        let mut hits = 0usize;
-        for tok in &q_tokens {
-            if opt_tokens.contains(tok)
-                || (tok == "sorted" && opt_tokens.contains("sort"))
-                || (tok == "hidden" && opt_tokens.contains("all"))
-            {
-                hits += 1;
-            }
-        }
-        if hits < q_tokens.len() {
+        let covers: BTreeSet<usize> = q
+            .iter()
+            .enumerate()
+            .filter(|(_, (raw, stemmed))| {
+                opt_stems.contains(stemmed) || (raw == "hidden" && opt_stems.contains("all"))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if covers.is_empty() {
             continue;
         }
-        // An option that requires `=VALUE` (`--sort=WORD`) can only be emitted
-        // when one of its documented choices appears in the query.
+        // An option that requires `=VALUE` (`--sort=WORD`) is emitted only when
+        // one of its documented choices is among the covered words.
         if let (Some(long), Some(hint)) = (&opt.long, &opt.value_hint) {
-            if hint == "WORD" || hint == "WHEN" || hint == "STYLE" {
-                let mut bound = None;
-                for tok in &q_tokens {
-                    if opt_tokens.contains(tok)
-                        && !matches!(tok.as_str(), "sort" | "sorted" | "order" | "by" | "format")
-                    {
-                        bound = Some(format!("{long}={tok}"));
-                        break;
+            if matches!(hint.as_str(), "WORD" | "WHEN" | "STYLE") {
+                let choices = value_choices(&opt.text);
+                let value = covers.iter().find_map(|index| {
+                    let (_, stemmed) = &q[*index];
+                    if matches!(stemmed.as_str(), "sort" | "order" | "format") {
+                        return None;
                     }
+                    choices
+                        .iter()
+                        .find(|choice| stem(choice) == *stemmed)
+                        .cloned()
+                });
+                if let Some(value) = value {
+                    candidates.push(Candidate {
+                        flag: format!("{long}={value}"),
+                        named: true,
+                        name_hit: name_matches(long, &q),
+                        name_exact: name_exact(long, &q),
+                        text: opt.text.clone(),
+                        order,
+                        covers,
+                    });
                 }
-                if let Some(flag) = bound {
-                    scored.push((hits + 2, flag, opt.text.clone()));
-                }
+                // A documented choice with no matching word is not a candidate.
+                continue;
             }
-            continue;
+            // A free-value flag (`--message=<msg>`) takes the operand as its
+            // value, but only its name is evidence; prose mentions are noise.
+            if !name_matches(long, &q) {
+                continue;
+            }
         }
         let flag = opt
             .long
@@ -522,18 +588,95 @@ pub(crate) fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)>
             .or_else(|| opt.short.clone())
             .unwrap_or_default();
         if !flag.is_empty() {
-            scored.push((hits, flag, opt.text.clone()));
+            candidates.push(Candidate {
+                name_hit: name_matches(&flag, &q),
+                name_exact: name_exact(&flag, &q),
+                flag,
+                named: opt.long.is_some(),
+                text: opt.text.clone(),
+                order,
+                covers,
+            });
         }
     }
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut seen = BTreeSet::new();
+    let mut covered = BTreeSet::new();
+    let mut chosen: BTreeSet<usize> = BTreeSet::new();
     let mut out = Vec::new();
-    for (_, flag, text) in scored {
-        if seen.insert(flag.clone()) {
-            out.push((flag, text));
-        }
+    while covered.len() < q.len() {
+        let best = candidates
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !chosen.contains(index))
+            .filter_map(|(index, candidate)| {
+                let gain = candidate.covers.difference(&covered).count();
+                (gain > 0).then_some((index, gain))
+            })
+            .max_by(|(a_index, a_gain), (b_index, b_gain)| {
+                a_gain
+                    .cmp(b_gain)
+                    .then_with(|| {
+                        candidates[*a_index]
+                            .name_exact
+                            .cmp(&candidates[*b_index].name_exact)
+                    })
+                    .then_with(|| {
+                        candidates[*a_index]
+                            .name_hit
+                            .cmp(&candidates[*b_index].name_hit)
+                    })
+                    .then_with(|| candidates[*a_index].named.cmp(&candidates[*b_index].named))
+                    .then_with(|| candidates[*b_index].order.cmp(&candidates[*a_index].order))
+                    .then_with(|| candidates[*b_index].flag.cmp(&candidates[*a_index].flag))
+            });
+        let Some((index, _)) = best else {
+            // Some word is unexplained by the command's own help: refuse.
+            return Vec::new();
+        };
+        chosen.insert(index);
+        let candidate = &candidates[index];
+        covered.extend(candidate.covers.iter().copied());
+        out.push((candidate.flag.clone(), candidate.text.clone()));
     }
     out
+}
+
+/// The whole flag name (before `=VALUE`) is one of the query words.
+fn name_exact(flag: &str, query: &[(String, String)]) -> bool {
+    let name = flag
+        .split('=')
+        .next()
+        .unwrap_or(flag)
+        .trim_start_matches('-');
+    let stemmed = stem(name);
+    query
+        .iter()
+        .any(|(raw, stem)| raw == name || *stem == stemmed)
+}
+
+/// Whether a flag name explains a query word: `--message` or `-m` against
+/// `message`. Prose mentions are weaker evidence than the name itself.
+fn name_matches(flag: &str, query: &[(String, String)]) -> bool {
+    flag.trim_start_matches('-')
+        .split(['-', '='])
+        .filter(|name| name.len() >= 2)
+        .any(|name| {
+            let stemmed = stem(name);
+            query
+                .iter()
+                .any(|(raw, stem)| raw == name || *stem == stemmed)
+        })
+}
+
+/// The subcommand whose name or alias is exactly `word` (case-insensitive).
+pub(crate) fn exact_subcommand(doc: &HelpDoc, word: &str) -> Option<(String, String)> {
+    let word = word.to_ascii_lowercase();
+    doc.subcommands.iter().find_map(|(names, line)| {
+        names
+            .split(',')
+            .map(str::trim)
+            .find(|name| *name == word)
+            .map(|_| (word.clone(), line.clone()))
+    })
 }
 
 /// Find a Linux command name mentioned in a question (`sort ls by name`,
@@ -602,9 +745,55 @@ pub(crate) fn detect_command(question: &str) -> Option<String> {
 
 fn content_tokens(text: &str) -> Vec<String> {
     const STOP: &[&str] = &[
-        "the", "and", "for", "with", "that", "this", "from", "into", "what", "who", "how", "do",
-        "does", "did", "can", "could", "should", "would", "use", "using", "run", "command", "bash",
-        "linux", "shell", "by", "in", "to", "on", "of", "a", "an",
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "into",
+        "what",
+        "who",
+        "how",
+        "do",
+        "does",
+        "did",
+        "can",
+        "could",
+        "should",
+        "would",
+        "use",
+        "using",
+        "run",
+        "command",
+        "bash",
+        "linux",
+        "shell",
+        "by",
+        "in",
+        "to",
+        "on",
+        "of",
+        "a",
+        "an",
+        "file",
+        "files",
+        "folder",
+        "folders",
+        "directory",
+        "directories",
+        "dir",
+        "list",
+        "listing",
+        "show",
+        "display",
+        "print",
+        "including",
+        "include",
+        "contents",
+        "entries",
+        "entry",
     ];
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -652,6 +841,69 @@ mod tests {
         };
         let found = match_subcommand(&doc, "compile for rust in this folder").expect("build");
         assert_eq!(found.0, "build");
+    }
+
+    #[test]
+    fn parses_git_style_subcommands() {
+        let doc = fetch("git").expect("git help");
+        assert!(
+            doc.subcommands.iter().any(|(name, _)| name == "status"),
+            "{:?}",
+            doc.subcommands
+        );
+    }
+
+    #[test]
+    fn composes_options_that_together_explain_the_words() {
+        let raw = "  -r, --recursive           recurse into directories\n  -i, --ignore-case         ignore case distinctions\n  -S                         sort by file size\n";
+        let doc = HelpDoc {
+            command: "grep".to_string(),
+            source: "grep --help".to_string(),
+            options: parse_options(raw),
+            subcommands: Vec::new(),
+        };
+        let flags: Vec<String> = match_options(&doc, "recursive ignoring case")
+            .into_iter()
+            .map(|(flag, _)| flag)
+            .collect();
+        assert!(flags.contains(&"--recursive".to_string()), "{flags:?}");
+        assert!(flags.contains(&"--ignore-case".to_string()), "{flags:?}");
+        // A word no option explains refuses rather than guessing.
+        assert!(match_options(&doc, "recursive unicorn").is_empty());
+    }
+
+    #[test]
+    fn prefers_a_named_option_over_letter_only_noise() {
+        let raw = "  -c                         with -lt: sort by, and show, ctime; with -l: show ctime and sort by name\n      --sort=WORD            change default 'name' sort to WORD:\n                               none (-U), size (-S), time (-t), name\n  -u                         sort by, and show, access time\n";
+        let doc = HelpDoc {
+            command: "ls".to_string(),
+            source: "ls --help".to_string(),
+            options: parse_options(raw),
+            subcommands: Vec::new(),
+        };
+        let flags: Vec<String> = match_options(&doc, "sorted by name")
+            .into_iter()
+            .map(|(flag, _)| flag)
+            .collect();
+        assert_eq!(flags, vec!["--sort=name".to_string()]);
+    }
+
+    #[test]
+    fn parses_generic_subcommand_rows() {
+        let raw = "usage: git\n\n   clone      Clone a repository into a new directory\n   status     Show the working tree status\n";
+        let subs = parse_subcommands(raw);
+        assert!(subs.iter().any(|(name, _)| name == "status"), "{subs:?}");
+        assert!(!subs.iter().any(|(name, _)| name == "usage"), "{subs:?}");
+        let doc = HelpDoc {
+            command: "git".to_string(),
+            source: "git --help".to_string(),
+            options: Vec::new(),
+            subcommands: subs,
+        };
+        assert_eq!(
+            exact_subcommand(&doc, "status").map(|(name, _)| name),
+            Some("status".to_string())
+        );
     }
 
     #[test]

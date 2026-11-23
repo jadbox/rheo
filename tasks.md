@@ -61,6 +61,19 @@ and the CLI; a positive condition is refused as unretractable.
 **Falsifier:** a positive condition answers on the base ledger; the CLI and the
 reader split one prompt differently.
 
+## P1.21 One plan resolver (`0112`)
+
+The agent planner detects and plans with one grammar; resolves `run` modifiers
+only against the command's own help (set cover, documented values, subcommand
+help); treats paths and the object after `for` as operands; and emits one
+command per step.
+
+- [x] shared `recognizes`; per-command steps; `--` before paths; copy/delete/
+      move; help-value composition; subcommand help; lazy basis document;
+      `--root` lifted before routing; 30 CLI, 9 plugin-bash, 27 binary tests.
+- [ ] Share one option table between `rheo ask` and the agent (deferred while
+      the ask surface is in flight).
+
 ## P1.20 Library code-example plan (`0110`)
 
 A “make a hello world rust file” prompt is satisfied from the selected
@@ -68,7 +81,8 @@ document’s attested `Filename:` block: write the code, then run the page’s
 commands, with a page basis and approval. No prompt-specific template.
 
 - [x] `plugin-bash` extractor, agent detection, library basis for plain files,
-      block-only scoring, output-clause printing substitution, 28 CLI tests.
+      block-only scoring, output-clause printing substitution; write, compile,
+      and run are separate steps (30 CLI tests).
 
 ## P1.19 Dynamic `--help` fallback (`0108`)
 

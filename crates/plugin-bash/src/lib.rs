@@ -67,7 +67,7 @@ pub fn plan(
     let mut last_file: Option<PathBuf> = None;
     let mut last_cwd: Option<PathBuf> = None;
     for clause in split_clauses(prompt) {
-        steps.push(compile_clause(
+        steps.extend(compile_clause(
             &clause,
             root,
             &mut cwd,
@@ -166,6 +166,23 @@ pub fn compact_quote(quote: &str) -> String {
     }
 }
 
+/// Whether a fragment begins with a verb the planner can execute. Conjunctions
+/// split only between action clauses: `create a folder and create a file`
+/// splits, `ls with human readable sizes and sorted by size` does not.
+fn starts_action(fragment: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "create", "make", "write", "add", "append", "delete", "remove", "copy", "move", "rename",
+        "run", "execute", "cd", "change", "list", "touch", "update", "install", "build", "init",
+    ];
+    let word = fragment
+        .trim_start()
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    VERBS.contains(&word.as_str())
+}
+
 fn split_clauses(prompt: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -195,7 +212,7 @@ fn split_clauses(prompt: &str) -> Vec<String> {
             Some(10)
         } else if rest.to_ascii_lowercase().starts_with(", then ") {
             Some(7)
-        } else if rest.to_ascii_lowercase().starts_with(" and ") {
+        } else if rest.to_ascii_lowercase().starts_with(" and ") && starts_action(&rest[5..]) {
             Some(5)
         } else if rest.to_ascii_lowercase().starts_with(" then ") {
             Some(6)
@@ -245,6 +262,61 @@ fn code_tokens(text: &str) -> Vec<String> {
         .filter(|token| token.len() >= 3 && !STOP.contains(token) && seen.insert(token.to_string()))
         .map(str::to_string)
         .collect()
+}
+
+/// Whether the clause grammar recognizes this prompt. Syntax only: no help,
+/// no document, no execution. Detection and planning share the same strippers,
+/// so a new clause cannot be plannable but undetected.
+pub fn recognizes(prompt: &str) -> bool {
+    split_clauses(prompt)
+        .iter()
+        .any(|clause| recognizes_clause(clause))
+}
+
+fn recognizes_clause(clause: &str) -> bool {
+    let lower = clause
+        .trim()
+        .trim_end_matches(['.', '?', '!'])
+        .to_ascii_lowercase();
+    if let Some(target) = lower
+        .strip_prefix("run ")
+        .or_else(|| lower.strip_prefix("execute "))
+    {
+        return target
+            .split_whitespace()
+            .next()
+            .is_some_and(command_on_path);
+    }
+    if lower.starts_with("list ") {
+        return lower.contains("file") || lower.contains("director");
+    }
+    strip_cd_clause(clause, &lower).is_some()
+        || strip_mkdir_clause(clause, &lower).is_some()
+        || strip_rename_clause(clause, &lower).is_some()
+        || strip_copy_clause(clause, &lower).is_some()
+        || strip_delete_clause(clause, &lower).is_some()
+        || strip_file_clause(clause, &lower).is_some()
+        || code_request(&lower)
+}
+
+/// Whether a clause asks for a file/program that an attested code block could
+/// satisfy.
+fn code_request(lower: &str) -> bool {
+    (lower.starts_with("make a ")
+        || lower.starts_with("create a ")
+        || lower.starts_with("write a "))
+        && (lower.contains(" file") || lower.contains(" program"))
+}
+
+/// Whether planning this prompt could cite a document page. Callers use it to
+/// load a basis document only when the code-example path might need one.
+pub fn needs_evidence(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    code_request(&lower)
+        && !lower.contains('"')
+        && !lower.contains('\'')
+        && !lower.contains(" named ")
+        && !lower.contains(" called ")
 }
 
 /// Split `make a hello world rust file that says hello cat` into the program
@@ -446,7 +518,7 @@ fn plan_code_example(
     last_file: &mut Option<PathBuf>,
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
-) -> Option<Result<Step, String>> {
+) -> Option<Result<Vec<Step>, String>> {
     let example = find_code_example(prompt, pages)?;
     let rel = match safe_rel_path(&example.file, root, cwd) {
         Ok(rel) => rel,
@@ -454,21 +526,26 @@ fn plan_code_example(
     };
     let quoted = shell_quote(&rel.display().to_string());
     let code = example.code.join("\n");
-    let mut command = format!("cat > {quoted} <<'EOF'\n{code}\nEOF");
-    for extra in &example.commands {
-        command.push('\n');
-        command.push_str(extra);
-    }
+    let page = format!("p{}", example.page);
     *last_file = Some(rel.clone());
     *last_cwd = Some(cwd.to_path_buf());
-    Some(Ok(Step {
-        command,
-        basis: Some((format!("p{}", example.page), example.quote)),
+    let mut steps = vec![Step {
+        command: format!("cat > {quoted} <<'EOF'\n{code}\nEOF"),
+        basis: Some((page.clone(), example.quote)),
         checks: vec![Check::FileContains {
             path: rel,
             text: Some(code),
         }],
-    }))
+    }];
+    // One command per step: a compile failure stops before `./main`.
+    for command in example.commands {
+        steps.push(Step {
+            command: command.clone(),
+            basis: Some((page.clone(), format!("$ {command}"))),
+            checks: Vec::new(),
+        });
+    }
+    Some(Ok(steps))
 }
 
 fn compile_clause(
@@ -479,7 +556,7 @@ fn compile_clause(
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
     help: &HelpLookup<'_>,
-) -> Result<Step, String> {
+) -> Result<Vec<Step>, String> {
     let lower = clause
         .trim()
         .trim_end_matches(['.', '?', '!'])
@@ -491,22 +568,22 @@ fn compile_clause(
         let next = cwd.join(&rel);
         *cwd = next;
         let quoted = shell_quote(&rel.display().to_string());
-        return Ok(Step {
-            command: format!("cd {quoted}"),
-            basis: find_basis(pages, &["change the current directory", "cd: cd", "cd "]),
+        return Ok(vec![Step {
+            command: format!("cd -- {quoted}"),
+            basis: None,
             checks: vec![Check::Cwd(rel)],
-        });
+        }]);
     }
 
     // 2. Create directory/folder: `create/make a folder/directory [called/named] <name>`
     if let Some(dir_raw) = strip_mkdir_clause(clause, &lower) {
         let rel = safe_rel_path(&dir_raw, root, cwd)?;
         let quoted = shell_quote(&rel.display().to_string());
-        return Ok(Step {
-            command: format!("mkdir -p {quoted}"),
-            basis: find_basis(pages, &["mkdir", "create a directory", "make a directory"]),
+        return Ok(vec![Step {
+            command: format!("mkdir -p -- {quoted}"),
+            basis: None,
             checks: vec![Check::DirExists(rel)],
-        });
+        }]);
     }
 
     // 3. Rename/move a file: `rename the file as <name>`, `rename <src> to <dst>`, `mv <src> <dst>`
@@ -531,9 +608,9 @@ fn compile_clause(
         *last_cwd = Some(cwd.clone());
         let src = shell_quote(&src_rel.display().to_string());
         let dst = shell_quote(&dst_rel.display().to_string());
-        return Ok(Step {
-            command: format!("mv {src} {dst}"),
-            basis: find_basis(pages, &["mv ", "rename", "move"]),
+        return Ok(vec![Step {
+            command: format!("mv -- {src} {dst}"),
+            basis: None,
             checks: vec![
                 Check::FileContains {
                     path: dst_rel,
@@ -541,7 +618,40 @@ fn compile_clause(
                 },
                 Check::FileAbsent(src_rel),
             ],
-        });
+        }]);
+    }
+
+    // 3b. Copy a file: `copy <src> to <dst>`, `cp <src> <dst>`
+    if let Some((src_raw, dst_raw)) = strip_copy_clause(clause, &lower) {
+        let src_rel = safe_rel_path(&src_raw, root, cwd)?;
+        let dst_rel = safe_rel_path(&dst_raw, root, cwd)?;
+        let src = shell_quote(&src_rel.display().to_string());
+        let dst = shell_quote(&dst_rel.display().to_string());
+        return Ok(vec![Step {
+            command: format!("cp -r -- {src} {dst}"),
+            basis: None,
+            checks: vec![
+                Check::FileContains {
+                    path: dst_rel,
+                    text: None,
+                },
+                Check::FileContains {
+                    path: src_rel,
+                    text: None,
+                },
+            ],
+        }]);
+    }
+
+    // 3c. Delete a file: `delete <path>`, `remove <path>`, `rm <path>`
+    if let Some(target) = strip_delete_clause(clause, &lower) {
+        let rel = safe_rel_path(&target, root, cwd)?;
+        let quoted = shell_quote(&rel.display().to_string());
+        return Ok(vec![Step {
+            command: format!("rm -rf -- {quoted}"),
+            basis: None,
+            checks: vec![Check::FileAbsent(rel)],
+        }]);
     }
 
     // 4. Create/write/append file: `create a file named <name> with [the] text "<body>"`
@@ -549,62 +659,54 @@ fn compile_clause(
         let rel = safe_rel_path(&file_raw, root, cwd)?;
         let quoted = shell_quote(&rel.display().to_string());
         let op = if append { ">>" } else { ">" };
-        let (command, needles): (String, &[&str]) = match &body {
+        let command = match &body {
             // A one-line payload is clearest as printf; a heredoc is reserved
             // for multi-line text.
-            Some(text) if !text.contains('\n') => (
-                format!("printf '%s\\n' {} {op} {quoted}", shell_quote_single(text)),
-                if append {
-                    APPEND_NEEDLES
-                } else {
-                    WRITE_SINGLE_NEEDLES
-                },
-            ),
-            Some(text) => (
-                format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF"),
-                if append {
-                    APPEND_NEEDLES
-                } else {
-                    WRITE_MULTI_NEEDLES
-                },
-            ),
-            None => (format!("touch {quoted}"), TOUCH_NEEDLES),
+            Some(text) if !text.contains('\n') => {
+                format!("printf '%s\\n' {} {op} {quoted}", shell_quote_single(text))
+            }
+            Some(text) => format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF"),
+            None => format!("touch {quoted}"),
         };
         *last_file = Some(rel.clone());
         *last_cwd = Some(cwd.clone());
-        return Ok(Step {
+        return Ok(vec![Step {
             command,
-            basis: find_basis(pages, needles),
+            basis: None,
             checks: vec![Check::FileContains {
                 path: rel,
                 text: body,
             }],
-        });
+        }]);
     }
 
     // 4b. An attested code example in the selected document:
     //     `make a hello world rust file` -> `Filename: main.rs` + code + run.
-    if let Some(result) = plan_code_example(clause, root, cwd.as_path(), last_file, last_cwd, pages)
+    // Only file/program creation may use a code block; a `run ...` clause
+    // must reach the command/help path.
+    if code_request(&lower)
+        && let Some(result) =
+            plan_code_example(clause, root, cwd.as_path(), last_file, last_cwd, pages)
     {
         return result;
     }
 
     // 5. Linux command with `--help` / `man` flag lookup:
     //    `run ls sorted by name`, `list files sorted by size`, `run du human readable`
-    if let Some(step) = compile_command_help_clause(clause, &lower, pages, help)? {
-        return Ok(step);
+    if let Some(step) = compile_command_help_clause(clause, &lower, help, cwd)? {
+        return Ok(vec![step]);
     }
 
     Err(format!(
-        "unsupported action step `{clause}` (supports folder creation, file create/write/append, rename/mv, cd, and `run <cmd> ...`)"
+        "unsupported action step `{clause}` (supports folder creation, file create/write/append, rename/move/copy/delete, cd, and `run <cmd> ...`)"
     ))
 }
 
 fn compile_command_help_clause(
     raw: &str,
     lower: &str,
-    pages: &[Page],
     help: &HelpLookup<'_>,
+    cwd: &Path,
 ) -> Result<Option<Step>, String> {
     let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
     let (cmd, rest_mod) = if let Some(prefix_len) = ["run ", "execute "]
@@ -616,13 +718,29 @@ fn compile_command_help_clause(
         let cmd = parts.next().unwrap_or("").trim();
         let rest = parts.next().unwrap_or("").trim();
         (cmd.to_ascii_lowercase(), rest.to_string())
-    } else if lower.starts_with("list files") || lower.starts_with("list directory") {
-        let rest = lower
-            .strip_prefix("list files")
-            .or_else(|| lower.strip_prefix("list directory"))
-            .unwrap_or("")
-            .trim();
-        ("ls".to_string(), rest.to_string())
+    } else if lower.starts_with("list ") && (lower.contains("file") || lower.contains("director")) {
+        // `list files sorted by size`, `list all files including hidden`
+        let rest = trimmed[trimmed.to_ascii_lowercase().find(' ').unwrap_or(0)..].trim();
+        let modifier = rest
+            .split_whitespace()
+            .filter(|word| {
+                !matches!(
+                    word.to_ascii_lowercase().as_str(),
+                    "the"
+                        | "file"
+                        | "files"
+                        | "folder"
+                        | "folders"
+                        | "directory"
+                        | "directories"
+                        | "dir"
+                        | "contents"
+                        | "entries"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        ("ls".to_string(), modifier)
     } else {
         return Ok(None);
     };
@@ -630,20 +748,56 @@ fn compile_command_help_clause(
     if !command_on_path(&cmd) {
         return Err(format!("command `{cmd}` not found on PATH"));
     }
-    let modifier = rest_mod.trim();
+    let (modifier, mut operands) = split_operands(&rest_mod, cwd);
     if modifier.is_empty() {
         return Ok(Some(Step {
-            command: cmd.clone(),
-            basis: find_basis(pages, &[&cmd]),
+            command: join_command(&cmd, &[], &operands),
+            basis: None,
             checks: Vec::new(),
         }));
     }
-    let Some((source, matched)) = help(&cmd, modifier) else {
+    let Some((source, matched)) = help(&cmd, &modifier) else {
         return Err(format!(
             "could not read `--help` or `man` for `{cmd}` (or the agent plugin is disabled)"
         ));
     };
     if matched.is_empty() {
+        // `grep recursively for TODO`: the words after `for` are the object,
+        // not modifiers. Only used when the full modifier does not resolve, so
+        // `cargo build for release` still reaches `--release`.
+        if let Some((head, tail)) = split_for_object(&modifier) {
+            // An empty head means the object starts the clause: `grep for x`.
+            let found = if head.is_empty() {
+                Some((String::new(), Vec::new()))
+            } else {
+                help(&cmd, head).filter(|(_, flags)| !flags.is_empty())
+            };
+            if let Some((source, flags)) = found {
+                if let Some(object) = tail {
+                    operands.insert(0, object);
+                }
+                let quote = flags.first().map(|(_, text)| text.clone());
+                let flags = flags
+                    .iter()
+                    .map(|(flag, _)| flag.clone())
+                    .collect::<Vec<_>>();
+                return Ok(Some(Step {
+                    command: join_command(&cmd, &flags, &operands),
+                    basis: quote.map(|quote| (source, quote)),
+                    checks: Vec::new(),
+                }));
+            }
+        }
+        // A bare word the help does not explain is passed as an argument
+        // (`make install`), never guessed into a flag.
+        if is_bare_word(&modifier) {
+            operands.push(modifier.clone());
+            return Ok(Some(Step {
+                command: join_command(&cmd, &[], &operands),
+                basis: None,
+                checks: Vec::new(),
+            }));
+        }
         return Err(format!(
             "no attested flag or subcommand in `{source}` for `{modifier}`"
         ));
@@ -651,11 +805,10 @@ fn compile_command_help_clause(
     let flags = matched
         .iter()
         .map(|(flag, _)| flag.clone())
-        .collect::<Vec<_>>()
-        .join(" ");
+        .collect::<Vec<_>>();
     let quote = matched[0].1.clone();
     Ok(Some(Step {
-        command: format!("{cmd} {flags}"),
+        command: join_command(&cmd, &flags, &operands),
         basis: Some((source, quote)),
         checks: Vec::new(),
     }))
@@ -738,6 +891,145 @@ fn strip_mkdir_clause(raw: &str, lower: &str) -> Option<String> {
     None
 }
 
+/// Words that are arguments, not modifiers: flags, paths, file names, quoted
+/// literals, and the object of "for". `run python script.py`, `run tar extract
+/// file.tar.gz`, `run grep recursively for TODO`.
+fn split_operands(rest: &str, cwd: &Path) -> (String, Vec<String>) {
+    let mut modifier = Vec::new();
+    let mut operands = Vec::new();
+    for token in shell_tokens(rest) {
+        let bare = token.trim_matches(['"', '\'']);
+        let operand = token.starts_with(['"', '\''])
+            || bare.starts_with('-')
+            || bare.contains('/')
+            || bare.contains('.')
+            || bare.contains('=')
+            || cwd.join(bare).exists();
+        if operand {
+            operands.push(token);
+        } else {
+            modifier.push(token);
+        }
+    }
+    (modifier.join(" "), operands)
+}
+
+/// Split on whitespace while keeping quoted spans together, quotes included.
+fn shell_tokens(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in text.chars() {
+        match quote {
+            Some(open) => {
+                current.push(ch);
+                if ch == open {
+                    quote = None;
+                }
+            }
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+fn is_bare_word(text: &str) -> bool {
+    !matches!(
+        text.to_ascii_lowercase().as_str(),
+        "a" | "an" | "the" | "for" | "in" | "of" | "on" | "to" | "with"
+    ) && !text.contains(char::is_whitespace)
+        && !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Split `head for object` into `(head, Some(object))`. Returns `None` when
+/// there is no `for <word>` cue.
+fn split_for_object(modifier: &str) -> Option<(&str, Option<String>)> {
+    let lower = modifier.to_ascii_lowercase();
+    let (head, tail) = if lower.starts_with("for ") {
+        ("", &modifier[4..])
+    } else {
+        let index = lower.find(" for ")?;
+        (&modifier[..index], &modifier[index + 5..])
+    };
+    let head = head.trim();
+    let tail = tail.trim();
+    let object = shell_tokens(tail)
+        .into_iter()
+        .filter(|word| {
+            !matches!(
+                word.to_ascii_lowercase().as_str(),
+                "a" | "an" | "the" | "in" | "of" | "on" | "to" | "with"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some((head, (!object.is_empty()).then_some(object)))
+}
+
+fn join_command(cmd: &str, flags: &[String], operands: &[String]) -> String {
+    let mut parts = vec![cmd.to_string()];
+    parts.extend(flags.iter().cloned());
+    parts.extend(operands.iter().cloned());
+    parts.join(" ")
+}
+
+fn strip_copy_clause(raw: &str, lower: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
+    for prefix in ["copy the file ", "copy file ", "copy ", "cp "] {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim();
+            for separator in [" to ", " as ", " -> "] {
+                if let Some((src, dst)) = rest.split_once(separator) {
+                    return Some((clean_name_token(src)?, clean_name_token(dst)?));
+                }
+            }
+            let mut parts = rest.split_whitespace();
+            let src = parts.next()?;
+            let dst = parts.next()?;
+            return Some((clean_name_token(src)?, clean_name_token(dst)?));
+        }
+    }
+    None
+}
+
+fn strip_delete_clause(raw: &str, lower: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
+    for prefix in [
+        "delete the file ",
+        "delete file ",
+        "remove the file ",
+        "remove file ",
+        "delete ",
+        "remove ",
+        "rm ",
+    ] {
+        if lower.starts_with(prefix) {
+            let target = clean_name_token(trimmed[prefix.len()..].trim())?;
+            // Only delete something that names a path; "remove the last line"
+            // is a request, not a shell step.
+            if target.contains('.') || target.contains('/') {
+                return Some(target);
+            }
+        }
+    }
+    None
+}
+
 fn strip_rename_clause(raw: &str, lower: &str) -> Option<(Option<String>, String)> {
     let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
     for prefix in [
@@ -750,7 +1042,14 @@ fn strip_rename_clause(raw: &str, lower: &str) -> Option<(Option<String>, String
             return clean_name_token(trimmed[prefix.len()..].trim()).map(|dst| (None, dst));
         }
     }
-    for prefix in ["rename the file ", "rename file ", "rename ", "mv "] {
+    for prefix in [
+        "rename the file ",
+        "rename file ",
+        "rename ",
+        "move the file ",
+        "move ",
+        "mv ",
+    ] {
         if lower.starts_with(prefix) {
             let rest = trimmed[prefix.len()..].trim();
             for separator in [" to ", " as ", " -> "] {
@@ -895,18 +1194,6 @@ fn safe_rel_path(raw: &str, root: &Path, cwd: &Path) -> Result<PathBuf, String> 
     Ok(path.to_path_buf())
 }
 
-const WRITE_SINGLE_NEEDLES: &[&str] = &[
-    "printf \"",
-    "printf '",
-    "printf ",
-    "cat > ",
-    "create the file",
-    "create a file",
-];
-const WRITE_MULTI_NEEDLES: &[&str] = &["cat > ", "create the file", "create a file"];
-const APPEND_NEEDLES: &[&str] = &["cat >> ", ">> file", "append to", "create the file"];
-const TOUCH_NEEDLES: &[&str] = &["touch ", "create the file"];
-
 fn shell_quote_single(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -920,20 +1207,6 @@ fn shell_quote(value: &str) -> String {
     } else {
         format!("'{}'", value.replace('\'', "'\\''"))
     }
-}
-
-fn find_basis(pages: &[Page], needles: &[&str]) -> Option<Basis> {
-    for needle in needles {
-        let needle_low = needle.to_ascii_lowercase();
-        for page in pages {
-            for line in page.text.lines() {
-                if line.to_ascii_lowercase().contains(&needle_low) {
-                    return Some((format!("p{}", page.number), line.trim().to_string()));
-                }
-            }
-        }
-    }
-    None
 }
 
 fn describe_check(check: &Check) -> String {
@@ -993,7 +1266,7 @@ mod tests {
         )
         .expect("plan");
         assert_eq!(steps.len(), 2);
-        assert_eq!(steps[0].command, "mkdir -p test");
+        assert_eq!(steps[0].command, "mkdir -p -- test");
         assert_eq!(steps[1].command, "printf '%s\\n' 'world' > hello.txt");
     }
 
@@ -1022,7 +1295,7 @@ mod tests {
         .expect("plan");
         assert_eq!(steps.len(), 2);
         assert_eq!(steps[0].command, "printf '%s\\n' 'cat' > test.txt");
-        assert_eq!(steps[1].command, "mv test.txt hello.txt");
+        assert_eq!(steps[1].command, "mv -- test.txt hello.txt");
         assert!(matches!(steps[1].checks[1], Check::FileAbsent(_)));
     }
 
@@ -1060,8 +1333,8 @@ mod tests {
             plan("make a hello world rust file", &root, &pages, &|_, _| None).expect("plan");
         assert!(steps[0].command.contains("cat > main.rs <<'EOF'"));
         assert!(steps[0].command.contains("Hello, world!"));
-        assert!(steps[0].command.contains("rustc main.rs"));
-        assert!(steps[0].command.contains("./main"));
+        assert_eq!(steps[1].command, "rustc main.rs");
+        assert_eq!(steps[2].command, "./main");
     }
 
     #[test]
@@ -1091,6 +1364,36 @@ mod tests {
             steps[0]
         );
         assert!(!steps[0].command.contains("Cargo.toml"), "{:?}", steps[0]);
+    }
+
+    #[test]
+    fn passes_paths_as_arguments_not_flags() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let steps = plan("run python script.py", &root, &[], &|_, _| None).expect("plan");
+        assert_eq!(steps[0].command, "python script.py");
+        assert_eq!(steps[0].basis, None);
+
+        let help = |_cmd: &str, _modifier: &str| {
+            Some((
+                "tar --help".to_string(),
+                vec![(
+                    "--extract".to_string(),
+                    "-x, --extract extract files from an archive".to_string(),
+                )],
+            ))
+        };
+        let steps = plan("run tar extract file.tar.gz", &root, &[], &help).expect("plan");
+        assert_eq!(steps[0].command, "tar --extract file.tar.gz");
+    }
+
+    #[test]
+    fn passes_an_unexplained_bare_word_as_an_argument() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let help = |_cmd: &str, _modifier: &str| Some(("make --help".to_string(), Vec::new()));
+        let steps = plan("run make install", &root, &[], &help).expect("plan");
+        assert_eq!(steps[0].command, "make install");
+        // A multi-word unexplained modifier refuses instead of guessing.
+        assert!(plan("run ls sorted by unicorn", &root, &[], &help).is_err());
     }
 
     #[test]

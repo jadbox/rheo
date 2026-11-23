@@ -17,8 +17,9 @@ hello-world Rust would be a prompt-specific branch.
    `that prints ...`) is split from the program description. The plan writes the
    block to `<name>` with a heredoc, replacing the first print literal
    (`println!`, `print!`, `puts`, `printf`, `console.log`, `echo`) with the
-   requested output, then appends the commands the page shows (`$ rustc
-   main.rs`, `./main`). The step carries a page basis and a file-content check.
+   requested output, then adds one step per command the page shows (`$ rustc
+   main.rs`, `./main`). The write step carries a page basis and a file-content
+   check; a failed compile stops before `./main`.
 3. **Approval is the gate.** The plan is printed in full, code and commands; no
    command runs without `--yes`. A wrong extraction is visible before execution.
 4. **No prompt-specific branch.** The file name comes from the `Filename:`
