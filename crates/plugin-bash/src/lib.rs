@@ -390,7 +390,9 @@ fn compile_command_help_clause(
         ));
     };
     if matched.is_empty() {
-        return Err(format!("no attested flag in `{source}` for `{modifier}`"));
+        return Err(format!(
+            "no attested flag or subcommand in `{source}` for `{modifier}`"
+        ));
     }
     let (flag, quote) = &matched[0];
     Ok(Some(Step {
@@ -763,6 +765,29 @@ mod tests {
         assert_eq!(steps[0].command, "printf '%s\\n' 'cat' > test.txt");
         assert_eq!(steps[1].command, "mv test.txt hello.txt");
         assert!(matches!(steps[1].checks[1], Check::FileAbsent(_)));
+    }
+
+    #[test]
+    fn resolves_a_subcommand_by_description() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let help = |_cmd: &str, _modifier: &str| {
+            Some((
+                "cargo --help".to_string(),
+                vec![(
+                    "build".to_string(),
+                    "build, b    Compile a local package".to_string(),
+                )],
+            ))
+        };
+        let steps = plan("run cargo compile for rust", &root, &[], &help).expect("plan");
+        assert_eq!(steps[0].command, "cargo build");
+        assert_eq!(
+            steps[0].basis,
+            Some((
+                "cargo --help".to_string(),
+                "build, b    Compile a local package".to_string()
+            ))
+        );
     }
 
     #[test]

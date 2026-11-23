@@ -295,7 +295,12 @@ impl CliPlugin for AgentPlugin {
     fn resolve_fallback(&self, ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
         let cmd = cmd_help::detect_command(ctx.question)?;
         let help = cmd_help::fetch(&cmd)?;
-        let matches = cmd_help::match_options(&help, ctx.question);
+        let mut matches = cmd_help::match_options(&help, ctx.question);
+        if matches.is_empty()
+            && let Some(subcommand) = cmd_help::match_subcommand(&help, ctx.question)
+        {
+            matches.push(subcommand);
+        }
         if matches.is_empty() {
             return None;
         }
@@ -317,7 +322,13 @@ impl CliPlugin for AgentPlugin {
     ) -> Option<(String, Vec<(String, String)>)> {
         let help = cmd_help::fetch(cmd)?;
         let matched = cmd_help::match_options(&help, modifier);
-        Some((help.source, matched))
+        if !matched.is_empty() {
+            return Some((help.source, matched));
+        }
+        if let Some(subcommand) = cmd_help::match_subcommand(&help, modifier) {
+            return Some((help.source, vec![subcommand]));
+        }
+        Some((help.source, Vec::new()))
     }
 
     fn detects_action(&self, prompt: &str) -> bool {

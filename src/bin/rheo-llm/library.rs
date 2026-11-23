@@ -492,17 +492,31 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
     // A domain token in the prompt ("bash", "rust") is a strong hint for the
     // basis document; prefer a library document whose name carries it. Fall
     // back to BM25 ranking when no name matches.
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "how", "do", "does", "did",
+        "can", "use", "using", "run", "in", "to", "on", "of", "a", "an",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
     let tokens: Vec<String> = question
         .to_ascii_lowercase()
         .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|token| token.len() >= 3)
+        .filter(|token| token.len() >= 3 && !STOP.contains(token) && seen.insert(token.to_string()))
         .map(str::to_string)
         .collect();
     if let Ok(entries) = lib::enumerate() {
         for token in &tokens {
             for entry in &entries {
                 for doc in &entry.docs {
-                    if doc.is_text && doc.relpath.to_ascii_lowercase().contains(token) {
+                    if !doc.is_text {
+                        continue;
+                    }
+                    // Whole-word match: "for" must not match "clifford".
+                    let words = doc
+                        .relpath
+                        .to_ascii_lowercase()
+                        .split(|ch: char| !ch.is_alphanumeric())
+                        .any(|word| word == token);
+                    if words {
                         eprintln!("basis document: {}", doc.relpath);
                         return Ok(doc.text_path.display().to_string());
                     }

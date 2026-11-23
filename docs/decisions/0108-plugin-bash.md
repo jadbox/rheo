@@ -10,16 +10,19 @@ grammar (`printf`, `cat`, `mv`, `--help` lookup, `bwrap` execution). Only the
 1. **`crates/plugin-bash`** (no dependencies) owns the bash action domain:
    `Page`, `Step`, `Check`, `Execution`, `plan`, `execute`, shell quoting,
    clause grammar, sandbox execution, and the attested command catalog home.
-2. **`rheo-reason` is domain-free.** `pub mod action` is removed; the engine no
+2. **`--help` resolves flags and subcommands.** A modifier such as `compile`
+   matches the `build` description (`Compile the current package`) and plans
+   `cargo build`; the lookup is cited (`cargo --help`).
+3. **`rheo-reason` is domain-free.** `pub mod action` is removed; the engine no
    longer knows bash, `printf`, `mv`, or `bwrap`.
-3. **The plugin hook is the seam.** `CliPlugin::plan_action(&ActionContext)`
+4. **The plugin hook is the seam.** `CliPlugin::plan_action(&ActionContext)`
    carries the prompt, root, basis pages, and a `HelpLookup` closure.
    `AgentPlugin` (in `plugin_host.rs`) calls `plugin_bash::plan`; the driver
    calls `plugin_bash::execute` after approval. The plugin is the only caller.
-4. **The library feeds the plugin, not the core.** The selected document's
+5. **The library feeds the plugin, not the core.** The selected document's
    pages are passed into `plugin-bash`; the attested command catalog belongs
    there. The bash book is already in the global library.
-5. **Package layout:** `crates/plugin-bash` (plugin domain), `crates/plugin-agent`
+6. **Package layout:** `crates/plugin-bash` (plugin domain), `crates/plugin-agent`
    (file-based agent tools), `crates/plugin-calc`, `crates/plugin-lp`.
 
 ## Measurement

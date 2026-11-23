@@ -22,6 +22,7 @@ pub(crate) struct HelpDoc {
     pub(crate) command: String,
     pub(crate) source: String,
     pub(crate) options: Vec<OptionEntry>,
+    pub(crate) subcommands: Vec<(String, String)>,
 }
 
 /// Find an executable on `PATH` without invoking a shell.
@@ -54,6 +55,7 @@ pub(crate) fn fetch(cmd: &str) -> Option<HelpDoc> {
                 command: cmd.to_string(),
                 source: format!("{cmd} --help"),
                 options,
+                subcommands: parse_subcommands(&raw),
             });
         }
     }
@@ -65,6 +67,7 @@ pub(crate) fn fetch(cmd: &str) -> Option<HelpDoc> {
             command: cmd.to_string(),
             source: format!("man {cmd}"),
             options,
+            subcommands: parse_subcommands(&raw),
         });
     }
     None
@@ -230,6 +233,74 @@ fn parse_option_header(trimmed: &str) -> (Option<String>, Option<String>, Option
     (short, long, value_hint)
 }
 
+/// Parse a `Commands:` section (`build, b    Compile a local package...`).
+fn parse_subcommands(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut in_commands = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.eq_ignore_ascii_case("commands:") {
+            in_commands = true;
+            continue;
+        }
+        if !in_commands {
+            continue;
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            break;
+        }
+        let Some((names, _)) = trimmed.split_once("  ") else {
+            continue;
+        };
+        let Some(name) = names
+            .split([',', ' '])
+            .next()
+            .filter(|name| !name.is_empty())
+        else {
+            continue;
+        };
+        if name.starts_with('-') || name.eq_ignore_ascii_case("command") {
+            continue;
+        }
+        out.push((name.to_string(), trimmed.to_string()));
+    }
+    out
+}
+
+/// Match a subcommand by description (`compile` -> `build`).
+pub(crate) fn match_subcommand(doc: &HelpDoc, query: &str) -> Option<(String, String)> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "in", "to", "on", "of", "a",
+        "an", "how", "do", "does", "did", "can", "use", "using", "command",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    let tokens: Vec<String> = query
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .map(|raw| raw.to_ascii_lowercase())
+        .filter(|token| {
+            token.len() >= 2 && !STOP.contains(&token.as_str()) && seen.insert(token.clone())
+        })
+        .collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, &(String, String))> = None;
+    for entry in &doc.subcommands {
+        let low = entry.1.to_ascii_lowercase();
+        let hits = tokens
+            .iter()
+            .filter(|token| low.contains(token.as_str()))
+            .count();
+        if hits > 0 && best.is_none_or(|(best_hits, _)| hits > best_hits) {
+            best = Some((hits, entry));
+        }
+    }
+    best.map(|(_, (name, line))| (name.clone(), line.clone()))
+}
+
 /// Match option entries against a natural-language modifier or question.
 /// Returns `(selected_flag, basis_line)` pairs.
 pub(crate) fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
@@ -385,6 +456,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn matches_a_subcommand_by_description() {
+        let raw = "Usage: cargo\n\nCommands:\n    build, b    Compile a local package and all of its dependencies\n    check, c    Check a local package for errors\n\nOptions:\n    -v, --verbose  Use verbose output\n";
+        let doc = HelpDoc {
+            command: "cargo".to_string(),
+            source: "cargo --help".to_string(),
+            options: parse_options(raw),
+            subcommands: parse_subcommands(raw),
+        };
+        let found = match_subcommand(&doc, "compile for rust in this folder").expect("build");
+        assert_eq!(found.0, "build");
+    }
+
+    #[test]
     fn strips_osc8_and_ansi_from_help() {
         let sample =
             "\x1b]8;;https://example.com\x07\x1b[1m-S\x1b[0m\x1b]8;;\x07  sort by file size";
@@ -404,6 +488,7 @@ mod tests {
             command: "ls".to_string(),
             source: "ls --help".to_string(),
             options: parse_options(raw),
+            subcommands: Vec::new(),
         };
         let by_name = match_options(&doc, "sort by name");
         assert_eq!(by_name[0].0, "--sort=name");

@@ -453,6 +453,30 @@ fn plugins_command_lists_default_static_plugins() {
 }
 
 #[test]
+fn agent_resolves_cargo_compile_to_build() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-cargo-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("agent cargo root");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "how do I run cargo compile for rust in this folder?",
+            "--root",
+        ])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", dir.join("lib"))
+        .output()
+        .expect("agent cargo");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("cargo build"), "{stdout}");
+    assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_plans_a_contextual_how_to_file_request() {
     let dir = root()
         .join("tmpagent")
