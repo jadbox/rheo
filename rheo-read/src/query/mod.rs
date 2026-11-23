@@ -965,7 +965,13 @@ fn strip_whole_document_cue(text: &str) -> String {
                 (true, true) => String::new(),
                 (true, false) => after.to_string(),
                 (false, true) => before.to_string(),
-                (false, false) => format!("{before} {after}"),
+                (false, false) => {
+                    if after.starts_with(['?', '.', '!', ',', ';']) {
+                        format!("{before}{after}")
+                    } else {
+                        format!("{before} {after}")
+                    }
+                }
             };
         }
     }

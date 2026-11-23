@@ -900,7 +900,13 @@ fn strip_in_book_cue(question: &str) -> String {
                 (true, true) => String::new(),
                 (true, false) => after.to_string(),
                 (false, true) => before.to_string(),
-                (false, false) => format!("{before} {after}"),
+                (false, false) => {
+                    if after.starts_with(['?', '.', '!', ',', ';']) {
+                        format!("{before}{after}")
+                    } else {
+                        format!("{before} {after}")
+                    }
+                }
             };
         }
     }
@@ -4383,6 +4389,19 @@ mod tests {
         ));
         assert!(asks_scoped("what changed in chapter 2"));
         assert!(!asks_scoped("who are the main characters?"));
+    }
+
+    #[test]
+    fn in_the_book_strips_without_triggering_authorship() {
+        assert_eq!(
+            strip_in_book_cue("How many people died in the book?"),
+            "How many people died?"
+        );
+        assert_eq!(strip_in_book_cue("Who died in this document?"), "Who died?");
+        assert_eq!(
+            strip_in_book_cue("Who wrote this book?"),
+            "Who wrote this book?"
+        );
     }
 
     #[test]

@@ -68,6 +68,19 @@ fn query_answers_without_a_profile() {
     .expect("confirm");
     assert!(confirm.starts_with("yes:"), "{confirm}");
 
+    // `in the book` / `in this document` is whole-document scope, not authorship.
+    let who_in_book = query::ask("Who killed Agarves in the book?", &index, &graph, &wordnet)
+        .expect("who in book");
+    assert!(who_in_book.contains("Stilgar — p1"), "{who_in_book}");
+    let count_in_book = query::ask(
+        "How many kill events in the book?",
+        &index,
+        &graph,
+        &wordnet,
+    )
+    .expect("count in book");
+    assert!(count_in_book.contains("count: 1"), "{count_in_book}");
+
     let yes = query::ask("Did Stilgar kill Agarves?", &index, &graph, &wordnet).expect("yes");
     assert!(yes.starts_with("yes:"), "{yes}");
     assert!(
