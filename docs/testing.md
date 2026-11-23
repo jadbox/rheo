@@ -106,7 +106,7 @@ Minimum set:
 | `tests/project_setup.rs` | Action planner: 6 recipes, 10 queries, 53 facts; init is 1 step, run is 3, existing directory uses `cargo init`; missing tool and unknown goal refuse. |
 | `tests/git_setup.rs` | Second task with the same schema: `mkdir`, `cd`, `git init`; 3-step plan verifies. |
 | `tests/trace_learn.rs` | Trace folding: two named traces produce three laws; held-out trace 3/3; one trace produces no law. |
-| `rheo-agent/tests/harness.rs` | Agent harness: cited plan, no execution without `--yes`, `cargo new`/`cargo run` validation, named `ask`, trace learn 3/3, learned `venv_py`, HTML5 `write_video` admission, probe-grounded `cargo init`, one bounded replan, unknown-kind/absent-tool refusals, read-only-host sandbox, quoted cwd, path containment, tool-probe inertness, and checked admission refusals. |
+| `tests/cli.rs` (agent plugin) | Plan/approval/execution/refusal via `rheo`; bash grammar/executor in `crates/plugin-bash`. |
 | `tests/catalog_validation.rs` | Catalog keys: two commands for one action, two observations for one condition, and two probes for one condition refuse; set-valued relations remain lawful. |
 | `tests/cli.rs` | CLI: grouped help/version, root wrapper with `RHEO_LLM_BIN`, PDF delegation (fake script), stdout/JSON/default output, parseable JSON error, missing script, page/engine guards, `.pdf` input suggestion, repeatable `-p`, and `--` handling. |
 | `tests/ask.rs` | Ask pilot: profile-driven entity proxy and role-aware attested events; possession patient/agent and filters; both-query intersection; JSON rows/caveats; scope controls; unsupported, missing-profile, bad-attestation, duplicate event/role, corpus role-mismatch, and missing-agent-role refusals; entity phrases; Hiley claims list/filter and spans; `ask --help`. |
@@ -741,7 +741,12 @@ See [`decisions/0048-voice-coverage.md`](./decisions/0048-voice-coverage.md).
 
 ## Agent system (Phase A–E)
 
-`rheo-agent` is a workspace member over `rheo-reason`. The first slice is
+> The separate `rheo-agent` CLI was removed (`0109`). The agent is the default
+> `agent` plugin in `rheo`; its grammar/executor is `crates/plugin-bash`, and
+> `tests/cli.rs` covers plan/approval/execution/refusal. The historical catalog/
+> LP/learn/study commands below no longer exist as a separate CLI.
+
+`rheo-agent` was a workspace member over `rheo-reason`. The first slice was
 project setup: a cited plan, a confirmation gate, sandboxed execution, observed
 effects, and trace folding.
 

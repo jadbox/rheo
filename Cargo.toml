@@ -1,8 +1,8 @@
 [workspace]
-members = [".", "crates/plugin-agent", "crates/plugin-bash", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
+members = [".", "crates/plugin-bash", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
 # `cargo build` and `cargo test` in the root select these. Without it, the root
 # package alone is selected and `rheo-read` silently goes stale.
-default-members = [".", "crates/plugin-agent", "crates/plugin-bash", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
+default-members = [".", "crates/plugin-bash", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
 resolver = "2"
 
 [package]

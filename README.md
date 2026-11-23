@@ -170,13 +170,11 @@ exact: 9.6
 proof: 12% * 80 = 9.6
 note: computed, not observed
 
-$ cargo run -p rheo-agent -- solve tests/gold/lp/transport.json
+$ ./rheo-llm -p 'Maximize 3x + 2y subject to x + y <= 4, x <= 2, y <= 3'
 status: optimal
-objective: 41
-  ax = 10
-  ay = 0
-  bx = 2
-  by = 13
+objective (objective): 10
+  x = 2
+  y = 2
 certificate: ...
 
 $ ./rheo-llm ask sources/carpentry-for-boys.txt "I have 10 feet of lumber. How many facing boards can I cut?"
@@ -187,31 +185,16 @@ solved (maximize): facing boards = 3
   certificate: ...
 note: solved, not observed
 
-$ cargo run -p rheo-agent -- make tests/gold/carpentry-make.rhl --goal furnish \
-    --param make_table.lumber=6.611111111111
-goal: furnish
-cost: 27
-plan:
-  buy_wood x 2
-  hire_labor x 2
-  make_chair x 3
-  make_table x 2
-certificate: ...
 ```
 
-Calculation is exact `BigRational`; `12% of 80` is `9.6`, not a float. The LP
-command takes a **declared** model (`max`/`min`, variables, objective,
-constraints), checks every bound within `1e-6`, returns integer values exactly,
-and certifies the model and solution. `make` builds the model from catalog
-`cost`, `consumes`, `produces`, `supply`, `capacity`, and `demand` facts; the
-three-goal gold is 37/21/36 (`0098`). A measurement question answers with a
-page-attested value; `--param action.resource=value` binds one cited number into
-the model. The first book+LP gold turns the guide's 1"×7" facing boards into
-119/18 board feet and a cost-27 plan (`0099`). `0100` adds an exact-rational
-unit algebra, Soyster robust intervals, a domain-free prompt optimizer (20/20
-gold across algebraic, workshop, diet, farm, cloud, staffing, cutting, and
-document-grounded prompts; vague qualifiers and unit mismatches refuse), and
-`rheo-agent study <spec.json> [--text <doc>]`.
+Calculation is exact `BigRational`; `12% of 80` is `9.6`, not a float. The
+`math-lp` plugin solves prompt-level LP (algebraic, workshop, diet, farm, cloud,
+staffing, cutting, and document-grounded prompts), checks every bound within
+`1e-6`, returns integer values exactly, and certifies the model and solution;
+vague qualifiers and unit mismatches refuse. A measurement question answers
+with a page-attested value. `0100` adds exact-rational units and Soyster robust
+intervals. The file-based `solve`/`make`/`study` commands that lived in the old
+`rheo-agent` CLI were removed with it (`0109`).
 
 ## What it will not do
 
@@ -231,8 +214,8 @@ document-grounded prompts; vague qualifiers and unit mismatches refuse), and
   P1.4; `0088`, `0090`, `0094`) and the blind Rust definition gold is **20/20**
   (`0093`, `0094`). The checked `--what-if` surface is in (`0095`). `rheo-math` adds exact rational
 calculation and a pure-Rust MILP layer (`good_lp` + `microlp`, MIT/Apache-2.0);
-`rheo-read` computes arithmetic exactly and `rheo-agent solve` solves a
-declared model (`0096`, `0097`). The open
+`plugin-calc` computes arithmetic exactly and `plugin-lp` solves prompt-level
+LP (`0096`, `0097`). The open
   work is a fourth unseen document, then an opt-in UD parser only if a syntax
   residual appears. See
   [`0086`](./docs/decisions/0086-heldout-generalization.md).
@@ -403,11 +386,12 @@ contradiction, `3` error. The engine CLI and `ask` are documented in
 layer uses poppler; a scan is OCR'd at 300 dpi with per-page progress, and a
 whitespace-only run fails rather than writing an empty document.
 
-`rheo-agent` is the impure counterpart: cited plans, sandboxed execution,
-observed effects, trace learning.
+The agent is the default `agent` plugin in `rheo`: it plans a numbered
+sequence of bash commands, asks for approval, executes in a sandbox, and
+verifies the effects.
 
 ```bash
-cargo run -p rheo-agent -- ask "run a rust project called demo" --root /tmp/rheo-demo --yes
+./rheo -p 'create a folder called test and create a file named hello.txt with the text "world"'
 ```
 
 `rheo-read` is the offline candidate reader: WordNet/VerbNet cues, pattern
@@ -436,8 +420,12 @@ Start with [`docs/whitepaper.md`](./docs/whitepaper.md), then
 src/                 engine: syntax, canonical keys, complex, proof, closure,
                      intervals, branches, .rheom, translator
 src/bin/             rheo-llm, rheo-bench, rheo-branch, rheo-retrieval
-rheo-read/           offline reader: cues, patterns, review, discover + query
-rheo-agent/          sandboxed action harness: plan, run, learn
+crates/rheo-read/    offline reader: cues, patterns, review, discover + query
+crates/rheo-math/    exact rational arithmetic and optional MILP
+crates/rheo-library/ global library + BM25 ledger
+crates/plugin-bash/  agent bash grammar, executor, attested command catalog
+crates/plugin-calc/  basic math plugin
+crates/plugin-lp/    LP plugin
 rheo-llm             checkout wrapper for the CLI
 examples/            small .rhl programs
 tests/               integration tests and gold/held-out fixtures
