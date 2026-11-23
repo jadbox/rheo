@@ -455,10 +455,14 @@ contradiction, `3` error.
 OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
 a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
 and `resources/read`. Tools are `rheo_query`, `rheo_check`,
-`rheo_read_resource`, and `rheo_list_resources`; resources are workspace-local
-`rheo:///` URIs. The adapter is deterministic: an explicit program/query or a
-tool request is answered, anything else refuses. It binds loopback by default,
-has no auth, and never executes shell commands.
+`rheo_read_resource`, `rheo_list_resources`, and `rheo_plan`; resources are
+workspace-local `rheo:///` URIs. File and path attachments are read through the
+shared document loader and exposed as `uploads/` resources; an attached `.rhl`
+can supply the program. An unknown explicitly requested query may call a
+declared Perplexity tool, marked external and not admitted. `rheo_plan` returns
+commands only; the service never executes them or applies edits. The adapter is
+deterministic: an explicit program/query or tool request is answered, anything
+else refuses. It binds loopback by default and has no auth.
 
 ## 12. Provenance and certificates
 

@@ -1,14 +1,20 @@
 //! Local HTTP service: an OpenAI-compatible chat endpoint and an MCP
 //! JSON-RPC endpoint over the same exact engine.
 //!
-//! The service is a thin adapter, not a second reasoner. A chat request either
-//! answers an explicit `{program, query}` request or returns a tool call for
-//! one of the engine tools. MCP exposes `tools/list`, `tools/call`,
-//! `resources/list`, and `resources/read`.
+//! The service is an adapter, never a second implementation:
+//! - answers come from `crate::answer_json` and `rheo-reason`;
+//! - certificates come from `rheo_reason::rheom`;
+//! - bash plans come from `plugin_host::plan_shell`;
+//! - documents are loaded by `ask::load_document`.
+//!
+//! A chat request either answers an explicit `{program, query}` request or
+//! returns a tool call for one of the engine tools. MCP exposes `tools/list`,
+//! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
+//! resources; the one document reader remains `rheo-read`.
 
 use rheo_reason::{evaluate, ground, parse_atom, parse_program};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
@@ -26,6 +32,7 @@ const TOOL_QUERY: &str = "rheo_query";
 const TOOL_CHECK: &str = "rheo_check";
 const TOOL_READ: &str = "rheo_read_resource";
 const TOOL_LIST: &str = "rheo_list_resources";
+const TOOL_PLAN: &str = "rheo_plan";
 
 pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
@@ -59,6 +66,14 @@ Options:
   --state-dir DIR   PID and log directory (default: XDG state or ~/.local/state/rheo)
   --log FILE        start: service log file
   -h, --help        show this help
+
+Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
+MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
+Tools: rheo_query, rheo_check, rheo_read_resource, rheo_list_resources,
+       rheo_plan (returns commands only; the client executes them).
+Uploaded text, Markdown, and PDF files become resources; an uploaded .rhl can
+supply the program. Unknown explicitly requested facts can call a declared
+Perplexity tool; the result is external and is not admitted.
 "
     );
 }
@@ -371,6 +386,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let server = Arc::new(Server {
         root,
+        state_dir: options.state_dir.clone(),
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -389,7 +405,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 
 struct Server {
     root: PathBuf,
+    state_dir: PathBuf,
     counter: AtomicU64,
+}
+
+#[derive(Clone)]
+struct Document {
+    uri: String,
+    name: String,
+    text: String,
 }
 
 struct Request {
@@ -469,8 +493,15 @@ impl Server {
             return json_error(400, "`messages` must be an array");
         };
         let tools = declared_tools(body.get("tools"));
+        if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
+            eprintln!("chat tools: {tools:?}");
+        }
+        let documents = match self.documents(messages) {
+            Ok(documents) => documents,
+            Err(error) => return json_error(400, &error),
+        };
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
-        let intent = match self.intent(messages, &tools, &tool_choice) {
+        let intent = match self.intent(messages, &tools, &tool_choice, &documents) {
             Ok(intent) => intent,
             Err(error) => return json_error(400, &error),
         };
@@ -496,6 +527,7 @@ impl Server {
         messages: &[Value],
         tools: &[String],
         tool_choice: &Value,
+        documents: &[Document],
     ) -> Result<Intent, String> {
         if let Some(content) = last_tool_content(messages) {
             return Ok(Intent::Final(content));
@@ -503,6 +535,15 @@ impl Server {
         let user = last_user_content(messages).unwrap_or_default();
         let system_program = system_program(messages);
         let allow_tools = !matches!(tool_choice.as_str(), Some("none"));
+        if allow_tools
+            && let Some(query) = research_text(&user)
+            && let Some(name) = research_tool(tools)
+        {
+            return Ok(Intent::ToolCall {
+                name: name.to_string(),
+                arguments: research_arguments(name, &query),
+            });
+        }
         let forced = match tool_choice {
             Value::String(value) if value == "required" => Some("required".to_string()),
             Value::String(_) => None,
@@ -517,6 +558,19 @@ impl Server {
             && !tools.iter().any(|tool| tool == name)
         {
             return Err(format!("tool_choice names unknown tool `{name}`"));
+        }
+        // If the request explicitly asks for research, run the exact query first.
+        // Research is only offered when the query is unknown.
+        if allow_tools
+            && let Some(query) = research_request(&user)
+            && let Some(name) = research_tool(tools)
+            && let Some(Ok(value)) = self.direct_query(&user, system_program.as_deref(), documents)
+            && value.get("status").and_then(Value::as_str) == Some("unknown")
+        {
+            return Ok(Intent::ToolCall {
+                name: name.to_string(),
+                arguments: research_arguments(name, &query),
+            });
         }
         if allow_tools
             && let Some((base, arguments)) = self.detect_tool(&user, system_program.as_deref())
@@ -540,8 +594,26 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
-        if let Some(value) = self.direct_query(&user, system_program.as_deref()) {
-            return value.map(Intent::Direct);
+        if let Some(value) = self.direct_query(&user, system_program.as_deref(), documents) {
+            let value = value?;
+            if value.get("status").and_then(Value::as_str) == Some("unknown")
+                && let Some(query) = research_request(&user)
+                && let Some(name) = research_tool(tools)
+            {
+                return Ok(Intent::ToolCall {
+                    name: name.to_string(),
+                    arguments: research_arguments(name, &query),
+                });
+            }
+            return Ok(Intent::Direct(self.with_documents(value, documents)));
+        }
+        if let Some(query) = research_request(&user)
+            && let Some(name) = research_tool(tools)
+        {
+            return Ok(Intent::ToolCall {
+                name: name.to_string(),
+                arguments: research_arguments(name, &query),
+            });
         }
         if allow_tools
             && let Some((base, arguments)) = self.detect_tool(&user, system_program.as_deref())
@@ -586,6 +658,26 @@ impl Server {
             if let Some(uri) = value.get("uri").and_then(Value::as_str) {
                 return Some((TOOL_READ, json!({"uri": uri})));
             }
+            if let Some(prompt) = value
+                .get("plan")
+                .or_else(|| value.get("bash"))
+                .and_then(Value::as_str)
+            {
+                return Some((TOOL_PLAN, json!({"prompt": prompt})));
+            }
+        }
+        if let Some(prompt) = strip_prefix(
+            text,
+            &[
+                "plan bash ",
+                "plan: ",
+                "plan ",
+                "bash plan ",
+                "bash: ",
+                "bash ",
+            ],
+        ) {
+            return Some((TOOL_PLAN, json!({"prompt": prompt})));
         }
         if text.eq_ignore_ascii_case("list resources") || text.eq_ignore_ascii_case("resources") {
             return Some((TOOL_LIST, json!({})));
@@ -613,6 +705,9 @@ impl Server {
                 return Some((TOOL_QUERY, json!({"program": program, "query": query})));
             }
         }
+        if plugin_bash::recognizes(&crate::plugin_host::clean_action_prompt(text)) {
+            return Some((TOOL_PLAN, json!({"prompt": text})));
+        }
         None
     }
 
@@ -620,6 +715,7 @@ impl Server {
         &self,
         user: &str,
         system_program: Option<&str>,
+        documents: &[Document],
     ) -> Option<Result<Value, String>> {
         if let Ok(value) = serde_json::from_str::<Value>(user)
             && value.is_object()
@@ -634,9 +730,13 @@ impl Server {
                         .get("program_path")
                         .and_then(Value::as_str)
                         .and_then(|path| self.read_program(path).ok())
-                });
+                })
+                .or_else(|| self.program_from_documents(documents));
             let Some(program) = program else {
-                return Some(Err("`program` or `program_path` is required".to_string()));
+                return Some(Err(
+                    "`program`, `program_path`, or an attached .rhl document is required"
+                        .to_string(),
+                ));
             };
             let as_of = value.get("as_of").and_then(Value::as_str);
             let proof = value.get("proof").and_then(Value::as_bool).unwrap_or(false);
@@ -651,11 +751,46 @@ impl Server {
                     .map(|(value, _)| value),
             );
         }
+        if let Some(prompt) = strip_prefix(
+            user.trim(),
+            &[
+                "plan bash ",
+                "plan: ",
+                "plan ",
+                "bash plan ",
+                "bash: ",
+                "bash ",
+            ],
+        ) {
+            return Some(self.plan_bash(&prompt));
+        }
+        if plugin_bash::recognizes(&crate::plugin_host::clean_action_prompt(user.trim())) {
+            return Some(self.plan_bash(user.trim()));
+        }
+        if let Some(body) = strip_prefix(user.trim(), &["query ", "prove ", "ask "]) {
+            let (query, path) = split_in(&body);
+            if let Some(path) = path {
+                return Some(
+                    self.read_program(&path)
+                        .and_then(|program| self.query(&program, &query, None, false))
+                        .map(|(value, _)| value),
+                );
+            }
+            if let Some(program) = self.program_from_documents(documents) {
+                return Some(
+                    self.query(&program, &query, None, false)
+                        .map(|(value, _)| value),
+                );
+            }
+        }
         if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "]) {
             return Some(self.read_path(&path).map(|(_, text)| json!({"text": text})));
         }
         if let Some(path) = strip_prefix(user.trim(), &["check ", "verify "]) {
             return Some(self.check(&path).map(|_| json!({"status": "valid"})));
+        }
+        if !documents.is_empty() {
+            return Some(Ok(self.document_report(documents)));
         }
         None
     }
@@ -683,6 +818,221 @@ impl Server {
         Ok((value, code))
     }
 
+    fn plan_bash(&self, prompt: &str) -> Result<Value, String> {
+        let steps = crate::plugin_host::plan_shell(prompt, &self.root)?;
+        Ok(json!({
+            "plan_only": true,
+            "note": "execute these commands in the client; the service has not changed any files",
+            "steps": steps.into_iter().map(|step| json!({
+                "command": step.command,
+                "basis": step.basis,
+            })).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn documents(&self, messages: &[Value]) -> Result<Vec<Document>, String> {
+        let mut documents = Vec::new();
+        for message in messages {
+            if let Some(content) = message.get("content") {
+                self.collect_content(content, &mut documents)?;
+            }
+        }
+        let mut seen = BTreeSet::new();
+        documents.retain(|document| seen.insert(document.uri.clone()));
+        Ok(documents)
+    }
+
+    fn collect_content(&self, content: &Value, out: &mut Vec<Document>) -> Result<(), String> {
+        match content {
+            Value::String(text) => self.collect_text(text, out),
+            Value::Array(parts) => {
+                for part in parts {
+                    if let Some(kind) = part.get("type").and_then(Value::as_str) {
+                        if kind == "text" {
+                            if let Some(text) = part.get("text").and_then(Value::as_str) {
+                                self.collect_text(text, out)?;
+                            }
+                        } else if kind == "file" || kind == "input_file" {
+                            self.collect_file_part(part, out)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn collect_file_part(&self, part: &Value, out: &mut Vec<Document>) -> Result<(), String> {
+        let file = part.get("file").unwrap_or(part);
+        let filename = file
+            .get("filename")
+            .or_else(|| part.get("filename"))
+            .and_then(Value::as_str)
+            .unwrap_or("upload.bin");
+        let data = file
+            .get("file_data")
+            .or_else(|| part.get("file_data"))
+            .or_else(|| file.get("data"))
+            .or_else(|| part.get("data"))
+            .and_then(Value::as_str);
+        if let Some(data) = data {
+            let data = data.strip_prefix("data:").map_or(data, |rest| {
+                rest.split_once("base64,")
+                    .map(|(_, body)| body)
+                    .unwrap_or(rest)
+            });
+            let bytes = decode_base64(data)?;
+            let path = self.save_upload(filename, &bytes)?;
+            let document = self.document_at_path(&path)?;
+            out.push(document);
+            return Ok(());
+        }
+        self.document_at(filename)
+            .map(|document| out.push(document))
+    }
+
+    fn collect_text(&self, text: &str, out: &mut Vec<Document>) -> Result<(), String> {
+        let mut candidates = Vec::new();
+        for token in text.split_whitespace() {
+            let token = token.trim_matches(|ch: char| {
+                matches!(
+                    ch,
+                    ',' | ';' | ':' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\''
+                )
+            });
+            let token = token.strip_prefix("file://").unwrap_or(token);
+            if token.starts_with("http") {
+                continue;
+            }
+            if is_document_name(token) {
+                candidates.push(token.to_string());
+            }
+        }
+        for quote in ['"', '\''] {
+            let mut parts = text.split(quote);
+            let _ = parts.next();
+            for (index, part) in parts.enumerate() {
+                if index % 2 == 0 && is_document_name(part) {
+                    candidates.push(part.to_string());
+                }
+            }
+        }
+        for candidate in candidates {
+            if let Ok(document) = self.document_at(&candidate) {
+                out.push(document);
+            }
+        }
+        Ok(())
+    }
+
+    fn document_at(&self, name: &str) -> Result<Document, String> {
+        let path = self.resolve(
+            name,
+            &["rhl", "rheom", "txt", "md", "pdf", "json", "tsv", "lex"],
+        )?;
+        self.document_at_path(&path)
+    }
+
+    fn document_at_path(&self, path: &Path) -> Result<Document, String> {
+        let canonical = path
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        if !canonical.starts_with(&self.root) {
+            return Err("documents must stay inside the workspace root".to_string());
+        }
+        let relative = canonical
+            .strip_prefix(&self.root)
+            .unwrap_or(&canonical)
+            .display()
+            .to_string();
+        let cache = self.state_dir.join("cache").to_string_lossy().to_string();
+        let text = crate::ask::load_document(&canonical.to_string_lossy(), Some(&cache), false)?;
+        Ok(Document {
+            uri: resource_uri(&relative),
+            name: relative,
+            text,
+        })
+    }
+
+    fn save_upload(&self, filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+        let dir = self.root.join("uploads");
+        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        let base = Path::new(filename)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("upload.bin");
+        let name: String = base
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let name = if name.is_empty() { "upload.bin" } else { &name };
+        let mut path = dir.join(name);
+        let mut index = 1usize;
+        while path.exists() {
+            let stem = Path::new(name)
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or("upload");
+            let extension = Path::new(name)
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or("");
+            let candidate = if extension.is_empty() {
+                format!("{stem}-{index}")
+            } else {
+                format!("{stem}-{index}.{extension}")
+            };
+            path = dir.join(candidate);
+            index += 1;
+        }
+        fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(path)
+    }
+
+    fn program_from_documents(&self, documents: &[Document]) -> Option<String> {
+        let programs: Vec<&str> = documents
+            .iter()
+            .filter(|document| document.name.ends_with(".rhl"))
+            .map(|document| document.text.as_str())
+            .collect();
+        (!programs.is_empty()).then(|| programs.join("\n"))
+    }
+
+    fn with_documents(&self, mut value: Value, documents: &[Document]) -> Value {
+        if !documents.is_empty()
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert(
+                "documents".to_string(),
+                json!(
+                    documents
+                        .iter()
+                        .map(|document| json!({"uri": document.uri, "name": document.name}))
+                        .collect::<Vec<_>>()
+                ),
+            );
+        }
+        value
+    }
+
+    fn document_report(&self, documents: &[Document]) -> Value {
+        json!({
+            "status": "resources",
+            "note": "uploaded documents are available through resources/read; the service does not interpret prose",
+            "documents": documents
+                .iter()
+                .map(|document| json!({"uri": document.uri, "name": document.name}))
+                .collect::<Vec<_>>(),
+        })
+    }
+
     fn read_program(&self, path: &str) -> Result<String, String> {
         let path = self.resolve(path, &["rhl"])?;
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
@@ -697,15 +1047,8 @@ impl Server {
     }
 
     fn read_path(&self, path: &str) -> Result<(String, String), String> {
-        let path = self.resolve(path, &["rhl", "rheom", "txt", "md", "json", "tsv", "lex"])?;
-        let text =
-            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let relative = path
-            .strip_prefix(&self.root)
-            .unwrap_or(&path)
-            .display()
-            .to_string();
-        Ok((resource_uri(&relative), text))
+        let document = self.document_at(path)?;
+        Ok((document.uri, document.text))
     }
 
     fn resolve(&self, path: &str, extensions: &[&str]) -> Result<PathBuf, String> {
@@ -814,6 +1157,13 @@ impl Server {
                 self.check(path)
                     .map(|_| json!({"status":"valid"}))
                     .map_err(|error| (-32603, error))
+            }
+            TOOL_PLAN => {
+                let prompt = args
+                    .get("prompt")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
+                self.plan_bash(prompt).map_err(|error| (-32603, error))
             }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
@@ -1007,6 +1357,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_READ
     } else if name.ends_with(TOOL_LIST) {
         TOOL_LIST
+    } else if name.ends_with(TOOL_PLAN) {
+        TOOL_PLAN
     } else {
         ""
     }
@@ -1044,6 +1396,15 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {"uri": {"type":"string"}, "path": {"type":"string"}}
+            }
+        },
+        {
+            "name": TOOL_PLAN,
+            "description": "Plan a bash action. Returns commands only; the client executes them and the service changes no files.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"prompt": {"type":"string"}},
+                "required": ["prompt"]
             }
         },
         {
@@ -1144,8 +1505,11 @@ fn collect_resources(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(
         if file_type.is_dir() {
             collect_resources(root, &path, out)?;
         } else if file_type.is_file()
-            && allowed_extension(&path, &["rhl", "rheom", "txt", "md", "json", "tsv", "lex"])
-                .is_ok()
+            && allowed_extension(
+                &path,
+                &["rhl", "rheom", "txt", "md", "pdf", "json", "tsv", "lex"],
+            )
+            .is_ok()
             && let Ok(relative) = path.strip_prefix(root)
         {
             out.push(relative.display().to_string());
@@ -1166,6 +1530,7 @@ fn allowed_extension(path: &Path, extensions: &[&str]) -> Result<(), String> {
 fn mime_type(path: &Path) -> &'static str {
     match path.extension().and_then(|value| value.to_str()) {
         Some("json") => "application/json",
+        Some("pdf") => "application/pdf",
         Some("rhl" | "rheom" | "txt" | "md" | "tsv" | "lex") | None => "text/plain",
         _ => "application/octet-stream",
     }
@@ -1326,6 +1691,76 @@ fn jsonrpc_error(id: Value, code: i32, message: &str) -> Reply {
     )
 }
 
+fn research_text(text: &str) -> Option<String> {
+    strip_prefix(text, &["research ", "look up ", "lookup "])
+}
+
+fn research_request(user: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(user).ok()?;
+    let research = value.get("research")?;
+    if let Some(query) = research.as_str() {
+        return Some(query.to_string());
+    }
+    if research.as_bool() == Some(true) {
+        return value
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+    }
+    None
+}
+
+fn research_tool(tools: &[String]) -> Option<&str> {
+    tools
+        .iter()
+        .find(|name| {
+            name.contains("perplexity") && (name.ends_with("search") || name.ends_with("ask"))
+        })
+        .or_else(|| tools.iter().find(|name| name.contains("perplexity")))
+        .map(String::as_str)
+}
+
+fn research_arguments(name: &str, query: &str) -> Value {
+    if name.ends_with("ask") {
+        json!({"messages":[{"role":"user","content":query}]})
+    } else {
+        json!({"query": query})
+    }
+}
+
+fn is_document_name(value: &str) -> bool {
+    let path = Path::new(value);
+    matches!(
+        path.extension().and_then(|extension| extension.to_str()),
+        Some("rhl" | "rheom" | "txt" | "md" | "pdf" | "json" | "tsv" | "lex")
+    )
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut output = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u8;
+    for byte in input.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return Err("invalid base64 upload".to_string()),
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            output.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1346,7 +1781,10 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, vec![TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_LIST]);
+        assert_eq!(
+            names,
+            vec![TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_PLAN, TOOL_LIST]
+        );
     }
 
     #[test]

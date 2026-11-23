@@ -53,12 +53,22 @@ its authenticity is closed (`0084`): every answer row has a proof;
 - [x] `GET /v1/models`, `POST /v1/chat/completions` (streaming and non-streaming,
       tools/tool_choice), `POST /mcp` with JSON-RPC tools/resources.
 - [x] Tools: `rheo_query`, `rheo_check`, `rheo_read_resource`,
-      `rheo_list_resources`; resources are workspace-local `rheo:///` URIs.
+      `rheo_list_resources`, `rheo_plan`; resources are workspace-local
+      `rheo:///` URIs. `rheo_plan` is pure; the client executes.
+- [x] Attachments: file parts and named `.txt`/`.md`/`.pdf` paths are read
+      through `ask::load_document` and exposed as `uploads/` resources; an
+      attached `.rhl` can supply the program.
+- [x] Research: an unknown explicitly requested query with a declared
+      Perplexity tool returns one `perplexity_*` tool call; result is external,
+      not admitted.
+- [x] OpenCode Perplexity test: one call for `capital(france,paris)`; the
+      returned answer cited Britannica.
 - [x] 121 workspace suites; `crates/rheo-cli/tests/serve.rs` covers chat, tool
-      call, resources, and start/status/stop.
+      call, resources, attachments, research, plan, and start/status/stop.
 - [x] OpenCode non-interactive (`opencode run --standalone`) executed
-      `rheo_rheo_query`, `rheo_rheo_list_resources`, and
-      `rheo_rheo_read_resource` against the service.
+      `rheo_rheo_query`, `rheo_rheo_list_resources`,
+      `rheo_rheo_read_resource`, and `perplexity_perplexity_ask` against the
+      service.
 
 **Falsifier:** a chat answer without a proof or refusal; a tool call for an
 undeclared tool; a resource read outside `--root`; a service start that

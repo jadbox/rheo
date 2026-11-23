@@ -25,6 +25,29 @@ fn free_port() -> u16 {
     listener.local_addr().expect("addr").port()
 }
 
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let value = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(TABLE[((value >> 18) & 63) as usize] as char);
+        out.push(TABLE[((value >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((value >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(value & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 struct Service {
     bind: String,
     state: PathBuf,
@@ -236,6 +259,150 @@ fn openai_chat_and_mcp_tools_and_resources() {
     let text = call["result"]["content"][0]["text"].as_str().expect("text");
     let text: Value = serde_json::from_str(text).expect("tool answer");
     assert_eq!(text["status"], "proven");
+}
+
+#[test]
+fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
+    let service = Service::start("documents");
+    wait_for_health(&service);
+
+    let (_, resources) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":11,"method":"resources/list"})),
+    );
+    assert!(
+        resources["result"]["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|resource| resource["name"] == "notes.txt")
+    );
+
+    let markdown = base64(b"# Facts\nThe capital of France is Paris.\n");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":[
+                {"type":"input_file","filename":"facts.md","file_data":markdown},
+                {"type":"text","text":"What is in facts.md?"}
+            ]}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"].as_str().unwrap();
+    let content: Value = serde_json::from_str(content).unwrap();
+    assert_eq!(content["status"], "resources");
+    assert!(
+        content["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|document| document["name"] == "uploads/facts.md")
+    );
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"query sign(bob,treaty) in sign.rhl"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"].as_str().unwrap();
+    let content: Value = serde_json::from_str(content).unwrap();
+    assert_eq!(content["status"], "proven");
+
+    let (_, read) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":12,"method":"resources/read",
+            "params":{"uri":"rheo:///uploads/facts.md"}
+        })),
+    );
+    assert!(
+        read["result"]["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("capital of France")
+    );
+}
+
+#[test]
+fn unknown_fact_requests_research_when_a_research_tool_is_declared() {
+    let service = Service::start("research");
+    wait_for_health(&service);
+    let root = service.state.parent().expect("service root");
+    fs::write(
+        root.join("facts.rhl"),
+        "sort country.\nsort city.\npred country(country).\npred capital(country, city).\n\
+         fact @src(\"a\") country(france).\n",
+    )
+    .expect("facts");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":
+                "{\"program_path\":\"facts.rhl\",\"query\":\"capital(france,paris)\",\"research\":\"What is the capital of France?\"}"}],
+            "tools":[{"type":"function","function":{"name":"perplexity_perplexity_ask","parameters":{}}}]
+        })),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls");
+    let call = &answer["choices"][0]["message"]["tool_calls"][0]["function"];
+    assert_eq!(call["name"], "perplexity_perplexity_ask");
+    let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        arguments["messages"][0]["content"],
+        "What is the capital of France?"
+    );
+}
+
+#[test]
+fn bash_plan_is_returned_without_mutating_the_host() {
+    let service = Service::start("plan");
+    wait_for_health(&service);
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"create a folder called planned_demo"}],
+            "tools":[{"type":"function","function":{"name":"rheo_plan","parameters":{}}}]
+        })),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(
+        answer["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "rheo_plan"
+    );
+    let (_, plan) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":13,"method":"tools/call",
+            "params":{"name":"rheo_plan","arguments":{"prompt":"create a folder called planned_demo"}}
+        })),
+    );
+    let text = plan["result"]["content"][0]["text"].as_str().unwrap();
+    let text: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(text["plan_only"], true);
+    assert!(
+        text["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|step| step["command"].as_str().unwrap().contains("mkdir"))
+    );
+    let root = service.state.parent().expect("service root");
+    assert!(!root.join("planned_demo").exists(), "plan mutated the host");
 }
 
 #[test]

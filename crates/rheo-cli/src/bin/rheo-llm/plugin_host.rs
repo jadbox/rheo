@@ -17,7 +17,6 @@ use plugin_api::{
 };
 use plugin_lp::Answer;
 use rheo_reason::json::Json;
-#[cfg(test)]
 use std::path::Path;
 
 /// Capability-separated plugin registry. Registration order is precedence
@@ -589,6 +588,18 @@ impl ClausePlanner for LspPlanner<'_> {
             session.shutdown();
         }
     }
+}
+
+/// Plan a bash prompt without executing it. The service and the agent share
+/// this path; the host owns the command-help lookup.
+pub(crate) fn plan_shell(prompt: &str, root: &Path) -> Result<Vec<plugin_bash::Step>, String> {
+    let cleaned = clean_action_prompt(prompt);
+    if !plugin_bash::recognizes(&cleaned) {
+        return Err("not a recognized bash action".to_string());
+    }
+    plugin_bash::plan(&cleaned, root, &[], &|cmd, modifier| {
+        AgentPlugin.lookup_command_flags(cmd, modifier)
+    })
 }
 
 /// Strip a leading shell context and how-to framing so an imperative action can
