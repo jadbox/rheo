@@ -12,6 +12,8 @@ every prompt that fell through to the reader.
 1. **One grammar, two consumers.** `plugin_bash::recognizes` and
    `compile_clause` share the strippers. Detection is syntax only: no help,
    no document, no execution. `run <cmd>` still requires a command on `PATH`.
+   The fragment includes `replace <old> with <new> in <file>` (and the
+   `in <file>, replace ...` order).
 2. **A plan step is one command.** `compile_clause` returns `Vec<Step>`; a
    code example yields write, compile, run as separate steps, so a compile
    failure stops before `./main`. The executor checks each step immediately.
@@ -24,14 +26,19 @@ every prompt that fell through to the reader.
    match ranking above a prose mention, and a subcommand's own help for the
    remainder (`git status short` -> `git status --short`). A word no option
    explains refuses; the cited help listing is the fallback.
-5. **An exact subcommand is a command, not a flag.** `cargo build with
+5. **Replacement is literal and quote-aware.** Single or double quotes delimit
+   the old and new text; a quoted span may contain ` with ` or ` in `; bare
+   single words work too. The plan is a literal `sed -i 's|old|new|g' file` with
+   BRE metacharacters, the delimiter, `&`, and backslash escaped. The file must
+   name a path (a dot or slash); `in general, replace X with Y` refuses.
+6. **An exact subcommand is a command, not a flag.** `cargo build with
    verbose` is `cargo build --verbose`, not `cargo --verbose`.
-6. **Basis is attested or absent.** Grammar steps carry no page basis. A step
+7. **Basis is attested or absent.** Grammar steps carry no page basis. A step
    cites a document page only for an extracted code block, or the help source
    for a resolved flag/subcommand.
-7. **Evidence is lazy.** A library document loads only when the code-example
+8. **Evidence is lazy.** A library document loads only when the code-example
    path could cite it.
-8. **Global `--root` is lifted before routing.** A question with `--root`
+9. **Global `--root` is lifted before routing.** A question with `--root`
    reaches the reader; `rheo ask` keeps its own args. A recognized action's
    in-prompt filename is an operand, not a basis document.
 
@@ -48,14 +55,21 @@ every prompt that fell through to the reader.
 | `list all files including hidden` | `ls --all` |
 | `run python script.py` | `python script.py` |
 | copy/move/rename/delete | `cp -r --`, `mv --`, `rm -rf --` |
-| `cargo test --test cli` | 30 passed |
-| `cargo test -p plugin-bash` | 9 passed |
+| `In test.txt, replace 'hello' with 'cat'` | `sed -i 's|hello|cat|g' test.txt`; two occurrences replaced |
+| `replace "hello world" with "goodbye world" in test.txt` | multiword old and new |
+| `replace 'a.b' with 'X'` | `a\.b`; `aXb` untouched |
+| `replace 'hello' with 'A&B\|C\\D'` | replacement escapes `&`, `\|`, `\\` |
+| `replace 'cat' with 'dog in hat'` | quoted new text keeps ` in ` |
+| `cargo test --test cli` | 31 passed |
+| `cargo test -p plugin-bash` | 11 passed |
 | `cargo test -p rheo-reason --bin rheo-llm` | 27 passed |
 
 Execution was verified in `tmpagent/exec`: create, append, copy, rename,
 delete, and `list` all returned exit 0 with every check `ok`; the code-example
 plan wrote `main.rs`, then stopped at the environment's missing rustup default
-toolchain instead of running `./main`.
+toolchain instead of running `./main`. Replacement execution was verified in
+`tmpagent/rep-run`: single-word, multiword, metacharacter, and quoted-`in`
+cases all changed the file as planned and passed the content check.
 
 ## Boundary
 

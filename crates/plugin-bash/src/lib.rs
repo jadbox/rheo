@@ -295,6 +295,7 @@ fn recognizes_clause(clause: &str) -> bool {
         || strip_rename_clause(clause, &lower).is_some()
         || strip_copy_clause(clause, &lower).is_some()
         || strip_delete_clause(clause, &lower).is_some()
+        || strip_replace_clause(clause).is_some()
         || strip_file_clause(clause, &lower).is_some()
         || code_request(&lower)
 }
@@ -651,6 +652,27 @@ fn compile_clause(
             command: format!("rm -rf -- {quoted}"),
             basis: None,
             checks: vec![Check::FileAbsent(rel)],
+        }]);
+    }
+
+    // 3d. Replace text in a file:
+    //     `in test.txt, replace 'hello' with 'cat'`
+    //     `replace "hello world" with "goodbye world" in test.txt`
+    if let Some((file_raw, old_text, new_text)) = strip_replace_clause(clause) {
+        let rel = safe_rel_path(&file_raw, root, cwd)?;
+        let quoted = shell_quote(&rel.display().to_string());
+        let script = format!(
+            "s|{}|{}|g",
+            escape_sed_pattern(&old_text),
+            escape_sed_replacement(&new_text)
+        );
+        return Ok(vec![Step {
+            command: format!("sed -i {} {quoted}", shell_quote_single(&script)),
+            basis: None,
+            checks: vec![Check::FileContains {
+                path: rel,
+                text: Some(new_text),
+            }],
         }]);
     }
 
@@ -1066,6 +1088,144 @@ fn strip_rename_clause(raw: &str, lower: &str) -> Option<(Option<String>, String
     None
 }
 
+/// Parse a text-replacement clause:
+/// `in test.txt, replace 'hello' with 'cat'`
+/// `replace "hello world" with "goodbye world" in test.txt`.
+/// Quotes may be single or double and may contain the separator words.
+fn strip_replace_clause(raw: &str) -> Option<(String, String, String)> {
+    let text = raw.trim();
+    // A trailing sentence mark is outside the quotes; `cat?` inside quotes is
+    // content and stays.
+    let text = if text.ends_with(['"', '\'']) {
+        text
+    } else {
+        text.trim_end_matches(['.', '?', '!'])
+    };
+    let lower = text.to_ascii_lowercase();
+    let (file_raw, body) = split_replace_location(text, &lower)?;
+    let body = body.trim();
+    let body_lower = body.to_ascii_lowercase();
+    let prefix_len = body_lower
+        .strip_prefix("replace ")
+        .map(|rest| body.len() - rest.len())?;
+    let rest = &body[prefix_len..];
+    let (old_raw, new_raw) =
+        split_outside_quotes(rest, " with ").or_else(|| split_outside_quotes(rest, " by "))?;
+    let old_text = unquote_text(old_raw.trim());
+    let new_text = unquote_text(new_raw.trim());
+    if old_text.is_empty() {
+        return None;
+    }
+    let file = unquote_text(file_raw.trim());
+    if file.is_empty() || !(file.contains('.') || file.contains('/')) {
+        return None;
+    }
+    Some((file, old_text, new_text))
+}
+
+/// `in test.txt, replace ...` or `replace ... in test.txt` ->
+/// `(file, replace-body)`.
+fn split_replace_location<'a>(text: &'a str, lower: &str) -> Option<(&'a str, &'a str)> {
+    if let Some(after_in) = lower.strip_prefix("in ") {
+        let mut offset = text.len() - after_in.len();
+        offset += location_prefix_len(&lower[offset..]);
+        if let Some(index) = find_outside_quotes(&lower[offset..], ", ") {
+            let comma = offset + index;
+            return Some((&text[offset..comma], &text[comma + 2..]));
+        }
+        // `in test.txt replace ...` (no comma): the first token is the file.
+        let token = shell_tokens(&text[offset..]).into_iter().next()?;
+        let body = &text[offset + token.len()..];
+        let body = body.trim_start().trim_start_matches(',').trim_start();
+        return Some((&text[offset..offset + token.len()], body));
+    }
+    let index = rfind_outside_quotes(lower, " in ")?;
+    let mut file_start = index + 4;
+    file_start += location_prefix_len(&lower[file_start..]);
+    Some((&text[file_start..], &text[..index]))
+}
+
+/// `the file test.txt` and `file test.txt` name the file, not its path.
+fn location_prefix_len(rest: &str) -> usize {
+    ["the file ", "file "]
+        .iter()
+        .find_map(|prefix| rest.starts_with(prefix).then_some(prefix.len()))
+        .unwrap_or(0)
+}
+
+fn split_outside_quotes<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
+    find_outside_quotes(text, separator)
+        .map(|index| (&text[..index], &text[index + separator.len()..]))
+}
+
+/// Byte index of `pattern` outside `'...'` and `"..."` spans.
+fn find_outside_quotes(text: &str, pattern: &str) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    for (index, ch) in text.char_indices() {
+        match quote {
+            Some(open) => {
+                if ch == open {
+                    quote = None;
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                } else if text[index..].starts_with(pattern) {
+                    return Some(index);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn rfind_outside_quotes(text: &str, pattern: &str) -> Option<usize> {
+    let mut found = None;
+    let mut start = 0usize;
+    while let Some(index) = find_outside_quotes(&text[start..], pattern) {
+        found = Some(start + index);
+        start += index + 1;
+    }
+    found
+}
+
+/// Strip one matching quote pair around the whole value.
+fn unquote_text(text: &str) -> String {
+    let trimmed = text.trim();
+    for quote in ['"', '\''] {
+        if trimmed.len() >= 2 && trimmed.starts_with(quote) && trimmed.ends_with(quote) {
+            return trimmed[1..trimmed.len() - 1].to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Escape sed BRE metacharacters and the `|` delimiter in the pattern.
+fn escape_sed_pattern(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '|' | '.' | '*' | '[' | ']' | '^' | '$') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Escape the replacement: `&` is the whole match, `|` the delimiter, and a
+/// backslash begins an escape.
+fn escape_sed_replacement(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '|' | '&') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn strip_file_clause(raw: &str, lower: &str) -> Option<(String, Option<String>, bool)> {
     let trimmed_raw = raw.trim().trim_end_matches(['.', '?', '!']);
     if let Some(rest_idx) = ["append ", "add "]
@@ -1394,6 +1554,56 @@ mod tests {
         assert_eq!(steps[0].command, "make install");
         // A multi-word unexplained modifier refuses instead of guessing.
         assert!(plan("run ls sorted by unicorn", &root, &[], &help).is_err());
+    }
+
+    #[test]
+    fn replaces_quoted_text_in_a_file() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let steps = plan(
+            "In test.txt, replace 'hello' with 'cat'",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(steps[0].command, "sed -i 's|hello|cat|g' test.txt");
+
+        let steps = plan(
+            "replace \"hello world\" with \"goodbye world\" in test.txt",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(
+            steps[0].command,
+            "sed -i 's|hello world|goodbye world|g' test.txt"
+        );
+
+        let steps = plan(
+            "In the file notes/test.txt replace \"don't\" with \"do\"",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(steps[0].command, "sed -i 's|don'\\''t|do|g' notes/test.txt");
+    }
+
+    #[test]
+    fn escapes_sed_pattern_and_replacement() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let steps = plan(
+            "In test.txt, replace 'a.b & c' with 'x&y|z\\w'",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(
+            steps[0].command,
+            "sed -i 's|a\\.b & c|x\\&y\\|z\\\\w|g' test.txt"
+        );
     }
 
     #[test]

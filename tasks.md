@@ -71,6 +71,8 @@ command per step.
 - [x] shared `recognizes`; per-command steps; `--` before paths; copy/delete/
       move; help-value composition; subcommand help; lazy basis document;
       `--root` lifted before routing; 30 CLI, 9 plugin-bash, 27 binary tests.
+- [x] literal, quote-aware text replacement in a named file (`sed -i`), single
+      and double quotes, multiword spans; 31 CLI, 11 plugin-bash tests.
 - [ ] Share one option table between `rheo ask` and the agent (deferred while
       the ask surface is in flight).
 

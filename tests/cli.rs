@@ -519,6 +519,40 @@ fn agent_plans_from_a_library_code_example() {
 }
 
 #[test]
+fn agent_replaces_text_in_a_file() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-replace-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("replace root");
+    let replace = |prompt: &str| {
+        Command::new(binary())
+            .args(["-p", prompt, "--yes", "--root"])
+            .arg(&dir)
+            .env("RHEO_LIBRARY_DIR", dir.join("lib"))
+            .output()
+            .expect("replace step")
+    };
+
+    fs::write(dir.join("test.txt"), "say hello to the hello world\n").expect("text");
+    let output = replace("In test.txt, replace 'hello' with 'cat'");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.join("test.txt")).expect("replaced"),
+        "say cat to the cat world\n"
+    );
+
+    fs::write(dir.join("test.txt"), "say hello world\n").expect("text");
+    let output = replace("In test.txt, replace \"hello world\" with \"goodbye world\"");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.join("test.txt")).expect("replaced"),
+        "say goodbye world\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_file_lifecycle() {
     let dir = root()
         .join("tmpagent")

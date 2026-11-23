@@ -1898,8 +1898,8 @@ The planner is a clause compiler, not a language model (decision `0112`):
 1. **One grammar, two consumers.** Detection and planning share the same
    clause strippers (`recognizes` and `compile_clause`); a clause cannot be
    plannable but undetected. The fragment is `cd`, folder creation,
-   rename/move, copy, delete, file create/write/append, `list ... files`, and
-   `run <cmd> ...`. Anything else refuses.
+   rename/move, copy, delete, file create/write/append, text replacement in a
+   named file, `list ... files`, and `run <cmd> ...`. Anything else refuses.
 2. **A `run` clause is command + operands + modifiers.** Flags, paths,
    quoted literals, and the object after `for` are operands. Remaining words
    are modifiers resolved only against the command's own `--help`/`man`: a
@@ -1917,7 +1917,11 @@ The planner is a clause compiler, not a language model (decision `0112`):
    contain `mv` is not provenance.
 5. **Evidence is lazy.** A basis document is loaded only when the code-example
    path could cite it; a plain `mkdir` does not scan a library.
-6. **Filename targets are operands, not documents.** A recognized action never
+6. **Replacement is literal.** `replace 'old' with 'new' in file` (either
+   clause order) compiles to `sed -i` with the old text escaped as a BRE and
+   the new text escaped as a replacement; quotes may be single or double and
+   may contain the separator words.
+7. **Filename targets are operands, not documents.** A recognized action never
    lets an in-prompt path hijack the basis document (`append "x" to notes.txt`
    does not read `notes.txt`).
 
