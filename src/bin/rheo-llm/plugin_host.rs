@@ -427,6 +427,15 @@ fn looks_actionable(prompt: &str) -> bool {
     if QUESTIONS.iter().any(|prefix| lower.starts_with(prefix)) {
         return false;
     }
+    // "make a hello world rust file" / "write a program" can be satisfied by
+    // an attested code example in the selected library document.
+    if (lower.starts_with("make a ")
+        || lower.starts_with("create a ")
+        || lower.starts_with("write a "))
+        && (lower.contains(" file") || lower.contains(" program"))
+    {
+        return true;
+    }
     // Append needs a quoted payload; otherwise "add a chapter" is a request,
     // not a file write.
     if lower.starts_with("append ") || lower.starts_with("add ") {
@@ -541,5 +550,10 @@ mod action_prompt_tests {
     fn how_to_without_an_action_still_falls_through() {
         assert!(!AgentPlugin.detects_action("How do I use canvas?"));
         assert!(!AgentPlugin.detects_action("What is ownership in Rust?"));
+    }
+
+    #[test]
+    fn detects_a_code_example_request() {
+        assert!(AgentPlugin.detects_action("How do I make a hello world rust file?"));
     }
 }

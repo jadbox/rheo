@@ -46,6 +46,15 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.20 Library code-example plan (`0110`)
+
+A “make a hello world rust file” prompt is satisfied from the selected
+document’s attested `Filename:` block: write the code, then run the page’s
+commands, with a page basis and approval. No prompt-specific template.
+
+- [x] `plugin-bash` extractor, agent detection, library basis for plain files,
+      synthetic CLI test, 27 CLI tests.
+
 ## P1.19 Dynamic `--help` fallback (`0108`)
 
 The planner derives concrete values from the command's own help choices

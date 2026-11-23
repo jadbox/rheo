@@ -224,6 +224,161 @@ fn split_clauses(prompt: &str) -> Vec<String> {
     out
 }
 
+#[derive(Debug, Clone)]
+struct CodeExample {
+    file: String,
+    code: Vec<String>,
+    commands: Vec<String>,
+    page: usize,
+    quote: String,
+}
+
+fn code_tokens(text: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "make", "create", "write",
+        "file", "program", "how", "do", "does", "did", "can", "use", "using", "a", "an", "to",
+        "in", "on", "of",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    text.to_ascii_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| token.len() >= 3 && !STOP.contains(token) && seen.insert(token.to_string()))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Find an attested `Filename: ...` code block whose page matches the prompt
+/// content words, plus the commands the page shows after it.
+fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
+    let tokens = code_tokens(prompt);
+    if tokens.len() < 2 {
+        return None;
+    }
+    let mut best: Option<(usize, CodeExample)> = None;
+    for page in pages {
+        let lines: Vec<&str> = page.text.lines().collect();
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let Some(name) = trimmed.strip_prefix("Filename:") else {
+                continue;
+            };
+            let Some(file) = name.split_whitespace().next() else {
+                continue;
+            };
+            if !file.contains('.') {
+                continue;
+            }
+            let mut code = Vec::new();
+            let mut next = index + 1;
+            while next < lines.len() && code.len() < 60 {
+                let line = lines[next].trim();
+                if line.is_empty() {
+                    if code.is_empty() {
+                        next += 1;
+                        continue;
+                    }
+                    break;
+                }
+                if line.starts_with("Listing ")
+                    || line.starts_with("Figure ")
+                    || line.starts_with("Note ")
+                    || line.starts_with("Filename:")
+                    || line.starts_with("$ ")
+                {
+                    break;
+                }
+                code.push(line.to_string());
+                next += 1;
+            }
+            if code.is_empty() {
+                continue;
+            }
+            let lower = page.text.to_ascii_lowercase();
+            let score = tokens
+                .iter()
+                .filter(|token| lower.contains(token.as_str()))
+                .count();
+            if score < 2 {
+                continue;
+            }
+            let stem = file.split('.').next().unwrap_or(file);
+            let mut commands = Vec::new();
+            for line in lines.iter().skip(index + 1) {
+                let trimmed = line.trim();
+                let command = if let Some(command) = trimmed.strip_prefix("$ ") {
+                    Some(command.trim())
+                } else if trimmed.starts_with("./") {
+                    Some(trimmed)
+                } else {
+                    None
+                };
+                let Some(command) = command else {
+                    continue;
+                };
+                if commands.len() >= 3 {
+                    break;
+                }
+                if command.contains(stem)
+                    || command.starts_with("rustc")
+                    || command.starts_with("cargo")
+                    || command.starts_with("python")
+                    || command.starts_with("bash")
+                    || command.starts_with("node")
+                    || command.starts_with("./")
+                {
+                    commands.push(command.to_string());
+                }
+            }
+            let example = CodeExample {
+                file: file.to_string(),
+                code,
+                commands,
+                page: page.number,
+                quote: trimmed.to_string(),
+            };
+            if best
+                .as_ref()
+                .is_none_or(|(best_score, _)| score > *best_score)
+            {
+                best = Some((score, example));
+            }
+        }
+    }
+    best.map(|(_, example)| example)
+}
+
+fn plan_code_example(
+    prompt: &str,
+    root: &Path,
+    cwd: &Path,
+    last_file: &mut Option<PathBuf>,
+    last_cwd: &mut Option<PathBuf>,
+    pages: &[Page],
+) -> Option<Result<Step, String>> {
+    let example = find_code_example(prompt, pages)?;
+    let rel = match safe_rel_path(&example.file, root, cwd) {
+        Ok(rel) => rel,
+        Err(error) => return Some(Err(error)),
+    };
+    let quoted = shell_quote(&rel.display().to_string());
+    let code = example.code.join("\n");
+    let mut command = format!("cat > {quoted} <<'EOF'\n{code}\nEOF");
+    for extra in &example.commands {
+        command.push('\n');
+        command.push_str(extra);
+    }
+    *last_file = Some(rel.clone());
+    *last_cwd = Some(cwd.to_path_buf());
+    Some(Ok(Step {
+        command,
+        basis: Some((format!("p{}", example.page), example.quote)),
+        checks: vec![Check::FileContains {
+            path: rel,
+            text: Some(code),
+        }],
+    }))
+}
+
 fn compile_clause(
     clause: &str,
     root: &Path,
@@ -333,6 +488,13 @@ fn compile_clause(
                 text: body,
             }],
         });
+    }
+
+    // 4b. An attested code example in the selected document:
+    //     `make a hello world rust file` -> `Filename: main.rs` + code + run.
+    if let Some(result) = plan_code_example(clause, root, cwd.as_path(), last_file, last_cwd, pages)
+    {
+        return result;
     }
 
     // 5. Linux command with `--help` / `man` flag lookup:
@@ -793,6 +955,21 @@ mod tests {
                 "build, b    Compile a local package".to_string()
             ))
         );
+    }
+
+    #[test]
+    fn plans_an_attested_code_example() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let pages = vec![Page {
+            number: 350,
+            text: "Filename: main.rs\nfn main() {\nprintln!(\"Hello, world!\");\n}\nListing 1-1: A program that prints Hello, world!\n$ rustc main.rs\n$ ./main\n".to_string(),
+        }];
+        let steps =
+            plan("make a hello world rust file", &root, &pages, &|_, _| None).expect("plan");
+        assert!(steps[0].command.contains("cat > main.rs <<'EOF'"));
+        assert!(steps[0].command.contains("Hello, world!"));
+        assert!(steps[0].command.contains("rustc main.rs"));
+        assert!(steps[0].command.contains("./main"));
     }
 
     #[test]

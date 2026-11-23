@@ -454,6 +454,35 @@ fn plugins_command_lists_default_static_plugins() {
 }
 
 #[test]
+fn agent_plans_from_a_library_code_example() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let lib = dir.join("lib");
+    fs::create_dir_all(&lib).expect("agent code lib");
+    fs::write(
+        lib.join("rust.md"),
+        "Filename: main.rs\nfn main() {\nprintln!(\"Hello, world!\");\n}\nListing 1-1: A program that prints Hello, world!\n$ rustc main.rs\n$ ./main\n",
+    )
+    .expect("rust example");
+    let output = Command::new(binary())
+        .args(["-p", "How do I make a hello world rust file?", "--root"])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("agent code example");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("main.rs"), "{stdout}{stderr}");
+    assert!(stdout.contains("Hello, world!"), "{stdout}{stderr}");
+    assert!(stdout.contains("rustc main.rs"), "{stdout}{stderr}");
+    assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_sorts_ls_by_creation_date() {
     let dir = root()
         .join("tmpagent")

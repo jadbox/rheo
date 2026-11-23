@@ -506,6 +506,17 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
     if let Ok(entries) = lib::enumerate() {
         for token in &tokens {
             for entry in &entries {
+                if entry.kind == lib::EntryKind::File {
+                    let words = entry
+                        .name
+                        .to_ascii_lowercase()
+                        .split(|ch: char| !ch.is_alphanumeric())
+                        .any(|word| word == *token);
+                    if words {
+                        eprintln!("basis document: {}", entry.name);
+                        return Ok(entry.path.display().to_string());
+                    }
+                }
                 for doc in &entry.docs {
                     if !doc.is_text {
                         continue;
