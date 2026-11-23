@@ -657,6 +657,24 @@ fn definition_phrases_and_document_self_reference() {
     let answer =
         query::ask("What is ownership in the book?", &index, &graph, &wordnet).expect("in book");
     assert!(answer.contains("set of rules"), "{answer}");
+
+    // `What <noun> are in the book?` returns whole-word/lemma passages, not kind refusals.
+    let men_doc = "=== page 1 ===\nFremen live in the desert of Arrakis.\n\
+                   \u{c}=== page 2 ===\nEvil men never prosper in the long run.\n";
+    let men_index = index::build(men_doc, None);
+    let men_graph = graph::build(men_doc, &men_index, &wordnet);
+    let men_reply = query::reply_with_text(
+        "What men are in the book?",
+        &men_index,
+        &men_graph,
+        &wordnet,
+        None,
+        Some(men_doc),
+    )
+    .expect("what men");
+    assert_eq!(men_reply.verdict.status(), "answer", "{men_reply}");
+    assert!(men_reply.to_string().contains("p2"), "{men_reply}");
+    assert!(!men_reply.to_string().contains("Fremen"), "{men_reply}");
 }
 
 fn wordnet_dir() -> Option<PathBuf> {

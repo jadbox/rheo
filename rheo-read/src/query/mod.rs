@@ -142,7 +142,8 @@ pub fn reply_with_text(
         || check_lower.starts_with("what about ")
         || check_lower.starts_with("tell me about ")
         || check_lower.contains(" say about ")
-        || strip_how_to_prefix(&check_lower).is_some();
+        || strip_how_to_prefix(&check_lower).is_some()
+        || what_noun_are(&check_lower).is_some();
     if !term_question
         && let Some(entity) = clause::unknown_entity(check, index, graph, wordnet)
         && clause::candidate_entity(index, &entity).is_none()
@@ -181,7 +182,13 @@ pub fn reply_with_text(
         Shape::YesNo => yes_no(&text, index, graph, wordnet, field.as_ref()),
         Shape::First => first(&text, index, graph, wordnet),
         Shape::Entity => who_is(&text, index, graph, wordnet),
-        Shape::About => about(&text, index, document),
+        Shape::About => {
+            if let Some(term) = what_noun_are(&lower) {
+                about_term(&text, &term, index, document, &answer_scope, wordnet)
+            } else {
+                about(&text, index, document)
+            }
+        }
         Shape::Definition => {
             let verdict = what_is(&text, index, graph);
             let verdict = if let (Some(document), Some(field)) = (document, field.as_ref()) {
@@ -546,6 +553,9 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     }
     if strip_how_to_prefix(lower).is_some() {
         return Shape::HowTo;
+    }
+    if what_noun_are(lower).is_some() {
+        return Shape::About;
     }
     if count {
         return Shape::Aggregate;
@@ -1018,6 +1028,126 @@ fn entity_suggestions(index: &IndexReport, term: &str) -> Vec<String> {
     suggestions.dedup();
     suggestions.truncate(3);
     suggestions
+}
+
+/// `what <noun> are [there]` / `which <noun> are ...` (after `in the book` is
+/// stripped) asks for passages/entities about `<noun>`, not an event kind.
+fn what_noun_are(lower: &str) -> Option<String> {
+    let trimmed = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    let rest = trimmed
+        .strip_prefix("what ")
+        .or_else(|| trimmed.strip_prefix("which "))?;
+    for sep in [" are", " is"] {
+        if let Some((head, tail)) = rest.split_once(sep) {
+            let tail = tail.trim();
+            let valid_tail = tail.is_empty()
+                || matches!(
+                    tail,
+                    "there" | "present" | "mentioned" | "listed" | "used" | "shown" | "described"
+                );
+            let words: Vec<&str> = head.split_whitespace().collect();
+            if valid_tail && !words.is_empty() && words.len() <= 4 {
+                return Some(words.join(" "));
+            }
+        }
+    }
+    None
+}
+
+fn about_term(
+    question: &str,
+    term: &str,
+    index: &IndexReport,
+    document: Option<&str>,
+    scope: &Scope,
+    wordnet: &WordNet,
+) -> Result<Reply, String> {
+    if let Some((id, _)) = clause::entity_match(&tokenize(term), &aliases(index))
+        .map_err(|unparsed| unparsed.to_string())?
+        && let Some(entity) = index.admitted().find(|entity| entity.id == id)
+    {
+        let view = entity_view(entity);
+        let omitted = view.omitted;
+        let mut reply = Reply::new(question, Verdict::Known(view));
+        reply.notes.push("mentions, not a definition".to_string());
+        if omitted > 0 {
+            reply
+                .notes
+                .push(format!("{omitted} contents/index lines omitted"));
+        }
+        return Ok(reply);
+    }
+    if let Some(document) = document {
+        let mut rows = passages_in_scope(document, term, scope);
+        let mut matched = term.to_string();
+        if rows.is_empty() {
+            let lemma = wordnet.inflected_lemma(term);
+            if lemma != term && !lemma.is_empty() {
+                rows = passages_in_scope(document, &lemma, scope);
+                if !rows.is_empty() {
+                    matched = lemma;
+                }
+            }
+        }
+        if !rows.is_empty() {
+            let mut reply = Reply::new(
+                question,
+                Verdict::Passages {
+                    term: matched,
+                    rows,
+                },
+            );
+            reply.notes.push("passages, not a definition".to_string());
+            return Ok(reply);
+        }
+    }
+    Ok(Reply::unknown(
+        question,
+        format!("no attested passage for `{term}`"),
+    ))
+}
+
+fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
+    let needle = fold_separators(&fold_apostrophes(term));
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<(usize, String, usize)> = Vec::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_separators(&fold_apostrophes(&sentence));
+            if !contains_whole_term(&lower, &needle) || !is_prose_passage(&sentence, &lower) {
+                continue;
+            }
+            let words = sentence.split_whitespace().count();
+            found.push((page.number, sentence, words));
+        }
+    }
+    rank_passages(term, found)
+}
+
+fn contains_whole_term(haystack: &str, needle: &str) -> bool {
+    let mut start = 0usize;
+    while let Some(pos) = haystack[start..].find(needle) {
+        let abs = start + pos;
+        let end = abs + needle.len();
+        let left_ok = haystack[..abs]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let right_ok = haystack[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric());
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
 }
 
 /// `what does it say about X`: the same mentions as `who is X`, for a term
