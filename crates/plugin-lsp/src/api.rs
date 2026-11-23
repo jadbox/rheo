@@ -161,6 +161,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn docs_example_order_comes_from_code_fences() {
+        assert!(docs_path_first(
+            "```rust\nfs::write(\"x\", b\"y\")?;\n```",
+            "write"
+        ));
+        assert!(docs_path_first(
+            "```rust\nwrite(path, contents)?;\n```",
+            "write"
+        ));
+        assert!(!docs_path_first(
+            "```rust\nwrite(contents, path)?;\n```",
+            "write"
+        ));
+    }
+
+    #[test]
     fn probe_line_is_the_prefix_line() {
         let (text, line) = probe_text("fn a() {}\n", "write");
         let lines: Vec<&str> = text.lines().collect();
@@ -187,12 +203,24 @@ pub(crate) fn plan_write_call(
         .ok_or_else(|| format!("could not parse the parameters of `{function}`"))?;
     let text = std::fs::read_to_string(&source_path)
         .map_err(|error| format!("{}: {error}", source_path.display()))?;
-    if !params.iter().any(|param| param == value)
-        && !text.lines().any(|line| {
-            line.trim_start().starts_with(&format!("let {value}"))
-                || line.trim_start().starts_with(&format!("let mut {value}"))
-        })
-    {
+    let body_lines = text
+        .lines()
+        .skip(symbol.line as usize)
+        .take((symbol.end_line.saturating_sub(symbol.line) + 1) as usize);
+    let is_local = body_lines.into_iter().any(|line| {
+        let line = line.trim_start();
+        let Some(rest) = line
+            .strip_prefix("let mut ")
+            .or_else(|| line.strip_prefix("let "))
+        else {
+            return false;
+        };
+        rest.split(|ch: char| ch.is_whitespace() || ch == ':' || ch == '=')
+            .next()
+            .unwrap_or("")
+            == value
+    });
+    if !params.iter().any(|param| param == value) && !is_local {
         return Err(format!(
             "`{value}` is not a parameter or local of `{function}` (parameters: {params:?})"
         ));
@@ -345,10 +373,30 @@ fn signature_params(signature: &str) -> Option<Vec<String>> {
 /// The docs example shows the call; the first argument after the call name
 /// tells us whether the path comes first.
 fn docs_path_first(docs: &str, name: &str) -> bool {
-    let Some(index) = docs.find(&format!("{name}(")) else {
+    let needle = format!("{name}(");
+    let mut code = String::new();
+    let mut fenced = false;
+    for line in docs.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            code.push_str(line);
+            code.push('\n');
+        }
+    }
+    let haystack = if code.is_empty() { docs } else { &code };
+    let Some(index) = haystack.find(&needle) else {
         return true;
     };
-    let after = &docs[index + name.len() + 1..];
+    let after = &haystack[index + needle.len()..];
     let first = after.split(',').next().unwrap_or("").trim();
-    first.starts_with('"') || first.starts_with("b\"") || first.starts_with("r\"")
+    let lower = first.to_ascii_lowercase();
+    first.starts_with('"')
+        || first.starts_with("b\"")
+        || first.starts_with("r\"")
+        || lower.contains("path")
+        || lower.contains("file")
+        || lower.contains("dest")
 }

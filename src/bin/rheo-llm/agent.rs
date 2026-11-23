@@ -384,7 +384,8 @@ fn run_plan(
             }
             Err(error) => {
                 executor.verified = false;
-                executor.stderr = error;
+                executor.exit = 1;
+                verification = VerifyOutcome::error(error);
             }
         }
     }
@@ -758,6 +759,7 @@ struct VerifyOutcome {
     diagnostics: Vec<crate::repair::Diagnostic>,
     repairs: Vec<plugin_lsp::EditStep>,
     applied: Vec<plugin_lsp::Applied>,
+    note: Option<String>,
 }
 
 impl VerifyOutcome {
@@ -770,11 +772,29 @@ impl VerifyOutcome {
             diagnostics: Vec::new(),
             repairs: Vec::new(),
             applied: Vec::new(),
+            note: None,
+        }
+    }
+
+    fn error(note: String) -> Self {
+        Self {
+            ok: false,
+            skipped: false,
+            aborted: false,
+            rounds: 0,
+            diagnostics: Vec::new(),
+            repairs: Vec::new(),
+            applied: Vec::new(),
+            note: Some(note),
         }
     }
 
     fn print(&self) {
         if self.skipped {
+            return;
+        }
+        if let Some(note) = &self.note {
+            println!("verify: {note}");
             return;
         }
         if self.aborted {
@@ -846,7 +866,7 @@ impl VerifyOutcome {
                 ])
             })
             .collect();
-        Json::object(vec![
+        let mut fields = vec![
             (
                 "status",
                 Json::string(if self.aborted {
@@ -859,7 +879,11 @@ impl VerifyOutcome {
             ),
             ("rounds", Json::number(self.rounds)),
             ("errors", Json::array(errors)),
-        ])
+        ];
+        if let Some(note) = &self.note {
+            fields.push(("note", Json::string(note)));
+        }
+        Json::object(fields)
     }
 }
 

@@ -30,11 +30,15 @@ the errors.
 6. **Language-server quick fixes are the second source.** When rustc offers no
    applicable suggestion, the host asks the language server for
    `textDocument/codeAction` at the primary span, with the compiler diagnostic
-   and `only: ["quickfix"]`. Actions with edits are ranked: `isPreferred`, then
-   `Import …` actions, then the shortest edit that mentions the unresolved
-   identifier (`std::fs` before `std::os::linux::fs`). The request is standard
-   LSP; only the diagnostic producer is Rust-specific.
-7. **The surface is explicit.** Text mode prints `verify: cargo check: …`, the
+   and `only: ["quickfix"]`. Actions with edits are ranked: the server's
+   `isPreferred`, then `Import …` actions, then the shortest edit that mentions
+   the unresolved identifier (`std::fs` before `std::os::linux::fs`). The
+   request is standard LSP; only the diagnostic producer is Rust-specific.
+7. **A gate that cannot run is failed, not skipped.** A missing `cargo`, a
+   non-zero check with no compiler diagnostics, or an unavailable code-action
+   server produces `status: failed` with a note; `skipped` is reserved for a
+   plan with no edit or `--no-verify`.
+8. **The surface is explicit.** Text mode prints `verify: cargo check: …`, the
    diagnostics, and `repair:`. JSON carries
    `"verification":{"status":"ok|failed|aborted|skipped","rounds":N,"errors":[…]}`;
    accepted repair edits also appear in `edits`. `--no-verify` skips the gate.

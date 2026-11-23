@@ -779,6 +779,8 @@ fn parse_api(clause: &str) -> Option<ApiClause> {
     let body = [
         "find the standard library function that ",
         "find the standard library function to ",
+        "find an api that ",
+        "find the api that ",
         "find the built-in function that ",
         "find the builtin function that ",
         "find the built-in function to ",
@@ -838,6 +840,9 @@ fn parse_import(clause: &str) -> Option<ImportClause> {
     let text = trim_sentence(clause);
     let rest = [
         "import the function that ",
+        "import a function that ",
+        "import the api that ",
+        "import an api that ",
         "import the function ",
         "add an import for ",
         "add the import ",
@@ -937,7 +942,7 @@ pub(crate) fn construct_import(text: &str, import_path: &str) -> TextEdit {
     let mut first_item = None;
     for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("use ") {
+        if line.starts_with("use ") {
             last_use = Some(index as u32);
         }
         if !trimmed.is_empty()
@@ -981,7 +986,12 @@ fn parse_write_call(clause: &str) -> Option<WriteCallClause> {
     let file = file?;
     let name = unquote(name_part.trim());
     let value = unquote(value_part.trim());
-    let value = value.strip_prefix("the ").unwrap_or(&value).to_string();
+    let value = value
+        .strip_prefix("the ")
+        .or_else(|| value.strip_prefix("a "))
+        .or_else(|| value.strip_prefix("an "))
+        .unwrap_or(&value)
+        .to_string();
     let path = unquote(path_part.trim());
     if !is_identifier(&name)
         || !is_identifier(&value)
@@ -1010,6 +1020,7 @@ fn parse_find(clause: &str) -> Option<FindClause> {
     // Mutation clauses quote source; they are not literal searches.
     if [
         "add ", "create ", "replace ", "update ", "rewrite ", "remove ", "delete ", "rename ",
+        "make ", "modify ", "change ",
     ]
     .iter()
     .any(|verb| lower.starts_with(verb))
@@ -1207,10 +1218,10 @@ fn stem_verb(word: &str) -> String {
 
 pub(crate) fn existing_import(text: &str, name: &str) -> Option<String> {
     for line in text.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with("use ") {
+        if !line.starts_with("use ") {
             continue;
         }
+        let trimmed = line.trim();
         let found = trimmed
             .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
             .any(|word| word == name);
@@ -1482,6 +1493,25 @@ mod tests {
     }
 
     #[test]
+    fn parses_api_and_import_queries() {
+        let api = parse_api("find an API that writes a file").expect("api");
+        assert_eq!(api.prefix, "write");
+        assert!(
+            api.context.contains(&"file".to_string()),
+            "{:?}",
+            api.context
+        );
+        let api = parse_api("find the standard library function to save a file").expect("api to");
+        assert_eq!(api.prefix, "save");
+
+        let import =
+            parse_import("import the function that writes a file in src/lib.rs").expect("import");
+        assert_eq!(import.name, "write");
+        assert_eq!(import.file, PathBuf::from("src/lib.rs"));
+        assert!(import.context.contains(&"file".to_string()));
+    }
+
+    #[test]
     fn parses_a_discovered_write_call() {
         let call =
             parse_write_call("make save_report write the report to \"report.txt\" in src/lib.rs")
@@ -1490,6 +1520,9 @@ mod tests {
         assert_eq!(call.value, "report");
         assert_eq!(call.path, "report.txt");
         assert_eq!(call.file, PathBuf::from("src/lib.rs"));
+        let call = parse_write_call("make save_report write an error to report.txt in src/lib.rs")
+            .expect("article");
+        assert_eq!(call.value, "error");
         assert!(
             parse_write_call("make save_report save the report to report.txt in src/lib.rs")
                 .is_none()

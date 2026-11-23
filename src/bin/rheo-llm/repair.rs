@@ -218,6 +218,9 @@ fn choose_action<'a>(
     if actions.is_empty() {
         return None;
     }
+    if let Some(preferred) = actions.iter().find(|action| action.preferred) {
+        return Some(preferred);
+    }
     // The request asks for imports when it can; a "Qualify with" action also
     // compiles, but the import is the intended, reusable fix.
     let imports: Vec<&plugin_lsp::CodeAction> = actions
@@ -229,9 +232,6 @@ fn choose_action<'a>(
     } else {
         imports
     };
-    if let Some(preferred) = pool.iter().find(|action| action.preferred) {
-        return Some(preferred);
-    }
     // Import fixes often arrive as several candidates; prefer the shortest
     // edit that mentions the unresolved name (`std::fs` over `std::os::linux::fs`).
     if let Some(identifier) = backticked_identifier(&diagnostic.message) {
@@ -251,6 +251,21 @@ fn choose_action<'a>(
 }
 
 fn backticked_identifier(message: &str) -> Option<String> {
+    for key in [
+        "module", "crate", "type", "value", "function", "method", "trait", "macro", "constant",
+        "variable", "struct", "enum",
+    ] {
+        let needle = format!("{key} `");
+        if let Some(position) = message.find(&needle) {
+            let start = position + needle.len();
+            if let Some(end) = message[start..].find('`') {
+                let text = &message[start..start + end];
+                if !text.is_empty() {
+                    return Some(text.to_string());
+                }
+            }
+        }
+    }
     let start = message.find('`')? + 1;
     let end = message[start..].find('`')? + start;
     let text = &message[start..end];
