@@ -1,7 +1,7 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
 **Status:** 2026-11-23. The engine, reader, CLI/agent, proof certificates, and
-plugin foundation are implemented. The workspace passes **121 test suites**, the
+plugin foundation are implemented. The workspace passes **123 test suites**, the
 strict input gate, and `cargo clippy --workspace`. This document is the
 authoritative statement of the broad architecture and its laws. Measured corpus
 results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
@@ -23,7 +23,7 @@ results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
 | Reader | Profiles and no-profile discovery, claims, roles/scopes, calculation/LP, reader certificates |
 | CLI / agent | One `rheo-llm` surface; capability plugins; approval, sandbox, compiler verification, LSP edits |
 | Composition | `rheo-reason` is plugin-free; `rheo-cli` is the composition root; `rheo-read` is a separate process |
-| Verification | 121 workspace suites, strict input gate, clippy clean |
+| Verification | 123 workspace suites, strict input gate, clippy clean |
 
 ## 1. Purpose and boundary
 
@@ -272,7 +272,8 @@ composition root:
 | Package | Role | Depends on |
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
-| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve`, plugin host, repair, library | engine, plugins, library |
+| `rheo-host` | query/document/resource/certificate policy shared by adapters | engine, library |
+| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve`, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
@@ -283,9 +284,9 @@ composition root:
 | `rheo-library` | global library and BM25 ledger | pure Rust |
 
 ```text
-rheo-reason  ←  rheo-cli  →  plugin-*  →  plugin-api
-     ↑              ↓
-  rheo-algebra   rheo-read (separate process)
+rheo-reason  ←  rheo-host  ←  rheo-cli  →  plugin-*  →  plugin-api
+     ↑              ↑
+  rheo-algebra   rheo-read (typed reader, separate process)
 ```
 
 The dependency rule is strict: **the engine does not link a plugin.** The CLI

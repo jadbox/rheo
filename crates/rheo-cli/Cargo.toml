@@ -14,6 +14,7 @@ path = "src/bin/rheo-llm.rs"
 [dependencies]
 rheo-reason = { path = "../.." }
 rheo-library = { path = "../rheo-library" }
+rheo-host = { path = "../rheo-host" }
 plugin-api = { path = "../plugin-api" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }

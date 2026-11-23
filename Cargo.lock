@@ -443,9 +443,18 @@ dependencies = [
  "plugin-calc",
  "plugin-lp",
  "plugin-lsp",
+ "rheo-host",
  "rheo-library",
  "rheo-reason",
  "serde_json",
+]
+
+[[package]]
+name = "rheo-host"
+version = "0.1.0"
+dependencies = [
+ "rheo-library",
+ "rheo-reason",
 ]
 
 [[package]]

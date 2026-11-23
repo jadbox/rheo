@@ -475,6 +475,7 @@ crates/rheo-read/    offline reader: cues, patterns, review, discover + query
 crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
 crates/rheo-cli/     the composition root: rheo-llm, ask, agent, serve, plugins, verification
+crates/rheo-host/    shared query, document, resource, and certificate policy
 crates/plugin-api/   plugin capabilities, open plan steps, contexts, verifier types
 crates/plugin-bash/  agent bash grammar, executor, attested command catalog
 crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format

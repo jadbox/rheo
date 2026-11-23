@@ -424,47 +424,8 @@ fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize) -> u8 {
 }
 
 fn answer_json(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, proof: bool) -> (Json, u8) {
-    match knowledge.answer_at(query, as_of) {
-        Answer::Proven { tier, root } => {
-            let mut fields = vec![
-                ("query", Json::string(query.key())),
-                ("status", Json::string("proven")),
-                ("tier", Json::string(tier.label())),
-                ("root", Json::number(root)),
-            ];
-            if proof {
-                fields.push(("proof", Json::string(knowledge.proofs.render(root))));
-            }
-            (Json::object(fields), 0)
-        }
-        Answer::Unknown { missing } => (
-            Json::object(vec![
-                ("query", Json::string(query.key())),
-                ("status", Json::string("unknown")),
-                ("missing", Json::string(missing.key())),
-            ]),
-            1,
-        ),
-        Answer::Contradiction { positive, negative } => {
-            let mut fields = vec![
-                ("query", Json::string(query.key())),
-                ("status", Json::string("contradiction")),
-                ("positive", Json::number(positive)),
-                ("negative", Json::number(negative)),
-            ];
-            if proof {
-                fields.push((
-                    "positive_proof",
-                    Json::string(knowledge.proofs.render(positive)),
-                ));
-                fields.push((
-                    "negative_proof",
-                    Json::string(knowledge.proofs.render(negative)),
-                ));
-            }
-            (Json::object(fields), 2)
-        }
-    }
+    let answer = rheo_host::answer(knowledge, query, Some(as_of), proof);
+    (answer.json, answer.exit)
 }
 
 fn stats_json(knowledge: &Knowledge) -> Json {

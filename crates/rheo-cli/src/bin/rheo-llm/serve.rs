@@ -2,24 +2,22 @@
 //! JSON-RPC endpoint over the same exact engine.
 //!
 //! The service is an adapter, never a second implementation:
-//! - answers come from `crate::answer_json` and `rheo-reason`;
-//! - certificates come from `rheo_reason::rheom`;
-//! - bash plans come from `plugin_host::plan_shell`;
-//! - documents are loaded by `ask::load_document`.
+//! - answers and documents come from `rheo-host`;
+//! - bash plans come from `plugin_host::plan_shell`.
 //!
 //! A chat request either answers an explicit `{program, query}` request or
 //! returns a tool call for one of the engine tools. MCP exposes `tools/list`,
 //! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
 //! resources; the one document reader remains `rheo-read`.
 
-use rheo_library as lib;
-use rheo_reason::{evaluate, ground, parse_atom, parse_program};
+use rheo_host::{Document, Host, HostOptions};
+use rheo_reason::parse_atom;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,8 +26,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_HEADER: usize = 64 * 1024;
-const MAX_RESOURCES: usize = 1000;
-const LIBRARY_URI: &str = "rheo-library:///";
 const TOOL_QUERY: &str = "rheo_query";
 const TOOL_CHECK: &str = "rheo_check";
 const TOOL_READ: &str = "rheo_read_resource";
@@ -403,10 +399,14 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     if !addr.ip().is_loopback() {
         eprintln!("warning: the service is bound to a non-loopback address");
     }
-    let server = Arc::new(Server {
-        root,
-        state_dir: options.state_dir.clone(),
+    let host = Host::new(HostOptions {
+        root: root.clone(),
+        cache_dir: options.state_dir.join("cache"),
+        pdf_script: crate::workspace_root().join("scripts/pdf-to-text.sh"),
         library: options.library,
+    });
+    let server = Arc::new(Server {
+        host,
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -424,17 +424,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 }
 
 struct Server {
-    root: PathBuf,
-    state_dir: PathBuf,
-    library: bool,
+    host: Host,
     counter: AtomicU64,
-}
-
-#[derive(Clone)]
-struct Document {
-    uri: String,
-    name: String,
-    text: String,
 }
 
 struct Request {
@@ -467,7 +458,7 @@ impl Server {
                 json!({
                     "status": "ok",
                     "service": "rheo-llm",
-                    "root": self.root.display().to_string(),
+                    "root": self.host.root().display().to_string(),
                 }),
             ),
             ("GET", "/v1/models") => Reply::Json(
@@ -835,24 +826,14 @@ impl Server {
         as_of: Option<&str>,
         proof: bool,
     ) -> Result<(Value, u8), String> {
-        let program = parse_program(program).map_err(|error| error.to_string())?;
-        let as_of = match as_of {
-            Some(source) => program
-                .span_order(source)
-                .ok_or_else(|| format!("unknown span `{source}`"))?,
-            None => usize::MAX,
-        };
-        let knowledge = evaluate(&program).map_err(|error| error.to_string())?;
-        let atom = parse_atom(query).map_err(|error| error.to_string())?;
-        let grounded =
-            ground(&atom, &BTreeMap::new()).ok_or_else(|| "query must be ground".to_string())?;
-        let (json, code) = crate::answer_json(&knowledge, &grounded, as_of, proof);
-        let value = serde_json::from_str(&json.render()).map_err(|error| error.to_string())?;
-        Ok((value, code))
+        let answer = self.host.query(program, query, as_of, proof)?;
+        let value =
+            serde_json::from_str(&answer.json.render()).map_err(|error| error.to_string())?;
+        Ok((value, answer.exit))
     }
 
     fn plan_bash(&self, prompt: &str) -> Result<Value, String> {
-        let steps = crate::plugin_host::plan_shell(prompt, &self.root)?;
+        let steps = crate::plugin_host::plan_shell(prompt, self.host.root())?;
         Ok(json!({
             "plan_only": true,
             "note": "execute these commands in the client; the service has not changed any files",
@@ -917,7 +898,7 @@ impl Server {
             });
             let bytes = decode_base64(data)?;
             let path = self.save_upload(filename, &bytes)?;
-            let document = self.document_at_path(&path)?;
+            let document = self.host.document_at_path(&path)?;
             out.push(document);
             return Ok(());
         }
@@ -960,36 +941,26 @@ impl Server {
     }
 
     fn document_at(&self, name: &str) -> Result<Document, String> {
-        let path = self.resolve(
-            name,
-            &["rhl", "rheom", "txt", "md", "pdf", "json", "tsv", "lex"],
-        )?;
-        self.document_at_path(&path)
+        self.host.document(name)
     }
 
-    fn document_at_path(&self, path: &Path) -> Result<Document, String> {
-        let canonical = path
-            .canonicalize()
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        if !canonical.starts_with(&self.root) {
-            return Err("documents must stay inside the workspace root".to_string());
+    fn read_uri(&self, uri: &str) -> Result<Document, String> {
+        self.host.read_resource(uri)
+    }
+
+    fn read_program(&self, path: &str) -> Result<String, String> {
+        if !path.ends_with(".rhl") {
+            return Err(format!("`{path}` is not a .rhl program"));
         }
-        let relative = canonical
-            .strip_prefix(&self.root)
-            .unwrap_or(&canonical)
-            .display()
-            .to_string();
-        let cache = self.state_dir.join("cache").to_string_lossy().to_string();
-        let text = crate::ask::load_document(&canonical.to_string_lossy(), Some(&cache), false)?;
-        Ok(Document {
-            uri: resource_uri(&relative),
-            name: relative,
-            text,
-        })
+        self.host.document(path).map(|document| document.text)
+    }
+
+    fn check(&self, path: &str) -> Result<(), String> {
+        self.host.check(path)
     }
 
     fn save_upload(&self, filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-        let dir = self.root.join("uploads");
+        let dir = self.host.root().join("uploads");
         fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         let base = Path::new(filename)
             .file_name()
@@ -1064,107 +1035,6 @@ impl Server {
                 .map(|document| json!({"uri": document.uri, "name": document.name}))
                 .collect::<Vec<_>>(),
         })
-    }
-
-    fn library_resources(&self) -> Result<Vec<Value>, String> {
-        let mut resources = Vec::new();
-        for entry in lib::enumerate()? {
-            match entry.kind {
-                lib::EntryKind::File => {
-                    if lib::entry::supported_extension(&entry.path) {
-                        resources.push(library_resource(&entry.name));
-                    }
-                }
-                lib::EntryKind::Folder => {
-                    for doc in entry.docs {
-                        if lib::entry::supported_extension(&doc.path) {
-                            resources.push(library_resource(&doc.relpath));
-                        }
-                    }
-                }
-            }
-            if resources.len() >= MAX_RESOURCES {
-                break;
-            }
-        }
-        resources.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-        Ok(resources)
-    }
-
-    fn library_document(&self, relpath: &str) -> Result<Document, String> {
-        if !self.library {
-            return Err("global library access is disabled".to_string());
-        }
-        for entry in lib::enumerate()? {
-            if entry.kind == lib::EntryKind::File && entry.name == relpath {
-                return self.library_document_at(&entry.path, relpath);
-            }
-            for doc in &entry.docs {
-                if doc.relpath == relpath {
-                    let path = if doc.is_text {
-                        &doc.text_path
-                    } else {
-                        &doc.path
-                    };
-                    return self.library_document_at(path, relpath);
-                }
-            }
-        }
-        Err(format!("library resource not found: {relpath}"))
-    }
-
-    fn library_document_at(&self, path: &Path, relpath: &str) -> Result<Document, String> {
-        let cache = self.state_dir.join("cache").to_string_lossy().to_string();
-        let text = crate::ask::load_document(&path.to_string_lossy(), Some(&cache), false)?;
-        Ok(Document {
-            uri: library_uri(relpath),
-            name: format!("library/{relpath}"),
-            text,
-        })
-    }
-
-    fn read_uri(&self, uri: &str) -> Result<Document, String> {
-        if let Some(relative) = uri.strip_prefix(LIBRARY_URI) {
-            let relative = decode_uri(relative).ok_or_else(|| "invalid library uri".to_string())?;
-            return self.library_document(&relative);
-        }
-        let relative = uri_path(uri).unwrap_or_else(|| uri.to_string());
-        self.document_at(&relative)
-    }
-
-    fn read_program(&self, path: &str) -> Result<String, String> {
-        let path = self.resolve(path, &["rhl"])?;
-        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
-    }
-
-    fn check(&self, path: &str) -> Result<(), String> {
-        let path = self.resolve(path, &["rheom"])?;
-        let text =
-            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        rheo_reason::rheom::read_rheom(&text).map_err(|error| error.to_string())?;
-        Ok(())
-    }
-
-    fn resolve(&self, path: &str, extensions: &[&str]) -> Result<PathBuf, String> {
-        let relative = Path::new(path);
-        if relative.is_absolute() {
-            return Err("absolute paths are not allowed".to_string());
-        }
-        for component in relative.components() {
-            match component {
-                Component::Normal(_) | Component::CurDir => {}
-                _ => return Err("paths must stay inside the workspace root".to_string()),
-            }
-        }
-        let candidate = self.root.join(relative);
-        let canonical = candidate
-            .canonicalize()
-            .map_err(|error| format!("{}: {error}", candidate.display()))?;
-        if !canonical.starts_with(&self.root) {
-            return Err("paths must stay inside the workspace root".to_string());
-        }
-        allowed_extension(&canonical, extensions)?;
-        Ok(canonical)
     }
 
     fn mcp(&self, request: &Request) -> Reply {
@@ -1289,22 +1159,19 @@ impl Server {
     }
 
     fn list_resources(&self) -> Result<Value, (i32, String)> {
-        let mut paths = Vec::new();
-        collect_resources(&self.root, &self.root, &mut paths).map_err(|error| (-32603, error))?;
-        paths.sort();
-        let mut resources: Vec<Value> = paths
+        let resources: Vec<Value> = self
+            .host
+            .resources()
+            .map_err(|error| (-32603, error))?
             .into_iter()
-            .map(|relative| {
+            .map(|resource| {
                 json!({
-                    "uri": resource_uri(&relative),
-                    "name": relative,
-                    "mimeType": mime_type(Path::new(&relative)),
+                    "uri": resource.uri,
+                    "name": resource.name,
+                    "mimeType": resource.mime,
                 })
             })
             .collect();
-        if self.library {
-            resources.extend(self.library_resources().map_err(|error| (-32603, error))?);
-        }
         Ok(json!({"resources": resources}))
     }
 
@@ -1314,15 +1181,10 @@ impl Server {
             .and_then(Value::as_str)
             .ok_or_else(|| (-32602, "uri is required".to_string()))?;
         let document = self.read_uri(uri).map_err(|error| (-32603, error))?;
-        let mime = if uri.starts_with(LIBRARY_URI) {
-            "text/plain"
-        } else {
-            mime_type(Path::new(&document.name))
-        };
         Ok(json!({
             "contents": [{
                 "uri": document.uri,
-                "mimeType": mime,
+                "mimeType": document.mime,
                 "text": document.text,
             }]
         }))
@@ -1585,110 +1447,6 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn collect_resources(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
-    if out.len() >= MAX_RESOURCES {
-        return Ok(());
-    }
-    let mut entries: Vec<_> = fs::read_dir(dir)
-        .map_err(|error| format!("{}: {error}", dir.display()))?
-        .filter_map(Result::ok)
-        .collect();
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        if out.len() >= MAX_RESOURCES {
-            break;
-        }
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || matches!(name.as_str(), "target" | "node_modules" | "vendor") {
-            continue;
-        }
-        let path = entry.path();
-        let file_type = entry.file_type().map_err(|error| error.to_string())?;
-        if file_type.is_dir() {
-            collect_resources(root, &path, out)?;
-        } else if file_type.is_file()
-            && allowed_extension(
-                &path,
-                &["rhl", "rheom", "txt", "md", "pdf", "json", "tsv", "lex"],
-            )
-            .is_ok()
-            && let Ok(relative) = path.strip_prefix(root)
-        {
-            out.push(relative.display().to_string());
-        }
-    }
-    Ok(())
-}
-
-fn allowed_extension(path: &Path, extensions: &[&str]) -> Result<(), String> {
-    let extension = path.extension().and_then(|value| value.to_str());
-    if extension.is_some_and(|extension| extensions.contains(&extension)) {
-        Ok(())
-    } else {
-        Err(format!("not an allowed resource: {}", path.display()))
-    }
-}
-
-fn mime_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|value| value.to_str()) {
-        Some("json") => "application/json",
-        Some("pdf") => "application/pdf",
-        Some("rhl" | "rheom" | "txt" | "md" | "tsv" | "lex") | None => "text/plain",
-        _ => "application/octet-stream",
-    }
-}
-
-fn library_resource(relative: &str) -> Value {
-    json!({
-        "uri": library_uri(relative),
-        "name": format!("library/{relative}"),
-        "mimeType": "text/plain",
-    })
-}
-
-fn library_uri(relative: &str) -> String {
-    format!("{LIBRARY_URI}{}", encode_uri(relative))
-}
-
-fn decode_uri(value: &str) -> Option<String> {
-    let mut bytes = Vec::new();
-    let mut chars = value.bytes();
-    while let Some(byte) = chars.next() {
-        if byte == b'%' {
-            let hi = chars.next()?;
-            let lo = chars.next()?;
-            let value = u8::from_str_radix(&format!("{}{}", hi as char, lo as char), 16).ok()?;
-            bytes.push(value);
-        } else {
-            bytes.push(byte);
-        }
-    }
-    String::from_utf8(bytes).ok()
-}
-
-fn resource_uri(relative: &str) -> String {
-    format!("rheo:///{}", encode_uri(relative))
-}
-
-fn encode_uri(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-fn uri_path(uri: &str) -> Option<String> {
-    let rest = uri
-        .strip_prefix("rheo:///")
-        .or_else(|| uri.strip_prefix("rheo://"))?;
-    decode_uri(rest)
-}
-
 fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -1916,13 +1674,6 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn resource_uris_round_trip() {
-        let uri = resource_uri("a b/c.rhl");
-        assert_eq!(uri, "rheo:///a%20b/c.rhl");
-        assert_eq!(uri_path(&uri).as_deref(), Some("a b/c.rhl"));
-    }
 
     #[test]
     fn tools_list_has_the_engine_tools() {

@@ -46,6 +46,20 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.30 Host facade (`0122`)
+
+- [x] `rheo-host` owns exact query projection, document loading/cache,
+      certificates, workspace resources, and global-library resources.
+- [x] CLI `answer_json` and `ask::load_document` delegate to the host.
+- [x] Service query/check/document/resource paths delegate to the host; no
+      private CLI helper calls.
+- [x] `HostOptions` carries root, cache, PDF script, and library enablement.
+- [x] 123 workspace suites; strict gate; clippy clean.
+
+**Falsifier:** the service calls a CLI-private answer/document/resource helper;
+the CLI and service build different query JSON; a second document cache or
+resource enumerator appears.
+
 ## P1.29 Local OpenAI/MCP service (`0121`)
 
 - [x] `rheo-llm serve start|stop|status|run`; PID/log/state keyed by bind port;
