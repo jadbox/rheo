@@ -109,9 +109,9 @@ struct Scene {
     end: usize,
 }
 
-struct Page {
-    number: usize,
-    text: String,
+pub(crate) struct Page {
+    pub(crate) number: usize,
+    pub(crate) text: String,
 }
 
 type EventData = (
@@ -2007,7 +2007,11 @@ fn parse_claims_intent(question: &str) -> Result<ClaimsIntent, String> {
     Err("I can answer:\n  what are the main claims?\n  what does it say about <term>?".to_string())
 }
 
-fn load_document(path: &str, cache_dir: Option<&str>, refresh: bool) -> Result<String, String> {
+pub(crate) fn load_document(
+    path: &str,
+    cache_dir: Option<&str>,
+    refresh: bool,
+) -> Result<String, String> {
     let source = Path::new(path);
     if !source.is_file() {
         return Err(format!("{path}: not a file"));
@@ -2223,13 +2227,15 @@ fn without_clause(question: &str, start: usize, end: usize) -> String {
 fn tidy_question(text: &str) -> String {
     let mut out = text.trim().to_string();
     loop {
-        let trimmed = ["and ", "then ", ", ", "; ", ". ", "? "]
-            .iter()
-            .find_map(|prefix| out.strip_prefix(prefix))
-            .map(|rest| rest.trim_start().to_string());
-        match trimmed {
-            Some(next) if next.len() < out.len() => out = next,
-            _ => return out,
+        let lower = out.to_ascii_lowercase();
+        let prefix_len = [
+            "using ", "from ", "in ", "and ", "then ", ", ", "; ", ". ", "? ",
+        ]
+        .iter()
+        .find_map(|prefix| lower.starts_with(prefix).then_some(prefix.len()));
+        match prefix_len {
+            Some(len) => out = out[len..].trim_start().to_string(),
+            None => return out,
         }
     }
 }
@@ -2351,7 +2357,7 @@ fn file_key(path: &Path) -> Result<u64, String> {
     Ok(hasher.finish())
 }
 
-fn parse_pages(text: &str) -> Vec<Page> {
+pub(crate) fn parse_pages(text: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut next = 1usize;
     for chunk in text.split('\u{c}') {

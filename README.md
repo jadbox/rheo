@@ -329,6 +329,9 @@ rheo-llm plan / fold                   action planning, fold view
 
 # Machine-readable suggestions
 ./rheo suggest book.pdf --json
+
+# Live agent mode (prints `approve running: ...` and prompts [y/N] before bwrap execution)
+./rheo --agent -p 'using bash.pdf create a folder called test and create a file named hello.txt with the text "world"'
 ```
 
 `suggest` and `--suggest` never invent facts: every suggested query is verified

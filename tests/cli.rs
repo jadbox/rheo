@@ -249,6 +249,66 @@ fn a_prompt_can_name_its_document() {
 }
 
 #[test]
+fn agent_mode_requires_confirmation_and_verifies_effects() {
+    let dir = temp("agent-mode");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("agent temp");
+    let prompt =
+        "create a folder called test and create a file named hello.txt with the text \"world\"";
+
+    // Without --yes and with closed/empty stdin, agent aborts before running anything.
+    let aborted = Command::new(binary())
+        .args(["--agent", "--root"])
+        .arg(&dir)
+        .args(["-p", prompt])
+        .output()
+        .expect("agent abort");
+    let stdout = String::from_utf8_lossy(&aborted.stdout);
+    assert_eq!(aborted.status.code(), Some(1), "{stdout}");
+    assert!(
+        stdout.contains("approve running: mkdir -p test && cat > hello.txt"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    assert!(!dir.join("test").exists());
+    assert!(!dir.join("hello.txt").exists());
+
+    // With --yes, agent runs inside the sandboxed root and verifies postconditions.
+    let confirmed = Command::new(binary())
+        .args(["--agent", "--yes", "--root"])
+        .arg(&dir)
+        .args(["-p", prompt])
+        .output()
+        .expect("agent confirm");
+    let stdout = String::from_utf8_lossy(&confirmed.stdout);
+    assert_eq!(confirmed.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("verify dir test: ok"), "{stdout}");
+    assert!(
+        stdout.contains("verify file hello.txt (content): ok"),
+        "{stdout}"
+    );
+    assert!(dir.join("test").is_dir());
+    assert_eq!(
+        fs::read_to_string(dir.join("hello.txt"))
+            .expect("hello.txt")
+            .trim(),
+        "world"
+    );
+
+    // Path traversal refuses before confirmation.
+    let escaped = Command::new(binary())
+        .args(["--agent", "--yes", "--root"])
+        .arg(&dir)
+        .args(["-p", "create a file named ../escape.txt"])
+        .output()
+        .expect("agent escape");
+    assert_eq!(escaped.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&escaped.stderr).contains("escapes workspace root"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn multiple_queries_are_answered() {
     let output = Command::new(binary())
         .arg(root().join("tests/gold/dzogchen-inner.rhl"))

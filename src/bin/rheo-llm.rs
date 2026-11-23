@@ -16,6 +16,8 @@
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
+#[path = "rheo-llm/agent.rs"]
+mod agent;
 #[path = "rheo-llm/ask.rs"]
 mod ask;
 
@@ -68,6 +70,10 @@ fn run() -> Result<ExitCode, String> {
     if args.is_empty() {
         print_help();
         return Ok(ExitCode::SUCCESS);
+    }
+
+    if args.iter().any(|arg| arg == "--agent") {
+        return agent::agent_command(&args);
     }
 
     // A document argument (or a document named inside a prompt) is a reading
@@ -1505,6 +1511,7 @@ Usage:
   rheo-llm <file.rhl>
   rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
   rheo-llm suggest <document> [--limit <n>] [--json]
+  rheo-llm --agent -p "<request>" [--root <dir>] [--yes] [--json]
   rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
   rheo-llm -p "<question> ./book.pdf"       a document named in the prompt
   rheo-llm pdf <file.pdf> [options]
