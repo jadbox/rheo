@@ -45,6 +45,16 @@ pub fn discover_api(
     context: &[String],
     file: Option<&Path>,
 ) -> Result<Vec<ApiCandidate>, String> {
+    discover_api_with(root, prefix, context, file, crate::profile::RUST)
+}
+
+pub fn discover_api_with(
+    root: &Path,
+    prefix: &str,
+    context: &[String],
+    file: Option<&Path>,
+    profile: crate::profile::LanguageProfile,
+) -> Result<Vec<ApiCandidate>, String> {
     let prefix = prefix.trim();
     if prefix.len() < 2
         || !prefix
@@ -55,16 +65,16 @@ pub fn discover_api(
     }
     let file = match file {
         Some(file) => crate::resolve_file(root, file)?,
-        None => first_rust_file(root)?,
+        None => first_source_file(root, profile)?,
     };
     let original =
         std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let (probe, line) = probe_text(&original, prefix);
+    let (probe, line) = probe_text(&original, prefix, profile);
     let position = Position {
         line,
-        character: 4 + prefix.len() as u32,
+        character: profile.probe_indent.len() as u32 + prefix.len() as u32,
     };
-    let mut session = Session::open_with_buffer(root, &file, probe)?;
+    let mut session = Session::open_with_buffer_profile(root, &file, probe, profile)?;
     let items = session.completion(&file, position)?;
 
     let words: BTreeSet<String> = context
@@ -134,25 +144,36 @@ pub fn discover_api(
     Ok(candidates)
 }
 
-fn first_rust_file(root: &Path) -> Result<PathBuf, String> {
-    let (files, _) = search::rust_files(root)?;
+fn first_source_file(
+    root: &Path,
+    profile: crate::profile::LanguageProfile,
+) -> Result<PathBuf, String> {
+    let (files, _) = search::source_files(root, profile.extension)?;
     files
         .into_iter()
         .next()
-        .ok_or_else(|| format!("no Rust files under {}", root.display()))
+        .ok_or_else(|| format!("no {} files under {}", profile.name, root.display()))
 }
 
 /// Append a valid probe item; the returned line is the prefix line.
-fn probe_text(original: &str, prefix: &str) -> (String, u32) {
+fn probe_text(
+    original: &str,
+    prefix: &str,
+    profile: crate::profile::LanguageProfile,
+) -> (String, u32) {
     let mut text = original.to_string();
     if !text.ends_with('\n') {
         text.push('\n');
     }
     let base = text.lines().count() as u32;
     text.push('\n');
-    text.push_str("fn __rheo_api_probe() {\n");
-    text.push_str(&format!("    {prefix}\n"));
-    text.push_str("}\n");
+    text.push_str(profile.probe_open);
+    text.push('\n');
+    text.push_str(profile.probe_indent);
+    text.push_str(prefix);
+    text.push('\n');
+    text.push_str(profile.probe_close);
+    text.push('\n');
     (text, base + 2)
 }
 
@@ -178,7 +199,7 @@ mod tests {
 
     #[test]
     fn probe_line_is_the_prefix_line() {
-        let (text, line) = probe_text("fn a() {}\n", "write");
+        let (text, line) = probe_text("fn a() {}\n", "write", crate::profile::RUST);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[line as usize], "    write");
     }
@@ -195,6 +216,7 @@ pub(crate) fn plan_write_call(
     path_literal: &str,
     file: &Path,
 ) -> Result<crate::EditStep, String> {
+    let profile = session.profile();
     let (source_path, symbol) = crate::mutate::select(session, root, function, Some(file), None)?;
     let signature = symbol
         .signature_text()
@@ -234,11 +256,12 @@ pub(crate) fn plan_write_call(
             "`{function}` does not return a Result; name an error policy before writing a file"
         ));
     }
-    let candidates = discover_api(
+    let candidates = discover_api_with(
         root,
         "write",
         &["file".to_string(), value.to_string()],
         Some(&source_path),
+        profile,
     )?;
     let candidate = candidates
         .iter()

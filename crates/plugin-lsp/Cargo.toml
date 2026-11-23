@@ -7,3 +7,4 @@ license = "MIT OR Apache-2.0"
 description = "Language Server Protocol client and code-edit planner for the rheo agent plugin."
 
 [dependencies]
+plugin-api = { path = "../plugin-api" }

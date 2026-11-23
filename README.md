@@ -459,7 +459,7 @@ src/bin/             rheo-llm, rheo-bench, rheo-branch, rheo-retrieval
 crates/rheo-read/    offline reader: cues, patterns, review, discover + query
 crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
-crates/plugin-api/   neutral plugin capabilities and shared contexts
+crates/plugin-api/   plugin capabilities, open plan steps, contexts, verifier types
 crates/plugin-bash/  agent bash grammar, executor, attested command catalog
 crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format
 crates/plugin-calc/  basic math plugin

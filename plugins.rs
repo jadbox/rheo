@@ -4,6 +4,7 @@
 //! `registry.register(...)` line and rebuild to disable a built-in plugin.
 
 use crate::plugin_host::{AgentPlugin, CalcPlugin, CliRegistry, LspPlugin, MathLpPlugin};
+use crate::repair::CargoVerifier;
 
 pub(crate) fn register(registry: &mut CliRegistry) {
     // Capabilities are registered separately. Name order follows first
@@ -11,8 +12,10 @@ pub(crate) fn register(registry: &mut CliRegistry) {
     // agent; the fallback and help capabilities are the agent's.
     registry.register_pre(Box::new(CalcPlugin));
     registry.register_pre(Box::new(MathLpPlugin));
-    registry.register_action(Box::new(LspPlugin));
+    registry.register_action(Box::new(LspPlugin::rust()));
     registry.register_fallback(Box::new(AgentPlugin));
     registry.register_help(Box::new(AgentPlugin));
     registry.register_action(Box::new(AgentPlugin));
+    // Verification is a service capability; it is not in the visible order.
+    registry.register_verifier(Box::new(CargoVerifier));
 }

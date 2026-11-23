@@ -212,14 +212,14 @@ fn live_rust_analyzer_mutates_functions() {
     let root = project("mutate").canonicalize().expect("canonical root");
     let plan = |clause: &str| -> Result<plugin_lsp::EditStep, String> {
         let mut session = Session::open(&root).expect("session");
-        let step = plugin_lsp::plan_clause(&mut session, clause, &root)
+        let plan = plugin_lsp::plan_clause(&mut session, clause, &root)
             .expect("recognized clause")
             .expect("plan");
         session.shutdown();
-        match step {
-            plugin_lsp::Step::Edit(edit) => Ok(edit),
-            other => panic!("expected an edit: {other:?}"),
-        }
+        plan.into_iter()
+            .next()
+            .and_then(|step| step.as_edit().cloned())
+            .ok_or_else(|| "expected an edit step".to_string())
     };
 
     let create = plan("add a function square to src/lib.rs").expect("create");
@@ -280,12 +280,12 @@ fn live_rust_analyzer_discovers_and_uses_a_write_api() {
     .expect("recognized clause")
     .expect("plan");
     session.shutdown();
-    match step {
-        plugin_lsp::Step::Edit(edit) => {
-            plugin_lsp::apply(&root, &edit).expect("apply");
-        }
-        other => panic!("expected an edit: {other:?}"),
-    }
+    let edit = step
+        .into_iter()
+        .next()
+        .and_then(|step| step.as_edit().cloned())
+        .expect("expected an edit step");
+    plugin_lsp::apply(&root, &edit).expect("apply");
     let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
     assert!(lib.contains("use std::fs::write;"), "{lib}");
     assert!(lib.contains("write(\"report.txt\", report)?;"), "{lib}");

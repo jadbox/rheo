@@ -5,7 +5,8 @@
 //! requests (`workspace/configuration`, progress creation, registration).
 
 use crate::json::Value;
-use crate::text::{FileEdit, Position, Range, TextEdit, text_at};
+use crate::profile::{self, LanguageProfile};
+use crate::text::{FileEdit, Position, Range, TextEdit};
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -157,26 +158,48 @@ pub struct Session {
     last_progress: Instant,
     /// Last lines of server stderr, included in hard-failure errors.
     stderr: Arc<Mutex<VecDeque<String>>>,
+    profile: LanguageProfile,
 }
 
 impl Session {
-    /// Start rust-analyzer in `root` and complete the initialize handshake.
+    /// Start the default Rust server in `root` and complete the handshake.
     pub fn open(root: &Path) -> Result<Self, String> {
-        Self::open_inner(root, None)
+        Self::open_with(root, profile::RUST)
+    }
+
+    /// Start the server named by `profile`.
+    pub fn open_with(root: &Path, profile: LanguageProfile) -> Result<Self, String> {
+        Self::open_inner(root, None, profile)
     }
 
     /// Start with an unsaved buffer for `path`. The overlay is sent before the
     /// server indexes, so completions and hovers see it.
     pub fn open_with_buffer(root: &Path, path: &Path, text: String) -> Result<Self, String> {
-        Self::open_inner(root, Some((path, text)))
+        Self::open_inner(root, Some((path, text)), profile::RUST)
     }
 
-    fn open_inner(root: &Path, overlay: Option<(&Path, String)>) -> Result<Self, String> {
+    pub fn open_with_buffer_profile(
+        root: &Path,
+        path: &Path,
+        text: String,
+        profile: LanguageProfile,
+    ) -> Result<Self, String> {
+        Self::open_inner(root, Some((path, text)), profile)
+    }
+
+    pub fn profile(&self) -> LanguageProfile {
+        self.profile
+    }
+
+    fn open_inner(
+        root: &Path,
+        overlay: Option<(&Path, String)>,
+        profile: LanguageProfile,
+    ) -> Result<Self, String> {
         let root = root
             .canonicalize()
             .map_err(|error| format!("{}: {error}", root.display()))?;
-        let bin =
-            std::env::var("RHEO_RUST_ANALYZER").unwrap_or_else(|_| "rust-analyzer".to_string());
+        let bin = std::env::var(profile.server_env).unwrap_or_else(|_| profile.server.to_string());
         let mut child = Command::new(&bin)
             .current_dir(&root)
             .stdin(Stdio::piped())
@@ -184,7 +207,10 @@ impl Session {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| {
-                format!("could not start `{bin}`: {error} (install rust-analyzer or set RHEO_RUST_ANALYZER)")
+                format!(
+                    "could not start `{bin}`: {error} (install {} or set {})",
+                    profile.server, profile.server_env
+                )
             })?;
         let stdin = child.stdin.take().ok_or("rust-analyzer stdin")?;
         let stdout = child.stdout.take().ok_or("rust-analyzer stdout")?;
@@ -222,6 +248,7 @@ impl Session {
             indexed: false,
             last_progress: Instant::now(),
             stderr: stderr_tail,
+            profile,
         };
         session.initialize(&root)?;
         session.notify("initialized", Value::Object(BTreeMap::new()));
@@ -233,7 +260,7 @@ impl Session {
                     "textDocument",
                     Value::object(vec![
                         ("uri", Value::String(uri)),
-                        ("languageId", Value::String("rust".to_string())),
+                        ("languageId", Value::String(profile.language_id.to_string())),
                         ("version", Value::number(1)),
                         ("text", Value::String(text)),
                     ]),
@@ -363,7 +390,8 @@ impl Session {
                     format!("\nserver stderr:\n{tail}")
                 };
                 return Err(format!(
-                    "rust-analyzer did not finish indexing within {}s{detail}",
+                    "{} did not finish indexing within {}s{detail}",
+                    self.profile.index_label,
                     self.ready_timeout.as_secs()
                 ));
             }
@@ -378,11 +406,14 @@ impl Session {
                 Ok(Message::Notification { method, params }) => self.record(&method, &params),
                 Ok(Message::Response { .. }) | Ok(Message::Error { .. }) => {}
                 Ok(Message::Closed) => {
-                    return Err("rust-analyzer exited during indexing".to_string());
+                    return Err(format!(
+                        "{} exited during indexing",
+                        self.profile.index_label
+                    ));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err("rust-analyzer connection closed".to_string());
+                    return Err(format!("{} connection closed", self.profile.index_label));
                 }
             }
         }
@@ -404,11 +435,14 @@ impl Session {
         Ok(symbols)
     }
 
-    /// rust-analyzer accepts a `#` qualifier for function/method search. Try it
-    /// first, then the plain query, and merge without duplicates.
+    /// Some servers accept a qualifier for symbol search. Try the profile's
+    /// prefix first, then the plain query, and merge without duplicates.
     pub fn workspace_symbols(&mut self, query: &str) -> Result<Vec<Symbol>, String> {
         let mut symbols: Vec<Symbol> = Vec::new();
-        for candidate in [format!("#{query}"), query.to_string()] {
+        for candidate in [
+            format!("{}{query}", self.profile.symbol_prefix),
+            query.to_string(),
+        ] {
             let result = self.request(
                 "workspace/symbol",
                 Value::object(vec![("query", Value::String(candidate))]),
@@ -1307,23 +1341,7 @@ fn parse_range(value: Option<&Value>) -> Result<Range, String> {
 }
 
 pub(crate) fn file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut previews = Vec::with_capacity(edits.len());
-    for edit in &edits {
-        let old =
-            text_at(&text, &edit.range).map_err(|error| format!("{}: {error}", path.display()))?;
-        previews.push((
-            edit.range.start.line + 1,
-            old.to_string(),
-            edit.new_text.clone(),
-        ));
-    }
-    Ok(FileEdit {
-        path: path.to_path_buf(),
-        edits,
-        previews,
-    })
+    plugin_api::make_file_edit(path, edits)
 }
 
 pub fn file_uri(path: &Path) -> Result<String, String> {

@@ -111,9 +111,13 @@ pub fn find_functions(
     };
 
     let mut notes = Vec::new();
-    let (files, truncated) = rust_files(&root)?;
+    let profile = session.profile();
+    let (files, truncated) = source_files(&root, profile.extension)?;
     if truncated {
-        notes.push(format!("searched the first {MAX_FILES} Rust files"));
+        notes.push(format!(
+            "searched the first {MAX_FILES} {} files",
+            profile.name
+        ));
     }
 
     let mut functions: Vec<FunctionMatch> = Vec::new();
@@ -254,7 +258,7 @@ pub fn find_functions(
     })
 }
 
-pub(crate) fn rust_files(root: &Path) -> Result<(Vec<PathBuf>, bool), String> {
+pub(crate) fn source_files(root: &Path, extension: &str) -> Result<(Vec<PathBuf>, bool), String> {
     let mut files = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -281,7 +285,7 @@ pub(crate) fn rust_files(root: &Path) -> Result<(Vec<PathBuf>, bool), String> {
                     continue;
                 }
                 stack.push(entry.path());
-            } else if file_type.is_file() && name.ends_with(".rs") {
+            } else if file_type.is_file() && name.ends_with(extension) {
                 if files.len() >= MAX_FILES {
                     files.sort();
                     return Ok((files, true));
@@ -317,7 +321,7 @@ mod tests {
         std::fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").expect("lib");
         std::fs::write(root.join("target/built.rs"), "pub fn b() {}\n").expect("built");
         std::fs::write(root.join(".hidden/secret.rs"), "pub fn c() {}\n").expect("secret");
-        let (files, truncated) = rust_files(&root).expect("walk");
+        let (files, truncated) = source_files(&root, ".rs").expect("walk");
         assert!(!truncated);
         assert_eq!(files.len(), 1, "{files:?}");
         assert!(files[0].ends_with("src/lib.rs"));

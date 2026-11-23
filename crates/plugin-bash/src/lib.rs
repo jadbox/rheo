@@ -212,10 +212,15 @@ pub fn compact_quote(quote: &str) -> String {
     }
 }
 
-/// Whether a fragment begins with a verb the planner can execute. Conjunctions
-/// split only between action clauses: `create a folder and create a file`
-/// splits, `ls with human readable sizes and sorted by size` does not.
-fn starts_action(fragment: &str) -> bool {
+/// Split a prompt into action clauses, using the bash verb vocabulary for
+/// `and` boundaries. The host uses `plugin_api::split_clauses` with every
+/// action plugin's vocabulary; this wrapper keeps the historical API.
+pub fn split_clauses(prompt: &str) -> Vec<String> {
+    plugin_api::split_clauses(prompt, &starts_action)
+}
+
+/// Whether `fragment` begins with a supported bash action verb.
+pub fn starts_action(fragment: &str) -> bool {
     const VERBS: &[&str] = &[
         "create", "make", "write", "add", "append", "delete", "remove", "copy", "move", "rename",
         "run", "execute", "cd", "change", "list", "touch", "update", "install", "build", "init",
@@ -227,65 +232,6 @@ fn starts_action(fragment: &str) -> bool {
         .unwrap_or("")
         .to_ascii_lowercase();
     VERBS.contains(&word.as_str())
-}
-
-/// Split a prompt into action clauses (`and then`, `and`, `;`, `then`).
-pub fn split_clauses(prompt: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let chars: Vec<(usize, char)> = prompt.char_indices().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        let (byte_at, ch) = chars[i];
-        if let Some(q) = quote {
-            current.push(ch);
-            if ch == q {
-                quote = None;
-            }
-            i += 1;
-            continue;
-        }
-        if matches!(ch, '"' | '\'') {
-            quote = Some(ch);
-            current.push(ch);
-            i += 1;
-            continue;
-        }
-        let rest = &prompt[byte_at..];
-        let sep = if rest.starts_with("; ") {
-            Some(2)
-        } else if rest.to_ascii_lowercase().starts_with(" and then ") {
-            Some(10)
-        } else if rest.to_ascii_lowercase().starts_with(", then ") {
-            Some(7)
-        } else if rest.to_ascii_lowercase().starts_with(" and ") && starts_action(&rest[5..]) {
-            Some(5)
-        } else if rest.to_ascii_lowercase().starts_with(" then ") {
-            Some(6)
-        } else {
-            None
-        };
-        if let Some(len) = sep {
-            let trimmed = current.trim().to_string();
-            if !trimmed.is_empty() {
-                out.push(trimmed);
-            }
-            current.clear();
-            let target_byte = byte_at + len;
-            while i < chars.len() && chars[i].0 < target_byte {
-                i += 1;
-            }
-            continue;
-        }
-        current.push(ch);
-        i += 1;
-    }
-    let trimmed = current.trim().to_string();
-    if !trimmed.is_empty() {
-        out.push(trimmed);
-    }
-    out
 }
 
 #[derive(Debug, Clone)]
@@ -320,7 +266,7 @@ pub fn recognizes(prompt: &str) -> bool {
         .any(|clause| recognizes_clause(clause))
 }
 
-fn recognizes_clause(clause: &str) -> bool {
+pub fn recognizes_clause(clause: &str) -> bool {
     let lower = clause
         .trim()
         .trim_end_matches(['.', '?', '!'])
@@ -1429,7 +1375,11 @@ fn describe_check(check: &Check) -> String {
     }
 }
 
-fn run_sandboxed(root: &Path, cwd: &Path, script: &str) -> Result<std::process::Output, String> {
+pub fn run_sandboxed(
+    root: &Path,
+    cwd: &Path,
+    script: &str,
+) -> Result<std::process::Output, String> {
     let bwrap = Path::new("/usr/bin/bwrap");
     if bwrap.is_file() {
         let mut cmd = Command::new(bwrap);
@@ -1468,6 +1418,93 @@ fn run_sandboxed(root: &Path, cwd: &Path, script: &str) -> Result<std::process::
         .current_dir(cwd)
         .output()
         .map_err(|error| format!("bash: {error}"))
+}
+
+impl plugin_api::StepKind for Step {
+    fn kind(&self) -> &'static str {
+        "shell"
+    }
+
+    fn command(&self) -> Option<&str> {
+        Some(&self.command)
+    }
+
+    fn preview(&self) -> Vec<String> {
+        let mut lines: Vec<String> = self.command.lines().map(str::to_string).collect();
+        if let Some((source, quote)) = &self.basis {
+            lines.push(format!("basis: {source} — {}", compact_quote(quote)));
+        }
+        lines
+    }
+
+    fn json(&self) -> plugin_api::Json {
+        plugin_api::Json::object(vec![
+            ("kind", plugin_api::Json::string("shell")),
+            ("command", plugin_api::Json::string(&self.command)),
+            (
+                "basis",
+                match &self.basis {
+                    Some((source, quote)) => plugin_api::Json::object(vec![
+                        ("source", plugin_api::Json::string(source)),
+                        ("quote", plugin_api::Json::string(quote)),
+                    ]),
+                    None => plugin_api::Json::Null,
+                },
+            ),
+        ])
+    }
+
+    fn execute(
+        &self,
+        host: &mut dyn plugin_api::StepHost,
+    ) -> Result<plugin_api::StepOutcome, String> {
+        let output = host.run_command(&self.command)?;
+        let mut verified = output.exit == 0;
+        let mut checks = Vec::new();
+        if verified {
+            for check in &self.checks {
+                let ok = match check {
+                    Check::DirExists(rel) => host.is_dir(&host.cwd().join(rel)),
+                    Check::FileContains { path, text } => {
+                        let full = host.cwd().join(path);
+                        match text {
+                            Some(expected) => host
+                                .read_file(&full)
+                                .map(|body| body.contains(expected))
+                                .unwrap_or(false),
+                            None => host.read_file(&full).is_ok(),
+                        }
+                    }
+                    Check::FileAbsent(rel) => !host.path_exists(&host.cwd().join(rel)),
+                    Check::Cwd(rel) => {
+                        let next = host.cwd().join(rel);
+                        if host.is_dir(&next) {
+                            host.set_cwd(next);
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                };
+                verified &= ok;
+                checks.push(plugin_api::CheckReport {
+                    label: describe_check(check),
+                    ok,
+                });
+                if !ok {
+                    break;
+                }
+            }
+        }
+        Ok(plugin_api::StepOutcome {
+            exit: output.exit,
+            stdout: output.stdout,
+            stderr: output.stderr,
+            checks,
+            verified,
+            edits: Vec::new(),
+        })
+    }
 }
 
 #[cfg(test)]

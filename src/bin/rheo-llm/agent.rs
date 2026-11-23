@@ -1,12 +1,15 @@
-//! Default `agent` plugin driver: plan sequential bash steps from a prompt,
-//! show them for approval, then execute them in a sandbox and verify effects.
+//! Default `agent` plugin driver: plan sequential steps from a prompt, show
+//! them for approval, then execute them in a sandbox and verify effects.
 //!
-//! Detection and planning live in `plugin_host::AgentPlugin`; this module
-//! parses the CLI invocation, loads the optional basis document, and owns the
-//! human approval and reporting surface.
+//! Detection and clause planning live in the plugin host; this module parses
+//! the CLI invocation, loads the optional basis document, and owns the human
+//! approval, execution, and reporting surface.
 
 use crate::ask;
-use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext, PlanStep};
+use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
+use plugin_api::{
+    CommandOutput, Json as StepJson, Plan, PlanFailure, StepHost, StepKind, Verifier,
+};
 use rheo_reason::json::Json;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -100,15 +103,15 @@ pub(crate) fn maybe_run_with_root(
         pages: &pages,
         help: &help,
     };
-    let steps = match registry.plan_action(&ctx) {
+    let plan = match registry.plan_action(&ctx) {
         None => return Ok(None),
-        Some(Ok(steps)) if !steps.is_empty() => steps,
-        Some(Ok(_)) => return Ok(None),
-        Some(Err(crate::plugin_host::PlanFailure::Help(error))) => {
+        Some(Ok(plan)) => plan,
+        Some(Err(PlanFailure::Help(error))) => {
             // The shell planner could not resolve a flag; offer the cited
             // --help surface, or return the error if nothing is attested.
             if let Some(fallback) = registry.resolve_fallback(&FallbackContext {
                 question: &request.prompt,
+                document: None,
                 suggest: false,
             }) {
                 eprintln!("help: {}", fallback.source);
@@ -121,9 +124,10 @@ pub(crate) fn maybe_run_with_root(
         }
         // A code-intelligence refusal is hard: a command help listing would
         // hide the real reason.
-        Some(Err(crate::plugin_host::PlanFailure::Refuse(error))) => return Err(error),
+        Some(Err(PlanFailure::Refuse(error))) => return Err(error),
     };
-    run_plan(&request, &root, &steps)
+    let verifier = registry.verifier(&root);
+    run_plan(&request, &root, plan, verifier)
 }
 
 fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
@@ -252,43 +256,104 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     }))
 }
 
+/// The host services a step may use. The sandbox, root, and current directory
+/// stay here; a step never spawns a process itself.
+struct CliHost {
+    root: PathBuf,
+    cwd: PathBuf,
+}
+
+impl CliHost {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            cwd: root.to_path_buf(),
+        }
+    }
+}
+
+impl StepHost for CliHost {
+    fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
+    fn set_cwd(&mut self, cwd: PathBuf) {
+        self.cwd = cwd;
+    }
+
+    fn run_command(&mut self, command: &str) -> Result<CommandOutput, String> {
+        let output = plugin_bash::run_sandboxed(&self.root, &self.cwd, command)?;
+        Ok(CommandOutput {
+            exit: output.status.code().unwrap_or(1),
+            stdout: String::from_utf8_lossy(&output.stdout)
+                .trim_end()
+                .to_string(),
+            stderr: String::from_utf8_lossy(&output.stderr)
+                .trim_end()
+                .to_string(),
+        })
+    }
+
+    fn read_file(&self, path: &Path) -> Result<String, String> {
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    fn path_exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+}
+
+#[derive(Default)]
+struct Execution {
+    exit: i32,
+    stdout: String,
+    stderr: String,
+    checks: Vec<plugin_api::CheckReport>,
+    verified: bool,
+    edits: Vec<(PathBuf, usize)>,
+}
+
 fn run_plan(
     request: &Request,
     root: &Path,
-    steps: &[PlanStep],
+    plan: Plan,
+    verifier: Option<&dyn Verifier>,
 ) -> Result<Option<ExitCode>, String> {
     // Edits are planned against the pre-execution snapshot. A shell step before
     // an edit could change the file and make the later range stale.
     let mut seen_shell = false;
-    for step in steps {
-        match step {
-            PlanStep::Shell(_) => seen_shell = true,
-            PlanStep::Edit(_) if seen_shell => {
-                return Err("place all code edits before shell steps in one prompt".to_string());
-            }
-            _ => {}
+    for step in &plan {
+        if step.command().is_some() {
+            seen_shell = true;
+        } else if step.as_edit().is_some() && seen_shell {
+            return Err("place all code edits before shell steps in one prompt".to_string());
         }
     }
+    // Edits from one snapshot apply together; line ranges stay consistent.
+    let steps = plugin_api::coalesce(plan);
+
     // Read-only reports are observations, not actions: print and exit.
-    if !steps.is_empty() && steps.iter().all(PlanStep::is_read_only) {
+    if !steps.is_empty() && steps.iter().all(|step| step.is_read_only()) {
         if request.json {
             println!(
                 "{}",
                 Json::object(vec![
                     ("status", Json::string("ok")),
                     ("root", Json::string(root.display().to_string())),
-                    ("steps", steps_json(steps)),
+                    ("steps", steps_json(&steps)),
                 ])
                 .render()
             );
         } else {
-            for step in steps {
-                match step {
-                    PlanStep::Report(report) => print_report(report),
-                    PlanStep::Located(located) => print_located(located),
-                    _ => {}
-                }
-            }
+            print_plan("", &steps);
         }
         return Ok(Some(ExitCode::SUCCESS));
     }
@@ -299,7 +364,7 @@ fn run_plan(
             Json::object(vec![
                 ("status", Json::string("confirmation_required")),
                 ("root", Json::string(root.display().to_string())),
-                ("steps", steps_json(steps)),
+                ("steps", steps_json(&steps)),
             ])
             .render()
         );
@@ -307,7 +372,7 @@ fn run_plan(
     }
 
     if !request.json {
-        print_plan(steps);
+        print_plan("plan", &steps);
         println!("  root: {}", root.display());
     }
 
@@ -325,37 +390,33 @@ fn run_plan(
         }
     }
 
-    let mut executor = plugin_bash::Executor::new(root);
-    let mut edits: Vec<plugin_lsp::Applied> = Vec::new();
-    let mut pending: Vec<&plugin_lsp::EditStep> = Vec::new();
+    let mut host = CliHost::new(root);
+    let mut execution = Execution {
+        verified: true,
+        ..Execution::default()
+    };
     let mut failed_shell: Option<String> = None;
-    for step in steps {
-        match step {
-            PlanStep::Edit(edit) => pending.push(edit),
-            PlanStep::Shell(step) => {
-                if !flush_edits(root, &mut pending, &mut edits, &mut executor) {
-                    break;
-                }
-                executor.run_step(root, step)?;
-                if !executor.verified {
-                    failed_shell = Some(step.command.clone());
+    for step in &steps {
+        match step.execute(&mut host) {
+            Ok(outcome) => {
+                append_output(&mut execution.stdout, &outcome.stdout);
+                append_output(&mut execution.stderr, &outcome.stderr);
+                execution.checks.extend(outcome.checks);
+                execution.edits.extend(outcome.edits);
+                execution.exit = outcome.exit;
+                if !outcome.verified {
+                    failed_shell = step.command().map(str::to_string);
+                    execution.verified = false;
                     break;
                 }
             }
-            PlanStep::Report(report) => {
-                if !request.json {
-                    print_report(report);
-                }
-            }
-            PlanStep::Located(located) => {
-                if !request.json {
-                    print_located(located);
-                }
+            Err(error) => {
+                execution.verified = false;
+                execution.exit = 1;
+                append_output(&mut execution.stderr, &error);
+                break;
             }
         }
-    }
-    if executor.verified {
-        flush_edits(root, &mut pending, &mut edits, &mut executor);
     }
 
     let mut verification = VerifyOutcome::skipped();
@@ -366,32 +427,37 @@ fn run_plan(
         .as_deref()
         .is_some_and(|command| command.contains("cargo check"));
     if request.verify
-        && (executor.verified || check_failed)
-        && steps.iter().any(|step| matches!(step, PlanStep::Edit(_)))
-        && root.join("Cargo.toml").is_file()
+        && (execution.verified || check_failed)
+        && steps.iter().any(|step| step.needs_verification())
+        && let Some(verifier) = verifier
     {
-        match verify_and_repair(request, root) {
+        match verify_and_repair(request, root, verifier) {
             Ok(outcome) => {
-                edits.extend(outcome.applied.clone());
+                execution.edits.extend(
+                    outcome
+                        .applied
+                        .iter()
+                        .flat_map(|applied| applied.files.iter().cloned()),
+                );
                 if outcome.ok && check_failed {
-                    executor.verified = true;
-                    executor.exit = 0;
+                    execution.verified = true;
+                    execution.exit = 0;
                 } else if !outcome.ok {
-                    executor.verified = false;
-                    executor.exit = 1;
+                    execution.verified = false;
+                    execution.exit = 1;
                 }
                 verification = outcome;
             }
             Err(error) => {
-                executor.verified = false;
-                executor.exit = 1;
+                execution.verified = false;
+                execution.exit = 1;
                 verification = VerifyOutcome::error(error);
             }
         }
     }
 
     if request.json {
-        let checks: Vec<Json> = executor
+        let checks: Vec<Json> = execution
             .checks
             .iter()
             .map(|check| {
@@ -401,15 +467,14 @@ fn run_plan(
                 ])
             })
             .collect();
-        let edited: Vec<Json> = edits
+        let edited: Vec<Json> = execution
+            .edits
             .iter()
-            .flat_map(|applied| {
-                applied.files.iter().map(|(path, count)| {
-                    Json::object(vec![
-                        ("path", Json::string(path.display().to_string())),
-                        ("edits", Json::number(*count)),
-                    ])
-                })
+            .map(|(path, count)| {
+                Json::object(vec![
+                    ("path", Json::string(path.display().to_string())),
+                    ("edits", Json::number(*count)),
+                ])
             })
             .collect();
         println!(
@@ -417,13 +482,13 @@ fn run_plan(
             Json::object(vec![
                 (
                     "status",
-                    Json::string(if executor.verified { "ok" } else { "failed" }),
+                    Json::string(if execution.verified { "ok" } else { "failed" }),
                 ),
-                ("exit", Json::number(executor.exit)),
+                ("exit", Json::number(execution.exit)),
                 ("root", Json::string(root.display().to_string())),
-                ("stdout", Json::string(&executor.stdout)),
-                ("stderr", Json::string(&executor.stderr)),
-                ("steps", steps_json(steps)),
+                ("stdout", Json::string(&execution.stdout)),
+                ("stderr", Json::string(&execution.stderr)),
+                ("steps", steps_json(&steps)),
                 ("checks", Json::array(checks)),
                 ("edits", Json::array(edited)),
                 ("verification", verification.json()),
@@ -431,24 +496,22 @@ fn run_plan(
             .render()
         );
     } else {
-        if !executor.stdout.is_empty() {
-            println!("stdout: {}", executor.stdout);
+        if !execution.stdout.is_empty() {
+            println!("stdout: {}", execution.stdout);
         }
-        if !executor.stderr.is_empty() {
-            println!("stderr: {}", executor.stderr);
+        if !execution.stderr.is_empty() {
+            println!("stderr: {}", execution.stderr);
         }
-        for applied in &edits {
-            for (path, count) in &applied.files {
-                println!(
-                    "edited {}: {count} edit{}",
-                    path.strip_prefix(root).unwrap_or(path).display(),
-                    if *count == 1 { "" } else { "s" }
-                );
-            }
+        for (path, count) in &execution.edits {
+            println!(
+                "edited {}: {count} edit{}",
+                path.strip_prefix(root).unwrap_or(path).display(),
+                if *count == 1 { "" } else { "s" }
+            );
         }
         verification.print();
-        println!("exit: {}", executor.exit);
-        for check in &executor.checks {
+        println!("exit: {}", execution.exit);
+        for check in &execution.checks {
             println!(
                 "verify {}: {}",
                 check.label,
@@ -457,296 +520,71 @@ fn run_plan(
         }
     }
 
-    Ok(Some(if executor.verified {
+    Ok(Some(if execution.verified {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
     }))
 }
 
-/// Apply all edits planned since the last shell step together. Ranges from
-/// separate clauses were computed against the same snapshot, so merging them
-/// keeps the offsets consistent.
-fn flush_edits(
-    root: &Path,
-    pending: &mut Vec<&plugin_lsp::EditStep>,
-    applied: &mut Vec<plugin_lsp::Applied>,
-    executor: &mut plugin_bash::Executor,
-) -> bool {
-    if pending.is_empty() {
-        return true;
+fn append_output(buffer: &mut String, text: &str) {
+    let text = text.trim_end();
+    if text.is_empty() {
+        return;
     }
-    match plugin_lsp::apply_many(root, pending) {
-        Ok(result) => applied.push(result),
-        Err(error) => {
-            executor.verified = false;
-            executor.exit = 1;
-            executor.stderr = error;
-            pending.clear();
-            return false;
-        }
+    if !buffer.is_empty() {
+        buffer.push('\n');
     }
-    pending.clear();
-    true
+    buffer.push_str(text);
 }
 
-fn print_report(report: &plugin_lsp::Report) {
-    println!("{}", report.title);
-    for line in &report.lines {
-        println!("  {line}");
+fn print_plan(title: &str, steps: &[Box<dyn StepKind>]) {
+    if !title.is_empty() {
+        println!("{title}:");
     }
-}
-
-fn print_located(located: &plugin_lsp::Located) {
-    println!("functions containing {:?}", located.literal);
-    for line in located.lines() {
-        println!("  {line}");
-    }
-}
-
-fn print_plan(steps: &[PlanStep]) {
-    print_plan_named("plan", steps);
-}
-
-fn print_plan_named(title: &str, steps: &[PlanStep]) {
-    println!("{title}:");
     for (index, step) in steps.iter().enumerate() {
-        match step {
-            PlanStep::Shell(step) => {
-                let mut lines = step.command.lines();
-                if let Some(first) = lines.next() {
-                    println!("  {}. {first}", index + 1);
-                }
-                for line in lines {
-                    println!("     {line}");
-                }
-                print_basis(step.basis.as_ref());
+        let mut lines = step.preview().into_iter();
+        if let Some(first) = lines.next() {
+            if title.is_empty() {
+                println!("{first}");
+            } else {
+                println!("  {}. {first}", index + 1);
             }
-            PlanStep::Edit(edit) => {
-                println!("  {}. {}", index + 1, edit.title);
-                for file in &edit.files {
-                    if let Some(first) = file.path.file_name() {
-                        println!("     file: {}", first.to_string_lossy());
-                    }
-                    // Whitespace-only formatting edits are numerous and
-                    // unreadable; count them instead of listing each one.
-                    let visible: Vec<_> = file
-                        .previews
-                        .iter()
-                        .filter(|(_, old, new)| !(old.trim().is_empty() && new.trim().is_empty()))
-                        .collect();
-                    for (line, old, new) in visible.iter().take(8) {
-                        print_edit_text(*line, '-', old);
-                        print_edit_text(*line, '+', new);
-                    }
-                    if visible.len() > 8 {
-                        println!("     ... {} more edits", visible.len() - 8);
-                    } else if visible.is_empty() {
-                        println!("     ({} formatting edits)", file.previews.len());
-                    }
-                }
-                print_basis(edit.basis.as_ref());
-            }
-            PlanStep::Report(report) => {
-                println!("  {}. report: {}", index + 1, report.title);
-                for line in report.lines.iter().take(20) {
-                    println!("     {line}");
-                }
-            }
-            PlanStep::Located(located) => {
-                println!(
-                    "  {}. locate: functions containing {:?}",
-                    index + 1,
-                    located.literal
-                );
-                for line in located.lines() {
-                    println!("     {line}");
-                }
-            }
+        }
+        for line in lines {
+            println!("     {line}");
         }
     }
 }
 
-fn print_basis(basis: Option<&(String, String)>) {
-    if let Some((source, quote)) = basis {
-        println!(
-            "     basis: {source} — {}",
-            plugin_bash::compact_quote(quote)
-        );
+fn print_preview(title: &str, step: &dyn StepKind) {
+    println!("{title}:");
+    let mut lines = step.preview().into_iter();
+    if let Some(first) = lines.next() {
+        println!("  {first}");
+    }
+    for line in lines {
+        println!("     {line}");
     }
 }
 
-fn print_edit_text(line: u32, sign: char, text: &str) {
-    let mut lines = text.lines();
-    match lines.next() {
-        Some(first) => {
-            println!("     {line}: {sign} {}", truncate(first, 100));
-            let mut shown = 0usize;
-            let mut remaining = 0usize;
-            for line in lines {
-                if shown < 12 {
-                    println!("        {sign} {}", truncate(line, 100));
-                    shown += 1;
-                } else {
-                    remaining += 1;
-                }
-            }
-            if remaining > 0 {
-                println!("        … {remaining} more lines");
-            }
-        }
-        None => println!("     {line}: {sign}"),
-    }
+fn steps_json(steps: &[Box<dyn StepKind>]) -> Json {
+    Json::array(steps.iter().map(|step| api_json(step.json())).collect())
 }
 
-fn truncate(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        text.to_string()
-    } else {
-        let mut out: String = text.chars().take(limit.saturating_sub(1)).collect();
-        out.push('…');
-        out
-    }
-}
-
-fn steps_json(steps: &[PlanStep]) -> Json {
-    Json::array(
-        steps
-            .iter()
-            .map(|step| match step {
-                PlanStep::Shell(step) => Json::object(vec![
-                    ("kind", Json::string("shell")),
-                    ("command", Json::string(&step.command)),
-                    ("basis", basis_json(step.basis.as_ref())),
-                ]),
-                PlanStep::Edit(edit) => {
-                    let files: Vec<Json> = edit
-                        .files
-                        .iter()
-                        .map(|file| {
-                            let edits: Vec<Json> = file
-                                .edits
-                                .iter()
-                                .zip(file.previews.iter())
-                                .map(|(edit, (line, old, new))| {
-                                    Json::object(vec![
-                                        ("line", Json::number(*line)),
-                                        ("old", Json::string(old)),
-                                        ("new", Json::string(new)),
-                                        (
-                                            "start",
-                                            Json::object(vec![
-                                                ("line", Json::number(edit.range.start.line)),
-                                                (
-                                                    "character",
-                                                    Json::number(edit.range.start.character),
-                                                ),
-                                            ]),
-                                        ),
-                                        (
-                                            "end",
-                                            Json::object(vec![
-                                                ("line", Json::number(edit.range.end.line)),
-                                                (
-                                                    "character",
-                                                    Json::number(edit.range.end.character),
-                                                ),
-                                            ]),
-                                        ),
-                                    ])
-                                })
-                                .collect();
-                            Json::object(vec![
-                                ("path", Json::string(file.path.display().to_string())),
-                                ("edits", Json::array(edits)),
-                            ])
-                        })
-                        .collect();
-                    Json::object(vec![
-                        ("kind", Json::string("edit")),
-                        ("title", Json::string(&edit.title)),
-                        ("files", Json::array(files)),
-                        ("basis", basis_json(edit.basis.as_ref())),
-                    ])
-                }
-                PlanStep::Located(located) => {
-                    let functions: Vec<Json> = located
-                        .functions
-                        .iter()
-                        .map(|function| {
-                            let hits: Vec<Json> = function
-                                .hits
-                                .iter()
-                                .map(|(line, text)| {
-                                    Json::object(vec![
-                                        ("line", Json::number(*line + 1)),
-                                        ("text", Json::string(text)),
-                                    ])
-                                })
-                                .collect();
-                            Json::object(vec![
-                                ("file", Json::string(function.file.display().to_string())),
-                                ("name", Json::string(&function.name)),
-                                ("kind", Json::number(function.kind)),
-                                (
-                                    "kind_name",
-                                    Json::string(plugin_lsp::kind_name(function.kind)),
-                                ),
-                                (
-                                    "container",
-                                    function
-                                        .container
-                                        .as_ref()
-                                        .map(Json::string)
-                                        .unwrap_or(Json::Null),
-                                ),
-                                ("start_line", Json::number(function.start_line + 1)),
-                                ("end_line", Json::number(function.end_line + 1)),
-                                (
-                                    "docs",
-                                    function
-                                        .docs
-                                        .as_ref()
-                                        .map(Json::string)
-                                        .unwrap_or(Json::Null),
-                                ),
-                                ("body", Json::string(&function.body)),
-                                ("body_truncated", Json::bool(function.body_truncated)),
-                                ("hits", Json::array(hits)),
-                            ])
-                        })
-                        .collect();
-                    Json::object(vec![
-                        ("kind", Json::string("located")),
-                        ("line_base", Json::number(1)),
-                        ("literal", Json::string(&located.literal)),
-                        ("functions", Json::array(functions)),
-                        (
-                            "notes",
-                            Json::array(located.notes.iter().map(Json::string).collect()),
-                        ),
-                    ])
-                }
-                PlanStep::Report(report) => Json::object(vec![
-                    ("kind", Json::string("report")),
-                    ("title", Json::string(&report.title)),
-                    (
-                        "lines",
-                        Json::array(report.lines.iter().map(Json::string).collect()),
-                    ),
-                ]),
-            })
-            .collect(),
-    )
-}
-
-fn basis_json(basis: Option<&(String, String)>) -> Json {
-    match basis {
-        Some((source, quote)) => Json::object(vec![
-            ("source", Json::string(source)),
-            ("quote", Json::string(quote)),
-        ]),
-        None => Json::Null,
+fn api_json(value: StepJson) -> Json {
+    match value {
+        StepJson::Null => Json::Null,
+        StepJson::Bool(value) => Json::bool(value),
+        StepJson::Number(value) => Json::Number(value),
+        StepJson::String(value) => Json::string(value),
+        StepJson::Array(values) => Json::array(values.into_iter().map(api_json).collect()),
+        StepJson::Object(fields) => Json::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, api_json(value)))
+                .collect(),
+        ),
     }
 }
 
@@ -756,9 +594,9 @@ struct VerifyOutcome {
     skipped: bool,
     aborted: bool,
     rounds: u32,
-    diagnostics: Vec<crate::repair::Diagnostic>,
-    repairs: Vec<plugin_lsp::EditStep>,
-    applied: Vec<plugin_lsp::Applied>,
+    diagnostics: Vec<plugin_api::Diagnostic>,
+    repairs: Vec<plugin_api::EditStep>,
+    applied: Vec<plugin_api::Applied>,
     note: Option<String>,
 }
 
@@ -889,34 +727,35 @@ impl VerifyOutcome {
 
 const MAX_REPAIR_ROUNDS: u32 = 2;
 
-fn verify_and_repair(request: &Request, root: &Path) -> Result<VerifyOutcome, String> {
+fn verify_and_repair(
+    request: &Request,
+    root: &Path,
+    verifier: &dyn Verifier,
+) -> Result<VerifyOutcome, String> {
     let mut outcome = VerifyOutcome::skipped();
     outcome.skipped = false;
     loop {
-        let check = crate::repair::cargo_check(root)?;
+        let check = verifier.check(root)?;
         if check.ok {
             outcome.ok = true;
             outcome.diagnostics = check.diagnostics;
             return Ok(outcome);
         }
-        let fix = match crate::repair::repair(root, &check)? {
-            Some(fix) => fix,
-            None => match crate::repair::lsp_repair(root, &check) {
-                Ok(Some(fix)) => fix,
-                Ok(None) => {
-                    outcome.ok = false;
-                    outcome.diagnostics = check.diagnostics;
-                    return Ok(outcome);
+        let fix = match verifier.repair(root, &check) {
+            Ok(Some(fix)) => fix,
+            Ok(None) => {
+                outcome.ok = false;
+                outcome.diagnostics = check.diagnostics;
+                return Ok(outcome);
+            }
+            Err(error) => {
+                if !request.json {
+                    eprintln!("note: code actions unavailable: {error}");
                 }
-                Err(error) => {
-                    if !request.json {
-                        eprintln!("note: code actions unavailable: {error}");
-                    }
-                    outcome.ok = false;
-                    outcome.diagnostics = check.diagnostics;
-                    return Ok(outcome);
-                }
-            },
+                outcome.ok = false;
+                outcome.diagnostics = check.diagnostics;
+                return Ok(outcome);
+            }
         };
         if outcome.rounds >= MAX_REPAIR_ROUNDS {
             outcome.ok = false;
@@ -936,7 +775,7 @@ fn verify_and_repair(request: &Request, root: &Path) -> Result<VerifyOutcome, St
             for diagnostic in check.diagnostics.iter().take(12) {
                 println!("  {}", diagnostic.summary());
             }
-            print_plan_named("repair", &[PlanStep::Edit(fix.clone())]);
+            print_preview("repair", &fix);
         }
         if !request.yes {
             eprint!("Apply fixes? [y/N]: ");
@@ -953,7 +792,7 @@ fn verify_and_repair(request: &Request, root: &Path) -> Result<VerifyOutcome, St
                 return Ok(outcome);
             }
         }
-        let applied = plugin_lsp::apply(root, &fix)?;
+        let applied = plugin_api::apply(root, &fix)?;
         outcome.applied.push(applied);
         outcome.repairs.push(fix);
         outcome.rounds += 1;

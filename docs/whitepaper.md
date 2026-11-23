@@ -1951,17 +1951,28 @@ The planner is a clause compiler, not a language model (decision `0112`):
    the plan with the errors. `--no-verify` skips the gate; warnings never fail
    it.
 
-10. **The plugin seam is capability-based (decision `0118`).** The host
-    registers pre-ledger, normalization, fallback, command-help, and action
-    capabilities separately; the shared contexts (`Page`, `Basis`,
-    `HelpLookup`, action/fallback/pre) live in `plugin-api` and name no plugin
-    crate. A planning failure is typed: `Help` may use the cited help surface,
-    `Refuse` is hard. The host still composes the concrete plan steps; open
-    plan steps, one clause authority, a verifier capability, and language
-    profiles are the next layer.
+10. **The plugin seam is capability-based (decisions `0118`, `0119`).** The
+    host registers pre-ledger, normalization, fallback, command-help, action,
+    and verifier capabilities separately; the shared contexts (`Page`, `Basis`,
+    `HelpLookup`, pre/fallback/action) live in `plugin-api` and name no plugin
+    crate. A plan is `Vec<Box<dyn StepKind>>`: a step owns preview, JSON,
+    execution, and verification need, and the host lends a `StepHost` for the
+    sandbox and workspace. The host splits the prompt once; each action plugin
+    answers one clause with `Claim::{NotMine, Plan, Help, Refuse}`. A verifier
+    is a service (`detects`, `check`, `repair`) chosen by the root, not a
+    prompt plugin. A language is a `LanguageProfile`: server, language id,
+    extension, index label, symbol prefix, and probe buffer are data.
+11. **One contract, two answer projections.** `PrePlugin<Answer>` and
+    `RefinePlugin<Answer>` let the CLI and the reader share contexts and
+    capability registration without flattening the reader's proof-bearing
+    `Reply`. `PluginAnswer` is the neutral pre/fallback projection; `Reply` is
+    the ledger projection.
 
 Falsifiers for this layer: a prompt-specific flag table; a plan step that
 contains two commands; a basis with no attested page or help line; a file
 create/append plan whose target was treated as a document to read; a flag
 emitted without a `--help`/`man` line; a plugin context that names another
-plugin crate; a plugin name that decides a fallback.
+plugin crate; a plugin name that decides a fallback; a new step kind that edits
+the driver; a plugin that splits the prompt itself; an edit after a shell step
+that executes; a verifier in `rheo plugins`; a reader answer stripped of its
+typed verdict.

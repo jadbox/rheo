@@ -1,22 +1,28 @@
 //! Language Server Protocol plugin: read and edit code through rust-analyzer.
 //!
-//! This crate is independent of `plugin-bash`. It owns an LSP session, a small
-//! planner fragment for code queries and edits, and a staged edit applier.
-//! The CLI host composes its steps with shell steps; neither crate depends on
-//! the other.
+//! This crate is independent of `plugin-bash`. It owns the LSP session, the
+//! language profile, and a clause planner for code queries and edits. Edits are
+//! `plugin-api` steps; the CLI host composes them with shell steps in prompt
+//! order.
 
 mod api;
 mod client;
 pub mod json;
 mod mutate;
+mod profile;
 mod search;
 mod text;
 
-pub use api::{ApiCandidate, discover_api};
+pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name};
-pub use search::{FunctionMatch, Located, find_functions};
+pub use profile::{LanguageProfile, RUST};
 use std::path::{Path, PathBuf};
-pub use text::{FileEdit, Position, Range, TextEdit, position_of};
+
+pub use plugin_api::{
+    Applied, EditStep, FileEdit, Json, Plan, Position, Range, ReportStep, StepHost, StepKind,
+    StepOutcome, TextEdit, apply, apply_many, edit_plan, make_file_edit, one, position_of,
+};
+pub use search::{FunctionMatch, Located, find_functions};
 
 /// A read-only result: symbol lists, definitions, or formatting status.
 #[derive(Debug, Clone)]
@@ -26,27 +32,111 @@ pub struct Report {
 }
 
 /// A planned code edit. Files and ranges come from the language server.
-#[derive(Debug, Clone)]
-pub struct EditStep {
-    pub title: String,
-    pub files: Vec<FileEdit>,
-    pub basis: Option<(String, String)>,
+impl StepKind for Report {
+    fn kind(&self) -> &'static str {
+        "report"
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
+    fn preview(&self) -> Vec<String> {
+        let mut lines = vec![self.title.clone()];
+        lines.extend(self.lines.iter().take(20).cloned());
+        lines
+    }
+
+    fn json(&self) -> Json {
+        Json::object(vec![
+            ("kind", Json::string("report")),
+            ("title", Json::string(&self.title)),
+            (
+                "lines",
+                Json::array(self.lines.iter().map(Json::string).collect()),
+            ),
+        ])
+    }
+
+    fn execute(&self, _host: &mut dyn StepHost) -> Result<StepOutcome, String> {
+        Ok(StepOutcome::ok())
+    }
 }
 
-#[derive(Debug, Clone)]
-pub enum Step {
-    Report(Report),
-    /// Functions located by a literal search, with ranges and source for the
-    /// planner to consume.
-    Located(Located),
-    Edit(EditStep),
-}
+impl StepKind for Located {
+    fn kind(&self) -> &'static str {
+        "located"
+    }
 
-#[derive(Debug, Clone)]
-pub struct Applied {
-    /// `(path, edit count)` per changed file.
-    pub files: Vec<(PathBuf, usize)>,
-    pub edits: usize,
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
+    fn preview(&self) -> Vec<String> {
+        let mut lines = vec![format!("functions containing {:?}", self.literal)];
+        lines.extend(self.lines());
+        lines
+    }
+
+    fn json(&self) -> Json {
+        let functions: Vec<Json> = self
+            .functions
+            .iter()
+            .map(|function| {
+                let hits: Vec<Json> = function
+                    .hits
+                    .iter()
+                    .map(|(line, text)| {
+                        Json::object(vec![
+                            ("line", Json::number(*line + 1)),
+                            ("text", Json::string(text)),
+                        ])
+                    })
+                    .collect();
+                Json::object(vec![
+                    ("file", Json::string(function.file.display().to_string())),
+                    ("name", Json::string(&function.name)),
+                    ("kind", Json::number(function.kind)),
+                    ("kind_name", Json::string(crate::kind_name(function.kind))),
+                    (
+                        "container",
+                        function
+                            .container
+                            .as_ref()
+                            .map(Json::string)
+                            .unwrap_or(Json::Null),
+                    ),
+                    ("start_line", Json::number(function.start_line + 1)),
+                    ("end_line", Json::number(function.end_line + 1)),
+                    (
+                        "docs",
+                        function
+                            .docs
+                            .as_ref()
+                            .map(Json::string)
+                            .unwrap_or(Json::Null),
+                    ),
+                    ("body", Json::string(&function.body)),
+                    ("body_truncated", Json::bool(function.body_truncated)),
+                    ("hits", Json::array(hits)),
+                ])
+            })
+            .collect();
+        Json::object(vec![
+            ("kind", Json::string("located")),
+            ("line_base", Json::number(1)),
+            ("literal", Json::string(&self.literal)),
+            ("functions", Json::array(functions)),
+            (
+                "notes",
+                Json::array(self.notes.iter().map(Json::string).collect()),
+            ),
+        ])
+    }
+
+    fn execute(&self, _host: &mut dyn StepHost) -> Result<StepOutcome, String> {
+        Ok(StepOutcome::ok())
+    }
 }
 
 /// Whether any clause in `prompt` is an LSP clause. Cheap: no server.
@@ -56,12 +146,8 @@ pub fn detects(prompt: &str) -> bool {
     if detects_clause(prompt.trim()) {
         return true;
     }
-    prompt
-        .split(';')
-        .flat_map(|part| part.split(", then "))
-        .flat_map(|part| part.split(" and then "))
-        .flat_map(|part| part.split(" and "))
-        .flat_map(|part| part.split(" then "))
+    plugin_api::split_clauses(prompt, &detects_clause)
+        .iter()
         .any(|clause| detects_clause(clause.trim()))
 }
 
@@ -85,7 +171,8 @@ pub fn plan_clause(
     session: &mut Session,
     clause: &str,
     root: &Path,
-) -> Option<Result<Step, String>> {
+) -> Option<Result<Plan, String>> {
+    let profile = session.profile();
     if let Some(create) = parse_create(clause) {
         return Some(
             mutate::plan_create(
@@ -95,7 +182,7 @@ pub fn plan_clause(
                 &create.source,
                 create.name.as_deref(),
             )
-            .map(Step::Edit),
+            .map(plugin_api::edit_plan),
         );
     }
     if let Some(update) = parse_update(clause) {
@@ -108,7 +195,7 @@ pub fn plan_clause(
                 update.file.as_deref(),
                 update.kind,
             )
-            .map(Step::Edit),
+            .map(plugin_api::edit_plan),
         );
     }
     if let Some(remove) = parse_remove(clause) {
@@ -120,7 +207,7 @@ pub fn plan_clause(
                 remove.file.as_deref(),
                 remove.kind,
             )
-            .map(Step::Edit),
+            .map(plugin_api::edit_plan),
         );
     }
     if let Some(call) = parse_write_call(clause) {
@@ -133,14 +220,14 @@ pub fn plan_clause(
                 &call.path,
                 &call.file,
             )
-            .map(Step::Edit),
+            .map(plugin_api::edit_plan),
         );
     }
     if let Some(api) = parse_api(clause) {
-        return Some(plan_api(api, root));
+        return Some(plan_api(api, root, profile));
     }
     if let Some(import) = parse_import(clause) {
-        return Some(plan_import(import, root));
+        return Some(plan_import(import, root, profile));
     }
     if let Some(rename) = parse_rename(clause) {
         return Some(plan_rename(session, rename, root));
@@ -161,105 +248,6 @@ pub fn plan_clause(
         return Some(plan_format(session, format, root));
     }
     None
-}
-
-/// Apply an approved edit: stage every file, then rename into place. Every
-/// path must stay inside `root`.
-pub fn apply(root: &Path, step: &EditStep) -> Result<Applied, String> {
-    apply_many(root, &[step])
-}
-
-/// Apply several edit steps planned against the same snapshot. Edits are merged
-/// per file and applied once, so ranges from separate clauses stay consistent.
-pub fn apply_many(root: &Path, steps: &[&EditStep]) -> Result<Applied, String> {
-    let root = root
-        .canonicalize()
-        .map_err(|error| format!("{}: {error}", root.display()))?;
-    // Resolve and group by file. A bad range or escaping path must fail before
-    // any file is written.
-    let mut by_file: std::collections::BTreeMap<PathBuf, Vec<TextEdit>> =
-        std::collections::BTreeMap::new();
-    for step in steps {
-        for file in &step.files {
-            if file.edits.is_empty() {
-                continue;
-            }
-            let candidate = if file.path.is_absolute() {
-                file.path.clone()
-            } else {
-                root.join(&file.path)
-            };
-            let path = candidate
-                .canonicalize()
-                .map_err(|error| format!("{}: {error}", candidate.display()))?;
-            if !path.starts_with(&root) {
-                return Err(format!(
-                    "edit path `{}` escapes the workspace root",
-                    path.display()
-                ));
-            }
-            by_file.entry(path).or_default().extend(file.edits.clone());
-        }
-    }
-    let mut updates: Vec<(PathBuf, String, usize)> = Vec::new();
-    for (path, edits) in by_file {
-        let text = std::fs::read_to_string(&path)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        let updated = text::apply_edits(&text, &edits)?;
-        updates.push((path, updated, edits.len()));
-    }
-    if updates.is_empty() {
-        return Err("no edits to apply".to_string());
-    }
-
-    // Stage all temporary files, then rename them into place. A staging error
-    // leaves the workspace untouched; a commit error can leave earlier files
-    // committed, which the report names.
-    let mut staged = Vec::new();
-    for (path, text, _) in &updates {
-        match stage_atomic(path, text) {
-            Ok(temp) => staged.push((temp, path.clone())),
-            Err(error) => {
-                for (temp, _) in &staged {
-                    let _ = std::fs::remove_file(temp);
-                }
-                return Err(error);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    let mut edits = 0usize;
-    for (index, (temp, path)) in staged.iter().enumerate() {
-        if let Err(error) = std::fs::rename(temp, path) {
-            for (temp, _) in staged.iter().skip(index) {
-                let _ = std::fs::remove_file(temp);
-            }
-            return Err(format!("{}: {error}", path.display()));
-        }
-    }
-    for (path, _, count) in updates {
-        files.push((path, count));
-        edits += count;
-    }
-    Ok(Applied { files, edits })
-}
-
-/// Build a previewable file edit from arbitrary text edits.
-pub fn make_file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
-    client::file_edit(path, edits)
-}
-
-fn stage_atomic(path: &Path, text: &str) -> Result<PathBuf, String> {
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| format!("{} has no file name", path.display()))?;
-    let temp = path.with_file_name(format!(".{name}.{}.rheo.tmp", std::process::id()));
-    std::fs::write(&temp, text).map_err(|error| format!("{}: {error}", temp.display()))?;
-    if let Ok(metadata) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(&temp, metadata.permissions());
-    }
-    Ok(temp)
 }
 
 struct RenameClause {
@@ -547,7 +535,7 @@ fn parse_format(clause: &str) -> Option<FormatClause> {
     None
 }
 
-fn plan_list(session: &mut Session, clause: ListClause, root: &Path) -> Result<Step, String> {
+fn plan_list(session: &mut Session, clause: ListClause, root: &Path) -> Result<Plan, String> {
     let path = resolve_file(root, &clause.file)?;
     let mut symbols = session.document_symbols(&path)?;
     if let Some(kind) = clause.kind {
@@ -590,13 +578,13 @@ fn plan_list(session: &mut Session, clause: ListClause, root: &Path) -> Result<S
     } else {
         lines
     };
-    Ok(Step::Report(Report {
+    Ok(plugin_api::one(Report {
         title: format!("symbols in {relative}"),
         lines,
     }))
 }
 
-fn plan_where(session: &mut Session, clause: WhereClause, root: &Path) -> Result<Step, String> {
+fn plan_where(session: &mut Session, clause: WhereClause, root: &Path) -> Result<Plan, String> {
     let symbols = if let Some(file) = &clause.file {
         let path = resolve_file(root, file)?;
         let mut symbols = session.document_symbols(&path)?;
@@ -626,13 +614,13 @@ fn plan_where(session: &mut Session, clause: WhereClause, root: &Path) -> Result
         .collect::<Vec<_>>();
     lines.sort();
     lines.dedup();
-    Ok(Step::Report(Report {
+    Ok(plugin_api::one(Report {
         title: format!("definition of {}", clause.name),
         lines,
     }))
 }
 
-fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Result<Step, String> {
+fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Result<Plan, String> {
     let mut candidates = if let Some(file) = &clause.file {
         let path = resolve_file(root, file)?;
         session.document_symbols(&path)?
@@ -690,7 +678,7 @@ fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Resu
         .signature_text()
         .or_else(|| source_line(&symbol.file, symbol.line))
         .unwrap_or_else(|| format!("{}:{}", relative, symbol.line + 1));
-    Ok(Step::Edit(EditStep {
+    Ok(plugin_api::one(EditStep {
         title: format!(
             "rename {} to {} ({} file{})",
             clause.old,
@@ -733,7 +721,7 @@ fn parse_describe(clause: &str) -> Option<WhereClause> {
     Some(WhereClause { name, file })
 }
 
-fn plan_describe(session: &mut Session, clause: WhereClause, root: &Path) -> Result<Step, String> {
+fn plan_describe(session: &mut Session, clause: WhereClause, root: &Path) -> Result<Plan, String> {
     let mut symbols = if let Some(file) = &clause.file {
         let path = resolve_file(root, file)?;
         let mut symbols = session.document_symbols(&path)?;
@@ -768,7 +756,7 @@ fn plan_describe(session: &mut Session, clause: WhereClause, root: &Path) -> Res
             lines.push(format!("  docs: {docs}"));
         }
     }
-    Ok(Step::Report(Report {
+    Ok(plugin_api::one(Report {
         title: format!("describe {}", clause.name),
         lines,
     }))
@@ -807,12 +795,17 @@ fn parse_api(clause: &str) -> Option<ApiClause> {
     })
 }
 
-fn plan_api(clause: ApiClause, root: &Path) -> Result<Step, String> {
-    let candidates = discover_api(
+fn plan_api(
+    clause: ApiClause,
+    root: &Path,
+    profile: crate::LanguageProfile,
+) -> Result<Plan, String> {
+    let candidates = discover_api_with(
         root,
         &clause.prefix,
         &clause.context,
         clause.file.as_deref(),
+        profile,
     )?;
     if candidates.is_empty() {
         return Err(format!(
@@ -830,7 +823,7 @@ fn plan_api(clause: ApiClause, root: &Path) -> Result<Step, String> {
             lines.push(format!("  docs: {}", compact_docs(docs)));
         }
     }
-    Ok(Step::Report(Report {
+    Ok(plugin_api::one(Report {
         title: format!("APIs for \"{}\"", clause.phrase),
         lines,
     }))
@@ -865,12 +858,16 @@ fn parse_import(clause: &str) -> Option<ImportClause> {
     })
 }
 
-fn plan_import(clause: ImportClause, root: &Path) -> Result<Step, String> {
+fn plan_import(
+    clause: ImportClause,
+    root: &Path,
+    profile: crate::LanguageProfile,
+) -> Result<Plan, String> {
     let path = resolve_file(root, &clause.file)?;
     let text =
         std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     if let Some(line) = existing_import(&text, &clause.name) {
-        return Ok(Step::Report(Report {
+        return Ok(plugin_api::one(Report {
             title: format!(
                 "{} already imports `{}`",
                 display_path(&path, root),
@@ -879,7 +876,13 @@ fn plan_import(clause: ImportClause, root: &Path) -> Result<Step, String> {
             lines: vec![line],
         }));
     }
-    let candidates = discover_api(root, &clause.name, &clause.context, Some(&clause.file))?;
+    let candidates = discover_api_with(
+        root,
+        &clause.name,
+        &clause.context,
+        Some(&clause.file),
+        profile,
+    )?;
     if candidates.is_empty() {
         return Err(format!(
             "no importable API the server knows starts with `{}`",
@@ -891,7 +894,7 @@ fn plan_import(clause: ImportClause, root: &Path) -> Result<Step, String> {
         .filter(|candidate| candidate.import_path.is_some())
         .collect();
     if importable.is_empty() {
-        return Ok(Step::Report(Report {
+        return Ok(plugin_api::one(Report {
             title: format!("`{}` is already in scope; no import needed", clause.name),
             lines: Vec::new(),
         }));
@@ -915,7 +918,7 @@ fn plan_import(clause: ImportClause, root: &Path) -> Result<Step, String> {
         .ok_or_else(|| format!("`{}` has no import path", candidate.name))?;
     let import_text = format!("use {import_path};");
     if text.lines().any(|line| line.trim() == import_text) {
-        return Ok(Step::Report(Report {
+        return Ok(plugin_api::one(Report {
             title: format!(
                 "{} already imports {import_path}",
                 display_path(&path, root)
@@ -929,7 +932,7 @@ fn plan_import(clause: ImportClause, root: &Path) -> Result<Step, String> {
         .find(|edit| (edit.range.start.line as usize) <= text.lines().count())
         .cloned()
         .unwrap_or_else(|| construct_import(&text, import_path));
-    Ok(Step::Edit(EditStep {
+    Ok(plugin_api::one(EditStep {
         title: format!("import {import_path} into {}", display_path(&path, root)),
         files: vec![client::file_edit(&path, vec![edit])?],
         basis: Some(("rust-analyzer".to_string(), import_text)),
@@ -1067,7 +1070,7 @@ fn parse_find(clause: &str) -> Option<FindClause> {
     })
 }
 
-fn plan_find(session: &mut Session, clause: FindClause, root: &Path) -> Result<Step, String> {
+fn plan_find(session: &mut Session, clause: FindClause, root: &Path) -> Result<Plan, String> {
     let located = find_functions(session, root, &clause.literal, clause.ignore_case)?;
     if located.functions.is_empty() {
         return Err(format!(
@@ -1080,7 +1083,7 @@ fn plan_find(session: &mut Session, clause: FindClause, root: &Path) -> Result<S
             }
         ));
     }
-    Ok(Step::Located(located))
+    Ok(plugin_api::one(located))
 }
 
 fn quoted_span(text: &str) -> Option<String> {
@@ -1141,17 +1144,17 @@ fn split_tail_file_with<'a>(text: &'a str, cues: &[&str]) -> (&'a str, Option<Pa
     (text, None)
 }
 
-fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Result<Step, String> {
+fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Result<Plan, String> {
     let path = resolve_file(root, &clause.file)?;
     let files = session.format(&path)?;
     let relative = display_path(&path, root);
     if files.is_empty() {
-        return Ok(Step::Report(Report {
+        return Ok(plugin_api::one(Report {
             title: format!("{relative} is already formatted"),
             lines: Vec::new(),
         }));
     }
-    Ok(Step::Edit(EditStep {
+    Ok(plugin_api::one(EditStep {
         title: format!("format {relative}"),
         files,
         basis: None,

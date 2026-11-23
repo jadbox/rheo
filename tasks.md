@@ -46,6 +46,28 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.27 Open plans and services (`0119`)
+
+Phases 2.1–2.5 of the `0118` roadmap: open plan steps, one clause composer, a
+verifier capability, language profiles, and one `plugin-api` contract for the
+CLI and reader.
+
+- [x] `plugin_api::Plan`/`StepKind`/`StepHost`; edit, shell, report, and
+      located steps own preview, JSON, and execution; edits coalesce.
+- [x] Host splits clauses once; `ClausePlanner`/`Claim`; `LspPlanner` opens
+      its session lazily; `plugin-lsp` no longer calls `plugin-bash`.
+- [x] `Verifier`/`CheckResult`; `CargoVerifier`; driver asks the registry.
+- [x] `LanguageProfile` for server, language id, extension, index label,
+      symbol prefix, and probe buffer.
+- [x] One capability contract (`PrePlugin<Answer>`, `FallbackPlugin`,
+      `RefinePlugin`, `NormalizePlugin`, `HelpProvider`) and one
+      `PreContext`/`FallbackOutput`; CLI `PluginAnswer`, reader `Reply`.
+- [x] 120 workspace suites; clippy clean; `rheo plugins` unchanged.
+
+**Falsifier:** a new step kind edits `agent.rs`; a plugin splits the prompt; an
+edit after a shell step executes; the driver names `Cargo.toml`; a verifier
+appears in `rheo plugins`; a reader answer loses its typed verdict.
+
 ## P1.26 Plugin foundation (`0118`)
 
 The CLI plugin host uses capability traits and neutral contexts instead of a

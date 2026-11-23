@@ -42,8 +42,8 @@ should consume it rather than parse Rust by hand.
 5. **The host composes plan kinds in prompt order.** A plan step is
    `Shell`, `Edit`, `Located`, or `Report`. The `lsp` plugin splits the prompt
    with the bash clause splitter; LSP clauses become edits/reports, the rest go
-   to one stateful bash `Planner`. (`0118` records the interface review; moving
-   this composition out of the plugin is phase 2.) One session serves the whole prompt, so
+   to one stateful bash `Planner`. (`0119` moves composition to the host: the
+   LSP plugin now plans one clause at a time and never calls `plugin-bash`.) One session serves the whole prompt, so
    `rename add to sum in src/lib.rs and then run cargo check` edits, then
    compiles.
 6. **Reports are observations; edits need approval.** A plan of only reports

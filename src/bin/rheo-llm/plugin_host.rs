@@ -11,73 +11,14 @@ use crate::cmd_help;
 pub(crate) use plugin_api::{
     ActionContext, FallbackContext, FallbackOutput, PreContext, PreOutput,
 };
-use plugin_bash::{self, Step};
+use plugin_api::{
+    ActionPlugin, Claim, ClausePlanner, FallbackPlugin, HelpProvider, NormalizePlugin, Plan,
+    PlanFailure, Plugin, PrePlugin, StepKind, Verifier, split_clauses,
+};
 use plugin_lp::Answer;
-use plugin_lsp::{self, EditStep, Report};
 use rheo_reason::json::Json;
 #[cfg(test)]
 use std::path::Path;
-
-/// One step of a mixed plan: a shell command, a code edit, a read report, or a
-/// located function.
-#[derive(Debug, Clone)]
-pub(crate) enum PlanStep {
-    Shell(Step),
-    Edit(EditStep),
-    /// A literal search resolved to function ranges by the language server.
-    Located(plugin_lsp::Located),
-    Report(Report),
-}
-
-impl PlanStep {
-    pub(crate) fn is_read_only(&self) -> bool {
-        matches!(self, Self::Report(_) | Self::Located(_))
-    }
-}
-
-/// Common metadata for one static plugin.
-pub(crate) trait Plugin: Send + Sync {
-    fn name(&self) -> &'static str;
-}
-
-/// Exact pre-ledger resolution (`calc`, `math-lp`).
-pub(crate) trait PrePlugin: Plugin {
-    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput>;
-}
-
-/// Cited-command-help fallback after the ledger is unknown.
-pub(crate) trait FallbackPlugin: Plugin {
-    fn resolve_fallback(&self, ctx: &FallbackContext<'_>) -> Option<FallbackOutput>;
-}
-
-/// Optional prompt normalization before routing. No built-in plugin uses it
-/// today; the ask surface still calls it.
-pub(crate) trait NormalizePlugin: Plugin {
-    fn normalize(&self, question: &str) -> Option<String>;
-}
-
-/// Command `--help`/`man` lookup used by action planning.
-pub(crate) trait HelpProvider: Plugin {
-    fn lookup_command_flags(
-        &self,
-        cmd: &str,
-        modifier: &str,
-    ) -> Option<(String, Vec<(String, String)>)>;
-}
-
-/// Why an action plan failed. Only a help-resolution failure may fall back to
-/// the cited `--help` surface; a code-intelligence refusal is hard.
-#[derive(Debug, Clone)]
-pub(crate) enum PlanFailure {
-    Help(String),
-    Refuse(String),
-}
-
-/// A prompt action planner.
-pub(crate) trait ActionPlugin: Plugin {
-    fn detects_action(&self, prompt: &str) -> bool;
-    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, PlanFailure>>;
-}
 
 /// Capability-separated plugin registry. Registration order is precedence
 /// within a capability; the name order follows first registration.
@@ -85,10 +26,11 @@ pub(crate) trait ActionPlugin: Plugin {
 pub(crate) struct CliRegistry {
     order: Vec<&'static str>,
     normalize: Vec<Box<dyn NormalizePlugin>>,
-    pre: Vec<Box<dyn PrePlugin>>,
+    pre: Vec<Box<dyn PrePlugin<Answer = PreOutput>>>,
     fallback: Vec<Box<dyn FallbackPlugin>>,
     help: Vec<Box<dyn HelpProvider>>,
     actions: Vec<Box<dyn ActionPlugin>>,
+    verifiers: Vec<Box<dyn Verifier>>,
 }
 
 impl CliRegistry {
@@ -116,7 +58,7 @@ impl CliRegistry {
         }
     }
 
-    pub(crate) fn register_pre(&mut self, plugin: Box<dyn PrePlugin>) {
+    pub(crate) fn register_pre(&mut self, plugin: Box<dyn PrePlugin<Answer = PreOutput>>) {
         if !self
             .pre
             .iter()
@@ -160,6 +102,25 @@ impl CliRegistry {
         }
     }
 
+    /// A verifier is a service, not a prompt capability: it does not change
+    /// the visible plugin order.
+    pub(crate) fn register_verifier(&mut self, plugin: Box<dyn Verifier>) {
+        if !self
+            .verifiers
+            .iter()
+            .any(|existing| existing.name() == plugin.name())
+        {
+            self.verifiers.push(plugin);
+        }
+    }
+
+    pub(crate) fn verifier(&self, root: &std::path::Path) -> Option<&dyn Verifier> {
+        self.verifiers
+            .iter()
+            .map(|verifier| verifier.as_ref())
+            .find(|verifier| verifier.detects(root))
+    }
+
     pub(crate) fn normalize(&self, question: &str) -> String {
         let mut out = question.to_string();
         for plugin in &self.normalize {
@@ -170,8 +131,10 @@ impl CliRegistry {
         out
     }
 
-    pub(crate) fn has(&self, name: &str) -> bool {
-        self.order.contains(&name)
+    /// Whether an external-source fallback exists. The ask surface uses this
+    /// instead of naming the `agent` plugin.
+    pub(crate) fn has_fallback(&self) -> bool {
+        !self.fallback.is_empty()
     }
 
     pub(crate) fn names(&self) -> Vec<&'static str> {
@@ -204,13 +167,58 @@ impl CliRegistry {
             .any(|plugin| plugin.detects_action(prompt))
     }
 
-    pub(crate) fn plan_action(
-        &self,
-        ctx: &ActionContext<'_>,
-    ) -> Option<Result<Vec<PlanStep>, PlanFailure>> {
-        self.actions
+    /// Split the prompt once, then ask each action plugin, in registration
+    /// order, to plan each clause. The first claim wins; state (the shell
+    /// cwd, one LSP session) spans clauses in prompt order.
+    pub(crate) fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Plan, PlanFailure>> {
+        let clauses = split_clauses(ctx.prompt, &|tail| {
+            plugin_bash::starts_action(tail) || plugin_lsp::detects_clause(tail)
+        });
+        let mut planners: Vec<Box<dyn ClausePlanner + '_>> = self
+            .actions
             .iter()
-            .find_map(|plugin| plugin.plan_action(ctx))
+            .map(|plugin| plugin.planner(ctx))
+            .collect();
+        let mut plan: Plan = Vec::new();
+        let mut claimed_any = false;
+        for clause in &clauses {
+            let mut claimed = false;
+            for planner in &mut planners {
+                match planner.plan(clause) {
+                    Claim::NotMine => continue,
+                    Claim::Plan(steps) => {
+                        plan.extend(steps);
+                        claimed = true;
+                        claimed_any = true;
+                        break;
+                    }
+                    Claim::Help(error) => {
+                        for planner in &mut planners {
+                            planner.finish();
+                        }
+                        return Some(Err(PlanFailure::Help(error)));
+                    }
+                    Claim::Refuse(error) => {
+                        for planner in &mut planners {
+                            planner.finish();
+                        }
+                        return Some(Err(PlanFailure::Refuse(error)));
+                    }
+                }
+            }
+            if !claimed && claimed_any {
+                for planner in &mut planners {
+                    planner.finish();
+                }
+                return Some(Err(PlanFailure::Refuse(format!(
+                    "cannot plan `{clause}` after an action clause"
+                ))));
+            }
+        }
+        for planner in &mut planners {
+            planner.finish();
+        }
+        (!plan.is_empty()).then_some(Ok(plan))
     }
 }
 
@@ -224,6 +232,8 @@ impl Plugin for CalcPlugin {
 }
 
 impl PrePlugin for CalcPlugin {
+    type Answer = PreOutput;
+
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
         match plugin_calc::parse(ctx.question) {
             Ok(Some(calc)) => Some(PreOutput {
@@ -262,6 +272,8 @@ impl Plugin for MathLpPlugin {
 }
 
 impl PrePlugin for MathLpPlugin {
+    type Answer = PreOutput;
+
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
         match plugin_lp::answer(ctx.question, None) {
             Answer::Solved {
@@ -443,6 +455,7 @@ impl FallbackPlugin for AgentPlugin {
         Some(FallbackOutput {
             source: help.source,
             lines,
+            suggestion: None,
         })
     }
 }
@@ -477,22 +490,53 @@ impl ActionPlugin for AgentPlugin {
         looks_actionable(&clean_action_prompt(prompt))
     }
 
-    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, PlanFailure>> {
-        let prompt = clean_action_prompt(ctx.prompt);
-        if !looks_actionable(&prompt) {
-            return None;
+    fn planner<'a>(&'a self, ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
+        Box::new(ShellPlanner {
+            planner: plugin_bash::Planner::new(ctx.root),
+            ctx,
+        })
+    }
+}
+
+struct ShellPlanner<'a> {
+    planner: plugin_bash::Planner,
+    ctx: &'a ActionContext<'a>,
+}
+
+impl ClausePlanner for ShellPlanner<'_> {
+    fn plan(&mut self, clause: &str) -> Claim {
+        let clause = clean_action_prompt(clause);
+        if !plugin_bash::recognizes_clause(&clause) {
+            return Claim::NotMine;
         }
-        Some(
-            plugin_bash::plan(&prompt, ctx.root, ctx.pages, ctx.help)
-                .map(|steps| steps.into_iter().map(PlanStep::Shell).collect())
-                .map_err(PlanFailure::Help),
-        )
+        match self
+            .planner
+            .clause(&clause, self.ctx.root, self.ctx.pages, self.ctx.help)
+        {
+            Ok(steps) => Claim::Plan(
+                steps
+                    .into_iter()
+                    .map(|step| Box::new(step) as Box<dyn StepKind>)
+                    .collect(),
+            ),
+            Err(error) => Claim::Help(error),
+        }
     }
 }
 
 /// Code queries and edits through rust-analyzer, composed with bash clauses in
 /// prompt order. Registered before `agent`: pure shell prompts fall through.
-pub(crate) struct LspPlugin;
+pub(crate) struct LspPlugin {
+    pub(crate) profile: plugin_lsp::LanguageProfile,
+}
+
+impl LspPlugin {
+    pub(crate) fn rust() -> Self {
+        Self {
+            profile: plugin_lsp::RUST,
+        }
+    }
+}
 
 impl Plugin for LspPlugin {
     fn name(&self) -> &'static str {
@@ -505,45 +549,46 @@ impl ActionPlugin for LspPlugin {
         plugin_lsp::detects(&clean_action_prompt(prompt))
     }
 
-    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, PlanFailure>> {
-        let prompt = clean_action_prompt(ctx.prompt);
-        let clauses = plugin_bash::split_clauses(&prompt);
-        if !clauses
-            .iter()
-            .any(|clause| plugin_lsp::detects_clause(clause))
-        {
-            return None;
-        }
-        Some(plan_mixed(&clauses, ctx))
+    fn planner<'a>(&'a self, ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
+        Box::new(LspPlanner {
+            ctx,
+            profile: self.profile,
+            session: None,
+        })
     }
 }
 
-/// One LSP session per prompt, one bash planner state across shell clauses.
-fn plan_mixed(clauses: &[String], ctx: &ActionContext<'_>) -> Result<Vec<PlanStep>, PlanFailure> {
-    let mut session = plugin_lsp::Session::open(ctx.root).map_err(PlanFailure::Refuse)?;
-    let mut planner = plugin_bash::Planner::new(ctx.root);
-    let planned = (|| -> Result<Vec<PlanStep>, PlanFailure> {
-        let mut steps = Vec::new();
-        for clause in clauses {
-            if let Some(step) = plugin_lsp::plan_clause(&mut session, clause, ctx.root) {
-                steps.push(match step.map_err(PlanFailure::Refuse)? {
-                    plugin_lsp::Step::Report(report) => PlanStep::Report(report),
-                    plugin_lsp::Step::Located(located) => PlanStep::Located(located),
-                    plugin_lsp::Step::Edit(edit) => PlanStep::Edit(edit),
-                });
-                continue;
-            }
-            for step in planner
-                .clause(clause, ctx.root, ctx.pages, ctx.help)
-                .map_err(PlanFailure::Help)?
-            {
-                steps.push(PlanStep::Shell(step));
+/// One lazily opened LSP session. A shell-only prompt never pays for it.
+struct LspPlanner<'a> {
+    ctx: &'a ActionContext<'a>,
+    profile: plugin_lsp::LanguageProfile,
+    session: Option<plugin_lsp::Session>,
+}
+
+impl ClausePlanner for LspPlanner<'_> {
+    fn plan(&mut self, clause: &str) -> Claim {
+        if !plugin_lsp::detects_clause(clause) {
+            return Claim::NotMine;
+        }
+        if self.session.is_none() {
+            match plugin_lsp::Session::open_with(self.ctx.root, self.profile) {
+                Ok(session) => self.session = Some(session),
+                Err(error) => return Claim::Refuse(error),
             }
         }
-        Ok(steps)
-    })();
-    session.shutdown();
-    planned
+        let session = self.session.as_mut().expect("session opened");
+        match plugin_lsp::plan_clause(session, clause, self.ctx.root) {
+            Some(Ok(plan)) => Claim::Plan(plan),
+            Some(Err(error)) => Claim::Refuse(error),
+            None => Claim::NotMine,
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Some(session) = self.session.take() {
+            session.shutdown();
+        }
+    }
 }
 
 /// Strip a leading shell context and how-to framing so an imperative action can
@@ -642,6 +687,7 @@ mod tests {
             Some(FallbackOutput {
                 source: self.0.to_string(),
                 lines: Vec::new(),
+                suggestion: None,
             })
         }
     }
@@ -655,6 +701,7 @@ mod tests {
         let output = registry
             .resolve_fallback(&FallbackContext {
                 question: "",
+                document: None,
                 suggest: false,
             })
             .expect("first plugin wins");
@@ -685,18 +732,12 @@ mod action_prompt_tests {
             pages: &[],
             help: &help,
         };
-        let steps = AgentPlugin
-            .plan_action(&ctx)
-            .expect("action")
-            .expect("plan");
-        assert_eq!(steps.len(), 1);
-        let PlanStep::Shell(step) = &steps[0] else {
-            panic!("expected a shell step: {steps:?}");
+        let mut planner = AgentPlugin.planner(&ctx);
+        let Claim::Plan(steps) = planner.plan(prompt) else {
+            panic!("expected a shell plan");
         };
-        assert!(
-            step.command.contains("printf '%s\\n' 'cat' > test.txt"),
-            "{steps:?}"
-        );
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].command(), Some("printf '%s\\n' 'cat' > test.txt"));
     }
 
     #[test]

@@ -194,8 +194,10 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
         return Ok(None);
     };
     let registry = crate::plugin_host::CliRegistry::load();
-    let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext { question: &prompt })
-    else {
+    let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext {
+        question: &prompt,
+        document: None,
+    }) else {
         return Ok(None);
     };
     if args.iter().any(|arg| arg == "--json") {
@@ -1912,7 +1914,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let json = rest.iter().any(|arg| arg == "--json");
     if let Some(q) = &question
         && (asks_how_to(q) || suggest)
-        && registry.has("agent")
+        && registry.has_fallback()
     {
         let output = command
             .output()
@@ -1929,6 +1931,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         }
         if let Some(found) = registry.resolve_fallback(&crate::plugin_host::FallbackContext {
             question: q,
+            document: None,
             suggest,
         }) {
             if json {

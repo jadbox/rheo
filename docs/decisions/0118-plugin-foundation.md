@@ -1,6 +1,6 @@
 # 0118 — Plugin foundation review: capabilities instead of a grab bag
 
-**Status:** Accepted (2026-11-23, phase 1 measured).
+**Status:** Accepted (2026-11-23, phase 1 measured; phases 2.1–2.5 landed in `0119`).
 **Context:** The CLI host had one seven-hook `CliPlugin` trait, an
 `ActionContext` carrying `plugin_bash::{Page, HelpLookup}`, and a closed
 `PlanStep` enum. Adding a hook meant editing every plugin; the LSP plugin
@@ -101,7 +101,7 @@ phase; the rest is an explicit migration, not an accident.
 | `cargo test --workspace` | 120 suites, 0 failures |
 | `cargo clippy --workspace` | clean |
 
-## Migration (next phases)
+## Migration (next phases; 2.1–2.5 are in `0119`)
 
 **Phase 2 — plan and composition**
 - Move `PlanStep` into `plugin-api` as open steps (`Exec`, `Write`, `Read`,
@@ -120,7 +120,7 @@ phase; the rest is an explicit migration, not an accident.
 - `LanguageProfile` for `plugin-lsp`; extensions, language id, server binary,
   index token, and symbol kinds as data.
 
-**Phase 3 — packaging**
+**Phase 3 — packaging (explicitly out of scope for the current work)**
 - Optional plugin features or a `rheo-cli` crate so the engine/reader does not
   link bash/LSP.
 - Explicit `SandboxPolicy` and a surfaced `sandbox: bwrap|none`.

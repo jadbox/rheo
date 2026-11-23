@@ -5,82 +5,56 @@
 //! machine-applicable or reports it as a `help` span (the E0384 "make mutable"
 //! shape). Everything else is printed and the plan stops rather than guessing.
 
+use plugin_api::{CheckResult, Diagnostic, EditStep, Plugin, Suggestion, Verifier};
 use plugin_bash::{Executor, Step};
 use plugin_lsp::json::Value;
-use plugin_lsp::{EditStep, FileEdit, Range, TextEdit, make_file_edit, position_of};
+use plugin_lsp::{FileEdit, Range, TextEdit, make_file_edit, position_of};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone)]
-pub struct Suggestion {
-    pub file: PathBuf,
-    pub byte_start: u64,
-    pub byte_end: u64,
-    pub replacement: String,
-    pub applicability: Option<String>,
-    pub level: String,
-}
+/// The Cargo verifier: `cargo check` is the oracle for a Rust workspace.
+pub struct CargoVerifier;
 
-#[derive(Debug, Clone)]
-pub struct Diagnostic {
-    pub message: String,
-    pub code: Option<String>,
-    pub file: Option<PathBuf>,
-    pub line: Option<u32>,
-    pub column: Option<u32>,
-    pub byte_start: Option<u64>,
-    pub byte_end: Option<u64>,
-    pub suggestions: Vec<Suggestion>,
-}
-
-impl Diagnostic {
-    pub fn summary(&self) -> String {
-        let code = self
-            .code
-            .as_ref()
-            .map(|code| format!("[{code}]"))
-            .unwrap_or_default();
-        let location = self
-            .file
-            .as_ref()
-            .map(|file| {
-                format!(
-                    "{}:{}:{}",
-                    file.display(),
-                    self.line.unwrap_or(0),
-                    self.column.unwrap_or(0)
-                )
-            })
-            .unwrap_or_else(|| "compiler".to_string());
-        format!("error{code}: {} ({location})", self.message)
+impl Plugin for CargoVerifier {
+    fn name(&self) -> &'static str {
+        "cargo"
     }
 }
 
-impl Diagnostic {
-    fn span(&self, root: &Path) -> Option<(PathBuf, Range)> {
-        let file = self.file.as_ref()?;
-        let start = self.byte_start?;
-        let end = self.byte_end?;
-        let path = resolve(root, file).ok()?;
-        let text = std::fs::read_to_string(&path).ok()?;
-        Some((
-            path,
-            Range {
-                start: position_of(&text, start as usize),
-                end: position_of(&text, end as usize),
-            },
-        ))
+impl Verifier for CargoVerifier {
+    fn detects(&self, root: &Path) -> bool {
+        root.join("Cargo.toml").is_file()
+    }
+
+    fn check(&self, root: &Path) -> Result<CheckResult, String> {
+        cargo_check(root)
+    }
+
+    fn repair(&self, root: &Path, check: &CheckResult) -> Result<Option<EditStep>, String> {
+        if let Some(fix) = repair(root, check)? {
+            return Ok(Some(fix));
+        }
+        lsp_repair(root, check)
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Check {
-    pub ok: bool,
-    pub diagnostics: Vec<Diagnostic>,
+fn span(diagnostic: &Diagnostic, root: &Path) -> Option<(PathBuf, Range)> {
+    let file = diagnostic.file.as_ref()?;
+    let start = diagnostic.byte_start?;
+    let end = diagnostic.byte_end?;
+    let path = resolve(root, file).ok()?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    Some((
+        path,
+        Range {
+            start: position_of(&text, start as usize),
+            end: position_of(&text, end as usize),
+        },
+    ))
 }
 
 /// Run `cargo check --message-format=json` in the workspace sandbox.
-pub fn cargo_check(root: &Path) -> Result<Check, String> {
+pub fn cargo_check(root: &Path) -> Result<CheckResult, String> {
     if !plugin_bash::command_on_path("cargo") {
         return Err("cargo is not on PATH; cannot verify the edit".to_string());
     }
@@ -98,7 +72,8 @@ pub fn cargo_check(root: &Path) -> Result<Check, String> {
             executor.stderr.trim()
         ));
     }
-    Ok(Check {
+    Ok(CheckResult {
+        label: "cargo check".to_string(),
         ok: executor.exit == 0,
         diagnostics,
     })
@@ -106,7 +81,7 @@ pub fn cargo_check(root: &Path) -> Result<Check, String> {
 
 /// Build one repair edit from accepted suggestions, or `None` when rustc did
 /// not offer a fix.
-pub fn repair(root: &Path, check: &Check) -> Result<Option<EditStep>, String> {
+pub fn repair(root: &Path, check: &CheckResult) -> Result<Option<EditStep>, String> {
     let mut accepted: Vec<&Suggestion> = check
         .diagnostics
         .iter()
@@ -183,14 +158,14 @@ pub fn repair(root: &Path, check: &Check) -> Result<Option<EditStep>, String> {
 /// Fall back to the language server's quick fixes when the compiler offered
 /// none. The request is standard LSP (`textDocument/codeAction`, `only:
 /// quickfix`); only the diagnostic source is Rust-specific.
-pub fn lsp_repair(root: &Path, check: &Check) -> Result<Option<EditStep>, String> {
+pub fn lsp_repair(root: &Path, check: &CheckResult) -> Result<Option<EditStep>, String> {
     if check.diagnostics.is_empty() {
         return Ok(None);
     }
     let mut session = plugin_lsp::Session::open(root)?;
     let mut chosen = None;
     for diagnostic in &check.diagnostics {
-        let Some((path, range)) = diagnostic.span(root) else {
+        let Some((path, range)) = span(diagnostic, root) else {
             continue;
         };
         let value = diagnostic_value(diagnostic, range);
@@ -539,7 +514,8 @@ mod tests {
         let source = "pub fn save() { let _ = fs::write(\"x\", \"y\"); }\n";
         std::fs::write(root.join("src/lib.rs"), source).expect("lib");
         let start = source.find("fs::").expect("fs") as u64;
-        let check = Check {
+        let check = CheckResult {
+            label: "cargo check".to_string(),
             ok: false,
             diagnostics: vec![Diagnostic {
                 message: "cannot find module or crate `fs` in this scope".to_string(),
