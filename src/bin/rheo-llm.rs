@@ -49,6 +49,7 @@ fn run() -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
         Some("help") => return help_command(&args[1..]),
         Some("ask") => return ask::ask_command(&args[1..]),
+        Some("suggest") => return ask::suggest_command(&args[1..]),
         Some("version") | Some("--version") | Some("-V") => {
             print_version();
             return Ok(ExitCode::SUCCESS);
@@ -1503,6 +1504,7 @@ Usage:
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
   rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
+  rheo-llm suggest <document> [--limit <n>] [--json]
   rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
   rheo-llm -p "<question> ./book.pdf"       a document named in the prompt
   rheo-llm pdf <file.pdf> [options]
@@ -1520,6 +1522,7 @@ Usage:
 Commands:
   (default)   answer ground queries from a .rhl program
   ask         cited questions over a document: rows and proof, or unknown
+  suggest     verified queries from the ledger, or templates via --suggest
   pdf         extract page-marked text from a PDF (poppler/tesseract)
   audit       verify the proof DAG and scan contradictions
   branch      answer under a hypothesis

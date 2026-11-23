@@ -46,6 +46,23 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.12 Ledger-grounded `suggest` (`0103`)
+
+Opt-in `rheo suggest <doc> [--limit N] [--json]` and `--suggest` on `ask`:
+- **S1:** `suggest::queries` and `suggest::for_unknown` derive candidates from
+  `FieldReport`, `IndexReport`, and `GraphReport`, and keep only queries
+  verified to answer with citations through `reply_with_text`.
+- **S2:** `suggest::for_reply` extracts attested command/code lines from cited
+  `Verdict::Passages` rows, instantiates unattested user-quoted literals into
+  redirection/stdin slots, and records `basis` (`src:p…`) plus `substitutions`.
+- **S3:** Model proposer permanently on hold.
+
+- [x] S1 + S2 (`rheo-read/src/query/suggest.rs`, `rheo suggest`, `--suggest`),
+      `0103`, 425 tests, 0 clippy warnings, daily 25/25, agent 36/36 citations.
+
+**Falsifier:** a suggested query returns `unknown`; a template lacks a `src:p…`
+basis; an unattested literal is substituted silently; default `ask` changes.
+
 ## P1.11 Procedural how-to passages (`0102`)
 
 `Shape::HowTo` routes `how do/can/should/could/would i/we/you ` and `how to `

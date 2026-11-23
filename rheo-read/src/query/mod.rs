@@ -10,6 +10,7 @@ pub mod measurement;
 pub mod numeric;
 pub mod optimize;
 mod reply;
+pub mod suggest;
 pub mod whatif;
 
 pub use reply::{
@@ -1278,7 +1279,7 @@ fn how_to(
     reply
 }
 
-fn extract_quotes(text: &str) -> Vec<String> {
+pub(crate) fn extract_quotes(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut index = 0usize;

@@ -856,4 +856,62 @@ fn how_to_questions_return_cited_passages_or_abstain() {
     )
     .expect("how-to scoped");
     assert_eq!(scoped.verdict.status(), "unknown", "{scoped}");
+
+    // S1: ledger-grounded query suggestions all answer with citations.
+    let s1 = query::suggest::queries(&index, &graph, &wordnet, text, 5);
+    assert!(!s1.is_empty(), "expected S1 suggestions");
+    for item in &s1 {
+        assert_eq!(item.kind, "query");
+        assert!(!item.basis.is_empty(), "S1 missing basis: {item:?}");
+        assert!(item.substitutions.is_empty());
+        let verified =
+            query::reply_with_text(&item.text, &index, &graph, &wordnet, None, Some(text))
+                .expect("verified S1 query");
+        assert_eq!(
+            verified.verdict.status(),
+            "answer",
+            "S1 suggested unanswerable query `{}`",
+            item.text
+        );
+    }
+
+    // S2: instantiated template from cited HowTo passage with explicit substitution.
+    let s2 = query::suggest::for_reply(
+        "How do I create a file with \"hello cat\" in bash?",
+        &reply,
+        &index,
+        &graph,
+        &wordnet,
+        text,
+        5,
+    );
+    assert!(!s2.is_empty(), "expected S2 template suggestion");
+    assert_eq!(s2[0].kind, "template");
+    assert!(s2[0].text.contains("cat >"), "{:?}", s2[0]);
+    assert!(s2[0].text.contains("hello cat"), "{:?}", s2[0]);
+    assert_eq!(s2[0].substitutions, vec!["hello cat".to_string()]);
+    assert!(!s2[0].basis.is_empty());
+    assert!(
+        s2[0].basis[0]
+            .proof
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("src:p3:")
+    );
+
+    // S1 on unknown: suggests verified queries, never fabricates a template.
+    let s1_unknown = query::suggest::for_reply(
+        "How do I fly to Mars?",
+        &missing,
+        &index,
+        &graph,
+        &wordnet,
+        text,
+        3,
+    );
+    assert!(
+        s1_unknown
+            .iter()
+            .all(|s| s.kind == "query" && !s.basis.is_empty())
+    );
 }

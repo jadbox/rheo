@@ -305,6 +305,7 @@ geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decis
 
 ```text
 rheo-llm ask <document> "<question>"   cited answer over a document
+rheo-llm suggest <document>              verified queries from the ledger
 rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
 rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
 rheo-llm check-reader <cert> --text    verify a reader certificate
@@ -315,9 +316,24 @@ rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
 rheo-llm plan / fold                   action planning, fold view
 ```
 
-`ask` accepts `-p` repeatedly, `--json`, `--overview`, `--chapter N`,
-`--pages A-B`, `--explain`, `--refresh`, `--cert`, and `--discover`. `./rheo`
-is the short alias for `./rheo-llm`.
+`ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
+`--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`, and
+`--discover`. `./rheo` is the short alias for `./rheo-llm`.
+
+```bash
+# Discover verified, cited questions a document can answer (suggested, not observed)
+./rheo suggest book.pdf --limit 5
+
+# Procedural how-to with an opt-in instantiated template from cited passages
+./rheo -p 'How do I create a file with "hello cat" in bash?' book.pdf --suggest
+
+# Machine-readable suggestions
+./rheo suggest book.pdf --json
+```
+
+`suggest` and `--suggest` never invent facts: every suggested query is verified
+against the ledger (`basis: src:p…`), and any template instantiation labels
+unattested user literals under `substitutions` (`suggested, not observed`).
 
 A `.pdf` argument to the default command routes to `ask`: the text is extracted
 once into `~/.cache/rheo-llm` (keyed by canonical path and size, not mtime) and

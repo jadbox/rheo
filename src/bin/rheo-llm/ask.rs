@@ -52,6 +52,7 @@ struct Options {
     against: Option<String>,
     cert: Option<String>,
     what_if: Option<String>,
+    suggest: bool,
 }
 
 impl Options {
@@ -175,6 +176,23 @@ struct Answer<'a> {
     validation: Option<&'a str>,
 }
 
+pub(crate) fn suggest_command(args: &[String]) -> Result<ExitCode, String> {
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        println!(
+            "usage: rheo-llm suggest <document.pdf|.txt|.md> [--limit <n>] [--json]\n\
+             \n\
+             Derive verified, cited queries from the document's ledger\n\
+             (suggested, not observed). Pass `--suggest` to `ask` to attach\n\
+             suggestions or instantiated how-to templates to a specific question."
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut forwarded = Vec::with_capacity(args.len() + 1);
+    forwarded.push("--suggest".to_string());
+    forwarded.extend(args.iter().cloned());
+    Ok(ExitCode::from(ask_discover(&forwarded)?))
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
@@ -218,6 +236,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     // A multi-sentence prompt answers its last interrogative. The general
     // reader owns that rule; the profile plan reads one question.
     if options.what_if.is_some()
+        || options.suggest
         || looks_counterfactual(options.question())
         || looks_optimization(options.question())
         || (options.as_of.is_none() && has_multiple_sentences(options.question()))
@@ -555,6 +574,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut against: Option<String> = None;
     let mut cert: Option<String> = None;
     let mut what_if: Option<String> = None;
+    let mut suggest = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -692,6 +712,10 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 refresh = true;
                 index += 1;
             }
+            "--suggest" => {
+                suggest = true;
+                index += 1;
+            }
             "-p" | "--question" => {
                 let question = args
                     .get(index + 1)
@@ -745,8 +769,11 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if !words.is_empty() {
         questions.insert(0, words.join(" "));
     }
-    if questions.iter().all(|question| question.trim().is_empty()) {
+    if !suggest && questions.iter().all(|question| question.trim().is_empty()) {
         return Err("`ask` requires a question; see --help".to_string());
+    }
+    if suggest && questions.is_empty() {
+        questions.push(String::new());
     }
     Ok(Options {
         document,
@@ -767,6 +794,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         against,
         cert,
         what_if,
+        suggest,
     })
 }
 
@@ -1442,6 +1470,13 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--cert".to_string());
         args.push(cert.clone());
     }
+    if options.suggest {
+        args.push("--suggest".to_string());
+        if let Some(limit) = options.limit {
+            args.push("--limit".to_string());
+            args.push(limit.to_string());
+        }
+    }
     args
 }
 
@@ -1497,13 +1532,14 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
 
 fn ask_discover(args: &[String]) -> Result<u8, String> {
     let overview = args.iter().any(|arg| arg == "--overview");
+    let suggest = args.iter().any(|arg| arg == "--suggest");
     let (positionals, mut rest) = split_discover(args);
-    let wanted = if overview { 1 } else { 2 };
+    let wanted = if overview || suggest { 1 } else { 2 };
     if positionals.len() < wanted {
         return Err("`--discover` expects <document> \"<question>\"".to_string());
     }
     let document = positionals[0].clone();
-    let question = positionals.get(1).cloned();
+    let question = positionals.get(1).filter(|q| !q.trim().is_empty()).cloned();
     let cache = rest_cache(args);
     // `ask` calls it `--cache-dir`; `rheo-read` calls it `--cache`.
     for arg in &mut rest {

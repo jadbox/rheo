@@ -44,6 +44,8 @@ fn run() -> Result<ExitCode, String> {
     let mut graph_mode = false;
     let mut ask_mode = false;
     let mut overview_mode = false;
+    let mut suggest_mode = false;
+    let mut suggest_limit: usize = 5;
     let mut chapter: Option<usize> = None;
     let mut section: Option<String> = None;
     let mut pages: Option<(usize, usize)> = None;
@@ -116,6 +118,22 @@ fn run() -> Result<ExitCode, String> {
                 ask_mode = true;
                 overview_mode = true;
                 index += 1;
+            }
+            "--suggest" => {
+                ask_mode = true;
+                suggest_mode = true;
+                index += 1;
+            }
+            "--limit" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--limit` requires a number".to_string())?;
+                suggest_limit = value
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| "`--limit` requires a positive number".to_string())?;
+                index += 2;
             }
             "--chapter" => {
                 let value = args
@@ -368,7 +386,7 @@ fn run() -> Result<ExitCode, String> {
         let text = text.ok_or_else(|| "`--ask` requires `--text`".to_string())?;
         let question = match question {
             Some(question) => question,
-            None if overview_mode => String::new(),
+            None if overview_mode || suggest_mode => String::new(),
             None => return Err("`--ask` requires `--question`".to_string()),
         };
         let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
@@ -447,6 +465,24 @@ fn run() -> Result<ExitCode, String> {
         }
         if overview_mode {
             print!("{}", query::overview(&report, &graph));
+            return Ok(ExitCode::SUCCESS);
+        }
+        if suggest_mode && question.is_empty() {
+            let suggestions =
+                query::suggest::queries(&report, &graph, &wordnet, &text, suggest_limit);
+            if json_mode {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "suggested",
+                        "suggested_not_observed": true,
+                        "document_hash": format!("{:016x}", document_hash),
+                        "suggestions": suggestions_json(&suggestions),
+                    })
+                );
+            } else {
+                print_suggestions("suggestions (suggested, not observed):", &suggestions);
+            }
             return Ok(ExitCode::SUCCESS);
         }
         let scope = match resolve_scope(&report, chapter, section, pages) {
@@ -557,7 +593,7 @@ fn run() -> Result<ExitCode, String> {
             &report,
             &graph,
             &wordnet,
-            scope,
+            scope.clone(),
             Some(&text),
         ) {
             Ok(reply) => reply,
@@ -662,9 +698,35 @@ fn run() -> Result<ExitCode, String> {
                     "holds": compare.holds(attested, limit),
                 });
             }
+            if suggest_mode {
+                let suggestions = query::suggest::for_reply(
+                    &question,
+                    &reply,
+                    &report,
+                    &graph,
+                    &wordnet,
+                    &text,
+                    suggest_limit,
+                );
+                fields["suggestions"] = serde_json::json!(suggestions_json(&suggestions));
+            }
             println!("{fields}");
         } else {
             print!("{answer}");
+            if suggest_mode {
+                let suggestions = query::suggest::for_reply(
+                    &question,
+                    &reply,
+                    &report,
+                    &graph,
+                    &wordnet,
+                    &text,
+                    suggest_limit,
+                );
+                if !suggestions.is_empty() {
+                    print_suggestions("suggestions (suggested, not observed):", &suggestions);
+                }
+            }
         }
         if reply.verdict.is_failure() {
             return Ok(ExitCode::from(1));
@@ -1002,4 +1064,57 @@ fn print_help() {
          [--scenes <scenes.tsv>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
+}
+
+fn suggestions_json(suggestions: &[query::suggest::Suggestion]) -> Vec<serde_json::Value> {
+    suggestions
+        .iter()
+        .map(|s| {
+            let basis: Vec<serde_json::Value> = s
+                .basis
+                .iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "page": row.page,
+                        "quote": row.quote,
+                        "id": row.id,
+                        "proof": row.proof,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "kind": s.kind,
+                "text": s.text,
+                "reason": s.reason,
+                "suggested_not_observed": true,
+                "substitutions": s.substitutions,
+                "basis": basis,
+            })
+        })
+        .collect()
+}
+
+fn print_suggestions(header: &str, suggestions: &[query::suggest::Suggestion]) {
+    if suggestions.is_empty() {
+        println!("suggestions: none");
+        return;
+    }
+    println!("{header}");
+    for item in suggestions {
+        let mut lines = item.text.lines();
+        if let Some(first) = lines.next() {
+            println!("  - [{}] {first}", item.kind);
+            for line in lines {
+                println!("    {line}");
+            }
+        }
+        println!("    reason: {}", item.reason);
+        if !item.substitutions.is_empty() {
+            println!("    substitutions: {}", item.substitutions.join(", "));
+        }
+        for row in &item.basis {
+            let proof = row.proof.as_deref().unwrap_or("-");
+            println!("    basis: p{} ({proof})", row.page);
+        }
+    }
 }
