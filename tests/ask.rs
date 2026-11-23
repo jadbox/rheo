@@ -74,6 +74,36 @@ fn profile_falls_back_to_discovery_for_other_shapes() {
     let _ = fs::remove_dir_all(dir2);
 }
 
+#[test]
+fn a_declared_event_without_a_relation_cue_refuses() {
+    let (text, profile) = setup("weak-cue");
+    // The fixture kept `body` as a death cue for the legacy row. The real
+    // Dune profile does not: a quote must contain a cue of its own relation.
+    let profile_path = profile.join("profile.tsv");
+    let strict = fs::read_to_string(&profile_path)
+        .expect("profile")
+        .replace(
+            "died|dead|death|killed|kill|body|struck|blade|sagged",
+            "died|dead|death|killed|kill|struck|sagged",
+        );
+    fs::write(&profile_path, strict).expect("strict profile");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("ask");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(
+        stderr.contains("quote cites no death cue: Namri's body hit him"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
 const RETURN_TEXT: &str = "=== page 1 ===\nAlice was alive.\n\u{c}=== page 2 ===\nAlice died.\n\u{c}=== page 3 ===\nAlice returned and was alive.\n";
 const RETURN_CHARS: &str = "alice\tAlice\tAlice\n";
 const RETURN_EVENTS: &str = "e_alive_1\talive\t1\tAlice was alive\ne_dead\tdead\t2\tAlice died\ne_alive_2\talive\t3\tAlice returned and was alive\n";

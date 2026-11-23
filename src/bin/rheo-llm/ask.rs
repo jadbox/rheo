@@ -3250,6 +3250,16 @@ fn verify_events(
                     event.id, event.event
                 )
             })?;
+        // A declared event is evidence for its relation only when the cited
+        // sentence contains one of that relation's cues. A physical-impact
+        // sentence (`Namri's body hit him`) is not a death cue; refusing here
+        // keeps weak evidence out of every answer that reads this ledger.
+        if !quote_has_cue(&event.quote, relation) {
+            return Err(format!(
+                "event `{}` ({}): quote cites no {} cue: {}",
+                event.id, event.event, event.event, event.quote
+            ));
+        }
         let primary = relation
             .roles
             .first()
@@ -3282,6 +3292,33 @@ fn verify_events(
             && left.quote == right.quote
     });
     Ok(rows)
+}
+
+fn quote_has_cue(quote: &str, relation: &Relation) -> bool {
+    let haystack = normalize(quote);
+    relation.cues.iter().any(|cue| cue_in_quote(&haystack, cue))
+}
+
+/// Whole-word cue containment; a multi-word cue matches its normalized phrase.
+fn cue_in_quote(haystack: &str, cue: &str) -> bool {
+    let needle = normalize(cue);
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return false;
+    }
+    let mut start = 0usize;
+    while let Some(at) = haystack[start..].find(&needle) {
+        let abs = start + at;
+        let end = abs + needle.len();
+        let left = haystack[..abs].chars().next_back();
+        let right = haystack[end..].chars().next();
+        let left_ok = left.is_none_or(|ch| !ch.is_alphanumeric());
+        let right_ok = right.is_none_or(|ch| !ch.is_alphanumeric());
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + needle.len();
+    }
+    false
 }
 
 fn find_sentence(text: &str, quote: &str) -> Option<String> {
