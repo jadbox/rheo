@@ -19,3 +19,4 @@ plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }
+serde_json = "1"

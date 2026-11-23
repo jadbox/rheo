@@ -46,6 +46,24 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.29 Local OpenAI/MCP service (`0121`)
+
+- [x] `rheo-llm serve start|stop|status|run`; PID/log/state keyed by bind port;
+      `setsid` detach; `/health` wait; explicit `SandboxPolicy` untouched.
+- [x] `GET /v1/models`, `POST /v1/chat/completions` (streaming and non-streaming,
+      tools/tool_choice), `POST /mcp` with JSON-RPC tools/resources.
+- [x] Tools: `rheo_query`, `rheo_check`, `rheo_read_resource`,
+      `rheo_list_resources`; resources are workspace-local `rheo:///` URIs.
+- [x] 121 workspace suites; `crates/rheo-cli/tests/serve.rs` covers chat, tool
+      call, resources, and start/status/stop.
+- [x] OpenCode non-interactive (`opencode run --standalone`) executed
+      `rheo_rheo_query`, `rheo_rheo_list_resources`, and
+      `rheo_rheo_read_resource` against the service.
+
+**Falsifier:** a chat answer without a proof or refusal; a tool call for an
+undeclared tool; a resource read outside `--root`; a service start that
+survives `stop`.
+
 ## P1.28 Composition root and sandbox (`0120`)
 
 - [x] New `crates/rheo-cli` owns the `rheo-llm` binary, `ask`, `agent`,

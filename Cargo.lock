@@ -445,6 +445,7 @@ dependencies = [
  "plugin-lsp",
  "rheo-library",
  "rheo-reason",
+ "serde_json",
 ]
 
 [[package]]

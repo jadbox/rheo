@@ -30,6 +30,8 @@ mod plugin_host;
 mod plugins;
 #[path = "rheo-llm/repair.rs"]
 mod repair;
+#[path = "rheo-llm/serve.rs"]
+mod serve;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
@@ -99,6 +101,7 @@ fn run() -> Result<ExitCode, String> {
         Some("check") => return check_command(&raw[1..]),
         Some("check-reader") => return ask::check_reader_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
+        Some("serve") => return serve::command(&raw[1..]),
         Some("plan") => return plan_command(&raw[1..]),
         _ => {}
     }
@@ -1252,6 +1255,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         "check" => check_command(&help),
         "plan" => plan_command(&help),
         "fold" => fold_command(&help),
+        "serve" => serve::command(&help),
         other => Err(format!("unknown command `{other}`; see --help")),
     }
 }
@@ -1605,6 +1609,7 @@ Usage:
   rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
+  rheo-llm serve <start|stop|status|run> [--bind ADDR] [--root DIR]
   rheo-llm help [command]
   rheo-llm --version
 
@@ -1623,6 +1628,7 @@ Commands:
   check       verify a .rheom certificate independently
   plan        plan actions from a catalog
   fold        render the fold view
+  serve       OpenAI-compatible chat + MCP tools/resources on a local port
 
 Plugins:
   calc        exact arithmetic and unit conversion

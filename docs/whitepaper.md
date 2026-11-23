@@ -1,7 +1,7 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
 **Status:** 2026-11-23. The engine, reader, CLI/agent, proof certificates, and
-plugin foundation are implemented. The workspace passes **120 test suites**, the
+plugin foundation are implemented. The workspace passes **121 test suites**, the
 strict input gate, and `cargo clippy --workspace`. This document is the
 authoritative statement of the broad architecture and its laws. Measured corpus
 results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
@@ -23,7 +23,7 @@ results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
 | Reader | Profiles and no-profile discovery, claims, roles/scopes, calculation/LP, reader certificates |
 | CLI / agent | One `rheo-llm` surface; capability plugins; approval, sandbox, compiler verification, LSP edits |
 | Composition | `rheo-reason` is plugin-free; `rheo-cli` is the composition root; `rheo-read` is a separate process |
-| Verification | 120 workspace suites, strict input gate, clippy clean |
+| Verification | 121 workspace suites, strict input gate, clippy clean |
 
 ## 1. Purpose and boundary
 
@@ -272,7 +272,7 @@ composition root:
 | Package | Role | Depends on |
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
-| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, plugin host, repair, library | engine, plugins, library |
+| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve`, plugin host, repair, library | engine, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
@@ -299,6 +299,7 @@ Three data flows:
 text ── translator (lexicon + candidates + gate) ── .rhl
 document ── CLI extraction ── rheo-read (profiles/discovery) ── typed Reply
 prompt ── CLI plugin host ── Claim/Plan ── approval ── StepHost sandbox ── verifier
+OpenAI/MCP client ── `rheo-llm serve` ── engine query or workspace resource
 ```
 
 **One contract, two answer projections.** The CLI and reader share `plugin-api`
@@ -442,12 +443,22 @@ the host shell.
 | `rheom`/`check` | write and independently verify a `.rheom` certificate |
 | `plan` | plan actions from an engine catalog |
 | `fold` | read-only rule-schema fold view |
+| `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
 
 `./rheo-llm` is a checkout wrapper; `rheo` is its short alias. It honors
 `RHEO_LLM_BIN` and `RHEO_LLM_RELEASE`. A `.pdf` positional is routed to `ask`;
 `--refresh` re-extracts. Exit codes: `0` proven/valid, `1` unknown, `2`
 contradiction, `3` error.
+
+**Service.** `rheo-llm serve start|stop|status|run` exposes a local
+OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
+a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
+and `resources/read`. Tools are `rheo_query`, `rheo_check`,
+`rheo_read_resource`, and `rheo_list_resources`; resources are workspace-local
+`rheo:///` URIs. The adapter is deterministic: an explicit program/query or a
+tool request is answered, anything else refuses. It binds loopback by default,
+has no auth, and never executes shell commands.
 
 ## 12. Provenance and certificates
 
@@ -545,6 +556,7 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0118`](./decisions/0118-plugin-foundation.md) | capability-separated plugins |
 | [`0119`](./decisions/0119-plan-and-services.md) | open steps, one composer, verifier, profiles |
 | [`0120`](./decisions/0120-composition-root-and-sandbox.md) | `rheo-cli` root; explicit sandbox |
+| [`0121`](./decisions/0121-local-service.md) | local OpenAI/MCP service; exact requests or refusal |
 
 The current corpus, gate, and open-work ledger is [`tasks.md`](../tasks.md). The
 testing method is [`testing.md`](./testing.md). The inherited ontology is
