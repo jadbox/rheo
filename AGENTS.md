@@ -119,6 +119,7 @@ not "the relevant sections".**
 - [`docs/decisions/0104-global-library.md`](./docs/decisions/0104-global-library.md) — library stays pure content (copied files + folder symlinks); a BM25 ledger caches embeddings keyed by relative path and `(size, mtime_ns)`; corpus `avgdl`, deterministic ranking, `--top N`; `rm` unlinks only.
 - [`docs/decisions/0105-agent-plugin.md`](./docs/decisions/0105-agent-plugin.md) — the default `agent` plugin: action detection, numbered bash plan, approval, `bwrap` execution, and postcondition checks; `bash-help` merged in; `--agent` removed.
 - [`docs/decisions/0106-rheo-lp.md`](./docs/decisions/0106-rheo-lp.md) — `rheo-lp` owns prompt arithmetic, units, and LP; `rheo-read` keeps the `Reply` adapter; CLI `math-lp` is a real pre-ledger plugin before `agent`; `--no-math-lp` removed.
+- [`docs/decisions/0107-plugin-calc.md`](./docs/decisions/0107-plugin-calc.md) — `plugin-calc` owns exact arithmetic/units, registered before `math-lp`; `plugin-lp` is LP-only; `rheo plugins` is `calc, math-lp, agent`.
 - [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md) — two-tier design: deterministic fallback, `auto` default (opt-out when the pinned sidecar is installed and gated), base install model-free, gate manifest, certificate parser hash; P1 evidence/identity, P2 parser, P3 multilingual plan only, P4 coreference.
 - [`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md) — answer only when the plausible `QuestionForm`s agree; `unknown` on disagreement, binding in the answer, language packs as data, model as tie-breaker; P1.0 before the parser.
 - [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md) — next phase P1.1: a definition is a source-attested claim, not the longest passage; blind third-document gold, head/possessive/relative rules; identity P1.3 next; model parser P2; event-set consensus deferred.
@@ -258,7 +259,7 @@ This section is the standing review rule for every reasoner change.
 > **Do not run `cargo fmt --all` here.** It follows the `rheo-algebra` path
 > dependency into `../dzog3d` and tries to parse that workspace's in-progress
 > files. Format this workspace by name:
-> `cargo fmt -p rheo-reason -p rheo-read -p rheo-agent`.
+> `cargo fmt -p rheo-reason -p rheo-read -p plugin-agent -p plugin-calc -p plugin-lp -p rheo-math -p rheo-library`.
 
 ## Documentation: the whitepaper is the source of truth
 

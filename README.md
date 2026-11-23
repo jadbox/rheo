@@ -351,7 +351,7 @@ rheo-llm plan / fold                   action planning, fold view
 ./rheo rm notes                     # unlinks; ~/notes is untouched
 
 # Static build-time plugins (configured in ./plugins.rs)
-./rheo plugins   # math-lp, agent
+./rheo plugins   # calc, math-lp, agent
 ```
 
 `--suggest` never invents facts: every suggested query is verified against the

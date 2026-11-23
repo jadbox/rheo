@@ -1,0 +1,15 @@
+[package]
+name = "plugin-agent"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+rheo-reason = { path = "../.." }
+rheo-math = { path = "../rheo-math" }
+rheo-read = { path = "../rheo-read" }
+serde_json = "1"
+
+[[bin]]
+name = "rheo-agent"
+path = "src/main.rs"

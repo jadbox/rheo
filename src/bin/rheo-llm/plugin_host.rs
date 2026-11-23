@@ -6,7 +6,7 @@
 //! lookup, and action planning/execution (`agent`).
 
 use crate::cmd_help;
-use rheo_lp::Answer;
+use plugin_lp::Answer;
 use rheo_reason::action::{self, Step};
 use rheo_reason::json::Json;
 use std::path::Path;
@@ -157,17 +157,17 @@ impl CliRegistry {
     }
 }
 
-/// Exact arithmetic, unit conversion, and Soyster robust LP (`rheo-read`).
-pub(crate) struct MathLpPlugin;
+/// Basic prompt/response math: exact arithmetic and unit conversion.
+pub(crate) struct CalcPlugin;
 
-impl CliPlugin for MathLpPlugin {
+impl CliPlugin for CalcPlugin {
     fn name(&self) -> &'static str {
-        "math-lp"
+        "calc"
     }
 
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
-        match rheo_lp::answer(ctx.question, None) {
-            Answer::Calculated(calc) => Some(PreOutput {
+        match plugin_calc::parse(ctx.question) {
+            Ok(Some(calc)) => Some(PreOutput {
                 text: format!("= {}\n{}", calc.exact, calc.proof),
                 json: Json::object(vec![
                     ("status", Json::string("answer")),
@@ -179,6 +179,30 @@ impl CliPlugin for MathLpPlugin {
                 .render(),
                 exit: 0,
             }),
+            Ok(None) => None,
+            Err(reason) => Some(PreOutput {
+                text: format!("refused: {reason}"),
+                json: Json::object(vec![
+                    ("status", Json::string("refused")),
+                    ("reason", Json::string(&reason)),
+                ])
+                .render(),
+                exit: 1,
+            }),
+        }
+    }
+}
+
+/// Soyster robust LP (`plugin-lp`).
+pub(crate) struct MathLpPlugin;
+
+impl CliPlugin for MathLpPlugin {
+    fn name(&self) -> &'static str {
+        "math-lp"
+    }
+
+    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
+        match plugin_lp::answer(ctx.question, None) {
             Answer::Solved {
                 solution,
                 citations,
@@ -231,8 +255,8 @@ impl CliPlugin for MathLpPlugin {
                         (
                             "sense",
                             Json::string(match solution.sense {
-                                rheo_lp::Sense::Maximize => "maximize",
-                                rheo_lp::Sense::Minimize => "minimize",
+                                plugin_lp::Sense::Maximize => "maximize",
+                                plugin_lp::Sense::Minimize => "minimize",
                             }),
                         ),
                         ("objective_label", Json::string(&solution.objective_label)),

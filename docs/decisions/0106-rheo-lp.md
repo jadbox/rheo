@@ -1,6 +1,7 @@
 # 0106 — `rheo-lp`: a real math plugin library
 
 **Status:** Accepted (2026-11-23, measured).
+**Update (2026-11-23):** basic arithmetic/unit calculation moved to `plugin-calc` (`0107`), registered before `math-lp`.
 **Context:** Prompt arithmetic, units, and robust LP were implemented inside
 `rheo-read` (`query::optimize_reply` / `calculation_reply`). The CLI `math-lp`
 plugin was a presence marker used only to pass `--no-math-lp` to the reader,

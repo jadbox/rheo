@@ -46,6 +46,13 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.16 `plugin-calc` before `plugin-lp` (`0107`)
+
+Basic arithmetic/unit conversion is `plugin-calc`, registered before the LP
+plugin; `plugin-lp` is LP-only. `rheo plugins` is `calc, math-lp, agent`.
+
+- [x] `plugin-calc`, `CalcPlugin`, split `plugin-lp`, CLI/reader wiring, tests.
+
 ## P1.15 `rheo-lp` math library (`0106`)
 
 Prompt arithmetic, units, and LP are one neutral library (`rheo-lp`), with the
