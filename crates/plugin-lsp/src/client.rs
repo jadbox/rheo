@@ -7,10 +7,12 @@
 use crate::json::Value;
 use crate::text::{FileEdit, Position, Range, TextEdit, text_at};
 use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,10 +51,12 @@ impl Symbol {
         }
         let detail = self.detail.as_ref()?;
         let rest = detail
-            .strip_prefix("pub fn")
-            .or_else(|| detail.strip_prefix("fn"))
+            .strip_prefix("pub async fn")
+            .or_else(|| detail.strip_prefix("pub unsafe fn"))
             .or_else(|| detail.strip_prefix("async fn"))
-            .or_else(|| detail.strip_prefix("unsafe fn"));
+            .or_else(|| detail.strip_prefix("unsafe fn"))
+            .or_else(|| detail.strip_prefix("pub fn"))
+            .or_else(|| detail.strip_prefix("fn"));
         match rest {
             Some(rest) => Some(format!("fn {}{rest}", self.name)),
             None => Some(detail.clone()),
@@ -123,6 +127,8 @@ pub struct Session {
     ready_timeout: Duration,
     indexed: bool,
     last_progress: Instant,
+    /// Last lines of server stderr, included in hard-failure errors.
+    stderr: Arc<Mutex<VecDeque<String>>>,
 }
 
 impl Session {
@@ -137,13 +143,26 @@ impl Session {
             .current_dir(&root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| {
                 format!("could not start `{bin}`: {error} (install rust-analyzer or set RHEO_RUST_ANALYZER)")
             })?;
         let stdin = child.stdin.take().ok_or("rust-analyzer stdin")?;
         let stdout = child.stdout.take().ok_or("rust-analyzer stdout")?;
+        let stderr = child.stderr.take().ok_or("rust-analyzer stderr")?;
+        let stderr_tail = Arc::new(Mutex::new(VecDeque::new()));
+        let tail = Arc::clone(&stderr_tail);
+        thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().map_while(Result::ok) {
+                let mut tail = tail.lock().expect("stderr tail");
+                if tail.len() == 40 {
+                    tail.pop_front();
+                }
+                tail.push_back(line);
+            }
+        });
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
@@ -164,9 +183,13 @@ impl Session {
             ready_timeout: duration_env("RHEO_LSP_READY_MS", 120_000),
             indexed: false,
             last_progress: Instant::now(),
+            stderr: stderr_tail,
         };
-        session.initialize(&root)?;
-        session.wait_ready()?;
+        if let Err(error) = session.initialize(&root).and_then(|_| session.wait_ready()) {
+            let _ = session.child.kill();
+            let _ = session.child.wait();
+            return Err(error);
+        }
         Ok(session)
     }
 
@@ -235,6 +258,9 @@ impl Session {
     /// Wait for the indexing progress token to settle, so workspace queries see
     /// the whole crate graph.
     fn wait_ready(&mut self) -> Result<(), String> {
+        if self.ready_timeout.is_zero() {
+            return Ok(());
+        }
         let deadline = Instant::now() + self.ready_timeout;
         loop {
             let now = Instant::now();
@@ -243,8 +269,14 @@ impl Session {
                 return Ok(());
             }
             if now >= deadline {
+                let tail = self.stderr_tail();
+                let detail = if tail.is_empty() {
+                    String::new()
+                } else {
+                    format!("\nserver stderr:\n{tail}")
+                };
                 return Err(format!(
-                    "rust-analyzer did not finish indexing within {}s",
+                    "rust-analyzer did not finish indexing within {}s{detail}",
                     self.ready_timeout.as_secs()
                 ));
             }
@@ -278,9 +310,10 @@ impl Session {
                 Value::object(vec![("uri", Value::String(uri))]),
             )]),
         )?;
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let mut symbols = Vec::new();
-        flatten_document_symbols(&result, path, None, &mut symbols)?;
-        symbols.retain(|symbol| symbol.file == path);
+        flatten_document_symbols(&result, &canonical, None, &mut symbols)?;
+        symbols.retain(|symbol| symbol.file == canonical);
         Ok(symbols)
     }
 
@@ -402,6 +435,25 @@ impl Session {
         }
     }
 
+    fn stderr_tail(&self) -> String {
+        let tail = self.stderr.lock().expect("stderr tail");
+        let start = tail.len().saturating_sub(8);
+        tail.iter()
+            .skip(start)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn hard_failure(&self, message: String) -> (i64, String) {
+        let tail = self.stderr_tail();
+        if tail.is_empty() {
+            (-32000, message)
+        } else {
+            (-32000, format!("{message}\nserver stderr:\n{tail}"))
+        }
+    }
+
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         // rust-analyzer answers `-32801 content modified` while its loader is
         // still applying a disk change. It is a cancellation, not a refusal:
@@ -464,13 +516,13 @@ impl Session {
                 }
                 Ok(Message::Notification { method, params }) => self.record(&method, &params),
                 Ok(Message::Closed) => {
-                    return Err((-32000, "rust-analyzer exited".to_string()));
+                    return Err(self.hard_failure("rust-analyzer exited".to_string()));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err((-32000, format!("timed out on `{method}`")));
+                    return Err(self.hard_failure(format!("timed out on `{method}`")));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err((-32000, "rust-analyzer connection closed".to_string()));
+                    return Err(self.hard_failure("rust-analyzer connection closed".to_string()));
                 }
             }
         }
@@ -606,6 +658,8 @@ impl Drop for Session {
     }
 }
 
+const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
 fn read_message(reader: &mut BufReader<impl Read>) -> Option<Message> {
     let mut length = None;
     loop {
@@ -624,6 +678,9 @@ fn read_message(reader: &mut BufReader<impl Read>) -> Option<Message> {
         }
     }
     let length = length?;
+    if length > MAX_MESSAGE_BYTES {
+        return None;
+    }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).ok()?;
     let text = String::from_utf8(body).ok()?;
@@ -773,14 +830,15 @@ fn flatten_document_symbols(
             });
             continue;
         }
-        let selection = item
-            .get("selectionRange")
-            .or_else(|| item.get("range"))
-            .ok_or("document symbol without a range")?;
-        let range = parse_range(Some(selection))?;
-        let full = item.get("range").map(|range| parse_range(Some(range)));
-        let end_line = full
-            .transpose()?
+        let Some(selection) = item.get("selectionRange").or_else(|| item.get("range")) else {
+            continue;
+        };
+        let Ok(range) = parse_range(Some(selection)) else {
+            continue;
+        };
+        let end_line = item
+            .get("range")
+            .and_then(|value| parse_range(Some(value)).ok())
             .map(|range| range.end.line)
             .unwrap_or(range.end.line);
         out.push(Symbol {
@@ -850,15 +908,8 @@ pub(crate) fn parse_workspace_edit(value: &Value) -> Result<Vec<FileEdit>, Strin
         return Err("rust-analyzer returned no edit for this rename".to_string());
     }
     let mut by_file: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-    if let Some(changes) = value.get("changes").and_then(Value::as_object) {
-        for (uri, edits) in changes {
-            let path = uri_path(uri)?;
-            by_file
-                .entry(path)
-                .or_default()
-                .extend(parse_text_edits(edits)?);
-        }
-    }
+    // The specification lets a server return `changes` or `documentChanges`.
+    // When a versioned `documentChanges` is present it is authoritative.
     if let Some(document_changes) = value.get("documentChanges").and_then(Value::as_array) {
         for change in document_changes {
             if let Some(kind) = change.get("kind").and_then(Value::as_str) {
@@ -880,13 +931,37 @@ pub(crate) fn parse_workspace_edit(value: &Value) -> Result<Vec<FileEdit>, Strin
                 .or_default()
                 .extend(parse_text_edits(edits)?);
         }
+    } else if let Some(changes) = value.get("changes").and_then(Value::as_object) {
+        for (uri, edits) in changes {
+            let path = uri_path(uri)?;
+            by_file
+                .entry(path)
+                .or_default()
+                .extend(parse_text_edits(edits)?);
+        }
     }
     if by_file.is_empty() {
         return Err("rust-analyzer returned an empty edit".to_string());
     }
     by_file
         .into_iter()
-        .map(|(path, edits)| file_edit(&path, edits))
+        .map(|(path, edits)| {
+            // Identical edits are redundant; overlapping ones remain an error.
+            let mut seen = std::collections::BTreeSet::new();
+            let edits: Vec<TextEdit> = edits
+                .into_iter()
+                .filter(|edit| {
+                    seen.insert((
+                        edit.range.start.line,
+                        edit.range.start.character,
+                        edit.range.end.line,
+                        edit.range.end.character,
+                        edit.new_text.clone(),
+                    ))
+                })
+                .collect();
+            file_edit(&path, edits)
+        })
         .collect()
 }
 
@@ -908,19 +983,31 @@ fn parse_text_edits(value: &Value) -> Result<Vec<TextEdit>, String> {
         .collect()
 }
 
+fn parse_position(value: &Value) -> Result<Position, String> {
+    let line = value
+        .get("line")
+        .and_then(Value::as_i64)
+        .ok_or("position without line")?;
+    let character = value
+        .get("character")
+        .and_then(Value::as_i64)
+        .ok_or("position without character")?;
+    if line < 0 || character < 0 {
+        return Err("negative position".to_string());
+    }
+    Ok(Position {
+        line: line as u32,
+        character: character as u32,
+    })
+}
+
 fn parse_range(value: Option<&Value>) -> Result<Range, String> {
     let value = value.ok_or("range is missing")?;
     let start = value.get("start").ok_or("range without start")?;
     let end = value.get("end").ok_or("range without end")?;
     Ok(Range {
-        start: Position {
-            line: start.get("line").and_then(Value::as_i64).unwrap_or(0) as u32,
-            character: start.get("character").and_then(Value::as_i64).unwrap_or(0) as u32,
-        },
-        end: Position {
-            line: end.get("line").and_then(Value::as_i64).unwrap_or(0) as u32,
-            character: end.get("character").and_then(Value::as_i64).unwrap_or(0) as u32,
-        },
+        start: parse_position(start)?,
+        end: parse_position(end)?,
     })
 }
 
@@ -929,7 +1016,8 @@ fn file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let mut previews = Vec::with_capacity(edits.len());
     for edit in &edits {
-        let old = text_at(&text, &edit.range).unwrap_or("");
+        let old =
+            text_at(&text, &edit.range).map_err(|error| format!("{}: {error}", path.display()))?;
         previews.push((
             edit.range.start.line + 1,
             old.to_string(),
@@ -997,6 +1085,98 @@ fn duration_env(key: &str, default_ms: u64) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tmpagent")
+            .join(format!("lsp-client-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir
+    }
+
+    #[test]
+    fn parses_plaintext_hover_signature_and_docs() {
+        let payload =
+            Value::parse(r#"{"contents":"livedemo\n\npub fn add(a: i32) -> i32\n\nAdd."}"#)
+                .expect("json");
+        let hover = parse_hover(&payload).expect("hover");
+        assert_eq!(
+            hover.signature.as_deref(),
+            Some("pub fn add(a: i32) -> i32")
+        );
+        assert_eq!(hover.docs.as_deref(), Some("Add."));
+    }
+
+    #[test]
+    fn rejects_an_oversized_message() {
+        let frame = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE_BYTES + 1);
+        let mut reader = BufReader::new(frame.as_bytes());
+        assert!(read_message(&mut reader).is_none());
+    }
+
+    #[test]
+    fn document_changes_win_and_duplicates_are_removed() {
+        let root = scratch("workspace-edit");
+        let file = root.join("lib.rs");
+        std::fs::write(&file, "pub fn add() {}\n").expect("lib");
+        let uri = file_uri(&file).expect("uri");
+        let edit = |new: &str| {
+            Value::object(vec![
+                (
+                    "range",
+                    Value::object(vec![
+                        (
+                            "start",
+                            Value::object(vec![
+                                ("line", Value::number(0)),
+                                ("character", Value::number(7)),
+                            ]),
+                        ),
+                        (
+                            "end",
+                            Value::object(vec![
+                                ("line", Value::number(0)),
+                                ("character", Value::number(10)),
+                            ]),
+                        ),
+                    ]),
+                ),
+                ("newText", Value::String(new.to_string())),
+            ])
+        };
+        let payload = Value::object(vec![
+            (
+                "changes",
+                Value::Object(BTreeMap::from([(
+                    uri.clone(),
+                    Value::Array(vec![edit("wrong")]),
+                )])),
+            ),
+            (
+                "documentChanges",
+                Value::Array(vec![Value::object(vec![
+                    (
+                        "textDocument",
+                        Value::object(vec![("uri", Value::String(uri)), ("version", Value::Null)]),
+                    ),
+                    ("edits", Value::Array(vec![edit("sum"), edit("sum")])),
+                ])]),
+            ),
+        ]);
+        let files = parse_workspace_edit(&payload).expect("edit");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].edits.len(), 1);
+        assert_eq!(files[0].edits[0].new_text, "sum");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_position_requires_both_coordinates() {
+        let value =
+            Value::parse(r#"{"start":{"line":1},"end":{"line":1,"character":2}}"#).expect("json");
+        assert!(parse_range(Some(&value)).is_err());
+    }
 
     #[test]
     fn parses_hover_signature_and_docs() {

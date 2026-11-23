@@ -1930,7 +1930,7 @@ The planner is a clause compiler, not a language model (decision `0112`):
    owns a rust-analyzer session and a `Symbol` model carrying kind, container,
    file, line span, signature, and doc comment. `list`/`describe` expose the
    inputs, output, and docs; `rename` and `format` return workspace edits that
-   apply atomically inside the root. The host composes shell, edit, and report
+   are staged and renamed into place, only inside the root. The host composes shell, edit, and report
    steps in prompt order, so an edit can be followed by `cargo check`; the LSP
    crate does not depend on the bash crate.
 8. **Filename targets are operands, not documents.** A recognized action never

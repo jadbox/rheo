@@ -21,6 +21,7 @@ impl Value {
         let mut parser = Parser {
             bytes: text.as_bytes(),
             at: 0,
+            depth: 0,
         };
         let value = parser.value()?;
         parser.whitespace();
@@ -163,9 +164,12 @@ fn write_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
+const MAX_DEPTH: usize = 128;
+
 struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -176,6 +180,9 @@ impl Parser<'_> {
     }
 
     fn value(&mut self) -> Result<Value, String> {
+        if self.depth > MAX_DEPTH {
+            return Err("json nesting is too deep".to_string());
+        }
         self.whitespace();
         let byte = *self
             .bytes
@@ -195,8 +202,18 @@ impl Parser<'_> {
                 Ok(Value::Bool(false))
             }
             b'"' => Ok(Value::String(self.string()?)),
-            b'[' => self.array(),
-            b'{' => self.object(),
+            b'[' => {
+                self.depth += 1;
+                let value = self.array();
+                self.depth -= 1;
+                value
+            }
+            b'{' => {
+                self.depth += 1;
+                let value = self.object();
+                self.depth -= 1;
+                value
+            }
             b'-' | b'0'..=b'9' => self.number(),
             other => Err(format!(
                 "unexpected byte `{}` at {}",
@@ -434,5 +451,11 @@ mod tests {
     #[test]
     fn rejects_trailing_bytes() {
         assert!(Value::parse("{} x").is_err());
+    }
+
+    #[test]
+    fn rejects_deep_nesting() {
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        assert!(Value::parse(&deep).is_err());
     }
 }

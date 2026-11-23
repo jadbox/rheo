@@ -526,6 +526,17 @@ fn rust_analyzer_available() -> bool {
         .unwrap_or(false)
 }
 
+fn require_rust_analyzer() -> bool {
+    if rust_analyzer_available() {
+        return true;
+    }
+    if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+        panic!("RHEO_REQUIRE_INPUTS is set but rust-analyzer is not installed");
+    }
+    eprintln!("skip: rust-analyzer not installed");
+    false
+}
+
 fn rust_project(name: &str) -> PathBuf {
     let dir = root()
         .join("tmpagent")
@@ -552,8 +563,7 @@ fn rust_project(name: &str) -> PathBuf {
 
 #[test]
 fn agent_lsp_reads_signatures_and_docs() {
-    if !rust_analyzer_available() {
-        eprintln!("skip: rust-analyzer not installed");
+    if !require_rust_analyzer() {
         return;
     }
     let dir = rust_project("read");
@@ -580,13 +590,25 @@ fn agent_lsp_reads_signatures_and_docs() {
     assert_eq!(describe.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("signature: pub fn add"), "{stdout}");
     assert!(stdout.contains("docs: Add two numbers."), "{stdout}");
+
+    let json = Command::new(binary())
+        .args(["-p", "list functions in src/lib.rs", "--json", "--root"])
+        .arg(&dir)
+        .output()
+        .expect("lsp json");
+    let stdout = String::from_utf8_lossy(&json.stdout);
+    assert_eq!(json.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"kind\":\"report\""), "{stdout}");
+    assert!(
+        stdout.contains("pub fn add(left: i32, right: i32) -> i32"),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn agent_lsp_renames_and_compiles() {
-    if !rust_analyzer_available() {
-        eprintln!("skip: rust-analyzer not installed");
+    if !require_rust_analyzer() {
         return;
     }
     let dir = rust_project("rename");

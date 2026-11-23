@@ -16,7 +16,9 @@ should consume it rather than parse Rust by hand.
    completes `initialize`/`initialized`, waits for the `cachePriming` progress
    token to settle, and shuts down with `shutdown`/`exit`. Transient
    `-32801 content modified` answers are retried; they are cancellations, not
-   refusals.
+   refusals. A failed handshake kills the child, an oversized frame refuses,
+   and the last server stderr lines are attached to hard failures. A zero
+   `RHEO_LSP_READY_MS` skips the index wait.
 3. **The planner sees signatures and docs.** `Symbol` carries kind, container,
    file, line span, `detail`, `signature`, and `docs`. `document/*` supplies the
    detail; `textDocument/hover` supplies the full signature and doc comment.
@@ -26,9 +28,14 @@ should consume it rather than parse Rust by hand.
    signature, not a guessed line.
 4. **Edits are workspace edits, not text guesses.**
    `textDocument/rename` returns a `WorkspaceEdit` (changes or documentChanges);
-   `textDocument/formatting` returns text edits. Positions are UTF-16 columns
-   converted to byte offsets. Edits apply from the end, atomically, and only
-   inside the workspace root. Resource operations refuse.
+   `documentChanges` is authoritative when both appear. `textDocument/formatting`
+   returns text edits. Positions are UTF-16 columns converted to byte offsets,
+   and both coordinates are required. Identical edits are removed; overlapping
+   ones refuse. Edits apply from the end, only inside the workspace root, and
+   all updated files are computed and staged before any rename, so a bad range
+   or a missing file leaves the workspace untouched; a rename failure can still
+   leave earlier files committed. Resource operations
+   refuse.
 5. **The host composes plan kinds in prompt order.** A plan step is
    `Shell`, `Edit`, or `Report`. The `lsp` plugin splits the prompt with the
    bash clause splitter; LSP clauses become edits/reports, the rest go to one
@@ -41,10 +48,11 @@ should consume it rather than parse Rust by hand.
 7. **The sandbox exposes the toolchain.** `RUSTUP_HOME`/`CARGO_HOME` are
    propagated from the host so `cargo check` works while `HOME` is the
    workspace.
-8. **The clause fragment is small and deterministic.** `list functions in
+8. **The clause fragment is small and deterministic.** `list [all] functions in
    <file>`, `describe <name>`, `where is <name> defined`, `rename <old> to
-   <new> [in <file>]`, `format <file>`. Unknown code requests refuse; they do
-   not become shell guesses.
+   <new> [in <file>]`, `format <file>`. Parsers preserve the case of identifiers
+   and paths, accept `the file` and `as`, and split detection on `,`/`;`/
+   `then`/`and`. Unknown code requests refuse; they do not become shell guesses.
 
 ## Measurement
 
@@ -55,11 +63,13 @@ should consume it rather than parse Rust by hand.
 | `rename add to sum in src/lib.rs` | 3 edits in `lib.rs` (definition, method call, test) and 2 in `main.rs` (use, call); basis is the signature |
 | mixed `rename ... and then run cargo check` | 5 edits applied, `cargo check` exit 0, `edited src/lib.rs: 3 edits`, `edited src/main.rs: 2 edits` |
 | `format src/lib.rs` | one-liner expanded to rustfmt form; 10 edits, idempotent on a formatted file |
-| `crates/plugin-lsp` tests | 13 unit + 1 live rust-analyzer test |
+| `crates/plugin-lsp` tests | 19 unit + 2 live rust-analyzer tests (rename, format) |
 | `cargo test --test cli` | 33 passed, including signature/docs and rename+compile |
 
-The live test writes `tmpagent/lsp-live-<pid>-*`, renames across `lib.rs` and
-`main.rs`, applies the edits, and runs `cargo check`; it removes the project.
+The live tests write `tmpagent/lsp-live-<pid>-*`, rename across `lib.rs` and
+`main.rs`, apply the edits, run `cargo check`, and format an unformatted file;
+they remove the project. The live and CLI tests skip when rust-analyzer is
+absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
 
 ## Boundary
 

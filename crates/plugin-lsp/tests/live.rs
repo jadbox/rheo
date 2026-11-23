@@ -14,6 +14,19 @@ fn rust_analyzer_available() -> bool {
         .unwrap_or(false)
 }
 
+/// Skip when the server is absent; a strict gate (`RHEO_REQUIRE_INPUTS=1`)
+/// turns that skip into a failure, matching the corpus tests.
+fn require_rust_analyzer() -> bool {
+    if rust_analyzer_available() {
+        return true;
+    }
+    if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+        panic!("RHEO_REQUIRE_INPUTS is set but rust-analyzer is not installed");
+    }
+    eprintln!("skip: rust-analyzer not installed");
+    false
+}
+
 fn project(name: &str) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tmpagent")
@@ -40,8 +53,7 @@ fn project(name: &str) -> PathBuf {
 
 #[test]
 fn live_rust_analyzer_symbols_and_rename() {
-    if !rust_analyzer_available() {
-        eprintln!("skip: rust-analyzer not installed");
+    if !require_rust_analyzer() {
         return;
     }
     let root = project("rename").canonicalize().expect("canonical root");
@@ -50,18 +62,6 @@ fn live_rust_analyzer_symbols_and_rename() {
 
     let symbols = session.document_symbols(&lib).expect("symbols");
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
-    eprintln!(
-        "symbols: {:?}",
-        symbols
-            .iter()
-            .map(|symbol| (
-                symbol.name.as_str(),
-                symbol.kind,
-                symbol.container.as_deref(),
-                symbol.line
-            ))
-            .collect::<Vec<_>>()
-    );
     assert!(names.contains(&"add"), "{names:?}");
     assert!(names.contains(&"subtract"), "{names:?}");
 
@@ -100,22 +100,11 @@ fn live_rust_analyzer_symbols_and_rename() {
         "{:?}",
         hover.docs
     );
-    eprintln!(
-        "chosen {} kind={} at {}:{}",
-        add.name, add.kind, add.line, add.character
-    );
     let position = Position {
         line: add.line,
         character: add.character,
     };
     let edits = session.rename(&lib, position, "sum").expect("rename edits");
-    eprintln!(
-        "edits: {:?}",
-        edits
-            .iter()
-            .map(|file| (file.path.display().to_string(), file.previews.clone()))
-            .collect::<Vec<_>>()
-    );
     assert!(edits.iter().any(|file| file.path == lib));
     session.shutdown();
 
@@ -125,7 +114,8 @@ fn live_rust_analyzer_symbols_and_rename() {
         basis: None,
     };
     let applied = plugin_lsp::apply(&root, &step).expect("apply");
-    eprintln!("applied {} edits", applied.edits);
+    assert!(applied.edits >= 3, "{:?}", applied);
+    assert!(applied.files.len() >= 2, "{:?}", applied);
     let text = std::fs::read_to_string(&lib).expect("lib");
     assert!(text.contains("pub fn sum("), "{text}");
     assert!(!text.contains("pub fn add(left"), "{text}");
@@ -138,5 +128,31 @@ fn live_rust_analyzer_symbols_and_rename() {
         .status()
         .expect("cargo check");
     assert!(status.success());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn live_rust_analyzer_format_applies() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("format").canonicalize().expect("canonical root");
+    let lib = root.join("src/lib.rs");
+    std::fs::write(&lib, "pub fn add(a:i32,b:i32)->i32{a+b}\n").expect("compact lib");
+    let mut session = Session::open(&root).expect("session");
+    let files = session.format(&lib).expect("format edits");
+    session.shutdown();
+    assert!(!files.is_empty(), "rustfmt returned no edits");
+    let step = plugin_lsp::EditStep {
+        title: "format".to_string(),
+        files,
+        basis: None,
+    };
+    plugin_lsp::apply(&root, &step).expect("apply format");
+    let text = std::fs::read_to_string(&lib).expect("lib");
+    assert!(
+        text.contains("pub fn add(a: i32, b: i32) -> i32 {"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
