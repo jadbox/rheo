@@ -334,6 +334,7 @@ rheo-llm plan / fold                   action planning, fold view
 
 # Live agent mode (prints `approve running: ...` and prompts [y/N] before bwrap execution)
 ./rheo --agent -p 'using bash.pdf create a folder called test and create a file named hello.txt with the text "world"'
+./rheo --agent -p 'run ls sorted by name'   # falls back to `ls --help` / `man ls` when needed
 
 # Global library (~/.config/rheo-llm/library): add once, ask/suggest without naming a file
 ./rheo add bash.pdf

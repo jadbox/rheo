@@ -1,0 +1,416 @@
+//! Read-only `--help` / `man` lookup for Linux commands on `PATH`.
+//!
+//! Used only as a grounded fallback when no book attests a command's options
+//! (in `--suggest` / `HowTo` or `--agent` command planning). Never executes
+//! arbitrary user input: only invokes `<cmd> --help` or `man -P cat <cmd>` for
+//! a validated binary name on `PATH`.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Debug, Clone)]
+pub(crate) struct OptionEntry {
+    pub(crate) short: Option<String>,
+    pub(crate) long: Option<String>,
+    pub(crate) value_hint: Option<String>,
+    pub(crate) text: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct HelpDoc {
+    pub(crate) command: String,
+    pub(crate) source: String,
+    pub(crate) options: Vec<OptionEntry>,
+}
+
+/// Find an executable on `PATH` without invoking a shell.
+pub(crate) fn resolve_on_path(cmd: &str) -> Option<PathBuf> {
+    if cmd.is_empty()
+        || cmd.len() > 40
+        || !cmd
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return None;
+    }
+    let path_env = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_env) {
+        let candidate = dir.join(cmd);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Fetch `<cmd> --help` (preferred, structured) or `man -P cat <cmd>`.
+pub(crate) fn fetch(cmd: &str) -> Option<HelpDoc> {
+    let bin = resolve_on_path(cmd)?;
+    if let Some(raw) = run_probe(&bin, &["--help"]) {
+        let options = parse_options(&raw);
+        if !options.is_empty() || !raw.trim().is_empty() {
+            return Some(HelpDoc {
+                command: cmd.to_string(),
+                source: format!("{cmd} --help"),
+                options,
+            });
+        }
+    }
+    if let Some(man_bin) = resolve_on_path("man")
+        && let Some(raw) = run_probe(&man_bin, &["-P", "cat", cmd])
+    {
+        let options = parse_options(&raw);
+        return Some(HelpDoc {
+            command: cmd.to_string(),
+            source: format!("man {cmd}"),
+            options,
+        });
+    }
+    None
+}
+
+fn run_probe(bin: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new(bin)
+        .args(args)
+        .env("LC_ALL", "C")
+        .env("NO_COLOR", "1")
+        .env("TERM", "dumb")
+        .env("MANWIDTH", "80")
+        .output()
+        .ok()?;
+    let combined = if !output.stdout.is_empty() {
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    } else if !output.stderr.is_empty() {
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    } else {
+        return None;
+    };
+    let clean = strip_escapes(&combined);
+    (!clean.trim().is_empty()).then_some(clean)
+}
+
+/// Strip ANSI CSI, OSC-8 hyperlinks, and man backspace-overstrike sequences.
+pub(crate) fn strip_escapes(input: &str) -> String {
+    let mut no_bs = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch == '\x08' {
+            no_bs.pop();
+        } else {
+            no_bs.push(ch);
+        }
+    }
+    let mut out = String::with_capacity(no_bs.len());
+    let bytes = no_bs.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+                i += 2;
+                while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+                continue;
+            }
+            if i + 1 < bytes.len() && bytes[i + 1] == b']' {
+                i += 2;
+                while i < bytes.len() {
+                    if bytes[i] == 0x07 {
+                        i += 1;
+                        break;
+                    }
+                    if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        let ch = no_bs[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+type OptionBuilder = (Option<String>, Option<String>, Option<String>, Vec<String>);
+
+fn parse_options(text: &str) -> Vec<OptionEntry> {
+    let mut entries = Vec::new();
+    let mut current: Option<OptionBuilder> = None;
+
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if let Some((short, long, val, lines)) = current.take() {
+                entries.push(OptionEntry {
+                    short,
+                    long,
+                    value_hint: val,
+                    text: lines.join(" "),
+                });
+            }
+            continue;
+        }
+        if is_option_start(trimmed) {
+            if let Some((short, long, val, lines)) = current.take() {
+                entries.push(OptionEntry {
+                    short,
+                    long,
+                    value_hint: val,
+                    text: lines.join(" "),
+                });
+            }
+            let (short, long, val) = parse_option_header(trimmed);
+            current = Some((short, long, val, vec![trimmed.to_string()]));
+        } else if let Some((_, _, _, ref mut lines)) = current {
+            if raw_line.starts_with(' ') || raw_line.starts_with('\t') {
+                lines.push(trimmed.to_string());
+            } else if let Some((short, long, val, lines)) = current.take() {
+                entries.push(OptionEntry {
+                    short,
+                    long,
+                    value_hint: val,
+                    text: lines.join(" "),
+                });
+            }
+        }
+    }
+    if let Some((short, long, val, lines)) = current.take() {
+        entries.push(OptionEntry {
+            short,
+            long,
+            value_hint: val,
+            text: lines.join(" "),
+        });
+    }
+    entries
+}
+
+fn is_option_start(trimmed: &str) -> bool {
+    if !trimmed.starts_with('-') {
+        return false;
+    }
+    let second = trimmed.chars().nth(1);
+    second.is_some_and(|c| c == '-' || c.is_ascii_alphanumeric()) && !trimmed.starts_with("---")
+}
+
+fn parse_option_header(trimmed: &str) -> (Option<String>, Option<String>, Option<String>) {
+    let mut short = None;
+    let mut long = None;
+    let mut value_hint = None;
+
+    // Header tokens before the first multi-space gap (or all tokens if comma-separated).
+    let header_part = trimmed.split("  ").next().unwrap_or(trimmed);
+    for raw_tok in header_part.split([',', ' ']) {
+        let tok = raw_tok.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        if tok.starts_with("--") {
+            let (flag, val) = match tok.split_once('=') {
+                Some((f, v)) => (f, Some(v.trim_matches(['[', ']']).to_string())),
+                None => (tok, None),
+            };
+            if flag.len() > 2 {
+                long.get_or_insert_with(|| flag.to_string());
+                if let Some(v) = val {
+                    value_hint.get_or_insert(v);
+                }
+            }
+        } else if tok.starts_with('-') && tok.len() == 2 {
+            short.get_or_insert_with(|| tok.to_string());
+        }
+    }
+    (short, long, value_hint)
+}
+
+/// Match option entries against a natural-language modifier or question.
+/// Returns `(selected_flag, basis_line)` pairs.
+pub(crate) fn match_options(doc: &HelpDoc, query: &str) -> Vec<(String, String)> {
+    let q_tokens: Vec<String> = content_tokens(query)
+        .into_iter()
+        .filter(|t| t != &doc.command)
+        .collect();
+    if q_tokens.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(usize, String, String)> = Vec::new();
+    for opt in &doc.options {
+        let low = opt.text.to_ascii_lowercase();
+        let opt_tokens: BTreeSet<String> = low
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| s.len() >= 2)
+            .map(str::to_string)
+            .collect();
+        let mut hits = 0usize;
+        for tok in &q_tokens {
+            if opt_tokens.contains(tok)
+                || (tok == "sorted" && opt_tokens.contains("sort"))
+                || (tok == "hidden" && opt_tokens.contains("all"))
+            {
+                hits += 1;
+            }
+        }
+        if hits < q_tokens.len() {
+            continue;
+        }
+        // An option that requires `=VALUE` (`--sort=WORD`) can only be emitted
+        // when one of its documented choices appears in the query.
+        if let (Some(long), Some(hint)) = (&opt.long, &opt.value_hint) {
+            if hint == "WORD" || hint == "WHEN" || hint == "STYLE" {
+                let mut bound = None;
+                for tok in &q_tokens {
+                    if opt_tokens.contains(tok)
+                        && !matches!(tok.as_str(), "sort" | "sorted" | "order" | "by" | "format")
+                    {
+                        bound = Some(format!("{long}={tok}"));
+                        break;
+                    }
+                }
+                if let Some(flag) = bound {
+                    scored.push((hits + 2, flag, opt.text.clone()));
+                }
+            }
+            continue;
+        }
+        let flag = opt
+            .long
+            .clone()
+            .or_else(|| opt.short.clone())
+            .unwrap_or_default();
+        if !flag.is_empty() {
+            scored.push((hits, flag, opt.text.clone()));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (_, flag, text) in scored {
+        if seen.insert(flag.clone()) {
+            out.push((flag, text));
+        }
+    }
+    out
+}
+
+/// Find a Linux command name mentioned in a question (`sort ls by name`,
+/// `use grep to ...`, `ls sorted by size`).
+pub(crate) fn detect_command(question: &str) -> Option<String> {
+    const NON_COMMANDS: &[&str] = &[
+        "how",
+        "do",
+        "i",
+        "can",
+        "to",
+        "in",
+        "by",
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "with",
+        "for",
+        "of",
+        "on",
+        "at",
+        "is",
+        "are",
+        "was",
+        "were",
+        "use",
+        "using",
+        "run",
+        "what",
+        "which",
+        "file",
+        "files",
+        "folder",
+        "directory",
+        "name",
+        "size",
+        "time",
+        "sort",
+        "sorted",
+        "order",
+        "create",
+        "make",
+        "change",
+        "current",
+        "text",
+        "bash",
+        "linux",
+        "shell",
+        "command",
+        "fly",
+        "mars",
+    ];
+    for raw in question.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_')) {
+        let tok = raw.to_ascii_lowercase();
+        if tok.len() >= 2
+            && !NON_COMMANDS.contains(&tok.as_str())
+            && resolve_on_path(&tok).is_some()
+        {
+            return Some(tok);
+        }
+    }
+    None
+}
+
+fn content_tokens(text: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "what", "who", "how", "do",
+        "does", "did", "can", "could", "should", "would", "use", "using", "run", "command", "bash",
+        "linux", "shell", "by", "in", "to", "on", "of", "a", "an",
+    ];
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for raw in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+        let tok = raw.to_ascii_lowercase();
+        if tok.len() >= 2 && !STOP.contains(&tok.as_str()) && seen.insert(tok.clone()) {
+            out.push(tok);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_osc8_and_ansi_from_help() {
+        let sample =
+            "\x1b]8;;https://example.com\x07\x1b[1m-S\x1b[0m\x1b]8;;\x07  sort by file size";
+        assert_eq!(strip_escapes(sample), "-S  sort by file size");
+    }
+
+    #[test]
+    fn parses_and_matches_sort_options() {
+        let raw = "\
+  -S                         sort by file size, largest first
+      --sort=WORD            change default 'name' sort to WORD:
+                               none (-U), size (-S), time (-t), name
+  -t                         sort by time, newest first
+  -r, --reverse              reverse order while sorting
+";
+        let doc = HelpDoc {
+            command: "ls".to_string(),
+            source: "ls --help".to_string(),
+            options: parse_options(raw),
+        };
+        let by_name = match_options(&doc, "sort by name");
+        assert_eq!(by_name[0].0, "--sort=name");
+        let by_size = match_options(&doc, "sort by size");
+        assert!(by_size.iter().any(|(f, _)| f == "--sort=size" || f == "-S"));
+        let by_time = match_options(&doc, "sort by time");
+        assert!(by_time.iter().any(|(f, _)| f == "--sort=time" || f == "-t"));
+        assert!(match_options(&doc, "sorted by unicorn").is_empty());
+    }
+}

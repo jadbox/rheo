@@ -384,6 +384,35 @@ fn agent_mode_requires_confirmation_and_verifies_effects() {
     assert_eq!(escaped.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&escaped.stderr).contains("escapes workspace root"));
 
+    // Command `--help`/`man` lookup: `run ls sorted by name` resolves `--sort=name`;
+    // an unattested modifier refuses.
+    let ls_ok = Command::new(binary())
+        .args(["--agent", "--yes", "--root"])
+        .arg(&dir)
+        .args(["-p", "run ls sorted by name"])
+        .output()
+        .expect("agent ls");
+    let ls_out = String::from_utf8_lossy(&ls_ok.stdout);
+    assert_eq!(ls_ok.status.code(), Some(0), "{ls_out}");
+    assert!(
+        ls_out.contains("approve running: ls --sort=name"),
+        "{ls_out}"
+    );
+    assert!(ls_out.contains("hello.txt"), "{ls_out}");
+
+    let ls_bad = Command::new(binary())
+        .args(["--agent", "--yes", "--root"])
+        .arg(&dir)
+        .args(["-p", "run ls sorted by unicorn"])
+        .output()
+        .expect("agent ls bad");
+    assert_eq!(ls_bad.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&ls_bad.stderr).contains("no attested flag"),
+        "{}",
+        String::from_utf8_lossy(&ls_bad.stderr)
+    );
+
     let _ = fs::remove_dir_all(&dir);
 }
 

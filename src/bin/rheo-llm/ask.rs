@@ -15,6 +15,7 @@ use rheo_reason::{evaluate, parse_program};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
@@ -1599,6 +1600,86 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         command.arg("--question").arg(question);
     }
     command.args(&rest);
+    let json = rest.iter().any(|arg| arg == "--json");
+    if let Some(q) = &question
+        && (asks_how_to(q) || suggest)
+        && let Some(cmd) = crate::cmd_help::detect_command(q)
+    {
+        let output = command
+            .output()
+            .map_err(|error| format!("rheo-read: {error}"))?;
+        let code = output.status.code().unwrap_or(3);
+        if code != 1 {
+            std::io::stdout()
+                .write_all(&output.stdout)
+                .map_err(|e| format!("stdout: {e}"))?;
+            std::io::stderr()
+                .write_all(&output.stderr)
+                .map_err(|e| format!("stderr: {e}"))?;
+            return Ok(code as u8);
+        }
+        if let Some(help) = crate::cmd_help::fetch(&cmd) {
+            let matches = crate::cmd_help::match_options(&help, q);
+            if !matches.is_empty() {
+                if json {
+                    let suggestions: Vec<Json> = matches
+                        .iter()
+                        .take(3)
+                        .map(|(flag, quote)| {
+                            Json::object(vec![
+                                ("kind", Json::string("template")),
+                                ("text", Json::string(format!("{cmd} {flag}"))),
+                                (
+                                    "reason",
+                                    Json::string(format!("attested in `{}`", help.source)),
+                                ),
+                                ("suggested_not_observed", Json::bool(true)),
+                                (
+                                    "basis",
+                                    Json::array(vec![Json::object(vec![
+                                        ("source", Json::string(&help.source)),
+                                        ("quote", Json::string(quote)),
+                                    ])]),
+                                ),
+                            ])
+                        })
+                        .collect();
+                    println!(
+                        "{}",
+                        Json::object(vec![
+                            ("question", Json::string(q)),
+                            ("status", Json::string("answer")),
+                            ("source", Json::string(&help.source)),
+                            ("suggestions", Json::array(suggestions)),
+                        ])
+                        .render()
+                    );
+                } else {
+                    println!("question: {q}");
+                    println!("source: {}", help.source);
+                    for (flag, quote) in matches.iter().take(3) {
+                        println!("  - {cmd} {flag} — \"{quote}\"");
+                    }
+                    println!("note: from `{}`, not observed in document", help.source);
+                    if suggest {
+                        println!("suggestions (suggested, not observed):");
+                        let (flag, quote) = &matches[0];
+                        println!("  - [template] {cmd} {flag}");
+                        println!("    reason: attested in `{}`", help.source);
+                        println!("    basis: {} — \"{quote}\"", help.source);
+                    }
+                }
+                return Ok(0);
+            }
+        }
+        std::io::stdout()
+            .write_all(&output.stdout)
+            .map_err(|e| format!("stdout: {e}"))?;
+        std::io::stderr()
+            .write_all(&output.stderr)
+            .map_err(|e| format!("stderr: {e}"))?;
+        return Ok(code as u8);
+    }
     let status = command
         .status()
         .map_err(|error| format!("rheo-read: {error}"))?;

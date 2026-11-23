@@ -2,7 +2,7 @@
 //! mandatory confirmation before execution, `bwrap` write containment, and
 //! postcondition verification.
 
-use crate::ask;
+use crate::{ask, cmd_help};
 use rheo_reason::json::Json;
 use std::io::{self, BufRead, Write};
 use std::path::{Component, Path, PathBuf};
@@ -18,7 +18,7 @@ enum Check {
 #[derive(Debug, Clone)]
 struct Step {
     command: String,
-    basis: Option<(usize, String)>,
+    basis: Option<(String, String)>,
     checks: Vec<Check>,
 }
 
@@ -153,8 +153,12 @@ pub(crate) fn agent_command(args: &[String]) -> Result<ExitCode, String> {
         println!("approve running: {script}");
         println!("  root: {}", root.display());
         for (i, step) in steps.iter().enumerate() {
-            if let Some((page, quote)) = &step.basis {
-                println!("  {}. basis: p{page} — \"{}\"", i + 1, compact_quote(quote));
+            if let Some((source, quote)) = &step.basis {
+                println!(
+                    "  {}. basis: {source} — \"{}\"",
+                    i + 1,
+                    compact_quote(quote)
+                );
             }
         }
     }
@@ -384,9 +388,70 @@ fn compile_clause(
         });
     }
 
+    // 4. Linux command with `--help` / `man` flag lookup:
+    //    `run ls sorted by name`, `list files sorted by size`, `run du human readable`
+    if let Some(step) = compile_command_help_clause(clause, &lower, doc)? {
+        return Ok(step);
+    }
+
     Err(format!(
-        "unsupported agent step `{clause}` (supports folder creation, file create/write/append, and cd)"
+        "unsupported agent step `{clause}` (supports folder creation, file create/write/append, cd, and `run <cmd> ...`)"
     ))
+}
+
+fn compile_command_help_clause(
+    raw: &str,
+    lower: &str,
+    doc: Option<&str>,
+) -> Result<Option<Step>, String> {
+    let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
+    let (cmd, rest_mod) = if let Some(prefix_len) = ["run ", "execute "]
+        .iter()
+        .find_map(|p| lower.starts_with(p).then_some(p.len()))
+    {
+        let after = trimmed[prefix_len..].trim();
+        let mut parts = after.splitn(2, char::is_whitespace);
+        let cmd = parts.next().unwrap_or("").trim();
+        let rest = parts.next().unwrap_or("").trim();
+        (cmd.to_ascii_lowercase(), rest.to_string())
+    } else if lower.starts_with("list files") || lower.starts_with("list directory") {
+        let rest = lower
+            .strip_prefix("list files")
+            .or_else(|| lower.strip_prefix("list directory"))
+            .unwrap_or("")
+            .trim();
+        ("ls".to_string(), rest.to_string())
+    } else {
+        return Ok(None);
+    };
+
+    if cmd_help::resolve_on_path(&cmd).is_none() {
+        return Err(format!("command `{cmd}` not found on PATH"));
+    }
+    let modifier = rest_mod.trim();
+    if modifier.is_empty() {
+        return Ok(Some(Step {
+            command: cmd.clone(),
+            basis: find_basis(doc, &[&cmd]),
+            checks: Vec::new(),
+        }));
+    }
+    let Some(help) = cmd_help::fetch(&cmd) else {
+        return Err(format!("could not read `--help` or `man` for `{cmd}`"));
+    };
+    let matched = cmd_help::match_options(&help, modifier);
+    if matched.is_empty() {
+        return Err(format!(
+            "no attested flag in `{}` for `{modifier}`",
+            help.source
+        ));
+    }
+    let (flag, quote) = &matched[0];
+    Ok(Some(Step {
+        command: format!("{cmd} {flag}"),
+        basis: Some((help.source, quote.clone())),
+        checks: Vec::new(),
+    }))
 }
 
 fn strip_cd_clause(raw: &str, lower: &str) -> Option<String> {
@@ -562,7 +627,7 @@ fn shell_quote(value: &str) -> String {
     }
 }
 
-fn find_basis(doc: Option<&str>, needles: &[&str]) -> Option<(usize, String)> {
+fn find_basis(doc: Option<&str>, needles: &[&str]) -> Option<(String, String)> {
     let doc = doc?;
     let pages = ask::parse_pages(doc);
     for needle in needles {
@@ -570,7 +635,7 @@ fn find_basis(doc: Option<&str>, needles: &[&str]) -> Option<(usize, String)> {
         for page in &pages {
             for line in page.text.lines() {
                 if line.to_ascii_lowercase().contains(&needle_low) {
-                    return Some((page.number, line.trim().to_string()));
+                    return Some((format!("p{}", page.number), line.trim().to_string()));
                 }
             }
         }
@@ -636,8 +701,8 @@ fn steps_json(steps: &[Step]) -> Json {
             .iter()
             .map(|step| {
                 let basis = match &step.basis {
-                    Some((page, quote)) => Json::object(vec![
-                        ("page", Json::number(page)),
+                    Some((source, quote)) => Json::object(vec![
+                        ("source", Json::string(source)),
                         ("quote", Json::string(quote)),
                     ]),
                     None => Json::Null,

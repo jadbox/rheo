@@ -20,6 +20,8 @@
 mod agent;
 #[path = "rheo-llm/ask.rs"]
 mod ask;
+#[path = "rheo-llm/cmd_help.rs"]
+mod cmd_help;
 #[path = "rheo-llm/library.rs"]
 mod library;
 
