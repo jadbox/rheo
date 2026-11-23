@@ -6,8 +6,7 @@
 //! human approval and reporting surface.
 
 use crate::ask;
-use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
-use plugin_bash::{self, Step};
+use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext, PlanStep};
 use rheo_reason::json::Json;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -183,7 +182,8 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 // A recognized action's file names are operands, not basis
                 // documents: `append "x" to notes.txt` must not treat an
                 // existing notes.txt as the document to read.
-                if plugin_bash::recognizes(&crate::plugin_host::clean_action_prompt(value)) {
+                let cleaned = crate::plugin_host::clean_action_prompt(value);
+                if plugin_bash::recognizes(&cleaned) || plugin_lsp::detects(&cleaned) {
                     prompts.push(value.clone());
                 } else if let Some((path, cleaned)) = ask::document_in_question(value) {
                     document.get_or_insert_with(|| path.display().to_string());
@@ -242,7 +242,33 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     }))
 }
 
-fn run_plan(request: &Request, root: &Path, steps: &[Step]) -> Result<Option<ExitCode>, String> {
+fn run_plan(
+    request: &Request,
+    root: &Path,
+    steps: &[PlanStep],
+) -> Result<Option<ExitCode>, String> {
+    // Read-only reports are observations, not actions: print and exit.
+    if !steps.is_empty() && steps.iter().all(PlanStep::is_report) {
+        if request.json {
+            println!(
+                "{}",
+                Json::object(vec![
+                    ("status", Json::string("ok")),
+                    ("root", Json::string(root.display().to_string())),
+                    ("steps", steps_json(steps)),
+                ])
+                .render()
+            );
+        } else {
+            for step in steps {
+                if let PlanStep::Report(report) = step {
+                    print_report(report);
+                }
+            }
+        }
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+
     if request.json && !request.yes {
         println!(
             "{}",
@@ -275,9 +301,35 @@ fn run_plan(request: &Request, root: &Path, steps: &[Step]) -> Result<Option<Exi
         }
     }
 
-    let execution = plugin_bash::execute(root, steps)?;
+    let mut executor = plugin_bash::Executor::new(root);
+    let mut edits: Vec<plugin_lsp::Applied> = Vec::new();
+    for step in steps {
+        match step {
+            PlanStep::Shell(step) => {
+                executor.run_step(root, step)?;
+                if !executor.verified {
+                    break;
+                }
+            }
+            PlanStep::Edit(edit) => match plugin_lsp::apply(root, edit) {
+                Ok(applied) => edits.push(applied),
+                Err(error) => {
+                    executor.verified = false;
+                    executor.exit = 1;
+                    executor.stderr = error;
+                    break;
+                }
+            },
+            PlanStep::Report(report) => {
+                if !request.json {
+                    print_report(report);
+                }
+            }
+        }
+    }
+
     if request.json {
-        let checks: Vec<Json> = execution
+        let checks: Vec<Json> = executor
             .checks
             .iter()
             .map(|check| {
@@ -287,31 +339,52 @@ fn run_plan(request: &Request, root: &Path, steps: &[Step]) -> Result<Option<Exi
                 ])
             })
             .collect();
+        let edited: Vec<Json> = edits
+            .iter()
+            .flat_map(|applied| {
+                applied.files.iter().map(|(path, count)| {
+                    Json::object(vec![
+                        ("path", Json::string(path.display().to_string())),
+                        ("edits", Json::number(*count)),
+                    ])
+                })
+            })
+            .collect();
         println!(
             "{}",
             Json::object(vec![
                 (
                     "status",
-                    Json::string(if execution.verified { "ok" } else { "failed" }),
+                    Json::string(if executor.verified { "ok" } else { "failed" }),
                 ),
-                ("exit", Json::number(execution.exit)),
+                ("exit", Json::number(executor.exit)),
                 ("root", Json::string(root.display().to_string())),
-                ("stdout", Json::string(&execution.stdout)),
-                ("stderr", Json::string(&execution.stderr)),
+                ("stdout", Json::string(&executor.stdout)),
+                ("stderr", Json::string(&executor.stderr)),
                 ("steps", steps_json(steps)),
                 ("checks", Json::array(checks)),
+                ("edits", Json::array(edited)),
             ])
             .render()
         );
     } else {
-        if !execution.stdout.is_empty() {
-            println!("stdout: {}", execution.stdout);
+        if !executor.stdout.is_empty() {
+            println!("stdout: {}", executor.stdout);
         }
-        if !execution.stderr.is_empty() {
-            println!("stderr: {}", execution.stderr);
+        if !executor.stderr.is_empty() {
+            println!("stderr: {}", executor.stderr);
         }
-        println!("exit: {}", execution.exit);
-        for check in &execution.checks {
+        for applied in &edits {
+            for (path, count) in &applied.files {
+                println!(
+                    "edited {}: {count} edit{}",
+                    path.strip_prefix(root).unwrap_or(path).display(),
+                    if *count == 1 { "" } else { "s" }
+                );
+            }
+        }
+        println!("exit: {}", executor.exit);
+        for check in &executor.checks {
             println!(
                 "verify {}: {}",
                 check.label,
@@ -320,49 +393,131 @@ fn run_plan(request: &Request, root: &Path, steps: &[Step]) -> Result<Option<Exi
         }
     }
 
-    Ok(Some(if execution.verified {
+    Ok(Some(if executor.verified {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
     }))
 }
 
-fn print_plan(steps: &[Step]) {
+fn print_report(report: &plugin_lsp::Report) {
+    println!("{}", report.title);
+    for line in &report.lines {
+        println!("  {line}");
+    }
+}
+
+fn print_plan(steps: &[PlanStep]) {
     println!("plan:");
     for (index, step) in steps.iter().enumerate() {
-        let mut lines = step.command.lines();
-        if let Some(first) = lines.next() {
-            println!("  {}. {first}", index + 1);
-        }
-        for line in lines {
-            println!("     {line}");
-        }
-        if let Some((source, quote)) = &step.basis {
-            println!(
-                "     basis: {source} — {}",
-                plugin_bash::compact_quote(quote)
-            );
+        match step {
+            PlanStep::Shell(step) => {
+                let mut lines = step.command.lines();
+                if let Some(first) = lines.next() {
+                    println!("  {}. {first}", index + 1);
+                }
+                for line in lines {
+                    println!("     {line}");
+                }
+                print_basis(step.basis.as_ref());
+            }
+            PlanStep::Edit(edit) => {
+                println!("  {}. {}", index + 1, edit.title);
+                for file in &edit.files {
+                    if let Some(first) = file.path.file_name() {
+                        println!("     file: {}", first.to_string_lossy());
+                    }
+                    for (line, old, new) in file.previews.iter().take(8) {
+                        println!("     {line}: - {}", compact(old));
+                        println!("     {line}: + {}", compact(new));
+                    }
+                    if file.previews.len() > 8 {
+                        println!("     ... {} more edits", file.previews.len() - 8);
+                    }
+                }
+                print_basis(edit.basis.as_ref());
+            }
+            PlanStep::Report(report) => {
+                println!("  {}. report: {}", index + 1, report.title);
+                for line in report.lines.iter().take(20) {
+                    println!("     {line}");
+                }
+            }
         }
     }
 }
 
-fn steps_json(steps: &[Step]) -> Json {
+fn print_basis(basis: Option<&(String, String)>) {
+    if let Some((source, quote)) = basis {
+        println!(
+            "     basis: {source} — {}",
+            plugin_bash::compact_quote(quote)
+        );
+    }
+}
+
+fn compact(text: &str) -> String {
+    plugin_bash::compact_quote(text)
+}
+
+fn steps_json(steps: &[PlanStep]) -> Json {
     Json::array(
         steps
             .iter()
-            .map(|step| {
-                let basis = match &step.basis {
-                    Some((source, quote)) => Json::object(vec![
-                        ("source", Json::string(source)),
-                        ("quote", Json::string(quote)),
-                    ]),
-                    None => Json::Null,
-                };
-                Json::object(vec![
+            .map(|step| match step {
+                PlanStep::Shell(step) => Json::object(vec![
+                    ("kind", Json::string("shell")),
                     ("command", Json::string(&step.command)),
-                    ("basis", basis),
-                ])
+                    ("basis", basis_json(step.basis.as_ref())),
+                ]),
+                PlanStep::Edit(edit) => {
+                    let files: Vec<Json> = edit
+                        .files
+                        .iter()
+                        .map(|file| {
+                            let edits: Vec<Json> = file
+                                .previews
+                                .iter()
+                                .map(|(line, old, new)| {
+                                    Json::object(vec![
+                                        ("line", Json::number(*line)),
+                                        ("old", Json::string(old)),
+                                        ("new", Json::string(new)),
+                                    ])
+                                })
+                                .collect();
+                            Json::object(vec![
+                                ("path", Json::string(file.path.display().to_string())),
+                                ("edits", Json::array(edits)),
+                            ])
+                        })
+                        .collect();
+                    Json::object(vec![
+                        ("kind", Json::string("edit")),
+                        ("title", Json::string(&edit.title)),
+                        ("files", Json::array(files)),
+                        ("basis", basis_json(edit.basis.as_ref())),
+                    ])
+                }
+                PlanStep::Report(report) => Json::object(vec![
+                    ("kind", Json::string("report")),
+                    ("title", Json::string(&report.title)),
+                    (
+                        "lines",
+                        Json::array(report.lines.iter().map(Json::string).collect()),
+                    ),
+                ]),
             })
             .collect(),
     )
+}
+
+fn basis_json(basis: Option<&(String, String)>) -> Json {
+    match basis {
+        Some((source, quote)) => Json::object(vec![
+            ("source", Json::string(source)),
+            ("quote", Json::string(quote)),
+        ]),
+        None => Json::Null,
+    }
 }

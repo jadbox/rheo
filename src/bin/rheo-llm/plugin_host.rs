@@ -8,6 +8,7 @@
 use crate::cmd_help;
 use plugin_bash::{self, Step};
 use plugin_lp::Answer;
+use plugin_lsp::{self, EditStep, Report};
 use rheo_reason::json::Json;
 use std::path::Path;
 
@@ -21,6 +22,20 @@ pub(crate) struct FallbackContext<'a> {
 pub(crate) struct FallbackOutput {
     pub(crate) source: String,
     pub(crate) lines: Vec<(String, String)>,
+}
+
+/// One step of a mixed plan: a shell command, a code edit, or a read report.
+#[derive(Debug, Clone)]
+pub(crate) enum PlanStep {
+    Shell(Step),
+    Edit(EditStep),
+    Report(Report),
+}
+
+impl PlanStep {
+    pub(crate) fn is_report(&self) -> bool {
+        matches!(self, Self::Report(_))
+    }
 }
 
 pub(crate) struct PreContext<'a> {
@@ -67,7 +82,7 @@ pub(crate) trait CliPlugin: Send + Sync {
         false
     }
 
-    fn plan_action(&self, _ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
+    fn plan_action(&self, _ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, String>> {
         None
     }
 }
@@ -147,7 +162,10 @@ impl CliRegistry {
             .any(|plugin| plugin.detects_action(prompt))
     }
 
-    pub(crate) fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
+    pub(crate) fn plan_action(
+        &self,
+        ctx: &ActionContext<'_>,
+    ) -> Option<Result<Vec<PlanStep>, String>> {
         for plugin in &self.plugins {
             if let Some(out) = plugin.plan_action(ctx) {
                 return Some(out);
@@ -410,13 +428,66 @@ impl CliPlugin for AgentPlugin {
         looks_actionable(&clean_action_prompt(prompt))
     }
 
-    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
+    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, String>> {
         let prompt = clean_action_prompt(ctx.prompt);
         if !looks_actionable(&prompt) {
             return None;
         }
-        Some(plugin_bash::plan(&prompt, ctx.root, ctx.pages, ctx.help))
+        Some(
+            plugin_bash::plan(&prompt, ctx.root, ctx.pages, ctx.help)
+                .map(|steps| steps.into_iter().map(PlanStep::Shell).collect()),
+        )
     }
+}
+
+/// Code queries and edits through rust-analyzer, composed with bash clauses in
+/// prompt order. Registered before `agent`: pure shell prompts fall through.
+pub(crate) struct LspPlugin;
+
+impl CliPlugin for LspPlugin {
+    fn name(&self) -> &'static str {
+        "lsp"
+    }
+
+    fn detects_action(&self, prompt: &str) -> bool {
+        plugin_lsp::detects(&clean_action_prompt(prompt))
+    }
+
+    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<PlanStep>, String>> {
+        let prompt = clean_action_prompt(ctx.prompt);
+        let clauses = plugin_bash::split_clauses(&prompt);
+        if !clauses
+            .iter()
+            .any(|clause| plugin_lsp::detects_clause(clause))
+        {
+            return None;
+        }
+        Some(plan_mixed(&clauses, ctx))
+    }
+}
+
+/// One LSP session per prompt, one bash planner state across shell clauses.
+fn plan_mixed(clauses: &[String], ctx: &ActionContext<'_>) -> Result<Vec<PlanStep>, String> {
+    let mut session = plugin_lsp::Session::open(ctx.root)?;
+    let mut planner = plugin_bash::Planner::new(ctx.root);
+    let planned = (|| -> Result<Vec<PlanStep>, String> {
+        let mut steps = Vec::new();
+        for clause in clauses {
+            if let Some(step) = plugin_lsp::plan_clause(&mut session, clause, ctx.root) {
+                steps.push(match step? {
+                    plugin_lsp::Step::Report(report) => PlanStep::Report(report),
+                    plugin_lsp::Step::Edit(edit) => PlanStep::Edit(edit),
+                });
+                continue;
+            }
+            for step in planner.clause(clause, ctx.root, ctx.pages, ctx.help)? {
+                steps.push(PlanStep::Shell(step));
+            }
+        }
+        Ok(steps)
+    })();
+    session.shutdown();
+    planned
 }
 
 /// Strip a leading shell context and how-to framing so an imperative action can
@@ -561,8 +632,11 @@ mod action_prompt_tests {
             .expect("action")
             .expect("plan");
         assert_eq!(steps.len(), 1);
+        let PlanStep::Shell(step) = &steps[0] else {
+            panic!("expected a shell step: {steps:?}");
+        };
         assert!(
-            steps[0].command.contains("printf '%s\\n' 'cat' > test.txt"),
+            step.command.contains("printf '%s\\n' 'cat' > test.txt"),
             "{steps:?}"
         );
     }

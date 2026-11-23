@@ -1,8 +1,8 @@
 [workspace]
-members = [".", "crates/plugin-bash", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
+members = [".", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
 # `cargo build` and `cargo test` in the root select these. Without it, the root
 # package alone is selected and `rheo-read` silently goes stale.
-default-members = [".", "crates/plugin-bash", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
+default-members = [".", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
 resolver = "2"
 
 [package]
@@ -21,6 +21,7 @@ description = "Exact, provenance-native reasoning over a discourse complex."
 rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
 rheo-library = { path = "crates/rheo-library" }
 plugin-bash = { path = "crates/plugin-bash" }
+plugin-lsp = { path = "crates/plugin-lsp" }
 plugin-calc = { path = "crates/plugin-calc" }
 plugin-lp = { path = "crates/plugin-lp" }
 

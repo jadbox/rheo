@@ -1,0 +1,865 @@
+//! Language Server Protocol plugin: read and edit code through rust-analyzer.
+//!
+//! This crate is independent of `plugin-bash`. It owns an LSP session, a small
+//! planner fragment for code queries and edits, and an atomic edit applier.
+//! The CLI host composes its steps with shell steps; neither crate depends on
+//! the other.
+
+mod client;
+pub mod json;
+mod text;
+
+pub use client::{FUNCTION, METHOD, Session, Symbol};
+use std::path::{Path, PathBuf};
+pub use text::{FileEdit, Position, Range, TextEdit};
+
+/// A read-only result: symbol lists, definitions, or formatting status.
+#[derive(Debug, Clone)]
+pub struct Report {
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+/// A planned code edit. Files and ranges come from the language server.
+#[derive(Debug, Clone)]
+pub struct EditStep {
+    pub title: String,
+    pub files: Vec<FileEdit>,
+    pub basis: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Step {
+    Report(Report),
+    Edit(EditStep),
+}
+
+#[derive(Debug, Clone)]
+pub struct Applied {
+    /// `(path, edit count)` per changed file.
+    pub files: Vec<(PathBuf, usize)>,
+    pub edits: usize,
+}
+
+/// Whether any clause in `prompt` is an LSP clause. Cheap: no server.
+pub fn detects(prompt: &str) -> bool {
+    prompt.split(" and ").any(detects_clause)
+}
+
+pub fn detects_clause(clause: &str) -> bool {
+    parse_rename(clause).is_some()
+        || parse_list(clause).is_some()
+        || parse_where(clause).is_some()
+        || parse_describe(clause).is_some()
+        || parse_format(clause).is_some()
+}
+
+/// Plan one LSP clause. `None` means the clause is not an LSP clause.
+pub fn plan_clause(
+    session: &mut Session,
+    clause: &str,
+    root: &Path,
+) -> Option<Result<Step, String>> {
+    if let Some(rename) = parse_rename(clause) {
+        return Some(plan_rename(session, rename, root));
+    }
+    if let Some(list) = parse_list(clause) {
+        return Some(plan_list(session, list, root));
+    }
+    if let Some(find) = parse_where(clause) {
+        return Some(plan_where(session, find, root));
+    }
+    if let Some(describe) = parse_describe(clause) {
+        return Some(plan_describe(session, describe, root));
+    }
+    if let Some(format) = parse_format(clause) {
+        return Some(plan_format(session, format, root));
+    }
+    None
+}
+
+/// Apply an approved edit atomically. Every path must stay inside `root`.
+pub fn apply(root: &Path, step: &EditStep) -> Result<Applied, String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let mut files = Vec::new();
+    let mut edits = 0usize;
+    for file in &step.files {
+        if file.edits.is_empty() {
+            continue;
+        }
+        let candidate = if file.path.is_absolute() {
+            file.path.clone()
+        } else {
+            root.join(&file.path)
+        };
+        let path = candidate
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", candidate.display()))?;
+        if !path.starts_with(&root) {
+            return Err(format!(
+                "edit path `{}` escapes the workspace root",
+                path.display()
+            ));
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let updated = text::apply_edits(&text, &file.edits)?;
+        write_atomic(&path, &updated)?;
+        edits += file.edits.len();
+        files.push((path, file.edits.len()));
+    }
+    Ok(Applied { files, edits })
+}
+
+fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("{} has no file name", path.display()))?;
+    let temp = path.with_file_name(format!(".{name}.rheo.tmp"));
+    std::fs::write(&temp, text).map_err(|error| format!("{}: {error}", temp.display()))?;
+    if let Ok(metadata) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&temp, metadata.permissions());
+    }
+    std::fs::rename(&temp, path).map_err(|error| {
+        let _ = std::fs::remove_file(&temp);
+        format!("{}: {error}", path.display())
+    })
+}
+
+struct RenameClause {
+    old: String,
+    new: String,
+    file: Option<PathBuf>,
+    kind: Option<u32>,
+}
+
+struct ListClause {
+    file: PathBuf,
+    kind: Option<u32>,
+}
+
+struct WhereClause {
+    name: String,
+    file: Option<PathBuf>,
+}
+
+struct FormatClause {
+    file: PathBuf,
+}
+
+fn parse_rename(clause: &str) -> Option<RenameClause> {
+    let text = trim_sentence(clause);
+    let lower = text.to_ascii_lowercase();
+    let (prefix_len, kind) = [
+        ("rename the function ", Some(FUNCTION)),
+        ("rename the method ", Some(METHOD)),
+        ("rename the struct ", Some(23)),
+        ("rename the symbol ", None),
+        ("rename function ", Some(FUNCTION)),
+        ("rename method ", Some(METHOD)),
+        ("rename symbol ", None),
+        ("rename ", None),
+    ]
+    .iter()
+    .find_map(|(prefix, kind)| lower.starts_with(prefix).then_some((prefix.len(), *kind)))?;
+    let rest = &text[prefix_len..];
+    let (old_raw, new_raw) = split_outside_quotes(rest, " to ")?;
+    let old = unquote(old_raw.trim());
+    let (new_raw, file) = split_tail_file(new_raw);
+    let new = unquote(new_raw.trim());
+    if !is_identifier(&old) || !is_identifier(&new) {
+        return None;
+    }
+    Some(RenameClause {
+        old,
+        new,
+        file,
+        kind,
+    })
+}
+
+fn parse_list(clause: &str) -> Option<ListClause> {
+    let text = trim_sentence(clause);
+    let lower = text.to_ascii_lowercase();
+    let kind_of = |word: &str| match word {
+        "function" | "functions" => Some(FUNCTION),
+        "method" | "methods" => Some(METHOD),
+        "struct" | "structs" => Some(23),
+        _ => None,
+    };
+    for prefix in ["list ", "show ", "what "] {
+        let Some(rest) = lower.strip_prefix(prefix) else {
+            continue;
+        };
+        // what functions are in <file>
+        if prefix == "what " {
+            let rest = rest.trim();
+            let word = rest.split_whitespace().next()?;
+            let kind = kind_of(word.trim_end_matches(','));
+            if kind.is_none() && !matches!(word, "symbols" | "items") {
+                return None;
+            }
+            let after = rest[word.len()..].trim();
+            let after = after
+                .strip_prefix("are in ")
+                .or_else(|| after.strip_prefix("are "))?;
+            return Some(ListClause {
+                file: list_file(after)?,
+                kind,
+            });
+        }
+        let rest = rest.trim();
+        let rest = rest.strip_prefix("the ").unwrap_or(rest);
+        let word = rest.split_whitespace().next()?;
+        let kind = kind_of(word.trim_end_matches(','));
+        if kind.is_none() && !matches!(word, "symbols" | "items") {
+            return None;
+        }
+        let after = rest[word.len()..].trim();
+        let after = after
+            .strip_prefix("in ")
+            .or_else(|| after.strip_prefix("of "))
+            .or_else(|| after.strip_prefix("from "))?;
+        return Some(ListClause {
+            file: list_file(after)?,
+            kind,
+        });
+    }
+    None
+}
+
+fn parse_where(clause: &str) -> Option<WhereClause> {
+    let text = trim_sentence(clause);
+    let lower = text.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("where is ") {
+        let rest = rest.trim();
+        let rest = rest
+            .strip_prefix("the function ")
+            .or_else(|| rest.strip_prefix("the method "))
+            .or_else(|| rest.strip_prefix("the struct "))
+            .unwrap_or(rest);
+        let rest = strip_where_suffix(rest);
+        let (name, file) = split_tail_file(rest);
+        let name = unquote(name.trim());
+        if !is_symbol_name(&name) {
+            return None;
+        }
+        return Some(WhereClause { name, file });
+    }
+    for prefix in ["find ", "locate "] {
+        let Some(rest) = lower.strip_prefix(prefix) else {
+            continue;
+        };
+        let rest = rest.trim();
+        let rest = rest
+            .strip_prefix("the function ")
+            .or_else(|| rest.strip_prefix("the method "))
+            .unwrap_or(rest);
+        let (name, file) = split_tail_file(rest);
+        let name = unquote(name.trim());
+        if !is_symbol_name(&name) {
+            return None;
+        }
+        return Some(WhereClause { name, file });
+    }
+    None
+}
+
+fn parse_format(clause: &str) -> Option<FormatClause> {
+    let text = trim_sentence(clause);
+    let lower = text.to_ascii_lowercase();
+    for prefix in ["format ", "reformat ", "run rustfmt on "] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let file = unquote(rest.trim());
+            if looks_like_path(&file) {
+                return Some(FormatClause {
+                    file: PathBuf::from(file),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn plan_list(session: &mut Session, clause: ListClause, root: &Path) -> Result<Step, String> {
+    let path = resolve_file(root, &clause.file)?;
+    let mut symbols = session.document_symbols(&path)?;
+    if let Some(kind) = clause.kind {
+        symbols.retain(|symbol| symbol.kind == kind);
+    }
+    symbols.sort_by_key(|symbol| (symbol.line, symbol.character));
+    let relative = display_path(&path, root);
+    for symbol in &mut symbols {
+        if matches!(symbol.kind, FUNCTION | METHOD) {
+            session.enrich(symbol);
+        }
+    }
+    let lines = symbols
+        .iter()
+        .map(|symbol| {
+            let container = symbol
+                .container
+                .as_ref()
+                .map(|name| format!("{name}::"))
+                .unwrap_or_default();
+            let signature = symbol
+                .signature_text()
+                .unwrap_or_else(|| symbol.kind_name().to_string());
+            let mut line = format!(
+                "{}{} — {} — {}:{}",
+                container,
+                symbol.name,
+                signature,
+                relative,
+                symbol.line + 1
+            );
+            if let Some(docs) = symbol.docs_text() {
+                line.push_str(&format!(" — {docs}"));
+            }
+            line
+        })
+        .collect::<Vec<_>>();
+    Ok(Step::Report(Report {
+        title: format!("symbols in {relative}"),
+        lines,
+    }))
+}
+
+fn plan_where(session: &mut Session, clause: WhereClause, root: &Path) -> Result<Step, String> {
+    let symbols = if let Some(file) = &clause.file {
+        let path = resolve_file(root, file)?;
+        let mut symbols = session.document_symbols(&path)?;
+        symbols.retain(|symbol| symbol.name == clause.name);
+        symbols
+    } else {
+        session
+            .workspace_symbols(&clause.name)?
+            .into_iter()
+            .filter(|symbol| symbol.name == clause.name)
+            .collect()
+    };
+    if symbols.is_empty() {
+        return Err(format!("no symbol named `{}`", clause.name));
+    }
+    let mut lines = symbols
+        .iter()
+        .map(|symbol| {
+            format!(
+                "{}:{} — {} ({})",
+                display_path(&symbol.file, root),
+                symbol.line + 1,
+                symbol.name,
+                symbol.kind_name()
+            )
+        })
+        .collect::<Vec<_>>();
+    lines.sort();
+    lines.dedup();
+    Ok(Step::Report(Report {
+        title: format!("definition of {}", clause.name),
+        lines,
+    }))
+}
+
+fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Result<Step, String> {
+    let mut candidates = if let Some(file) = &clause.file {
+        let path = resolve_file(root, file)?;
+        session.document_symbols(&path)?
+    } else {
+        session.workspace_symbols(&clause.old)?
+    };
+    candidates.retain(|symbol| symbol.name == clause.old && symbol.file.starts_with(root));
+    if let Some(kind) = clause.kind {
+        candidates.retain(|symbol| symbol.kind == kind);
+    }
+    if candidates.is_empty() {
+        return Err(format!("no symbol named `{}`", clause.old));
+    }
+    if candidates.len() > 1 && clause.kind.is_none() {
+        let functions: Vec<Symbol> = candidates
+            .iter()
+            .filter(|symbol| symbol.kind == FUNCTION)
+            .cloned()
+            .collect();
+        if functions.len() == 1 {
+            candidates = functions;
+        }
+    }
+    for symbol in &mut candidates {
+        session.enrich(symbol);
+    }
+    if candidates.len() > 1 {
+        let listing = candidates
+            .iter()
+            .map(|symbol| {
+                let signature = symbol
+                    .signature_text()
+                    .unwrap_or_else(|| symbol.kind_name().to_string());
+                format!(
+                    "{}:{} ({signature})",
+                    display_path(&symbol.file, root),
+                    symbol.line + 1
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "`{}` is ambiguous; name the file or kind ({listing})",
+            clause.old
+        ));
+    }
+    let symbol = &candidates[0];
+    if std::env::var_os("RHEO_LSP_DEBUG").is_some() {
+        eprintln!(
+            "rename: {:?} kind={} at {}:{}:{}",
+            symbol.name,
+            symbol.kind,
+            symbol.file.display(),
+            symbol.line,
+            symbol.character
+        );
+    }
+    let position = Position {
+        line: symbol.line,
+        character: symbol.character,
+    };
+    let files = session.rename(&symbol.file, position, &clause.new)?;
+    let relative = display_path(&symbol.file, root);
+    let quote = symbol
+        .signature_text()
+        .or_else(|| source_line(&symbol.file, symbol.line))
+        .unwrap_or_else(|| format!("{}:{}", relative, symbol.line + 1));
+    Ok(Step::Edit(EditStep {
+        title: format!(
+            "rename {} to {} ({} file{})",
+            clause.old,
+            clause.new,
+            files.len(),
+            if files.len() == 1 { "" } else { "s" }
+        ),
+        files,
+        basis: Some(("rust-analyzer".to_string(), quote)),
+    }))
+}
+
+fn parse_describe(clause: &str) -> Option<WhereClause> {
+    let text = trim_sentence(clause);
+    let lower = text.to_ascii_lowercase();
+    let mut body = None;
+    for prefix in [
+        "describe the function ",
+        "describe the method ",
+        "describe the symbol ",
+        "describe ",
+        "show the signature of ",
+        "what is the signature of ",
+        "signature of ",
+    ] {
+        if lower.starts_with(prefix) {
+            body = Some(&text[prefix.len()..]);
+            break;
+        }
+    }
+    if body.is_none() && lower.starts_with("what does ") && lower.ends_with(" do") {
+        body = Some(&text[10..text.len() - 3]);
+    }
+    let (name, file) = split_tail_file(body?.trim());
+    let name = unquote(name.trim());
+    if !is_symbol_name(&name) {
+        return None;
+    }
+    Some(WhereClause { name, file })
+}
+
+fn plan_describe(session: &mut Session, clause: WhereClause, root: &Path) -> Result<Step, String> {
+    let mut symbols = if let Some(file) = &clause.file {
+        let path = resolve_file(root, file)?;
+        let mut symbols = session.document_symbols(&path)?;
+        symbols.retain(|symbol| symbol.name == clause.name);
+        symbols
+    } else {
+        session
+            .workspace_symbols(&clause.name)?
+            .into_iter()
+            .filter(|symbol| symbol.name == clause.name && symbol.file.starts_with(root))
+            .collect()
+    };
+    if symbols.is_empty() {
+        return Err(format!("no symbol named `{}`", clause.name));
+    }
+    for symbol in &mut symbols {
+        session.enrich(symbol);
+    }
+    symbols.sort_by_key(|symbol| (symbol.file.clone(), symbol.line));
+    let mut lines = Vec::new();
+    for symbol in &symbols {
+        lines.push(format!(
+            "{}:{} — {}",
+            display_path(&symbol.file, root),
+            symbol.line + 1,
+            symbol.kind_name()
+        ));
+        if let Some(signature) = symbol.signature_text() {
+            lines.push(format!("  signature: {signature}"));
+        }
+        if let Some(docs) = symbol.docs_text() {
+            lines.push(format!("  docs: {docs}"));
+        }
+    }
+    Ok(Step::Report(Report {
+        title: format!("describe {}", clause.name),
+        lines,
+    }))
+}
+
+fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Result<Step, String> {
+    let path = resolve_file(root, &clause.file)?;
+    let files = session.format(&path)?;
+    let relative = display_path(&path, root);
+    if files.is_empty() {
+        return Ok(Step::Report(Report {
+            title: format!("{relative} is already formatted"),
+            lines: Vec::new(),
+        }));
+    }
+    Ok(Step::Edit(EditStep {
+        title: format!("format {relative}"),
+        files,
+        basis: None,
+    }))
+}
+
+fn resolve_file(root: &Path, file: &Path) -> Result<PathBuf, String> {
+    let candidate = if file.is_absolute() {
+        file.to_path_buf()
+    } else {
+        root.join(file)
+    };
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", candidate.display()))?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    if !canonical.starts_with(&root) {
+        return Err(format!(
+            "`{}` is outside the workspace root",
+            candidate.display()
+        ));
+    }
+    Ok(canonical)
+}
+
+fn display_path(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+fn source_line(path: &Path, line: u32) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .nth(line as usize)
+        .map(|line| line.trim().to_string())
+}
+
+fn trim_sentence(text: &str) -> &str {
+    let text = text.trim();
+    if text.ends_with(['"', '\'']) {
+        text
+    } else {
+        text.trim_end_matches(['.', '?', '!'])
+    }
+}
+
+/// Code-looking names only: a pronoun or document noun is a reading request,
+/// not a symbol query.
+fn is_symbol_name(text: &str) -> bool {
+    const NON_SYMBOLS: &[&str] = &[
+        "it", "this", "that", "they", "he", "she", "them", "these", "those", "document", "book",
+        "text", "paper", "author", "chapter", "section", "word", "term", "concept", "thing",
+        "idea", "argument", "claim",
+    ];
+    is_identifier(text) && !NON_SYMBOLS.contains(&text.to_ascii_lowercase().as_str())
+}
+
+fn is_identifier(text: &str) -> bool {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+fn unquote(text: &str) -> String {
+    let trimmed = text.trim();
+    for quote in ['"', '\''] {
+        if trimmed.len() >= 2 && trimmed.starts_with(quote) && trimmed.ends_with(quote) {
+            return trimmed[1..trimmed.len() - 1].to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Split `old in src/lib.rs` into `("old", Some("src/lib.rs"))`.
+fn split_tail_file(text: &str) -> (&str, Option<PathBuf>) {
+    let lower = text.to_ascii_lowercase();
+    if let Some(index) = lower.rfind(" in ") {
+        let candidate = unquote(text[index + 4..].trim());
+        if looks_like_path(&candidate) {
+            return (&text[..index], Some(PathBuf::from(candidate)));
+        }
+    }
+    (text, None)
+}
+
+fn strip_where_suffix(text: &str) -> &str {
+    for suffix in [" defined", " declared", " located", " implemented"] {
+        if let Some(stripped) = text.strip_suffix(suffix) {
+            return stripped.trim_end();
+        }
+    }
+    text
+}
+
+fn list_file(after: &str) -> Option<PathBuf> {
+    let file = unquote(after);
+    looks_like_path(&file).then(|| PathBuf::from(file))
+}
+
+fn looks_like_path(text: &str) -> bool {
+    text.contains('/') || text.ends_with(".rs")
+}
+
+fn split_outside_quotes<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
+    let mut quote: Option<char> = None;
+    for (index, ch) in text.char_indices() {
+        match quote {
+            Some(open) => {
+                if ch == open {
+                    quote = None;
+                }
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                } else if text[index..].starts_with(separator) {
+                    return Some((&text[..index], &text[index + separator.len()..]));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::Value;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tmpagent")
+            .join(format!("lsp-unit-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir
+    }
+
+    #[test]
+    fn parses_rename_clauses() {
+        let clause = parse_rename("rename add to sum in src/lib.rs").expect("rename");
+        assert_eq!(clause.old, "add");
+        assert_eq!(clause.new, "sum");
+        assert_eq!(clause.file, Some(PathBuf::from("src/lib.rs")));
+        assert_eq!(clause.kind, None);
+
+        let clause = parse_rename("rename the function \"add\" to 'sum'").expect("rename");
+        assert_eq!(clause.old, "add");
+        assert_eq!(clause.new, "sum");
+        assert_eq!(clause.file, None);
+        assert_eq!(clause.kind, Some(FUNCTION));
+
+        assert!(parse_rename("rename add to not an identifier").is_none());
+    }
+
+    #[test]
+    fn parses_list_and_where_clauses() {
+        let list = parse_list("list functions in src/lib.rs").expect("list");
+        assert_eq!(list.file, PathBuf::from("src/lib.rs"));
+        assert_eq!(list.kind, Some(FUNCTION));
+        let list = parse_list("what symbols are in src/lib.rs").expect("list");
+        assert_eq!(list.kind, None);
+
+        let find = parse_where("where is the function add defined").expect("where");
+        assert_eq!(find.name, "add");
+        assert_eq!(find.file, None);
+        let find = parse_where("find multiply in src/lib.rs").expect("where");
+        assert_eq!(find.file, Some(PathBuf::from("src/lib.rs")));
+    }
+
+    #[test]
+    fn parses_describe_clauses() {
+        for text in [
+            "describe add",
+            "describe the function add",
+            "show the signature of add",
+            "what is the signature of add",
+            "what does add do",
+        ] {
+            let clause = parse_describe(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(clause.name, "add", "{text}");
+            assert_eq!(clause.file, None, "{text}");
+        }
+        assert_eq!(
+            parse_describe("describe add in src/lib.rs")
+                .expect("describe")
+                .file,
+            Some(PathBuf::from("src/lib.rs"))
+        );
+        assert!(parse_describe("what does it do").is_none());
+        assert!(parse_where("where is it defined").is_none());
+    }
+
+    #[test]
+    fn detects_code_clauses() {
+        assert!(detects("rename add to sum in src/lib.rs"));
+        assert!(detects_clause("format src/lib.rs"));
+        assert!(!detects(
+            "create a file named notes.txt with the text \"x\""
+        ));
+    }
+
+    #[test]
+    fn applies_edits_and_keeps_paths_inside_root() {
+        let root = scratch("apply");
+        let file = root.join("lib.rs");
+        std::fs::write(&file, "pub fn add() {}\n").expect("write");
+        let edit = EditStep {
+            title: "rename".to_string(),
+            files: vec![FileEdit {
+                path: file.clone(),
+                edits: vec![TextEdit {
+                    range: Range {
+                        start: Position {
+                            line: 0,
+                            character: 7,
+                        },
+                        end: Position {
+                            line: 0,
+                            character: 10,
+                        },
+                    },
+                    new_text: "sum".to_string(),
+                }],
+                previews: Vec::new(),
+            }],
+            basis: None,
+        };
+        let applied = apply(&root, &edit).expect("apply");
+        assert_eq!(applied.edits, 1);
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("read"),
+            "pub fn sum() {}\n"
+        );
+
+        let outside = root.parent().expect("parent").join("outside.rs");
+        std::fs::write(&outside, "x").expect("outside");
+        let escape = EditStep {
+            title: "escape".to_string(),
+            files: vec![FileEdit {
+                path: outside.clone(),
+                edits: vec![TextEdit {
+                    range: Range {
+                        start: Position {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: Position {
+                            line: 0,
+                            character: 1,
+                        },
+                    },
+                    new_text: "y".to_string(),
+                }],
+                previews: Vec::new(),
+            }],
+            basis: None,
+        };
+        assert!(apply(&root, &escape).is_err());
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parses_a_workspace_edit_payload() {
+        let payload = Value::parse(
+            r#"{"documentChanges":[{"textDocument":{"uri":"file:///tmp/x/lib.rs","version":null},"edits":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}},"newText":"sum"}]}]}"#,
+        )
+        .expect("json");
+        // The path does not need to exist to parse; previews are built elsewhere.
+        let files = parse_workspace_edit_for_test(&payload).expect("parse");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].0, PathBuf::from("/tmp/x/lib.rs"));
+        assert_eq!(files[0].1[0].new_text, "sum");
+    }
+
+    fn parse_workspace_edit_for_test(
+        value: &Value,
+    ) -> Result<Vec<(PathBuf, Vec<TextEdit>)>, String> {
+        let mut edits = Vec::new();
+        for change in value
+            .get("documentChanges")
+            .and_then(Value::as_array)
+            .unwrap_or(&[])
+        {
+            let uri = change
+                .get("textDocument")
+                .and_then(|document| document.get("uri"))
+                .and_then(Value::as_str)
+                .ok_or("uri")?;
+            let path = client::uri_path(uri)?;
+            let list = change
+                .get("edits")
+                .and_then(Value::as_array)
+                .ok_or("edits")?;
+            let mut parsed = Vec::new();
+            for edit in list {
+                let start = edit
+                    .get("range")
+                    .and_then(|range| range.get("start"))
+                    .ok_or("start")?;
+                let end = edit
+                    .get("range")
+                    .and_then(|range| range.get("end"))
+                    .ok_or("end")?;
+                parsed.push(TextEdit {
+                    range: Range {
+                        start: Position {
+                            line: start.get("line").and_then(Value::as_i64).unwrap_or(0) as u32,
+                            character: start.get("character").and_then(Value::as_i64).unwrap_or(0)
+                                as u32,
+                        },
+                        end: Position {
+                            line: end.get("line").and_then(Value::as_i64).unwrap_or(0) as u32,
+                            character: end.get("character").and_then(Value::as_i64).unwrap_or(0)
+                                as u32,
+                        },
+                    },
+                    new_text: edit
+                        .get("newText")
+                        .and_then(Value::as_str)
+                        .ok_or("newText")?
+                        .to_string(),
+                });
+            }
+            edits.push((path, parsed));
+        }
+        Ok(edits)
+    }
+}

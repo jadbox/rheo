@@ -450,7 +450,7 @@ fn plugins_command_lists_default_static_plugins() {
         .expect("plugins");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("calc, math-lp, agent"), "{stdout}");
+    assert!(stdout.contains("calc, math-lp, lsp, agent"), "{stdout}");
 }
 
 #[test]
@@ -515,6 +515,100 @@ fn agent_plans_from_a_library_code_example() {
     assert!(stdout.contains("Hello, world!"), "{stdout}{stderr}");
     assert!(stdout.contains("rustc main.rs"), "{stdout}{stderr}");
     assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn rust_analyzer_available() -> bool {
+    Command::new("rust-analyzer")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn rust_project(name: &str) -> PathBuf {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("lsp-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("rust src");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("rust manifest");
+    fs::write(
+        dir.join("src/lib.rs"),
+        "//! Demo.\n\n/// Add two numbers.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Subtract.\npub fn subtract(left: i32, right: i32) -> i32 {\n    left - right\n}\n\npub struct Calculator {\n    pub total: i32,\n}\n\nimpl Calculator {\n    pub fn new() -> Self {\n        Self { total: 0 }\n    }\n\n    pub fn add(&mut self, value: i32) {\n        self.total = add(self.total, value);\n    }\n}\n",
+    )
+    .expect("rust lib");
+    fs::write(
+        dir.join("src/main.rs"),
+        "use demo::add;\n\nfn main() {\n    println!(\"{}\", add(2, 3));\n}\n",
+    )
+    .expect("rust main");
+    dir
+}
+
+#[test]
+fn agent_lsp_reads_signatures_and_docs() {
+    if !rust_analyzer_available() {
+        eprintln!("skip: rust-analyzer not installed");
+        return;
+    }
+    let dir = rust_project("read");
+    let list = Command::new(binary())
+        .args(["-p", "list functions in src/lib.rs", "--root"])
+        .arg(&dir)
+        .output()
+        .expect("lsp list");
+    let stdout = String::from_utf8_lossy(&list.stdout);
+    let stderr = String::from_utf8_lossy(&list.stderr);
+    assert_eq!(list.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("pub fn add(left: i32, right: i32) -> i32"),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("Add two numbers."), "{stdout}{stderr}");
+
+    let describe = Command::new(binary())
+        .args(["-p", "describe add", "--root"])
+        .arg(&dir)
+        .output()
+        .expect("lsp describe");
+    let stdout = String::from_utf8_lossy(&describe.stdout);
+    assert_eq!(describe.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("signature: pub fn add"), "{stdout}");
+    assert!(stdout.contains("docs: Add two numbers."), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn agent_lsp_renames_and_compiles() {
+    if !rust_analyzer_available() {
+        eprintln!("skip: rust-analyzer not installed");
+        return;
+    }
+    let dir = rust_project("rename");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "rename add to sum in src/lib.rs and then run cargo check",
+            "--yes",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("lsp rename");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let lib = fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
+    assert!(lib.contains("pub fn sum("), "{lib}");
+    assert!(lib.contains("pub fn add(&mut self"), "{lib}");
+    let main = fs::read_to_string(dir.join("src/main.rs")).expect("main");
+    assert!(main.contains("use demo::sum;"), "{main}");
+    assert!(stdout.contains("edited src/lib.rs"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 

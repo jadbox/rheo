@@ -1613,7 +1613,9 @@ Commands:
   fold        render the fold view
 
 Plugins:
+  calc        exact arithmetic and unit conversion
   math-lp     exact arithmetic, units, and LP (rheo-read)
+  lsp         rust-analyzer symbols, docs, rename, and formatting
   agent       action plans (approve sequential bash) + bash --help/man lookup
 
 Options:

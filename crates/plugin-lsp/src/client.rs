@@ -1,0 +1,1015 @@
+//! A small synchronous LSP client for rust-analyzer.
+//!
+//! One process, one reader thread, JSON-RPC over stdio with `Content-Length`
+//! framing. Requests handle interleaved server notifications and server
+//! requests (`workspace/configuration`, progress creation, registration).
+
+use crate::json::Value;
+use crate::text::{FileEdit, Position, Range, TextEdit, text_at};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub const FUNCTION: u32 = 12;
+pub const METHOD: u32 = 6;
+
+#[derive(Debug, Clone)]
+pub struct Symbol {
+    pub name: String,
+    pub kind: u32,
+    pub container: Option<String>,
+    pub file: PathBuf,
+    pub line: u32,
+    pub character: u32,
+    pub end_line: u32,
+    /// `DocumentSymbol.detail`, often `fn(left: i32, right: i32) -> i32`.
+    pub detail: Option<String>,
+    /// Full signature from hover (`pub fn add(...) -> i32`).
+    pub signature: Option<String>,
+    /// Doc comment from hover.
+    pub docs: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Hover {
+    pub signature: Option<String>,
+    pub docs: Option<String>,
+    pub raw: String,
+}
+
+impl Symbol {
+    /// Signature for planning/reporting: hover wins, then `detail`.
+    pub fn signature_text(&self) -> Option<String> {
+        if let Some(signature) = &self.signature {
+            return Some(signature.clone());
+        }
+        let detail = self.detail.as_ref()?;
+        let rest = detail
+            .strip_prefix("pub fn")
+            .or_else(|| detail.strip_prefix("fn"))
+            .or_else(|| detail.strip_prefix("async fn"))
+            .or_else(|| detail.strip_prefix("unsafe fn"));
+        match rest {
+            Some(rest) => Some(format!("fn {}{rest}", self.name)),
+            None => Some(detail.clone()),
+        }
+    }
+
+    pub fn docs_text(&self) -> Option<String> {
+        self.docs
+            .as_deref()
+            .map(|docs| docs.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|docs| !docs.is_empty())
+    }
+
+    pub fn kind_name(&self) -> &'static str {
+        match self.kind {
+            1 => "file",
+            2 => "module",
+            3 => "namespace",
+            4 => "package",
+            5 => "class",
+            6 => "method",
+            7 => "property",
+            8 => "field",
+            9 => "constructor",
+            10 => "enum",
+            11 => "interface",
+            12 => "function",
+            13 => "variable",
+            14 => "const",
+            19 => "impl",
+            22 => "enum member",
+            23 => "struct",
+            24 => "event",
+            25 => "operator",
+            26 => "type parameter",
+            _ => "symbol",
+        }
+    }
+}
+
+enum Message {
+    Response {
+        id: i64,
+        result: Value,
+    },
+    Error {
+        id: i64,
+        error: Value,
+    },
+    Request {
+        id: i64,
+        method: String,
+        params: Value,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Closed,
+}
+
+pub struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    rx: Receiver<Message>,
+    next_id: i64,
+    timeout: Duration,
+    ready_timeout: Duration,
+    indexed: bool,
+    last_progress: Instant,
+}
+
+impl Session {
+    /// Start rust-analyzer in `root` and complete the initialize handshake.
+    pub fn open(root: &Path) -> Result<Self, String> {
+        let root = root
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let bin =
+            std::env::var("RHEO_RUST_ANALYZER").unwrap_or_else(|_| "rust-analyzer".to_string());
+        let mut child = Command::new(&bin)
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| {
+                format!("could not start `{bin}`: {error} (install rust-analyzer or set RHEO_RUST_ANALYZER)")
+            })?;
+        let stdin = child.stdin.take().ok_or("rust-analyzer stdin")?;
+        let stdout = child.stdout.take().ok_or("rust-analyzer stdout")?;
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            while let Some(message) = read_message(&mut reader) {
+                if tx.send(message).is_err() {
+                    break;
+                }
+            }
+            let _ = tx.send(Message::Closed);
+        });
+
+        let mut session = Self {
+            child,
+            stdin,
+            rx,
+            next_id: 1,
+            timeout: duration_env("RHEO_LSP_TIMEOUT_MS", 120_000),
+            ready_timeout: duration_env("RHEO_LSP_READY_MS", 120_000),
+            indexed: false,
+            last_progress: Instant::now(),
+        };
+        session.initialize(&root)?;
+        session.wait_ready()?;
+        Ok(session)
+    }
+
+    fn initialize(&mut self, root: &Path) -> Result<(), String> {
+        let uri = file_uri(root)?;
+        let capabilities = Value::object(vec![
+            (
+                "workspace",
+                Value::object(vec![
+                    ("applyEdit", Value::Bool(false)),
+                    (
+                        "workspaceEdit",
+                        Value::object(vec![("documentChanges", Value::Bool(true))]),
+                    ),
+                    ("symbol", Value::object(vec![])),
+                    ("workspaceFolders", Value::Bool(true)),
+                    ("configuration", Value::Bool(true)),
+                ]),
+            ),
+            (
+                "textDocument",
+                Value::object(vec![
+                    (
+                        "documentSymbol",
+                        Value::object(vec![(
+                            "hierarchicalDocumentSymbolSupport",
+                            Value::Bool(true),
+                        )]),
+                    ),
+                    (
+                        "rename",
+                        Value::object(vec![("prepareSupport", Value::Bool(true))]),
+                    ),
+                    (
+                        "hover",
+                        Value::object(vec![(
+                            "contentFormat",
+                            Value::Array(vec![
+                                Value::String("markdown".to_string()),
+                                Value::String("plaintext".to_string()),
+                            ]),
+                        )]),
+                    ),
+                    (
+                        "synchronization",
+                        Value::object(vec![("didSave", Value::Bool(true))]),
+                    ),
+                ]),
+            ),
+            (
+                "window",
+                Value::object(vec![("workDoneProgress", Value::Bool(true))]),
+            ),
+        ]);
+        let params = Value::object(vec![
+            ("processId", Value::Number(std::process::id() as f64)),
+            ("rootUri", Value::String(uri)),
+            ("capabilities", capabilities),
+            ("initializationOptions", Value::Object(BTreeMap::new())),
+        ]);
+        self.request("initialize", params)?;
+        self.notify("initialized", Value::Object(BTreeMap::new()));
+        Ok(())
+    }
+
+    /// Wait for the indexing progress token to settle, so workspace queries see
+    /// the whole crate graph.
+    fn wait_ready(&mut self) -> Result<(), String> {
+        let deadline = Instant::now() + self.ready_timeout;
+        loop {
+            let now = Instant::now();
+            if self.indexed && now.duration_since(self.last_progress) > Duration::from_millis(1500)
+            {
+                return Ok(());
+            }
+            if now >= deadline {
+                return Err(format!(
+                    "rust-analyzer did not finish indexing within {}s",
+                    self.ready_timeout.as_secs()
+                ));
+            }
+            let remaining = deadline.saturating_duration_since(now);
+            match self
+                .rx
+                .recv_timeout(remaining.min(Duration::from_millis(200)))
+            {
+                Ok(Message::Request { id, method, params }) => {
+                    self.answer_request(id, &method, params)?;
+                }
+                Ok(Message::Notification { method, params }) => self.record(&method, &params),
+                Ok(Message::Response { .. }) | Ok(Message::Error { .. }) => {}
+                Ok(Message::Closed) => {
+                    return Err("rust-analyzer exited during indexing".to_string());
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("rust-analyzer connection closed".to_string());
+                }
+            }
+        }
+    }
+
+    pub fn document_symbols(&mut self, path: &Path) -> Result<Vec<Symbol>, String> {
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/documentSymbol",
+            Value::object(vec![(
+                "textDocument",
+                Value::object(vec![("uri", Value::String(uri))]),
+            )]),
+        )?;
+        let mut symbols = Vec::new();
+        flatten_document_symbols(&result, path, None, &mut symbols)?;
+        symbols.retain(|symbol| symbol.file == path);
+        Ok(symbols)
+    }
+
+    /// rust-analyzer accepts a `#` qualifier for function/method search. Try it
+    /// first, then the plain query, and merge without duplicates.
+    pub fn workspace_symbols(&mut self, query: &str) -> Result<Vec<Symbol>, String> {
+        let mut symbols: Vec<Symbol> = Vec::new();
+        for candidate in [format!("#{query}"), query.to_string()] {
+            let result = self.request(
+                "workspace/symbol",
+                Value::object(vec![("query", Value::String(candidate))]),
+            )?;
+            let mut found = Vec::new();
+            flatten_workspace_symbols(&result, &mut found)?;
+            for symbol in found {
+                if !symbols.iter().any(|existing| {
+                    existing.name == symbol.name
+                        && existing.file == symbol.file
+                        && existing.line == symbol.line
+                        && existing.character == symbol.character
+                }) {
+                    symbols.push(symbol);
+                }
+            }
+            if !symbols.is_empty() {
+                break;
+            }
+        }
+        Ok(symbols)
+    }
+
+    pub fn rename(
+        &mut self,
+        path: &Path,
+        position: Position,
+        new_name: &str,
+    ) -> Result<Vec<FileEdit>, String> {
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/rename",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                (
+                    "position",
+                    Value::object(vec![
+                        ("line", Value::number(position.line)),
+                        ("character", Value::number(position.character)),
+                    ]),
+                ),
+                ("newName", Value::String(new_name.to_string())),
+            ]),
+        )?;
+        parse_workspace_edit(&result)
+    }
+
+    pub fn format(&mut self, path: &Path) -> Result<Vec<FileEdit>, String> {
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/formatting",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                (
+                    "options",
+                    Value::object(vec![
+                        ("tabSize", Value::number(4)),
+                        ("insertSpaces", Value::Bool(true)),
+                    ]),
+                ),
+            ]),
+        )?;
+        let edits = parse_text_edits(&result)?;
+        if edits.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![file_edit(path, edits)?])
+    }
+
+    /// Hover at a symbol position: signature and doc comment.
+    pub fn hover(&mut self, path: &Path, position: Position) -> Result<Option<Hover>, String> {
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/hover",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                (
+                    "position",
+                    Value::object(vec![
+                        ("line", Value::number(position.line)),
+                        ("character", Value::number(position.character)),
+                    ]),
+                ),
+            ]),
+        )?;
+        Ok(parse_hover(&result))
+    }
+
+    /// Fill `signature` and `docs` from the server. A hover failure leaves the
+    /// symbol with its `detail` signature and no docs.
+    pub fn enrich(&mut self, symbol: &mut Symbol) {
+        if symbol.docs.is_some() || symbol.signature.is_some() {
+            return;
+        }
+        let position = Position {
+            line: symbol.line,
+            character: symbol.character,
+        };
+        if let Ok(Some(hover)) = self.hover(&symbol.file, position) {
+            symbol.signature = hover.signature;
+            symbol.docs = hover.docs;
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        // rust-analyzer answers `-32801 content modified` while its loader is
+        // still applying a disk change. It is a cancellation, not a refusal:
+        // retry briefly instead of surfacing a transient state.
+        for attempt in 0..4 {
+            match self.request_once(method, params.clone()) {
+                Ok(value) => return Ok(value),
+                Err((code, _message)) if matches!(code, -32801 | -32802) && attempt < 3 => {
+                    thread::sleep(Duration::from_millis(400));
+                }
+                Err((_, message)) => {
+                    return Err(format!("rust-analyzer `{method}`: {message}"));
+                }
+            }
+        }
+        Err(format!("rust-analyzer `{method}` was cancelled repeatedly"))
+    }
+
+    fn request_once(&mut self, method: &str, params: Value) -> Result<Value, (i64, String)> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let message = Value::object(vec![
+            ("jsonrpc", Value::String("2.0".to_string())),
+            ("id", Value::number(id as f64)),
+            ("method", Value::String(method.to_string())),
+            ("params", params),
+        ]);
+        self.send(&message).map_err(|message| (-32000, message))?;
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err((-32000, format!("timed out on `{method}`")));
+            }
+            match self.rx.recv_timeout(remaining) {
+                Ok(Message::Response {
+                    id: response_id,
+                    result,
+                }) if response_id == id => return Ok(result),
+                Ok(Message::Error {
+                    id: response_id,
+                    error,
+                }) if response_id == id => {
+                    let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
+                    let text = error
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| error.render());
+                    return Err((code, text));
+                }
+                Ok(Message::Response { .. }) | Ok(Message::Error { .. }) => {}
+                Ok(Message::Request {
+                    id: request_id,
+                    method: request_method,
+                    params,
+                }) => {
+                    self.answer_request(request_id, &request_method, params)
+                        .map_err(|message| (-32000, message))?;
+                }
+                Ok(Message::Notification { method, params }) => self.record(&method, &params),
+                Ok(Message::Closed) => {
+                    return Err((-32000, "rust-analyzer exited".to_string()));
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err((-32000, format!("timed out on `{method}`")));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err((-32000, "rust-analyzer connection closed".to_string()));
+                }
+            }
+        }
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        let message = Value::object(vec![
+            ("jsonrpc", Value::String("2.0".to_string())),
+            ("method", Value::String(method.to_string())),
+            ("params", params),
+        ]);
+        let _ = self.send(&message);
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), String> {
+        let body = message.render();
+        write!(self.stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body)
+            .map_err(|error| format!("rust-analyzer stdin: {error}"))?;
+        self.stdin
+            .flush()
+            .map_err(|error| format!("rust-analyzer stdin: {error}"))
+    }
+
+    fn answer_request(&mut self, id: i64, method: &str, params: Value) -> Result<(), String> {
+        let result = match method {
+            "workspace/configuration" => {
+                let count = params
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .map(|items| items.len())
+                    .unwrap_or(0);
+                Value::Array(vec![Value::Null; count])
+            }
+            "client/registerCapability" | "window/workDoneProgress/create" => Value::Null,
+            "workspace/applyEdit" => Value::object(vec![
+                ("applied", Value::Bool(false)),
+                (
+                    "failureReason",
+                    Value::String(
+                        "rheo applies only the edits it planned and the user approved".to_string(),
+                    ),
+                ),
+            ]),
+            _ => {
+                let message = Value::object(vec![
+                    ("jsonrpc", Value::String("2.0".to_string())),
+                    ("id", Value::number(id as f64)),
+                    (
+                        "error",
+                        Value::object(vec![
+                            ("code", Value::number(-32601)),
+                            (
+                                "message",
+                                Value::String(format!("unsupported server request `{method}`")),
+                            ),
+                        ]),
+                    ),
+                ]);
+                self.send(&message)?;
+                return Ok(());
+            }
+        };
+        let message = Value::object(vec![
+            ("jsonrpc", Value::String("2.0".to_string())),
+            ("id", Value::number(id as f64)),
+            ("result", result),
+        ]);
+        self.send(&message)
+    }
+
+    fn record(&mut self, method: &str, params: &Value) {
+        if method == "$/progress" {
+            self.last_progress = Instant::now();
+            let token = params.get("token").and_then(Value::as_str).unwrap_or("");
+            let value = params.get("value");
+            let kind = value
+                .and_then(|value| value.get("kind"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if kind == "end" && token.contains("cachePriming") {
+                self.indexed = true;
+            }
+        } else if method.contains("serverStatus")
+            && params
+                .get("health")
+                .and_then(Value::as_str)
+                .is_some_and(|health| health == "ok")
+        {
+            self.indexed = true;
+        }
+    }
+
+    /// Clean LSP shutdown. Best effort: a stuck server is killed.
+    pub fn shutdown(mut self) {
+        let id = self.next_id;
+        let message = Value::object(vec![
+            ("jsonrpc", Value::String("2.0".to_string())),
+            ("id", Value::number(id as f64)),
+            ("method", Value::String("shutdown".to_string())),
+            ("params", Value::Null),
+        ]);
+        let _ = self.send(&message);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match self.rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Message::Response { id: response, .. }) if response == id => break,
+                Ok(Message::Closed) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                }
+            }
+        }
+        self.notify("exit", Value::Null);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn read_message(reader: &mut BufReader<impl Read>) -> Option<Message> {
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let trimmed = line.trim_end();
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((key, value)) = trimmed.split_once(':')
+            && key.eq_ignore_ascii_case("content-length")
+        {
+            length = value.trim().parse::<usize>().ok();
+        }
+    }
+    let length = length?;
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body).ok()?;
+    let text = String::from_utf8(body).ok()?;
+    classify(Value::parse(&text).ok()?)
+}
+
+fn classify(value: Value) -> Option<Message> {
+    let id = value.get("id").and_then(Value::as_i64);
+    let method = value.get("method").and_then(Value::as_str);
+    match (id, method) {
+        (Some(id), Some(method)) => Some(Message::Request {
+            id,
+            method: method.to_string(),
+            params: value.get("params").cloned().unwrap_or(Value::Null),
+        }),
+        (Some(id), None) => match value.get("error") {
+            Some(error) => Some(Message::Error {
+                id,
+                error: error.clone(),
+            }),
+            None => Some(Message::Response {
+                id,
+                result: value.get("result").cloned().unwrap_or(Value::Null),
+            }),
+        },
+        (None, Some(method)) => Some(Message::Notification {
+            method: method.to_string(),
+            params: value.get("params").cloned().unwrap_or(Value::Null),
+        }),
+        (None, None) => None,
+    }
+}
+
+fn parse_hover(value: &Value) -> Option<Hover> {
+    if value.is_null() {
+        return None;
+    }
+    let contents = value.get("contents")?;
+    let raw = match contents {
+        Value::String(text) => text.clone(),
+        Value::Object(_) => contents
+            .get("value")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.get("value")
+                    .and_then(Value::as_str)
+                    .or_else(|| item.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        _ => return None,
+    };
+    // rust-analyzer returns a fenced markdown block when markdown is offered
+    // and plain lines otherwise. Accept both: the last signature-looking line
+    // wins, and the docs are what follows it.
+    let lines: Vec<&str> = raw.lines().collect();
+    let mut signature = None;
+    let mut signature_line = None;
+    for (index, line) in lines.iter().enumerate() {
+        let candidate = line.trim().trim_end_matches('{').trim();
+        let is_signature = [
+            "pub fn ",
+            "fn ",
+            "async fn ",
+            "unsafe fn ",
+            "pub struct ",
+            "struct ",
+            "pub enum ",
+            "enum ",
+            "pub trait ",
+            "trait ",
+        ]
+        .iter()
+        .any(|prefix| candidate.starts_with(prefix));
+        if is_signature {
+            signature = Some(candidate.to_string());
+            signature_line = Some(index);
+        }
+    }
+    let docs = raw
+        .rsplit("\n---\n")
+        .next()
+        .filter(|docs| raw.contains("\n---\n") && !docs.trim().is_empty())
+        .map(|docs| docs.trim().to_string())
+        .or_else(|| {
+            let start = signature_line? + 1;
+            let text = lines[start..]
+                .iter()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty() && !line.starts_with("```"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            (!text.is_empty()).then_some(text)
+        });
+    Some(Hover {
+        signature,
+        docs,
+        raw,
+    })
+}
+
+fn flatten_document_symbols(
+    value: &Value,
+    path: &Path,
+    container: Option<&str>,
+    out: &mut Vec<Symbol>,
+) -> Result<(), String> {
+    let Some(items) = value.as_array() else {
+        return Ok(());
+    };
+    for item in items {
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let kind = item.get("kind").and_then(Value::as_i64).unwrap_or(0) as u32;
+        // SymbolInformation has a `location`; DocumentSymbol has ranges.
+        if let Some(location) = item.get("location") {
+            let uri = location
+                .get("uri")
+                .and_then(Value::as_str)
+                .ok_or("symbol location without uri")?;
+            let file = uri_path(uri)?;
+            let range = parse_range(location.get("range"))?;
+            out.push(Symbol {
+                name: name.to_string(),
+                kind,
+                container: item
+                    .get("containerName")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                file,
+                line: range.start.line,
+                character: range.start.character,
+                end_line: range.end.line,
+                detail: item
+                    .get("detail")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                signature: None,
+                docs: None,
+            });
+            continue;
+        }
+        let selection = item
+            .get("selectionRange")
+            .or_else(|| item.get("range"))
+            .ok_or("document symbol without a range")?;
+        let range = parse_range(Some(selection))?;
+        let full = item.get("range").map(|range| parse_range(Some(range)));
+        let end_line = full
+            .transpose()?
+            .map(|range| range.end.line)
+            .unwrap_or(range.end.line);
+        out.push(Symbol {
+            name: name.to_string(),
+            kind,
+            container: container.map(str::to_string),
+            file: path.to_path_buf(),
+            line: range.start.line,
+            character: range.start.character,
+            end_line,
+            detail: item
+                .get("detail")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            signature: None,
+            docs: None,
+        });
+        if let Some(children) = item.get("children") {
+            flatten_document_symbols(children, path, Some(name), out)?;
+        }
+    }
+    Ok(())
+}
+
+fn flatten_workspace_symbols(value: &Value, out: &mut Vec<Symbol>) -> Result<(), String> {
+    let Some(items) = value.as_array() else {
+        return Ok(());
+    };
+    for item in items {
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(location) = item.get("location") else {
+            continue;
+        };
+        let Some(uri) = location.get("uri").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(file) = uri_path(uri) else {
+            continue;
+        };
+        let Some(range_value) = location.get("range") else {
+            continue;
+        };
+        let range = parse_range(Some(range_value))?;
+        out.push(Symbol {
+            name: name.to_string(),
+            kind: item.get("kind").and_then(Value::as_i64).unwrap_or(0) as u32,
+            container: item
+                .get("containerName")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            file,
+            line: range.start.line,
+            character: range.start.character,
+            end_line: range.end.line,
+            detail: None,
+            signature: None,
+            docs: None,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_workspace_edit(value: &Value) -> Result<Vec<FileEdit>, String> {
+    if value.is_null() {
+        return Err("rust-analyzer returned no edit for this rename".to_string());
+    }
+    let mut by_file: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
+    if let Some(changes) = value.get("changes").and_then(Value::as_object) {
+        for (uri, edits) in changes {
+            let path = uri_path(uri)?;
+            by_file
+                .entry(path)
+                .or_default()
+                .extend(parse_text_edits(edits)?);
+        }
+    }
+    if let Some(document_changes) = value.get("documentChanges").and_then(Value::as_array) {
+        for change in document_changes {
+            if let Some(kind) = change.get("kind").and_then(Value::as_str) {
+                return Err(format!("resource operation `{kind}` is not supported"));
+            }
+            let Some(document) = change.get("textDocument") else {
+                continue;
+            };
+            let uri = document
+                .get("uri")
+                .and_then(Value::as_str)
+                .ok_or("text document edit without uri")?;
+            let path = uri_path(uri)?;
+            let edits = change
+                .get("edits")
+                .ok_or("text document edit without edits")?;
+            by_file
+                .entry(path)
+                .or_default()
+                .extend(parse_text_edits(edits)?);
+        }
+    }
+    if by_file.is_empty() {
+        return Err("rust-analyzer returned an empty edit".to_string());
+    }
+    by_file
+        .into_iter()
+        .map(|(path, edits)| file_edit(&path, edits))
+        .collect()
+}
+
+fn parse_text_edits(value: &Value) -> Result<Vec<TextEdit>, String> {
+    let Some(edits) = value.as_array() else {
+        return Ok(Vec::new());
+    };
+    edits
+        .iter()
+        .map(|edit| {
+            let range = parse_range(edit.get("range"))?;
+            let new_text = edit
+                .get("newText")
+                .and_then(Value::as_str)
+                .ok_or("text edit without newText")?
+                .to_string();
+            Ok(TextEdit { range, new_text })
+        })
+        .collect()
+}
+
+fn parse_range(value: Option<&Value>) -> Result<Range, String> {
+    let value = value.ok_or("range is missing")?;
+    let start = value.get("start").ok_or("range without start")?;
+    let end = value.get("end").ok_or("range without end")?;
+    Ok(Range {
+        start: Position {
+            line: start.get("line").and_then(Value::as_i64).unwrap_or(0) as u32,
+            character: start.get("character").and_then(Value::as_i64).unwrap_or(0) as u32,
+        },
+        end: Position {
+            line: end.get("line").and_then(Value::as_i64).unwrap_or(0) as u32,
+            character: end.get("character").and_then(Value::as_i64).unwrap_or(0) as u32,
+        },
+    })
+}
+
+fn file_edit(path: &Path, edits: Vec<TextEdit>) -> Result<FileEdit, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut previews = Vec::with_capacity(edits.len());
+    for edit in &edits {
+        let old = text_at(&text, &edit.range).unwrap_or("");
+        previews.push((
+            edit.range.start.line + 1,
+            old.to_string(),
+            edit.new_text.clone(),
+        ));
+    }
+    Ok(FileEdit {
+        path: path.to_path_buf(),
+        edits,
+        previews,
+    })
+}
+
+pub fn file_uri(path: &Path) -> Result<String, String> {
+    let absolute = path
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let text = absolute
+        .to_str()
+        .ok_or_else(|| format!("{} is not valid utf-8", absolute.display()))?;
+    let mut out = String::from("file://");
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    Ok(out)
+}
+
+pub fn uri_path(uri: &str) -> Result<PathBuf, String> {
+    let rest = uri
+        .strip_prefix("file://")
+        .ok_or_else(|| format!("unsupported uri `{uri}`"))?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3])
+                .map_err(|_| "invalid percent escape".to_string())?;
+            out.push(
+                u8::from_str_radix(hex, 16).map_err(|_| "invalid percent escape".to_string())?,
+            );
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    let text = String::from_utf8(out).map_err(|_| "uri is not utf-8".to_string())?;
+    Ok(PathBuf::from(text))
+}
+
+fn duration_env(key: &str, default_ms: u64) -> Duration {
+    let millis = std::env::var(key)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(default_ms);
+    Duration::from_millis(millis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_hover_signature_and_docs() {
+        let payload = Value::parse(
+            r#"{"contents":{"kind":"markdown","value":"\n```rust\ndemo\n```\n\n```rust\npub fn add(left: i32, right: i32) -> i32\n```\n\n---\n\nAdd two numbers."},"range":{"start":{"line":3,"character":7},"end":{"line":3,"character":10}}}"#,
+        )
+        .expect("json");
+        let hover = parse_hover(&payload).expect("hover");
+        assert_eq!(
+            hover.signature.as_deref(),
+            Some("pub fn add(left: i32, right: i32) -> i32")
+        );
+        assert_eq!(hover.docs.as_deref(), Some("Add two numbers."));
+        assert!(parse_hover(&Value::Null).is_none());
+    }
+}

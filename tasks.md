@@ -61,6 +61,17 @@ and the CLI; a positive condition is refused as unretractable.
 **Falsifier:** a positive condition answers on the base ledger; the CLI and the
 reader split one prompt differently.
 
+## P1.22 LSP code intelligence (`0113`)
+
+`plugin-lsp` starts rust-analyzer, reads symbols with signatures and doc
+comments, and plans workspace edits (rename, format) that the host composes
+with bash steps in prompt order.
+
+- [x] stdio LSP client (framing, progress wait, retries, clean shutdown);
+      UTF-16 ranges; atomic in-root edit application; `list`, `describe`,
+      `where`, `rename`, `format`; symbol detail/signature/docs via hover;
+      mixed edit-then-`cargo check`; 13 crate tests, 1 live test, 33 CLI tests.
+
 ## P1.21 One plan resolver (`0112`)
 
 The agent planner detects and plans with one grammar; resolves `run` modifiers

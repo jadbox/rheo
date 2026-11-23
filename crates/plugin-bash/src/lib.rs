@@ -62,47 +62,101 @@ pub fn plan(
     pages: &[Page],
     help: &HelpLookup<'_>,
 ) -> Result<Vec<Step>, String> {
+    let mut planner = Planner::new(root);
     let mut steps = Vec::new();
-    let mut cwd = root.to_path_buf();
-    let mut last_file: Option<PathBuf> = None;
-    let mut last_cwd: Option<PathBuf> = None;
     for clause in split_clauses(prompt) {
-        steps.extend(compile_clause(
-            &clause,
-            root,
-            &mut cwd,
-            &mut last_file,
-            &mut last_cwd,
-            pages,
-            help,
-        )?);
+        steps.extend(planner.clause(&clause, root, pages, help)?);
     }
     Ok(steps)
+}
+
+/// Stateful clause planner. A composer can feed clauses one at a time and keep
+/// `cwd`/last-file state across shell clauses, interleaving other plan kinds.
+pub struct Planner {
+    cwd: PathBuf,
+    last_file: Option<PathBuf>,
+    last_cwd: Option<PathBuf>,
+}
+
+impl Planner {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            cwd: root.to_path_buf(),
+            last_file: None,
+            last_cwd: None,
+        }
+    }
+
+    pub fn clause(
+        &mut self,
+        clause: &str,
+        root: &Path,
+        pages: &[Page],
+        help: &HelpLookup<'_>,
+    ) -> Result<Vec<Step>, String> {
+        compile_clause(
+            clause,
+            root,
+            &mut self.cwd,
+            &mut self.last_file,
+            &mut self.last_cwd,
+            pages,
+            help,
+        )
+    }
 }
 
 /// Run each step in the sandbox and verify its postconditions immediately, so
 /// a later rename does not invalidate an earlier file check.
 pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
-    let mut cwd = root.to_path_buf();
-    let mut exit = 0;
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    let mut verified = true;
-    let mut checks = Vec::new();
+    let mut executor = Executor::new(root);
     for step in steps {
-        let output = run_sandboxed(root, &cwd, &step.command)?;
-        exit = output.status.code().unwrap_or(1);
-        append_output(&mut stdout, &output.stdout);
-        append_output(&mut stderr, &output.stderr);
-        if exit != 0 {
-            verified = false;
+        executor.run_step(root, step)?;
+        if !executor.verified {
             break;
+        }
+    }
+    Ok(executor.into_execution())
+}
+
+/// Stateful sandbox executor. `cwd` advances on a `cd` step, so a heterogeneous
+/// plan can run shell steps with the same directory state.
+pub struct Executor {
+    pub cwd: PathBuf,
+    pub exit: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub checks: Vec<CheckReport>,
+    pub verified: bool,
+}
+
+impl Executor {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            cwd: root.to_path_buf(),
+            exit: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+            checks: Vec::new(),
+            verified: true,
+        }
+    }
+
+    /// Run one step. Returns `Err` only when the sandbox itself cannot start.
+    pub fn run_step(&mut self, root: &Path, step: &Step) -> Result<(), String> {
+        let output = run_sandboxed(root, &self.cwd, &step.command)?;
+        self.exit = output.status.code().unwrap_or(1);
+        append_output(&mut self.stdout, &output.stdout);
+        append_output(&mut self.stderr, &output.stderr);
+        if self.exit != 0 {
+            self.verified = false;
+            return Ok(());
         }
         for check in &step.checks {
             let ok = match check {
-                Check::DirExists(rel) => cwd.join(rel).is_dir(),
+                Check::DirExists(rel) => self.cwd.join(rel).is_dir(),
                 Check::FileContains { path, text } => {
-                    let full = cwd.join(path);
+                    let full = self.cwd.join(path);
                     match text {
                         Some(expected) => std::fs::read_to_string(&full)
                             .map(|body| body.contains(expected))
@@ -110,37 +164,38 @@ pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
                         None => full.is_file(),
                     }
                 }
-                Check::FileAbsent(rel) => !cwd.join(rel).exists(),
+                Check::FileAbsent(rel) => !self.cwd.join(rel).exists(),
                 Check::Cwd(rel) => {
-                    let next = cwd.join(rel);
+                    let next = self.cwd.join(rel);
                     if next.is_dir() {
-                        cwd = next;
+                        self.cwd = next;
                         true
                     } else {
                         false
                     }
                 }
             };
-            verified &= ok;
-            checks.push(CheckReport {
+            self.verified &= ok;
+            self.checks.push(CheckReport {
                 label: describe_check(check),
                 ok,
             });
             if !ok {
-                break;
+                return Ok(());
             }
         }
-        if !verified {
-            break;
+        Ok(())
+    }
+
+    pub fn into_execution(self) -> Execution {
+        Execution {
+            exit: self.exit,
+            stdout: self.stdout,
+            stderr: self.stderr,
+            checks: self.checks,
+            verified: self.verified,
         }
     }
-    Ok(Execution {
-        exit,
-        stdout,
-        stderr,
-        checks,
-        verified,
-    })
 }
 
 fn append_output(buffer: &mut String, bytes: &[u8]) {
@@ -183,7 +238,8 @@ fn starts_action(fragment: &str) -> bool {
     VERBS.contains(&word.as_str())
 }
 
-fn split_clauses(prompt: &str) -> Vec<String> {
+/// Split a prompt into action clauses (`and then`, `and`, `;`, `then`).
+pub fn split_clauses(prompt: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
     let mut quote: Option<char> = None;
@@ -1398,10 +1454,22 @@ fn run_sandboxed(root: &Path, cwd: &Path, script: &str) -> Result<std::process::
             .arg("--setenv")
             .arg("HOME")
             .arg(root)
-            .args(["--setenv", "LANG", "C.UTF-8"])
-            .arg("--chdir")
-            .arg(cwd)
-            .args(["bash", "-c", script]);
+            .args(["--setenv", "LANG", "C.UTF-8"]);
+        // Toolchains live under the host home, which is read-only inside the
+        // sandbox. Point rustup/cargo at them explicitly so `cargo check`
+        // works with HOME set to the workspace.
+        let host_home = std::env::var_os("HOME");
+        for (key, fallback) in [("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")] {
+            let value = std::env::var_os(key).or_else(|| {
+                host_home
+                    .as_ref()
+                    .map(|home| Path::new(home).join(fallback).into_os_string())
+            });
+            if let Some(value) = value {
+                cmd.arg("--setenv").arg(key).arg(value);
+            }
+        }
+        cmd.arg("--chdir").arg(cwd).args(["bash", "-c", script]);
         return cmd.output().map_err(|error| format!("bwrap: {error}"));
     }
     Command::new("bash")

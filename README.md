@@ -302,6 +302,8 @@ rheo-llm <file.rhl> -p "<query>"       ground query with a proof
 rheo-llm rheom / check                 write and verify a certificate
 rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
 rheo-llm plan / fold                   action planning, fold view
+rheo-llm -p "describe add" --root <crate>        rust-analyzer signature and docs
+rheo-llm -p "rename add to sum in src/lib.rs"    workspace edit (approval required)
 ```
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
@@ -336,7 +338,7 @@ rheo-llm plan / fold                   action planning, fold view
 ./rheo rm notes                     # unlinks; ~/notes is untouched
 
 # Static build-time plugins (configured in ./plugins.rs)
-./rheo plugins   # calc, math-lp, agent
+./rheo plugins   # calc, math-lp, lsp, agent
 ```
 
 `--suggest` never invents facts: every suggested query is verified against the
@@ -426,6 +428,7 @@ crates/rheo-read/    offline reader: cues, patterns, review, discover + query
 crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
 crates/plugin-bash/  agent bash grammar, executor, attested command catalog
+crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format
 crates/plugin-calc/  basic math plugin
 crates/plugin-lp/    LP plugin
 rheo-llm             checkout wrapper for the CLI

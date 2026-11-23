@@ -1,0 +1,80 @@
+# 0113 — `plugin-lsp`: code intelligence through rust-analyzer
+
+**Status:** Accepted (2026-11-23, measured).
+**Context:** The agent could read a document and run shell steps, but it had no
+structured view of the code it was asked to change. A rename had to be a text
+replacement or a new file; there was no definition, signature, doc comment, or
+workspace edit. LSP already provides exactly that information, so the planner
+should consume it rather than parse Rust by hand.
+
+## Law
+
+1. **A separate crate, not a bash feature.** `crates/plugin-lsp` owns the LSP
+   session, the code-symbol model, the clause planner, and the edit applier.
+   It has no dependency on `plugin-bash`.
+2. **One session per prompt.** `Session::open` starts rust-analyzer over stdio,
+   completes `initialize`/`initialized`, waits for the `cachePriming` progress
+   token to settle, and shuts down with `shutdown`/`exit`. Transient
+   `-32801 content modified` answers are retried; they are cancellations, not
+   refusals.
+3. **The planner sees signatures and docs.** `Symbol` carries kind, container,
+   file, line span, `detail`, `signature`, and `docs`. `document/*` supplies the
+   detail; `textDocument/hover` supplies the full signature and doc comment.
+   `Session::enrich` fills them. A list report shows
+   `pub fn add(left: i32, right: i32) -> i32 — Add two numbers.`; `describe`
+   shows the signature and docs for each match. A rename basis is the chosen
+   signature, not a guessed line.
+4. **Edits are workspace edits, not text guesses.**
+   `textDocument/rename` returns a `WorkspaceEdit` (changes or documentChanges);
+   `textDocument/formatting` returns text edits. Positions are UTF-16 columns
+   converted to byte offsets. Edits apply from the end, atomically, and only
+   inside the workspace root. Resource operations refuse.
+5. **The host composes plan kinds in prompt order.** A plan step is
+   `Shell`, `Edit`, or `Report`. The `lsp` plugin splits the prompt with the
+   bash clause splitter; LSP clauses become edits/reports, the rest go to one
+   stateful bash `Planner`. One session serves the whole prompt, so
+   `rename add to sum in src/lib.rs and then run cargo check` edits, then
+   compiles.
+6. **Reports are observations; edits need approval.** A plan of only reports
+   prints and exits 0 without a prompt. An edit plan is printed as `- old` /
+   `+ new` with the server range and applies only with `--yes`.
+7. **The sandbox exposes the toolchain.** `RUSTUP_HOME`/`CARGO_HOME` are
+   propagated from the host so `cargo check` works while `HOME` is the
+   workspace.
+8. **The clause fragment is small and deterministic.** `list functions in
+   <file>`, `describe <name>`, `where is <name> defined`, `rename <old> to
+   <new> [in <file>]`, `format <file>`. Unknown code requests refuse; they do
+   not become shell guesses.
+
+## Measurement
+
+| check | result |
+|---|---|
+| `list functions in src/lib.rs` | `pub fn add(left: i32, right: i32) -> i32 — src/lib.rs:4 — Add two numbers.`; subtract, multiply, method, test |
+| `describe add` | two `add` symbols with signatures; free `pub fn add(left: i32, right: i32) -> i32` and method `pub fn add(&mut self, value: i32)`; docs on the free one |
+| `rename add to sum in src/lib.rs` | 3 edits in `lib.rs` (definition, method call, test) and 2 in `main.rs` (use, call); basis is the signature |
+| mixed `rename ... and then run cargo check` | 5 edits applied, `cargo check` exit 0, `edited src/lib.rs: 3 edits`, `edited src/main.rs: 2 edits` |
+| `format src/lib.rs` | one-liner expanded to rustfmt form; 10 edits, idempotent on a formatted file |
+| `crates/plugin-lsp` tests | 13 unit + 1 live rust-analyzer test |
+| `cargo test --test cli` | 33 passed, including signature/docs and rename+compile |
+
+The live test writes `tmpagent/lsp-live-<pid>-*`, renames across `lib.rs` and
+`main.rs`, applies the edits, and runs `cargo check`; it removes the project.
+
+## Boundary
+
+- rust-analyzer is the only server, selected by `RHEO_RUST_ANALYZER`; the
+  plugin does not embed a language parser.
+- Implemented requests: `documentSymbol`, `workspace/symbol`, `hover`,
+  `rename`, `formatting`. Code actions, completion, diagnostics, and
+  server-initiated `workspace/applyEdit` are not consumed; an apply request is
+  declined.
+- Edits are whole-file rewrites from accepted ranges; no partial buffer
+  synchronization and no multi-cursor state.
+- `describe`/`list` reports are computed before execution, so a report earlier
+  in a mixed plan does not observe a later edit.
+
+**Falsifiers:** a hand-written Rust parser; a prompt-specific signature table;
+a rename that ignores the server's workspace edit; an edit applied without
+approval or outside the root; a code request that silently becomes a shell
+guess; a `cargo` step that fails because the sandbox hid the toolchain.

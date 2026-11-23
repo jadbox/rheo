@@ -1890,8 +1890,8 @@ section are deferred. See
 ### The current `agent` plugin
 
 The default surface is one CLI, `rheo` / `rheo-llm`. Plugins run in order:
-`calc`, `math-lp`, `agent` (decision `0107`). The `agent` plugin plans bash
-steps from a prompt, shows them, and executes them only with `--yes`.
+`calc`, `math-lp`, `lsp`, `agent` (decision `0107`). The `agent` plugin plans
+bash steps from a prompt, shows them, and executes them only with `--yes`.
 
 The planner is a clause compiler, not a language model (decision `0112`):
 
@@ -1921,7 +1921,14 @@ The planner is a clause compiler, not a language model (decision `0112`):
    clause order) compiles to `sed -i` with the old text escaped as a BRE and
    the new text escaped as a replacement; quotes may be single or double and
    may contain the separator words.
-7. **Filename targets are operands, not documents.** A recognized action never
+7. **Code intelligence is a separate plugin (decision `0113`).** `plugin-lsp`
+   owns a rust-analyzer session and a `Symbol` model carrying kind, container,
+   file, line span, signature, and doc comment. `list`/`describe` expose the
+   inputs, output, and docs; `rename` and `format` return workspace edits that
+   apply atomically inside the root. The host composes shell, edit, and report
+   steps in prompt order, so an edit can be followed by `cargo check`; the LSP
+   crate does not depend on the bash crate.
+8. **Filename targets are operands, not documents.** A recognized action never
    lets an in-prompt path hijack the basis document (`append "x" to notes.txt`
    does not read `notes.txt`).
 
