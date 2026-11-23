@@ -51,15 +51,25 @@ fn base64(bytes: &[u8]) -> String {
 struct Service {
     bind: String,
     state: PathBuf,
+    library: PathBuf,
 }
 
 impl Service {
     fn start(name: &str) -> Self {
+        Self::start_args(name, &[])
+    }
+
+    fn start_args(name: &str, extra: &[&str]) -> Self {
         let dir = root()
             .join("tmpagent")
             .join(format!("serve-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("state")).expect("state dir");
+        let library = root()
+            .join("tmpagent")
+            .join(format!("serve-library-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&library);
+        fs::create_dir_all(&library).expect("library dir");
         fs::write(
             dir.join("sign.rhl"),
             "sort agent.\nsort document.\npred sign(agent, document).\n\
@@ -72,14 +82,17 @@ impl Service {
         let service = Self {
             bind: bind.clone(),
             state: dir.join("state"),
+            library: library.clone(),
         };
         let output = Command::new(binary())
+            .env("RHEO_LIBRARY_DIR", &service.library)
             .args(["serve", "start", "--bind", &bind, "--root"])
             .arg(&dir)
             .arg("--state-dir")
             .arg(&service.state)
             .arg("--log")
             .arg(dir.join("serve.log"))
+            .args(extra)
             .stdin(Stdio::null())
             .output()
             .expect("serve start");
@@ -142,6 +155,7 @@ impl Drop for Service {
         if let Some(parent) = self.state.parent() {
             let _ = fs::remove_dir_all(parent);
         }
+        let _ = fs::remove_dir_all(&self.library);
     }
 }
 
@@ -427,6 +441,68 @@ fn bash_plan_is_returned_without_mutating_the_host() {
     );
     let root = service.state.parent().expect("service root");
     assert!(!root.join("planned_demo").exists(), "plan mutated the host");
+}
+
+#[test]
+fn global_library_is_enabled_by_default_and_can_be_disabled() {
+    let service = Service::start("library");
+    wait_for_health(&service);
+    fs::write(service.library.join("global.md"), "global library text\n").expect("library doc");
+
+    let (status, resources) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":30,"method":"resources/list"})),
+    );
+    assert_eq!(status, 200);
+    let resources = resources["result"]["resources"]
+        .as_array()
+        .expect("resources");
+    assert!(
+        resources
+            .iter()
+            .any(|resource| resource["name"] == "library/global.md")
+    );
+
+    let (status, read) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":31,"method":"resources/read",
+            "params":{"uri":"rheo-library:///global.md"}
+        })),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        read["result"]["contents"][0]["text"],
+        "global library text\n"
+    );
+
+    let disabled = Service::start_args("library-off", &["--no-library"]);
+    wait_for_health(&disabled);
+    fs::write(disabled.library.join("hidden.md"), "hidden\n").expect("library doc");
+    let (status, resources) = disabled.request(
+        "POST",
+        "/mcp",
+        Some(json!({"jsonrpc":"2.0","id":32,"method":"resources/list"})),
+    );
+    assert_eq!(status, 200);
+    assert!(
+        !resources["result"]["resources"]
+            .as_array()
+            .expect("resources")
+            .iter()
+            .any(|resource| resource["name"] == "library/hidden.md")
+    );
+    let (_, read) = disabled.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":33,"method":"resources/read",
+            "params":{"uri":"rheo-library:///hidden.md"}
+        })),
+    );
+    assert!(read["error"].is_object(), "{read}");
 }
 
 #[test]

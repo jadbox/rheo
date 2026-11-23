@@ -12,6 +12,7 @@
 //! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
 //! resources; the one document reader remains `rheo-read`.
 
+use rheo_library as lib;
 use rheo_reason::{evaluate, ground, parse_atom, parse_program};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +29,7 @@ const DEFAULT_BIND: &str = "127.0.0.1:8787";
 const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_HEADER: usize = 64 * 1024;
 const MAX_RESOURCES: usize = 1000;
+const LIBRARY_URI: &str = "rheo-library:///";
 const TOOL_QUERY: &str = "rheo_query";
 const TOOL_CHECK: &str = "rheo_check";
 const TOOL_READ: &str = "rheo_read_resource";
@@ -65,6 +67,8 @@ Options:
   --root DIR        workspace root for resources and program paths (default: .)
   --state-dir DIR   PID and log directory (default: XDG state or ~/.local/state/rheo)
   --log FILE        start: service log file
+  --library         expose the global library as resources (default: on)
+  --no-library      do not expose the global library
   -h, --help        show this help
 
 Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
@@ -84,6 +88,7 @@ struct Options {
     root: PathBuf,
     state_dir: PathBuf,
     log: Option<PathBuf>,
+    library: bool,
 }
 
 fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
@@ -92,6 +97,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         root: PathBuf::from("."),
         state_dir: default_state_dir(),
         log: None,
+        library: true,
     };
     let mut index = 0usize;
     while index < args.len() {
@@ -123,6 +129,14 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                         .ok_or_else(|| "`--log` requires a file".to_string())?,
                 ));
                 index += 2;
+            }
+            "--library" => {
+                options.library = true;
+                index += 1;
+            }
+            "--no-library" => {
+                options.library = false;
+                index += 1;
             }
             "-h" | "--help" => {
                 print_help();
@@ -213,6 +227,11 @@ fn start(args: &[String]) -> Result<ExitCode, String> {
         .arg(&root)
         .arg("--state-dir")
         .arg(&options.state_dir)
+        .args(if options.library {
+            vec![]
+        } else {
+            vec!["--no-library"]
+        })
         .stdin(Stdio::null())
         .stdout(Stdio::from(
             log.try_clone()
@@ -387,6 +406,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let server = Arc::new(Server {
         root,
         state_dir: options.state_dir.clone(),
+        library: options.library,
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -406,6 +426,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 struct Server {
     root: PathBuf,
     state_dir: PathBuf,
+    library: bool,
     counter: AtomicU64,
 }
 
@@ -793,7 +814,10 @@ impl Server {
             }
         }
         if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "]) {
-            return Some(self.read_path(&path).map(|(_, text)| json!({"text": text})));
+            return Some(
+                self.read_uri(&path)
+                    .map(|document| json!({"uri": document.uri, "text": document.text})),
+            );
         }
         if let Some(path) = strip_prefix(user.trim(), &["check ", "verify "]) {
             return Some(self.check(&path).map(|_| json!({"status": "valid"})));
@@ -1042,6 +1066,72 @@ impl Server {
         })
     }
 
+    fn library_resources(&self) -> Result<Vec<Value>, String> {
+        let mut resources = Vec::new();
+        for entry in lib::enumerate()? {
+            match entry.kind {
+                lib::EntryKind::File => {
+                    if lib::entry::supported_extension(&entry.path) {
+                        resources.push(library_resource(&entry.name));
+                    }
+                }
+                lib::EntryKind::Folder => {
+                    for doc in entry.docs {
+                        if lib::entry::supported_extension(&doc.path) {
+                            resources.push(library_resource(&doc.relpath));
+                        }
+                    }
+                }
+            }
+            if resources.len() >= MAX_RESOURCES {
+                break;
+            }
+        }
+        resources.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        Ok(resources)
+    }
+
+    fn library_document(&self, relpath: &str) -> Result<Document, String> {
+        if !self.library {
+            return Err("global library access is disabled".to_string());
+        }
+        for entry in lib::enumerate()? {
+            if entry.kind == lib::EntryKind::File && entry.name == relpath {
+                return self.library_document_at(&entry.path, relpath);
+            }
+            for doc in &entry.docs {
+                if doc.relpath == relpath {
+                    let path = if doc.is_text {
+                        &doc.text_path
+                    } else {
+                        &doc.path
+                    };
+                    return self.library_document_at(path, relpath);
+                }
+            }
+        }
+        Err(format!("library resource not found: {relpath}"))
+    }
+
+    fn library_document_at(&self, path: &Path, relpath: &str) -> Result<Document, String> {
+        let cache = self.state_dir.join("cache").to_string_lossy().to_string();
+        let text = crate::ask::load_document(&path.to_string_lossy(), Some(&cache), false)?;
+        Ok(Document {
+            uri: library_uri(relpath),
+            name: format!("library/{relpath}"),
+            text,
+        })
+    }
+
+    fn read_uri(&self, uri: &str) -> Result<Document, String> {
+        if let Some(relative) = uri.strip_prefix(LIBRARY_URI) {
+            let relative = decode_uri(relative).ok_or_else(|| "invalid library uri".to_string())?;
+            return self.library_document(&relative);
+        }
+        let relative = uri_path(uri).unwrap_or_else(|| uri.to_string());
+        self.document_at(&relative)
+    }
+
     fn read_program(&self, path: &str) -> Result<String, String> {
         let path = self.resolve(path, &["rhl"])?;
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
@@ -1053,11 +1143,6 @@ impl Server {
             fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         rheo_reason::rheom::read_rheom(&text).map_err(|error| error.to_string())?;
         Ok(())
-    }
-
-    fn read_path(&self, path: &str) -> Result<(String, String), String> {
-        let document = self.document_at(path)?;
-        Ok((document.uri, document.text))
     }
 
     fn resolve(&self, path: &str, extensions: &[&str]) -> Result<PathBuf, String> {
@@ -1176,16 +1261,17 @@ impl Server {
             }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
-                let uri = args
-                    .get("uri")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .or_else(|| args.get("path").and_then(Value::as_str).map(str::to_string))
-                    .ok_or_else(|| (-32602, "uri or path is required".to_string()))?;
-                let relative = uri_path(&uri).unwrap_or(uri);
-                self.read_path(&relative)
-                    .map(|(uri, text)| json!({"uri": uri, "text": text}))
-                    .map_err(|error| (-32603, error))
+                if let Some(uri) = args.get("uri").and_then(Value::as_str) {
+                    self.read_uri(uri)
+                        .map(|document| json!({"uri": document.uri, "text": document.text}))
+                        .map_err(|error| (-32603, error))
+                } else if let Some(path) = args.get("path").and_then(Value::as_str) {
+                    self.document_at(path)
+                        .map(|document| json!({"uri": document.uri, "text": document.text}))
+                        .map_err(|error| (-32603, error))
+                } else {
+                    Err((-32602, "uri or path is required".to_string()))
+                }
             }
             _ => return Err((-32602, format!("unknown tool `{name}`"))),
         };
@@ -1206,7 +1292,7 @@ impl Server {
         let mut paths = Vec::new();
         collect_resources(&self.root, &self.root, &mut paths).map_err(|error| (-32603, error))?;
         paths.sort();
-        let resources: Vec<Value> = paths
+        let mut resources: Vec<Value> = paths
             .into_iter()
             .map(|relative| {
                 json!({
@@ -1216,6 +1302,9 @@ impl Server {
                 })
             })
             .collect();
+        if self.library {
+            resources.extend(self.library_resources().map_err(|error| (-32603, error))?);
+        }
         Ok(json!({"resources": resources}))
     }
 
@@ -1224,13 +1313,17 @@ impl Server {
             .get("uri")
             .and_then(Value::as_str)
             .ok_or_else(|| (-32602, "uri is required".to_string()))?;
-        let relative = uri_path(uri).ok_or_else(|| (-32602, "invalid uri".to_string()))?;
-        let (uri, text) = self.read_path(&relative).map_err(|error| (-32603, error))?;
+        let document = self.read_uri(uri).map_err(|error| (-32603, error))?;
+        let mime = if uri.starts_with(LIBRARY_URI) {
+            "text/plain"
+        } else {
+            mime_type(Path::new(&document.name))
+        };
         Ok(json!({
             "contents": [{
-                "uri": uri,
-                "mimeType": mime_type(Path::new(&relative)),
-                "text": text,
+                "uri": document.uri,
+                "mimeType": mime,
+                "text": document.text,
             }]
         }))
     }
@@ -1545,6 +1638,34 @@ fn mime_type(path: &Path) -> &'static str {
     }
 }
 
+fn library_resource(relative: &str) -> Value {
+    json!({
+        "uri": library_uri(relative),
+        "name": format!("library/{relative}"),
+        "mimeType": "text/plain",
+    })
+}
+
+fn library_uri(relative: &str) -> String {
+    format!("{LIBRARY_URI}{}", encode_uri(relative))
+}
+
+fn decode_uri(value: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    let mut chars = value.bytes();
+    while let Some(byte) = chars.next() {
+        if byte == b'%' {
+            let hi = chars.next()?;
+            let lo = chars.next()?;
+            let value = u8::from_str_radix(&format!("{}{}", hi as char, lo as char), 16).ok()?;
+            bytes.push(value);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 fn resource_uri(relative: &str) -> String {
     format!("rheo:///{}", encode_uri(relative))
 }
@@ -1565,19 +1686,7 @@ fn uri_path(uri: &str) -> Option<String> {
     let rest = uri
         .strip_prefix("rheo:///")
         .or_else(|| uri.strip_prefix("rheo://"))?;
-    let mut bytes = Vec::new();
-    let mut chars = rest.bytes();
-    while let Some(byte) = chars.next() {
-        if byte == b'%' {
-            let hi = chars.next()?;
-            let lo = chars.next()?;
-            let value = u8::from_str_radix(&format!("{}{}", hi as char, lo as char), 16).ok()?;
-            bytes.push(value);
-        } else {
-            bytes.push(byte);
-        }
-    }
-    String::from_utf8(bytes).ok()
+    decode_uri(rest)
 }
 
 fn read_request(stream: &mut TcpStream) -> Result<Request, String> {

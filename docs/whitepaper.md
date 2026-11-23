@@ -456,9 +456,10 @@ OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
 a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
 and `resources/read`. Tools are `rheo_query`, `rheo_check`,
 `rheo_read_resource`, `rheo_list_resources`, and `rheo_plan`; resources are
-workspace-local `rheo:///` URIs. File and path attachments are read through the
-shared document loader and exposed as `uploads/` resources; an attached `.rhl`
-can supply the program. An unknown explicitly requested query may call a
+workspace `rheo:///` URIs plus the global library `rheo-library:///` (enabled by
+default, `--no-library` disables). File and path attachments are read through
+the shared document loader and exposed as `uploads/` resources; an attached
+`.rhl` can supply the program. An unknown explicitly requested query may call a
 declared Perplexity tool, marked external and not admitted; a plain question
 with no local program or document also routes to that declared tool.
 `rheo_plan` returns commands only; the service never executes them or applies

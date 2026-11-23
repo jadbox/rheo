@@ -24,10 +24,12 @@ reasoner.
    lists resources; `rheo_plan` plans bash commands without executing them.
    A tool call is returned only for a tool the caller declared, including
    OpenCode's normalized `<server>_<tool>` name.
-5. **Resources are workspace-local.** URIs are `rheo:///<relative path>`;
-   absolute paths and `..` refuse. Allowed extensions are `.rhl`, `.rheom`,
-   `.txt`, `.md`, `.pdf`, `.json`, `.tsv`, and `.lex`. PDF reads use the shared
-   `ask::load_document` extraction cache. The root is `--root` (default `.`).
+5. **Resources have two roots.** Workspace resources are `rheo:///` URIs and
+   stay under `--root`; the global library is `rheo-library:///` and is enabled
+   by default (`--no-library` disables it). Absolute paths and `..` refuse.
+   Allowed extensions are `.rhl`, `.rheom`, `.txt`, `.md`, `.pdf`, `.json`,
+   `.tsv`, and `.lex`. PDF reads use the shared `ask::load_document`
+   extraction cache.
 6. **The chat adapter is deterministic.** A user message that is a JSON
    `{program, query}`, a `query ... in <path>`/`prove ... from <path>` clause,
    `check <path>`, `read <path>`, a documented bash action, or a tool request
@@ -96,7 +98,7 @@ A following `tool` message is returned as the final assistant content. The MCP
 
 | check | result |
 |---|---|
-| `crates/rheo-cli/tests/serve.rs` | 5 integration tests: chat, tool call, tools/list, resources/list/read, attachments, research, plan, start/status/stop |
+| `crates/rheo-cli/tests/serve.rs` | 6 integration tests: chat, tool call, tools/list, resources/list/read, library on/off, attachments, research, plan, start/status/stop |
 | `serve::tests` | URI round-trip, tool inventory, prefixed tool names |
 | `cargo test --workspace` | 121 suites, 0 failures |
 | `cargo clippy --workspace` | clean |
@@ -129,7 +131,7 @@ reader, or planner:
 | Bash plan | `plugin_host::plan_shell` |
 | Document load / PDF cache | `ask::load_document` |
 | Path confinement | one `Server::resolve` |
-| Resources | `rheo:///` URI + `resources/read` |
+| Resources | `rheo:///` workspace and `rheo-library:///` global library + `resources/read` |
 | Prose | exposed as a resource, not answered by a second reader |
 
 ## Boundaries
