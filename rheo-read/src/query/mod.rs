@@ -4,11 +4,9 @@
 //! fields the front-end serialises. A number is never a fact — it is a
 //! presentation of a count the engine already proved.
 
-pub mod calculation;
 pub mod clause;
 pub mod measurement;
 pub mod numeric;
-pub mod optimize;
 mod reply;
 pub mod suggest;
 pub mod whatif;
@@ -579,29 +577,60 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     Shape::Intersection
 }
 
-/// What this document's ledger holds, and what it can be asked. A projection
-/// of the same complex: counts and shapes, never prose.
+/// Grounds optimization coefficients in the attached document.
+struct ReaderMeasurer<'a>(&'a str);
+
+impl rheo_lp::Measurer for ReaderMeasurer<'_> {
+    fn find(&self, subject: &str, dimension: rheo_lp::Dimension) -> Option<rheo_lp::Found> {
+        let dimension = match dimension {
+            rheo_lp::Dimension::Long => measurement::Dimension::Long,
+            rheo_lp::Dimension::Wide => measurement::Dimension::Wide,
+            rheo_lp::Dimension::High => measurement::Dimension::High,
+            rheo_lp::Dimension::Large => measurement::Dimension::Large,
+            rheo_lp::Dimension::Heavy => measurement::Dimension::Heavy,
+            rheo_lp::Dimension::Deep => measurement::Dimension::Deep,
+        };
+        let query = measurement::Query {
+            subject: subject.to_string(),
+            dimension,
+        };
+        measurement::find(self.0, &query).map(|found| rheo_lp::Found {
+            value: found.value,
+            unit: found.unit,
+            page: found.page,
+            sentence: found.sentence,
+        })
+    }
+}
+
 /// A domain-free optimization question, solved via `rheo-math::spec`.
 /// `None` falls through to the document reader.
 pub fn optimize_reply(question: &str, document: Option<&str>) -> Option<Reply> {
-    match optimize::try_solve(question, document) {
-        optimize::Outcome::NotOptimization => None,
-        optimize::Outcome::Unknown(reason) => Some(Reply::unknown(question, reason)),
-        optimize::Outcome::Refused(reason) => Some(Reply::refused(question, reason)),
-        optimize::Outcome::Solved {
+    let measurer = document.map(ReaderMeasurer);
+    let outcome = rheo_lp::optimize::try_solve(
+        question,
+        measurer
+            .as_ref()
+            .map(|measurer| measurer as &dyn rheo_lp::Measurer),
+    );
+    match outcome {
+        rheo_lp::optimize::Outcome::NotOptimization => None,
+        rheo_lp::optimize::Outcome::Unknown(reason) => Some(Reply::unknown(question, reason)),
+        rheo_lp::optimize::Outcome::Refused(reason) => Some(Reply::refused(question, reason)),
+        rheo_lp::optimize::Outcome::Solved {
             solution,
             citations,
         } => {
             let rows: Vec<Row> = citations
                 .into_iter()
-                .map(|c| Row {
-                    label: format!("{} = {} {}", c.label, c.value, c.unit),
-                    page: c.page,
-                    sentence: c.sentence,
+                .map(|citation| Row {
+                    label: format!("{} = {} {}", citation.label, citation.value, citation.unit),
+                    page: citation.page,
+                    sentence: citation.sentence,
                     proof: None,
                 })
                 .collect();
-            let opt = Optimization {
+            let optimization = Optimization {
                 sense: match solution.sense {
                     rheo_math::lp::Sense::Maximize => "maximize",
                     rheo_math::lp::Sense::Minimize => "minimize",
@@ -616,12 +645,12 @@ pub fn optimize_reply(question: &str, document: Option<&str>) -> Option<Reply> {
                 conversions: solution
                     .conversions
                     .into_iter()
-                    .map(|c| c.to_string())
+                    .map(|conversion| conversion.to_string())
                     .collect(),
                 certificate: solution.certificate,
                 citations: rows,
             };
-            let mut reply = Reply::new(question, Verdict::Optimized(opt));
+            let mut reply = Reply::new(question, Verdict::Optimized(optimization));
             reply.notes.push("solved, not observed".to_string());
             Some(reply)
         }
@@ -631,7 +660,7 @@ pub fn optimize_reply(question: &str, document: Option<&str>) -> Option<Reply> {
 /// An exact calculation, when the question is arithmetic. `None` falls through
 /// to the document reader; a malformed expression refuses.
 pub fn calculation_reply(question: &str) -> Option<Reply> {
-    match calculation::parse(question) {
+    match rheo_lp::calculation::parse(question) {
         Ok(Some(calc)) => {
             let mut reply = Reply::new(
                 question,

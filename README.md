@@ -333,9 +333,10 @@ rheo-llm plan / fold                   action planning, fold view
 # Machine-readable suggestions
 ./rheo ask book.pdf --suggest --json
 
-# Live agent mode (prints `approve running: ...` and prompts [y/N] before bwrap execution)
-./rheo --agent -p 'using bash.pdf create a folder called test and create a file named hello.txt with the text "world"'
-./rheo --agent -p 'run ls sorted by name'   # falls back to `ls --help` / `man ls` when needed
+# Action prompts are the default `agent` plugin: it prints a numbered plan,
+# asks for approval, then executes it in a sandbox (bwrap) and verifies effects.
+./rheo -p 'create a folder called test and create a file named hello.txt with the text "world"'
+./rheo -p 'run ls sorted by name'   # flags come from the agent plugin's --help/man lookup
 
 # Global library (~/.config/rheo-llm/library): add once, ask without naming a file.
 # A file is copied (a PDF is converted to text once); a folder is symlinked and
@@ -350,7 +351,7 @@ rheo-llm plan / fold                   action planning, fold view
 ./rheo rm notes                     # unlinks; ~/notes is untouched
 
 # Static build-time plugins (configured in ./plugins.rs)
-./rheo plugins   # math-lp, bash-help
+./rheo plugins   # math-lp, agent
 ```
 
 `--suggest` never invents facts: every suggested query is verified against the

@@ -12,6 +12,7 @@
 //! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).
 //! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
 
+pub mod action;
 pub mod aliases;
 pub mod candidates;
 pub mod canonical;

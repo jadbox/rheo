@@ -51,7 +51,6 @@ fn run() -> Result<ExitCode, String> {
     let mut pages: Option<(usize, usize)> = None;
     let mut json_mode = false;
     let mut explain_mode = false;
-    let mut no_math_lp = false;
     let mut question = None;
     let mut what_if: Option<String> = None;
     let mut cache = None;
@@ -168,10 +167,6 @@ fn run() -> Result<ExitCode, String> {
             }
             "--explain" => {
                 explain_mode = true;
-                index += 1;
-            }
-            "--no-math-lp" => {
-                no_math_lp = true;
                 index += 1;
             }
             "--question" => {
@@ -593,11 +588,7 @@ fn run() -> Result<ExitCode, String> {
                 return Ok(ExitCode::from(1));
             }
         }
-        let registry = if no_math_lp {
-            rheo_read::plugin::Registry::new()
-        } else {
-            rheo_read::plugin::Registry::with_defaults()
-        };
+        let registry = rheo_read::plugin::Registry::with_defaults();
         let reply = match query::reply_with_plugins(
             &question,
             &report,

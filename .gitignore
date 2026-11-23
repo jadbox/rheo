@@ -80,3 +80,6 @@ colmap/
 /training/zim/
 /training/synthetic/
 /training/manifest.toml
+
+# Agent test/workspace root (never commit)
+/tmpagent/

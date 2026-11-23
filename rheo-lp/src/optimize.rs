@@ -16,7 +16,7 @@
 //! - Unconstrained or underspecified prompts abstain (`Unknown`) or fall
 //!   through; normal document queries are never captured.
 
-use super::measurement::{self, Dimension as MeasDim};
+use super::{Dimension as MeasDimension, Measurer};
 use rheo_math::exact::{Exact, parse as parse_exact};
 use rheo_math::lp::{Relation, Sense};
 use rheo_math::spec::{ActivitySpec, Spec, SpecConstraint, SpecSolution, SpecTerm, ValueSpec};
@@ -49,8 +49,8 @@ pub enum Outcome {
 }
 
 /// Try to compile and solve an optimization prompt, optionally grounding
-/// missing measurements in `document`.
-pub fn try_solve(prompt: &str, document: Option<&str>) -> Outcome {
+/// missing measurements through `measurer`.
+pub fn try_solve(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
     if let Some(outcome) = try_algebraic(prompt) {
         return outcome;
     }
@@ -62,7 +62,7 @@ pub fn try_solve(prompt: &str, document: Option<&str>) -> Outcome {
             "approximate value `{vague}` has no explicit range; give an exact number or an interval like `A to B`"
         ));
     }
-    compile_prose(prompt, document)
+    compile_prose(prompt, measurer)
 }
 
 /// Conservative gate so ordinary document questions (`Who is possessed most?`,
@@ -416,7 +416,7 @@ struct GlobalConstraint {
     shared_by: Vec<String>,
 }
 
-fn compile_prose(prompt: &str, document: Option<&str>) -> Outcome {
+fn compile_prose(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
     let lower = prompt.to_lowercase();
     let sense = detect_sense(&lower);
     let clauses = split_clauses(prompt);
@@ -512,8 +512,10 @@ fn compile_prose(prompt: &str, document: Option<&str>) -> Outcome {
         // If the activity has no consumption/cost yet and a document is
         // attached, ground it in the document's measurement!
         if entry.consumes.is_empty() && entry.cost.is_none() {
-            if let Some(doc) = document {
-                if let Some((qty, cited)) = lookup_document_measurement(doc, target_raw, &globals) {
+            if let Some(measurer) = measurer {
+                if let Some((qty, cited)) =
+                    lookup_document_measurement(measurer, target_raw, &globals)
+                {
                     entry.consumes.push(qty);
                     citations.push(cited);
                 } else {
@@ -1467,24 +1469,25 @@ fn reconcile_substances(
     Ok(())
 }
 
-/// Ground a missing activity requirement in the attached document via
-/// `measurement::find`. Tries dimensions compatible with the global constraint.
+/// Ground a missing activity requirement through the caller's measurer.
+/// Tries dimensions compatible with the global constraint.
 fn lookup_document_measurement(
-    document: &str,
+    measurer: &dyn Measurer,
     subject: &str,
     globals: &[GlobalConstraint],
 ) -> Option<(ParsedQuantity, CitedMeasurement)> {
     let target_dim = globals.iter().find_map(|g| g.quantity.dimension.clone());
-    let dims: &[MeasDim] = match target_dim {
-        Some(Dimension::Mass) => &[MeasDim::Heavy],
-        _ => &[MeasDim::Long, MeasDim::Wide, MeasDim::High, MeasDim::Large],
+    let dims: &[MeasDimension] = match target_dim {
+        Some(Dimension::Mass) => &[MeasDimension::Heavy],
+        _ => &[
+            MeasDimension::Long,
+            MeasDimension::Wide,
+            MeasDimension::High,
+            MeasDimension::Large,
+        ],
     };
     for &dim in dims {
-        let query = measurement::Query {
-            subject: subject.to_string(),
-            dimension: dim,
-        };
-        if let Some(found) = measurement::find(document, &query)
+        if let Some(found) = measurer.find(subject, dim)
             && let Ok(val) = parse_exact(&found.value)
         {
             let unit = units::resolve(&found.unit);

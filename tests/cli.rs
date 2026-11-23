@@ -350,35 +350,37 @@ fn global_library_add_ls_ask_and_rm() {
 }
 
 #[test]
-fn agent_mode_requires_confirmation_and_verifies_effects() {
-    let dir = temp("agent-mode");
+fn agent_plugin_plans_sequences_without_a_flag() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-mode-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("agent temp");
+    fs::create_dir_all(&dir).expect("agent root");
+    let lib = dir.join("lib");
     let prompt =
         "create a folder called test and create a file named hello.txt with the text \"world\"";
 
-    // Without --yes and with closed/empty stdin, agent aborts before running anything.
+    // Bare invocation: the plugin detects the action; no --agent flag.
     let aborted = Command::new(binary())
-        .args(["--agent", "--root"])
+        .args(["-p", prompt, "--root"])
         .arg(&dir)
-        .args(["-p", prompt])
+        .env("RHEO_LIBRARY_DIR", &lib)
         .output()
         .expect("agent abort");
     let stdout = String::from_utf8_lossy(&aborted.stdout);
     assert_eq!(aborted.status.code(), Some(1), "{stdout}");
-    assert!(
-        stdout.contains("approve running: mkdir -p test && cat > hello.txt"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("plan:"), "{stdout}");
+    assert!(stdout.contains("1. mkdir -p test"), "{stdout}");
+    assert!(stdout.contains("cat > hello.txt"), "{stdout}");
     assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
     assert!(!dir.join("test").exists());
     assert!(!dir.join("hello.txt").exists());
 
-    // With --yes, agent runs inside the sandboxed root and verifies postconditions.
+    // Explicit `ask`: same plugin path, confirmed execution.
     let confirmed = Command::new(binary())
-        .args(["--agent", "--yes", "--root"])
+        .args(["ask", "-p", prompt, "--yes", "--root"])
         .arg(&dir)
-        .args(["-p", prompt])
+        .env("RHEO_LIBRARY_DIR", &lib)
         .output()
         .expect("agent confirm");
     let stdout = String::from_utf8_lossy(&confirmed.stdout);
@@ -398,34 +400,32 @@ fn agent_mode_requires_confirmation_and_verifies_effects() {
 
     // Path traversal refuses before confirmation.
     let escaped = Command::new(binary())
-        .args(["--agent", "--yes", "--root"])
+        .args(["ask", "--yes", "--root"])
         .arg(&dir)
         .args(["-p", "create a file named ../escape.txt"])
+        .env("RHEO_LIBRARY_DIR", &lib)
         .output()
         .expect("agent escape");
     assert_eq!(escaped.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&escaped.stderr).contains("escapes workspace root"));
 
-    // Command `--help`/`man` lookup: `run ls sorted by name` resolves `--sort=name`;
-    // an unattested modifier refuses.
+    // Command `--help`/`man` lookup now comes from the merged agent plugin:
+    // `run ls sorted by name` resolves `--sort=name`; an unattested modifier refuses.
     let ls_ok = Command::new(binary())
-        .args(["--agent", "--yes", "--root"])
+        .args(["-p", "run ls sorted by name", "--yes", "--root"])
         .arg(&dir)
-        .args(["-p", "run ls sorted by name"])
+        .env("RHEO_LIBRARY_DIR", &lib)
         .output()
         .expect("agent ls");
     let ls_out = String::from_utf8_lossy(&ls_ok.stdout);
     assert_eq!(ls_ok.status.code(), Some(0), "{ls_out}");
-    assert!(
-        ls_out.contains("approve running: ls --sort=name"),
-        "{ls_out}"
-    );
+    assert!(ls_out.contains("1. ls --sort=name"), "{ls_out}");
     assert!(ls_out.contains("hello.txt"), "{ls_out}");
 
     let ls_bad = Command::new(binary())
-        .args(["--agent", "--yes", "--root"])
+        .args(["-p", "run ls sorted by unicorn", "--yes", "--root"])
         .arg(&dir)
-        .args(["-p", "run ls sorted by unicorn"])
+        .env("RHEO_LIBRARY_DIR", &lib)
         .output()
         .expect("agent ls bad");
     assert_eq!(ls_bad.status.code(), Some(3));
@@ -446,8 +446,58 @@ fn plugins_command_lists_default_static_plugins() {
         .expect("plugins");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("math-lp"), "{stdout}");
-    assert!(stdout.contains("bash-help"), "{stdout}");
+    assert!(stdout.contains("math-lp, agent"), "{stdout}");
+}
+
+#[test]
+fn math_plugin_answers_before_agent_and_reader() {
+    let dir = temp("math-plugin");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("math temp");
+    let lib = dir.join("lib");
+
+    let calc = Command::new(binary())
+        .args(["-p", "2 + 2"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("math calc");
+    let out = String::from_utf8_lossy(&calc.stdout);
+    assert_eq!(calc.status.code(), Some(0), "{out}");
+    assert!(out.contains("= 4"), "{out}");
+
+    let lp = Command::new(binary())
+        .args([
+            "-p",
+            "Maximize 3x + 2y subject to x + y <= 4, x <= 2, y <= 3",
+        ])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("math lp");
+    let out = String::from_utf8_lossy(&lp.stdout);
+    assert_eq!(lp.status.code(), Some(0), "{out}");
+    assert!(out.contains("objective (objective): 10"), "{out}");
+    assert!(out.contains("x = 2"), "{out}");
+
+    let json = Command::new(binary())
+        .args(["-p", "2 + 2", "--json"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("math json");
+    let out = String::from_utf8_lossy(&json.stdout);
+    assert_eq!(json.status.code(), Some(0), "{out}");
+    assert!(out.contains("\"kind\":\"calculation\""), "{out}");
+    assert!(out.contains("\"exact\":\"4\""), "{out}");
+
+    let refused = Command::new(binary())
+        .args(["-p", "2 / 0"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("math refusal");
+    let out = String::from_utf8_lossy(&refused.stdout);
+    assert_eq!(refused.status.code(), Some(1), "{out}");
+    assert!(out.contains("division by zero"), "{out}");
+
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -629,6 +679,7 @@ fn global_library_folder_add_ask_and_rm_keeps_contents() {
         .args(["ask"])
         .arg(&folder)
         .args(["-p", "How do I roast stew in the oven?"])
+        .env("RHEO_LIBRARY_DIR", &lib)
         .env("RHEO_READ_BIN", "/bin/true")
         .output()
         .expect("ask explicit folder");

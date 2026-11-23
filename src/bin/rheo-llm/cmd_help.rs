@@ -1,7 +1,7 @@
 //! Read-only `--help` / `man` lookup for Linux commands on `PATH`.
 //!
 //! Used only as a grounded fallback when no book attests a command's options
-//! (in `--suggest` / `HowTo` or `--agent` command planning). Never executes
+//! (in `--suggest` / `HowTo` or agent action planning). Never executes
 //! arbitrary user input: only invokes `<cmd> --help` or `man -P cat <cmd>` for
 //! a validated binary name on `PATH`.
 

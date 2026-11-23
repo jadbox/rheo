@@ -34,7 +34,11 @@ Usage:
 certificate. `study` solves a unit-checked, source-attested declarative spec
 (with intervals and optional `--text` measurement bindings). `make` builds the model from action costs, supplies, capacities,
 and demands in the catalog. `run` and `ask` execute only with --yes, in the
-given root directory."
+given root directory.
+
+The general prompt -> bash agent is the default `agent` plugin in `rheo`:
+  rheo -p 'create a folder called test and ...'
+This binary keeps the catalog, LP, learning, and study tools."
     );
 }
 

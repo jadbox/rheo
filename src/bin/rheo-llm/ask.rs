@@ -177,6 +177,24 @@ struct Answer<'a> {
     validation: Option<&'a str>,
 }
 
+/// Run pre-ledger plugins (math first) before any document resolution.
+pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(prompt) = crate::agent::prompt(args) else {
+        return Ok(None);
+    };
+    let registry = crate::plugin_host::CliRegistry::load();
+    let Some(output) = registry.resolve_pre(&crate::plugin_host::PreContext { question: &prompt })
+    else {
+        return Ok(None);
+    };
+    if args.iter().any(|arg| arg == "--json") {
+        println!("{}", output.json);
+    } else {
+        println!("{}", output.text);
+    }
+    Ok(Some(ExitCode::from(output.exit)))
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
@@ -187,6 +205,12 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         .any(|arg| arg == "--discover" || arg == "--overview")
     {
         return Ok(ExitCode::from(ask_discover(args)?));
+    }
+    if let Some(code) = pre_resolve(args)? {
+        return Ok(code);
+    }
+    if let Some(code) = crate::agent::maybe_run(args)? {
+        return Ok(code);
     }
     let mut options = parse_options(args)?;
     let questions = std::mem::take(&mut options.questions);
@@ -764,6 +788,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     if let Some(first) = document.as_ref()
         && prompt_document.is_none()
         && !Path::new(first).is_file()
+        && !Path::new(first).is_dir()
         && crate::library::has_books()
     {
         let shifted = document.take().expect("document");
@@ -1711,14 +1736,11 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     if let Some(question) = &question {
         command.arg("--question").arg(question);
     }
-    if !registry.has("math-lp") {
-        command.arg("--no-math-lp");
-    }
     command.args(&rest);
     let json = rest.iter().any(|arg| arg == "--json");
     if let Some(q) = &question
         && (asks_how_to(q) || suggest)
-        && registry.has("bash-help")
+        && registry.has("agent")
     {
         let output = command
             .output()
@@ -2087,8 +2109,14 @@ Options:
                          `if/suppose/had/without` prompt
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
+      --root DIR         Action plan sandbox root (default: .)
+      --yes              Run an action plan without the [y/N] prompt
       --lexicon FILE     Lexicon for claims mode (.rhl input)
   -h, --help             Show this help
+
+Action prompts (create/make/write/cd/run/list files) are handled by the default
+`agent` plugin: it prints a numbered bash plan, asks for approval, then runs it
+in a sandbox and verifies the effects.
 
 Profiles:
   corpora/profiles/<name>/profile.tsv
@@ -4359,10 +4387,20 @@ fn truncate(text: &str, limit: usize) -> String {
 mod tests {
     use super::*;
 
+    /// A real temporary document, so parsing never falls back to the global
+    /// library (whose contents depend on the developer's machine).
+    fn temp_document(label: &str) -> String {
+        let path =
+            std::env::temp_dir().join(format!("rheo-ask-{label}-{}.txt", std::process::id()));
+        fs::write(&path, "text").expect("temp document");
+        path.display().to_string()
+    }
+
     #[test]
     fn repeated_questions_are_kept_in_order() {
+        let book = temp_document("repeat");
         let args = [
-            "book.pdf",
+            book.as_str(),
             "-p",
             "who died?",
             "-p",
@@ -4373,13 +4411,16 @@ mod tests {
         let options = parse_options(&args).expect("options");
         assert_eq!(options.questions, vec!["who died?", "how many died?"]);
         assert!(options.json);
+        let _ = fs::remove_file(&book);
     }
 
     #[test]
     fn a_positional_question_still_works() {
-        let args = ["book.pdf", "who", "died?"].map(str::to_string);
+        let book = temp_document("positional");
+        let args = [book.as_str(), "who", "died?"].map(str::to_string);
         let options = parse_options(&args).expect("options");
         assert_eq!(options.questions, vec!["who died?"]);
+        let _ = fs::remove_file(&book);
     }
 
     #[test]

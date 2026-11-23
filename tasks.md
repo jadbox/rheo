@@ -46,6 +46,31 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.15 `rheo-lp` math library (`0106`)
+
+Prompt arithmetic, units, and LP are one neutral library (`rheo-lp`), with the
+reader keeping only the `Reply` adapter. The CLI `math-lp` plugin is real and
+runs before `agent`; `--no-math-lp` is gone.
+
+- [x] `rheo-lp`, reader adapter, CLI `resolve_pre`, `--no-math-lp` removal;
+      math/agent order test, 23 CLI tests, workspace suite.
+
+**Falsifier:** a normal question is answered by math; a document-grounded
+optimization ignores the document; `--no-math-lp` still works.
+
+## P1.14 Default `agent` plugin (`0105`)
+
+Action prompts are planned and executed by the default `agent` plugin, not a
+`--agent` flag. The former `bash-help` plugin is merged in, so `run <cmd>`
+steps resolve attested flags from `--help`/`man`. The planner/executor lives in
+`rheo_reason::action`; the CLI owns approval, JSON, and document basis.
+
+- [x] `AgentPlugin`, `action` module, `--agent` removal, `tmpagent` test root.
+- [x] 22 CLI tests + 13 action-filtered library tests.
+
+**Falsifier:** a question is hijacked; a plan runs without approval; a path
+escapes the root; a flag lacks a help/man basis; `--agent` still exists.
+
 ## P1.13 Global library + BM25 ledger (`0104`)
 
 The library directory is pure content: copied files and folder symlinks. A

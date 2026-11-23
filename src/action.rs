@@ -1,0 +1,606 @@
+//! Deterministic bash action planning and sandboxed execution.
+//!
+//! The planner is a small clause compiler, not a language model. It recognizes
+//! a conservative fragment — `cd`, folder creation, file create/write/append,
+//! `run <cmd> ...`, and `list files ...` — and refuses anything else. Command
+//! flags are resolved through a caller-supplied `--help`/`man` lookup, so the
+//! CLI's `agent` plugin supplies the attested flags.
+//!
+//! Nothing runs without an explicit plan: the caller presents the numbered
+//! commands and asks the user to approve them before `execute` is called.
+
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+
+/// One page of the optional source document used for plan provenance.
+#[derive(Debug, Clone)]
+pub struct Page {
+    pub number: usize,
+    pub text: String,
+}
+
+/// `(source, quote)` for a command flag or document line.
+pub type Basis = (String, String);
+
+/// A `--help` / `man` lookup: `(command, modifier) -> (source, matched flags)`.
+pub type HelpLookup<'a> = dyn Fn(&str, &str) -> Option<(String, Vec<(String, String)>)> + 'a;
+
+#[derive(Debug, Clone)]
+pub enum Check {
+    DirExists(PathBuf),
+    FileContains { path: PathBuf, text: Option<String> },
+    Cwd(PathBuf),
+}
+
+#[derive(Debug, Clone)]
+pub struct Step {
+    pub command: String,
+    pub basis: Option<Basis>,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CheckReport {
+    pub label: String,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Execution {
+    pub exit: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub checks: Vec<CheckReport>,
+    pub verified: bool,
+}
+
+/// Compile a prompt into sequential bash steps.
+pub fn plan(
+    prompt: &str,
+    root: &Path,
+    pages: &[Page],
+    help: &HelpLookup<'_>,
+) -> Result<Vec<Step>, String> {
+    let mut steps = Vec::new();
+    let mut cwd = root.to_path_buf();
+    for clause in split_clauses(prompt) {
+        steps.push(compile_clause(&clause, root, &mut cwd, pages, help)?);
+    }
+    Ok(steps)
+}
+
+/// Run the planned steps in one sandboxed shell, then verify postconditions.
+pub fn execute(root: &Path, steps: &[Step]) -> Result<Execution, String> {
+    let script = steps
+        .iter()
+        .map(|step| step.command.as_str())
+        .collect::<Vec<_>>()
+        .join(" && ");
+    let output = run_sandboxed(root, &script)?;
+    let exit = output.status.code().unwrap_or(1);
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    let mut verified = exit == 0;
+    let mut cwd = root.to_path_buf();
+    let mut checks = Vec::new();
+    for step in steps {
+        for check in &step.checks {
+            let ok = match check {
+                Check::DirExists(rel) => cwd.join(rel).is_dir(),
+                Check::FileContains { path, text } => {
+                    let full = cwd.join(path);
+                    match text {
+                        Some(expected) => std::fs::read_to_string(&full)
+                            .map(|body| body.contains(expected))
+                            .unwrap_or(false),
+                        None => full.is_file(),
+                    }
+                }
+                Check::Cwd(rel) => {
+                    let next = cwd.join(rel);
+                    if next.is_dir() {
+                        cwd = next;
+                        true
+                    } else {
+                        false
+                    }
+                }
+            };
+            verified &= ok;
+            checks.push(CheckReport {
+                label: describe_check(check),
+                ok,
+            });
+        }
+    }
+    Ok(Execution {
+        exit,
+        stdout,
+        stderr,
+        checks,
+        verified,
+    })
+}
+
+/// Short, single-line description of a check for the approval report.
+pub fn compact_quote(quote: &str) -> String {
+    let trimmed = quote.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.chars().count() <= 80 {
+        trimmed
+    } else {
+        let prefix: String = trimmed.chars().take(77).collect();
+        format!("{prefix}…")
+    }
+}
+
+fn split_clauses(prompt: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let chars: Vec<(usize, char)> = prompt.char_indices().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let (byte_at, ch) = chars[i];
+        if let Some(q) = quote {
+            current.push(ch);
+            if ch == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            quote = Some(ch);
+            current.push(ch);
+            i += 1;
+            continue;
+        }
+        let rest = &prompt[byte_at..];
+        let sep = if rest.starts_with("; ") {
+            Some(2)
+        } else if rest.to_ascii_lowercase().starts_with(" and ") {
+            Some(5)
+        } else if rest.to_ascii_lowercase().starts_with(" then ") {
+            Some(6)
+        } else {
+            None
+        };
+        if let Some(len) = sep {
+            let trimmed = current.trim().to_string();
+            if !trimmed.is_empty() {
+                out.push(trimmed);
+            }
+            current.clear();
+            let target_byte = byte_at + len;
+            while i < chars.len() && chars[i].0 < target_byte {
+                i += 1;
+            }
+            continue;
+        }
+        current.push(ch);
+        i += 1;
+    }
+    let trimmed = current.trim().to_string();
+    if !trimmed.is_empty() {
+        out.push(trimmed);
+    }
+    out
+}
+
+fn compile_clause(
+    clause: &str,
+    root: &Path,
+    cwd: &mut PathBuf,
+    pages: &[Page],
+    help: &HelpLookup<'_>,
+) -> Result<Step, String> {
+    let lower = clause
+        .trim()
+        .trim_end_matches(['.', '?', '!'])
+        .to_ascii_lowercase();
+
+    // 1. Change directory: `cd <dir>` / `change [current/working] directory to <dir>`
+    if let Some(dir_raw) = strip_cd_clause(clause, &lower) {
+        let rel = safe_rel_path(&dir_raw, root, cwd)?;
+        let next = cwd.join(&rel);
+        *cwd = next;
+        let quoted = shell_quote(&rel.display().to_string());
+        return Ok(Step {
+            command: format!("cd {quoted}"),
+            basis: find_basis(pages, &["change the current directory", "cd: cd", "cd "]),
+            checks: vec![Check::Cwd(rel)],
+        });
+    }
+
+    // 2. Create directory/folder: `create/make a folder/directory [called/named] <name>`
+    if let Some(dir_raw) = strip_mkdir_clause(clause, &lower) {
+        let rel = safe_rel_path(&dir_raw, root, cwd)?;
+        let quoted = shell_quote(&rel.display().to_string());
+        return Ok(Step {
+            command: format!("mkdir -p {quoted}"),
+            basis: find_basis(pages, &["mkdir", "create a directory", "make a directory"]),
+            checks: vec![Check::DirExists(rel)],
+        });
+    }
+
+    // 3. Create/write/append file: `create a file named <name> with [the] text "<body>"`
+    if let Some((file_raw, body, append)) = strip_file_clause(clause, &lower) {
+        let rel = safe_rel_path(&file_raw, root, cwd)?;
+        let quoted = shell_quote(&rel.display().to_string());
+        let command = match &body {
+            Some(text) => {
+                let op = if append { ">>" } else { ">" };
+                format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF")
+            }
+            None => format!("touch {quoted}"),
+        };
+        return Ok(Step {
+            command,
+            basis: find_basis(
+                pages,
+                &["cat >", "create the file", "create a file", ">> file"],
+            ),
+            checks: vec![Check::FileContains {
+                path: rel,
+                text: body,
+            }],
+        });
+    }
+
+    // 4. Linux command with `--help` / `man` flag lookup:
+    //    `run ls sorted by name`, `list files sorted by size`, `run du human readable`
+    if let Some(step) = compile_command_help_clause(clause, &lower, pages, help)? {
+        return Ok(step);
+    }
+
+    Err(format!(
+        "unsupported action step `{clause}` (supports folder creation, file create/write/append, cd, and `run <cmd> ...`)"
+    ))
+}
+
+fn compile_command_help_clause(
+    raw: &str,
+    lower: &str,
+    pages: &[Page],
+    help: &HelpLookup<'_>,
+) -> Result<Option<Step>, String> {
+    let trimmed = raw.trim().trim_end_matches(['.', '?', '!']);
+    let (cmd, rest_mod) = if let Some(prefix_len) = ["run ", "execute "]
+        .iter()
+        .find_map(|prefix| lower.starts_with(prefix).then_some(prefix.len()))
+    {
+        let after = trimmed[prefix_len..].trim();
+        let mut parts = after.splitn(2, char::is_whitespace);
+        let cmd = parts.next().unwrap_or("").trim();
+        let rest = parts.next().unwrap_or("").trim();
+        (cmd.to_ascii_lowercase(), rest.to_string())
+    } else if lower.starts_with("list files") || lower.starts_with("list directory") {
+        let rest = lower
+            .strip_prefix("list files")
+            .or_else(|| lower.strip_prefix("list directory"))
+            .unwrap_or("")
+            .trim();
+        ("ls".to_string(), rest.to_string())
+    } else {
+        return Ok(None);
+    };
+
+    if !command_on_path(&cmd) {
+        return Err(format!("command `{cmd}` not found on PATH"));
+    }
+    let modifier = rest_mod.trim();
+    if modifier.is_empty() {
+        return Ok(Some(Step {
+            command: cmd.clone(),
+            basis: find_basis(pages, &[&cmd]),
+            checks: Vec::new(),
+        }));
+    }
+    let Some((source, matched)) = help(&cmd, modifier) else {
+        return Err(format!(
+            "could not read `--help` or `man` for `{cmd}` (or the agent plugin is disabled)"
+        ));
+    };
+    if matched.is_empty() {
+        return Err(format!("no attested flag in `{source}` for `{modifier}`"));
+    }
+    let (flag, quote) = &matched[0];
+    Ok(Some(Step {
+        command: format!("{cmd} {flag}"),
+        basis: Some((source, quote.clone())),
+        checks: Vec::new(),
+    }))
+}
+
+/// Whether a command is found on `PATH` (or is an executable path).
+pub fn command_on_path(cmd: &str) -> bool {
+    let as_path = Path::new(cmd);
+    if as_path.components().count() > 1 {
+        return is_executable(as_path);
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| is_executable(&dir.join(cmd)))
+}
+
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+        && std::fs::metadata(path)
+            .map(|meta| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    meta.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = meta;
+                    true
+                }
+            })
+            .unwrap_or(false)
+}
+
+fn strip_cd_clause(raw: &str, lower: &str) -> Option<String> {
+    for prefix in [
+        "cd ",
+        "change current directory to ",
+        "change the current directory to ",
+        "change working directory to ",
+        "change directory to ",
+        "go to ",
+        "enter ",
+    ] {
+        if lower.starts_with(prefix) {
+            let tail = raw.trim().trim_end_matches(['.', '?', '!']);
+            let arg = tail[prefix.len()..].trim();
+            return clean_name_token(arg);
+        }
+    }
+    None
+}
+
+fn strip_mkdir_clause(raw: &str, lower: &str) -> Option<String> {
+    let trimmed_raw = raw.trim().trim_end_matches(['.', '?', '!']);
+    for prefix in [
+        "create a folder called ",
+        "create a folder named ",
+        "create folder called ",
+        "create folder named ",
+        "create a folder ",
+        "create folder ",
+        "make a folder called ",
+        "make a folder named ",
+        "make a folder ",
+        "create a directory called ",
+        "create a directory named ",
+        "create directory called ",
+        "create directory named ",
+        "create a directory ",
+        "create directory ",
+        "make a directory called ",
+        "make a directory named ",
+        "make a directory ",
+        "mkdir ",
+    ] {
+        if lower.starts_with(prefix) {
+            return clean_name_token(trimmed_raw[prefix.len()..].trim());
+        }
+    }
+    None
+}
+
+fn strip_file_clause(raw: &str, lower: &str) -> Option<(String, Option<String>, bool)> {
+    let trimmed_raw = raw.trim().trim_end_matches(['.', '?', '!']);
+    if let Some(rest_idx) = ["append ", "add "]
+        .iter()
+        .find_map(|prefix| lower.starts_with(prefix).then_some(prefix.len()))
+        && let Some((payload, after_quote)) = leading_quote(&trimmed_raw[rest_idx..])
+    {
+        let after_lower = after_quote.trim().to_ascii_lowercase();
+        if let Some(target_start) = ["to the file ", "to file ", "to "]
+            .iter()
+            .find_map(|prefix| after_lower.starts_with(prefix).then_some(prefix.len()))
+            && let Some(name) = clean_name_token(after_quote.trim()[target_start..].trim())
+        {
+            return Some((name, Some(payload), true));
+        }
+    }
+
+    let start = [
+        "create a file named ",
+        "create a file called ",
+        "create file named ",
+        "create file called ",
+        "create a file ",
+        "create file ",
+        "make a file named ",
+        "make a file called ",
+        "make a file ",
+        "write a file named ",
+        "write a file called ",
+        "write a file ",
+        "touch ",
+    ]
+    .iter()
+    .find_map(|prefix| lower.starts_with(prefix).then_some(prefix.len()))?;
+
+    let rest = trimmed_raw[start..].trim();
+    let rest_lower = rest.to_ascii_lowercase();
+    for sep in [
+        " with the text ",
+        " with the content ",
+        " with text ",
+        " with content ",
+        " containing ",
+        " with ",
+    ] {
+        if let Some(pos) = rest_lower.find(sep) {
+            let name = clean_name_token(rest[..pos].trim())?;
+            let payload_raw = rest[pos + sep.len()..].trim();
+            let payload = unquote(payload_raw);
+            return Some((name, Some(payload), false));
+        }
+    }
+    let name = clean_name_token(rest)?;
+    Some((name, None, false))
+}
+
+fn leading_quote(text: &str) -> Option<(String, &str)> {
+    let text = text.trim_start();
+    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let rest = &text[quote.len_utf8()..];
+    let end = rest.find(quote)?;
+    Some((rest[..end].to_string(), &rest[end + quote.len_utf8()..]))
+}
+
+fn unquote(text: &str) -> String {
+    let trimmed = text.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+        })
+    {
+        inner.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn clean_name_token(raw: &str) -> Option<String> {
+    let token = unquote(raw.split_whitespace().next()?);
+    (!token.is_empty()).then_some(token)
+}
+
+/// Refuse absolute paths, `..` traversal, or paths escaping `root`.
+fn safe_rel_path(raw: &str, root: &Path, cwd: &Path) -> Result<PathBuf, String> {
+    let path = Path::new(raw);
+    if path.is_absolute() {
+        return Err(format!("path `{raw}` is absolute; refused"));
+    }
+    let mut depth = 0usize;
+    let rel_cwd = cwd.strip_prefix(root).unwrap_or(Path::new(""));
+    for comp in rel_cwd.components() {
+        if matches!(comp, Component::Normal(_)) {
+            depth += 1;
+        }
+    }
+    for comp in path.components() {
+        match comp {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if depth == 0 {
+                    return Err(format!("path `{raw}` escapes workspace root; refused"));
+                }
+                depth -= 1;
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("path `{raw}` is not workspace-relative; refused"));
+            }
+        }
+    }
+    Ok(path.to_path_buf())
+}
+
+fn shell_quote(value: &str) -> String {
+    if value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
+    {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
+fn find_basis(pages: &[Page], needles: &[&str]) -> Option<Basis> {
+    for needle in needles {
+        let needle_low = needle.to_ascii_lowercase();
+        for page in pages {
+            for line in page.text.lines() {
+                if line.to_ascii_lowercase().contains(&needle_low) {
+                    return Some((format!("p{}", page.number), line.trim().to_string()));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn describe_check(check: &Check) -> String {
+    match check {
+        Check::DirExists(path) => format!("dir {}", path.display()),
+        Check::FileContains {
+            path,
+            text: Some(_),
+        } => format!("file {} (content)", path.display()),
+        Check::FileContains { path, text: None } => format!("file {}", path.display()),
+        Check::Cwd(path) => format!("cwd {}", path.display()),
+    }
+}
+
+fn run_sandboxed(root: &Path, script: &str) -> Result<std::process::Output, String> {
+    let bwrap = Path::new("/usr/bin/bwrap");
+    if bwrap.is_file() {
+        let mut cmd = Command::new(bwrap);
+        cmd.args(["--die-with-parent", "--ro-bind", "/", "/"])
+            .args(["--dev", "/dev", "--proc", "/proc"])
+            .arg("--bind")
+            .arg(root)
+            .arg(root)
+            .args(["--unshare-net", "--clearenv"])
+            .arg("--setenv")
+            .arg("PATH")
+            .arg(std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string()))
+            .arg("--setenv")
+            .arg("HOME")
+            .arg(root)
+            .args(["--setenv", "LANG", "C.UTF-8"])
+            .arg("--chdir")
+            .arg(root)
+            .args(["bash", "-c", script]);
+        return cmd.output().map_err(|error| format!("bwrap: {error}"));
+    }
+    Command::new("bash")
+        .args(["-c", script])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("bash: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plans_multi_step_folder_and_file_safely() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let steps = plan(
+            "create a folder called test and create a file named hello.txt with the text \"world\"",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect("plan");
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].command, "mkdir -p test");
+        assert_eq!(steps[1].command, "cat > hello.txt <<'EOF'\nworld\nEOF");
+    }
+
+    #[test]
+    fn refuses_path_escape() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        assert!(
+            plan("create a file named ../escape.txt", &root, &[], &|_, _| {
+                None
+            })
+            .is_err()
+        );
+        assert!(plan("create a folder called /etc/evil", &root, &[], &|_, _| None).is_err());
+    }
+}

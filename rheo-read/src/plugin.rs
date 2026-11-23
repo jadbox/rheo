@@ -3,7 +3,7 @@
 //! Plugins hook into four stages of prompt resolution:
 //! 1. `normalize` (ingest): rewrite/normalize a prompt before classification.
 //! 2. `resolve_pre` (pre-ledger): answer directly before the document ledger
-//!    (e.g. exact arithmetic, unit conversion, and Soyster robust LP).
+//!    (the `math-lp` plugin uses `rheo-lp`: exact arithmetic, units, robust LP).
 //! 3. `resolve_fallback` (post-unknown): supply attested external-source
 //!    answers when the document ledger returns `unknown` (e.g. `--help`/`man`).
 //! 4. `refine_reply` (post-response): annotate or refine a built `Reply`.
@@ -114,7 +114,7 @@ impl Registry {
     }
 }
 
-/// Built-in math, unit conversion, and Soyster robust LP plugin.
+/// Built-in math plugin: a thin `Reply` adapter over `rheo-lp`.
 pub struct MathLpPlugin;
 
 impl Plugin for MathLpPlugin {

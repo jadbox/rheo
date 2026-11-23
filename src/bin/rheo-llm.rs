@@ -95,14 +95,19 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    if args.iter().any(|arg| arg == "--agent") {
-        return agent::agent_command(&args);
-    }
-
     // A document argument (or a document named inside a prompt) is a reading
     // task, not a `.rhl` program. `ask` extracts a PDF once and caches the text,
     // so `rheo -p "..." book.pdf`, `rheo -p "./book.pdf who died?"`, and
     // `rheo ask book.pdf "..."` are the same command.
+    // Pre-ledger plugins (math first) answer before document resolution; the
+    // `agent` plugin then detects action prompts and plans shell steps.
+    if let Some(code) = ask::pre_resolve(&args)? {
+        return Ok(code);
+    }
+    if let Some(code) = agent::maybe_run(&args)? {
+        return Ok(code);
+    }
+
     if routes_to_ask(&args) {
         return ask::ask_command(&args);
     }
@@ -1548,7 +1553,7 @@ Usage:
   rheo-llm ls [--index] [--json]           list the library; --index rebuilds the ledger
   rheo-llm rm <name>                       remove an entry (folder contents untouched)
   rheo-llm ledger [add <name>|reindex]     build/refresh the BM25 ledger cache
-  rheo-llm --agent -p "<request>" [--root <dir>] [--yes] [--json]
+  rheo-llm -p "create a folder called test ..."  action plan; approve, then run
   rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
   rheo-llm -p "<question> ./book.pdf"       a document named in the prompt
   rheo-llm pdf <file.pdf> [options]
@@ -1578,6 +1583,10 @@ Commands:
   check       verify a .rheom certificate independently
   plan        plan actions from a catalog
   fold        render the fold view
+
+Plugins:
+  math-lp     exact arithmetic, units, and LP (rheo-read)
+  agent       action plans (approve sequential bash) + bash --help/man lookup
 
 Options:
   -p <query>     answer a ground query; repeatable
@@ -1657,10 +1666,14 @@ mod tests {
         assert!(routes_to_ask(&["-p".to_string(), bare]));
         let marked = format!("who was luke? Use the file: {}", path.display());
         assert!(routes_to_ask(&["-p".to_string(), marked]));
-        assert!(!routes_to_ask(&[
-            "-p".to_string(),
-            "who was luke?".to_string()
-        ]));
+        // With no document, routing depends on whether the global library has
+        // entries; only assert the empty-library case.
+        if !crate::library::has_books() {
+            assert!(!routes_to_ask(&[
+                "-p".to_string(),
+                "who was luke?".to_string()
+            ]));
+        }
         let _ = std::fs::remove_file(path);
     }
 }

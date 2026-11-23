@@ -2,10 +2,14 @@
 //!
 //! Plugins register in `plugins.rs` at the repository root via
 //! `plugins::register(&mut registry)`. Hooks cover prompt ingest (`normalize`),
-//! pre-ledger resolution (`math-lp`), post-unknown fallback (`bash-help`), and
-//! post-response refinement.
+//! pre-ledger resolution (`math-lp`), post-unknown fallback, command `--help`
+//! lookup, and action planning/execution (`agent`).
 
 use crate::cmd_help;
+use rheo_lp::Answer;
+use rheo_reason::action::{self, Step};
+use rheo_reason::json::Json;
+use std::path::Path;
 
 pub(crate) struct FallbackContext<'a> {
     pub(crate) question: &'a str,
@@ -17,6 +21,23 @@ pub(crate) struct FallbackContext<'a> {
 pub(crate) struct FallbackOutput {
     pub(crate) source: String,
     pub(crate) lines: Vec<(String, String)>,
+}
+
+pub(crate) struct PreContext<'a> {
+    pub(crate) question: &'a str,
+}
+
+pub(crate) struct PreOutput {
+    pub(crate) text: String,
+    pub(crate) json: String,
+    pub(crate) exit: u8,
+}
+
+pub(crate) struct ActionContext<'a> {
+    pub(crate) prompt: &'a str,
+    pub(crate) root: &'a Path,
+    pub(crate) pages: &'a [action::Page],
+    pub(crate) help: &'a action::HelpLookup<'a>,
 }
 
 pub(crate) trait CliPlugin: Send + Sync {
@@ -35,6 +56,18 @@ pub(crate) trait CliPlugin: Send + Sync {
         _cmd: &str,
         _modifier: &str,
     ) -> Option<(String, Vec<(String, String)>)> {
+        None
+    }
+
+    fn resolve_pre(&self, _ctx: &PreContext<'_>) -> Option<PreOutput> {
+        None
+    }
+
+    fn detects_action(&self, _prompt: &str) -> bool {
+        false
+    }
+
+    fn plan_action(&self, _ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
         None
     }
 }
@@ -60,11 +93,11 @@ impl CliRegistry {
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
-        self.plugins.iter().any(|p| p.name() == name)
+        self.plugins.iter().any(|plugin| plugin.name() == name)
     }
 
     pub(crate) fn names(&self) -> Vec<&'static str> {
-        self.plugins.iter().map(|p| p.name()).collect()
+        self.plugins.iter().map(|plugin| plugin.name()).collect()
     }
 
     pub(crate) fn normalize(&self, question: &str) -> String {
@@ -98,23 +131,141 @@ impl CliRegistry {
         }
         None
     }
+
+    pub(crate) fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
+        for plugin in &self.plugins {
+            if let Some(out) = plugin.resolve_pre(ctx) {
+                return Some(out);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn detects_action(&self, prompt: &str) -> bool {
+        self.plugins
+            .iter()
+            .any(|plugin| plugin.detects_action(prompt))
+    }
+
+    pub(crate) fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
+        for plugin in &self.plugins {
+            if let Some(out) = plugin.plan_action(ctx) {
+                return Some(out);
+            }
+        }
+        None
+    }
 }
 
-/// Exact arithmetic, unit conversion, and Soyster robust LP (`rheo-read::plugin::MathLpPlugin`).
+/// Exact arithmetic, unit conversion, and Soyster robust LP (`rheo-read`).
 pub(crate) struct MathLpPlugin;
 
 impl CliPlugin for MathLpPlugin {
     fn name(&self) -> &'static str {
         "math-lp"
     }
+
+    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
+        match rheo_lp::answer(ctx.question, None) {
+            Answer::Calculated(calc) => Some(PreOutput {
+                text: format!("= {}\n{}", calc.exact, calc.proof),
+                json: Json::object(vec![
+                    ("status", Json::string("answer")),
+                    ("kind", Json::string("calculation")),
+                    ("expression", Json::string(&calc.expression)),
+                    ("exact", Json::string(&calc.exact)),
+                    ("proof", Json::string(&calc.proof)),
+                ])
+                .render(),
+                exit: 0,
+            }),
+            Answer::Solved {
+                solution,
+                citations,
+            } => {
+                let mut text = String::new();
+                text.push_str(&format!(
+                    "status: optimal\nobjective ({}): {}",
+                    solution.objective_label, solution.objective
+                ));
+                if let Some(unit) = &solution.objective_unit {
+                    text.push(' ');
+                    text.push_str(unit);
+                }
+                text.push('\n');
+                for (name, value, integer) in &solution.values {
+                    text.push_str(&format!(
+                        "  {name} = {value}{}\n",
+                        if *integer { " (integer)" } else { "" }
+                    ));
+                }
+                text.push_str(&format!("certificate: {}", solution.certificate));
+                let values: Vec<Json> = solution
+                    .values
+                    .iter()
+                    .map(|(name, value, integer)| {
+                        Json::object(vec![
+                            ("name", Json::string(name)),
+                            ("value", Json::number(*value)),
+                            ("integer", Json::bool(*integer)),
+                        ])
+                    })
+                    .collect();
+                let citations: Vec<Json> = citations
+                    .iter()
+                    .map(|citation| {
+                        Json::object(vec![
+                            ("label", Json::string(&citation.label)),
+                            ("value", Json::string(&citation.value)),
+                            ("unit", Json::string(&citation.unit)),
+                            ("page", Json::number(citation.page)),
+                            ("sentence", Json::string(&citation.sentence)),
+                        ])
+                    })
+                    .collect();
+                Some(PreOutput {
+                    text,
+                    json: Json::object(vec![
+                        ("status", Json::string("answer")),
+                        ("kind", Json::string("optimization")),
+                        (
+                            "sense",
+                            Json::string(match solution.sense {
+                                rheo_lp::Sense::Maximize => "maximize",
+                                rheo_lp::Sense::Minimize => "minimize",
+                            }),
+                        ),
+                        ("objective_label", Json::string(&solution.objective_label)),
+                        ("objective", Json::number(solution.objective)),
+                        ("values", Json::array(values)),
+                        ("certificate", Json::string(&solution.certificate)),
+                        ("citations", Json::array(citations)),
+                    ])
+                    .render(),
+                    exit: 0,
+                })
+            }
+            Answer::Refused(reason) => Some(PreOutput {
+                text: format!("refused: {reason}"),
+                json: Json::object(vec![
+                    ("status", Json::string("refused")),
+                    ("reason", Json::string(&reason)),
+                ])
+                .render(),
+                exit: 1,
+            }),
+            _ => None,
+        }
+    }
 }
 
-/// Read-only Linux `--help` / `man` fallback for `ask`, `--suggest`, and `--agent`.
-pub(crate) struct BashHelpPlugin;
+/// The default agent plugin: action planning/execution plus the read-only
+/// `--help`/`man` fallback and flag lookup that planning depends on.
+pub(crate) struct AgentPlugin;
 
-impl CliPlugin for BashHelpPlugin {
+impl CliPlugin for AgentPlugin {
     fn name(&self) -> &'static str {
-        "bash-help"
+        "agent"
     }
 
     fn resolve_fallback(&self, ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
@@ -143,5 +294,137 @@ impl CliPlugin for BashHelpPlugin {
         let help = cmd_help::fetch(cmd)?;
         let matched = cmd_help::match_options(&help, modifier);
         Some((help.source, matched))
+    }
+
+    fn detects_action(&self, prompt: &str) -> bool {
+        looks_actionable(prompt)
+    }
+
+    fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Vec<Step>, String>> {
+        if !looks_actionable(ctx.prompt) {
+            return None;
+        }
+        Some(action::plan(ctx.prompt, ctx.root, ctx.pages, ctx.help))
+    }
+}
+
+/// Conservative action detection: a supported imperative prefix, and not a
+/// question. Unsupported action verbs fall through to the normal answer path.
+fn looks_actionable(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    const QUESTIONS: &[&str] = &[
+        "who ",
+        "what ",
+        "when ",
+        "where ",
+        "why ",
+        "how ",
+        "which ",
+        "whose ",
+        "does ",
+        "did ",
+        "is ",
+        "are ",
+        "was ",
+        "were ",
+        "can ",
+        "could ",
+        "should ",
+        "would ",
+        "will ",
+        "tell ",
+        "explain ",
+        "describe ",
+        "summarize ",
+        "summarise ",
+        "show me ",
+    ];
+    if QUESTIONS.iter().any(|prefix| lower.starts_with(prefix)) {
+        return false;
+    }
+    // Append needs a quoted payload; otherwise "add a chapter" is a request,
+    // not a file write.
+    if lower.starts_with("append ") || lower.starts_with("add ") {
+        return lower.contains('"') || lower.contains('\'');
+    }
+    // `run <cmd>` only counts when `<cmd>` is a real command, so "run the
+    // solver" falls through to the math/answer path instead of becoming a shell
+    // step.
+    if let Some(rest) = lower
+        .strip_prefix("run ")
+        .or_else(|| lower.strip_prefix("execute "))
+    {
+        let command = rest.split_whitespace().next().unwrap_or("");
+        return !command.is_empty() && action::command_on_path(command);
+    }
+    const ACTIONS: &[&str] = &[
+        "cd ",
+        "change current directory",
+        "change the current directory",
+        "change working directory",
+        "change directory",
+        "go to ",
+        "enter ",
+        "create a folder",
+        "create folder",
+        "make a folder",
+        "create a directory",
+        "create directory",
+        "make a directory",
+        "mkdir ",
+        "create a file",
+        "create file",
+        "make a file",
+        "write a file",
+        "touch ",
+        "list files",
+        "list directory",
+    ];
+    ACTIONS.iter().any(|prefix| lower.starts_with(prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Named(&'static str);
+
+    impl CliPlugin for Named {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        fn resolve_fallback(&self, _ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
+            Some(FallbackOutput {
+                source: self.0.to_string(),
+                lines: Vec::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn registry_runs_plugins_in_registration_order() {
+        let mut registry = CliRegistry::default();
+        registry.register(Box::new(Named("first")));
+        registry.register(Box::new(Named("second")));
+        assert_eq!(registry.names(), vec!["first", "second"]);
+        let output = registry
+            .resolve_fallback(&FallbackContext {
+                question: "",
+                suggest: false,
+            })
+            .expect("first plugin wins");
+        assert_eq!(output.source, "first");
+    }
+
+    #[test]
+    fn agent_detection_requires_a_real_command_after_run() {
+        assert!(AgentPlugin.detects_action("run ls sorted by name"));
+        assert!(!AgentPlugin.detects_action("run the solver"));
+        assert!(!AgentPlugin.detects_action("what is ownership?"));
+        assert!(AgentPlugin.detects_action("create a folder called test"));
     }
 }

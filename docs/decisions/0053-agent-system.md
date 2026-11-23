@@ -1,6 +1,10 @@
 # 0053 — The agent system: first working loop
 
 **Status:** Accepted (agent evidence, 2026-11-21).
+**Update (2026-11-23):** the `rheo --agent` flag is removed. The same
+plan/approve/execute loop is the default `agent` plugin in `rheo` (`0105`),
+and the former `bash-help` plugin is merged into it. The `rheo-agent`
+catalog/LP/learning tools remain.
 **Context:** The whitepaper §16 agent system is now implemented for one vertical
 slice: project setup. The loop is law → plan → confirmation → execution →
 observation → trace → fold.
