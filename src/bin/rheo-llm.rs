@@ -24,6 +24,10 @@ mod ask;
 mod cmd_help;
 #[path = "rheo-llm/library.rs"]
 mod library;
+#[path = "rheo-llm/plugin_host.rs"]
+mod plugin_host;
+#[path = "../../plugins.rs"]
+mod plugins;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
@@ -59,6 +63,11 @@ fn run() -> Result<ExitCode, String> {
         Some("add") => return library::add_command(&args[1..]),
         Some("rm") => return library::rm_command(&args[1..]),
         Some("ls") => return library::ls_command(&args[1..]),
+        Some("plugins") => {
+            let registry = plugin_host::CliRegistry::load();
+            println!("plugins (static): {}", registry.names().join(", "));
+            return Ok(ExitCode::SUCCESS);
+        }
         Some("version") | Some("--version") | Some("-V") => {
             print_version();
             return Ok(ExitCode::SUCCESS);

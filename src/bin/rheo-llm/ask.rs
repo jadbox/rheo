@@ -1629,16 +1629,21 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             }
         }
     }
+    let registry = crate::plugin_host::CliRegistry::load();
+    let question = question.map(|q| registry.normalize(&q));
     let mut command = Command::new(reader);
     command.arg("--ask").arg("--text").arg(&document);
     if let Some(question) = &question {
         command.arg("--question").arg(question);
     }
+    if !registry.has("math-lp") {
+        command.arg("--no-math-lp");
+    }
     command.args(&rest);
     let json = rest.iter().any(|arg| arg == "--json");
     if let Some(q) = &question
         && (asks_how_to(q) || suggest)
-        && let Some(cmd) = crate::cmd_help::detect_command(q)
+        && registry.has("bash-help")
     {
         let output = command
             .output()
@@ -1653,59 +1658,58 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                 .map_err(|e| format!("stderr: {e}"))?;
             return Ok(code as u8);
         }
-        if let Some(help) = crate::cmd_help::fetch(&cmd) {
-            let matches = crate::cmd_help::match_options(&help, q);
-            if !matches.is_empty() {
-                if json {
-                    let suggestions: Vec<Json> = matches
-                        .iter()
-                        .take(3)
-                        .map(|(flag, quote)| {
-                            Json::object(vec![
-                                ("kind", Json::string("template")),
-                                ("text", Json::string(format!("{cmd} {flag}"))),
-                                (
-                                    "reason",
-                                    Json::string(format!("attested in `{}`", help.source)),
-                                ),
-                                ("suggested_not_observed", Json::bool(true)),
-                                (
-                                    "basis",
-                                    Json::array(vec![Json::object(vec![
-                                        ("source", Json::string(&help.source)),
-                                        ("quote", Json::string(quote)),
-                                    ])]),
-                                ),
-                            ])
-                        })
-                        .collect();
-                    println!(
-                        "{}",
+        if let Some(found) = registry.resolve_fallback(&crate::plugin_host::FallbackContext {
+            question: q,
+            suggest,
+        }) {
+            if json {
+                let suggestions: Vec<Json> = found
+                    .lines
+                    .iter()
+                    .map(|(cmd_line, quote)| {
                         Json::object(vec![
-                            ("question", Json::string(q)),
-                            ("status", Json::string("answer")),
-                            ("source", Json::string(&help.source)),
-                            ("suggestions", Json::array(suggestions)),
+                            ("kind", Json::string("template")),
+                            ("text", Json::string(cmd_line)),
+                            (
+                                "reason",
+                                Json::string(format!("attested in `{}`", found.source)),
+                            ),
+                            ("suggested_not_observed", Json::bool(true)),
+                            (
+                                "basis",
+                                Json::array(vec![Json::object(vec![
+                                    ("source", Json::string(&found.source)),
+                                    ("quote", Json::string(quote)),
+                                ])]),
+                            ),
                         ])
-                        .render()
-                    );
-                } else {
-                    println!("question: {q}");
-                    println!("source: {}", help.source);
-                    for (flag, quote) in matches.iter().take(3) {
-                        println!("  - {cmd} {flag} — \"{quote}\"");
-                    }
-                    println!("note: from `{}`, not observed in document", help.source);
-                    if suggest {
-                        println!("suggestions (suggested, not observed):");
-                        let (flag, quote) = &matches[0];
-                        println!("  - [template] {cmd} {flag}");
-                        println!("    reason: attested in `{}`", help.source);
-                        println!("    basis: {} — \"{quote}\"", help.source);
-                    }
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    Json::object(vec![
+                        ("question", Json::string(q)),
+                        ("status", Json::string("answer")),
+                        ("source", Json::string(&found.source)),
+                        ("suggestions", Json::array(suggestions)),
+                    ])
+                    .render()
+                );
+            } else {
+                println!("question: {q}");
+                println!("source: {}", found.source);
+                for (cmd_line, quote) in &found.lines {
+                    println!("  - {cmd_line} — \"{quote}\"");
                 }
-                return Ok(0);
+                println!("note: from `{}`, not observed in document", found.source);
+                if suggest && let Some((cmd_line, quote)) = found.lines.first() {
+                    println!("suggestions (suggested, not observed):");
+                    println!("  - [template] {cmd_line}");
+                    println!("    reason: attested in `{}`", found.source);
+                    println!("    basis: {} — \"{quote}\"", found.source);
+                }
             }
+            return Ok(0);
         }
         std::io::stdout()
             .write_all(&output.stdout)

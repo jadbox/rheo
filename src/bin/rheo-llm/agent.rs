@@ -436,20 +436,19 @@ fn compile_command_help_clause(
             checks: Vec::new(),
         }));
     }
-    let Some(help) = cmd_help::fetch(&cmd) else {
-        return Err(format!("could not read `--help` or `man` for `{cmd}`"));
-    };
-    let matched = cmd_help::match_options(&help, modifier);
-    if matched.is_empty() {
+    let registry = crate::plugin_host::CliRegistry::load();
+    let Some((source, matched)) = registry.lookup_command_flags(&cmd, modifier) else {
         return Err(format!(
-            "no attested flag in `{}` for `{modifier}`",
-            help.source
+            "could not read `--help` or `man` for `{cmd}` (or `bash-help` plugin disabled)"
         ));
+    };
+    if matched.is_empty() {
+        return Err(format!("no attested flag in `{source}` for `{modifier}`"));
     }
     let (flag, quote) = &matched[0];
     Ok(Some(Step {
         command: format!("{cmd} {flag}"),
-        basis: Some((help.source, quote.clone())),
+        basis: Some((source, quote.clone())),
         checks: Vec::new(),
     }))
 }

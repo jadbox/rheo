@@ -308,6 +308,7 @@ rheo-llm ask <document> "<question>"   cited answer over a document
 rheo-llm suggest [<document>]            verified queries from the ledger
 rheo-llm add <file> [--name <alias>]     save PDF/text to global library
 rheo-llm ls / rm <name>                  list or remove global library books
+rheo-llm plugins                         list compiled-in static plugins (`plugins.rs`)
 rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
 rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
 rheo-llm check-reader <cert> --text    verify a reader certificate
@@ -341,6 +342,9 @@ rheo-llm plan / fold                   action planning, fold view
 ./rheo ls
 ./rheo -p 'How do I create a file with "hello cat" in bash?' --suggest
 ./rheo rm bash
+
+# Static build-time plugins (configured in ./plugins.rs)
+./rheo plugins   # math-lp, bash-help
 ```
 
 `suggest` and `--suggest` never invent facts: every suggested query is verified

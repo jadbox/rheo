@@ -417,6 +417,18 @@ fn agent_mode_requires_confirmation_and_verifies_effects() {
 }
 
 #[test]
+fn plugins_command_lists_default_static_plugins() {
+    let output = Command::new(binary())
+        .arg("plugins")
+        .output()
+        .expect("plugins");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("math-lp"), "{stdout}");
+    assert!(stdout.contains("bash-help"), "{stdout}");
+}
+
+#[test]
 fn multiple_queries_are_answered() {
     let output = Command::new(binary())
         .arg(root().join("tests/gold/dzogchen-inner.rhl"))

@@ -70,13 +70,28 @@ pub fn reply_with_text(
     flag: Option<Scope>,
     document: Option<&str>,
 ) -> Result<Reply, String> {
-    if let Some(reply) = optimize_reply(question, document) {
+    let registry = crate::plugin::Registry::with_defaults();
+    reply_with_plugins(question, index, graph, wordnet, flag, document, &registry)
+}
+
+pub fn reply_with_plugins(
+    question: &str,
+    index: &IndexReport,
+    graph: &GraphReport,
+    wordnet: &WordNet,
+    flag: Option<Scope>,
+    document: Option<&str>,
+    registry: &crate::plugin::Registry,
+) -> Result<Reply, String> {
+    let normalized = registry.normalize(question);
+    let question = normalized.as_str();
+    if let Some(mut reply) = registry.resolve_pre(&crate::plugin::PreContext { question, document })
+    {
+        registry.refine_reply(question, &mut reply, document);
         return Ok(reply);
     }
-    if let Some(reply) = calculation_reply(question) {
-        return Ok(reply);
-    }
-    if let Some(reply) = measurement_reply(question, document) {
+    if let Some(mut reply) = measurement_reply(question, document) {
+        registry.refine_reply(question, &mut reply, document);
         return Ok(reply);
     }
     // A multi-sentence prompt answers its last interrogative, not the first
@@ -307,6 +322,7 @@ pub fn reply_with_text(
         );
     }
     reply.question = question.to_string();
+    registry.refine_reply(question, &mut reply, document);
     Ok(reply)
 }
 

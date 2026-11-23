@@ -10,6 +10,7 @@ pub mod field;
 pub mod graph;
 pub mod index;
 pub mod patterns;
+pub mod plugin;
 pub mod query;
 pub mod reader;
 pub mod review;
