@@ -57,11 +57,8 @@ pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
             request.refresh,
         )?),
         None if crate::library::has_books() => {
-            let picked = crate::library::resolve_for_basis(
-                &request.prompt,
-                request.top,
-                request.cache_dir.as_deref(),
-            )?;
+            let picked =
+                crate::library::resolve_for_basis(&request.prompt, request.top)?;
             Some(ask::load_document(
                 &picked,
                 request.cache_dir.as_deref(),
