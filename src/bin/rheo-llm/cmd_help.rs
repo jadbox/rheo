@@ -301,6 +301,121 @@ pub(crate) fn match_subcommand(doc: &HelpDoc, query: &str) -> Option<(String, St
     best.map(|(_, (name, line))| (name.clone(), line.clone()))
 }
 
+/// Extract documented value choices from an option line:
+/// `birth time: birth, creation` -> `birth`, `creation`.
+fn value_choices(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for segment in text.split(';') {
+        let Some((_, right)) = segment.split_once(':') else {
+            continue;
+        };
+        for raw in right.split(',') {
+            let word = raw.split('(').next().unwrap_or(raw).trim();
+            let Some(word) = word.split_whitespace().next() else {
+                continue;
+            };
+            let word =
+                word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
+            if word.len() >= 2 {
+                out.push(word.to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
+
+/// Small suffix stem so `created` matches `creation` and `sorted` matches `sort`.
+fn stem(token: &str) -> String {
+    let mut stem = token.to_ascii_lowercase();
+    for suffix in ["ing", "ion", "ed", "es", "s", "e"] {
+        if stem.len() > suffix.len() + 2
+            && let Some(stripped) = stem.strip_suffix(suffix)
+        {
+            stem = stripped.to_string();
+        }
+    }
+    stem
+}
+
+/// Concrete `--flag=value` references in an option description, e.g.
+/// `with --sort=time, sort by WORD` -> `--sort=time`. Placeholders such as
+/// `--sort=WORD` are not returned.
+fn cross_flags(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index + 2 < bytes.len() {
+        if &bytes[index..index + 2] == b"--" {
+            let start = index;
+            index += 2;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'-')
+            {
+                index += 1;
+            }
+            let flag = &text[start..index];
+            if index < bytes.len() && bytes[index] == b'=' {
+                index += 1;
+                let value_start = index;
+                while index < bytes.len()
+                    && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'-' | b'_'))
+                {
+                    index += 1;
+                }
+                let value = &text[value_start..index];
+                if !value.is_empty() && !value.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
+                    out.push(format!("{flag}={value}"));
+                }
+                continue;
+            }
+            continue;
+        }
+        index += 1;
+    }
+    out
+}
+
+/// Select concrete values from the help text's own choices. A query stem must
+/// match a documented choice (`created` -> `creation`); the emitted flag uses
+/// that choice, and any cross-reference in the description (`--sort=time`) is
+/// added. No command-specific table is involved.
+pub(crate) fn match_options_dynamic(
+    doc: &HelpDoc,
+    query: &str,
+    limit: usize,
+) -> Vec<(String, String)> {
+    let q_stems: Vec<String> = content_tokens(query)
+        .into_iter()
+        .filter(|token| token != &doc.command)
+        .map(|token| stem(&token))
+        .collect();
+    if q_stems.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(String, String)> = Vec::new();
+    for opt in &doc.options {
+        let (Some(long), Some(hint)) = (&opt.long, &opt.value_hint) else {
+            continue;
+        };
+        if !matches!(hint.as_str(), "WORD" | "WHEN" | "STYLE") {
+            continue;
+        }
+        for choice in value_choices(&opt.text) {
+            if q_stems.iter().any(|query| *query == stem(&choice)) {
+                scored.push((format!("{long}={choice}"), opt.text.clone()));
+                for extra in cross_flags(&opt.text) {
+                    if !scored.iter().any(|(flag, _)| flag == &extra) {
+                        scored.push((extra, opt.text.clone()));
+                    }
+                }
+                break;
+            }
+        }
+    }
+    scored.truncate(limit);
+    scored
+}
+
 /// Forgiving matcher for the BashHelp fallback: rank options by token overlap.
 /// It never invents a value; `--sort=WORD` stays a placeholder whose help text
 /// the user can read. All knowledge comes from the command's own output.
@@ -505,6 +620,26 @@ fn content_tokens(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_dynamic_value_choices() {
+        let raw = "Options:\n      --sort=WORD            change default 'name' sort to WORD:\n                               none (-U), size (-S), time (-t), name\n      --time=WORD            select which timestamp used to display or sort:\n                               access time (-u): atime, access, use;\n                               birth time: birth, creation;\n                               with --sort=time, sort by WORD\n";
+        let doc = HelpDoc {
+            command: "ls".to_string(),
+            source: "ls --help".to_string(),
+            options: parse_options(raw),
+            subcommands: Vec::new(),
+        };
+        let dynamic = match_options_dynamic(&doc, "to sort by date created", 5);
+        assert!(
+            dynamic.iter().any(|(flag, _)| flag == "--time=creation"),
+            "{dynamic:?}"
+        );
+        assert!(
+            dynamic.iter().any(|(flag, _)| flag == "--sort=time"),
+            "{dynamic:?}"
+        );
+    }
 
     #[test]
     fn matches_a_subcommand_by_description() {

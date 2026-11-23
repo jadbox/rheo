@@ -468,12 +468,10 @@ fn agent_sorts_ls_by_creation_date() {
         .expect("agent ls date");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stdout.contains("ls "), "{stdout}{stderr}");
-    assert!(
-        stdout.contains("--sort") || stdout.contains("-t") || stdout.contains("--time"),
-        "{stdout}{stderr}"
-    );
-    assert!(!stderr.contains("no attested flag"), "{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("--time=creation"), "{stdout}{stderr}");
+    assert!(stdout.contains("--sort=time"), "{stdout}{stderr}");
+    assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 

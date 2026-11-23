@@ -328,6 +328,10 @@ impl CliPlugin for AgentPlugin {
         if !matched.is_empty() {
             return Some((help.source, matched));
         }
+        let dynamic = cmd_help::match_options_dynamic(&help, modifier, 5);
+        if !dynamic.is_empty() {
+            return Some((help.source, dynamic));
+        }
         if let Some(subcommand) = cmd_help::match_subcommand(&help, modifier) {
             return Some((help.source, vec![subcommand]));
         }

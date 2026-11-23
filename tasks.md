@@ -48,9 +48,10 @@ its authenticity is closed (`0084`): every answer row has a proof;
 
 ## P1.19 Dynamic `--help` fallback (`0108`)
 
-Unresolved `run <cmd>` steps fall back to the command's own help options ranked
-by token overlap. No command-specific value or synonym is hard-coded; the
-planner uses strict flags/subcommands only.
+The planner derives concrete values from the command's own help choices
+(`created` -> `creation`, cross-reference `--sort=time`). Unresolved `run <cmd>`
+steps fall back to the closest help options. No command- or prompt-specific
+branch is hard-coded.
 
 - [x] Partial help matcher, driver fallback, `cargo compile` subcommand test,
       26 CLI tests.
