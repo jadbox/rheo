@@ -14,7 +14,7 @@ use std::process::Command;
 
 /// Neutral plugin protocol types, re-exported so the bash planner's public
 /// signature does not change.
-pub use plugin_api::{Basis, HelpLookup, Page};
+pub use plugin_api::{Basis, HelpLookup, Page, SandboxPolicy};
 
 #[derive(Debug, Clone)]
 pub enum Check {
@@ -119,10 +119,15 @@ pub struct Executor {
     pub stderr: String,
     pub checks: Vec<CheckReport>,
     pub verified: bool,
+    policy: SandboxPolicy,
 }
 
 impl Executor {
     pub fn new(root: &Path) -> Self {
+        Self::with_policy(root, SandboxPolicy::Bwrap)
+    }
+
+    pub fn with_policy(root: &Path, policy: SandboxPolicy) -> Self {
         Self {
             cwd: root.to_path_buf(),
             exit: 0,
@@ -130,12 +135,13 @@ impl Executor {
             stderr: String::new(),
             checks: Vec::new(),
             verified: true,
+            policy,
         }
     }
 
     /// Run one step. Returns `Err` only when the sandbox itself cannot start.
     pub fn run_step(&mut self, root: &Path, step: &Step) -> Result<(), String> {
-        let output = run_sandboxed(root, &self.cwd, &step.command)?;
+        let output = run_sandboxed(root, &self.cwd, &step.command, self.policy)?;
         self.exit = output.status.code().unwrap_or(1);
         append_output(&mut self.stdout, &output.stdout);
         append_output(&mut self.stderr, &output.stderr);
@@ -1375,49 +1381,72 @@ fn describe_check(check: &Check) -> String {
     }
 }
 
+/// The sandbox binary. One path, one policy.
+pub const BWRAP: &str = "/usr/bin/bwrap";
+
+/// Refuse early when the chosen policy cannot be satisfied.
+pub fn require_sandbox(policy: SandboxPolicy) -> Result<(), String> {
+    match policy {
+        SandboxPolicy::Bwrap if !Path::new(BWRAP).is_file() => Err(format!(
+            "{BWRAP} is missing; install bubblewrap or pass --allow-unsandboxed"
+        )),
+        SandboxPolicy::Bwrap | SandboxPolicy::None => Ok(()),
+    }
+}
+
+/// Run `script` under `policy`. A missing `bwrap` is an error, never a silent
+/// fallback to the host shell.
 pub fn run_sandboxed(
     root: &Path,
     cwd: &Path,
     script: &str,
+    policy: SandboxPolicy,
 ) -> Result<std::process::Output, String> {
-    let bwrap = Path::new("/usr/bin/bwrap");
-    if bwrap.is_file() {
-        let mut cmd = Command::new(bwrap);
-        cmd.args(["--die-with-parent", "--ro-bind", "/", "/"])
-            .args(["--dev", "/dev", "--proc", "/proc"])
-            .arg("--bind")
-            .arg(root)
-            .arg(root)
-            .args(["--unshare-net", "--clearenv"])
-            .arg("--setenv")
-            .arg("PATH")
-            .arg(std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string()))
-            .arg("--setenv")
-            .arg("HOME")
-            .arg(root)
-            .args(["--setenv", "LANG", "C.UTF-8"]);
-        // Toolchains live under the host home, which is read-only inside the
-        // sandbox. Point rustup/cargo at them explicitly so `cargo check`
-        // works with HOME set to the workspace.
-        let host_home = std::env::var_os("HOME");
-        for (key, fallback) in [("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")] {
-            let value = std::env::var_os(key).or_else(|| {
-                host_home
-                    .as_ref()
-                    .map(|home| Path::new(home).join(fallback).into_os_string())
-            });
-            if let Some(value) = value {
-                cmd.arg("--setenv").arg(key).arg(value);
+    let bwrap = Path::new(BWRAP);
+    match policy {
+        SandboxPolicy::Bwrap => {
+            if !bwrap.is_file() {
+                return Err(format!(
+                    "{BWRAP} is missing; install bubblewrap or pass --allow-unsandboxed"
+                ));
             }
+            let mut cmd = Command::new(bwrap);
+            cmd.args(["--die-with-parent", "--ro-bind", "/", "/"])
+                .args(["--dev", "/dev", "--proc", "/proc"])
+                .arg("--bind")
+                .arg(root)
+                .arg(root)
+                .args(["--unshare-net", "--clearenv"])
+                .arg("--setenv")
+                .arg("PATH")
+                .arg(std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string()))
+                .arg("--setenv")
+                .arg("HOME")
+                .arg(root)
+                .args(["--setenv", "LANG", "C.UTF-8"]);
+            // Toolchains live under the host home, which is read-only inside
+            // the sandbox. Point rustup/cargo at them explicitly so
+            // `cargo check` works with HOME set to the workspace.
+            let host_home = std::env::var_os("HOME");
+            for (key, fallback) in [("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")] {
+                let value = std::env::var_os(key).or_else(|| {
+                    host_home
+                        .as_ref()
+                        .map(|home| Path::new(home).join(fallback).into_os_string())
+                });
+                if let Some(value) = value {
+                    cmd.arg("--setenv").arg(key).arg(value);
+                }
+            }
+            cmd.arg("--chdir").arg(cwd).args(["bash", "-c", script]);
+            cmd.output().map_err(|error| format!("bwrap: {error}"))
         }
-        cmd.arg("--chdir").arg(cwd).args(["bash", "-c", script]);
-        return cmd.output().map_err(|error| format!("bwrap: {error}"));
+        SandboxPolicy::None => Command::new("bash")
+            .args(["-c", script])
+            .current_dir(cwd)
+            .output()
+            .map_err(|error| format!("bash: {error}")),
     }
-    Command::new("bash")
-        .args(["-c", script])
-        .current_dir(cwd)
-        .output()
-        .map_err(|error| format!("bash: {error}"))
 }
 
 impl plugin_api::StepKind for Step {

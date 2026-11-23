@@ -132,6 +132,7 @@ not "the relevant sections".**
 - [`docs/decisions/0117-post-edit-verification.md`](./docs/decisions/0117-post-edit-verification.md) — post-edit `cargo check --message-format=json` gate; rustc machine-applicable/help suggestions, then standard LSP quick fixes, become a previewed repair plan, at most two rounds; no fix stops with errors; `--no-verify` skips.
 - [`docs/decisions/0118-plugin-foundation.md`](./docs/decisions/0118-plugin-foundation.md) — whole-engine review; capability-separated plugins (pre, normalize, fallback, help, action), neutral `plugin-api` contexts, typed `PlanFailure`; roadmap for open plan steps, one clause composer, verifier and language-profile capabilities.
 - [`docs/decisions/0119-plan-and-services.md`](./docs/decisions/0119-plan-and-services.md) — open `StepKind` plans with a `StepHost`, one host clause composer with `Claim`, a `Verifier` service (`CargoVerifier`), `LanguageProfile`, and one `plugin-api` contract for CLI and reader answers.
+- [`docs/decisions/0120-composition-root-and-sandbox.md`](./docs/decisions/0120-composition-root-and-sandbox.md) — `rheo-cli` is the composition root; `rheo-reason` is plugin-free; `SandboxPolicy::{Bwrap, None}` refuses a missing sandbox and is reported in text and JSON.
 - [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md) — two-tier design: deterministic fallback, `auto` default (opt-out when the pinned sidecar is installed and gated), base install model-free, gate manifest, certificate parser hash; P1 evidence/identity, P2 parser, P3 multilingual plan only, P4 coreference.
 - [`docs/brainstorming/2026-11-22-consensus-question-form.md`](./docs/brainstorming/2026-11-22-consensus-question-form.md) — answer only when the plausible `QuestionForm`s agree; `unknown` on disagreement, binding in the answer, language packs as data, model as tie-breaker; P1.0 before the parser.
 - [`docs/brainstorming/2026-11-22-next-task.md`](./docs/brainstorming/2026-11-22-next-task.md) — next phase P1.1: a definition is a source-attested claim, not the longest passage; blind third-document gold, head/possessive/relative rules; identity P1.3 next; model parser P2; event-set consensus deferred.
@@ -271,7 +272,7 @@ This section is the standing review rule for every reasoner change.
 > **Do not run `cargo fmt --all` here.** It follows the `rheo-algebra` path
 > dependency into `../dzog3d` and tries to parse that workspace's in-progress
 > files. Format this workspace by name:
-> `cargo fmt -p rheo-reason -p rheo-read -p plugin-bash -p plugin-calc -p plugin-lp -p rheo-math -p rheo-library`.
+> `cargo fmt -p rheo-reason -p rheo-cli -p rheo-read -p plugin-api -p plugin-bash -p plugin-calc -p plugin-lp -p plugin-lsp -p rheo-math -p rheo-library`.
 
 ## Documentation: the whitepaper is the source of truth
 

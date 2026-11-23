@@ -7,6 +7,14 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
 use std::process::Command;
 
 struct Row {
@@ -27,7 +35,7 @@ fn dune_dynamic_questions_are_exact() {
         eprintln!("skip: Dune PDF not found; set RHEO_DUNE_PDF");
         return;
     };
-    let gold = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gold/dune-dynamic-questions.tsv");
+    let gold = root().join("tests/gold/dune-dynamic-questions.tsv");
     let rows = load_gold(&gold).expect("dynamic question gold");
     let cache = std::env::temp_dir().join(format!("rheo-dune-dynamic-{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);

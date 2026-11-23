@@ -1,7 +1,7 @@
 //! `rheo-llm ask`: profile-driven narrative pilot and claims mode.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const TEXT: &str = "=== page 1 ===\nTest Book\nLeto and Ghanima are the twins. Alia watches Paul. Paul is dead.\n\u{c}=== page 2 ===\nNamri's body hit him. Duncan Idaho sagged onto the blade.\n\u{c}=== page 3 ===\nAlia was possessed by Paul. Alia struck the steps far below.\n";
@@ -607,7 +607,11 @@ fn ask_help_lists_profiles() {
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
 }
 
 #[test]

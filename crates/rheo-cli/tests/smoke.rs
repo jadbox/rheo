@@ -1,10 +1,10 @@
 use rheo_reason::{Answer, GroundAtom, Tier, evaluate, evaluate_owned, parse_program};
 use std::process::Command;
 
-const SIGN: &str = include_str!("../examples/sign.rhl");
-const CONTRADICTION: &str = include_str!("../examples/contradiction.rhl");
-const ALIASES: &str = include_str!("../examples/aliases.rhl");
-const TEMPORAL: &str = include_str!("../examples/temporal.rhl");
+const SIGN: &str = include_str!("../../../examples/sign.rhl");
+const CONTRADICTION: &str = include_str!("../../../examples/contradiction.rhl");
+const ALIASES: &str = include_str!("../../../examples/aliases.rhl");
+const TEMPORAL: &str = include_str!("../../../examples/temporal.rhl");
 
 fn temp_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(

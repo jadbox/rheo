@@ -46,6 +46,21 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.28 Composition root and sandbox (`0120`)
+
+- [x] New `crates/rheo-cli` owns the `rheo-llm` binary, `ask`, `agent`,
+      `plugin_host`, `cmd_help`, `library`, `repair`, `plugins`, and CLI tests.
+- [x] `rheo-reason` depends only on `rheo-algebra`; `rheo-read` no longer builds
+      `plugin-bash`/`plugin-lsp`.
+- [x] `SandboxPolicy::{Bwrap, None}`; default refuses a missing `bwrap`;
+      `--allow-unsandboxed` is the only opt-out; text and JSON report it.
+- [x] 120 workspace suites; strict gate; clippy clean; wrapper and installer
+      point at the CLI package.
+
+**Falsifier:** the engine depends on a plugin; the reader builds the LSP/bash
+clients; a missing sandbox runs without the explicit flag; a plan omits the
+`sandbox` field.
+
 ## P1.27 Open plans and services (`0119`)
 
 Phases 2.1–2.5 of the `0118` roadmap: open plan steps, one clause composer, a

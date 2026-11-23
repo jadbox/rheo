@@ -4,11 +4,11 @@ use rheo_reason::{
 };
 use std::process::Command;
 
-const SIGN: &str = include_str!("../examples/sign.rhl");
-const ALIASES: &str = include_str!("../examples/aliases.rhl");
-const TEMPORAL: &str = include_str!("../examples/temporal.rhl");
-const SUBSUMPTION: &str = include_str!("../examples/subsumption.rhl");
-const CONTRADICTION: &str = include_str!("../examples/contradiction.rhl");
+const SIGN: &str = include_str!("../../../examples/sign.rhl");
+const ALIASES: &str = include_str!("../../../examples/aliases.rhl");
+const TEMPORAL: &str = include_str!("../../../examples/temporal.rhl");
+const SUBSUMPTION: &str = include_str!("../../../examples/subsumption.rhl");
+const CONTRADICTION: &str = include_str!("../../../examples/contradiction.rhl");
 
 fn knowledge(input: &str) -> Knowledge {
     evaluate(&parse_program(input).expect("program parses")).expect("program evaluates")

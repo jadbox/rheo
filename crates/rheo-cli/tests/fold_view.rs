@@ -2,6 +2,7 @@
 //! ground proof DAG is the explicate cut. Folding must cover every rule node
 //! exactly once and cuts must keep the full premise closure.
 
+#[path = "../../../tests/common/mod.rs"]
 mod common;
 
 use common::gold::atom;
@@ -9,12 +10,19 @@ use rheo_reason::fold::FoldView;
 use rheo_reason::proof::Support;
 use rheo_reason::trace::{ObservedEffect, Trace, learn};
 use rheo_reason::{Answer, evaluate, parse_program};
-use std::path::Path;
+
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
 use std::process::Command;
 use std::time::Instant;
 
 fn evaluate_fixture(name: &str) -> rheo_reason::Knowledge {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+    let path = root().join(name);
     let source = std::fs::read_to_string(path).expect("fixture reads");
     evaluate(&parse_program(&source).expect("fixture parses")).expect("fixture evaluates")
 }
@@ -145,10 +153,10 @@ fn folds_scale_on_ten_thousand_facts() {
 #[test]
 fn fold_cli_prints_the_selected_cut() {
     let binary = env!("CARGO_BIN_EXE_rheo-llm");
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/gold/dzogchen-paths.rhl");
+    let fixture = root().join("tests/gold/dzogchen-paths.rhl");
     let output = Command::new(binary)
         .arg("fold")
-        .arg(fixture)
+        .arg(&fixture)
         .arg("--predicate")
         .arg("scoped_claim")
         .output()

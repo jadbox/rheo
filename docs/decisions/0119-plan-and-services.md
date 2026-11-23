@@ -65,8 +65,9 @@ contract. This decision lands phases 2.1–2.5 and records what remains.
 ## Boundaries kept honest
 
 - The reader registry and the CLI registry are separate instances because the
-  CLI shells out to `rheo-read`. They share `plugin-api`, not a process. A
-  single registry would require the packaging change deferred in `0118`.
+  CLI shells out to `rheo-read`. They share `plugin-api`, not a process.
+  `0120` splits the CLI into its own composition root; merging the two registry
+  instances is still open.
 - The reader's pre answer remains `Reply`; flattening it to text/JSON would
   drop the proof fields the reader exists to carry.
 - `plugin-lsp`'s clause parsers still mention Rust syntax (`fn`, `.rs`). The

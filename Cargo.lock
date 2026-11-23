@@ -435,6 +435,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-cli"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
+ "plugin-bash",
+ "plugin-calc",
+ "plugin-lp",
+ "plugin-lsp",
+ "rheo-library",
+ "rheo-reason",
+]
+
+[[package]]
 name = "rheo-library"
 version = "0.1.0"
 dependencies = [
@@ -470,13 +483,7 @@ dependencies = [
 name = "rheo-reason"
 version = "0.1.0"
 dependencies = [
- "plugin-api",
- "plugin-bash",
- "plugin-calc",
- "plugin-lp",
- "plugin-lsp",
  "rheo-algebra",
- "rheo-library",
 ]
 
 [[package]]

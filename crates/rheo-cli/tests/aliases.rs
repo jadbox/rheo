@@ -123,8 +123,8 @@ fn audit_prints_alias_provenance() {
     let _ = std::fs::remove_file(path);
 }
 
-const CROSS_SORT: &str = include_str!("gold/alias-cross-sort.rhl");
-const SAME_SORT: &str = include_str!("gold/alias-same-sort.rhl");
+const CROSS_SORT: &str = include_str!("../../../tests/gold/alias-cross-sort.rhl");
+const SAME_SORT: &str = include_str!("../../../tests/gold/alias-same-sort.rhl");
 
 #[test]
 fn alias_sorts_are_rejected_and_same_sort_aliases_merge() {

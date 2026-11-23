@@ -1,6 +1,6 @@
 # 0118 — Plugin foundation review: capabilities instead of a grab bag
 
-**Status:** Accepted (2026-11-23, phase 1 measured; phases 2.1–2.5 landed in `0119`).
+**Status:** Accepted (2026-11-23, phase 1 measured; phases 2.1–2.5 landed in `0119`; the composition root and sandbox policy landed in `0120`).
 **Context:** The CLI host had one seven-hook `CliPlugin` trait, an
 `ActionContext` carrying `plugin_bash::{Page, HelpLookup}`, and a closed
 `PlanStep` enum. Adding a hook meant editing every plugin; the LSP plugin
@@ -120,12 +120,12 @@ phase; the rest is an explicit migration, not an accident.
 - `LanguageProfile` for `plugin-lsp`; extensions, language id, server binary,
   index token, and symbol kinds as data.
 
-**Phase 3 — packaging (explicitly out of scope for the current work)**
-- Optional plugin features or a `rheo-cli` crate so the engine/reader does not
-  link bash/LSP.
-- Explicit `SandboxPolicy` and a surfaced `sandbox: bwrap|none`.
-- External plugin loading is out of scope until the in-tree interface is
-  stable.
+**Phase 3 — packaging (partly landed in `0120`)**
+- `rheo-cli` is the composition root; the engine no longer links bash/LSP and
+  the reader no longer builds them.
+- `SandboxPolicy` is explicit and surfaced as `sandbox: bwrap|none`.
+- Optional feature flags for the reader's math plugins and external plugin
+  loading remain out of scope until the in-tree interface is stable.
 
 **Falsifiers for phase 1:** a plugin context names a plugin crate; a plugin
 name string decides the fallback; adding a capability edits an unrelated

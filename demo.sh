@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BIN=(cargo run --quiet --bin rheo-llm --)
+BIN=(cargo run --quiet -p rheo-cli --bin rheo-llm --)
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/rheo-demo.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 

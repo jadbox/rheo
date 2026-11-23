@@ -41,6 +41,16 @@ use rheo_reason::{
     Answer, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
 };
 use std::collections::BTreeMap;
+/// The checkout root. The CLI lives in `crates/rheo-cli`; corpora, examples,
+/// and scripts stay at the workspace root.
+pub(crate) fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -1408,7 +1418,7 @@ fn pdf_command(args: &[String]) -> Result<ExitCode, String> {
     };
     let script = std::env::var_os("RHEO_PDF_SCRIPT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/pdf-to-text.sh"));
+        .unwrap_or_else(|| workspace_root().join("scripts/pdf-to-text.sh"));
     if !script.is_file() {
         return Err(format!(
             "PDF script not found: {} (set RHEO_PDF_SCRIPT)",
@@ -1626,6 +1636,7 @@ Options:
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output; ask emits status, reason, and rows
   --no-verify    skip the post-edit `cargo check` gate
+  --allow-unsandboxed  run action commands without bwrap (explicit opt-out)
   --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
   --proof        include rendered proofs in JSON output
   --say          emit a cited sentence from a proven atom

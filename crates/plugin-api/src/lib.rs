@@ -9,6 +9,25 @@
 
 use std::path::Path;
 
+/// How a command step is isolated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SandboxPolicy {
+    /// Require `bwrap`. Refuse when it is absent.
+    #[default]
+    Bwrap,
+    /// Run directly. This is an explicit opt-out, never a silent fallback.
+    None,
+}
+
+impl SandboxPolicy {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Bwrap => "bwrap",
+            Self::None => "none",
+        }
+    }
+}
+
 /// The one identity every capability shares.
 pub trait Plugin: Send + Sync {
     fn name(&self) -> &'static str;

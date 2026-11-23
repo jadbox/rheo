@@ -1327,7 +1327,7 @@ fn load_profile(explicit: Option<&str>, title: &str) -> Result<Option<Profile>, 
     if let Some(dir) = explicit {
         return load_profile_dir(Path::new(dir)).map(Some);
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpora/profiles");
+    let root = crate::workspace_root().join("corpora/profiles");
     let entries = fs::read_dir(&root).map_err(|error| format!("{}: {error}", root.display()))?;
     let mut matches = Vec::new();
     for entry in entries {
@@ -2285,6 +2285,7 @@ Options:
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --root DIR         Action plan sandbox root (default: .)
+      --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --yes              Run an action plan without the [y/N] prompt
       --lexicon FILE     Lexicon for claims mode (.rhl input)
   -h, --help             Show this help
@@ -2672,7 +2673,7 @@ fn default_cache_dir() -> PathBuf {
 fn pdf_script_path() -> PathBuf {
     std::env::var_os("RHEO_PDF_SCRIPT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/pdf-to-text.sh"))
+        .unwrap_or_else(|| crate::workspace_root().join("scripts/pdf-to-text.sh"))
 }
 
 fn sanitize(value: &str) -> String {

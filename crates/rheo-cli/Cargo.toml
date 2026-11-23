@@ -1,0 +1,21 @@
+[package]
+name = "rheo-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "The rheo CLI composition root: ask, agent, plugins, verification."
+default-run = "rheo-llm"
+
+[[bin]]
+name = "rheo-llm"
+path = "src/bin/rheo-llm.rs"
+
+[dependencies]
+rheo-reason = { path = "../.." }
+rheo-library = { path = "../rheo-library" }
+plugin-api = { path = "../plugin-api" }
+plugin-bash = { path = "../plugin-bash" }
+plugin-lsp = { path = "../plugin-lsp" }
+plugin-calc = { path = "../plugin-calc" }
+plugin-lp = { path = "../plugin-lp" }

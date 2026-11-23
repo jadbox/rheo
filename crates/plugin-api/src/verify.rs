@@ -1,7 +1,7 @@
 //! One verifier capability: check a workspace, report diagnostics, propose a
 //! repair. The driver chooses the first verifier that recognizes the root.
 
-use crate::{EditStep, Plugin};
+use crate::{EditStep, Plugin, SandboxPolicy};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -59,7 +59,7 @@ pub struct CheckResult {
 pub trait Verifier: Plugin {
     /// Whether this verifier knows how to check `root`.
     fn detects(&self, root: &Path) -> bool;
-    fn check(&self, root: &Path) -> Result<CheckResult, String>;
+    fn check(&self, root: &Path, sandbox: SandboxPolicy) -> Result<CheckResult, String>;
     /// Propose at most one repair for the failed check.
     fn repair(&self, root: &Path, check: &CheckResult) -> Result<Option<EditStep>, String>;
 }

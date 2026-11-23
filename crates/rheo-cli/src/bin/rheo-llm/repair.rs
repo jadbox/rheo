@@ -5,7 +5,7 @@
 //! machine-applicable or reports it as a `help` span (the E0384 "make mutable"
 //! shape). Everything else is printed and the plan stops rather than guessing.
 
-use plugin_api::{CheckResult, Diagnostic, EditStep, Plugin, Suggestion, Verifier};
+use plugin_api::{CheckResult, Diagnostic, EditStep, Plugin, SandboxPolicy, Suggestion, Verifier};
 use plugin_bash::{Executor, Step};
 use plugin_lsp::json::Value;
 use plugin_lsp::{FileEdit, Range, TextEdit, make_file_edit, position_of};
@@ -26,8 +26,8 @@ impl Verifier for CargoVerifier {
         root.join("Cargo.toml").is_file()
     }
 
-    fn check(&self, root: &Path) -> Result<CheckResult, String> {
-        cargo_check(root)
+    fn check(&self, root: &Path, sandbox: SandboxPolicy) -> Result<CheckResult, String> {
+        cargo_check(root, sandbox)
     }
 
     fn repair(&self, root: &Path, check: &CheckResult) -> Result<Option<EditStep>, String> {
@@ -54,7 +54,7 @@ fn span(diagnostic: &Diagnostic, root: &Path) -> Option<(PathBuf, Range)> {
 }
 
 /// Run `cargo check --message-format=json` in the workspace sandbox.
-pub fn cargo_check(root: &Path) -> Result<CheckResult, String> {
+pub fn cargo_check(root: &Path, sandbox: SandboxPolicy) -> Result<CheckResult, String> {
     if !plugin_bash::command_on_path("cargo") {
         return Err("cargo is not on PATH; cannot verify the edit".to_string());
     }
@@ -63,7 +63,7 @@ pub fn cargo_check(root: &Path) -> Result<CheckResult, String> {
         basis: None,
         checks: Vec::new(),
     };
-    let mut executor = Executor::new(root);
+    let mut executor = Executor::with_policy(root, sandbox);
     executor.run_step(root, &step)?;
     let diagnostics = parse_diagnostics(&executor.stdout);
     if executor.exit != 0 && diagnostics.is_empty() {
@@ -501,8 +501,8 @@ mod tests {
             eprintln!("skip: rust-analyzer not installed");
             return;
         }
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmpagent")
+        let root = crate::workspace_root()
+            .join("tmpagent")
             .join(format!("repair-lsp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).expect("src");

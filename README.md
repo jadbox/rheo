@@ -455,10 +455,11 @@ Start with [`docs/whitepaper.md`](./docs/whitepaper.md), then
 ```text
 src/                 engine: syntax, canonical keys, complex, proof, closure,
                      intervals, branches, .rheom, translator
-src/bin/             rheo-llm, rheo-bench, rheo-branch, rheo-retrieval
+src/bin/             engine benches: rheo-bench, rheo-branch, rheo-retrieval
 crates/rheo-read/    offline reader: cues, patterns, review, discover + query
 crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
+crates/rheo-cli/     the composition root: rheo-llm, ask, agent, plugins, verification
 crates/plugin-api/   plugin capabilities, open plan steps, contexts, verifier types
 crates/plugin-bash/  agent bash grammar, executor, attested command catalog
 crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format
@@ -466,7 +467,7 @@ crates/plugin-calc/  basic math plugin
 crates/plugin-lp/    LP plugin
 rheo-llm             checkout wrapper for the CLI
 examples/            small .rhl programs
-tests/               integration tests and gold/held-out fixtures
+tests/               engine integration tests and gold/held-out fixtures
 docs/                whitepaper, testing, philosophy, demo, decisions
 scripts/             OCR, corpus preparation, the daily trial, benchmarks
 training/            downloaded lexicons (git-ignored; see its README)
@@ -475,8 +476,10 @@ corpora/profiles/    document profiles: entities, events, roles, scopes
 corpora/text/        local source text (git-ignored)
 ```
 
-Three packages share one workspace. `cargo build` and `cargo test` at the root
-cover all of them (`default-members`).
+The workspace keeps the engine (`rheo-reason`), the CLI composition root
+(`rheo-cli`), the reader (`rheo-read`), the plugin crates, `rheo-math`, and
+`rheo-library`. `cargo build` and `cargo test` at the root cover all of them
+(`default-members`).
 
 ## Relationship to dzog3d
 

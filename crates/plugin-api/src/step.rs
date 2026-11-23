@@ -1,7 +1,7 @@
 //! Open plan steps. A step owns its preview, JSON projection, and execution;
 //! the host provides the sandbox and workspace services through `StepHost`.
 
-use crate::Json;
+use crate::{Json, SandboxPolicy};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -43,6 +43,7 @@ impl StepOutcome {
 pub trait StepHost {
     fn root(&self) -> &Path;
     fn cwd(&self) -> &Path;
+    fn sandbox(&self) -> SandboxPolicy;
     fn set_cwd(&mut self, cwd: PathBuf);
     fn run_command(&mut self, command: &str) -> Result<CommandOutput, String>;
     fn read_file(&self, path: &Path) -> Result<String, String>;

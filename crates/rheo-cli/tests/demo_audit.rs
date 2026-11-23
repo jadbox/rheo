@@ -7,9 +7,16 @@
 use rheo_reason::{evaluate, parse_program};
 use std::process::Command;
 
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
 const BIN: &str = env!("CARGO_BIN_EXE_rheo-llm");
-const FIXTURE: &str = "tests/gold/html5-a.rhl";
-const SOURCE: &str = include_str!("gold/html5-a.rhl");
+const SOURCE: &str = include_str!("../../../tests/gold/html5-a.rhl");
 
 fn run(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(BIN).args(args).output().expect("run rheo-llm");
@@ -22,21 +29,23 @@ fn run(args: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn counterfactual_audit_runs_end_to_end() {
+    let fixture = root().join("tests/gold/html5-a.rhl");
+    let f = fixture.to_str().expect("fixture path");
     // Base: two inferred answers with page citations, and the unasserted
     // violation is Unknown.
-    let (code, link, err) = run(&[FIXTURE, "-p", "link_element(a)"]);
+    let (code, link, err) = run(&[f, "-p", "link_element(a)"]);
     assert_eq!(code, 0, "link_element: {err}");
     assert!(link.contains("inferred"));
     assert!(link.contains("html5:p15"));
     assert!(link.contains("attr(a,href)"));
 
-    let (code, interactive, err) = run(&[FIXTURE, "-p", "interactive_element(a)"]);
+    let (code, interactive, err) = run(&[f, "-p", "interactive_element(a)"]);
     assert_eq!(code, 0, "interactive_element: {err}");
     assert!(interactive.contains("inferred"));
     assert!(interactive.contains("html5:p15"));
     assert!(interactive.contains("category(a,interactive_content)"));
 
-    let (code, violation, _) = run(&[FIXTURE, "-p", "violates(a, a)"]);
+    let (code, violation, _) = run(&[f, "-p", "violates(a, a)"]);
     assert_eq!(code, 1);
     assert!(violation.contains("[unknown]"));
     assert!(violation.contains("missing: violates(a,a)"));
@@ -45,7 +54,7 @@ fn counterfactual_audit_runs_end_to_end() {
     // the book rule, and does not touch the base.
     let (code, branch, err) = run(&[
         "branch",
-        FIXTURE,
+        f,
         "--assume",
         "contains(a, a)",
         "--span",
@@ -62,7 +71,7 @@ fn counterfactual_audit_runs_end_to_end() {
 
     let (code, branch_interactive, err) = run(&[
         "branch",
-        FIXTURE,
+        f,
         "--assume",
         "contains(a, a)",
         "--span",
@@ -73,7 +82,7 @@ fn counterfactual_audit_runs_end_to_end() {
     assert_eq!(code, 0, "branch interactive: {err}");
     assert!(branch_interactive.contains("inferred"));
 
-    let (code, after, _) = run(&[FIXTURE, "-p", "violates(a, a)"]);
+    let (code, after, _) = run(&[f, "-p", "violates(a, a)"]);
     assert_eq!(code, 1, "base must remain unchanged: {after}");
     assert!(after.contains("[unknown]"));
 
@@ -96,7 +105,7 @@ fn counterfactual_audit_runs_end_to_end() {
     // CLI retraction: it rederives, audits, and loses the href-derived link.
     let (code, retract, err) = run(&[
         "retract",
-        FIXTURE,
+        f,
         "--span",
         "html5:p15",
         "--audit",
@@ -115,14 +124,14 @@ fn counterfactual_audit_runs_end_to_end() {
     )));
 
     // Base audit and certificate.
-    let (code, audit, err) = run(&["audit", FIXTURE]);
+    let (code, audit, err) = run(&["audit", f]);
     assert_eq!(code, 0, "audit: {err}");
     assert!(audit.contains("proof verify: ok"));
     assert!(audit.contains("contradictions: 0"));
 
     let path = std::env::temp_dir().join(format!("rheo-demo-{}.rheom", std::process::id()));
     let path = path.to_str().expect("temp path");
-    let (code, _, err) = run(&["rheom", FIXTURE, "-o", path]);
+    let (code, _, err) = run(&["rheom", f, "-o", path]);
     assert_eq!(code, 0, "rheom: {err}");
     let (code, check, err) = run(&["check", path]);
     assert_eq!(code, 0, "check: {err}");

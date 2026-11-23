@@ -1967,6 +1967,14 @@ The planner is a clause compiler, not a language model (decision `0112`):
     capability registration without flattening the reader's proof-bearing
     `Reply`. `PluginAnswer` is the neutral pre/fallback projection; `Reply` is
     the ledger projection.
+12. **`rheo-cli` is the composition root (decision `0120`).** `rheo-reason` is
+    a plugin-free library; the CLI package owns `ask`, `agent`, the plugin
+    host, command help, the library surface, and verification. The reader is a
+    query library and binary that does not build the LSP or bash clients.
+13. **The sandbox is an explicit policy.** `SandboxPolicy::{Bwrap, None}` is
+    carried by `StepHost` and the verifier. `Bwrap` refuses when the binary is
+    absent; `None` requires `--allow-unsandboxed`. Text and JSON report
+    `sandbox: bwrap|none`; a missing sandbox never silently runs the host shell.
 
 Falsifiers for this layer: a prompt-specific flag table; a plan step that
 contains two commands; a basis with no attested page or help line; a file

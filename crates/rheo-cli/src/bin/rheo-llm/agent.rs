@@ -8,7 +8,7 @@
 use crate::ask;
 use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
 use plugin_api::{
-    CommandOutput, Json as StepJson, Plan, PlanFailure, StepHost, StepKind, Verifier,
+    CommandOutput, Json as StepJson, Plan, PlanFailure, SandboxPolicy, StepHost, StepKind, Verifier,
 };
 use rheo_reason::json::Json;
 use std::io::{self, BufRead, Write};
@@ -25,6 +25,7 @@ struct Request {
     refresh: bool,
     top: usize,
     verify: bool,
+    sandbox: SandboxPolicy,
 }
 
 /// The prompt text from an invocation, when it can be parsed. Pre-ledger
@@ -141,6 +142,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     let mut refresh = false;
     let mut top = 5usize;
     let mut verify = true;
+    let mut sandbox = SandboxPolicy::Bwrap;
 
     let mut index = 0usize;
     while index < args.len() {
@@ -159,6 +161,10 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
             }
             "--no-verify" | "--no-check" => {
                 verify = false;
+                index += 1;
+            }
+            "--allow-unsandboxed" => {
+                sandbox = SandboxPolicy::None;
                 index += 1;
             }
             "--top" => {
@@ -253,6 +259,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
         refresh,
         top,
         verify,
+        sandbox,
     }))
 }
 
@@ -261,13 +268,15 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
 struct CliHost {
     root: PathBuf,
     cwd: PathBuf,
+    sandbox: SandboxPolicy,
 }
 
 impl CliHost {
-    fn new(root: &Path) -> Self {
+    fn new(root: &Path, sandbox: SandboxPolicy) -> Self {
         Self {
             root: root.to_path_buf(),
             cwd: root.to_path_buf(),
+            sandbox,
         }
     }
 }
@@ -281,12 +290,16 @@ impl StepHost for CliHost {
         &self.cwd
     }
 
+    fn sandbox(&self) -> SandboxPolicy {
+        self.sandbox
+    }
+
     fn set_cwd(&mut self, cwd: PathBuf) {
         self.cwd = cwd;
     }
 
     fn run_command(&mut self, command: &str) -> Result<CommandOutput, String> {
-        let output = plugin_bash::run_sandboxed(&self.root, &self.cwd, command)?;
+        let output = plugin_bash::run_sandboxed(&self.root, &self.cwd, command, self.sandbox)?;
         Ok(CommandOutput {
             exit: output.status.code().unwrap_or(1),
             stdout: String::from_utf8_lossy(&output.stdout)
@@ -340,14 +353,22 @@ fn run_plan(
     // Edits from one snapshot apply together; line ranges stay consistent.
     let steps = plugin_api::coalesce(plan);
 
+    let read_only = !steps.is_empty() && steps.iter().all(|step| step.is_read_only());
+    let needs_sandbox = steps.iter().any(|step| step.command().is_some())
+        || (request.verify && steps.iter().any(|step| step.needs_verification()));
+    if needs_sandbox {
+        plugin_bash::require_sandbox(request.sandbox)?;
+    }
+
     // Read-only reports are observations, not actions: print and exit.
-    if !steps.is_empty() && steps.iter().all(|step| step.is_read_only()) {
+    if read_only {
         if request.json {
             println!(
                 "{}",
                 Json::object(vec![
                     ("status", Json::string("ok")),
                     ("root", Json::string(root.display().to_string())),
+                    ("sandbox", Json::string(request.sandbox.label())),
                     ("steps", steps_json(&steps)),
                 ])
                 .render()
@@ -364,6 +385,7 @@ fn run_plan(
             Json::object(vec![
                 ("status", Json::string("confirmation_required")),
                 ("root", Json::string(root.display().to_string())),
+                ("sandbox", Json::string(request.sandbox.label())),
                 ("steps", steps_json(&steps)),
             ])
             .render()
@@ -374,6 +396,7 @@ fn run_plan(
     if !request.json {
         print_plan("plan", &steps);
         println!("  root: {}", root.display());
+        println!("  sandbox: {}", request.sandbox.label());
     }
 
     if !request.yes {
@@ -390,7 +413,7 @@ fn run_plan(
         }
     }
 
-    let mut host = CliHost::new(root);
+    let mut host = CliHost::new(root, request.sandbox);
     let mut execution = Execution {
         verified: true,
         ..Execution::default()
@@ -486,6 +509,7 @@ fn run_plan(
                 ),
                 ("exit", Json::number(execution.exit)),
                 ("root", Json::string(root.display().to_string())),
+                ("sandbox", Json::string(request.sandbox.label())),
                 ("stdout", Json::string(&execution.stdout)),
                 ("stderr", Json::string(&execution.stderr)),
                 ("steps", steps_json(&steps)),
@@ -735,7 +759,7 @@ fn verify_and_repair(
     let mut outcome = VerifyOutcome::skipped();
     outcome.skipped = false;
     loop {
-        let check = verifier.check(root)?;
+        let check = verifier.check(root, request.sandbox)?;
         if check.ok {
             outcome.ok = true;
             outcome.diagnostics = check.diagnostics;

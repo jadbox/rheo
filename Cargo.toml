@@ -1,13 +1,12 @@
 [workspace]
-members = [".", "crates/plugin-api", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
+members = [".", "crates/rheo-cli", "crates/plugin-api", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
 # `cargo build` and `cargo test` in the root select these. Without it, the root
 # package alone is selected and `rheo-read` silently goes stale.
-default-members = [".", "crates/plugin-api", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
+default-members = [".", "crates/rheo-cli", "crates/plugin-api", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/rheo-library"]
 resolver = "2"
 
 [package]
 name = "rheo-reason"
-default-run = "rheo-llm"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
@@ -19,12 +18,6 @@ description = "Exact, provenance-native reasoning over a discourse complex."
 # One algebra, read-only. The graphics engine owns this crate; this project
 # consumes it by path and never modifies it.
 rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
-rheo-library = { path = "crates/rheo-library" }
-plugin-api = { path = "crates/plugin-api" }
-plugin-bash = { path = "crates/plugin-bash" }
-plugin-lsp = { path = "crates/plugin-lsp" }
-plugin-calc = { path = "crates/plugin-calc" }
-plugin-lp = { path = "crates/plugin-lp" }
 
 [dev-dependencies]
 # Keep the test surface dependency-free.

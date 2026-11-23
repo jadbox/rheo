@@ -30,8 +30,8 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-cargo install --path "$root" --bin rheo-llm --root "$prefix" --force
-cargo install --path "$root/rheo-read" --bin rheo-read --root "$prefix" --force
+cargo install --path "$root/crates/rheo-cli" --bin rheo-llm --root "$prefix" --force
+cargo install --path "$root/crates/rheo-read" --bin rheo-read --root "$prefix" --force
 
 bin=$prefix/bin
 mkdir -p "$bin"

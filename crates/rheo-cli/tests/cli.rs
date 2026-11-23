@@ -24,7 +24,11 @@ fn binary() -> &'static str {
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -52,6 +56,38 @@ fn run_pdf(name: &str, extra: &[&str]) -> (std::process::Output, PathBuf) {
     command.args(extra);
     let output = command.output().expect("pdf command");
     (output, dir)
+}
+
+#[test]
+fn sandbox_policy_is_explicit() {
+    let root = root()
+        .join("tmpagent")
+        .join(format!("sandbox-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("sandbox root");
+
+    let run = |extra: &[&str]| {
+        let mut command = Command::new(binary());
+        command.args(["-p", "run true", "--root"]).arg(&root).args([
+            "--json",
+            "--yes",
+            "--no-verify",
+        ]);
+        command.args(extra);
+        command.output().expect("sandbox command")
+    };
+
+    let default = run(&[]);
+    assert_eq!(default.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&default.stdout);
+    assert!(stdout.contains("\"sandbox\":\"bwrap\""), "{stdout}");
+
+    let unsandboxed = run(&["--allow-unsandboxed"]);
+    assert_eq!(unsandboxed.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&unsandboxed.stdout);
+    assert!(stdout.contains("\"sandbox\":\"none\""), "{stdout}");
+
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]

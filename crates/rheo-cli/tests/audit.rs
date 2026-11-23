@@ -1,13 +1,21 @@
 use std::process::Command;
 
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
 #[test]
 fn audit_clean_and_contradictory_models() {
     let binary = env!("CARGO_BIN_EXE_rheo-llm");
 
-    let temporal = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/temporal.rhl");
+    let temporal = root().join("examples/temporal.rhl");
     let clean = Command::new(binary)
         .arg("audit")
-        .arg(temporal)
+        .arg(&temporal)
         .output()
         .unwrap();
     assert_eq!(clean.status.code(), Some(0));
@@ -15,10 +23,10 @@ fn audit_clean_and_contradictory_models() {
     assert!(stdout.contains("proof verify: ok"));
     assert!(stdout.contains("contradictions: 0"));
 
-    let contradiction = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/contradiction.rhl");
+    let contradiction = root().join("examples/contradiction.rhl");
     let conflicted = Command::new(binary)
         .arg("audit")
-        .arg(contradiction)
+        .arg(&contradiction)
         .output()
         .unwrap();
     assert_eq!(conflicted.status.code(), Some(2));
@@ -31,10 +39,10 @@ fn audit_clean_and_contradictory_models() {
 #[test]
 fn audit_json_reports_clean_and_contradictory_models() {
     let binary = env!("CARGO_BIN_EXE_rheo-llm");
-    let temporal = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/temporal.rhl");
+    let temporal = root().join("examples/temporal.rhl");
     let clean = Command::new(binary)
         .arg("audit")
-        .arg(temporal)
+        .arg(&temporal)
         .arg("--json")
         .output()
         .unwrap();
@@ -43,10 +51,10 @@ fn audit_json_reports_clean_and_contradictory_models() {
     assert!(stdout.contains("\"ok\":true"), "{stdout}");
     assert!(stdout.contains("\"contradictions\":[]"), "{stdout}");
 
-    let contradiction = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/contradiction.rhl");
+    let contradiction = root().join("examples/contradiction.rhl");
     let conflicted = Command::new(binary)
         .arg("audit")
-        .arg(contradiction)
+        .arg(&contradiction)
         .arg("--json")
         .output()
         .unwrap();

@@ -2,7 +2,15 @@ use rheo_reason::{Answer, GroundAtom, Tier, evaluate, ground, parse_atom, parse_
 use std::collections::BTreeMap;
 use std::process::Command;
 
-const TEMPORAL: &str = include_str!("../examples/temporal.rhl");
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+const TEMPORAL: &str = include_str!("../../../examples/temporal.rhl");
 
 fn query(input: &str) -> GroundAtom {
     let atom = parse_atom(input).unwrap();
@@ -62,10 +70,10 @@ fn state_change_is_an_interval_boundary() {
 #[test]
 fn cli_as_of_selects_the_state() {
     let binary = env!("CARGO_BIN_EXE_rheo-llm");
-    let example = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/temporal.rhl");
+    let example = root().join("examples/temporal.rhl");
 
     let before = Command::new(binary)
-        .arg(example)
+        .arg(&example)
         .arg("-p")
         .arg("unsigned(treaty)")
         .arg("--as-of")
@@ -76,7 +84,7 @@ fn cli_as_of_selects_the_state() {
     assert!(String::from_utf8_lossy(&before.stdout).contains("observed"));
 
     let after = Command::new(binary)
-        .arg(example)
+        .arg(&example)
         .arg("-p")
         .arg("unsigned(treaty)")
         .arg("--as-of")
@@ -87,7 +95,7 @@ fn cli_as_of_selects_the_state() {
     assert!(String::from_utf8_lossy(&after.stdout).contains("[unknown]"));
 
     let derived = Command::new(binary)
-        .arg(example)
+        .arg(&example)
         .arg("-p")
         .arg("sign(bob, treaty)")
         .arg("--as-of")
@@ -98,7 +106,7 @@ fn cli_as_of_selects_the_state() {
     assert!(String::from_utf8_lossy(&derived.stdout).contains("inferred"));
 
     let unknown_span = Command::new(binary)
-        .arg(example)
+        .arg(&example)
         .arg("-p")
         .arg("unsigned(treaty)")
         .arg("--as-of")

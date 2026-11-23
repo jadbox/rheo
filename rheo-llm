@@ -37,8 +37,8 @@ fi
 
 if [[ ${RHEO_LLM_RELEASE:-0} == 1 ]]; then
     exec cargo run --quiet --locked --release \
-        --manifest-path "$root/Cargo.toml" --bin rheo-llm -- "$@"
+        --manifest-path "$root/crates/rheo-cli/Cargo.toml" --bin rheo-llm -- "$@"
 fi
 
 exec cargo run --quiet --locked \
-    --manifest-path "$root/Cargo.toml" --bin rheo-llm -- "$@"
+    --manifest-path "$root/crates/rheo-cli/Cargo.toml" --bin rheo-llm -- "$@"
