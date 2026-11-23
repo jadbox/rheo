@@ -256,6 +256,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         || options.pages.is_some()
         || asks_scoped(options.question())
         || asks_about(options.question())
+        || asks_how_to(options.question())
     {
         return ask_discover(&discovery_args(options));
     }
@@ -1303,6 +1304,24 @@ fn asks_about(question: &str) -> bool {
         .iter()
         .any(|prefix| lower.starts_with(prefix))
         || lower.contains(" say about ")
+}
+
+fn asks_how_to(question: &str) -> bool {
+    let lower = question.trim_start().to_lowercase();
+    [
+        "how do i ",
+        "how can i ",
+        "how should i ",
+        "how could i ",
+        "how would i ",
+        "how do we ",
+        "how can we ",
+        "how do you ",
+        "how can you ",
+        "how to ",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
 }
 
 /// True when the prompt has more than one sentence boundary. The discovery

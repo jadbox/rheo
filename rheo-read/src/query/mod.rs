@@ -140,7 +140,8 @@ pub fn reply_with_text(
         || check_lower.starts_with("what are ")
         || check_lower.starts_with("what about ")
         || check_lower.starts_with("tell me about ")
-        || check_lower.contains(" say about ");
+        || check_lower.contains(" say about ")
+        || strip_how_to_prefix(&check_lower).is_some();
     if !term_question
         && let Some(entity) = clause::unknown_entity(check, index, graph, wordnet)
         && clause::candidate_entity(index, &entity).is_none()
@@ -200,6 +201,14 @@ pub fn reply_with_text(
             Ok(reply)
         }
         Shape::Threshold | Shape::Aggregate => aggregate(&text, index, graph, wordnet),
+        Shape::HowTo => Ok(how_to(
+            question,
+            focus,
+            &text,
+            document,
+            &answer_scope,
+            wordnet,
+        )),
         Shape::Intersection => intersection(&text, index, graph, wordnet),
     }?;
     let mut reply = attach_hint(reply, graph);
@@ -431,6 +440,7 @@ enum Shape {
     Entity,
     About,
     Definition,
+    HowTo,
     Aggregate,
     Intersection,
 }
@@ -532,6 +542,9 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     }
     if lower.starts_with("what is ") || lower.starts_with("what are ") {
         return Shape::Definition;
+    }
+    if strip_how_to_prefix(lower).is_some() {
+        return Shape::HowTo;
     }
     if count {
         return Shape::Aggregate;
@@ -1074,20 +1087,29 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
             let lower = fold_separators(&fold_apostrophes(&sentence));
-            if !lower.contains(&needle) || lower.contains("contents") {
+            if !lower.contains(&needle) || !is_prose_passage(&sentence, &lower) {
                 continue;
             }
             let words = sentence.split_whitespace().count();
-            let numbers = sentence
-                .split_whitespace()
-                .filter(|word| word.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
-                .count();
-            if words < 6 || numbers >= 3 {
-                continue;
-            }
             found.push((page.number, sentence, words));
         }
     }
+    rank_passages(term, found)
+}
+
+fn is_prose_passage(sentence: &str, folded_lower: &str) -> bool {
+    if folded_lower.contains("contents") {
+        return false;
+    }
+    let words = sentence.split_whitespace().count();
+    let numbers = sentence
+        .split_whitespace()
+        .filter(|word| word.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
+        .count();
+    words >= 6 && numbers < 3
+}
+
+fn rank_passages(label: &str, found: Vec<(usize, String, usize)>) -> Vec<Row> {
     let mut best: BTreeMap<usize, (String, usize)> = BTreeMap::new();
     for (page, sentence, words) in found {
         best.entry(page)
@@ -1109,12 +1131,326 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     ranked
         .into_iter()
         .map(|(page, sentence, _)| Row {
-            label: term.to_string(),
+            label: label.to_string(),
             page,
             sentence,
             proof: None,
         })
         .collect()
+}
+
+const HOW_TO_PREFIXES: &[&str] = &[
+    "how do i ",
+    "how can i ",
+    "how should i ",
+    "how could i ",
+    "how would i ",
+    "how do we ",
+    "how can we ",
+    "how do you ",
+    "how can you ",
+    "how to ",
+];
+
+fn strip_how_to_prefix(lower: &str) -> Option<&str> {
+    let trimmed = lower.trim_start();
+    HOW_TO_PREFIXES
+        .iter()
+        .find_map(|prefix| trimmed.strip_prefix(prefix))
+}
+
+/// Procedural `How do I ...?` questions return cited passages from the
+/// document rather than trying to bind an event-role narrative slot. Unattested
+/// quoted examples (`"hello cat"`) are noted honestly and excluded from the
+/// core action phrase.
+fn how_to(
+    question: &str,
+    focus: &str,
+    scoped_text: &str,
+    document: Option<&str>,
+    scope: &Scope,
+    wordnet: &WordNet,
+) -> Reply {
+    let Some(document) = document else {
+        return Reply::unknown(question, "how-to passages require the document text");
+    };
+    let Some(body) = strip_how_to_prefix(scoped_text) else {
+        return Reply::unknown(question, "empty procedural question");
+    };
+    let quotes = extract_quotes(focus);
+    let pages: Vec<crate::reader::Page> = crate::reader::pages(document)
+        .into_iter()
+        .filter(|page| page.number >= scope.start && page.number <= scope.end)
+        .collect();
+
+    let mut attested_quotes = Vec::new();
+    let mut unattested_quotes = Vec::new();
+    for quote in quotes {
+        let needle = fold_separators(&fold_apostrophes(&quote));
+        if needle.is_empty() {
+            continue;
+        }
+        let attested = pages
+            .iter()
+            .any(|page| fold_separators(&fold_apostrophes(&page.text)).contains(&needle));
+        if attested {
+            attested_quotes.push(quote);
+        } else {
+            unattested_quotes.push(quote);
+        }
+    }
+
+    let mut tokens = tokenize(body);
+    for quote in &unattested_quotes {
+        let q_tokens = tokenize(quote);
+        remove_quote_tokens(&mut tokens, &q_tokens);
+    }
+    let full = tokens.join(" ");
+    let mut candidates = Vec::new();
+    if !full.is_empty() {
+        candidates.push(full.clone());
+    }
+    if let Some(core) = strip_trailing_context(&tokens)
+        && !core.is_empty()
+        && core != full
+    {
+        candidates.push(core);
+    }
+    let display_term = candidates.last().cloned().unwrap_or_else(|| full.clone());
+    if display_term.is_empty() && attested_quotes.is_empty() {
+        return Reply::unknown(question, "empty procedural phrase");
+    }
+
+    let mut rows = Vec::new();
+    let mut matched_term = display_term.clone();
+    // 1. Exact attested quote when the prompt quotes a literal command/token.
+    for quote in &attested_quotes {
+        let hits = how_to_exact_substring(&pages, quote);
+        if !hits.is_empty() {
+            rows = rank_passages(quote, hits);
+            matched_term = quote.clone();
+            break;
+        }
+    }
+    // 2. Article-flexible exact phrase (`create a file` / `create the file`).
+    if rows.is_empty() {
+        for candidate in &candidates {
+            let hits = how_to_article_phrase(&pages, candidate);
+            if !hits.is_empty() {
+                rows = rank_passages(candidate, hits);
+                matched_term = candidate.clone();
+                break;
+            }
+        }
+    }
+    // 3. Fallback: every non-stopword content word appears in the same sentence.
+    if rows.is_empty() {
+        for candidate in candidates.iter().rev() {
+            let hits = how_to_all_content(&pages, candidate, wordnet);
+            if !hits.is_empty() {
+                rows = rank_passages(candidate, hits);
+                matched_term = candidate.clone();
+                break;
+            }
+        }
+    }
+
+    if rows.is_empty() {
+        return Reply::unknown(
+            question,
+            format!("no attested passage for `{display_term}`"),
+        );
+    }
+
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: matched_term,
+            rows,
+        },
+    );
+    reply.notes.push("passages, not a procedure".to_string());
+    for quote in unattested_quotes {
+        reply
+            .notes
+            .push(format!("quoted `{quote}` is not attested in the document"));
+    }
+    reply
+}
+
+fn extract_quotes(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let (_, ch) = chars[index];
+        let close = match ch {
+            '"' => Some('"'),
+            '“' => Some('”'),
+            '\'' => {
+                let prev = index.checked_sub(1).map(|p| chars[p].1);
+                (prev.is_none()
+                    || prev.is_some_and(|c| c.is_whitespace() || matches!(c, '(' | '[' | ':')))
+                .then_some('\'')
+            }
+            _ => None,
+        };
+        let Some(end_ch) = close else {
+            index += 1;
+            continue;
+        };
+        let start_byte = chars[index].0 + ch.len_utf8();
+        let mut cursor = index + 1;
+        while cursor < chars.len() && chars[cursor].1 != end_ch {
+            cursor += 1;
+        }
+        if cursor < chars.len() {
+            let inner = text[start_byte..chars[cursor].0].trim();
+            if !inner.is_empty() {
+                out.push(inner.to_string());
+            }
+            index = cursor + 1;
+        } else {
+            index += 1;
+        }
+    }
+    out
+}
+
+fn remove_quote_tokens(tokens: &mut Vec<String>, quote_tokens: &[String]) {
+    if quote_tokens.is_empty() || quote_tokens.len() > tokens.len() {
+        return;
+    }
+    let mut index = 0usize;
+    while index + quote_tokens.len() <= tokens.len() {
+        if tokens[index..index + quote_tokens.len()] == *quote_tokens {
+            let remove_start = if index > 0
+                && matches!(
+                    tokens[index - 1].as_str(),
+                    "with" | "containing" | "called" | "named" | "like" | "for"
+                ) {
+                index - 1
+            } else {
+                index
+            };
+            tokens.drain(remove_start..index + quote_tokens.len());
+            index = remove_start;
+        } else {
+            index += 1;
+        }
+    }
+}
+
+/// Strip a trailing bare context phrase (`in bash`, `on linux`, `using git`)
+/// when at least two tokens remain and no article follows the preposition.
+fn strip_trailing_context(tokens: &[String]) -> Option<String> {
+    if tokens.len() >= 4
+        && matches!(
+            tokens[tokens.len() - 2].as_str(),
+            "in" | "on" | "under" | "using"
+        )
+        && !matches!(tokens[tokens.len() - 1].as_str(), "a" | "an" | "the")
+    {
+        return Some(tokens[..tokens.len() - 2].join(" "));
+    }
+    None
+}
+
+fn how_to_exact_substring(
+    pages: &[crate::reader::Page],
+    needle_raw: &str,
+) -> Vec<(usize, String, usize)> {
+    let needle = fold_separators(&fold_apostrophes(needle_raw));
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for page in pages {
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_separators(&fold_apostrophes(&sentence));
+            if !lower.contains(&needle) || !is_prose_passage(&sentence, &lower) {
+                continue;
+            }
+            let words = sentence.split_whitespace().count();
+            found.push((page.number, sentence, words));
+        }
+    }
+    found
+}
+
+fn how_to_article_phrase(
+    pages: &[crate::reader::Page],
+    phrase: &str,
+) -> Vec<(usize, String, usize)> {
+    let strip_articles = |text: &str| -> Vec<String> {
+        tokenize(&fold_separators(&fold_apostrophes(text)))
+            .into_iter()
+            .filter(|token| !matches!(token.as_str(), "a" | "an" | "the"))
+            .collect()
+    };
+    let target = strip_articles(phrase);
+    if target.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for page in pages {
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_separators(&fold_apostrophes(&sentence));
+            if !is_prose_passage(&sentence, &lower) {
+                continue;
+            }
+            let sent_tokens = strip_articles(&sentence);
+            if sent_tokens
+                .windows(target.len())
+                .any(|window| window == target.as_slice())
+            {
+                let words = sentence.split_whitespace().count();
+                found.push((page.number, sentence, words));
+            }
+        }
+    }
+    found
+}
+
+fn how_to_all_content(
+    pages: &[crate::reader::Page],
+    phrase: &str,
+    wordnet: &WordNet,
+) -> Vec<(usize, String, usize)> {
+    let content: Vec<String> = tokenize(&fold_separators(&fold_apostrophes(phrase)))
+        .into_iter()
+        .filter(|token| !stopword(token) && token.len() > 1)
+        .collect();
+    if content.len() < 2 {
+        return Vec::new();
+    }
+    let lemmas: Vec<String> = content
+        .iter()
+        .map(|token| wordnet.inflected_lemma(token))
+        .collect();
+    let mut found = Vec::new();
+    for page in pages {
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_separators(&fold_apostrophes(&sentence));
+            if !is_prose_passage(&sentence, &lower) {
+                continue;
+            }
+            let sent_tokens = tokenize(&lower);
+            let sent_lemmas: BTreeSet<String> = sent_tokens
+                .iter()
+                .flat_map(|token| [token.clone(), wordnet.inflected_lemma(token)])
+                .collect();
+            if lemmas
+                .iter()
+                .zip(content.iter())
+                .all(|(lemma, raw)| sent_lemmas.contains(raw) || sent_lemmas.contains(lemma))
+            {
+                let words = sentence.split_whitespace().count();
+                found.push((page.number, sentence, words));
+            }
+        }
+    }
+    found
 }
 
 /// `who is X`: the document's own entity, its type, and where it appears.

@@ -753,3 +753,107 @@ fn dune_no_roster_discovery_answers_target_questions() {
         query::ask("what wisdom is most given?", &index, &graph, &wordnet).expect("wisdom");
     assert!(wisdom.starts_with("unknown:"), "{wisdom}");
 }
+
+#[test]
+fn how_to_questions_return_cited_passages_or_abstain() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let text = "=== page 1 ===\n\
+                Bash is a shell. Contents 1 2 3 4.\n\
+                \u{c}=== page 2 ===\n\
+                Normally, when you create a file with a text editor, permissions follow umask.\n\
+                \u{c}=== page 3 ===\n\
+                The code to create the file is very simple:\n\
+                cat > $msgfile\n\
+                Since cat reads from standard input, end with CTRL-D.\n\
+                \u{c}=== page 4 ===\n\
+                You can redirect standard output to a named file with the > operator.\n";
+    let index = index::build(text, None);
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let graph = graph::build(text, &index, &wordnet);
+
+    // Article-flexible phrase + unattested quoted literal note.
+    let reply = query::reply_with_text(
+        "How do I create a file with \"hello cat\" in bash?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("how-to create file");
+    assert_eq!(reply.verdict.status(), "answer", "{reply}");
+    let rendered = reply.to_string();
+    assert!(rendered.contains("passages: create a file"), "{rendered}");
+    assert!(rendered.contains("p2"), "{rendered}");
+    assert!(rendered.contains("p3"), "{rendered}");
+    assert!(rendered.contains("cat > $msgfile"), "{rendered}");
+    assert!(rendered.contains("passages, not a procedure"), "{rendered}");
+    assert!(
+        rendered.contains("quoted `hello cat` is not attested in the document"),
+        "{rendered}"
+    );
+    assert!(
+        reply
+            .rows()
+            .iter()
+            .all(|ev| ev.proof.as_deref().is_some_and(|p| p.starts_with("src:p"))),
+        "missing src proof: {rendered}"
+    );
+
+    // Attested quoted command matches directly.
+    let quoted = query::reply_with_text(
+        "How do I use \"cat >\" in bash?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("how-to quoted");
+    assert_eq!(quoted.verdict.status(), "answer", "{quoted}");
+    assert!(quoted.to_string().contains("p3"), "{quoted}");
+
+    // Content-word sentence fallback when the exact phrase wording varies.
+    let redirect = query::reply_with_text(
+        "How do I redirect output to a file in bash?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("how-to redirect");
+    assert_eq!(redirect.verdict.status(), "answer", "{redirect}");
+    assert!(redirect.to_string().contains("p4"), "{redirect}");
+
+    // Unknown topic abstains cleanly rather than guessing.
+    let missing = query::reply_with_text(
+        "How do I fly to Mars?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("how-to missing");
+    assert_eq!(missing.verdict.status(), "unknown", "{missing}");
+
+    // Scope flag constrains the pages searched.
+    let scoped = query::reply_with_text(
+        "How do I create a file?",
+        &index,
+        &graph,
+        &wordnet,
+        Some(query::Scope {
+            start: 4,
+            end: 4,
+            label: "page 4".to_string(),
+        }),
+        Some(text),
+    )
+    .expect("how-to scoped");
+    assert_eq!(scoped.verdict.status(), "unknown", "{scoped}");
+}

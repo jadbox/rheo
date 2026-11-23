@@ -21,7 +21,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 18;
+const READER_VERSION: u32 = 19;
 
 fn main() -> ExitCode {
     match run() {

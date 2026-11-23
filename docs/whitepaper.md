@@ -1218,7 +1218,13 @@ qualifications: the temporal caveat of its kind (event, state, process), the
 closure line for a term rather than a named entity, and later activity for the
 answer's entities — never called a recovery.
 Every `unknown:` carries a deterministic `hint:` — attested kinds by frequency
-and the supported shapes, never a fuzzy match. The PDF text and the ledger are
+and the supported shapes, never a fuzzy match. Procedural questions (`how do
+I ...`, `how to ...`) are a `HowTo` passage shape rather than an event-role
+intersection: unattested quoted literals are dropped from the search phrase and
+noted explicitly, trailing bare context (`in bash`) falls back to the core
+phrase, matching follows exact quote → article-flexible phrase → all content
+words in one sentence, and answers carry `passages, not a procedure` with
+`src:p…` proofs (`0102`). The PDF text and the ledger are
 cached under content hashes; an *answer* is not cached, because a cut through
 the ledger belongs to the question that asked it. The ask path loads only lemma
 membership from WordNet and caches the extraction beside the ledger; a query on
