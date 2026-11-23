@@ -177,23 +177,6 @@ struct Answer<'a> {
     validation: Option<&'a str>,
 }
 
-pub(crate) fn suggest_command(args: &[String]) -> Result<ExitCode, String> {
-    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        println!(
-            "usage: rheo-llm suggest <document.pdf|.txt|.md> [--limit <n>] [--json]\n\
-             \n\
-             Derive verified, cited queries from the document's ledger\n\
-             (suggested, not observed). Pass `--suggest` to `ask` to attach\n\
-             suggestions or instantiated how-to templates to a specific question."
-        );
-        return Ok(ExitCode::SUCCESS);
-    }
-    let mut forwarded = Vec::with_capacity(args.len() + 1);
-    forwarded.push("--suggest".to_string());
-    forwarded.extend(args.iter().cloned());
-    Ok(ExitCode::from(ask_discover(&forwarded)?))
-}
-
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
@@ -576,6 +559,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut cert: Option<String> = None;
     let mut what_if: Option<String> = None;
     let mut suggest = false;
+    let mut top: Option<usize> = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -701,6 +685,19 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--top" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--top` requires a number".to_string())?;
+                let parsed: usize = value
+                    .parse()
+                    .map_err(|_| "`--top` requires a positive number".to_string())?;
+                if parsed == 0 {
+                    return Err("`--top` requires a positive number".to_string());
+                }
+                top = Some(parsed);
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
@@ -786,9 +783,23 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         Some(doc) => doc,
         None if crate::library::has_books() => {
             let hint_q = questions.first().map(String::as_str).unwrap_or("");
-            crate::library::resolve_for_question(hint_q)?
+            crate::library::resolve_for_question(hint_q, top.unwrap_or(5), cache_dir.as_deref())?
         }
         None => return Err("`ask` requires a document; see --help".to_string()),
+    };
+    // `ask <folder> "q"` scores the folder's documents with the same pipeline
+    // as the global library; the winner is still the only document loaded.
+    let document = if Path::new(&document).is_dir() {
+        let hint_q = questions.first().map(String::as_str).unwrap_or("");
+        crate::library::resolve_folder(
+            Path::new(&document),
+            hint_q,
+            top.unwrap_or(5),
+            cache_dir.as_deref(),
+            refresh,
+        )?
+    } else {
+        document
     };
     if !suggest && questions.iter().all(|question| question.trim().is_empty()) {
         return Err("`ask` requires a question; see --help".to_string());
@@ -1604,6 +1615,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--section",
     "--pages",
     "--limit",
+    "--top",
     "--through-page",
     "--through-scope",
     "--as-of",
@@ -1644,8 +1656,12 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     let overview = args.iter().any(|arg| arg == "--overview");
     let suggest = args.iter().any(|arg| arg == "--suggest");
     let (positionals, mut rest) = split_discover(args);
+    let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
-        (crate::library::resolve_for_question("")?, None)
+        (
+            crate::library::resolve_for_question("", 5, cache.as_deref())?,
+            None,
+        )
     } else {
         let wanted = if overview || suggest { 1 } else { 2 };
         if positionals.len() < wanted {
@@ -1656,7 +1672,6 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             positionals.get(1).filter(|q| !q.trim().is_empty()).cloned(),
         )
     };
-    let cache = rest_cache(args);
     // `ask` calls it `--cache-dir`; `rheo-read` calls it `--cache`.
     for arg in &mut rest {
         if arg == "--cache-dir" {
@@ -2056,6 +2071,7 @@ Options:
       --against FILE     Validate the answer against a narrative .rhl
       --cert FILE        Write a source-attested reader certificate
       --limit N          Entity proxy size (default: profile limit)
+      --top N            Library candidates to show (default: 5; winner loads)
       --through-page N   Scope events through this page
       --through-scope ID Scope events through this profile scope
       --as-of N          Answer a state relation at page N (alive/dead)

@@ -1,84 +1,34 @@
-//! Global document library under `~/.config/rheo-llm/library` (or `RHEO_LIBRARY_DIR`).
+//! Global document library: pure files + folder symlinks, with a BM25 ledger.
 //!
-//! `rheo add <file>` converts a PDF once (or copies a text/markdown/.rhl file)
-//! into the global library. `rheo ls` lists stored books. `rheo rm <name>`
-//! removes one. When `ask`, `suggest`, or `--agent` is invoked without an
-//! explicit file, `resolve_for_question` selects the best matching library book
-//! by exact token/name overlap.
+//! The library directory (`$RHEO_LIBRARY_DIR` or `~/.config/rheo-llm/library`)
+//! holds only content. A single ledger file sits next to it and caches BM25
+//! embeddings for global queries.
+//!
+//! - `rheo add <file>` converts a PDF once (or copies a text file).
+//! - `rheo add <folder>` symlinks the folder; its documents are indexed
+//!   recursively and never copied.
+//! - `rheo ls [--index]` lists entries, optionally rebuilding the ledger.
+//! - `rheo rm <name>` unlinks an entry; folder contents are never touched.
+//! - `ask` ranks library documents and prints the candidates it considered.
 
 use crate::ask;
+use rheo_library as lib;
 use rheo_reason::json::Json;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-#[derive(Debug, Clone)]
-pub(crate) struct Entry {
-    pub(crate) name: String,
-    pub(crate) path: PathBuf,
-    pub(crate) pages: usize,
-    pub(crate) bytes: u64,
-    pub(crate) source: String,
-}
-
 pub(crate) fn library_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("RHEO_LIBRARY_DIR") {
-        return PathBuf::from(dir);
-    }
-    if let Some(cfg) = std::env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(cfg).join("rheo-llm/library");
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".config/rheo-llm/library");
-    }
-    std::env::temp_dir().join("rheo-llm-library")
-}
-
-pub(crate) fn list_entries() -> Result<Vec<Entry>, String> {
-    let dir = library_dir();
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let meta = load_manifest(&dir);
-    let mut entries = Vec::new();
-    let rd = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for item in rd.flatten() {
-        let path = item.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if name == "manifest.tsv" || name.starts_with('.') {
-            continue;
-        }
-        let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        let (pages, source) = meta.get(name).cloned().unwrap_or_else(|| {
-            let pages = fs::read_to_string(&path)
-                .map(|t| t.split('\u{c}').count())
-                .unwrap_or(1);
-            (pages, String::new())
-        });
-        entries.push(Entry {
-            name: name.to_string(),
-            path,
-            pages,
-            bytes,
-            source,
-        });
-    }
-    entries.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(entries)
+    lib::library_dir()
 }
 
 pub(crate) fn has_books() -> bool {
-    list_entries().is_ok_and(|e| !e.is_empty())
+    lib::has_entries()
 }
 
 pub(crate) fn add_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut file: Option<String> = None;
+    let mut path: Option<String> = None;
     let mut name_override: Option<String> = None;
     let mut refresh = false;
     let mut cache_dir: Option<String> = None;
@@ -87,11 +37,15 @@ pub(crate) fn add_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo-llm add <file.pdf|.txt|.md|.rhl> [--name <alias>] [--refresh]\n\
+                    "usage: rheo-llm add <file|folder> [--name <alias>] [--refresh] [--cache-dir DIR]\n\
                      \n\
-                     Convert a PDF (if needed) or copy a text file into the global\n\
-                     library (~/.config/rheo-llm/library) so `ask`, `suggest`, and\n\
-                     `--agent` can use it without naming a file."
+                     Add a document to the global library. A PDF is converted once\n\
+                     (text cache), a text/markdown/.rhl file is copied, and a folder is\n\
+                     symlinked (its documents are indexed recursively; contents are\n\
+                     never copied or modified). For a folder, each PDF is converted to\n\
+                     a cached text mirror unless a sibling .txt/.md/.markdown exists;\n\
+                     --refresh re-converts. The BM25 ledger is updated in the same\n\
+                     step, so `ask` can use the entry immediately."
                 );
                 return Ok(ExitCode::SUCCESS);
             }
@@ -115,89 +69,267 @@ pub(crate) fn add_command(args: &[String]) -> Result<ExitCode, String> {
                 refresh = true;
                 index += 1;
             }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
+            value if value.starts_with('-') => return Err(format!("unknown option `{value}`")),
             value => {
-                if file.is_some() {
-                    return Err("`add` accepts one file at a time".to_string());
+                if path.is_some() {
+                    return Err("`add` accepts one file or folder at a time".to_string());
                 }
-                file = Some(value.to_string());
+                path = Some(value.to_string());
                 index += 1;
             }
         }
     }
-    let file = file.ok_or_else(|| "`add` requires a file; see `rheo add --help`".to_string())?;
-    let source_path = Path::new(&file);
-    if !source_path.is_file() {
-        return Err(format!("{file}: not a file"));
+    let path =
+        path.ok_or_else(|| "`add` requires a file or folder; see `rheo add --help`".to_string())?;
+    let source = Path::new(&path);
+    if source.is_dir() {
+        add_folder(
+            source,
+            name_override.as_deref(),
+            refresh,
+            cache_dir.as_deref(),
+        )
+    } else if source.is_file() {
+        add_file(
+            &path,
+            name_override.as_deref(),
+            refresh,
+            cache_dir.as_deref(),
+        )
+    } else {
+        Err(format!("{path}: not a file or folder"))
     }
+}
+
+fn add_folder(
+    source: &Path,
+    name_override: Option<&str>,
+    refresh: bool,
+    cache_dir: Option<&str>,
+) -> Result<ExitCode, String> {
+    let canonical = source
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", source.display()))?;
+    let default_name = canonical
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("folder");
+    let name = sanitize_name(name_override.unwrap_or(default_name));
+    if lib::scan_folder(&name, source).is_empty() {
+        return Err(format!(
+            "{}: no supported documents (.pdf/.txt/.md/.markdown/.rhl) to index",
+            source.display()
+        ));
+    }
+
+    let dir = lib::library_dir();
+    fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let dest = dir.join(&name);
+    let existing = fs::symlink_metadata(&dest);
+    if let Ok(meta) = &existing
+        && !meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "{}: library already has a non-link entry named `{name}`",
+            dest.display()
+        ));
+    }
+
+    // Convert PDFs to text mirrors before indexing. This never writes into the
+    // user's folder; a PDF with a sibling text file is left alone.
+    let (converted, failed) = convert_folder_pdfs(&canonical, &name, cache_dir, refresh);
+
+    if existing.is_ok() {
+        fs::remove_file(&dest).map_err(|error| format!("{}: {error}", dest.display()))?;
+        eprintln!("replaced existing link: {name}");
+    }
+    symlink_dir(&canonical, &dest)?;
+
+    let outcome = lib::sync_entries(Some(&name))?;
+    // Metadata-only rescan: cheap, and it reflects the conversion.
+    let docs = lib::scan_folder(&name, source);
+    let indexed = docs.iter().filter(|doc| doc.is_text).count();
+    let mut notes = Vec::new();
+    if converted > 0 {
+        notes.push(format!("{converted} PDF(s) converted"));
+    }
+    if failed > 0 {
+        notes.push(format!("{failed} PDF(s) failed"));
+    }
+    let extra = if notes.is_empty() {
+        String::new()
+    } else {
+        format!(", {}", notes.join(", "))
+    };
+    println!(
+        "added folder: {name} -> {} ({} docs, {indexed} indexed{extra})",
+        canonical.display(),
+        docs.len(),
+    );
+    print_sync(&outcome);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Convert a folder's PDFs into the text mirror, skipping any PDF that already
+/// has a sibling text file or (unless `refresh`) a fresh mirror.
+fn convert_folder_pdfs(
+    folder: &Path,
+    name: &str,
+    cache_dir: Option<&str>,
+    refresh: bool,
+) -> (usize, usize) {
+    let mut converted = 0usize;
+    let mut failed = 0usize;
+    for (relative, pdf) in lib::folder_pdfs(folder) {
+        let relpath = format!("{name}/{}", relative.display());
+        if !refresh && lib::text_mirror_fresh(&relpath, &pdf) {
+            continue;
+        }
+        eprintln!("converting: {relpath}");
+        let mirror = lib::text_mirror(&relpath);
+        match ask::load_document(&pdf.display().to_string(), cache_dir, refresh) {
+            Ok(text) => {
+                if let Some(parent) = mirror.parent()
+                    && let Err(error) = fs::create_dir_all(parent)
+                {
+                    eprintln!("warning: {}: {error}", parent.display());
+                    failed += 1;
+                    continue;
+                }
+                if let Err(error) = fs::write(&mirror, text.as_bytes()) {
+                    eprintln!("warning: {}: {error}", mirror.display());
+                    failed += 1;
+                } else {
+                    converted += 1;
+                }
+            }
+            Err(error) => {
+                eprintln!("warning: {error}");
+                failed += 1;
+            }
+        }
+    }
+    (converted, failed)
+}
+
+fn add_file(
+    path: &str,
+    name_override: Option<&str>,
+    refresh: bool,
+    cache_dir: Option<&str>,
+) -> Result<ExitCode, String> {
+    let source_path = Path::new(path);
     let ext = source_path
         .extension()
-        .and_then(|e| e.to_str())
+        .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    if !matches!(ext.as_str(), "pdf" | "txt" | "md" | "markdown" | "rhl") {
-        return Err(format!("{file}: unsupported extension `.{ext}`"));
+    if !lib::supported_extension(source_path) {
+        return Err(format!("{path}: unsupported extension `.{ext}`"));
     }
 
     let raw_stem = name_override
-        .as_deref()
-        .or_else(|| source_path.file_stem().and_then(|s| s.to_str()))
-        .unwrap_or("document");
-    let stem = sanitize_name(raw_stem);
+        .map(str::to_string)
+        .or_else(|| {
+            source_path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "document".to_string());
+    let stem = sanitize_name(&raw_stem);
     let dest_ext = if ext == "pdf" { "txt" } else { ext.as_str() };
     let dest_name = format!("{stem}.{dest_ext}");
 
-    let text = ask::load_document(&file, cache_dir.as_deref(), refresh)?;
+    let text = ask::load_document(path, cache_dir, refresh)?;
     let pages = text.split('\u{c}').count();
 
-    let dir = library_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let dir = lib::library_dir();
+    fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     let dest = dir.join(&dest_name);
-    fs::write(&dest, text.as_bytes()).map_err(|e| format!("{}: {e}", dest.display()))?;
+    if let Ok(meta) = fs::symlink_metadata(&dest)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!(
+            "{}: name conflicts with a folder link",
+            dest.display()
+        ));
+    }
+    fs::write(&dest, text.as_bytes()).map_err(|error| format!("{}: {error}", dest.display()))?;
 
     let canonical_src = source_path
         .canonicalize()
         .unwrap_or_else(|_| source_path.to_path_buf());
-    let mut meta = load_manifest(&dir);
-    meta.insert(
-        dest_name.clone(),
-        (pages, canonical_src.display().to_string()),
-    );
-    save_manifest(&dir, &meta)?;
+    let outcome = lib::sync_entries(Some(&dest_name))?;
+    lib::note_source(&dest_name, &canonical_src.display().to_string())?;
 
     println!(
         "added: {dest_name} ({pages} pages, {} bytes) -> {}",
         text.len(),
         dest.display()
     );
+    print_sync(&outcome);
     Ok(ExitCode::SUCCESS)
 }
 
 pub(crate) fn ls_command(args: &[String]) -> Result<ExitCode, String> {
     let mut json = false;
+    let mut reindex = false;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => {
-                println!("usage: rheo-llm ls [--json]");
+                println!(
+                    "usage: rheo-llm ls [--index] [--json]\n\
+                     \n\
+                     List the global library. `--index` rebuilds the BM25 ledger\n\
+                     (refits the corpus average length and re-embeds every document)."
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             "--json" => json = true,
+            "--index" => reindex = true,
             other => return Err(format!("unknown option `{other}`")),
         }
     }
-    let entries = list_entries()?;
+    if reindex {
+        let outcome = lib::reindex()?;
+        print_sync(&outcome);
+    } else if let Err(error) = lib::sync_entries(None) {
+        // `ls` stays usable with a corrupt ledger; `--index` rebuilds it.
+        eprintln!("warning: {error}");
+    }
+
+    let entries = lib::enumerate()?;
+    let ledger = match lib::load_default() {
+        Ok(ledger) => ledger,
+        Err(error) => {
+            eprintln!("warning: {error}; run `rheo ls --index` to rebuild");
+            lib::Ledger::default()
+        }
+    };
+    let stats = entry_stats(&ledger, &entries);
+
     if json {
         let items: Vec<Json> = entries
             .iter()
-            .map(|e| {
+            .map(|entry| {
+                let stat = stats.get(&entry.name);
                 Json::object(vec![
-                    ("name", Json::string(&e.name)),
-                    ("path", Json::string(e.path.display().to_string())),
-                    ("pages", Json::number(e.pages)),
-                    ("bytes", Json::number(e.bytes)),
-                    ("source", Json::string(&e.source)),
+                    ("name", Json::string(&entry.name)),
+                    ("path", Json::string(entry.path.display().to_string())),
+                    ("kind", Json::string(entry_kind(entry))),
+                    ("pages", Json::number(stat.map_or(0, |stat| stat.pages))),
+                    ("bytes", Json::number(entry.bytes)),
+                    ("docs", Json::number(entry.docs.len())),
+                    (
+                        "source",
+                        Json::string(stat.map_or("", |stat| stat.source.as_str())),
+                    ),
+                    ("indexed", Json::number(stat.map_or(0, |stat| stat.indexed))),
+                    (
+                        "index_total",
+                        Json::number(stat.map_or(0, |stat| stat.total)),
+                    ),
                 ])
             })
             .collect();
@@ -211,167 +343,325 @@ pub(crate) fn ls_command(args: &[String]) -> Result<ExitCode, String> {
         );
         return Ok(ExitCode::SUCCESS);
     }
+
     if entries.is_empty() {
         println!("library is empty ({})", library_dir().display());
-        println!("hint: `rheo add <file.pdf|.txt>` adds a book");
+        println!("hint: `rheo add <file>` saves a book, `rheo add <folder>` links a folder");
         return Ok(ExitCode::SUCCESS);
     }
+
     println!("library ({}):", library_dir().display());
-    for entry in entries {
-        let src = if entry.source.is_empty() {
+    for entry in &entries {
+        let stat = stats.get(&entry.name);
+        let indexed = stat.map_or(0, |stat| stat.indexed);
+        let total = stat.map_or(0, |stat| stat.total);
+        let pages = stat.map_or(0, |stat| stat.pages);
+        let source = stat.map_or("", |stat| stat.source.as_str());
+        let source = if source.is_empty() {
             String::new()
         } else {
-            format!("  <- {}", entry.source)
+            format!("  <- {source}")
         };
-        println!(
-            "  {}  ({} pages, {} bytes){src}",
-            entry.name, entry.pages, entry.bytes
-        );
+        match entry.kind {
+            lib::EntryKind::Folder if entry.broken => {
+                println!("  {}/  (broken link){source}", entry.name);
+            }
+            lib::EntryKind::Folder => {
+                println!(
+                    "  {}/  (folder, {} docs, {pages} pages, {} bytes)  [index {indexed}/{total}]{source}",
+                    entry.name,
+                    entry.docs.len(),
+                    entry.bytes
+                );
+            }
+            lib::EntryKind::File => {
+                println!(
+                    "  {}  ({pages} pages, {} bytes)  [index {indexed}/{total}]{source}",
+                    entry.name, entry.bytes
+                );
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
 
 pub(crate) fn rm_command(args: &[String]) -> Result<ExitCode, String> {
-    if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("usage: rheo-llm rm <name>");
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        println!(
+            "usage: rheo-llm rm <name>\n\
+             \n\
+             Remove a library entry. A folder link is unlinked only: the folder's\n\
+             contents are never deleted."
+        );
         return Ok(ExitCode::SUCCESS);
     }
     let query = args
         .first()
-        .ok_or_else(|| "`rm` requires a book name; see `rheo ls`".to_string())?;
-    let entries = list_entries()?;
-    let matches: Vec<&Entry> = entries
+        .ok_or_else(|| "`rm` requires an entry name; see `rheo ls`".to_string())?;
+    let entries = lib::enumerate()?;
+    let matches: Vec<&lib::Entry> = entries
         .iter()
-        .filter(|e| {
-            let stem = Path::new(&e.name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&e.name);
-            e.name.eq_ignore_ascii_case(query)
-                || stem.eq_ignore_ascii_case(query)
-                || e.name
-                    .to_ascii_lowercase()
-                    .starts_with(&query.to_ascii_lowercase())
-        })
+        .filter(|entry| name_matches(entry, query))
         .collect();
     if matches.is_empty() {
-        return Err(format!("no book matching `{query}` in library"));
+        return Err(format!("no entry matching `{query}` in library"));
     }
-    if matches.len() > 1 {
-        let exact: Vec<&Entry> = matches
+    let entry = if matches.len() > 1 {
+        let exact: Vec<&lib::Entry> = matches
             .iter()
             .copied()
-            .filter(|e| {
-                let stem = Path::new(&e.name)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&e.name);
-                e.name.eq_ignore_ascii_case(query) || stem.eq_ignore_ascii_case(query)
-            })
+            .filter(|entry| exact_name(entry, query))
             .collect();
         if exact.len() != 1 {
-            let names: Vec<&str> = matches.iter().map(|e| e.name.as_str()).collect();
+            let names: Vec<&str> = matches.iter().map(|entry| entry.name.as_str()).collect();
             return Err(format!(
-                "`{query}` matches multiple books: {}",
+                "`{query}` matches multiple entries: {}",
                 names.join(", ")
             ));
         }
-        return remove_entry(exact[0]);
-    }
-    remove_entry(matches[0])
+        exact[0]
+    } else {
+        matches[0]
+    };
+    remove_entry(entry)
 }
 
-fn remove_entry(entry: &Entry) -> Result<ExitCode, String> {
-    fs::remove_file(&entry.path).map_err(|e| format!("{}: {e}", entry.path.display()))?;
-    let dir = library_dir();
-    let mut meta = load_manifest(&dir);
-    meta.remove(&entry.name);
-    save_manifest(&dir, &meta)?;
+fn remove_entry(entry: &lib::Entry) -> Result<ExitCode, String> {
+    let meta = fs::symlink_metadata(&entry.path)
+        .map_err(|error| format!("{}: {error}", entry.path.display()))?;
+    if meta.file_type().is_symlink() {
+        // Unlink only. The target folder is never traversed.
+        fs::remove_file(&entry.path)
+            .map_err(|error| format!("{}: {error}", entry.path.display()))?;
+    } else if entry.kind == lib::EntryKind::Folder {
+        return Err(format!(
+            "{}: refusing to remove a real directory (only library links are removed)",
+            entry.path.display()
+        ));
+    } else {
+        fs::remove_file(&entry.path)
+            .map_err(|error| format!("{}: {error}", entry.path.display()))?;
+    }
+    let records = lib::forget_entry(&entry.name)?;
+    lib::forget_text(&entry.name)?;
     println!("removed: {}", entry.name);
+    if records > 0 {
+        println!("  dropped {records} ledger record(s)");
+    }
     Ok(ExitCode::SUCCESS)
 }
 
-/// Choose the best matching book from the global library for a question.
-/// Prints `library: <name>` on stderr so provenance stays visible.
-pub(crate) fn resolve_for_question(question: &str) -> Result<String, String> {
-    let entries = list_entries()?;
-    if entries.is_empty() {
-        return Err(
-            "no document given and global library is empty (use `rheo add <file>`)".to_string(),
-        );
+/// `rheo ledger [add <name>|reindex]`.
+pub(crate) fn ledger_command(args: &[String]) -> Result<ExitCode, String> {
+    match args.first().map(String::as_str) {
+        Some("-h") | Some("--help") => {
+            println!(
+                "usage: rheo-llm ledger [add <name>|reindex]\n\
+                 \n\
+                 Build or refresh the global BM25 ledger cache.\n\
+                   ledger add <name>  sync one library entry (incremental)\n\
+                   ledger reindex     refit avgdl and re-embed every document\n\
+                   ledger             same as `reindex`"
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("add") => {
+            let target = args
+                .get(1)
+                .ok_or_else(|| "`ledger add` requires an entry name; try `rheo ls`".to_string())?;
+            let name = resolve_entry_name(target)?;
+            let outcome = lib::sync_entries(Some(&name))?;
+            println!("indexed: {name}");
+            print_sync(&outcome);
+            Ok(ExitCode::SUCCESS)
+        }
+        None | Some("reindex") | Some("index") => {
+            let outcome = lib::reindex()?;
+            print_sync(&outcome);
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(other) => Err(format!(
+            "unknown ledger subcommand `{other}`; see `rheo ledger --help`"
+        )),
     }
-    if entries.len() == 1 || question.trim().is_empty() {
-        let chosen = &entries[0];
-        eprintln!("library: {}", chosen.name);
-        return Ok(chosen.path.display().to_string());
-    }
-
-    let q_tokens = content_tokens(question);
-    let mut scored: Vec<(usize, &Entry)> = entries
-        .iter()
-        .map(|entry| (score_entry(entry, &q_tokens), entry))
-        .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.cmp(&b.1.name)));
-
-    let chosen = scored[0].1;
-    eprintln!("library: {}", chosen.name);
-    Ok(chosen.path.display().to_string())
 }
 
-fn score_entry(entry: &Entry, q_tokens: &[String]) -> usize {
-    let name_tokens: BTreeSet<String> = entry
-        .name
-        .to_ascii_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|s| s.len() >= 2)
-        .map(str::to_string)
-        .collect();
-    let mut score = 0usize;
-    for tok in q_tokens {
-        if name_tokens.contains(tok) {
-            score += 20;
+/// Choose the best matching library document for a question.
+///
+/// New or stale PDFs in linked folders are converted first, so a document
+/// dropped into a folder after it was added is searchable without a re-add.
+/// Prints the ranked candidates to stderr and returns the winner's absolute
+/// path. `top` limits how many candidates are shown (never the winner).
+pub(crate) fn resolve_for_question(
+    question: &str,
+    top: usize,
+    cache_dir: Option<&str>,
+) -> Result<String, String> {
+    convert_missing_folder_pdfs(cache_dir);
+    let outcome = lib::resolve_question(question, top)?;
+    print_candidates(&outcome);
+    Ok(outcome.winner_path.display().to_string())
+}
+
+/// Rank the documents directly inside an explicit folder (`ask <folder> "q"`).
+pub(crate) fn resolve_folder(
+    folder: &Path,
+    question: &str,
+    top: usize,
+    cache_dir: Option<&str>,
+    refresh: bool,
+) -> Result<String, String> {
+    let name = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("folder");
+    let (converted, _) = convert_folder_pdfs(folder, name, cache_dir, refresh);
+    if converted > 0 {
+        eprintln!(
+            "library: converted {converted} PDF(s) in {}",
+            folder.display()
+        );
+    }
+    let outcome = lib::resolve_in_folder(folder, question, top)?;
+    print_candidates(&outcome);
+    Ok(outcome.winner_path.display().to_string())
+}
+
+/// Convert new or stale PDFs in every linked folder before a library query.
+/// Only missing extractions run; `add --refresh` is the explicit reconvert.
+fn convert_missing_folder_pdfs(cache_dir: Option<&str>) {
+    let Ok(entries) = lib::enumerate() else {
+        return;
+    };
+    for entry in entries
+        .iter()
+        .filter(|entry| entry.kind == lib::EntryKind::Folder && !entry.broken)
+    {
+        let (converted, _) = convert_folder_pdfs(&entry.path, &entry.name, cache_dir, false);
+        if converted > 0 {
+            eprintln!("library: converted {converted} PDF(s) in {}", entry.name);
         }
     }
-    if let Ok(text) = fs::read_to_string(&entry.path) {
-        let low = text.to_ascii_lowercase();
-        for tok in q_tokens {
-            if low.contains(tok.as_str()) {
-                score += 2;
+}
+
+fn print_candidates(outcome: &lib::AskOutcome) {
+    eprintln!("library: {}", outcome.winner_relpath);
+    if outcome.full_reindex {
+        eprintln!("  (ledger reindexed)");
+    }
+    for (rank, (name, score)) in outcome.candidates.iter().enumerate() {
+        eprintln!("  {}. {name}  ({score:.3})", rank + 1);
+    }
+}
+
+fn resolve_entry_name(target: &str) -> Result<String, String> {
+    let entries = lib::enumerate()?;
+    let canonical = Path::new(target).canonicalize().ok();
+    let chosen = entries.iter().find(|entry| {
+        entry.name.eq_ignore_ascii_case(target)
+            || exact_name(entry, target)
+            || canonical.as_ref().is_some_and(|target| {
+                entry.path.canonicalize().ok().as_deref() == Some(target.as_path())
+            })
+    });
+    chosen
+        .map(|entry| entry.name.clone())
+        .ok_or_else(|| format!("no library entry matching `{target}`; use `rheo add` first"))
+}
+
+fn name_matches(entry: &lib::Entry, query: &str) -> bool {
+    entry.name.eq_ignore_ascii_case(query)
+        || stem(entry).eq_ignore_ascii_case(query)
+        || entry
+            .name
+            .to_ascii_lowercase()
+            .starts_with(&query.to_ascii_lowercase())
+}
+
+fn exact_name(entry: &lib::Entry, query: &str) -> bool {
+    entry.name.eq_ignore_ascii_case(query) || stem(entry).eq_ignore_ascii_case(query)
+}
+
+fn stem(entry: &lib::Entry) -> &str {
+    Path::new(&entry.name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(&entry.name)
+}
+
+fn entry_kind(entry: &lib::Entry) -> &'static str {
+    match entry.kind {
+        lib::EntryKind::Folder => "folder",
+        lib::EntryKind::File => "file",
+    }
+}
+
+/// Per-entry view for `ls`: page and index counts come from the ledger, totals
+/// from the library itself.
+#[derive(Default)]
+struct EntryStat {
+    indexed: usize,
+    total: usize,
+    pages: usize,
+    source: String,
+}
+
+fn entry_stats(ledger: &lib::Ledger, entries: &[lib::Entry]) -> BTreeMap<String, EntryStat> {
+    let mut stats: BTreeMap<String, EntryStat> = entries
+        .iter()
+        .map(|entry| {
+            let total = match entry.kind {
+                lib::EntryKind::Folder => entry.docs.len(),
+                lib::EntryKind::File => 1,
+            };
+            (
+                entry.name.clone(),
+                EntryStat {
+                    total,
+                    source: entry.source.clone(),
+                    ..EntryStat::default()
+                },
+            )
+        })
+        .collect();
+    for record in ledger.records.values() {
+        if let Some(stat) = stats.get_mut(&record.entry_name) {
+            if record.is_searchable() {
+                stat.indexed += 1;
+            }
+            stat.pages += record.pages;
+            if stat.source.is_empty() {
+                stat.source = record.source.clone();
             }
         }
     }
-    score
+    stats
 }
 
-fn content_tokens(text: &str) -> Vec<String> {
-    const SKIP: &[&str] = &[
-        "the", "and", "for", "with", "that", "this", "from", "into", "what", "who", "how", "does",
-        "did", "can", "could", "should", "would", "many", "much", "are", "was", "were", "file",
-        "folder", "create", "make", "using", "use", "about", "tell",
-    ];
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for raw in text.split(|c: char| !c.is_ascii_alphanumeric()) {
-        let tok = raw.to_ascii_lowercase();
-        if tok.len() >= 3 && !SKIP.contains(&tok.as_str()) && seen.insert(tok.clone()) {
-            out.push(tok);
-        }
-    }
-    out
+fn print_sync(outcome: &lib::SyncOutcome) {
+    let mode = if outcome.full_reindex {
+        "full reindex"
+    } else {
+        "incremental"
+    };
+    println!(
+        "index: {mode} — {} embedded, {} reused, {} removed",
+        outcome.embedded, outcome.reused, outcome.removed
+    );
 }
 
 fn sanitize_name(raw: &str) -> String {
-    let s: String = raw
+    let sanitized: String = raw
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                c
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
             } else {
                 '_'
             }
         })
         .collect();
-    let trimmed = s.trim_matches('_');
+    let trimmed = sanitized.trim_matches('_');
     if trimmed.is_empty() {
         "document".to_string()
     } else {
@@ -379,32 +669,17 @@ fn sanitize_name(raw: &str) -> String {
     }
 }
 
-fn load_manifest(dir: &Path) -> std::collections::BTreeMap<String, (usize, String)> {
-    let mut map = std::collections::BTreeMap::new();
-    let path = dir.join("manifest.tsv");
-    let Ok(body) = fs::read_to_string(path) else {
-        return map;
-    };
-    for line in body.lines() {
-        let cols: Vec<&str> = line.split('\t').collect();
-        if cols.len() >= 3
-            && let Ok(pages) = cols[1].parse::<usize>()
-        {
-            map.insert(cols[0].to_string(), (pages, cols[2].to_string()));
-        }
-    }
-    map
+#[cfg(unix)]
+fn symlink_dir(target: &Path, link: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(target, link).map_err(|error| format!("{}: {error}", link.display()))
 }
 
-fn save_manifest(
-    dir: &Path,
-    map: &std::collections::BTreeMap<String, (usize, String)>,
-) -> Result<(), String> {
-    let mut out = String::new();
-    for (name, (pages, source)) in map {
-        out.push_str(&format!("{name}\t{pages}\t{source}\n"));
-    }
-    fs::write(dir.join("manifest.tsv"), out).map_err(|e| format!("{}: {e}", dir.display()))
+#[cfg(not(unix))]
+fn symlink_dir(_target: &Path, link: &Path) -> Result<(), String> {
+    Err(format!(
+        "{}: folder symlinks are only supported on Unix",
+        link.display()
+    ))
 }
 
 #[cfg(test)]

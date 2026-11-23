@@ -305,9 +305,9 @@ geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decis
 
 ```text
 rheo-llm ask <document> "<question>"   cited answer over a document
-rheo-llm suggest [<document>]            verified queries from the ledger
-rheo-llm add <file> [--name <alias>]     save PDF/text to global library
-rheo-llm ls / rm <name>                  list or remove global library books
+rheo-llm add <file|folder> [--name <alias>]  save a file or link a folder
+rheo-llm ls [--index] / rm <name>        list / reindex / remove library entries
+rheo-llm ledger [add <name>|reindex]     build or refresh the BM25 ledger cache
 rheo-llm plugins                         list compiled-in static plugins (`plugins.rs`)
 rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
 rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
@@ -325,31 +325,38 @@ rheo-llm plan / fold                   action planning, fold view
 
 ```bash
 # Discover verified, cited questions a document can answer (suggested, not observed)
-./rheo suggest book.pdf --limit 5
+./rheo ask book.pdf --suggest --limit 5
 
 # Procedural how-to with an opt-in instantiated template from cited passages
 ./rheo -p 'How do I create a file with "hello cat" in bash?' book.pdf --suggest
 
 # Machine-readable suggestions
-./rheo suggest book.pdf --json
+./rheo ask book.pdf --suggest --json
 
 # Live agent mode (prints `approve running: ...` and prompts [y/N] before bwrap execution)
 ./rheo --agent -p 'using bash.pdf create a folder called test and create a file named hello.txt with the text "world"'
 ./rheo --agent -p 'run ls sorted by name'   # falls back to `ls --help` / `man ls` when needed
 
-# Global library (~/.config/rheo-llm/library): add once, ask/suggest without naming a file
+# Global library (~/.config/rheo-llm/library): add once, ask without naming a file.
+# A file is copied (a PDF is converted to text once); a folder is symlinked and
+# indexed recursively. The library directory stays pure content; the BM25 ledger
+# (~/.config/rheo-llm/ledger.json) is a deletable cache.
 ./rheo add bash.pdf
-./rheo ls
-./rheo -p 'How do I create a file with "hello cat" in bash?' --suggest
-./rheo rm bash
+./rheo add ~/notes --name notes     # folder link; PDFs convert to a text cache
+                                    # (a PDF with a sibling .txt is left alone)
+./rheo ls --index                   # list entries; refit avgdl and re-embed all
+./rheo -p 'What is ownership in Rust?' --top 5   # ranked candidates on stderr
+./rheo -p 'What is in the new chapter?'   # new files are synced and searched
+./rheo rm notes                     # unlinks; ~/notes is untouched
 
 # Static build-time plugins (configured in ./plugins.rs)
 ./rheo plugins   # math-lp, bash-help
 ```
 
-`suggest` and `--suggest` never invent facts: every suggested query is verified
-against the ledger (`basis: src:p…`), and any template instantiation labels
-unattested user literals under `substitutions` (`suggested, not observed`).
+`--suggest` never invents facts: every suggested query is verified against the
+ledger (`basis: src:p…`), and any template instantiation labels unattested user
+literals under `substitutions` (`suggested, not observed`). It is available on
+`ask` (there is no separate `suggest` command).
 
 A `.pdf` argument to the default command routes to `ask`: the text is extracted
 once into `~/.cache/rheo-llm` (keyed by canonical path and size, not mtime) and

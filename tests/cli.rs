@@ -61,10 +61,32 @@ fn help_lists_commands_and_pdf() {
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("rheo-llm 0.1.0"), "{stdout}");
     assert!(stdout.contains("ask         cited"), "{stdout}");
+    assert!(stdout.contains("add         add a file"), "{stdout}");
+    assert!(
+        stdout.contains("ls          list the global library"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("rm          remove a library entry"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("ledger      build or refresh"), "{stdout}");
     assert!(stdout.contains("pdf         extract"), "{stdout}");
     assert!(stdout.contains("help [command]"), "{stdout}");
     assert!(stdout.contains("RHEO_PDF_SCRIPT"), "{stdout}");
     assert!(stdout.contains("Exit codes"), "{stdout}");
+}
+
+#[test]
+fn suggest_subcommand_is_removed_in_favor_of_the_flag() {
+    let output = Command::new(binary())
+        .arg("suggest")
+        .output()
+        .expect("suggest");
+    assert_ne!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("removed"), "{stderr}");
+    assert!(stderr.contains("--suggest"), "{stderr}");
 }
 
 #[test]
@@ -505,4 +527,272 @@ fn double_dash_ends_options() {
         stdout.contains("holds(s_inner,c_ati_quintessence)"),
         "{stdout}"
     );
+}
+
+#[test]
+fn global_library_folder_add_ask_and_rm_keeps_contents() {
+    let dir = temp("library-folder");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    let folder = dir.join("notes");
+    fs::create_dir_all(folder.join("sub")).expect("folder");
+    fs::write(
+        folder.join("rust.md"),
+        "Ownership is a set of rules that govern memory in Rust.\n",
+    )
+    .expect("rust");
+    fs::write(
+        folder.join("cooking.md"),
+        "Roast the stew in the oven with carrots and onions.\n",
+    )
+    .expect("cooking");
+    fs::write(
+        folder.join("sub/garden.md"),
+        "Tomatoes need full sun and water.\n",
+    )
+    .expect("garden");
+    fs::write(folder.join("notes.tsv"), "unsupported\n").expect("tsv");
+    fs::write(folder.join(".hidden.md"), "hidden\n").expect("hidden");
+    // A PDF that needs conversion, and a PDF shadowed by a sibling text file.
+    fs::write(folder.join("guide.pdf"), b"not a real pdf").expect("guide pdf");
+    fs::write(folder.join("manual.pdf"), b"not a real pdf").expect("manual pdf");
+    fs::write(folder.join("manual.txt"), "Manual policy for telescopes.\n").expect("manual txt");
+    let lib = dir.join("lib");
+    let script = fake_pdf(&dir);
+
+    // 1. Add the folder: it becomes a symlink, not a copy. The standalone PDF
+    // is converted to a text mirror; the one with a sibling `.txt` is ignored.
+    let add = Command::new(binary())
+        .arg("add")
+        .arg(&folder)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_PDF_SCRIPT", &script)
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .output()
+        .expect("add folder");
+    assert_eq!(
+        add.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+    let link = lib.join("notes");
+    let meta = fs::symlink_metadata(&link).expect("folder link");
+    assert!(meta.file_type().is_symlink(), "folder must be a symlink");
+    let mirror = dir.join("text/notes/guide.pdf.txt");
+    assert!(
+        mirror.is_file(),
+        "guide.pdf must be converted to a text mirror"
+    );
+    assert!(
+        !dir.join("text/notes/manual.pdf.txt").exists(),
+        "a PDF with a sibling text file must not be converted"
+    );
+
+    // 2. `ls` shows the folder aggregate and ledger coverage.
+    let ls = Command::new(binary())
+        .arg("ls")
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("ls");
+    let ls_out = String::from_utf8_lossy(&ls.stdout);
+    assert_eq!(ls.status.code(), Some(0), "{ls_out}");
+    assert!(ls_out.contains("notes/"), "{ls_out}");
+    assert!(ls_out.contains("5 docs"), "{ls_out}");
+    assert!(ls_out.contains("[index 5/5]"), "{ls_out}");
+
+    // 3. `ask` ranks the folder's documents and loads the matching one.
+    let ask = Command::new(binary())
+        .args(["ask", "-p", "What is ownership in Rust?", "--top", "3"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask folder");
+    let stderr = String::from_utf8_lossy(&ask.stderr);
+    assert_eq!(ask.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("library: notes/rust.md"), "{stderr}");
+    assert!(stderr.contains("1. notes/rust.md"), "{stderr}");
+
+    // 3a. The converted PDF is searchable and wins its own query.
+    let pdf_ask = Command::new(binary())
+        .args(["ask", "-p", "Hello PDF"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask converted pdf");
+    let pdf_err = String::from_utf8_lossy(&pdf_ask.stderr);
+    assert_eq!(pdf_ask.status.code(), Some(0), "{pdf_err}");
+    assert!(pdf_err.contains("library: notes/guide.pdf"), "{pdf_err}");
+
+    // 3b. `ask <folder> "..."` scores the folder directly (no library needed).
+    let direct = Command::new(binary())
+        .args(["ask"])
+        .arg(&folder)
+        .args(["-p", "How do I roast stew in the oven?"])
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask explicit folder");
+    let direct_err = String::from_utf8_lossy(&direct.stderr);
+    assert_eq!(direct.status.code(), Some(0), "{direct_err}");
+    assert!(
+        direct_err.contains("library: notes/cooking.md"),
+        "{direct_err}"
+    );
+
+    // 3c. `--refresh` reconverts even when the PDF is unchanged, and the new
+    // mirror is re-embedded (validation tracks the text, not the PDF mtime).
+    let refresh = Command::new(binary())
+        .arg("add")
+        .arg("--refresh")
+        .arg(&folder)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_PDF_SCRIPT", &script)
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .output()
+        .expect("refresh folder");
+    let refresh_out = String::from_utf8_lossy(&refresh.stdout);
+    assert_eq!(refresh.status.code(), Some(0), "{refresh_out}");
+    assert!(refresh_out.contains("1 PDF(s) converted"), "{refresh_out}");
+    assert!(refresh_out.contains("1 embedded"), "{refresh_out}");
+
+    // 3d. A PDF dropped into the folder after `add` is converted on the next
+    // ask, so the new document is searchable without a re-add.
+    fs::write(folder.join("extra.pdf"), b"not a real pdf").expect("extra pdf");
+    let auto = Command::new(binary())
+        .args(["ask", "-p", "Hello PDF"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .env("RHEO_PDF_SCRIPT", &script)
+        .env("XDG_CACHE_HOME", dir.join("cache"))
+        .env("RHEO_READ_BIN", "/bin/true")
+        .output()
+        .expect("ask auto-convert");
+    let auto_err = String::from_utf8_lossy(&auto.stderr);
+    assert_eq!(auto.status.code(), Some(0), "{auto_err}");
+    assert!(
+        auto_err.contains("converting: notes/extra.pdf"),
+        "{auto_err}"
+    );
+    assert!(
+        auto_err.contains("converted 1 PDF(s) in notes"),
+        "{auto_err}"
+    );
+    assert!(auto_err.contains("library: notes/extra.pdf"), "{auto_err}");
+
+    // 4. `rm` unlinks the folder and drops its records, never its contents.
+    let rm = Command::new(binary())
+        .args(["rm", "notes"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("rm folder");
+    assert_eq!(
+        rm.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&rm.stderr)
+    );
+    assert!(!lib.join("notes").exists(), "link must be gone");
+    assert!(folder.join("rust.md").is_file(), "folder contents survive");
+    assert!(folder.join("sub/garden.md").is_file(), "subfolder survives");
+    assert!(
+        !dir.join("text/notes").exists(),
+        "converted-text mirror is dropped"
+    );
+
+    let ls_after = Command::new(binary())
+        .arg("ls")
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("ls after rm");
+    let ls_after_out = String::from_utf8_lossy(&ls_after.stdout);
+    assert!(ls_after_out.contains("library is empty"), "{ls_after_out}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn global_library_ledger_index_and_refuse_empty_folder() {
+    let dir = temp("library-ledger");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp");
+    let lib = dir.join("lib");
+    let book = dir.join("rust.txt");
+    fs::write(&book, "Ownership governs memory in Rust.\n").expect("book");
+
+    let add = Command::new(binary())
+        .arg("add")
+        .arg(&book)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("add file");
+    assert_eq!(add.status.code(), Some(0));
+    let ledger = dir.join("ledger.json");
+    assert!(ledger.is_file(), "add must write the ledger");
+
+    let index = Command::new(binary())
+        .args(["ls", "--index"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("ls --index");
+    let index_out = String::from_utf8_lossy(&index.stdout);
+    assert_eq!(index.status.code(), Some(0), "{index_out}");
+    assert!(index_out.contains("full reindex"), "{index_out}");
+
+    // A broken link is listed and can be removed without touching anything.
+    let broken = lib.join("broken");
+    let _ = fs::remove_file(&broken);
+    std::os::unix::fs::symlink(dir.join("missing-target"), &broken).expect("broken link");
+    let ls_broken = Command::new(binary())
+        .arg("ls")
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("ls broken");
+    let ls_broken_out = String::from_utf8_lossy(&ls_broken.stdout);
+    assert!(ls_broken_out.contains("broken link"), "{ls_broken_out}");
+    let rm_broken = Command::new(binary())
+        .args(["rm", "broken"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("rm broken");
+    assert_eq!(rm_broken.status.code(), Some(0));
+    assert!(!broken.exists());
+
+    let ledger_add = Command::new(binary())
+        .args(["ledger", "add", "rust"])
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("ledger add");
+    assert_eq!(ledger_add.status.code(), Some(0));
+
+    // An empty folder is refused.
+    let empty = dir.join("empty");
+    fs::create_dir_all(&empty).expect("empty");
+    let refused = Command::new(binary())
+        .arg("add")
+        .arg(&empty)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("add empty");
+    assert_ne!(refused.status.code(), Some(0));
+    let refused_err = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        refused_err.contains("no supported documents"),
+        "{refused_err}"
+    );
+
+    // A folder link name that collides with a real library file is refused.
+    fs::write(lib.join("clash"), "not a link\n").expect("real library file");
+    let clash = dir.join("clash-src");
+    fs::create_dir_all(&clash).expect("clash");
+    fs::write(clash.join("x.md"), "content\n").expect("clash doc");
+    let collision = Command::new(binary())
+        .args(["add", "--name", "clash"])
+        .arg(&clash)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("add collision");
+    assert_ne!(collision.status.code(), Some(0));
+    let collision_err = String::from_utf8_lossy(&collision.stderr);
+    assert!(collision_err.contains("non-link entry"), "{collision_err}");
+
+    let _ = fs::remove_dir_all(&dir);
 }

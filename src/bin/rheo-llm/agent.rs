@@ -31,6 +31,7 @@ pub(crate) fn agent_command(args: &[String]) -> Result<ExitCode, String> {
     let mut json = false;
     let mut cache_dir: Option<String> = None;
     let mut refresh = false;
+    let mut top = 5usize;
 
     let mut index = 0usize;
     while index < args.len() {
@@ -47,6 +48,19 @@ pub(crate) fn agent_command(args: &[String]) -> Result<ExitCode, String> {
             "--refresh" => {
                 refresh = true;
                 index += 1;
+            }
+            "--top" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--top` requires a number".to_string())?;
+                let parsed: usize = value
+                    .parse()
+                    .map_err(|_| "`--top` requires a positive number".to_string())?;
+                if parsed == 0 {
+                    return Err("`--top` requires a positive number".to_string());
+                }
+                top = parsed;
+                index += 2;
             }
             "--root" => {
                 let value = args
@@ -118,7 +132,7 @@ pub(crate) fn agent_command(args: &[String]) -> Result<ExitCode, String> {
     let doc_text = match &document {
         Some(path) => Some(ask::load_document(path, cache_dir.as_deref(), refresh)?),
         None if crate::library::has_books() => {
-            let picked = crate::library::resolve_for_question(&prompt)?;
+            let picked = crate::library::resolve_for_question(&prompt, top, cache_dir.as_deref())?;
             Some(ask::load_document(&picked, cache_dir.as_deref(), refresh)?)
         }
         None => None,

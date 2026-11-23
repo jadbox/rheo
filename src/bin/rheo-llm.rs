@@ -59,10 +59,17 @@ fn run() -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
         Some("help") => return help_command(&args[1..]),
         Some("ask") => return ask::ask_command(&args[1..]),
-        Some("suggest") => return ask::suggest_command(&args[1..]),
         Some("add") => return library::add_command(&args[1..]),
         Some("rm") => return library::rm_command(&args[1..]),
         Some("ls") => return library::ls_command(&args[1..]),
+        Some("ledger") => return library::ledger_command(&args[1..]),
+        Some("suggest") => {
+            return Err(
+                "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
+                 (suggestion-intent prompts turn it on automatically)"
+                    .to_string(),
+            );
+        }
         Some("plugins") => {
             let registry = plugin_host::CliRegistry::load();
             println!("plugins (static): {}", registry.names().join(", "));
@@ -1187,6 +1194,11 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "ask" => ask::ask_command(&help),
+        "suggest" => Err("`suggest` is a flag now: `rheo ask <document> --suggest`".to_string()),
+        "add" => library::add_command(&help),
+        "ls" => library::ls_command(&help),
+        "rm" => library::rm_command(&help),
+        "ledger" => library::ledger_command(&help),
         "pdf" => pdf_command(&help),
         "audit" => audit_command(&help),
         "branch" => branch_command(&help),
@@ -1532,10 +1544,10 @@ Usage:
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
   rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
-  rheo-llm suggest [<document>] [--limit <n>] [--json]
-  rheo-llm add <file> [--name <alias>]     save PDF/text to global library
-  rheo-llm ls [--json]                     list books in global library
-  rheo-llm rm <name>                       remove a book from global library
+  rheo-llm add <file|folder> [--name <alias>]  add a file or link a folder
+  rheo-llm ls [--index] [--json]           list the library; --index rebuilds the ledger
+  rheo-llm rm <name>                       remove an entry (folder contents untouched)
+  rheo-llm ledger [add <name>|reindex]     build/refresh the BM25 ledger cache
   rheo-llm --agent -p "<request>" [--root <dir>] [--yes] [--json]
   rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
   rheo-llm -p "<question> ./book.pdf"       a document named in the prompt
@@ -1554,7 +1566,10 @@ Usage:
 Commands:
   (default)   answer ground queries from a .rhl program
   ask         cited questions over a document: rows and proof, or unknown
-  suggest     verified queries from the ledger, or templates via --suggest
+  add         add a file or link a folder into the global library
+  ls          list the global library; --index rebuilds the BM25 ledger
+  rm          remove a library entry (folder contents stay untouched)
+  ledger      build or refresh the global BM25 ledger cache
   pdf         extract page-marked text from a PDF (poppler/tesseract)
   audit       verify the proof DAG and scan contradictions
   branch      answer under a hypothesis

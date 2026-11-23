@@ -1,6 +1,9 @@
 # 0103 — Ledger-grounded `suggest` (S1 + S2)
 
 **Status:** Accepted (2026-11-22, measured).
+**Update (2026-11-23):** the standalone `rheo suggest` subcommand is removed.
+Use `ask <document> --suggest`; suggestion-intent prompts still turn it on
+automatically. S1, S2, and the `--suggest` flag are unchanged.
 **Context:** `ask` answers only what the document attests (`0102`, `0082`). A
 user exploring an unfamiliar book, or asking a how-to question with their own
 payload (`"hello cat"`), benefits from opt-in suggestions — provided every
@@ -10,8 +13,8 @@ unattested substitution.
 
 ## Law (`rheo-read/src/query/suggest.rs`)
 
-Two deterministic projections of one rule, both opt-in (`rheo suggest` or
-`--suggest`; default `ask` is unchanged):
+Two deterministic projections of one rule, both opt-in (`ask --suggest`;
+default `ask` is unchanged):
 
 1. **S1 — Verified ledger queries (`suggest::queries`, `suggest::for_unknown`).**
    - Interleaves candidates from `FieldReport` definitions (`What is <term>?`),
@@ -39,7 +42,7 @@ Phase S3 (model proposer) is permanently on hold.
 
 | check | result |
 |---|---|
-| `rheo suggest <bash book> --limit 4` | 4 verified queries (`What is shell?`, `Who is UNIX?`, `How many mean events?`, `What is shells?`), all with `src:p…` / event-id `basis` |
+| `rheo ask <bash book> --suggest --limit 4` | 4 verified queries (`What is shell?`, `Who is UNIX?`, `How many mean events?`, `What is shells?`), all with `src:p…` / event-id `basis` |
 | `rheo -p 'How do I create a file with "hello cat" in bash?' <bash> --suggest` | `p254`/`p537`/`p638` passages + `[template] cat > file <<'EOF'\nhello cat\nEOF` (`basis: p537`, `substitutions: hello cat`) |
 | `rheo -p 'How do I fly to Mars?' <bash> --suggest` | `unknown` + verified `query` suggestions (0 fabricated templates) |
 | `rheo -p 'How do I use canvas?' <HTML5 Cookbook> --suggest` | `p134`/`p194`/`p198`/`p217` + `[template] <canvas id="mycanvas"></canvas>` (`basis: p194`) |
@@ -49,7 +52,7 @@ Phase S3 (model proposer) is permanently on hold.
 
 ## Boundary and falsifiers
 
-- Opt-in only (`rheo suggest` or `--suggest`). Default `ask` never emits
+- Opt-in only (`ask --suggest`). Default `ask` never emits
   suggestions.
 - Every suggestion carries `suggested, not observed` (JSON
   `suggested_not_observed: true`), `basis`, and explicit `substitutions`.

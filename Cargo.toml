@@ -1,8 +1,8 @@
 [workspace]
-members = [".", "rheo-agent", "rheo-read", "rheo-math"]
+members = [".", "rheo-agent", "rheo-read", "rheo-math", "crates/rheo-library"]
 # `cargo build` and `cargo test` in the root select these. Without it, the root
 # package alone is selected and `rheo-read` silently goes stale.
-default-members = [".", "rheo-agent", "rheo-read", "rheo-math"]
+default-members = [".", "rheo-agent", "rheo-read", "rheo-math", "crates/rheo-library"]
 resolver = "2"
 
 [package]
@@ -19,6 +19,7 @@ description = "Exact, provenance-native reasoning over a discourse complex."
 # One algebra, read-only. The graphics engine owns this crate; this project
 # consumes it by path and never modifies it.
 rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
+rheo-library = { path = "crates/rheo-library" }
 
 [dev-dependencies]
 # Keep the test surface dependency-free.
