@@ -7,9 +7,11 @@
 
 mod client;
 pub mod json;
+mod search;
 mod text;
 
-pub use client::{FUNCTION, METHOD, Session, Symbol};
+pub use client::{FUNCTION, METHOD, Session, Symbol, kind_name};
+pub use search::{FunctionMatch, Located, find_functions};
 use std::path::{Path, PathBuf};
 pub use text::{FileEdit, Position, Range, TextEdit};
 
@@ -31,6 +33,9 @@ pub struct EditStep {
 #[derive(Debug, Clone)]
 pub enum Step {
     Report(Report),
+    /// Functions located by a literal search, with ranges and source for the
+    /// planner to consume.
+    Located(Located),
     Edit(EditStep),
 }
 
@@ -55,6 +60,7 @@ pub fn detects_clause(clause: &str) -> bool {
         || parse_list(clause).is_some()
         || parse_where(clause).is_some()
         || parse_describe(clause).is_some()
+        || parse_find(clause).is_some()
         || parse_format(clause).is_some()
 }
 
@@ -75,6 +81,9 @@ pub fn plan_clause(
     }
     if let Some(describe) = parse_describe(clause) {
         return Some(plan_describe(session, describe, root));
+    }
+    if let Some(find) = parse_find(clause) {
+        return Some(plan_find(session, find, root));
     }
     if let Some(format) = parse_format(clause) {
         return Some(plan_format(session, format, root));
@@ -536,6 +545,89 @@ fn plan_describe(session: &mut Session, clause: WhereClause, root: &Path) -> Res
     }))
 }
 
+struct FindClause {
+    literal: String,
+    ignore_case: bool,
+}
+
+/// `show me the function that console prints 'hello world'`,
+/// `which function contains "hello"`, `find the function with hello`.
+fn parse_find(clause: &str) -> Option<FindClause> {
+    let text = trim_sentence(clause);
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("function") && !lower.contains(" fn ") {
+        return None;
+    }
+    let ignore_case = lower.contains("ignoring case")
+        || lower.contains("case insensitive")
+        || lower.contains("case-insensitively");
+    let cues = [
+        " prints ",
+        " print ",
+        " contains ",
+        " containing ",
+        " uses ",
+        " calls ",
+        " outputs ",
+        " saying ",
+        " that says ",
+        " with ",
+    ];
+    let cue = cues
+        .iter()
+        .filter_map(|cue| lower.find(cue).map(|index| (index, cue.len())))
+        .min_by_key(|(index, _)| *index)?;
+    let tail = &text[cue.0 + cue.1..];
+    let mut literal = quoted_span(tail).unwrap_or_else(|| tail.trim().to_string());
+    for suffix in [" ignoring case", " case insensitive", " case-insensitively"] {
+        if literal.to_ascii_lowercase().ends_with(suffix) {
+            let keep = literal.len() - suffix.len();
+            literal.truncate(keep);
+        }
+    }
+    let literal = literal.trim().to_string();
+    if literal.chars().count() < 2 {
+        return None;
+    }
+    Some(FindClause {
+        literal,
+        ignore_case,
+    })
+}
+
+fn plan_find(session: &mut Session, clause: FindClause, root: &Path) -> Result<Step, String> {
+    let located = find_functions(session, root, &clause.literal, clause.ignore_case)?;
+    if located.functions.is_empty() {
+        return Err(format!(
+            "no function contains `{}`{}",
+            clause.literal,
+            if clause.ignore_case {
+                " (ignoring case)"
+            } else {
+                ""
+            }
+        ));
+    }
+    Ok(Step::Located(located))
+}
+
+fn quoted_span(text: &str) -> Option<String> {
+    let mut quote = None;
+    let mut start = 0usize;
+    for (index, ch) in text.char_indices() {
+        match quote {
+            Some(open) if ch == open => return Some(text[start..index].to_string()),
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                start = index + ch.len_utf8();
+            }
+            None => {}
+        }
+    }
+    None
+}
+
 fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Result<Step, String> {
     let path = resolve_file(root, &clause.file)?;
     let files = session.format(&path)?;
@@ -804,6 +896,28 @@ mod tests {
             parse_rename("rename add as sum").expect("rename").new,
             "sum"
         );
+    }
+
+    #[test]
+    fn parses_literal_function_searches() {
+        let find =
+            parse_find("Show me the function that console prints 'hello word'").expect("find");
+        assert_eq!(find.literal, "hello word");
+        assert!(!find.ignore_case);
+
+        let find = parse_find("which function contains \"hello world\"").expect("find");
+        assert_eq!(find.literal, "hello world");
+
+        let find = parse_find("find the function with hello").expect("find");
+        assert_eq!(find.literal, "hello");
+
+        let find = parse_find("find the function that prints Hello ignoring case").expect("find");
+        assert_eq!(find.literal, "Hello");
+        assert!(find.ignore_case);
+
+        assert!(parse_find("describe the function add").is_none());
+        assert!(parse_find("rename the function 'add' to 'sum'").is_none());
+        assert!(parse_find("list functions in src/lib.rs").is_none());
     }
 
     #[test]

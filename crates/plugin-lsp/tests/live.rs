@@ -3,6 +3,7 @@
 //! The test project lives under `tmpagent/` and is removed afterwards.
 
 use plugin_lsp::{FUNCTION, Position, Session};
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -43,6 +44,14 @@ fn project(name: &str) -> PathBuf {
         "//! Demo.\n\n/// Add.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Subtract.\npub fn subtract(left: i32, right: i32) -> i32 {\n    left - right\n}\n\npub struct Calculator {\n    pub total: i32,\n}\n\nimpl Calculator {\n    pub fn new() -> Self {\n        Self { total: 0 }\n    }\n\n    pub fn add(&mut self, value: i32) {\n        self.total = add(self.total, value);\n    }\n}\n",
     )
     .expect("lib");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(root.join("src/lib.rs"))
+        .expect("open lib")
+        .write_all(
+            b"\n/// Say hello in a console.\npub fn greet() {\n    println!(\"hello world\");\n}\n",
+        )
+        .expect("greet");
     std::fs::write(
         root.join("src/main.rs"),
         "use livedemo::add;\n\nfn main() {\n    println!(\"{}\", add(2, 3));\n}\n",
@@ -128,6 +137,44 @@ fn live_rust_analyzer_symbols_and_rename() {
         .status()
         .expect("cargo check");
     assert!(status.success());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn live_rust_analyzer_locates_function_by_literal() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("locate").canonicalize().expect("canonical root");
+    let mut session = Session::open(&root).expect("session");
+    let located =
+        plugin_lsp::find_functions(&mut session, &root, "hello world", false).expect("locate");
+    let upper = plugin_lsp::find_functions(&mut session, &root, "HELLO WORLD", true)
+        .expect("locate ignoring case");
+    session.shutdown();
+
+    assert_eq!(located.functions.len(), 1, "{located:?}");
+    let greet = &located.functions[0];
+    assert_eq!(greet.file, PathBuf::from("src/lib.rs"));
+    assert_eq!(greet.name, "greet");
+    assert!(greet.start_line < greet.end_line, "{greet:?}");
+    assert!(
+        greet.body.contains("println!(\"hello world\")"),
+        "{}",
+        greet.body
+    );
+    assert!(
+        greet.docs.as_deref().unwrap_or("").contains("Say hello"),
+        "{:?}",
+        greet.docs
+    );
+    assert!(
+        located.lines().iter().any(|line| line.contains("greet")),
+        "{:?}",
+        located.lines()
+    );
+    assert_eq!(upper.functions.len(), 1, "{upper:?}");
+    assert_eq!(upper.functions[0].name, "greet");
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -248,7 +248,7 @@ fn run_plan(
     steps: &[PlanStep],
 ) -> Result<Option<ExitCode>, String> {
     // Read-only reports are observations, not actions: print and exit.
-    if !steps.is_empty() && steps.iter().all(PlanStep::is_report) {
+    if !steps.is_empty() && steps.iter().all(PlanStep::is_read_only) {
         if request.json {
             println!(
                 "{}",
@@ -261,8 +261,10 @@ fn run_plan(
             );
         } else {
             for step in steps {
-                if let PlanStep::Report(report) = step {
-                    print_report(report);
+                match step {
+                    PlanStep::Report(report) => print_report(report),
+                    PlanStep::Located(located) => print_located(located),
+                    _ => {}
                 }
             }
         }
@@ -323,6 +325,11 @@ fn run_plan(
             PlanStep::Report(report) => {
                 if !request.json {
                     print_report(report);
+                }
+            }
+            PlanStep::Located(located) => {
+                if !request.json {
+                    print_located(located);
                 }
             }
         }
@@ -407,6 +414,13 @@ fn print_report(report: &plugin_lsp::Report) {
     }
 }
 
+fn print_located(located: &plugin_lsp::Located) {
+    println!("functions containing {:?}", located.literal);
+    for line in located.lines() {
+        println!("  {line}");
+    }
+}
+
 fn print_plan(steps: &[PlanStep]) {
     println!("plan:");
     for (index, step) in steps.iter().enumerate() {
@@ -440,6 +454,16 @@ fn print_plan(steps: &[PlanStep]) {
             PlanStep::Report(report) => {
                 println!("  {}. report: {}", index + 1, report.title);
                 for line in report.lines.iter().take(20) {
+                    println!("     {line}");
+                }
+            }
+            PlanStep::Located(located) => {
+                println!(
+                    "  {}. locate: functions containing {:?}",
+                    index + 1,
+                    located.literal
+                );
+                for line in located.lines() {
                     println!("     {line}");
                 }
             }
@@ -497,6 +521,64 @@ fn steps_json(steps: &[PlanStep]) -> Json {
                         ("title", Json::string(&edit.title)),
                         ("files", Json::array(files)),
                         ("basis", basis_json(edit.basis.as_ref())),
+                    ])
+                }
+                PlanStep::Located(located) => {
+                    let functions: Vec<Json> = located
+                        .functions
+                        .iter()
+                        .map(|function| {
+                            let hits: Vec<Json> = function
+                                .hits
+                                .iter()
+                                .map(|(line, text)| {
+                                    Json::object(vec![
+                                        ("line", Json::number(*line + 1)),
+                                        ("text", Json::string(text)),
+                                    ])
+                                })
+                                .collect();
+                            Json::object(vec![
+                                ("file", Json::string(function.file.display().to_string())),
+                                ("name", Json::string(&function.name)),
+                                ("kind", Json::number(function.kind)),
+                                (
+                                    "kind_name",
+                                    Json::string(plugin_lsp::kind_name(function.kind)),
+                                ),
+                                (
+                                    "container",
+                                    function
+                                        .container
+                                        .as_ref()
+                                        .map(Json::string)
+                                        .unwrap_or(Json::Null),
+                                ),
+                                ("start_line", Json::number(function.start_line + 1)),
+                                ("end_line", Json::number(function.end_line + 1)),
+                                (
+                                    "docs",
+                                    function
+                                        .docs
+                                        .as_ref()
+                                        .map(Json::string)
+                                        .unwrap_or(Json::Null),
+                                ),
+                                ("body", Json::string(&function.body)),
+                                ("body_truncated", Json::bool(function.body_truncated)),
+                                ("hits", Json::array(hits)),
+                            ])
+                        })
+                        .collect();
+                    Json::object(vec![
+                        ("kind", Json::string("located")),
+                        ("line_base", Json::number(1)),
+                        ("literal", Json::string(&located.literal)),
+                        ("functions", Json::array(functions)),
+                        (
+                            "notes",
+                            Json::array(located.notes.iter().map(Json::string).collect()),
+                        ),
                     ])
                 }
                 PlanStep::Report(report) => Json::object(vec![

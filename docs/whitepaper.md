@@ -1929,8 +1929,10 @@ The planner is a clause compiler, not a language model (decision `0112`):
 7. **Code intelligence is a separate plugin (decision `0113`).** `plugin-lsp`
    owns a rust-analyzer session and a `Symbol` model carrying kind, container,
    file, line span, signature, and doc comment. `list`/`describe` expose the
-   inputs, output, and docs; `rename` and `format` return workspace edits that
-   are staged and renamed into place, only inside the root. The host composes shell, edit, and report
+   inputs, output, and docs; a literal search resolves to the smallest
+   enclosing function with its file, start/end lines, docs, and source span;
+   `rename` and `format` return workspace edits that are staged and renamed into
+   place, only inside the root. The host composes shell, edit, and report
    steps in prompt order, so an edit can be followed by `cargo check`; the LSP
    crate does not depend on the bash crate.
 8. **Filename targets are operands, not documents.** A recognized action never

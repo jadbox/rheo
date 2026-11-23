@@ -29,12 +29,14 @@ pub(crate) struct FallbackOutput {
 pub(crate) enum PlanStep {
     Shell(Step),
     Edit(EditStep),
+    /// A literal search resolved to function ranges by the language server.
+    Located(plugin_lsp::Located),
     Report(Report),
 }
 
 impl PlanStep {
-    pub(crate) fn is_report(&self) -> bool {
-        matches!(self, Self::Report(_))
+    pub(crate) fn is_read_only(&self) -> bool {
+        matches!(self, Self::Report(_) | Self::Located(_))
     }
 }
 
@@ -476,6 +478,7 @@ fn plan_mixed(clauses: &[String], ctx: &ActionContext<'_>) -> Result<Vec<PlanSte
             if let Some(step) = plugin_lsp::plan_clause(&mut session, clause, ctx.root) {
                 steps.push(match step? {
                     plugin_lsp::Step::Report(report) => PlanStep::Report(report),
+                    plugin_lsp::Step::Located(located) => PlanStep::Located(located),
                     plugin_lsp::Step::Edit(edit) => PlanStep::Edit(edit),
                 });
                 continue;

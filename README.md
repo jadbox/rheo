@@ -316,6 +316,7 @@ rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
 rheo-llm plan / fold                   action planning, fold view
 rheo-llm -p "describe add" --root <crate>        rust-analyzer signature and docs
 rheo-llm -p "rename add to sum in src/lib.rs"    workspace edit (approval required)
+rheo-llm -p "show the function that prints 'hello'"  function file, lines, docs, source
 ```
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,

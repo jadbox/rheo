@@ -48,7 +48,18 @@ should consume it rather than parse Rust by hand.
 7. **The sandbox exposes the toolchain.** `RUSTUP_HOME`/`CARGO_HOME` are
    propagated from the host so `cargo check` works while `HOME` is the
    workspace.
-8. **The clause fragment is small and deterministic.** `list [all] functions in
+8. **Literal location is structural.** `show me the function that prints
+   'hello world'` walks the workspace's `.rs` files (skipping `target`, hidden
+   directories, and `vendor`), finds the literal, then asks the server for each
+   candidate file's declaration ranges and keeps the smallest function whose
+   range contains the match. The result is a `Located` step whose
+   `FunctionMatch` records the file, name, kind, container, zero-based
+   start/end lines, docs, the declaration source (doc comments through the
+   closing brace, capped at 200 lines), and the matching lines. The report
+   shows one-based lines; JSON includes `line_base: 1`, the body, the docs, and
+   `body_truncated`. This is the anchor a later clause can edit by range; the
+   search itself is a literal `contains`, not a regex or a second parser.
+9. **The clause fragment is small and deterministic.** `list [all] functions in
    <file>`, `describe <name>`, `where is <name> defined`, `rename <old> to
    <new> [in <file>]`, `format <file>`. Parsers preserve the case of identifiers
    and paths, accept `the file` and `as`, and split detection on `,`/`;`/
@@ -63,12 +74,15 @@ should consume it rather than parse Rust by hand.
 | `rename add to sum in src/lib.rs` | 3 edits in `lib.rs` (definition, method call, test) and 2 in `main.rs` (use, call); basis is the signature |
 | mixed `rename ... and then run cargo check` | 5 edits applied, `cargo check` exit 0, `edited src/lib.rs: 3 edits`, `edited src/main.rs: 2 edits` |
 | `format src/lib.rs` | one-liner expanded to rustfmt form; 10 edits, idempotent on a formatted file |
-| `crates/plugin-lsp` tests | 19 unit + 2 live rust-analyzer tests (rename, format) |
+| `show me the function that console prints 'hello world'` | `src/lib.rs:18-21 — greet (function)`, match line 20, docs, full source span; JSON `kind: located` with `start_line`, `end_line`, `docs`, `body` |
+| `which function prints "hello world"` / `find the function with hello` | same function; the unquoted search also matches the doc comment |
+| `crates/plugin-lsp` tests | 21 unit + 3 live rust-analyzer tests (rename, format, locate) |
 | `cargo test --test cli` | 33 passed, including signature/docs and rename+compile |
 
 The live tests write `tmpagent/lsp-live-<pid>-*`, rename across `lib.rs` and
-`main.rs`, apply the edits, run `cargo check`, and format an unformatted file;
-they remove the project. The live and CLI tests skip when rust-analyzer is
+`main.rs`, apply the edits, run `cargo check`, format an unformatted file, and
+locate a function by a literal (case-sensitive and ignoring case); they remove
+the project. The live and CLI tests skip when rust-analyzer is
 absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
 
 ## Boundary
@@ -79,6 +93,9 @@ absent, unless `RHEO_REQUIRE_INPUTS=1` makes the skip a failure.
   `rename`, `formatting`. Code actions, completion, diagnostics, and
   server-initiated `workspace/applyEdit` are not consumed; an apply request is
   declined.
+- Location searches are literal and case-sensitive by default (`ignoring case`
+  opts in). They skip `target`, hidden directories, and `vendor`; cap at 20k
+  files, 4 MiB per file, 20 matches per file, and 20 functions, with notes.
 - Edits are whole-file rewrites from accepted ranges; no partial buffer
   synchronization and no multi-cursor state.
 - `describe`/`list` reports are computed before execution, so a report earlier

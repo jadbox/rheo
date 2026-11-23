@@ -550,7 +550,7 @@ fn rust_project(name: &str) -> PathBuf {
     .expect("rust manifest");
     fs::write(
         dir.join("src/lib.rs"),
-        "//! Demo.\n\n/// Add two numbers.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Subtract.\npub fn subtract(left: i32, right: i32) -> i32 {\n    left - right\n}\n\npub struct Calculator {\n    pub total: i32,\n}\n\nimpl Calculator {\n    pub fn new() -> Self {\n        Self { total: 0 }\n    }\n\n    pub fn add(&mut self, value: i32) {\n        self.total = add(self.total, value);\n    }\n}\n",
+        "//! Demo.\n\n/// Add two numbers.\npub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\n/// Subtract.\npub fn subtract(left: i32, right: i32) -> i32 {\n    left - right\n}\n\n/// Say hello in a console.\npub fn greet() {\n    println!(\"hello world\");\n}\n\npub struct Calculator {\n    pub total: i32,\n}\n\nimpl Calculator {\n    pub fn new() -> Self {\n        Self { total: 0 }\n    }\n\n    pub fn add(&mut self, value: i32) {\n        self.total = add(self.total, value);\n    }\n}\n",
     )
     .expect("rust lib");
     fs::write(
@@ -603,6 +603,39 @@ fn agent_lsp_reads_signatures_and_docs() {
         stdout.contains("pub fn add(left: i32, right: i32) -> i32"),
         "{stdout}"
     );
+
+    let locate = Command::new(binary())
+        .args([
+            "-p",
+            "Show me the function that console prints 'hello world'",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("lsp locate");
+    let stdout = String::from_utf8_lossy(&locate.stdout);
+    assert_eq!(locate.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("src/lib.rs:"), "{stdout}");
+    assert!(stdout.contains("greet"), "{stdout}");
+    assert!(stdout.contains("Say hello in a console."), "{stdout}");
+    assert!(stdout.contains("println!(\"hello world\")"), "{stdout}");
+
+    let locate_json = Command::new(binary())
+        .args([
+            "-p",
+            "Show me the function that console prints 'hello world'",
+            "--json",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("lsp locate json");
+    let stdout = String::from_utf8_lossy(&locate_json.stdout);
+    assert_eq!(locate_json.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"kind\":\"located\""), "{stdout}");
+    assert!(stdout.contains("\"name\":\"greet\""), "{stdout}");
+    assert!(stdout.contains("\"start_line\":"), "{stdout}");
+    assert!(stdout.contains("\"body\":"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -25,8 +25,11 @@ pub struct Symbol {
     pub kind: u32,
     pub container: Option<String>,
     pub file: PathBuf,
+    /// Selection start (the name), used for position requests.
     pub line: u32,
     pub character: u32,
+    /// Full declaration range: doc comments through the closing brace.
+    pub start_line: u32,
     pub end_line: u32,
     /// `DocumentSymbol.detail`, often `fn(left: i32, right: i32) -> i32`.
     pub detail: Option<String>,
@@ -41,6 +44,32 @@ pub struct Hover {
     pub signature: Option<String>,
     pub docs: Option<String>,
     pub raw: String,
+}
+
+pub fn kind_name(kind: u32) -> &'static str {
+    match kind {
+        1 => "file",
+        2 => "module",
+        3 => "namespace",
+        4 => "package",
+        5 => "class",
+        6 => "method",
+        7 => "property",
+        8 => "field",
+        9 => "constructor",
+        10 => "enum",
+        11 => "interface",
+        12 => "function",
+        13 => "variable",
+        14 => "const",
+        19 => "impl",
+        22 => "enum member",
+        23 => "struct",
+        24 => "event",
+        25 => "operator",
+        26 => "type parameter",
+        _ => "symbol",
+    }
 }
 
 impl Symbol {
@@ -71,29 +100,7 @@ impl Symbol {
     }
 
     pub fn kind_name(&self) -> &'static str {
-        match self.kind {
-            1 => "file",
-            2 => "module",
-            3 => "namespace",
-            4 => "package",
-            5 => "class",
-            6 => "method",
-            7 => "property",
-            8 => "field",
-            9 => "constructor",
-            10 => "enum",
-            11 => "interface",
-            12 => "function",
-            13 => "variable",
-            14 => "const",
-            19 => "impl",
-            22 => "enum member",
-            23 => "struct",
-            24 => "event",
-            25 => "operator",
-            26 => "type parameter",
-            _ => "symbol",
-        }
+        kind_name(self.kind)
     }
 }
 
@@ -820,6 +827,7 @@ fn flatten_document_symbols(
                 file,
                 line: range.start.line,
                 character: range.start.character,
+                start_line: range.start.line,
                 end_line: range.end.line,
                 detail: item
                     .get("detail")
@@ -836,11 +844,13 @@ fn flatten_document_symbols(
         let Ok(range) = parse_range(Some(selection)) else {
             continue;
         };
-        let end_line = item
+        let full = item
             .get("range")
-            .and_then(|value| parse_range(Some(value)).ok())
-            .map(|range| range.end.line)
-            .unwrap_or(range.end.line);
+            .and_then(|value| parse_range(Some(value)).ok());
+        let start_line = full
+            .map(|range| range.start.line)
+            .unwrap_or(range.start.line);
+        let end_line = full.map(|range| range.end.line).unwrap_or(range.end.line);
         out.push(Symbol {
             name: name.to_string(),
             kind,
@@ -848,6 +858,7 @@ fn flatten_document_symbols(
             file: path.to_path_buf(),
             line: range.start.line,
             character: range.start.character,
+            start_line,
             end_line,
             detail: item
                 .get("detail")
@@ -894,6 +905,7 @@ fn flatten_workspace_symbols(value: &Value, out: &mut Vec<Symbol>) -> Result<(),
             file,
             line: range.start.line,
             character: range.start.character,
+            start_line: range.start.line,
             end_line: range.end.line,
             detail: None,
             signature: None,
