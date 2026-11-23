@@ -1377,11 +1377,17 @@ gZhi): Its essence ... is ...`), and `X's Y` requires X before Y in the defining
 sentence. The held-out 46 is **46/46 (1.00)**, the blind Rust gold is **20/20
 (1.00)**, Dune is 30/30, 0 false.
 
-**Counterfactual surface (`0095`).** `ask --what-if <row>=false` retracts one
-attested event or claim and re-answers. A prompt can derive the row:
-`If Mipham had not summarized X, who would summarize it?`, `Suppose ... didn't
-...`, `Had ... not ...`, `What if ...? Who ...`, and `Without Mipham, who ...`.
-The assumption entities and the surface verb select the attested events (through
+**Counterfactual surface (`0095`, `0111`).** `ask --what-if <row>=false`
+retracts one attested event or claim and re-answers. A prompt can derive the
+row: `If Mipham had not summarized X, who would summarize it?`, `Suppose ...
+didn't ...`, `Had ... not ...`, `What if ...? Who ...`, and `Without Mipham,
+who ...`. The shape lives once in `rheo-reason::whatif_shape` and is shared by
+the reader and the CLI: clauses split at top-level `?` `;` `,`, roles are
+decided by closed-class cues and negation, and the hypothesis may lead or trail
+(`Could Jessica see Alia if Duncan had not seen Alia?`). A positive condition
+(`Could Jessica see Alia if Paul died?`) is refused as unretractable rather
+than answered on the base ledger. The assumption entities and the surface verb
+select the attested events (through
 `cues::forms`, with the same phrase rule as the field); `it`/`them` in the main
 question resolves only to the patient of the retracted event. The branch is the
 ledger minus the row; the certificate is FNV-1a over the document hash, the

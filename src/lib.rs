@@ -35,6 +35,7 @@ pub mod syntax;
 pub mod table;
 pub mod trace;
 pub mod translator;
+pub mod whatif_shape;
 
 pub use aliases::TermAliases;
 pub use canonical::{GroundAtom, fnv1a64, ground};

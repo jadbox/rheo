@@ -246,6 +246,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     if options.what_if.is_some()
         || options.suggest
         || looks_counterfactual(options.question())
+        || rheo_reason::whatif_shape::positive_conditional(options.question()).is_some()
         || looks_optimization(options.question())
         || (options.as_of.is_none() && has_multiple_sentences(options.question()))
     {
@@ -876,19 +877,7 @@ fn looks_optimization(question: &str) -> bool {
 }
 
 fn looks_counterfactual(question: &str) -> bool {
-    let lower = question.to_lowercase();
-    let starts = [
-        "what if ",
-        "if ",
-        "suppose ",
-        "supposing ",
-        "had ",
-        "without ",
-    ]
-    .iter()
-    .any(|cue| lower.starts_with(cue));
-    let negated = lower.contains(" not ") || lower.contains("n't") || lower.contains(" never ");
-    starts && (negated || lower.starts_with("without "))
+    rheo_reason::whatif_shape::split_counterfactual(question).is_some()
 }
 
 fn push_positional(

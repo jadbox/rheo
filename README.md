@@ -157,9 +157,11 @@ branch: 760890b2cc3471ee
 ```
 
 The explicit form is `--what-if <event-or-claim-id>=false`. `if`, `suppose`,
-`had`, `what if`, and `without` prompts derive the retraction; the branch is the
-ledger minus that row, and the certificate hashes the assumption and both
-answers (`0095`).
+`had`, `what if`, and `without` prompts derive the retraction; the hypothesis
+may lead or trail the question (`Could Jessica see Alia if Duncan had not seen
+Alia?`), and a positive condition (`Could Jessica see Alia if Paul died?`) is
+refused as unretractable. The branch is the ledger minus that row, and the
+certificate hashes the assumption and both answers (`0095`, `0111`).
 
 ### Calculation and LP
 
@@ -460,7 +462,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **425 tests**; the reader golds are
+Every gate is measured. The current suite is **447 tests**; the reader golds are
 a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
 (30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
 1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),

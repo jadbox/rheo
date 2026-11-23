@@ -13,6 +13,7 @@ use crate::graph::{EventRow, GraphReport};
 use crate::index::IndexReport;
 use crate::reader::tokenize;
 use crate::wordnet::WordNet;
+use rheo_reason::whatif_shape::split_counterfactual;
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -233,62 +234,6 @@ fn canonical(view: &AnswerView) -> String {
         ));
     }
     out
-}
-
-/// Split a counterfactual prompt at the first comma, semicolon, or question
-/// mark. The prefix must be a negative hypothesis; the suffix must ask.
-fn split_counterfactual(prompt: &str) -> Option<(String, String)> {
-    let lower = prompt.to_lowercase();
-    let cue = [
-        "what if ",
-        "if ",
-        "suppose ",
-        "supposing ",
-        "had ",
-        "without ",
-    ]
-    .into_iter()
-    .find(|cue| lower.starts_with(cue))?;
-    let after = &prompt[cue.len()..];
-    let boundary = after
-        .char_indices()
-        .find(|(_, ch)| matches!(ch, ',' | ';' | '?'))
-        .map(|(at, _)| at)?;
-    let assumption = after[..boundary].trim();
-    let main = after[boundary + 1..].trim();
-    if assumption.is_empty() || main.is_empty() {
-        return None;
-    }
-    let assumption_lower = assumption.to_lowercase();
-    let negated = assumption_lower.contains(" not ")
-        || assumption_lower.contains("n't")
-        || assumption_lower.contains(" never ");
-    if cue != "without " && !negated {
-        return None;
-    }
-    let main_lower = main.to_lowercase();
-    let asks = main_lower.split_whitespace().any(|word| {
-        matches!(
-            word,
-            "who"
-                | "what"
-                | "which"
-                | "how"
-                | "did"
-                | "does"
-                | "is"
-                | "are"
-                | "was"
-                | "were"
-                | "would"
-                | "can"
-                | "should"
-        )
-    });
-    if !asks {
-        return None;
-    }
-    Some((assumption.to_string(), main.to_string()))
 }
 
 /// The events the assumption negates: the mentioned entities must fill roles

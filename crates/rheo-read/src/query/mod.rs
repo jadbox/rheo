@@ -141,6 +141,14 @@ pub fn reply_with_plugins(
         label: "whole document".to_string(),
     });
     let text = strip_whole_document_cue(&extracted.raw_question);
+    if let Some((condition, _)) = rheo_reason::whatif_shape::positive_conditional(&text) {
+        return Ok(Reply::refused(
+            question,
+            format!(
+                "`{condition}` is a condition, not a retraction; only a negated hypothesis (`if X had not ...`) is checkable"
+            ),
+        ));
+    }
     // A plain question keeps its original case, so a capitalised unknown name
     // still refuses. A scoped question is checked on the cleaned text, where
     // the scope phrase (and its capitals) is gone.
@@ -532,10 +540,7 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     if lower.starts_with("confirm that ") || lower.starts_with("is it true that ") {
         return Shape::YesNo;
     }
-    if ["did ", "does ", "do ", "was ", "were ", "is ", "are "]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
-    {
+    if rheo_reason::whatif_shape::auxiliary_initial(lower) {
         return Shape::YesNo;
     }
     if lower.contains(" first") {

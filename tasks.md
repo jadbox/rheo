@@ -35,7 +35,7 @@ the two-tier/default design is
 [`docs/brainstorming/2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md):
 the command default is **`auto`** (opt-out when the parser is installed and
 gated), the base install stays model-free, and `--no-model` forces the
-deterministic path. 425 tests, strict-green; daily 25/25; agent 36/36 citations,
+deterministic path. 447 tests, strict-green; daily 25/25; agent 36/36 citations,
 0 false confirmations. The five items of the recurrence and closure ledger are
 done; the interval state model is implemented (`0080`). The three DisCoCirc
 probes are measured (`0079`): two dropped, one already satisfied. The 48-row Dune
@@ -45,6 +45,21 @@ exact 0.96. The prompt clause rules are in (`0085`): a 30-prompt Dune gold is
 Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
+
+## P1.21 Counterfactual shape, one grammar (`0111`)
+
+The hypothesis may lead or trail the question, and `could` is a yes/no
+auxiliary. `rheo-reason::whatif_shape` owns the split, used by both the reader
+and the CLI; a positive condition is refused as unretractable.
+
+- [x] Leading, trailing (`Could X if Y had not …?`), no-cue
+      (`X did not die, could Z?`), and `without` forms; `What if …? Who …?`
+      never picks its hypothesis as the main question; positive conditionals
+      refuse; gold 12/12, Dune modal integration, `READER_VERSION = 23`,
+      447 tests.
+
+**Falsifier:** a positive condition answers on the base ledger; the CLI and the
+reader split one prompt differently.
 
 ## P1.20 Library code-example plan (`0110`)
 

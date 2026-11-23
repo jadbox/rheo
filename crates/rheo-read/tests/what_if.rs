@@ -172,6 +172,81 @@ fn a_bad_assumption_refuses() {
     }
 }
 
+#[test]
+fn modal_and_trailing_counterfactuals_share_one_grammar() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let Some(text) = dune_text() else {
+        eprintln!("skip: Dune text not found");
+        return;
+    };
+    let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
+    let report = index::build_filtered(&text, None, Some(&wordnet));
+    let graph = graph::build(&text, &report, &wordnet);
+
+    // Hypothesis first and hypothesis last are the same shape.
+    for prompt in [
+        "What if Duncan had not seen Alia, could Jessica see Alia?",
+        "Could Jessica see Alia if Duncan had not seen Alia?",
+    ] {
+        let what_if = query::what_if_prompt(prompt, &report, &graph, &wordnet, None, &text)
+            .expect("prompt")
+            .expect("counterfactual detected");
+        assert!(
+            what_if.retracted.iter().any(|id| id.starts_with("e_see_")),
+            "{prompt}: no see retracted"
+        );
+        assert_eq!(what_if.after.status, "answer", "{prompt}");
+        assert_eq!(what_if.certificate.len(), 16, "{prompt}");
+    }
+
+    // The retraction removes the only witness: the same question changes.
+    let what_if = query::what_if_prompt(
+        "What if Jessica had not seen Alia, could Jessica see Alia?",
+        &report,
+        &graph,
+        &wordnet,
+        None,
+        &text,
+    )
+    .expect("prompt")
+    .expect("counterfactual detected");
+    assert!(what_if.changed, "retraction did not change the answer");
+    assert_eq!(what_if.after.status, "unknown");
+
+    // A positive condition cannot be retracted: refused, not answered.
+    assert!(
+        query::what_if_prompt(
+            "Could Jessica see Alia if Paul died?",
+            &report,
+            &graph,
+            &wordnet,
+            None,
+            &text,
+        )
+        .expect("prompt")
+        .is_none()
+    );
+    let refused = query::reply_with_text(
+        "Could Jessica see Alia if Paul died?",
+        &report,
+        &graph,
+        &wordnet,
+        None,
+        Some(&text),
+    )
+    .expect("reply");
+    assert_eq!(refused.verdict.status(), "refused", "{refused}");
+    assert!(
+        refused
+            .reason()
+            .unwrap_or("")
+            .contains("negated hypothesis")
+    );
+}
+
 fn normalize(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()
