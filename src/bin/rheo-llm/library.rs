@@ -486,6 +486,18 @@ pub(crate) fn ledger_command(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+/// Resolve the best document for an action's basis, printing only the winner
+/// (the five-candidate list is for `ask`, not for planner provenance).
+pub(crate) fn resolve_for_basis(
+    question: &str,
+    top: usize,
+    cache_dir: Option<&str>,
+) -> Result<String, String> {
+    let outcome = lib::resolve_question(question, top)?;
+    eprintln!("basis document: {}", outcome.winner_relpath);
+    Ok(outcome.winner_path.display().to_string())
+}
+
 /// Choose the best matching library document for a question.
 ///
 /// New or stale PDFs in linked folders are converted first, so a document

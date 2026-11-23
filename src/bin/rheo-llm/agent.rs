@@ -57,7 +57,7 @@ pub(crate) fn maybe_run(args: &[String]) -> Result<Option<ExitCode>, String> {
             request.refresh,
         )?),
         None if crate::library::has_books() => {
-            let picked = crate::library::resolve_for_question(
+            let picked = crate::library::resolve_for_basis(
                 &request.prompt,
                 request.top,
                 request.cache_dir.as_deref(),
@@ -310,10 +310,7 @@ fn print_plan(steps: &[Step]) {
             println!("     {line}");
         }
         if let Some((source, quote)) = &step.basis {
-            println!(
-                "     basis: {source} — \"{}\"",
-                action::compact_quote(quote)
-            );
+            println!("     basis: {source} — {}", action::compact_quote(quote));
         }
     }
 }

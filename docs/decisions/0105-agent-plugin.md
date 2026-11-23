@@ -1,7 +1,9 @@
 # 0105 — The default `agent` plugin
 
 **Status:** Accepted (2026-11-23, measured).
-**Update (2026-11-23):** contextual how-to action prompts are normalized before
+**Update (2026-11-23):** single-line file writes use `printf` (heredoc only for
+multi-line), planner basis prints one document and an unquoted quote, and
+contextual how-to action prompts are normalized before
 detection/planning (`In bash, how do I make a file test.txt with cat in it?`),
 and a file payload drops a trailing `in it` / `in the file`.
 **Context:** Action execution was a separate `rheo --agent` flag, command help

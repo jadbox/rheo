@@ -228,19 +228,31 @@ fn compile_clause(
     if let Some((file_raw, body, append)) = strip_file_clause(clause, &lower) {
         let rel = safe_rel_path(&file_raw, root, cwd)?;
         let quoted = shell_quote(&rel.display().to_string());
-        let command = match &body {
-            Some(text) => {
-                let op = if append { ">>" } else { ">" };
-                format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF")
-            }
-            None => format!("touch {quoted}"),
+        let op = if append { ">>" } else { ">" };
+        let (command, needles): (String, &[&str]) = match &body {
+            // A one-line payload is clearest as printf; a heredoc is reserved
+            // for multi-line text.
+            Some(text) if !text.contains('\n') => (
+                format!("printf '%s\\n' {} {op} {quoted}", shell_quote_single(text)),
+                if append {
+                    APPEND_NEEDLES
+                } else {
+                    WRITE_SINGLE_NEEDLES
+                },
+            ),
+            Some(text) => (
+                format!("cat {op} {quoted} <<'EOF'\n{text}\nEOF"),
+                if append {
+                    APPEND_NEEDLES
+                } else {
+                    WRITE_MULTI_NEEDLES
+                },
+            ),
+            None => (format!("touch {quoted}"), TOUCH_NEEDLES),
         };
         return Ok(Step {
             command,
-            basis: find_basis(
-                pages,
-                &["cat >", "create the file", "create a file", ">> file"],
-            ),
+            basis: find_basis(pages, needles),
             checks: vec![Check::FileContains {
                 path: rel,
                 text: body,
@@ -518,6 +530,22 @@ fn safe_rel_path(raw: &str, root: &Path, cwd: &Path) -> Result<PathBuf, String> 
     Ok(path.to_path_buf())
 }
 
+const WRITE_SINGLE_NEEDLES: &[&str] = &[
+    "printf \"",
+    "printf '",
+    "printf ",
+    "cat > ",
+    "create the file",
+    "create a file",
+];
+const WRITE_MULTI_NEEDLES: &[&str] = &["cat > ", "create the file", "create a file"];
+const APPEND_NEEDLES: &[&str] = &["cat >> ", ">> file", "append to", "create the file"];
+const TOUCH_NEEDLES: &[&str] = &["touch ", "create the file"];
+
+fn shell_quote_single(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 fn shell_quote(value: &str) -> String {
     if value
         .chars()
@@ -600,7 +628,7 @@ mod tests {
         .expect("plan");
         assert_eq!(steps.len(), 2);
         assert_eq!(steps[0].command, "mkdir -p test");
-        assert_eq!(steps[1].command, "cat > hello.txt <<'EOF'\nworld\nEOF");
+        assert_eq!(steps[1].command, "printf '%s\\n' 'world' > hello.txt");
     }
 
     #[test]
@@ -613,7 +641,7 @@ mod tests {
             &|_, _| None,
         )
         .expect("plan");
-        assert_eq!(steps[0].command, "cat > test.txt <<'EOF'\ncat\nEOF");
+        assert_eq!(steps[0].command, "printf '%s\\n' 'cat' > test.txt");
     }
 
     #[test]

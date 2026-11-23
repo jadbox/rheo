@@ -371,7 +371,10 @@ fn agent_plugin_plans_sequences_without_a_flag() {
     assert_eq!(aborted.status.code(), Some(1), "{stdout}");
     assert!(stdout.contains("plan:"), "{stdout}");
     assert!(stdout.contains("1. mkdir -p test"), "{stdout}");
-    assert!(stdout.contains("cat > hello.txt"), "{stdout}");
+    assert!(
+        stdout.contains("printf '%s\\n' 'world' > hello.txt"),
+        "{stdout}"
+    );
     assert!(stdout.contains("aborted: no commands executed"), "{stdout}");
     assert!(!dir.join("test").exists());
     assert!(!dir.join("hello.txt").exists());
@@ -469,7 +472,10 @@ fn agent_plans_a_contextual_how_to_file_request() {
         .expect("agent howto");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("cat > test.txt"), "{stdout}");
+    assert!(
+        stdout.contains("printf '%s\\n' 'cat' > test.txt"),
+        "{stdout}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("test.txt"))
             .expect("test.txt")

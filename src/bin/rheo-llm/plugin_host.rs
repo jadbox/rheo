@@ -513,8 +513,10 @@ mod action_prompt_tests {
             .expect("action")
             .expect("plan");
         assert_eq!(steps.len(), 1);
-        assert!(steps[0].command.contains("cat > test.txt"), "{steps:?}");
-        assert!(steps[0].command.contains("\ncat\n"), "{steps:?}");
+        assert!(
+            steps[0].command.contains("printf '%s\\n' 'cat' > test.txt"),
+            "{steps:?}"
+        );
     }
 
     #[test]
