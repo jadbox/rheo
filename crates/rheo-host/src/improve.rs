@@ -25,8 +25,12 @@ pub struct Improvement {
 impl fmt::Display for Improvement {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.text)?;
-        for rule in &self.rules {
-            write!(f, "\n\n({}: “{}”)", rule.name, rule.quote)?;
+        if self.rules.is_empty() {
+            write!(f, "\n\n(no attested rule applies)")?;
+        } else {
+            for rule in &self.rules {
+                write!(f, "\n\n({}: “{}”)", rule.name, rule.quote)?;
+            }
         }
         Ok(())
     }
@@ -42,17 +46,12 @@ const COORDINATION: Rule = Rule {
 /// Whether a request asks to improve a sentence.
 pub fn recognizes(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    [
-        "improve this sentence",
-        "improve the sentence",
-        "rewrite this sentence",
-        "rewrite the sentence",
-        "fix this sentence",
-        "improve this",
-        "rewrite this",
-    ]
-    .iter()
-    .any(|cue| lower.contains(cue))
+    (lower.contains("improve") || lower.contains("rewrite"))
+        && (lower.contains("sentence")
+            || lower.contains("phrase")
+            || lower.contains(':')
+            || lower.contains('\'')
+            || lower.contains('"'))
 }
 
 /// The sentence a request quotes, else the text after its last colon.
@@ -118,8 +117,11 @@ mod tests {
         assert!(recognizes(
             "Please improve this sentence: 'I was tired so I napped and then ate and then went for walk'"
         ));
+        assert!(recognizes("Improve sentence: 'the dog ran'"));
         assert!(recognizes("rewrite this sentence: 'the dog ran'"));
+        assert!(recognizes("improve: 'the dog ran'"));
         assert!(!recognizes("who was possessed?"));
+        assert!(!recognizes("make a web server in Rust"));
     }
 
     #[test]
