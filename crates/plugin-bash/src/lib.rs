@@ -682,11 +682,17 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
             Some(program) => (program, Some(format)),
             None => (scan(&corpus, &tokens, |_| true, true)?, None),
         },
-        (Some(tokens), None) => (
-            scan_with_behavior(&corpus, &tokens, &behavior, |_| true)
-                .or_else(|| scan(&corpus, &tokens, |_| true, true))?,
-            None,
-        ),
+        (Some(tokens), None) => {
+            // An explicit name is the strongest artifact: do not let the
+            // behavior clause replace the listing whose symbol carries it.
+            let selected = if name.is_some() {
+                scan(&corpus, &tokens, |_| true, true)?
+            } else {
+                scan_with_behavior(&corpus, &tokens, &behavior, |_| true)
+                    .or_else(|| scan(&corpus, &tokens, |_| true, true))?
+            };
+            (selected, None)
+        }
         (None, Some(format)) => {
             let program = corpus
                 .iter()
@@ -1089,7 +1095,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
         // A title or a filename in a tree listing is not a code listing: the
         // body must carry code's own punctuation (a call, assignment, block,
         // or markup tag). Prose that merely follows a filename is skipped.
-        if !looks_like_code(&code[..code.len().min(3)]) {
+        if !looks_like_code(&code[..code.len().min(6)]) {
             index += 1;
             continue;
         }
@@ -1203,7 +1209,8 @@ fn scan_with_behavior(
             let df = corpus
                 .iter()
                 .filter(|listing| {
-                    listing.code_words.contains(token) || listing.heading_words.contains(token)
+                    contains_word(&listing.code_words, token)
+                        || contains_word(&listing.heading_words, token)
                 })
                 .count();
             total.saturating_sub(df) + 1
@@ -1260,17 +1267,59 @@ fn scan(
 fn score(listing: &Listing, tokens: &[String], score_heading: bool) -> usize {
     let code_score = tokens
         .iter()
-        .filter(|token| listing.code_words.contains(*token))
+        .filter(|token| contains_word(&listing.code_words, token))
         .count();
     if score_heading {
         let heading_score = tokens
             .iter()
-            .filter(|token| listing.heading_words.contains(*token))
+            .filter(|token| contains_word(&listing.heading_words, token))
             .count();
         code_score * 2 + heading_score
     } else {
         code_score
     }
+}
+
+/// Whether a word set attests a request token. A singular token matches the
+/// source's plural (`file` / `files`) and the reverse; this is inflection, not
+/// stemming, and it keeps `file` from losing to a verb in a prose comment.
+fn contains_word(words: &std::collections::BTreeSet<String>, token: &str) -> bool {
+    if words.contains(token) {
+        return true;
+    }
+    if let Some(singular) = singular(token)
+        && words.contains(&singular)
+    {
+        return true;
+    }
+    words.contains(&plural(token))
+}
+
+fn singular(word: &str) -> Option<String> {
+    if let Some(stem) = word.strip_suffix("ies") {
+        return Some(format!("{stem}y"));
+    }
+    if word.ends_with('s')
+        && !word.ends_with("ss")
+        && !word.ends_with("us")
+        && !word.ends_with("is")
+        && word.len() > 3
+    {
+        return Some(word[..word.len() - 1].to_string());
+    }
+    None
+}
+
+fn plural(word: &str) -> String {
+    if let Some(stem) = word.strip_suffix('y')
+        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
+    {
+        return format!("{stem}ies");
+    }
+    if word.ends_with(['s', 'x', 'z']) || word.ends_with("ch") || word.ends_with("sh") {
+        return format!("{word}es");
+    }
+    format!("{word}s")
 }
 
 fn scan_scored(
@@ -1554,6 +1603,7 @@ fn is_path_token(token: &str) -> bool {
         || token.contains('>')
         || token.contains('#')
         || token.contains('?')
+        || token.contains("://")
         || token.starts_with('-')
         // A writable artifact is relative to the workspace. A prose `called
         // /usr/local/bin/bash` names a system path, not a source file.
@@ -3227,6 +3277,7 @@ mod tests {
         assert!(!is_path_token("2.2.4"));
         assert!(!is_path_token("io.Writer"));
         assert!(!is_path_token("\"net/http\""));
+        assert!(!is_path_token("http://example.com/x.html"));
         assert!(is_path_token("main.go"));
         assert!(is_path_token("index.ts"));
         assert!(is_path_token("gopl.io/ch1/helloworld"));

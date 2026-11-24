@@ -427,11 +427,12 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
 - [x] 31 cases over code construction (whole, part, content, source, behavior),
       literature retrieval (source, subject, form absence), and the answer
       surface (reflection, `--plain`, JSON directive).
-- [x] Result: **0 failed, 5 known gaps, 5 gaps fixed**. The fixed set includes
+- [x] Result: **0 failed, 4 known gaps, 6 gaps fixed**. The fixed set includes
       the quoted-literal guard, the named deliverable, the `an` article, the
       false prose listing guard, behavior selection (HashMap, file reading,
-      command-line arguments, `add`), the Longchen form refusal, and page-break
-      continuation (Go `echo1` is now complete).
+      command-line arguments, `add`), the Longchen form refusal, page-break
+      continuation (Go `echo1` is complete), and plural inflection (`file`
+      matches `files`, selecting `dup2`).
 - [x] The pass rows are a test, not only a script: `crates/rheo-host/tests/
       prompt_bank.rs` drives `Host::plan` and `form::select`, gated by
       `RHEO_REQUIRE_INPUTS`. The live script still covers the service surface.
@@ -440,9 +441,9 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
       prose/tree output; the HTML cookbook's snippets often lack a path label
       and `is_markup` wants most lines tagged. Next: parse script blocks by
       prompt/indentation, and a markup shape oracle by tag density + section.
-- [ ] **Gap:** `make a program in Go that reads a file` reaches `bzipper`, not
-      `os.Open`: behavior words prefer the rare verb `reads` over the object
-      `file`. Next: weight the behavior object over the light verb.
+- [x] Go `reads a file` now selects `dup2` (`os.Open`): page-break
+      continuation completes the listing, and `file` matches the source's
+      `files` by inflection.
 - [ ] **Gap:** `defines a struct called Point …` refuses: the LSP readiness
       bound (15 s) expires, so the part cannot be bound. The plan now refuses
       instead of silently dropping it (a live struct bind takes 3.5 s). Next:

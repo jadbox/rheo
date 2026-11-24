@@ -471,8 +471,12 @@ after the stop list, so the relative clause carries the selection: `that reads a
 file`, `that uses a HashMap`, `that parses command line arguments`. Artifact
 words weigh three times a behavior word; within the behavior the rarer word
 weighs more (a `hashmap` is specific, a `count` is not), and a runnable listing
-wins a tie over a manifest. The clause is not a second selector with its own
-kind: it only refines a deliverable the book already attests.
+wins a tie over a manifest. A singular request word matches the source's plural
+(`file` / `files`) by inflection; rheo does not stem. An explicit name on the
+deliverable (`make a function called bob()`) outranks the behavior clause: the
+named listing is the one whose symbol the server binds. The clause is not a
+second selector with its own kind: it only refines a deliverable the book
+already attests.
 
 **A listing is code, not prose.** A listing label is a caption — a short line
 whose `called`/`named` cue is near the start, with a short file suffix — not a

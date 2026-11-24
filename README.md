@@ -534,7 +534,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **664 tests across 137 test binaries**, all
+Every gate is measured. The suite is **665 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
@@ -561,7 +561,7 @@ The hard cases are data, not prose in a test file:
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 31 cases: 0 failed, 5 known gaps, 5 gaps fixed
+# 31 cases: 0 failed, 4 known gaps, 6 gaps fixed
 ```
 
 - [`docs/prompt-bank.tsv`](./docs/prompt-bank.tsv) — each prompt with its
@@ -637,7 +637,8 @@ bacon serve          # watch, rebuild, and restart only after a successful build
 
 `cargo serve` is a cargo alias in [`.cargo/config.toml`](./.cargo/config.toml)
 that runs `serve restart --reader books`. `serve restart` stops the recorded
-service and starts it with the same flags.
+service and starts it with the same flags. If the PID file is stale, it resolves
+the listener from the bind address, so an old build cannot keep the port.
 
 For a hands-off loop, [bacon](https://dystroy.org/bacon/) watches the workspace
 and re-runs the build on save. [`bacon.toml`](./bacon.toml) defines a `serve`

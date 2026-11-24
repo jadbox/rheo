@@ -317,10 +317,11 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
         .map_err(|error| format!("{}: {error}", options.state_dir.display()))?;
     let pid_file = pid_path(&options)?;
     if let Some(pid) = read_pid(&pid_file)?
-        && alive(pid)
+        .filter(|pid| alive(*pid))
+        .or_else(|| pid_on_port(&options.bind))
     {
         return Err(format!(
-            "rheo-serve is already running at {} (pid {pid})",
+            "rheo-serve is already running at {} (pid {pid}); use `stop` or `restart`",
             options.bind
         ));
     }
@@ -406,7 +407,12 @@ fn stop(args: &[String]) -> Result<ExitCode, String> {
         Err(error) => return Err(error),
     };
     let pid_file = pid_path(&options)?;
-    let Some(pid) = read_pid(&pid_file)? else {
+    let recorded = read_pid(&pid_file)?;
+    let target = recorded
+        .filter(|pid| alive(*pid))
+        .or_else(|| pid_on_port(&options.bind));
+    let Some(pid) = target else {
+        let _ = fs::remove_file(&pid_file);
         println!("rheo-serve is not running at {}", options.bind);
         return Ok(ExitCode::SUCCESS);
     };
@@ -444,7 +450,10 @@ fn status(args: &[String]) -> Result<ExitCode, String> {
         Err(error) => return Err(error),
     };
     let pid_file = pid_path(&options)?;
-    let Some(pid) = read_pid(&pid_file)? else {
+    let target = read_pid(&pid_file)?
+        .filter(|pid| alive(*pid))
+        .or_else(|| pid_on_port(&options.bind));
+    let Some(pid) = target else {
         println!("rheo-serve is not running at {}", options.bind);
         return Ok(ExitCode::from(1));
     };
@@ -463,6 +472,38 @@ fn status(args: &[String]) -> Result<ExitCode, String> {
         println!("rheo-serve is not running (stale pid {pid})");
         Ok(ExitCode::from(1))
     }
+}
+
+/// The process listening on the bind address, independent of the PID file.
+/// A stale PID file must not make `stop` or `restart` miss a live service.
+fn pid_on_port(bind: &str) -> Option<u32> {
+    let port = bind.rsplit(':').next()?.parse::<u16>().ok()?;
+    let output = Command::new("ss").args(["-ltnp"]).output().ok()?;
+    parse_ss_pid(&String::from_utf8_lossy(&output.stdout), port)
+}
+
+fn parse_ss_pid(text: &str, port: u16) -> Option<u32> {
+    let marker = format!(":{port}");
+    for line in text.lines() {
+        let Some(at) = line.find(&marker) else {
+            continue;
+        };
+        let rest = &line[at + marker.len()..];
+        if !(rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t')) {
+            continue;
+        }
+        let Some(pid_at) = line.find("pid=") else {
+            continue;
+        };
+        let digits: String = line[pid_at + 4..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if let Ok(pid) = digits.parse() {
+            return Some(pid);
+        }
+    }
+    None
 }
 
 fn read_pid(path: &Path) -> Result<Option<u32>, String> {
@@ -2366,6 +2407,14 @@ mod tests {
     fn tool_names_may_be_prefixed() {
         assert_eq!(tool_base("rheo_rheo_query"), TOOL_QUERY);
         assert_eq!(tool_base("other_rheo_check"), TOOL_CHECK);
+    }
+
+    #[test]
+    fn finds_the_listener_pid_from_ss() {
+        let line = "LISTEN 0 128 127.0.0.1:8787 0.0.0.0:* users:((\"rheo-llm\",pid=4242,fd=20))";
+        assert_eq!(parse_ss_pid(line, 8787), Some(4242));
+        assert_eq!(parse_ss_pid(line, 8788), None);
+        assert_eq!(parse_ss_pid("", 8787), None);
     }
 
     #[test]
