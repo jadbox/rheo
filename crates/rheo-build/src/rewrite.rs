@@ -142,12 +142,15 @@ fn list_of_source(text: &str) -> Option<String> {
     let (verb, rest) = split_verb(text)?;
     let rest = strip_ci(rest, "a list of ")?;
     let rest = rest.trim();
-    let (noun, doc) = split_ci(rest, " of ").or_else(|| split_ci(rest, " in "))?;
-    let cue = source_cue(noun.trim())?;
-    Some(format!(
-        "{verb} an html list from the {cue} of {}",
-        doc.trim()
-    ))
+    let (noun, doc) = match split_ci(rest, " of ").or_else(|| split_ci(rest, " in ")) {
+        Some((noun, doc)) => (noun.trim(), Some(doc.trim())),
+        None => (rest, None),
+    };
+    let cue = source_cue(noun)?;
+    Some(match doc {
+        Some(doc) => format!("{verb} an html list from the {cue} of {doc}"),
+        None => format!("{verb} an html list from the {cue}"),
+    })
 }
 
 /// `make an ordered list of <items>` -> `make an html numbered list with
@@ -239,33 +242,38 @@ fn split_ci<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {
 
 fn is_source_phrase(source: &str) -> bool {
     let lower = source.trim().to_ascii_lowercase();
-    [
-        "pages ",
-        "page ",
-        "the pages ",
-        "the first page of ",
-        "the last page of ",
-        "section titles of ",
-        "the section titles of ",
-        "section headings of ",
-        "the section headings of ",
-        "chapter titles of ",
-        "the chapter titles of ",
-        "sections of ",
-        "the sections of ",
-        "chapters of ",
-        "the chapters of ",
-        "sections in ",
-        "the sections in ",
-        "chapters in ",
-        "the chapters in ",
-        "headings of ",
-        "the headings of ",
-        "headings in ",
-        "the headings in ",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
+    let lower = lower.strip_prefix("the ").unwrap_or(&lower);
+    if lower.starts_with("pages ") || lower.starts_with("page ") {
+        return true;
+    }
+    if lower == "first page"
+        || lower == "last page"
+        || lower.starts_with("first page of ")
+        || lower.starts_with("last page of ")
+    {
+        return true;
+    }
+    for cue in [
+        "section titles",
+        "section headings",
+        "chapter titles",
+        "chapter headings",
+        "chapters",
+        "sections",
+        "headings",
+    ] {
+        if lower == cue {
+            return true;
+        }
+        let Some(rest) = lower.strip_prefix(cue) else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        if rest.starts_with("of ") || rest.starts_with("in ") {
+            return true;
+        }
+    }
+    false
 }
 
 fn normalize_source(source: &str) -> String {
@@ -284,6 +292,10 @@ fn normalize_source(source: &str) -> String {
     }
     if let Some(doc) = strip_ci(source, "the first page of ") {
         return format!("page 1 of {}", doc.trim());
+    }
+    let trimmed = source.trim().to_ascii_lowercase();
+    if trimmed == "the first page" || trimmed == "first page" {
+        return "page 1".to_string();
     }
     if let Some(doc) = strip_ci(source, "the last page of ") {
         return format!("page 1 of {}", doc.trim());
@@ -388,13 +400,26 @@ mod tests {
             canonical("turn the first page of book.pdf into an html list").as_deref(),
             Some("make an html list from page 1 of book.pdf")
         );
+        assert_eq!(
+            canonical("turn the section titles into an html list").as_deref(),
+            Some("make an html list from the section titles")
+        );
+        assert_eq!(
+            canonical("write the section headings to outline.md").as_deref(),
+            Some("make markdown from the section headings in outline.md")
+        );
+        assert_eq!(
+            canonical("make a list of the chapters").as_deref(),
+            Some("make an html list from the section titles")
+        );
     }
 
     #[test]
-    fn refuses_ambiguous_or_unsourced_frames() {
+    fn refuses_ambiguous_frames() {
         assert_eq!(canonical("put the chapter titles in a bulleted list"), None);
-        assert_eq!(canonical("write the section headings to outline.md"), None);
-        assert_eq!(canonical("turn the section titles into an html list"), None);
-        assert_eq!(canonical("make a list of the chapters"), None);
+        assert_eq!(
+            canonical("turn pages 1-2 of book.pdf into frobnicate"),
+            None
+        );
     }
 }

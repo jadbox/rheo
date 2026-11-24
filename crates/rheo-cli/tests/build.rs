@@ -264,3 +264,73 @@ fn rewrites_ordinary_phrasing() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn scope_binds_one_document_and_explicit_source_wins() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("build-scope-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scope root");
+    fs::write(
+        dir.join("doc.txt"),
+        "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n",
+    )
+    .expect("doc");
+    fs::write(
+        dir.join("other.txt"),
+        "=== page 1 ===\nChapter 9 Other\nOther text.\n",
+    )
+    .expect("other");
+
+    let run = |args: &[&str]| {
+        Command::new(binary())
+            .args(args)
+            .arg("--root")
+            .arg(&dir)
+            .args(["--yes", "--no-verify"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("scope build")
+    };
+
+    let scoped = run(&[
+        "--document",
+        "doc.txt",
+        "-p",
+        "turn the section titles into an html list in outline.html",
+    ]);
+    let stdout = String::from_utf8_lossy(&scoped.stdout);
+    let stderr = String::from_utf8_lossy(&scoped.stderr);
+    assert_eq!(scoped.status.code(), Some(0), "{stdout}{stderr}");
+    let outline = fs::read_to_string(dir.join("outline.html")).expect("outline");
+    assert!(outline.contains("Chapter 1 First"), "{outline}");
+    assert!(outline.contains("Chapter 2 Second"), "{outline}");
+
+    let unscoped = run(&[
+        "-p",
+        "turn the section titles into an html list in missing.html",
+    ]);
+    let stderr = String::from_utf8_lossy(&unscoped.stderr);
+    assert_ne!(unscoped.status.code(), Some(0));
+    assert!(stderr.contains("needs a source document"), "{stderr}");
+    assert!(!dir.join("missing.html").exists());
+
+    let explicit = run(&[
+        "--document",
+        "other.txt",
+        "-p",
+        "make an html list from the section titles of doc.txt in explicit.html",
+    ]);
+    let stdout = String::from_utf8_lossy(&explicit.stdout);
+    let stderr = String::from_utf8_lossy(&explicit.stderr);
+    assert_eq!(explicit.status.code(), Some(0), "{stdout}{stderr}");
+    let explicit_html = fs::read_to_string(dir.join("explicit.html")).expect("explicit");
+    assert!(explicit_html.contains("Chapter 1 First"), "{explicit_html}");
+    assert!(
+        !explicit_html.contains("Chapter 9 Other"),
+        "{explicit_html}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

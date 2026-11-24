@@ -119,6 +119,8 @@ pub struct ActionContext<'a> {
     pub prompt: &'a str,
     pub root: &'a Path,
     pub pages: &'a [Page],
+    /// The one document explicitly in scope, when the client supplied it.
+    pub document: Option<&'a str>,
     pub help: &'a HelpLookup<'a>,
 }
 

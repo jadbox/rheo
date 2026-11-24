@@ -471,17 +471,24 @@ impl ClausePlanner for BuildPlanner<'_> {
         if !rheo_build::recognizes(clause) {
             return Claim::NotMine;
         }
-        let request = match rheo_build::parse_request(clause) {
+        let mut request = match rheo_build::parse_request(clause) {
             Ok(Some(request)) => request,
             Ok(None) => return Claim::NotMine,
             Err(error) => return Claim::Refuse(error),
         };
+        if request.source.needs_scope() {
+            let documents: Vec<String> =
+                self.ctx.document.map(str::to_string).into_iter().collect();
+            if let Err(error) = rheo_build::bind_scope(&mut request, &documents) {
+                return Claim::Refuse(error);
+            }
+        }
         let data = if request.source == rheo_build::SourceSpec::Literal {
             rheo_build::SourceData::default()
         } else {
             if self.ctx.pages.is_empty() {
                 return Claim::Refuse(
-                    "the source document was not loaded; name it in the prompt".to_string(),
+                    "the source document was not loaded; name it or pass --document".to_string(),
                 );
             }
             let text = self
@@ -500,9 +507,14 @@ impl ClausePlanner for BuildPlanner<'_> {
             Ok(rendered) => rendered,
             Err(error) => return Claim::Refuse(error),
         };
+        let source = build.source.clone();
+        let basis = build.basis;
         let step: Box<dyn StepKind> = match build.destination {
             Some(path) => {
-                let title = format!("build {}", path.display());
+                let title = match &source {
+                    Some(source) => format!("build {} from {source}", path.display()),
+                    None => format!("build {}", path.display()),
+                };
                 let previous = previous_content(self.ctx.root, &path);
                 Box::new(plugin_api::WriteStep {
                     title,
@@ -517,7 +529,16 @@ impl ClausePlanner for BuildPlanner<'_> {
                 })
             }
             None => {
-                let mut lines: Vec<String> = rendered.lines().map(str::to_string).collect();
+                let mut lines: Vec<String> = Vec::new();
+                if let Some(source) = &source {
+                    let basis = match basis {
+                        rheo_build::SourceBasis::Explicit => "explicit",
+                        rheo_build::SourceBasis::Scope => "scope",
+                        rheo_build::SourceBasis::None => "none",
+                    };
+                    lines.push(format!("source: {source} ({basis})"));
+                }
+                lines.extend(rendered.lines().map(str::to_string));
                 lines.push("note: constructed, not observed".to_string());
                 lines.push("add `in <file>` to write this artifact".to_string());
                 Box::new(plugin_api::ReportStep {
@@ -731,6 +752,7 @@ mod action_prompt_tests {
             prompt,
             root: Path::new("/tmp"),
             pages: &[],
+            document: None,
             help: &help,
         };
         let mut planner = AgentPlugin.planner(&ctx);

@@ -418,9 +418,11 @@ renderer, not a new prefix chain. Sources may be literals, page ranges, or
 detected section titles; `make/create/develop/return/produce/build/generate`
 are one verb set. Ordinary frames (`turn ... into ...`, `save ... as ...`,
 `write ... to ...`) are exact, anchored rewrites to the canonical sentence; the
-canonical grammar stays the authority and an unmatched frame refuses. `in
-<file>` produces a previewed `WriteStep`; an overwrite preview is a unified
-diff, so removed lines are visible. No destination
+canonical grammar stays the authority and an unmatched frame refuses. A source
+may name its document or inherit exactly one scoped document; the document is
+bound into the `Request` and named in the plan, and zero or more than one
+refuses. `in <file>` produces a previewed `WriteStep`; an overwrite preview is
+a unified diff, so removed lines are visible. No destination
 produces a `ReportStep` labelled `constructed, not observed`. The service
 returns the artifact without writing to its host. This is not a general English
 parser; unknown tags, identifiers, and sources refuse.

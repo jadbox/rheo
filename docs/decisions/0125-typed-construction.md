@@ -81,8 +81,8 @@ construction grammar, not general English. Unknown shape or tag refuses.
 | `rheo_build` unit tests | list, bullet points, Markdown list/table/heading, nested Rust function, source pages/sections, verbs, unknown tag |
 | `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write, overwrite diff preview, rewrite frame |
 | `rheo-serve` `rheo_build` tool | composed artifact, source pages, no write |
-| construction gold | 59 exact cases: artifact bytes or refusal |
-| phrasing diagnostic | 24/30 ordinary sentences; the six refusals are a missing document or an ambiguous target |
+| construction gold | 56 exact cases: artifact bytes or refusal |
+| phrasing diagnostic | 24/30 resolved, 3/30 need one scoped document, 3/30 refuse |
 | `cargo test --workspace` | 130 suites, 0 failures |
 | strict gate | exit 0 |
 | clippy | clean |
@@ -91,9 +91,9 @@ construction grammar, not general English. Unknown shape or tag refuses.
 
 - HTML, Markdown, and Rust profiles; JSON is next.
 - The phrasing diagnostic (`cargo run -p rheo-build --example phrasing`) is
-  24/30 on ordinary sentences; the refusals are a missing document or an
-  ambiguous target. Widening is a lexicon, not a parser; a frame that does not
-  match refuses rather than guesses.
+  24/30 resolved, 3/30 scope, 3/30 refused. Widening is a lexicon, not a parser;
+  a frame that does not match refuses rather than guesses. Source scope is
+  decided in `0126-construction-source-scope.md`.
 - The sentence grammar is deliberately small; a model proposer into the same
   `Goal` is the next step for broader phrasing, behind the same solver and
   validation.

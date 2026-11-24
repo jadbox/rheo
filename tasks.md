@@ -75,6 +75,17 @@ its authenticity is closed (`0084`): every answer row has a proof;
 **Falsifier:** a construct falls through to shell `printf`; a write escapes the
 root; an unknown tag renders; the service writes to its host.
 
+## P1.34 Construction source scope (`0126`)
+
+- [x] An explicit source wins; otherwise one `--document` / `document` binds the
+      unnamed source into the `Request`.
+- [x] Zero or more than one document refuses; the plan names the source and the
+      basis (`explicit` or `scope`).
+- [x] CLI and `rheo_build` service tests; phrasing 24/30 resolved, 3/30 scope,
+      3/30 refused; gold 56.
+- [x] Surface frozen: a new frame needs an exact gold case and an adversarial
+      refusal. Proposer deferred until the refusal cost is measured.
+
 ## P1.32 How-to proximity gate (`0124`)
 
 - [x] The how-to content fallback requires all query terms within a 12-token

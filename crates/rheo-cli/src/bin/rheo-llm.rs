@@ -1598,6 +1598,7 @@ Plugins:
 
 Options:
   -p <query>     answer a ground query; repeatable
+  --document <file>  the one document in scope for an unnamed construction source
   --as-of <span> answer at a discourse span
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output; ask emits status, reason, and rows

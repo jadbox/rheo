@@ -57,5 +57,5 @@ fn construction_gold_is_exact() {
             );
         }
     }
-    assert_eq!(count, 59, "construction gold case count");
+    assert_eq!(count, 56, "construction gold case count");
 }

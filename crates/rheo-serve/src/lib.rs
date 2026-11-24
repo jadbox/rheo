@@ -1201,13 +1201,22 @@ impl Server {
                     .get("prompt")
                     .and_then(Value::as_str)
                     .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
-                let request = rheo_build::parse_request(prompt)
+                let document = args.get("document").and_then(Value::as_str);
+                let mut request = rheo_build::parse_request(prompt)
                     .map_err(|error| (-32603, error))?
                     .ok_or_else(|| (-32602, "not a construction request".to_string()))?;
+                if request.source.needs_scope() {
+                    let documents: Vec<String> = document.map(str::to_string).into_iter().collect();
+                    rheo_build::bind_scope(&mut request, &documents)
+                        .map_err(|error| (-32602, error))?;
+                }
                 let data = match &request.source {
                     rheo_build::SourceSpec::Literal => rheo_build::SourceData::default(),
                     rheo_build::SourceSpec::Pages { path, .. }
                     | rheo_build::SourceSpec::Sections { path } => {
+                        let path = path
+                            .as_deref()
+                            .ok_or_else(|| (-32603, "the source needs a document".to_string()))?;
                         let document = self.host.document(path).map_err(|error| (-32603, error))?;
                         rheo_build::SourceData::from_text(&document.text)
                     }
@@ -1219,6 +1228,12 @@ impl Server {
                 Ok(json!({
                     "artifact": rendered,
                     "destination": build.destination.map(|path| path.display().to_string()),
+                    "source": build.source,
+                    "basis": match build.basis {
+                        rheo_build::SourceBasis::Explicit => "explicit",
+                        rheo_build::SourceBasis::Scope => "scope",
+                        rheo_build::SourceBasis::None => "none",
+                    },
                     "constructed": true,
                 }))
             }
@@ -1478,10 +1493,13 @@ fn tool_definitions() -> Value {
         },
         {
             "name": TOOL_BUILD,
-            "description": "Compose a typed artifact from one sentence. Returns the rendered artifact and an optional destination; writes nothing.",
+            "description": "Compose a typed artifact from one sentence. Returns the rendered artifact and an optional destination; writes nothing. A sentence that names a source kind but no document uses the one `document` argument.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"prompt": {"type":"string"}},
+                "properties": {
+                    "prompt": {"type":"string"},
+                    "document": {"type":"string", "description":"the one document in scope for an unnamed source"}
+                },
                 "required": ["prompt"]
             }
         },

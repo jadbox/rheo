@@ -456,6 +456,92 @@ fn build_tool_can_read_a_document_source() {
 }
 
 #[test]
+fn build_tool_binds_a_document_scope() {
+    let service = Service::start("build-scope");
+    wait_for_health(&service);
+    let root = service.state.parent().expect("root");
+    fs::write(
+        root.join("doc.txt"),
+        "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n",
+    )
+    .expect("doc");
+    let (status, build) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":42,"method":"tools/call",
+            "params":{"name":"rheo_build","arguments":{
+                "prompt":"turn the section titles into an html list",
+                "document":"doc.txt"
+            }}
+        })),
+    );
+    assert_eq!(status, 200);
+    let text = build["result"]["content"][0]["text"].as_str().unwrap();
+    let text: Value = serde_json::from_str(text).unwrap();
+    let artifact = text["artifact"].as_str().unwrap();
+    assert!(artifact.contains("Chapter 1 First"), "{artifact}");
+    assert!(artifact.contains("Chapter 2 Second"), "{artifact}");
+    assert_eq!(text["source"], "doc.txt");
+    assert_eq!(text["basis"], "scope");
+}
+
+#[test]
+fn build_tool_refuses_an_unnamed_source_without_a_document() {
+    let service = Service::start("build-scope-none");
+    wait_for_health(&service);
+    let (status, build) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":43,"method":"tools/call",
+            "params":{"name":"rheo_build","arguments":{
+                "prompt":"turn the section titles into an html list"
+            }}
+        })),
+    );
+    assert_eq!(status, 200);
+    let error = build["error"]["message"].as_str().unwrap_or_default();
+    assert!(error.contains("needs a source document"), "{build}");
+}
+
+#[test]
+fn build_tool_explicit_source_wins_over_scope() {
+    let service = Service::start("build-scope-explicit");
+    wait_for_health(&service);
+    let root = service.state.parent().expect("root");
+    fs::write(
+        root.join("doc.txt"),
+        "=== page 1 ===\nChapter 1 First\nAlpha text.\n",
+    )
+    .expect("doc");
+    fs::write(
+        root.join("other.txt"),
+        "=== page 1 ===\nChapter 9 Other\nOther text.\n",
+    )
+    .expect("other");
+    let (status, build) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":44,"method":"tools/call",
+            "params":{"name":"rheo_build","arguments":{
+                "prompt":"make an html list from the section titles of doc.txt",
+                "document":"other.txt"
+            }}
+        })),
+    );
+    assert_eq!(status, 200);
+    let text = build["result"]["content"][0]["text"].as_str().unwrap();
+    let text: Value = serde_json::from_str(text).unwrap();
+    let artifact = text["artifact"].as_str().unwrap();
+    assert!(artifact.contains("Chapter 1 First"), "{artifact}");
+    assert!(!artifact.contains("Chapter 9 Other"), "{artifact}");
+    assert_eq!(text["source"], "doc.txt");
+    assert_eq!(text["basis"], "explicit");
+}
+
+#[test]
 fn command_help_is_available_as_a_tool() {
     let service = Service::start("help");
     wait_for_health(&service);

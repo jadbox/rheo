@@ -50,9 +50,6 @@ first_page_html	turn the first page of source.txt into an html list	page1_html.t
 list_as_markdown	list cat, dog as markdown	md_catdog.txt	-
 put_numbered	put One, Two in a numbered list	ordered.txt	-
 refuse_ambiguous_put	put the chapter titles in a bulleted list	!refuse:not a construction request	-
-refuse_unsourced_write	write the section headings to outline.md	!refuse:not a construction request	-
-refuse_unsourced_save	save pages 14-26 as markdown in notes.md	!refuse:expected `pages A-B of <document>`	source.txt
-refuse_unsourced_turn	turn the section titles into an html list	!refuse:not a construction request	-
 refuse_unknown_target	turn pages 1-2 of source.txt into frobnicate	!refuse:not a construction request	source.txt
 refuse_empty_list	list the items as html	!refuse:not a construction request	-
 refuse_single_put	put just one in a bulleted list	!refuse:not a construction request	-

@@ -65,9 +65,8 @@ pub(crate) fn maybe_run_with_root(
         .canonicalize()
         .map_err(|error| format!("{}: {error}", root.display()))?;
 
-    if request.document.is_none()
-        && let Some(path) = rheo_build::source_path(&request.prompt)
-    {
+    // An explicit source in the sentence wins over the scoped document.
+    if let Some(path) = rheo_build::source_path(&request.prompt) {
         request.document = Some(path);
     }
     let document_path = request.document.as_deref().map(|path| {
@@ -111,10 +110,14 @@ pub(crate) fn maybe_run_with_root(
         .unwrap_or_default();
 
     let help = |cmd: &str, modifier: &str| registry.lookup_command_flags(cmd, modifier);
+    let document = document_path
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned());
     let ctx = ActionContext {
         prompt: &request.prompt,
         root: &root,
         pages: &pages,
+        document: document.as_deref(),
         help: &help,
     };
     let plan = match registry.plan_action(&ctx) {
@@ -205,6 +208,13 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                         .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
                         .clone(),
                 );
+                index += 2;
+            }
+            "--document" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--document` requires a file".to_string())?;
+                document = Some(value.clone());
                 index += 2;
             }
             "-p" | "--question" => {

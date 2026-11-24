@@ -40,17 +40,59 @@ pub enum Goal {
     Text,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceBasis {
+    None,
+    Explicit,
+    Scope,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceSpec {
     Literal,
     Pages {
-        path: String,
+        path: Option<String>,
         first: usize,
         last: usize,
     },
     Sections {
-        path: String,
+        path: Option<String>,
     },
+}
+
+impl SourceSpec {
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            SourceSpec::Pages { path, .. } | SourceSpec::Sections { path } => path.as_deref(),
+            SourceSpec::Literal => None,
+        }
+    }
+
+    /// True when the sentence names a source kind but not its document.
+    pub fn needs_scope(&self) -> bool {
+        matches!(
+            self,
+            SourceSpec::Pages { path: None, .. } | SourceSpec::Sections { path: None }
+        )
+    }
+
+    pub fn bind(&mut self, document: &str) {
+        match self {
+            SourceSpec::Pages { path, .. } | SourceSpec::Sections { path } => {
+                *path = Some(document.to_string());
+            }
+            SourceSpec::Literal => {}
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        match self {
+            SourceSpec::Literal => "a literal".to_string(),
+            SourceSpec::Pages { first, last, .. } if first == last => format!("page {first}"),
+            SourceSpec::Pages { first, last, .. } => format!("pages {first}-{last}"),
+            SourceSpec::Sections { .. } => "the section titles".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +100,29 @@ pub struct Request {
     pub source: SourceSpec,
     pub goal: Goal,
     pub destination: Option<PathBuf>,
+    pub basis: SourceBasis,
+}
+
+/// Bind an unnamed source to the one document explicitly in scope. Zero or more
+/// than one document refuses; an explicit source is never overridden.
+pub fn bind_scope(request: &mut Request, documents: &[String]) -> Result<(), String> {
+    if !request.source.needs_scope() {
+        return Ok(());
+    }
+    match documents {
+        [] => Err(format!(
+            "{} needs a source document; pass --document or name it in the prompt",
+            request.source.describe()
+        )),
+        [one] => {
+            request.source.bind(one);
+            Ok(())
+        }
+        _ => Err(format!(
+            "{} is ambiguous: more than one document is in scope; name one",
+            request.source.describe()
+        )),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +205,8 @@ pub enum Rust {
 pub struct Build {
     pub artifact: Artifact,
     pub destination: Option<PathBuf>,
+    pub source: Option<String>,
+    pub basis: SourceBasis,
 }
 
 pub fn recognizes(prompt: &str) -> bool {
@@ -170,6 +237,8 @@ pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
     Ok(Some(Build {
         artifact,
         destination: request.destination,
+        source: None,
+        basis: SourceBasis::None,
     }))
 }
 
@@ -190,24 +259,33 @@ fn parse_canonical(text: &str) -> Result<Option<Request>, String> {
     let (body, destination) = split_destination(text);
     if let Some((source, prefix)) = parse_source(&body)? {
         let goal = source_goal(prefix, &source)?;
+        let basis = if source.needs_scope() {
+            SourceBasis::Scope
+        } else {
+            SourceBasis::Explicit
+        };
         return Ok(Some(Request {
             source,
             goal,
             destination,
+            basis,
         }));
     }
     Ok(Some(Request {
         source: SourceSpec::Literal,
         goal: parse_goal(&body)?,
         destination,
+        basis: SourceBasis::None,
     }))
 }
 
 pub fn source_path(prompt: &str) -> Option<String> {
-    match parse_request(prompt).ok().flatten()?.source {
-        SourceSpec::Pages { path, .. } | SourceSpec::Sections { path } => Some(path),
-        SourceSpec::Literal => None,
-    }
+    parse_request(prompt)
+        .ok()
+        .flatten()?
+        .source
+        .path()
+        .map(str::to_string)
 }
 
 fn parse_goal(body: &str) -> Result<Goal, String> {
@@ -238,46 +316,55 @@ fn parse_source(body: &str) -> Result<Option<(SourceSpec, &str)>, String> {
     let source = source.trim();
 
     if let Some(rest) = strip_prefixes(source, &["pages ", "page "]) {
-        let (range, path) = rest
-            .split_once(" of ")
-            .ok_or_else(|| "expected `pages A-B of <document>`".to_string())?;
+        let (range, path) = match rest.split_once(" of ") {
+            Some((range, path)) => (range, Some(clean_source_path(path)?)),
+            None => (rest, None),
+        };
         let (first, last) = parse_range(range)?;
-        let path = path.trim().trim_matches('"');
-        if path.is_empty() {
-            return Err("the page source needs a document path".to_string());
-        }
-        return Ok(Some((
-            SourceSpec::Pages {
-                path: path.to_string(),
-                first,
-                last,
-            },
-            prefix,
-        )));
+        return Ok(Some((SourceSpec::Pages { path, first, last }, prefix)));
     }
-    for cue in [
-        "section titles of ",
-        "section headings of ",
-        "sections of ",
-        "chapter titles of ",
-        "chapter headings of ",
-        "chapters of ",
-        "headings of ",
-    ] {
-        if let Some(path) = source.strip_prefix(cue) {
-            let path = path.trim().trim_matches('"');
-            if path.is_empty() {
-                return Err("the section source needs a document path".to_string());
-            }
-            return Ok(Some((
-                SourceSpec::Sections {
-                    path: path.to_string(),
-                },
-                prefix,
-            )));
-        }
+    if let Some(path) = section_source(source) {
+        return Ok(Some((SourceSpec::Sections { path: path? }, prefix)));
     }
     Ok(None)
+}
+
+/// `section titles [of <doc>]`, `chapters [in <doc>]`, and their siblings.
+fn section_source(source: &str) -> Option<Result<Option<String>, String>> {
+    for cue in [
+        "section titles",
+        "section headings",
+        "chapter titles",
+        "chapter headings",
+        "chapters",
+        "sections",
+        "headings",
+    ] {
+        let Some(rest) = strip_prefixes(source, &[cue]) else {
+            continue;
+        };
+        let rest = rest.trim();
+        if rest.is_empty() {
+            return Some(Ok(None));
+        }
+        if let Some(doc) = rest
+            .strip_prefix("of ")
+            .or_else(|| rest.strip_prefix("in "))
+        {
+            return Some(clean_source_path(doc).map(Some));
+        }
+        return Some(Err(format!("expected `{cue} of <document>`")));
+    }
+    None
+}
+
+fn clean_source_path(path: &str) -> Result<String, String> {
+    let path = path.trim().trim_matches('"');
+    if path.is_empty() {
+        Err("the source needs a document path".to_string())
+    } else {
+        Ok(path.to_string())
+    }
 }
 
 fn parse_range(range: &str) -> Result<(usize, usize), String> {
@@ -332,6 +419,8 @@ fn source_goal(prefix: &str, source: &SourceSpec) -> Result<Goal, String> {
 }
 
 pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, String> {
+    let document = request.source.path().map(str::to_string);
+    let basis = request.basis;
     let artifact = match &request.source {
         SourceSpec::Literal => solve(request.goal)?,
         SourceSpec::Pages { first, last, .. } => {
@@ -393,6 +482,8 @@ pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, Str
     Ok(Build {
         artifact,
         destination: request.destination,
+        source: document,
+        basis,
     })
 }
 
@@ -1039,7 +1130,7 @@ mod tests {
         assert_eq!(
             request.source,
             SourceSpec::Pages {
-                path: "book.pdf".to_string(),
+                path: Some("book.pdf".to_string()),
                 first: 14,
                 last: 26
             }
@@ -1054,7 +1145,7 @@ mod tests {
         assert_eq!(
             request.source,
             SourceSpec::Sections {
-                path: "book.pdf".to_string()
+                path: Some("book.pdf".to_string())
             }
         );
         assert_eq!(
@@ -1078,6 +1169,63 @@ mod tests {
         let rendered = render(&build.artifact).unwrap();
         assert!(rendered.contains("First page"), "{rendered}");
         assert!(rendered.contains("Second page"), "{rendered}");
+    }
+
+    #[test]
+    fn bare_sources_parse_as_scope_requests() {
+        let request = parse_request("save pages 14-26 as markdown in notes.md")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            request.source,
+            SourceSpec::Pages {
+                path: None,
+                first: 14,
+                last: 26
+            }
+        ));
+        assert_eq!(request.basis, SourceBasis::Scope);
+        assert_eq!(request.destination, Some(PathBuf::from("notes.md")));
+
+        let request = parse_request("turn the section titles into an html list")
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.source, SourceSpec::Sections { path: None });
+        assert_eq!(request.basis, SourceBasis::Scope);
+    }
+
+    #[test]
+    fn scope_binds_one_document_and_refuses_zero_or_many() {
+        let mut request = parse_request("turn the section titles into an html list")
+            .unwrap()
+            .unwrap();
+        let error = bind_scope(&mut request, &[]).unwrap_err();
+        assert!(error.contains("needs a source document"), "{error}");
+        let error =
+            bind_scope(&mut request, &["a.pdf".to_string(), "b.pdf".to_string()]).unwrap_err();
+        assert!(error.contains("more than one"), "{error}");
+        bind_scope(&mut request, &["book.pdf".to_string()]).unwrap();
+        assert_eq!(request.source.path(), Some("book.pdf"));
+        assert_eq!(
+            request.source,
+            SourceSpec::Sections {
+                path: Some("book.pdf".to_string())
+            }
+        );
+    }
+
+    #[test]
+    fn explicit_source_wins_over_scope() {
+        let mut request = parse_request("make an html list from the section titles of book.pdf")
+            .unwrap()
+            .unwrap();
+        bind_scope(
+            &mut request,
+            &["other.pdf".to_string(), "third.pdf".to_string()],
+        )
+        .unwrap();
+        assert_eq!(request.source.path(), Some("book.pdf"));
+        assert_eq!(request.basis, SourceBasis::Explicit);
     }
 
     #[test]

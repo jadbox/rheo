@@ -41,20 +41,25 @@ const PROMPTS: &[&str] = &[
 ];
 
 fn main() {
-    let mut accepted = 0usize;
+    let mut resolved = 0usize;
+    let mut scoped = 0usize;
     for prompt in PROMPTS {
         match rheo_build::parse_request(prompt) {
+            Ok(Some(request)) if request.source.needs_scope() => {
+                scoped += 1;
+                println!("SCOPE   {prompt}\n        needs one document in scope");
+            }
             Ok(Some(_)) => {
-                accepted += 1;
-                println!("ACCEPT  {prompt}");
+                resolved += 1;
+                println!("RESOLVED {prompt}");
             }
             Ok(None) => println!("REFUSE  {prompt}\n        not a construction request"),
             Err(error) => println!("REFUSE  {prompt}\n        {error}"),
         }
     }
+    let total = PROMPTS.len();
     println!(
-        "\naccepted {accepted}/{} ({:.0}%)",
-        PROMPTS.len(),
-        accepted as f64 / PROMPTS.len() as f64 * 100.0
+        "\nresolved {resolved}/{total}, scope {scoped}/{total}, refused {}/{total}",
+        total - resolved - scoped
     );
 }
