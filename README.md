@@ -1,19 +1,36 @@
-# rheo-llm — exact, cited answers over a document
+# rheo-llm
 
-One complex, one ledger. A fact is a distinction; a rule is its flux; a query is
-an observer idempotent; a proof is the shadow it casts.
+**Exact, cited answers over a document — with no model in the answer path.**
+
+> One complex, one ledger. A fact is a distinction; a rule is its flux; a
+> query is an observer idempotent; a proof is the shadow it casts.
 
 `rheo-llm` reads a PDF or text, builds a document-local ledger of entities,
-events, roles, claims, and spans, and answers a question with **cited rows** or
-`Unknown`. No generated paragraph, no learned weights in the answer path.
+events, roles, claims, and spans, and answers with **cited rows** or `Unknown`.
+Every admitted fact carries a source span, every inference is labelled, and a
+wrong answer can be traced to the sentence that produced it.
 
-## What it is
+```text
+$ ./rheo-llm ask children-of-dune.pdf "who was possessed?"
+question: who was possessed?
+plan: possession events (document: children-of-dune.pdf; scope: through p191 (scope s63))
 
-Use it when an answer has to be defended. Every admitted fact carries a source
-span, every inference is labelled, and a wrong answer can be traced to the
-sentence that produced it.
+possession events (source-attested; role: patient):
+  - Alia — p79 — scope s24 (order 24) — "possessed by that cahueit of evil, the Baron Vladimir Harkonnen" [agent=Baron Harkonnen, patient=Alia]
 
-| System | What it gives | Where this differs |
+caveats:
+  - `possession events` coverage is the admitted subset; absence is not evidence of absence.
+```
+
+No generated paragraph, no learned weights, no guess. The answer is a set of rows
+you can defend.
+
+## Why it exists
+
+Use it when an answer has to be defended. The interesting part is not that it
+answers — it is what it refuses to claim.
+
+| System | What it gives | Where `rheo-llm` differs |
 | --- | --- | --- |
 | LLM | fluent text from learned weights | no token prediction in the answer path; rows plus a proof; unknown abstains |
 | NLP pipeline | segmentation, NER, parses | NLP may propose; a deterministic gate admits only source-attested facts |
@@ -25,8 +42,21 @@ The engine is `rheo-reason`; `rheo-llm` is the interface and translator. The
 translator is measured separately and maps surface text to `.rhl` only through an
 explicit lexicon.
 
-**Status:** v0.1. Measured gates, limits, and deferred work live in
-[`tasks.md`](./tasks.md); the design is [`docs/whitepaper.md`](./docs/whitepaper.md).
+## Highlights
+
+- **Every clause has a span.** A clause without one is refused.
+- **Tiers are explicit.** `Observed`, `Inferred`, `Predicted`, `Hypothesized`,
+  `Hypothetical`. Observation never upgrades; inference is labelled.
+- **State change is an interval**, not a contradiction. `--as-of` decides the
+  state.
+- **A certificate is checked, not trusted.** `.rheom` carries the closure and its
+  hashes; `check` verifies every step, support, tier, interval, and root without
+  re-running it.
+- **Every answer row has a proof.** `ask --cert` writes a `reader 1` certificate;
+  `check-reader --text` verifies the page, quote, and role entity. `--rebuild`
+  re-derives the facts, so a resealed role swap fails.
+- **Unknown abstains.** No attested fact is `unknown` — never a zero, never a
+  guess, always with a hint at what the ledger does hold.
 
 ## Quick start
 
@@ -45,30 +75,15 @@ above the binary.
 ```bash
 scripts/install.sh                  # ~/.local/bin
 scripts/install.sh --prefix /usr/local
+
+export RHEO_LEXICONS=$PWD/training/lexicons
+export RHEO_PDF_SCRIPT=$PWD/scripts/pdf-to-text.sh
 ```
 
 `cargo install` puts `rheo-llm` and `rheo-read` in the prefix, and `rheo` is
-linked to `rheo-llm`, so one binary and one name. The lexicons and the PDF script
-stay in the checkout and are reported:
+linked to `rheo-llm`, so one binary and one name.
 
-```bash
-export RHEO_LEXICONS=/path/to/rheo-llm/training/lexicons
-export RHEO_PDF_SCRIPT=/path/to/rheo-llm/scripts/pdf-to-text.sh
-```
-
-### A cited answer
-
-```text
-$ ./rheo-llm ask children-of-dune.pdf "who was possessed?"
-question: who was possessed?
-plan: possession events (document: children-of-dune.pdf; scope: through p191 (scope s63))
-
-possession events (source-attested; role: patient):
-  - Alia — p79 — scope s24 (order 24) — "possessed by that cahueit of evil, the Baron Vladimir Harkonnen" [agent=Baron Harkonnen, patient=Alia]
-
-caveats:
-  - `possession events` coverage is the admitted subset; absence is not evidence of absence.
-```
+## What an answer looks like
 
 ### A count, and a threshold
 
@@ -198,7 +213,6 @@ solved (maximize): facing boards = 3
   - facing boards = 37 inches — p72 — "Then, as we must add 1^ inches for each tenon, two of the boards will be 37 inches long and two of them 31 inches long."
   certificate: ...
 note: solved, not observed
-
 ```
 
 Calculation is exact `BigRational`; `12% of 80` is `9.6`, not a float. The
@@ -212,8 +226,8 @@ intervals. The file-based `solve`/`make`/`study` commands that lived in the old
 
 ## What it will not do
 
-- **Retrieval.** “Where does it say X” has no default path; BM25/BFS lost the R4.1
-  measurement and remain lab controls.
+- **Retrieval.** “Where does it say X” has no default path; BM25/BFS lost the
+  R4.1 measurement and remain lab controls.
 - **Summaries.** No generated prose. A claim is a row with a span.
 - **Guess.** An unmapped term refuses; an unsupported shape refuses with a hint.
 - **Merge a short name.** `Gurney` is a near miss for `Gurney Halleck`; the
@@ -223,20 +237,14 @@ intervals. The file-based `solve`/`make`/`study` commands that lived in the old
   antecedent is a separate model decision.
 - **Represent joint agency.** A coordinated subject is checked separately, not
   upgraded to one joint event.
-- **Claim general prose coverage.** Three golds are measured, not a proof: the
-  held-out 46 is **46/46 (1.00)** (31/46 before the hyphen normalization and
-  P1.4; `0088`, `0090`, `0094`) and the blind Rust definition gold is **20/20**
-  (`0093`, `0094`). The checked `--what-if` surface is in (`0095`). `rheo-math` adds exact rational
-calculation and a pure-Rust MILP layer (`good_lp` + `microlp`, MIT/Apache-2.0);
-`plugin-calc` computes arithmetic exactly and `plugin-lp` solves prompt-level
-LP (`0096`, `0097`). The open
-  work is a fourth unseen document, then an opt-in UD parser only if a syntax
-  residual appears. See
-  [`0086`](./docs/decisions/0086-heldout-generalization.md).
+- **Claim general prose coverage.** Three golds are measured, not a proof (see
+  [Testing](#testing)); the open work is a fourth unseen document, then an
+  opt-in UD parser only if a syntax residual appears
+  ([`0086`](./docs/decisions/0086-heldout-generalization.md)).
 
 Those are boundaries, not gaps to be filled by a fluent model.
 
-## Two-tier structure (planned)
+### Planned: an opt-in two-tier proposer
 
 The deterministic path is the default. A full install
 (`scripts/install.sh --with-parser`) can add a pinned UD sidecar; the command
@@ -246,9 +254,8 @@ the deterministic path. The model proposes structure; the exact gate admits
 only source-attested facts, and the reader certificate records the parser hash.
 The base install stays model-free. UDPipe 1 is the first candidate (C++/Rust,
 CoNLL-U, 70+ languages, no ONNX); its English UD 2.5 model is ~15 MB and
-**CC BY-NC-SA 4.0**, downloaded on install, never committed. UDPipe 2 is the
-accuracy opt-in (tens of MB per language; the full archive is 8.82 GB).
-Multilingual is planned, not implemented. See
+**CC BY-NC-SA 4.0**, downloaded on install, never committed. Multilingual is
+planned, not implemented. See
 [`2026-11-22-two-tier-proposer.md`](./docs/brainstorming/2026-11-22-two-tier-proposer.md).
 
 ## The fragment
@@ -281,22 +288,8 @@ aggregates, and negative heads are refused. Aliases merge ground terms only.
 
 The shape is Datalog, not Prolog: bottom-up closure, a proof DAG, no search.
 `Prolog` is an oracle, `egg` is a lab experiment, and `rheo-algebra` is the one
-geometric algebra. See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md).
-
-## Guarantees
-
-- **Every clause has a span.** A clause without one is refused.
-- **Tiers are explicit.** `Observed`, `Inferred`, `Predicted`, `Hypothesized`,
-  `Hypothetical`. Observation never upgrades; inference is labelled.
-- **State change is an interval**, not a contradiction. `--as-of` decides the
-  state.
-- **A certificate is checked, not trusted.** `.rheom` carries the closure and its
-  hashes; `check` verifies every step, support, tier, interval, and root without
-  re-running it.
-- **Every answer row has a proof.** `ask --cert` writes a `reader 1`
-  certificate; `check-reader --text` verifies the page, quote, and role entity.
-  `--rebuild` re-derives the profile or reader facts, so a resealed role swap
-  fails.
+geometric algebra.
+See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and-tooling.md).
 
 ## CLI
 
@@ -408,12 +401,11 @@ returns that section's quoted lines and page, then the prose reader. Tools are
 `rheo_query`, `rheo_check`, `rheo_read_resource`, `rheo_list_resources`,
 `rheo_help`, `rheo_build`, and `rheo_plan`; help returns attested flags, build
 returns a constructed artifact without host writes, and plan returns commands
-only. Workspace and global-library
-resources are exposed (`--no-library` disables the library, which is on by
-default); uploaded text/Markdown/PDF files become resources, an uploaded `.rhl`
-can supply the program, and a plain question can use a declared Perplexity
-tool. No local model, no action execution, no edit
-application.
+only. Workspace and global-library resources are exposed (`--no-library`
+disables the library, which is on by default); uploaded text/Markdown/PDF files
+become resources, an uploaded `.rhl` can supply the program, and a plain
+question can use a declared Perplexity tool. No local model, no action
+execution, no edit application.
 
 `--suggest` never invents facts: every suggested query is verified against the
 ledger (`basis: src:p…`), and any template instantiation labels unattested user
@@ -448,29 +440,20 @@ the question refuses. Chapters and sections come from standalone headings; a
 document without them refuses the scope rather than guessing a range. Event
 kinds are declared, not borrowed from a verb inventory: a question about an
 undeclared kind refuses and names the attested ones. A document can extend the
-set with `RHEO_KINDS=summarize,entail,…`. A
-comparison is a set difference of the attested claims, not a judgement that two
-phrases mean the same thing.
+set with `RHEO_KINDS=summarize,entail,…`. A comparison is a set difference of
+the attested claims, not a judgement that two phrases mean the same thing.
 
 `--json` puts evidence in fields, not prose: `status`, `reason`, and `rows` of
 `{page, quote, id, proof}`. `rows` is empty unless the status is `answer`, so an
 agent cannot read a refusal as an answer. `answer` remains as the human
-transcript. Exit codes: `0` proven, `1` unknown or refused, `2`
-contradiction, `3` error. The engine CLI and `ask` are documented in
+transcript. Exit codes: `0` proven, `1` unknown or refused, `2` contradiction,
+`3` error. The engine CLI and `ask` are documented in
 [`docs/decisions/0058-cli.md`](./docs/decisions/0058-cli.md) and
 [`docs/decisions/0067-daily-path.md`](./docs/decisions/0067-daily-path.md).
 
 `pdf` delegates to [`scripts/pdf-to-text.sh`](./scripts/pdf-to-text.sh). A text
 layer uses poppler; a scan is OCR'd at 300 dpi with per-page progress, and a
 whitespace-only run fails rather than writing an empty document.
-
-The agent is the default `agent` plugin in `rheo`: it plans a numbered
-sequence of bash commands, asks for approval, executes in a sandbox, and
-verifies the effects.
-
-```bash
-./rheo -p 'create a folder called test and create a file named hello.txt with the text "world"'
-```
 
 `rheo-read` is the offline candidate reader: WordNet/VerbNet cues, pattern
 parses, and review into a profile. It proposes; the exact gate admits. See
@@ -546,21 +529,61 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The current suite is **447 tests**; the reader golds are
-a 48-row role gold (patient 0.98, exact 0.96), a 30-prompt Dune clause gold
-(30/30 exact), a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46,
-1.00**, 31/46 before the hyphen normalization and P1.4; see [`0088`](./docs/decisions/0088-definition-selector-attempt.md), [`0090`](./docs/decisions/0090-no-replacement-definition.md), and [`0094`](./docs/decisions/0094-field-report.md)),
-and a consensus gold where 3 ambiguous prompts abstain and 4 controls answer
+Every gate is measured. The suite is **620 tests across 136 test binaries**, all
+green under the strict gate. The reader golds are a 48-row role gold (patient
+0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
+a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
+the hyphen normalization and P1.4 —
+[`0088`](./docs/decisions/0088-definition-selector-attempt.md),
+[`0090`](./docs/decisions/0090-no-replacement-definition.md),
+[`0094`](./docs/decisions/0094-field-report.md)), and a consensus gold where 3
+ambiguous prompts abstain and 4 controls answer
 ([`0087`](./docs/decisions/0087-consensus-question-form.md)); a count or a first
 page compares event sets, and a yes/no or comparison refuses a kind tie
 ([`0092`](./docs/decisions/0092-event-set-consensus.md)). A 20-prompt blind
 Rust definition gold is **20/20 (1.00)**, 0 false after the sentence-boundary,
 predicate, and field rules ([`0093`](./docs/decisions/0093-definition-sentence-boundary.md),
 [`0094`](./docs/decisions/0094-field-report.md); 16/20 after the additive claim,
-7/20 before it, `0089`). Every gold test
-skips when its corpus is absent, so a gate run uses the strict form. The corpus,
-the tiers, and each gold are in [`docs/testing.md`](./docs/testing.md); the
-recorded numbers are in [`tasks.md`](./tasks.md).
+7/20 before it, `0089`). Every gold test skips when its corpus is absent, so a
+gate run uses the strict form. The corpus, the tiers, and each gold are in
+[`docs/testing.md`](./docs/testing.md); the recorded numbers are in
+[`tasks.md`](./tasks.md).
+
+## Local development
+
+```bash
+cargo build                                   # the whole workspace (default-members)
+cargo test                                    # quick loop; live LSP tests skip
+RHEO_REQUIRE_INPUTS=1 cargo test --workspace  # the gate: a missing corpus fails
+RHEO_LIVE_TESTS=1 cargo test -p plugin-lsp    # run the live LSP suites (rust-analyzer/gopls/tsserver)
+```
+
+The local service (`rheo serve`) holds its binary from launch, so it must be
+**restarted after a rebuild**. Two ways:
+
+```bash
+cargo serve          # rebuild the CLI, then stop + start the service
+bacon serve          # watch, rebuild, and restart only after a successful build
+```
+
+`cargo serve` is a cargo alias in [`.cargo/config.toml`](./.cargo/config.toml)
+that runs `serve restart --reader books`. `serve restart` stops the recorded
+service and starts it with the same flags.
+
+For a hands-off loop, [bacon](https://dystroy.org/bacon/) watches the workspace
+and re-runs the build on save. [`bacon.toml`](./bacon.toml) defines a `serve`
+job that builds and restarts only when the build succeeds:
+
+```bash
+paru -S bacon        # or: cargo install --locked bacon
+bacon                # watch; rebuild and restart on success
+bacon --headless     # one build + restart, no TUI (CI / smoke)
+```
+
+The service defaults to `127.0.0.1:8787` with the global library enabled; add
+`--reader books` to answer prose prompts through the document reader. See
+`rheo-llm serve --help`. The root `rheo-llm` and `rheo` wrappers run the CLI
+from the checkout (`RHEO_LLM_RELEASE=1` for a release build).
 
 ## License
 
