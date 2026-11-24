@@ -442,6 +442,13 @@ unindexed member makes the fold `Unknown`. The hard bounds are 10,000 members
 and 512 MiB; above either the scope refuses rather than truncating. Measured at
 1,000 synthetic documents, warm p95 is 188 ms and peak RSS is 27.5 MB.
 
+A document-level consistency question answers from explicit attested claims:
+`X is Y` against `X is not Y`, or `X <verb> Y` against `X did not <verb> Y`.
+The result cites both pages and quotes; a state change is not a contradiction,
+and a document with no formalizable claims is `Unknown`, not “logical”. A `yes`
+means “no explicit contradiction in the checked claims”, never a proof of global
+consistency.
+
 The reader ledger is already ground atoms (`event`, `event_kind`,
 `event_role`, ...). A branch bridge parses that program, retracts one ground
 atom in a `BranchDelta`, and answers a ground query on the base and the branch.

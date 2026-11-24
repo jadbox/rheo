@@ -13,8 +13,8 @@ pub mod suggest;
 pub mod whatif;
 
 pub use reply::{
-    Definition, EntityRow, EntityView, Evidence, Group, Optimization, Reply, Row, Scope, Value,
-    Verdict, Witness,
+    ConsistencyKind, Definition, EntityRow, EntityView, Evidence, Group, Inconsistency,
+    Optimization, Reply, Row, Scope, Value, Verdict, Witness,
 };
 pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
@@ -205,6 +205,9 @@ pub fn reply_with_plugins(
     }
     let lower = text.to_lowercase();
     let field = document.map(|document| crate::field::FieldReport::build(index, graph, document));
+    if let Some(kind) = consistency_question(&lower) {
+        return consistency(question, document, &answer_scope, wordnet, kind);
+    }
     if refers_to_the_document(&lower) {
         return Ok(Reply::unknown(
             question,
@@ -1050,6 +1053,212 @@ fn strip_whole_document_cue(text: &str) -> String {
         }
     }
     out
+}
+
+/// A document-level consistency question. The shapes are explicit; this is not
+/// a general “does this sound logical” classifier.
+fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
+    let text = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    let document_level = [
+        "this document",
+        "this doc",
+        "the document",
+        "this book",
+        "the book",
+        "this text",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
+        || text.starts_with("is this ")
+        || text.starts_with("is the ");
+    if text.contains("illogical") && document_level {
+        return Some(ConsistencyKind::Illogical);
+    }
+    if text.contains("logical inconsistencies")
+        || text.contains("logical contradictions")
+        || text.contains("inconsistencies in this")
+        || text.contains("contradictions in this")
+        || text.contains("what is inconsistent")
+        || text.contains("does this document contain a contradiction")
+        || text.contains("are there any contradictions")
+        || text.contains("are there contradictions")
+    {
+        return Some(ConsistencyKind::List);
+    }
+    if text.starts_with("is this document logical")
+        || text.starts_with("is this doc logical")
+        || text.starts_with("is the document logical")
+        || text.starts_with("is this book logical")
+        || text.starts_with("is this logical")
+        || text.starts_with("is the document consistent")
+        || text.starts_with("is this document consistent")
+    {
+        return Some(ConsistencyKind::Logical);
+    }
+    None
+}
+
+/// Explicit positive/negative claims, cited. A state change is not a
+/// contradiction; silence is not a proof of global consistency.
+fn consistency(
+    question: &str,
+    document: Option<&str>,
+    scope: &Scope,
+    wordnet: &WordNet,
+    kind: ConsistencyKind,
+) -> Result<Reply, String> {
+    let Some(document) = document else {
+        return Ok(
+            Reply::unknown(question, "consistency needs the document text").at(scope.clone()),
+        );
+    };
+    let mut verbs = wordnet.verb_forms().clone();
+    for lemma in wordnet.verb_lemmas() {
+        for form in crate::cues::forms(lemma) {
+            verbs.insert(form);
+        }
+    }
+    type ClaimKey = (String, String, String);
+    type ClaimRow = (bool, usize, String);
+    let parses = crate::patterns::parse_text(document, &verbs);
+    let mut claims: BTreeMap<ClaimKey, Vec<ClaimRow>> = BTreeMap::new();
+    for parse in parses {
+        if parse.page < scope.start || parse.page > scope.end {
+            continue;
+        }
+        if !parse.negative
+            && !matches!(
+                parse.pattern.as_str(),
+                "definition" | "relation_active" | "relation_passive" | "relation_reported"
+            )
+        {
+            continue;
+        }
+        let key = claim_key(&parse.subject, &parse.verb, &parse.object, wordnet);
+        claims
+            .entry(key)
+            .or_default()
+            .push((!parse.negative, parse.page, parse.sentence));
+    }
+    // `X is not Y` keeps `is` before the negation; the relation parser does not
+    // see it as a negative relation, so scan the copula directly.
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            if let Some((subject, object, negative)) = copula_claim(&sentence) {
+                let key = claim_key(&subject, "is", &object, wordnet);
+                claims
+                    .entry(key)
+                    .or_default()
+                    .push((!negative, page.number, sentence));
+            }
+        }
+    }
+    let checked = claims.len();
+    let mut pairs = Vec::new();
+    for rows in claims.values() {
+        let positive = rows.iter().find(|(polarity, _, _)| *polarity);
+        let negative = rows.iter().find(|(polarity, _, _)| !*polarity);
+        if let (Some((_, page, sentence)), Some((_, negative_page, negative_sentence))) =
+            (positive, negative)
+        {
+            pairs.push(Inconsistency {
+                positive: source_evidence(*page, sentence),
+                negative: source_evidence(*negative_page, negative_sentence),
+            });
+        }
+    }
+    if checked == 0 {
+        return Ok(Reply::unknown(
+            question,
+            "no formalizable claims to compare; a document with no claims is not called logical",
+        )
+        .at(scope.clone()));
+    }
+    let pair_count = pairs.len();
+    let mut reply = Reply::new(
+        question,
+        Verdict::Consistency {
+            checked,
+            kind,
+            pairs,
+        },
+    );
+    if pair_count == 0 {
+        reply.notes.push(
+            "no explicit positive/negative pair; state changes and multiple senses are not contradictions"
+                .to_string(),
+        );
+        reply.notes.push(
+            "this is a check of the attested claims, not a proof of global consistency".to_string(),
+        );
+    } else {
+        reply
+            .notes
+            .push(format!("{pair_count} explicit positive/negative pair(s)"));
+    }
+    Ok(reply.at(scope.clone()))
+}
+
+fn source_evidence(page: usize, sentence: &str) -> Evidence {
+    let proof = rheo_reason::reader_cert::source_proof(page, sentence);
+    Evidence {
+        page,
+        quote: sentence.to_string(),
+        id: Some(proof.clone()),
+        proof: Some(proof),
+    }
+}
+
+fn claim_key(
+    subject: &str,
+    verb: &str,
+    object: &str,
+    wordnet: &WordNet,
+) -> (String, String, String) {
+    let verb = if matches!(
+        verb.to_ascii_lowercase().as_str(),
+        "is" | "are" | "was" | "were" | "be" | "been" | "being"
+    ) {
+        "be".to_string()
+    } else {
+        let lemma = wordnet.inflected_lemma(&verb.to_ascii_lowercase());
+        if lemma.is_empty() {
+            verb.to_ascii_lowercase()
+        } else {
+            lemma
+        }
+    };
+    (normalize_claim(subject), verb, normalize_claim(object))
+}
+
+fn normalize_claim(text: &str) -> String {
+    let mut text = text.trim().to_ascii_lowercase();
+    for article in ["the ", "a ", "an "] {
+        if let Some(rest) = text.strip_prefix(article) {
+            text = rest.to_string();
+            break;
+        }
+    }
+    crate::index::normalize(&text)
+}
+
+fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
+    let tokens = crate::reader::tokenize(sentence);
+    let copula = tokens
+        .iter()
+        .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))?;
+    let next = tokens.get(copula + 1)?;
+    let negative = matches!(next.as_str(), "not" | "never");
+    let object_start = if negative { copula + 2 } else { copula + 1 };
+    let subject = tokens[..copula].join(" ");
+    let object = tokens.get(object_start..)?.join(" ");
+    if subject.trim().is_empty() || object.trim().is_empty() {
+        return None;
+    }
+    Some((subject, object, negative))
 }
 
 fn refers_to_the_document(lower: &str) -> bool {

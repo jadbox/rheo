@@ -199,6 +199,10 @@ impl Reply {
                 id: Some(source_proof(*page, sentence)),
                 proof: Some(source_proof(*page, sentence)),
             }],
+            Verdict::Consistency { pairs, .. } => pairs
+                .iter()
+                .flat_map(|pair| [pair.positive.clone(), pair.negative.clone()])
+                .collect(),
             Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
         }
     }
@@ -242,6 +246,24 @@ impl Reply {
             _ => None,
         }
     }
+}
+
+/// The polarity of a document-level consistency question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsistencyKind {
+    /// `Is this document logical?`
+    Logical,
+    /// `Is this document illogical?`
+    Illogical,
+    /// `What logical inconsistencies are in this?`
+    List,
+}
+
+/// One explicit positive/negative claim pair.
+#[derive(Debug, Clone)]
+pub struct Inconsistency {
+    pub positive: Evidence,
+    pub negative: Evidence,
 }
 
 pub enum Verdict {
@@ -312,6 +334,12 @@ pub enum Verdict {
         count: usize,
         groups: Vec<Group>,
         tie: bool,
+    },
+    /// Document-level consistency: explicit positive/negative pairs.
+    Consistency {
+        checked: usize,
+        kind: ConsistencyKind,
+        pairs: Vec<Inconsistency>,
     },
     /// No answer, with the reason.
     Unknown(String),
@@ -717,6 +745,45 @@ impl fmt::Display for Verdict {
                 }
                 if *tie {
                     writeln!(formatter, "ties: reported, not broken")?;
+                }
+                Ok(())
+            }
+            Verdict::Consistency {
+                checked,
+                kind,
+                pairs,
+            } => {
+                let count = pairs.len();
+                let lead = match (kind, count) {
+                    (ConsistencyKind::Logical, 0) => {
+                        format!("yes: no explicit contradiction in {checked} attested claims")
+                    }
+                    (ConsistencyKind::Logical, _) => {
+                        format!("no: {count} inconsistency(ies) in {checked} attested claims")
+                    }
+                    (ConsistencyKind::Illogical, 0) => {
+                        format!("no: no explicit contradiction in {checked} attested claims")
+                    }
+                    (ConsistencyKind::Illogical, _) => {
+                        format!("yes: {count} inconsistency(ies) in {checked} attested claims")
+                    }
+                    (ConsistencyKind::List, 0) => {
+                        format!("none: no explicit contradiction in {checked} attested claims")
+                    }
+                    (ConsistencyKind::List, _) => {
+                        format!("{count} inconsistency(ies) in {checked} attested claims")
+                    }
+                };
+                writeln!(formatter, "{lead}")?;
+                for pair in pairs {
+                    writeln!(
+                        formatter,
+                        "  - p{} \"{}\" contradicts p{} \"{}\"",
+                        pair.positive.page,
+                        pair.positive.quote,
+                        pair.negative.page,
+                        pair.negative.quote
+                    )?;
                 }
                 Ok(())
             }
