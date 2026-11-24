@@ -17,6 +17,9 @@ const DOUBLE_MARRIAGE: &str =
 const NO_RULE_TIMELINE: &str = "=== page 1 ===\nThe server started in 2020.\n\x0C=== page 2 ===\nThe server stopped in 2019.\n";
 const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\n\x0C=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n";
 const BOB_STATUS: &str = "=== page 1 ===\nBob never had a job.\nBob worked at the coal mine.\n";
+const KILL_AGENT: &str = "=== page 1 ===\nBob killed Mary in 1995.\n\x0C=== page 2 ===\nBob was married in 1999.\n";
+const KILL_PATIENT: &str =
+    "=== page 1 ===\nMary was killed by Bob in 1995.\n\x0C=== page 2 ===\nMary was married in 1999.\n";
 
 fn wordnet_dir() -> Option<PathBuf> {
     let path =
@@ -155,4 +158,30 @@ fn a_negated_status_conflicts_with_an_affirmed_status() {
     assert!(text.contains("no: 1 inconsistency"), "{text}");
     assert!(text.contains("Bob worked at the coal mine."), "{text}");
     assert!(text.contains("Bob never had a job."), "{text}");
+}
+
+#[test]
+fn a_transitive_verb_does_not_project_onto_its_agent() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    // `Bob killed Mary` makes Mary dead, not Bob: a later Bob-marriage is not
+    // a conflict.
+    let text = reply(KILL_AGENT, "is this document logical?").expect("kill agent");
+    assert!(text.contains("yes: no explicit contradiction"), "{text}");
+}
+
+#[test]
+fn a_passive_projects_the_result_onto_the_patient() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    // `Mary was killed` makes Mary the undergoer: a later Mary-marriage is a
+    // conflict.
+    let text = reply(KILL_PATIENT, "is this document logical?").expect("kill patient");
+    assert!(text.contains("no: 1 inconsistency"), "{text}");
+    assert!(text.contains("ends alive"), "{text}");
+    assert!(text.contains("requires alive"), "{text}");
 }

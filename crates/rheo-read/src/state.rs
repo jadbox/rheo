@@ -3,9 +3,9 @@
 //!
 //! The engine knows states, polarity, antonymy, and time. It never knows what
 //! "die", "marry", or "work" mean: those facts live here as data, not as a
-//! branch in the consistency engine. The result state of a predicate is its
-//! participle when that is a reversible adjective, and an explicit entry only
-//! for suppletive or phrasal forms.
+//! branch in the consistency engine. A result state is its participle when that
+//! is a reversible adjective, and an explicit entry only for suppletive or
+//! phrasal forms.
 
 use crate::wordnet::WordNet;
 
@@ -15,9 +15,23 @@ pub const EXISTENCE: &str = "alive";
 /// The terminal state: once entered, existence ends and cannot restart.
 pub const TERMINAL: &str = "dead";
 
+pub fn is_terminal(state: &str) -> bool {
+    state == TERMINAL
+}
+
+/// Who the result state belongs to. An event whose result lands on the *object*
+/// (`Bob killed Mary` → Mary is dead) is never projected onto the subject; a
+/// passive (`Mary was killed`) or an intransitive (`Mary died`) makes the
+/// subject the undergoer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Subject,
+    Object,
+}
+
 pub struct Projection {
     pub state: String,
-    pub terminal: bool,
+    pub role: Role,
 }
 
 /// Project a predicate (inflected verb + object head) to its result state.
@@ -26,33 +40,38 @@ pub fn project(verb: &str, object: &str, wordnet: &WordNet) -> Option<Projection
     let lemma = wordnet.inflected_lemma(verb);
     let head = object.split_whitespace().next().unwrap_or("");
     if let Some(state) = phrasal(&lemma, head) {
-        return Some(projection(state));
+        return Some(Projection {
+            state: state.to_string(),
+            role: Role::Subject,
+        });
     }
-    if let Some(state) = suppletive(&lemma) {
-        return Some(projection(state));
+    if let Some((state, role)) = suppletive(&lemma) {
+        return Some(Projection {
+            state: state.to_string(),
+            role,
+        });
     }
-    // The participle is its own result when it names a reversible adjective:
-    // any inflected form of the lemma (`married`, `divorced`, `closed`) that
-    // is a WordNet adjective with an antonym.
+    // The participle is its own result when it names a reversible adjective
+    // (`married`, `divorced`, `closed`). The role is decided by the caller from
+    // transitivity and voice.
     for form in crate::cues::forms(&lemma) {
         if wordnet.antonym_of(&form).is_some() {
-            return Some(projection(&form));
+            return Some(Projection {
+                state: form,
+                role: Role::Object,
+            });
         }
     }
     None
 }
 
+/// The pre-state of a result: its canonical WordNet antonym (`married` →
+/// `single`, `dead` → `alive`). A result may have several antonyms; the first
+/// is the canonical "before" state the event ends and requires.
 pub fn pre_state(state: &str, wordnet: &WordNet) -> Option<String> {
     wordnet
         .antonym_of(state)
         .and_then(|antonyms| antonyms.iter().next().cloned())
-}
-
-fn projection(state: &str) -> Projection {
-    Projection {
-        state: state.to_string(),
-        terminal: state == TERMINAL,
-    }
 }
 
 fn phrasal(lemma: &str, head: &str) -> Option<&'static str> {
@@ -63,10 +82,11 @@ fn phrasal(lemma: &str, head: &str) -> Option<&'static str> {
     }
 }
 
-fn suppletive(lemma: &str) -> Option<&'static str> {
+fn suppletive(lemma: &str) -> Option<(&'static str, Role)> {
     match lemma {
-        "die" | "kill" | "murder" | "drown" | "perish" => Some("dead"),
-        "work" => Some("employed"),
+        "die" | "perish" => Some(("dead", Role::Subject)),
+        "work" => Some(("employed", Role::Subject)),
+        "kill" | "murder" | "drown" => Some(("dead", Role::Object)),
         _ => None,
     }
 }
@@ -79,7 +99,27 @@ mod tests {
     fn the_terminal_state_is_dead_and_existence_is_alive() {
         assert_eq!(EXISTENCE, "alive");
         assert_eq!(TERMINAL, "dead");
-        assert!(projection("dead").terminal);
-        assert!(!projection("married").terminal);
+        assert!(is_terminal("dead"));
+        assert!(!is_terminal("married"));
+    }
+
+    #[test]
+    fn a_death_verb_projects_to_the_subject_but_kill_to_the_object() {
+        assert_eq!(
+            suppletive("die").map(|(s, r)| (s, r)),
+            Some(("dead", Role::Subject))
+        );
+        assert_eq!(
+            suppletive("perish").map(|(s, r)| (s, r)),
+            Some(("dead", Role::Subject))
+        );
+        assert_eq!(
+            suppletive("work").map(|(s, r)| (s, r)),
+            Some(("employed", Role::Subject))
+        );
+        assert_eq!(
+            suppletive("kill").map(|(s, r)| (s, r)),
+            Some(("dead", Role::Object))
+        );
     }
 }

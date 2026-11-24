@@ -61,9 +61,10 @@ attested claims, not from the prose sounding coherent.
 - Only same-state polarity pairs and declared-state temporal conflicts count.
   Functional-relation conflicts, multiple lexical senses, unformalized prose,
   and events with no declared state are not called contradictions.
-- The result state is read onto the **subject**; a transitive verb whose result
-  lands on the object (`kill`, `love`) is not yet role-aware. A passive (`was
-  killed by`) still projects onto the subject via `by`.
+- A verb projects its result onto the **undergoer**: the subject of an
+  intransitive or passive verb (`died`, `was killed`). A transitive active verb
+  (`killed Mary`, `loves Tom`) is not projected onto its agent; the object's
+  state is future work.
 - Noun/verb ambiguity can inflate the `checked` count (e.g. `coal`, `mine` as
   verbs); it never fabricates a contradiction.
 - The state lexicon is data in `rheo-read/src/state.rs`; WordNet antonymy is the

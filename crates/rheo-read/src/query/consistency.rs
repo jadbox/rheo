@@ -1,59 +1,372 @@
-//! The state-consistency algebra: one law over states, polarity, and time.
+//! The state-consistency engine: read a document into state attributions and
+//! relations, then apply one law over polarity, antonymy, and time.
 //!
-//! A document reduces to a set of *state attributions* (`Fact`) and *events*
-//! (`Event`). A `Fact` says a subject is (or is not) in a state; an `Event`
-//! says a subject entered a state at a time. Contradiction is a subject
-//! required to be in a state that a prior event ended, or in a state and its
-//! negation. The algebra knows only states, antonymy, years, and one existence
-//! state; event meaning lives in [`crate::state`].
+//! A *fact* says a subject is (or is not) in a state; an *event* says a subject
+//! entered a state at a time; a *relation* says a subject did something, and
+//! feeds only the narrative-contrast note. Contradiction is a subject required
+//! to be in a state that a prior event ended, or in a state and its negation.
+//! Event meaning lives in [`crate::state`]; the algebra knows only states,
+//! antonymy, years, and one existence state.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::query::reply::{Contrast, Evidence, Inconsistency, TemporalConflict};
+use crate::query::reply::{
+    ConsistencyKind, Contrast, Evidence, Inconsistency, Reply, Scope, TemporalConflict, Verdict,
+};
 use crate::state;
 use crate::wordnet::WordNet;
 
-pub struct Fact {
-    pub subject: String,
-    pub state: String,
-    pub polarity: bool,
-    pub year: Option<u32>,
-    pub page: usize,
-    pub sentence: String,
+/// A claim's identity: `(subject, predicate, complement)`, where the predicate
+/// is a state or a verb lemma and the complement distinguishes `married in
+/// 1995` from `married in 1999`.
+type Claim = (String, String, String);
+
+struct Fact {
+    subject: String,
+    state: String,
+    polarity: bool,
+    year: Option<u32>,
+    page: usize,
+    sentence: String,
 }
 
-pub struct Event {
-    pub subject: String,
-    pub result: String,
-    pub verb: String,
-    pub year: Option<u32>,
-    pub page: usize,
-    pub sentence: String,
+struct Event {
+    subject: String,
+    result: String,
+    verb: String,
+    year: Option<u32>,
+    page: usize,
+    sentence: String,
 }
 
-pub struct Analysis {
-    pub pairs: Vec<Inconsistency>,
-    pub temporal: Vec<TemporalConflict>,
-    pub contrasts: Vec<Contrast>,
+struct Relation {
+    subject: String,
+    verb: String,
+    object: String,
+    page: usize,
+    sentence: String,
 }
 
-fn evidence(page: usize, sentence: &str) -> Evidence {
-    let proof = rheo_reason::reader_cert::source_proof(page, sentence);
-    Evidence {
-        page,
-        quote: sentence.to_string(),
-        id: Some(proof.clone()),
-        proof: Some(proof),
+/// The claims read from a document, split by what the algebra needs.
+struct Reading {
+    facts: Vec<Fact>,
+    events: Vec<Event>,
+    relations: Vec<Relation>,
+    claims: BTreeSet<Claim>,
+}
+
+impl Reading {
+    fn new() -> Self {
+        Self {
+            facts: Vec::new(),
+            events: Vec::new(),
+            relations: Vec::new(),
+            claims: BTreeSet::new(),
+        }
     }
+}
+
+struct Requirement {
+    subject: String,
+    state: String,
+    label: String,
+    year: u32,
+    page: usize,
+    sentence: String,
+}
+
+pub fn check(
+    question: &str,
+    document: Option<&str>,
+    scope: &Scope,
+    wordnet: &WordNet,
+    kind: ConsistencyKind,
+) -> Result<Reply, String> {
+    let Some(document) = document else {
+        return Ok(
+            Reply::unknown(question, "consistency needs the document text").at(scope.clone()),
+        );
+    };
+    let verbs = verb_set(wordnet);
+    let scope = document_scope(document, scope);
+
+    let mut reading = Reading::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            read_sentence(&sentence, page.number, &verbs, wordnet, &mut reading);
+        }
+    }
+
+    if reading.claims.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            "no formalizable claims to compare; a document with no claims is not called logical",
+        )
+        .at(scope.clone()));
+    }
+    let (pairs, temporal, contrasts) =
+        analyze(&reading.facts, &reading.events, &reading.relations, wordnet);
+    let pair_count = pairs.len();
+    let temporal_count = temporal.len();
+    let contrast_count = contrasts.len();
+    let hard = pair_count + temporal_count;
+    let mut reply = Reply::new(
+        question,
+        Verdict::Consistency {
+            checked: reading.claims.len(),
+            kind,
+            pairs,
+            temporal,
+            contrasts,
+        },
+    );
+    if hard == 0 {
+        reply.notes.push(
+            "no explicit positive/negative pair or temporal conflict; state changes and multiple senses are not contradictions"
+                .to_string(),
+        );
+        reply.notes.push(
+            "timeline checks order only claims with explicit years and a declared state profile"
+                .to_string(),
+        );
+        reply.notes.push(
+            "this is a check of the attested claims, not a proof of global consistency".to_string(),
+        );
+    } else {
+        reply.notes.push(format!(
+            "{pair_count} explicit pair(s), {temporal_count} temporal conflict(s)"
+        ));
+        reply.notes.push(
+            "temporal conflicts are inferred under the declared state profile, not observed"
+                .to_string(),
+        );
+    }
+    if contrast_count > 0 {
+        reply.notes.push(format!(
+            "{contrast_count} narrative contrast(s), not counted as inconsistencies"
+        ));
+    }
+    Ok(reply.at(scope.clone()))
+}
+
+fn verb_set(wordnet: &WordNet) -> BTreeSet<String> {
+    let mut verbs = wordnet.verb_forms().clone();
+    for lemma in wordnet.verb_lemmas() {
+        for form in crate::cues::forms(lemma) {
+            verbs.insert(form);
+        }
+    }
+    verbs
+}
+
+/// "Whole document" means every page of the text, not the last page that
+/// happened to admit a graph event. A copula-only page still carries a claim.
+fn document_scope(document: &str, scope: &Scope) -> Scope {
+    match crate::reader::pages(document).last() {
+        Some(last) if scope.label == "whole document" => Scope {
+            start: 1,
+            end: last.number,
+            label: scope.label.clone(),
+        },
+        _ => scope.clone(),
+    }
+}
+
+fn read_sentence(
+    sentence: &str,
+    page: usize,
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+    reading: &mut Reading,
+) {
+    // A contrast sentence often has an adjunct before the main clause
+    // (`But then, without explanation, Betty marries Bob`); the final comma
+    // clause is the claim, so its subject is attested.
+    let clause = if contrast_marker(sentence) {
+        final_clause(sentence).unwrap_or(sentence)
+    } else {
+        sentence
+    };
+    let tokens = crate::reader::tokenize(clause);
+    let year = extract_year(sentence);
+
+    // A copular adjective is a state: `X is [not] A`.
+    if let Some((subject, object, negative)) = copula_claim(sentence) {
+        let subject = normalize(&subject);
+        if !subject.is_empty()
+            && let Some(state) = object.split_whitespace().next()
+        {
+            reading.claims.insert((
+                subject.clone(),
+                state.to_string(),
+                year.map(|year| year.to_string()).unwrap_or_default(),
+            ));
+            reading.facts.push(Fact {
+                subject,
+                state: state.to_string(),
+                polarity: !negative,
+                year,
+                page,
+                sentence: sentence.to_string(),
+            });
+        }
+    }
+
+    // The main verb. A relation whose verb has no declared state is still an
+    // attested claim, just not one the algebra can contradict.
+    let Some((index, verb)) = main_verb(&tokens, verbs) else {
+        return;
+    };
+    let subject = normalize(&subject_phrase(&tokens[..index]));
+    if subject.is_empty() {
+        return;
+    }
+    let object = object_head(&tokens[index + 1..]);
+    let projection = state::project(verb, &object, wordnet);
+    let predicate = projection
+        .as_ref()
+        .map(|projection| projection.state.clone())
+        .unwrap_or_else(|| wordnet.inflected_lemma(verb));
+    reading.claims.insert((
+        subject.clone(),
+        predicate,
+        year.map(|year| year.to_string())
+            .unwrap_or_else(|| normalize(&object)),
+    ));
+    let polarity = affirmed(&tokens, index);
+
+    if polarity {
+        reading.relations.push(Relation {
+            subject: subject.clone(),
+            verb: wordnet.inflected_lemma(verb),
+            object: normalize(&object),
+            page,
+            sentence: sentence.to_string(),
+        });
+    }
+
+    // Project the result onto the subject only when it is the undergoer: an
+    // intransitive or passive verb, or a self-directed projection. A transitive
+    // active verb's result belongs to its object, which this slice abstains on
+    // rather than fabricate onto the agent.
+    let Some(projection) = projection else {
+        return;
+    };
+    let apply_to_subject = projection.role == state::Role::Subject
+        || !transitive_after(&tokens, index)
+        || tokens.iter().any(|token| token == "by");
+    if !apply_to_subject {
+        return;
+    }
+    if polarity {
+        reading.facts.push(Fact {
+            subject: subject.clone(),
+            state: projection.state.clone(),
+            polarity: true,
+            year,
+            page,
+            sentence: sentence.to_string(),
+        });
+        reading.events.push(Event {
+            subject,
+            result: projection.state,
+            verb: verb.to_string(),
+            year,
+            page,
+            sentence: sentence.to_string(),
+        });
+    } else {
+        reading.facts.push(Fact {
+            subject,
+            state: projection.state,
+            polarity: false,
+            year,
+            page,
+            sentence: sentence.to_string(),
+        });
+    }
+}
+
+/// The main verb: the first verb-form token that is neither a copula nor an
+/// auxiliary (modals and `do`-support), and not a copular participle. Taking
+/// the first keeps nouns that are also verb lemmas (`coal`, `mine`) out of the
+/// claim set.
+fn main_verb<'a>(tokens: &'a [String], verbs: &BTreeSet<String>) -> Option<(usize, &'a String)> {
+    let passive = tokens.iter().any(|token| token == "by");
+    for (index, token) in tokens.iter().enumerate() {
+        if !verbs.contains(token) || auxiliary(token) {
+            continue;
+        }
+        // The subject precedes the verb; a verb-form token with no subject is a
+        // proper noun that is also a verb lemma (`Bob`).
+        if subject_phrase(&tokens[..index]).is_empty() {
+            continue;
+        }
+        // A participle after a copula is a state (`was married`), read by the
+        // copula path, unless a `by` makes it a passive (`was killed by`).
+        if is_copula(&tokens[index - 1]) && !passive {
+            continue;
+        }
+        return Some((index, token));
+    }
+    None
+}
+
+fn auxiliary(token: &str) -> bool {
+    is_copula(token)
+        || matches!(
+            token,
+            "do" | "does"
+                | "did"
+                | "can"
+                | "will"
+                | "would"
+                | "could"
+                | "should"
+                | "may"
+                | "might"
+                | "must"
+                | "shall"
+        )
+}
+
+fn transitive_after(tokens: &[String], index: usize) -> bool {
+    tokens.get(index + 1).is_some_and(|token| {
+        !crate::reader::stopword(token) && !crate::closure::is_determiner(token)
+    })
+}
+
+/// A claim is affirmative unless a negation precedes its verb (`never had`,
+/// `did not open`). A negation after the verb does not govern it.
+fn affirmed(tokens: &[String], verb_index: usize) -> bool {
+    tokens
+        .iter()
+        .position(|token| is_negator(token))
+        .is_none_or(|position| position > verb_index)
+}
+
+fn analyze(
+    facts: &[Fact],
+    events: &[Event],
+    relations: &[Relation],
+    wordnet: &WordNet,
+) -> (Vec<Inconsistency>, Vec<TemporalConflict>, Vec<Contrast>) {
+    let pairs = polarity_pairs(facts);
+    let temporal = requirement_conflicts(facts, events, wordnet);
+    let contrasts = narrative_contrasts(relations);
+    (pairs, temporal, contrasts)
 }
 
 type Citation = (usize, String);
 type PolarityMap = BTreeMap<(String, String), (Option<Citation>, Option<Citation>)>;
 
-pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analysis {
-    // 1. Polarity: a subject cannot be in a state and its negation.
+/// A subject cannot be in a state and its negation.
+fn polarity_pairs(facts: &[Fact]) -> Vec<Inconsistency> {
     let mut polarity: PolarityMap = BTreeMap::new();
-    for fact in &facts {
+    for fact in facts {
         let entry = polarity
             .entry((fact.subject.clone(), fact.state.clone()))
             .or_default();
@@ -77,12 +390,27 @@ pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analy
             });
         }
     }
-    // 2. Requirements: an event ends its pre-state and every assertion
-    //    presupposes existence. A later assertion that requires a state ended
-    //    earlier, with no restart, is a temporal conflict.
+    pairs
+}
+
+struct Ending {
+    year: u32,
+    terminal: bool,
+    page: usize,
+    sentence: String,
+}
+
+/// An event ends its pre-state and every assertion presupposes existence. A
+/// later assertion that requires a state ended earlier, with no restart, is a
+/// temporal conflict.
+fn requirement_conflicts(
+    facts: &[Fact],
+    events: &[Event],
+    wordnet: &WordNet,
+) -> Vec<TemporalConflict> {
     let mut ended: BTreeMap<(String, String), Vec<Ending>> = BTreeMap::new();
     let mut started: BTreeMap<(String, String), Vec<u32>> = BTreeMap::new();
-    for event in &events {
+    for event in events {
         if let Some(year) = event.year {
             started
                 .entry((event.subject.clone(), event.result.clone()))
@@ -94,7 +422,7 @@ pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analy
                     .or_default()
                     .push(Ending {
                         year,
-                        terminal: event.result == state::TERMINAL,
+                        terminal: state::is_terminal(&event.result),
                         page: event.page,
                         sentence: event.sentence.clone(),
                     });
@@ -102,24 +430,22 @@ pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analy
         }
     }
 
-    // Every positive assertion (with a year) presupposes existence, and every
-    // event also requires its pre-state.
-    let mut requirements: Vec<(String, String, String, u32, usize, String)> = Vec::new();
-    for fact in &facts {
+    let mut requirements: Vec<Requirement> = Vec::new();
+    for fact in facts {
         if fact.polarity
             && let Some(year) = fact.year
         {
-            requirements.push((
-                fact.subject.clone(),
-                state::EXISTENCE.to_string(),
-                fact.state.clone(),
+            requirements.push(Requirement {
+                subject: fact.subject.clone(),
+                state: state::EXISTENCE.to_string(),
+                label: fact.state.clone(),
                 year,
-                fact.page,
-                fact.sentence.clone(),
-            ));
+                page: fact.page,
+                sentence: fact.sentence.clone(),
+            });
         }
     }
-    for event in &events {
+    for event in events {
         if let Some(year) = event.year {
             let mut states = vec![state::EXISTENCE.to_string()];
             if let Some(pre) = state::pre_state(&event.result, wordnet)
@@ -128,82 +454,83 @@ pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analy
                 states.push(pre);
             }
             for required in states {
-                requirements.push((
-                    event.subject.clone(),
-                    required,
-                    event.verb.clone(),
+                requirements.push(Requirement {
+                    subject: event.subject.clone(),
+                    state: required,
+                    label: event.verb.clone(),
                     year,
-                    event.page,
-                    event.sentence.clone(),
-                ));
+                    page: event.page,
+                    sentence: event.sentence.clone(),
+                });
             }
         }
     }
 
     let mut temporal = Vec::new();
     let mut seen: BTreeSet<(String, String, u32, u32, usize, usize)> = BTreeSet::new();
-    for (subject, required, label, year, page, sentence) in &requirements {
-        let Some(endings) = ended.get(&(subject.clone(), required.clone())) else {
+    for requirement in &requirements {
+        let Some(endings) = ended.get(&(requirement.subject.clone(), requirement.state.clone()))
+        else {
             continue;
         };
         for ending in endings {
-            if ending.year >= *year {
+            if ending.year >= requirement.year {
                 continue;
             }
             let restarted = !ending.terminal
                 && started
-                    .get(&(subject.clone(), required.clone()))
+                    .get(&(requirement.subject.clone(), requirement.state.clone()))
                     .is_some_and(|years| {
                         years
                             .iter()
-                            .any(|start| *start > ending.year && *start < *year)
+                            .any(|start| *start > ending.year && *start < requirement.year)
                     });
             if restarted {
                 continue;
             }
             let key = (
-                subject.clone(),
-                required.clone(),
+                requirement.subject.clone(),
+                requirement.state.clone(),
                 ending.year,
-                *year,
+                requirement.year,
                 ending.page,
-                *page,
+                requirement.page,
             );
             if !seen.insert(key) {
                 continue;
             }
             temporal.push(TemporalConflict {
-                subject: subject.clone(),
-                event: label.clone(),
-                state: required.clone(),
+                subject: requirement.subject.clone(),
+                event: requirement.label.clone(),
+                state: requirement.state.clone(),
                 basis: "declared state profile".to_string(),
                 earlier_year: ending.year,
-                later_year: *year,
+                later_year: requirement.year,
                 earlier: evidence(ending.page, &ending.sentence),
-                later: evidence(*page, sentence),
+                later: evidence(requirement.page, &requirement.sentence),
             });
         }
     }
+    temporal
+}
 
-    // 3. Narrative contrast: same subject, different state, a contrast marker
-    //    in the later sentence. A note, never a hard count.
-    let mut by_subject: BTreeMap<String, Vec<&Fact>> = BTreeMap::new();
-    for fact in &facts {
-        if fact.polarity {
-            by_subject
-                .entry(fact.subject.clone())
-                .or_default()
-                .push(fact);
-        }
+/// A same-subject change with a contrast marker is a note, never a hard count.
+fn narrative_contrasts(relations: &[Relation]) -> Vec<Contrast> {
+    let mut by_subject: BTreeMap<String, Vec<&Relation>> = BTreeMap::new();
+    for relation in relations {
+        by_subject
+            .entry(relation.subject.clone())
+            .or_default()
+            .push(relation);
     }
     let mut contrasts = Vec::new();
-    let mut seen_contrast: BTreeSet<(String, usize, String, usize, String)> = BTreeSet::new();
+    let mut seen: BTreeSet<(String, usize, String, usize, String)> = BTreeSet::new();
     for (subject, rows) in &by_subject {
         for first in rows {
             for second in rows {
                 if first.page >= second.page
-                    || first.state == second.state
-                    || !super::contrast_marker(&second.sentence)
+                    || (first.verb == second.verb && first.object == second.object)
+                    || !contrast_marker(&second.sentence)
                 {
                     continue;
                 }
@@ -214,7 +541,7 @@ pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analy
                     second.page,
                     second.sentence.clone(),
                 );
-                if seen_contrast.insert(key) {
+                if seen.insert(key) {
                     contrasts.push(Contrast {
                         subject: subject.clone(),
                         first: evidence(first.page, &first.sentence),
@@ -224,17 +551,108 @@ pub fn analyze(facts: Vec<Fact>, events: Vec<Event>, wordnet: &WordNet) -> Analy
             }
         }
     }
+    contrasts
+}
 
-    Analysis {
-        pairs,
-        temporal,
-        contrasts,
+fn evidence(page: usize, sentence: &str) -> Evidence {
+    let proof = rheo_reason::reader_cert::source_proof(page, sentence);
+    Evidence {
+        page,
+        quote: sentence.to_string(),
+        id: Some(proof.clone()),
+        proof: Some(proof),
     }
 }
 
-struct Ending {
-    year: u32,
-    terminal: bool,
-    page: usize,
-    sentence: String,
+fn normalize(text: &str) -> String {
+    let mut text = text.trim().to_ascii_lowercase();
+    for article in ["the ", "a ", "an "] {
+        if let Some(rest) = text.strip_prefix(article) {
+            text = rest.to_string();
+            break;
+        }
+    }
+    crate::index::normalize(&text)
+}
+
+fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
+    let tokens = crate::reader::tokenize(sentence);
+    let copula = tokens
+        .iter()
+        .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))?;
+    let next = tokens.get(copula + 1)?;
+    let negative = matches!(next.as_str(), "not" | "never");
+    let object_start = if negative { copula + 2 } else { copula + 1 };
+    let subject = tokens[..copula].join(" ");
+    let object = tokens.get(object_start..)?.join(" ");
+    if subject.trim().is_empty() || object.trim().is_empty() {
+        return None;
+    }
+    Some((subject, object, negative))
+}
+
+fn extract_year(text: &str) -> Option<u32> {
+    crate::reader::tokenize(text).into_iter().find_map(|token| {
+        let digits: String = token.chars().filter(char::is_ascii_digit).collect();
+        let year: u32 = digits.parse().ok()?;
+        (1900..=2099).contains(&year).then_some(year)
+    })
+}
+
+fn final_clause(sentence: &str) -> Option<&str> {
+    let (_, tail) = sentence.rsplit_once(',')?;
+    let clause = tail.trim().trim_end_matches('.');
+    (!clause.is_empty()).then_some(clause)
+}
+
+fn contrast_marker(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    [
+        "but ",
+        "however",
+        "nevertheless",
+        "yet ",
+        "instead",
+        "although",
+        "though",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn is_negator(token: &str) -> bool {
+    matches!(token, "not" | "never" | "no" | "none" | "cannot") || token.contains("n't")
+}
+
+fn is_copula(token: &str) -> bool {
+    matches!(
+        token,
+        "is" | "are" | "was" | "were" | "be" | "been" | "being"
+    )
+}
+
+fn subject_phrase(tokens: &[String]) -> String {
+    let mut start = 0;
+    let mut end = tokens.len();
+    while start < end
+        && (crate::reader::stopword(&tokens[start])
+            || crate::closure::is_determiner(&tokens[start])
+            || is_negator(&tokens[start]))
+    {
+        start += 1;
+    }
+    while end > start
+        && (crate::closure::is_auxiliary(&tokens[end - 1]) || is_negator(&tokens[end - 1]))
+    {
+        end -= 1;
+    }
+    tokens[start..end].join(" ")
+}
+
+fn object_head(tokens: &[String]) -> String {
+    tokens
+        .iter()
+        .find(|token| !crate::reader::stopword(token) && !crate::closure::is_determiner(token))
+        .cloned()
+        .unwrap_or_default()
 }
