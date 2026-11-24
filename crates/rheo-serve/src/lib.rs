@@ -1265,7 +1265,8 @@ impl Server {
     }
 
     /// A form request ("tell me a Rumi poem") retrieves an attested story or
-    /// fable from the source the request names. Retrieval, never generation.
+    /// fable from the source the request names — or, without a subject, from the
+    /// first source that attests one. Retrieval, never generation.
     fn form_answer(&self, prompt: &str) -> Result<String, String> {
         const STOP: &[&str] = &[
             "tell", "me", "us", "a", "an", "the", "give", "show", "provide", "recite", "write",
@@ -1277,35 +1278,36 @@ impl Server {
             .filter(|token| !token.is_empty() && !STOP.contains(&token.as_str()))
             .collect();
         let entries = rheo_library::enumerate().map_err(|error| format!("library: {error}"))?;
+        let mut fallback: Option<String> = None;
         for entry in entries {
             for doc in &entry.docs {
                 if !doc.is_text {
                     continue;
                 }
+                let text = std::fs::read_to_string(&doc.text_path)
+                    .map_err(|error| format!("{}: {error}", doc.text_path.display()))?;
+                // A story collection is indexed by a `Title, page` table of
+                // contents; that is the authoritative list of its forms.
+                let titles = rheo_host::form::toc_titles(&text);
+                let Some(title) = titles.into_iter().next() else {
+                    continue;
+                };
+                let Some((title, body)) = rheo_host::form::story(&text, &title) else {
+                    continue;
+                };
+                let answer = format!("{title}\n\n{body}");
                 let name = doc.relpath.to_ascii_lowercase();
                 let matched = subjects.iter().any(|subject| {
                     name.split(|ch: char| !ch.is_alphanumeric())
                         .any(|word| word == subject)
                 });
-                if !matched {
-                    continue;
+                if matched {
+                    return Ok(answer);
                 }
-                let text = std::fs::read_to_string(&doc.text_path)
-                    .map_err(|error| format!("{}: {error}", doc.text_path.display()))?;
-                let titles = rheo_host::form::toc_titles(&text);
-                let titles = if titles.is_empty() {
-                    rheo_host::form::story_titles(&text)
-                } else {
-                    titles
-                };
-                if let Some(title) = titles.into_iter().next()
-                    && let Some((title, body)) = rheo_host::form::story(&text, &title)
-                {
-                    return Ok(format!("{title}\n\n{body}"));
-                }
+                fallback.get_or_insert(answer);
             }
         }
-        Err("no story form attested in any source".to_string())
+        fallback.ok_or_else(|| "no story form attested in any source".to_string())
     }
 
     /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
