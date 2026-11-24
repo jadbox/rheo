@@ -10,6 +10,7 @@ const NO_CLAIMS: &str = "=== page 1 ===\nContents\n1. Introduction\n2. Methods\n
 const MARY_TIMELINE: &str =
     "=== page 1 ===\nMary died in 1995.\n\x0C=== page 2 ===\nMary was married in 1999.\n";
 const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\n\x0C=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n";
+const BOB_STATUS: &str = "=== page 1 ===\nBob never had a job.\nBob worked at the coal mine.\n";
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo-llm")
@@ -101,7 +102,7 @@ fn temporal_conflicts_and_contrasts_are_labelled() {
     assert_eq!(conflict.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("no: 1 inconsistency"), "{stdout}");
     assert!(
-        stdout.contains("inferred: declared temporal profile"),
+        stdout.contains("inferred: declared state profile"),
         "{stdout}"
     );
     assert!(stdout.contains("Mary died in 1995."), "{stdout}");
@@ -124,4 +125,21 @@ fn temporal_conflicts_and_contrasts_are_labelled() {
     for dir in [mary, betty] {
         let _ = fs::remove_dir_all(dir.parent().expect("parent"));
     }
+}
+
+#[test]
+fn a_negated_status_conflicts_with_an_affirmed_status() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let bob = fixture("bob", BOB_STATUS);
+    let conflict = ask(&bob, "is this document logical?");
+    let stdout = String::from_utf8_lossy(&conflict.stdout);
+    assert_eq!(conflict.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("no: 1 inconsistency"), "{stdout}");
+    assert!(stdout.contains("Bob worked at the coal mine."), "{stdout}");
+    assert!(stdout.contains("Bob never had a job."), "{stdout}");
+
+    let _ = fs::remove_dir_all(bob.parent().expect("parent"));
 }

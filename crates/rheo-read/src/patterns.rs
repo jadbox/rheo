@@ -391,8 +391,9 @@ fn relations(
             && !tokens[index + 1..].iter().any(|token| is_year(token))
         {
             // A verb followed by a preposition is usually a PP complement
-            // (`lives in Paris`). A following explicit year is a temporal
-            // event (`died in 1995`), not a reason to drop the relation.
+            // (`lives in Paris`, `looked at the moon`), not a graph relation.
+            // A following explicit year is a temporal event (`died in 1995`),
+            // not a reason to drop the relation.
             continue;
         }
         if index > 0

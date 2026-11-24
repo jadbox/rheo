@@ -12,6 +12,8 @@ pub struct WordNet {
     exceptions: BTreeMap<String, String>,
     verb_lemmas: BTreeSet<String>,
     verb_forms: BTreeSet<String>,
+    /// `lemma -> antonym lemmas`, symmetric, from adjective `!` pointers.
+    antonyms: BTreeMap<String, BTreeSet<String>>,
     pub noun_synsets: usize,
     pub verb_synsets: usize,
     pub lemma_count: usize,
@@ -26,6 +28,88 @@ fn check_dir(dir: &Path) -> Result<(), String> {
             dir.display()
         ))
     }
+}
+
+/// Adjective antonymy (`!` pointers), symmetric and lemma-cleaned.
+fn load_antonyms(dir: &Path) -> BTreeMap<String, BTreeSet<String>> {
+    let clean = |word: &str| word.split('(').next().unwrap_or(word).trim().to_lowercase();
+    let path = dir.join("data.adj");
+    let Ok(input) = fs::read_to_string(&path) else {
+        return BTreeMap::new();
+    };
+    let mut offset_words: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut links: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+    for line in input.lines() {
+        if line.starts_with(' ') || line.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 5 {
+            continue;
+        }
+        let Ok(word_count) = usize::from_str_radix(fields[3], 16) else {
+            continue;
+        };
+        let mut words = Vec::new();
+        for index in 0..word_count {
+            let Some(word) = fields.get(4 + index * 2) else {
+                break;
+            };
+            let word = clean(word).replace('_', " ");
+            if !word.is_empty() {
+                words.push(word);
+            }
+        }
+        if words.is_empty() {
+            continue;
+        }
+        let offset = fields[0].to_string();
+        // Pointers follow the word list: a decimal count, then 4 fields each.
+        let pointer_field = 4 + word_count * 2;
+        let pointer_count = fields
+            .get(pointer_field)
+            .and_then(|n| n.parse::<usize>().ok());
+        let mut antonym_offsets = Vec::new();
+        if let Some(count) = pointer_count {
+            let base = pointer_field + 1;
+            for index in 0..count {
+                let start = base + index * 4;
+                let Some(symbol) = fields.get(start) else {
+                    break;
+                };
+                if *symbol == "!"
+                    && let Some(target) = fields.get(start + 1)
+                {
+                    antonym_offsets.push(target.to_string());
+                }
+            }
+        }
+        offset_words.insert(offset, words.clone());
+        if !antonym_offsets.is_empty() {
+            links.push((words, antonym_offsets));
+        }
+    }
+    let mut antonyms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (sources, targets) in links {
+        for target_offset in targets {
+            let Some(target_words) = offset_words.get(&target_offset) else {
+                continue;
+            };
+            for source in &sources {
+                for word in target_words {
+                    antonyms
+                        .entry(source.clone())
+                        .or_default()
+                        .insert(word.clone());
+                    antonyms
+                        .entry(word.clone())
+                        .or_default()
+                        .insert(source.clone());
+                }
+            }
+        }
+    }
+    antonyms
 }
 
 fn hash(text: &Path) -> u64 {
@@ -123,6 +207,7 @@ impl WordNet {
         }
         let lemmas = synonyms.keys().cloned().collect::<Vec<_>>();
         let lemma_count = lemmas.len();
+        let antonyms = load_antonyms(dir);
         Ok(Self {
             lemmas,
             synonyms,
@@ -130,6 +215,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            antonyms,
             noun_synsets,
             verb_synsets,
             lemma_count,
@@ -234,6 +320,7 @@ impl WordNet {
             }
         }
         let lemmas = lemmas.into_iter().collect::<Vec<_>>();
+        let antonyms = load_antonyms(dir);
         Ok(Self {
             lemma_count: lemmas.len(),
             lemmas,
@@ -242,6 +329,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            antonyms,
             noun_synsets,
             verb_synsets,
         })
@@ -330,7 +418,7 @@ impl WordNet {
 
     fn write_ask(&self) -> String {
         let mut out = format!(
-            "wn-ask 1\n{}\t{}\t{}\nL\n",
+            "wn-ask 2\n{}\t{}\t{}\nL\n",
             self.noun_synsets, self.verb_synsets, self.lemma_count
         );
         for lemma in &self.lemmas {
@@ -354,6 +442,15 @@ impl WordNet {
             out.push_str(form);
             out.push('\n');
         }
+        out.push_str("A\n");
+        for (lemma, antonyms) in &self.antonyms {
+            out.push_str(lemma);
+            for antonym in antonyms {
+                out.push('\t');
+                out.push_str(antonym);
+            }
+            out.push('\n');
+        }
         out
     }
 
@@ -371,7 +468,7 @@ impl WordNet {
         }
         let input = fs::read_to_string(path).ok()?;
         let mut lines = input.lines();
-        if lines.next()? != "wn-ask 1" {
+        if lines.next()? != "wn-ask 2" {
             return None;
         }
         let counts: Vec<&str> = lines.next()?.split('\t').collect();
@@ -407,8 +504,22 @@ impl WordNet {
             verb_lemmas.insert(line.to_string());
         }
         let mut verb_forms = BTreeSet::new();
-        for line in lines {
+        for line in lines.by_ref() {
+            if line == "A" {
+                break;
+            }
             verb_forms.insert(line.to_string());
+        }
+        let mut antonyms = BTreeMap::new();
+        for line in lines {
+            let mut fields = line.split('\t');
+            let Some(lemma) = fields.next() else {
+                continue;
+            };
+            antonyms
+                .entry(lemma.to_string())
+                .or_insert_with(BTreeSet::new)
+                .extend(fields.map(str::to_string));
         }
         Some(Self {
             lemma_count: lemmas.len(),
@@ -418,6 +529,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            antonyms,
             noun_synsets,
             verb_synsets,
         })
@@ -435,5 +547,14 @@ impl WordNet {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    pub fn antonym_of(&self, word: &str) -> Option<&BTreeSet<String>> {
+        self.antonyms.get(&word.to_lowercase())
+    }
+
+    pub fn is_antonym(&self, a: &str, b: &str) -> bool {
+        self.antonym_of(a)
+            .is_some_and(|antonyms| antonyms.contains(&b.to_lowercase()))
     }
 }

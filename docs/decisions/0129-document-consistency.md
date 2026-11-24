@@ -9,59 +9,69 @@ attested claims, not from the prose sounding coherent.
 
 1. The answer is about the **attested claims**, not the prose. No model, no
    summary, no “sounds logical”.
-2. An inconsistency is an **explicit positive/negative pair** with the same
-   normalized subject, verb lemma, and object: `X is Y` vs `X is not Y`, or
-   `X <verb> Y` vs `X did not <verb> Y`. Copulas (`is/are/was/were`) normalize
-   to `be`.
-3. **State change is not contradiction.** Different objects, verbs, or pages are
-   not a pair; `X is open` and `X is closed` are two states, not a conflict.
-4. No formalizable claims means `Unknown`, not “logical”. The answer names the
-   number of claims checked.
-5. A `no` lists every pair with both pages and quotes. A `yes` says “no explicit
-   contradiction in N attested claims” and states that silence is not a proof of
-   global consistency.
-6. `logical`, `illogical`, and `list` are three result polarities over the same
-   pairs; they do not run different checks.
-7. **Temporal conflicts are inferred from a declared profile.** The profile is
-   data (`TemporalRule`): an event lemma and role declare the states it starts,
-   ends, and requires. An explicit year orders the events; a later event that
-   requires a state ended earlier, with no restart in between, is a conflict.
-   It cites both events, both years, the state, and the rule basis, and is
-   labelled `inferred`. A yearless claim is not ordered. An event with no rule
+2. A claim is a **state attribution**: a subject is (or is not) in a state. A
+   state is an adjective lemma (`open`, `married`, `dead`, `employed`).
+   `X is [not] A` and `X [never] <verb>` both reduce to it; `never` is a
+   universal negation.
+3. **State change is not contradiction.** `X is open` then `X is closed` are two
+   states over time, not a conflict. A subject cannot be in a state and its
+   negation at the same time; two *different* states are not a pair.
+4. A predicate projects to its **result state** through the state lexicon
+   (`state.rs`): its participle when that is a reversible adjective (`married`,
+   `closed`), an explicit entry for suppletive or phrasal forms (`die → dead`,
+   `work → employed`, `have a job → employed`). The engine never branches on an
+   event kind; it knows only states, polarity, antonymy, and time.
+5. The **pre-state** of a result is its WordNet antonym (`!`): `married → single`,
+   `dead → alive`, `employed → unemployed`. Every event ends its pre-state and
+   requires it, and every assertion presupposes one existence state, `alive`.
+6. **Contradiction is one law:** a subject required to be in a state that a
+   prior event ended (with no restart between), or asserted in a state and its
+   negation. `Bob never had a job` then `Bob worked at the coal mine` is the
+   same state (`employed`) with opposite polarity. Temporal conflicts cite both
+   claims, both years, the ended state, and the required state, labelled
+   `inferred`. A yearless claim is not ordered; an event with no declared state
    is not a conflict.
-8. **Narrative contrast is a note, not a contradiction.** Same subject,
-   different object, and a contrast marker (`but`, `however`, `yet`, `instead`,
+7. No formalizable claims means `Unknown`, not “logical”. The answer names the
+   number of claims checked. A `no` lists every pair/conflict with pages and
+   quotes; a `yes` says “no explicit contradiction in N attested claims” and
+   states that silence is not a proof of global consistency.
+8. `logical`, `illogical`, and `list` are three result polarities over the same
+   findings; they do not run different checks.
+9. **Narrative contrast is a note, not a contradiction.** Same subject,
+   different state, and a contrast marker (`but`, `however`, `yet`, `instead`,
    `although`, `though`) produce “narrative contrast (not a contradiction)”. It
    never turns `logical` into `no`, and it is not part of the hard count.
-9. “Whole document” checks every page of the text, including a page with no
-   admitted graph event; an explicit page scope still limits the check.
+10. “Whole document” checks every page of the text, including a page with no
+    admitted graph event; an explicit page scope still limits the check.
 
 ## Measurement
 
 | check | result |
 |---|---|
-| `rheo-read/tests/consistency.rs` | contradictory document: 1 pair cited both ways; consistent document: 2 checked, `yes`; state change: not a contradiction; no claims: `Unknown` |
-| `rheo-cli/tests/consistency.rs` | the three phrasings through `rheo ask`; both quotes; consistent and no-claim documents |
+| `rheo-read/tests/consistency.rs` (9) | contradictory document: 1 pair cited both ways; consistent: 2 checked, `yes`; state change: not a contradiction; no claims: `Unknown`; death→marriage and double marriage: `no`; no-rule pair: `yes`; Bob status: `no`; Betty contrast: note |
+| `rheo-cli/tests/consistency.rs` (3) | the phrasings through `rheo ask`; temporal, contrast, and status cases |
 | workspace | 136 suites, strict gate, clippy clean |
-| temporal gold | `Mary died in 1995` / `Mary was married in 1999` and two marriages in 1995/1999: `no`, cited both ways, `inferred: declared temporal profile` |
-| no-rule pair | `started 2020` / `stopped 2019`: `yes`, no temporal conflict |
-| contrast gold | `Betty loves Tom … but marries Bob`: `yes`, one narrative-contrast note, no hard count |
+| temporal gold | `Mary died in 1995` / `Mary was married in 1999` and two marriages: `no`, `inferred: declared state profile`, ended and required states cited |
+| status gold | `Bob never had a job` / `Bob worked at the coal mine`: `no`, one `employed` pair |
+| no-rule pair | `started 2020` / `stopped 2019`: `yes`, no conflict |
+| contrast gold | `Betty loves Tom … but marries Bob`: `yes`, one narrative-contrast note |
 
 ## Boundaries
 
-- Only explicit positive/negative pairs and declared-profile temporal conflicts
-  count. Functional-relation conflicts, multiple lexical senses, unformalized
-  prose, and events with no rule are not called contradictions.
-- The answer is a check of the claims the pattern layer can formalize; it names
-  the checked count and does not claim global consistency.
-- Intervals and state changes remain separate; they are not contradictions
-  unless a declared rule and explicit years order them.
-- The temporal profile is a const in `rheo-read/src/temporal.rs`; a
-  document-supplied profile is future work.
+- Only same-state polarity pairs and declared-state temporal conflicts count.
+  Functional-relation conflicts, multiple lexical senses, unformalized prose,
+  and events with no declared state are not called contradictions.
+- The result state is read onto the **subject**; a transitive verb whose result
+  lands on the object (`kill`, `love`) is not yet role-aware. A passive (`was
+  killed by`) still projects onto the subject via `by`.
+- Noun/verb ambiguity can inflate the `checked` count (e.g. `coal`, `mine` as
+  verbs); it never fabricates a contradiction.
+- The state lexicon is data in `rheo-read/src/state.rs`; WordNet antonymy is the
+  complement structure. A document-supplied profile is future work.
 - The command is document-level; a page scope limits the claims checked.
 
 **Falsifiers:** a state change is reported as a contradiction; a single attested
 claim is called inconsistent; a no-claims document is called logical; an
 inconsistency has no cited pair; a `yes` claims global consistency; a temporal
-conflict has no rule basis or no year; a contrast is counted as `no`; a no-rule
+conflict has no state basis or no year; a contrast is counted as `no`; a no-rule
 event pair is called illogical.

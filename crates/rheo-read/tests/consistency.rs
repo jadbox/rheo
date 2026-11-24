@@ -16,6 +16,7 @@ const DOUBLE_MARRIAGE: &str =
     "=== page 1 ===\nMary married in 1995.\n\x0C=== page 2 ===\nMary married in 1999.\n";
 const NO_RULE_TIMELINE: &str = "=== page 1 ===\nThe server started in 2020.\n\x0C=== page 2 ===\nThe server stopped in 2019.\n";
 const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\n\x0C=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n";
+const BOB_STATUS: &str = "=== page 1 ===\nBob never had a job.\nBob worked at the coal mine.\n";
 
 fn wordnet_dir() -> Option<PathBuf> {
     let path =
@@ -97,10 +98,7 @@ fn a_later_event_after_death_is_a_cited_temporal_conflict() {
     }
     let text = reply(MARY_TIMELINE, "is this document logical?").expect("mary");
     assert!(text.contains("no: 1 inconsistency"), "{text}");
-    assert!(
-        text.contains("inferred: declared temporal profile"),
-        "{text}"
-    );
+    assert!(text.contains("inferred: declared state profile"), "{text}");
     assert!(text.contains("Mary died in 1995."), "{text}");
     assert!(text.contains("Mary was married in 1999."), "{text}");
     assert!(text.contains("ends alive"), "{text}");
@@ -145,4 +143,16 @@ fn a_contrast_is_a_note_not_an_inconsistency() {
     assert!(text.contains("Betty loves Tom"), "{text}");
     assert!(text.contains("Betty marries Bob"), "{text}");
     assert!(!text.contains("inconsistency(ies)"), "{text}");
+}
+
+#[test]
+fn a_negated_status_conflicts_with_an_affirmed_status() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = reply(BOB_STATUS, "is this document logical?").expect("bob");
+    assert!(text.contains("no: 1 inconsistency"), "{text}");
+    assert!(text.contains("Bob worked at the coal mine."), "{text}");
+    assert!(text.contains("Bob never had a job."), "{text}");
 }
