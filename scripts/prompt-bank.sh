@@ -10,7 +10,8 @@
 # fail the run. The bank is data: docs/prompt-bank.tsv.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-exec python3 - "$root/docs/prompt-bank.tsv" "${RHEO_URL:-http://127.0.0.1:8787}" <<'PY'
+bank="${1:-$root/docs/prompt-bank.tsv}"
+exec python3 - "$bank" "${RHEO_URL:-http://127.0.0.1:8787}" <<'PY'
 import json, sys, urllib.request
 
 path, base = sys.argv[1], sys.argv[2].rstrip("/")

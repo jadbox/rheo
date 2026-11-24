@@ -1144,6 +1144,17 @@ impl Server {
 
     fn plan_bash(&self, prompt: &str) -> Result<Value, String> {
         let plan = self.host.plan(prompt)?;
+        let certificate = plan.certificate.as_ref().map(|certificate| {
+            json!({
+                "source": certificate.source,
+                "hash": certificate.hash,
+                "steps": certificate.steps.iter().map(|step| json!({
+                    "command": step.command,
+                    "page": step.page,
+                    "quote": step.quote,
+                })).collect::<Vec<_>>(),
+            })
+        });
         Ok(json!({
             "plan_only": true,
             "note": "execute these commands in the client; the service has not changed any files",
@@ -1151,6 +1162,7 @@ impl Server {
                 "command": step.command,
                 "basis": step.basis,
             })).collect::<Vec<_>>(),
+            "certificate": certificate,
         }))
     }
 

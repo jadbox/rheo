@@ -48,6 +48,79 @@ pub struct PlanStep {
 #[derive(Debug, Clone)]
 pub struct PlanReport {
     pub steps: Vec<PlanStep>,
+    /// The source provenance of the plan: the document hash and the page/quote
+    /// each step cites. `check` verifies the hash and every quote.
+    pub certificate: Option<PlanCertificate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanCertificate {
+    pub source: String,
+    pub hash: String,
+    pub steps: Vec<CertificateStep>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CertificateStep {
+    pub command: String,
+    pub page: Option<usize>,
+    pub quote: Option<String>,
+}
+
+impl PlanCertificate {
+    pub fn new(source: &plugin_bash::Source, steps: &[PlanStep]) -> Self {
+        Self {
+            source: source.name().to_string(),
+            hash: source.hash_hex(),
+            steps: steps
+                .iter()
+                .map(|step| {
+                    let (page, quote) = match &step.basis {
+                        Some((source, quote)) => (page_number(source), Some(quote.clone())),
+                        None => (None, None),
+                    };
+                    CertificateStep {
+                        command: step.command.clone(),
+                        page,
+                        quote,
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    /// Check the certificate against the source it names. A tampered hash, a
+    /// missing page, or a quote that is not on its page fails. The command is
+    /// provenance, not re-derived: the certificate proves the cited source, not
+    /// that the plan is the only possible one.
+    pub fn check(&self, source: &plugin_bash::Source) -> Result<(), String> {
+        if self.hash != source.hash_hex() {
+            return Err(format!(
+                "source hash mismatch: certificate {} != source {}",
+                self.hash,
+                source.hash_hex()
+            ));
+        }
+        for (index, step) in self.steps.iter().enumerate() {
+            if step.command.trim().is_empty() {
+                return Err(format!("step {index}: empty command"));
+            }
+            if let (Some(page), Some(quote)) = (step.page, step.quote.as_deref())
+                && !source.page_has(page, quote)
+            {
+                return Err(format!(
+                    "step {index}: quote `{quote}` is not on page {page}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A basis page label (`p604`) -> 604. A command-help basis has no page.
+fn page_number(source: &str) -> Option<usize> {
+    let digits: String = source.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    digits.parse().ok()
 }
 
 impl Host {

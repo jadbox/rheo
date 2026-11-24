@@ -170,3 +170,127 @@ pub fn compact_quote(quote: &str) -> String {
         format!("{prefix}…")
     }
 }
+
+/// One immutable document, parsed once: its text, a stable hash, and its pages.
+/// Every projection (reasoner evidence, code finder, form oracle) reads the
+/// same pages and the same hash, so a certificate can name the exact source.
+#[derive(Debug, Clone)]
+pub struct Source {
+    name: String,
+    text: String,
+    hash: u64,
+    pages: Vec<Page>,
+}
+
+impl Source {
+    /// Split page-marked text (`\f=== page N ===`) into pages. The page marker
+    /// is the extractor's own convention; a source without markers is one page.
+    pub fn new(name: &str, text: &str) -> Self {
+        let mut pages = Vec::new();
+        let mut next = 1usize;
+        for chunk in text.split('\u{c}') {
+            let chunk = chunk.trim_start_matches('\n');
+            let (number, body) = match chunk.strip_prefix("=== page ") {
+                Some(rest) => match rest.find(" ===") {
+                    Some(end) => {
+                        let number = rest[..end].trim().parse().unwrap_or(next);
+                        (number, &rest[end + 4..])
+                    }
+                    None => (next, chunk),
+                },
+                None => (next, chunk),
+            };
+            let body = body
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("file:///"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !body.trim().is_empty() {
+                next = number + 1;
+                pages.push(Page { number, text: body });
+            }
+        }
+        Self {
+            name: name.to_string(),
+            hash: fnv1a64(text.as_bytes()),
+            text: text.to_string(),
+            pages,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn pages(&self) -> &[Page] {
+        &self.pages
+    }
+
+    pub fn page(&self, number: usize) -> Option<&Page> {
+        self.pages.iter().find(|page| page.number == number)
+    }
+
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
+
+    pub fn hash_hex(&self) -> String {
+        format!("{:016x}", self.hash)
+    }
+
+    /// Whether a page attests `quote`, ignoring line-wrap whitespace.
+    pub fn page_has(&self, number: usize, quote: &str) -> bool {
+        let Some(page) = self.page(number) else {
+            return false;
+        };
+        normalized(&page.text).contains(&normalized(quote))
+    }
+}
+
+/// The extractor and the reader both use FNV-1a; this keeps the certificate
+/// hash stable without pulling the engine into the plugin protocol.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn normalized(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn a_source_splits_pages_and_hashes_its_text() {
+        let source = Source::new(
+            "book",
+            "=== page 3 ===\nFilename: main.rs\nfn main() {}\n\u{c}=== page 4 ===\nhello\n",
+        );
+        assert_eq!(source.pages().len(), 2);
+        assert_eq!(
+            source.page(3).map(|p| p.text.contains("fn main")),
+            Some(true)
+        );
+        assert!(source.page_has(3, "Filename: main.rs"));
+        assert!(!source.page_has(4, "Filename"));
+        assert_eq!(source.hash_hex().len(), 16);
+        assert_eq!(
+            source.hash(),
+            Source::new(
+                "other",
+                "=== page 3 ===\nFilename: main.rs\nfn main() {}\n\u{c}=== page 4 ===\nhello\n"
+            )
+            .hash()
+        );
+    }
+}

@@ -86,6 +86,31 @@ the general laws in `docs/brainstorming/2026-11-24-remaining-prompt-gaps.md`:
 prose/function region labels, tag-delimited markup regions with a request-named
 suffix, and source-learned output-call slots.
 
+## Held-out transfer set
+
+`docs/prompt-bank-heldout.tsv` is 12 prompts not used to design a signal. Run it
+with:
+
+```bash
+scripts/prompt-bank.sh docs/prompt-bank-heldout.tsv
+```
+
+The first run is **7 pass / 5 gap**. This is the learning queue, not a hidden
+score:
+
+| ID | Prompt | Result | Signal to learn |
+|---|---|---|---|
+| H01 | Rust spawns a thread | plans a ThreadPool, not `thread::spawn` | the behavior verb `spawns` must outrank the generic object `thread` |
+| H02 | Rust `enum Shape` | refuses: part cannot be bound | select the enum listing, not the first kind candidate |
+| H03 | Rust `trait Summary` | refuses: part cannot be bound | the server's `interface` kind vs the book's word `trait` |
+| H05 | TypeScript reads a file | hello world | the file example's label/region is not reached |
+| H06 | HTML page with a table | an article page, no `<table>` | select the region whose code attests the requested object |
+
+H04 (Go HTTP server), H07 (shell greeting), and the five literature prompts
+(H08–H12) transfer. The held-out set is the admission gate: a new signal must
+keep the 33-case bank green **and** move one of these rows without a
+book-specific patch.
+
 ## Form oracle, still open
 
 The Rumi file is named `poems-…` and contains *105 Stories and Fables*. The

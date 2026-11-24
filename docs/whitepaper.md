@@ -559,6 +559,15 @@ daemon and no state between requests. A live process is reserved for the
 language server, the one oracle that must follow an external, changing
 workspace (decision `0136`).
 
+**One source, one plan certificate.** A document is loaded once into a `Source`
+(`plugin-api`): page-split text and a stable hash. The code finder and the form
+oracle read the same pages. A plan report carries a certificate: the source hash
+and, for each step, the cited page and quote. `check` recomputes the hash and
+verifies every quote on its page. The certificate is provenance, not proof of
+optimality; a changed command with a still-valid quote is not detected. The
+held-out prompt set is the admission gate for a new signal: the main bank must
+stay green, and the held-out row must move without a source-specific patch.
+
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
 residuals are supported: a roster admits `Bell` and the lowercase term

@@ -1,0 +1,13 @@
+id	area	prompt	expect	status
+H01	code	make a program in Rust that spawns a thread	contains:thread::spawn	probe
+H02	code	make a program in Rust that defines an enum called Shape	contains:enum Shape	probe
+H03	code	make a program in Rust that creates a trait called Summary	contains:trait Summary	probe
+H04	code	make a program in Go that starts an HTTP server	contains:http	probe
+H05	code	make a program in TypeScript that reads a file	contains:Bun.file	probe
+H06	code	make an HTML page with a table	contains:<table	probe
+H07	code	make a shell script that prints a greeting	contains:echo	probe
+H08	literature	tell me a Rumi story about a snake	quote:The Snake Catcher and the Thief	probe
+H09	literature	tell me a Rumi story about a king	quote:The King’s Falcon	probe
+H10	literature	tell me a Rumi story about a garden	quote:Darvish in the Garden	probe
+H11	literature	tell me a poem that includes the sea	contains:sea	probe
+H12	literature	provide a Longchen story	refuse:no source attests	probe

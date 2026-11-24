@@ -534,7 +534,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **667 tests across 137 test binaries**, all
+Every gate is measured. The suite is **670 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
@@ -597,6 +597,19 @@ file named `index.ts`” parses correctly — the same signal helps two books.
 defend. If it fails, the failure names the missing distinction. Add that
 distinction once; re-run; every source benefits. A failure that needs a new book
 adds a source, not a signal. The two are never confused.
+
+### One source, one checkable plan
+
+A document is parsed once into `Source`: its pages and a stable FNV hash. The
+code finder and the form oracle read the same pages; a plan report carries a
+`certificate` with the source hash and the page/quote each step cites. `check`
+verifies the hash and every quote, so a plan names the exact source state it
+used. This is provenance, not proof of optimality; the `.rheom` discipline is
+the stronger form.
+
+`docs/prompt-bank-heldout.tsv` is 12 unseen prompts. The first run is 7 pass /
+5 gap; the gaps are the learning queue, and a new signal must keep the main
+33-case bank green and move a held-out row without a book-specific patch.
 
 ### Why the form oracle is offline
 

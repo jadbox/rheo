@@ -14,7 +14,7 @@ use std::process::Command;
 
 /// Neutral plugin protocol types, re-exported so the bash planner's public
 /// signature does not change.
-pub use plugin_api::{Basis, HelpLookup, Page, SandboxPolicy};
+pub use plugin_api::{Basis, HelpLookup, Page, SandboxPolicy, Source};
 
 #[derive(Debug, Clone)]
 pub enum Check {

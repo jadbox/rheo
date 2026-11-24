@@ -1,6 +1,6 @@
 //! Bash action planning with cited command help. Planning never executes.
 
-use crate::{Host, PlanReport, PlanStep};
+use crate::{Host, PlanCertificate, PlanReport, PlanStep};
 
 pub fn clean_action_prompt(prompt: &str) -> String {
     const CONTEXT: &[&str] = &[
@@ -47,12 +47,13 @@ impl Host {
         }
         // A code request cites its book. The CLI resolves the basis document
         // in `agent.rs`; the service goes through here, so resolve it too.
-        let pages = self.basis_pages(&cleaned);
+        let source = self.basis_source(&cleaned);
+        let pages = source.as_ref().map(|source| source.pages()).unwrap_or(&[]);
         let root = self.root().to_path_buf();
         let steps = plugin_bash::plan_with(
             &cleaned,
             self.root(),
-            &pages,
+            pages,
             &|command, modifier| {
                 self.help(command, modifier)
                     .ok()
@@ -65,33 +66,31 @@ impl Host {
                 },
             },
         )?;
-        Ok(PlanReport {
-            steps: steps
-                .into_iter()
-                .map(|step| PlanStep {
-                    command: step.command,
-                    basis: step.basis,
-                })
-                .collect(),
-        })
+        let steps: Vec<PlanStep> = steps
+            .into_iter()
+            .map(|step| PlanStep {
+                command: step.command,
+                basis: step.basis,
+            })
+            .collect();
+        let certificate = source
+            .as_ref()
+            .map(|source| PlanCertificate::new(source, &steps));
+        Ok(PlanReport { steps, certificate })
     }
 }
 
 impl Host {
     /// A code-example request cites a book. Resolve the basis document from the
-    /// global library, load it (PDF extraction included), and split it into
-    /// pages; empty when the prompt needs no evidence or no book matches.
-    fn basis_pages(&self, prompt: &str) -> Vec<plugin_bash::Page> {
+    /// global library and load it (PDF extraction included) into one `Source`:
+    /// the pages and the hash every projection shares.
+    fn basis_source(&self, prompt: &str) -> Option<plugin_bash::Source> {
         if !plugin_bash::needs_evidence(prompt) || !self.library_enabled() {
-            return Vec::new();
+            return None;
         }
-        let Some(resource) = self.resolve_basis(prompt) else {
-            return Vec::new();
-        };
-        let Ok(document) = self.read_resource(&resource.uri) else {
-            return Vec::new();
-        };
-        parse_pages(&document.text)
+        let resource = self.resolve_basis(prompt)?;
+        let document = self.read_resource(&resource.uri).ok()?;
+        Some(plugin_bash::Source::new(&resource.name, &document.text))
     }
 
     /// The library document whose name carries a strong content word from the
@@ -151,39 +150,58 @@ fn content_tokens(prompt: &str) -> Vec<String> {
     out
 }
 
-/// Split page-marked text (`\f=== page N ===`) into planner pages.
-fn parse_pages(text: &str) -> Vec<plugin_bash::Page> {
-    let mut pages = Vec::new();
-    let mut next = 1usize;
-    for chunk in text.split('\u{c}') {
-        let chunk = chunk.trim_start_matches('\n');
-        let (number, body) = match chunk.strip_prefix("=== page ") {
-            Some(rest) => match rest.find(" ===") {
-                Some(end) => {
-                    let number = rest[..end].trim().parse().unwrap_or(next);
-                    (number, &rest[end + 4..])
-                }
-                None => (next, chunk),
-            },
-            None => (next, chunk),
-        };
-        let body = body
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("file:///"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !body.trim().is_empty() {
-            pages.push(plugin_bash::Page { number, text: body });
-            next = number + 1;
-        }
-    }
-    pages
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::HostOptions;
+
+    #[test]
+    fn a_real_plan_certificate_checks_against_its_source() {
+        let root = std::env::temp_dir().join(format!("rheo-plan-cert-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let host = Host::new(HostOptions {
+            root: root.clone(),
+            cache_dir: crate::default_cache_dir(),
+            pdf_script: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/pdf-to-text.sh"),
+            library: true,
+        });
+        let prompt = "make a web server in Rust";
+        let report = match host.plan(prompt) {
+            Ok(report) => report,
+            Err(error) if error.contains("no source document") => {
+                eprintln!("skip: Rust book not resolvable");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        let certificate = report.certificate.expect("a plan cites its source");
+        let source = host.basis_source(prompt).expect("the same basis source");
+        certificate.check(&source).expect("certificate checks");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_plan_certificate_checks_and_rejects_tampering() {
+        let source = plugin_bash::Source::new(
+            "book",
+            "\u{c}=== page 1 ===\nFilename: main.rs\nfn main() {}\n",
+        );
+        let steps = vec![PlanStep {
+            command: "cat > main.rs <<'EOF'\nfn main() {}\nEOF".to_string(),
+            basis: Some(("p1".to_string(), "Filename: main.rs".to_string())),
+        }];
+        let certificate = PlanCertificate::new(&source, &steps);
+        assert!(certificate.check(&source).is_ok());
+
+        let mut bad_quote = certificate.clone();
+        bad_quote.steps[0].quote = Some("not in the source".to_string());
+        assert!(bad_quote.check(&source).is_err());
+
+        let mut bad_hash = certificate.clone();
+        bad_hash.hash = "0000000000000000".to_string();
+        assert!(bad_hash.check(&source).is_err());
+    }
 
     #[test]
     fn a_code_request_resolves_its_basis_book() {

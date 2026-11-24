@@ -468,6 +468,30 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
 **Falsifier:** a `pass` row is allowed to fail quietly; a probe is counted as a
 pass; a prompt is added without an expectation.
 
+## I. One source, one certificate (done, first slice)
+
+**Question:** can every projection read one document model, and can a plan name
+the exact source it used?
+
+- [x] `plugin-api::Source` parses page-marked text once and carries a stable FNV
+      hash. `rheo-host` builds it from the resolved basis document and passes its
+      pages to the code finder. The form oracle reads the same text.
+- [x] `PlanReport` carries a `PlanCertificate`: source name, source hash, and
+      each step's page/quote. `check` recomputes the hash and verifies every
+      quote on its page. A tampered quote or hash fails. The service's
+      structured plan includes the certificate.
+- [x] Held-out transfer set: `docs/prompt-bank-heldout.tsv`, 12 unseen prompts,
+      **7 pass / 5 gap**. The gaps are the learning queue (thread verb, enum and
+      trait part kinds, TypeScript file region, HTML table region). A new signal
+      must keep the 33-case main bank green and move a held-out row without a
+      book-specific patch.
+- [ ] **Next:** move the form TOC/title grammar onto `Source`; strengthen the
+      plan certificate to bind the command to the cited code (not only the
+      quote); add a held-out admission test to the host gate.
+
+**Falsifier:** a projection re-reads raw text; a certificate passes after a
+quote is changed; a signal is admitted on the main bank alone.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

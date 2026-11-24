@@ -53,7 +53,9 @@ rows expose the known gaps and report `GAP`/`FIXED`. The design notes are in
 [`docs/prompt-bank.md`](./prompt-bank.md). The committed rows are also a gate:
 `crates/rheo-host/tests/prompt_bank.rs` drives `Host::plan` and `form::select`
 under `RHEO_REQUIRE_INPUTS=1`, so a regression fails `cargo test` without a
-service.
+service. A plan report also carries a `PlanCertificate` (source hash + page and
+quote per step); `PlanCertificate::check` verifies it. The held-out set
+`docs/prompt-bank-heldout.tsv` measures transfer; it is not a gate yet.
 
 ## Tier 1 — synthetic gold programs (now, growing)
 
