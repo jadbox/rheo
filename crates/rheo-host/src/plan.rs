@@ -36,7 +36,7 @@ pub fn clean_action_prompt(prompt: &str) -> String {
         }
         break;
     }
-    text
+    crate::reflect::strip_json_directive(&text)
 }
 
 impl Host {
@@ -49,16 +49,22 @@ impl Host {
         // in `agent.rs`; the service goes through here, so resolve it too.
         let pages = self.basis_pages(&cleaned);
         let root = self.root().to_path_buf();
-        let steps = plugin_bash::plan_with(&cleaned, self.root(), &pages, &|command, modifier| {
-            self.help(command, modifier)
-                .ok()
-                .map(|report| (report.source, report.matches))
-        }, &plugin_bash::Oracles {
-            merge: &|file, base, patch| plugin_lsp::merge_patch(&root, file, base, patch).ok(),
-            bind: &|file, source, tokens, name| {
-                plugin_lsp::bind_function(&root, file, source, tokens, name).ok()
+        let steps = plugin_bash::plan_with(
+            &cleaned,
+            self.root(),
+            &pages,
+            &|command, modifier| {
+                self.help(command, modifier)
+                    .ok()
+                    .map(|report| (report.source, report.matches))
             },
-        })?;
+            &plugin_bash::Oracles {
+                merge: &|file, base, patch| plugin_lsp::merge_patch(&root, file, base, patch).ok(),
+                bind: &|file, source, tokens, name| {
+                    plugin_lsp::bind_symbol(&root, file, source, tokens, name).ok()
+                },
+            },
+        )?;
         Ok(PlanReport {
             steps: steps
                 .into_iter()
@@ -101,7 +107,7 @@ impl Host {
                 let name = resource.name.to_ascii_lowercase();
                 if name
                     .split(|ch: char| !ch.is_alphanumeric())
-                    .any(|word| word == token)
+                    .any(|word| same_word(word, token))
                 {
                     return Some(resource.clone());
                 }
@@ -109,6 +115,12 @@ impl Host {
         }
         None
     }
+}
+
+/// Whether a source name's word is the request's word. A trailing version
+/// number is a name suffix, not a different word: `HTML5` attests `html`.
+fn same_word(name: &str, token: &str) -> bool {
+    name == token || name.trim_end_matches(|ch: char| ch.is_ascii_digit()) == token
 }
 
 /// Content words from a request. A capitalized token is a proper noun (a

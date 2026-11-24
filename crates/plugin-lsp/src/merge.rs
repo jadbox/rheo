@@ -29,13 +29,15 @@ pub fn merge_patch(root: &Path, file: &str, base: &str, patch: &str) -> Result<S
     merged
 }
 
-/// Rename the function a part names and return just that function. The request
-/// `creates a function called bob()` resolves the book's function listing; the
-/// language server supplies the top-level functions, rheo picks the one whose
-/// name shares a content word with the request (the book's `another_function`
-/// for `function`), renames it to `bob`, and returns its body — no syntax
-/// hard-coded.
-pub fn bind_function(
+/// Rename the symbol a part names and return just that declaration. The
+/// request `creates a function called bob()` resolves the book's function
+/// listing; the language server supplies the top-level symbols, rheo picks one
+/// whose name shares a content word with the request (the book's
+/// `another_function` for `function`), renames it to `bob`, and returns its
+/// body — no syntax hard-coded. A request that names a symbol kind instead
+/// (`defines a struct called Point`) matches the server's own kind name, so
+/// `struct` selects the source's struct without a kind table in rheo.
+pub fn bind_symbol(
     root: &Path,
     file: &str,
     source: &str,
@@ -48,9 +50,16 @@ pub fn bind_function(
         let target = symbols
             .iter()
             .find(|symbol| {
-                symbol.kind == FUNCTION && symbol.container.is_none() && shares_token(&symbol.name, tokens)
+                symbol.kind == FUNCTION
+                    && symbol.container.is_none()
+                    && shares_token(&symbol.name, tokens)
             })
-            .ok_or_else(|| format!("no function matching {tokens:?} in {file}"))?;
+            .or_else(|| {
+                symbols
+                    .iter()
+                    .find(|symbol| symbol.container.is_none() && names_kind(symbol, tokens))
+            })
+            .ok_or_else(|| format!("no symbol matching {tokens:?} in {file}"))?;
         let lines: Vec<&str> = source.lines().collect();
         let block: String = lines[target.start_line as usize..=target.end_line as usize]
             .iter()
@@ -63,10 +72,29 @@ pub fn bind_function(
     bound
 }
 
-/// A minimal Cargo workspace so rust-analyzer loads the fragment as a crate,
-/// regardless of the caller's (empty) root.
-fn scratch_workspace(root: &Path, file: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
-    let workspace = root.join(format!(".rheo-merge-{}", std::process::id()));
+/// Whether the request names the symbol's kind, using the language server's own
+/// kind name (`Struct`, `Enum`, `Function`) rather than a table in rheo.
+fn names_kind(symbol: &Symbol, tokens: &[String]) -> bool {
+    let kind = crate::client::kind_name(symbol.kind).to_ascii_lowercase();
+    tokens.iter().any(|token| token == &kind)
+}
+
+/// A minimal Cargo workspace so rust-analyzer loads the fragment as a crate.
+/// The scratch lives in the system temp directory, not under the caller's root:
+/// the language server would otherwise index the whole repository before it
+/// answers the first request.
+fn scratch_workspace(
+    root: &Path,
+    file: &str,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let _ = root;
+    let workspace = std::env::temp_dir().join(format!(
+        "rheo-merge-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     let path = workspace.join(file);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -86,7 +114,11 @@ fn scratch_workspace(root: &Path, file: &str) -> Result<(std::path::PathBuf, std
 fn shares_token(name: &str, tokens: &[String]) -> bool {
     name.split(|c: char| !c.is_alphanumeric())
         .filter(|part| !part.is_empty())
-        .any(|part| tokens.iter().any(|token| token == &part.to_ascii_lowercase()))
+        .any(|part| {
+            tokens
+                .iter()
+                .any(|token| token == &part.to_ascii_lowercase())
+        })
 }
 
 /// Replace whole-identifier occurrences of `old` with `new`.
@@ -100,8 +132,8 @@ fn replace_identifier(line: &str, old: &str, new: &str) -> String {
     let mut index = 0;
     while index < chars.len() {
         let boundary_before = index == 0 || !is_ident_char(chars[index - 1]);
-        let boundary_after =
-            index + old_chars.len() >= chars.len() || !is_ident_char(chars[index + old_chars.len()]);
+        let boundary_after = index + old_chars.len() >= chars.len()
+            || !is_ident_char(chars[index + old_chars.len()]);
         if boundary_before && boundary_after && chars[index..].starts_with(&old_chars) {
             out.push_str(new);
             index += old_chars.len();
@@ -123,7 +155,6 @@ fn merge_symbols(
     base_symbols: &[Symbol],
     patch_symbols: &[Symbol],
 ) -> Result<String, String> {
-
     let base_lines: Vec<&str> = base.lines().collect();
     let patch_lines: Vec<&str> = patch.lines().collect();
 
@@ -233,8 +264,14 @@ mod tests {
 
     #[test]
     fn shares_token_matches_on_a_content_word() {
-        assert!(shares_token("another_function", &["function".to_string(), "called".to_string()]));
-        assert!(!shares_token("main", &["function".to_string(), "called".to_string()]));
+        assert!(shares_token(
+            "another_function",
+            &["function".to_string(), "called".to_string()]
+        ));
+        assert!(!shares_token(
+            "main",
+            &["function".to_string(), "called".to_string()]
+        ));
     }
 
     #[test]

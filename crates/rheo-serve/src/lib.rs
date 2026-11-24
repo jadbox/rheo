@@ -84,6 +84,7 @@ Options:
   --library         expose the global library as resources (default: on)
   --no-library      do not expose the global library
   --reader NAME     answer prose questions from a library entry or text file
+  --plain           disable self-reflective wording of text answers
   -h, --help        show this help
 
 Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
@@ -107,6 +108,7 @@ struct Options {
     library: bool,
     pdf_script: PathBuf,
     reader: Option<String>,
+    plain: bool,
 }
 
 fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
@@ -118,6 +120,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         library: true,
         pdf_script: default_pdf_script(),
         reader: None,
+        plain: false,
     };
     let mut index = 0usize;
     while index < args.len() {
@@ -174,6 +177,10 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                         .clone(),
                 );
                 index += 2;
+            }
+            "--plain" => {
+                options.plain = true;
+                index += 1;
             }
             "-h" | "--help" => {
                 print_help();
@@ -343,6 +350,9 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
         .arg(&options.pdf_script);
     if let Some(reader) = &options.reader {
         command.arg("--reader").arg(reader);
+    }
+    if options.plain {
+        command.arg("--plain");
     }
     let mut child = command
         .args(if options.library {
@@ -540,6 +550,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let server = Arc::new(Server {
         host,
         reader: options.reader.clone(),
+        plain: options.plain,
         reader_lock: Mutex::new(()),
         counter: AtomicU64::new(1),
     });
@@ -560,6 +571,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 struct Server {
     host: Host,
     reader: Option<String>,
+    plain: bool,
     reader_lock: Mutex<()>,
     counter: AtomicU64,
 }
@@ -662,18 +674,39 @@ impl Server {
             Ok(intent) => intent,
             Err(error) => return json_error(400, &error),
         };
+        let user = last_user_content(messages).unwrap_or_default();
+        let json_answer = rheo_host::reflect::wants_json(&user)
+            || body
+                .get("response_format")
+                .and_then(|format| format.get("type"))
+                .and_then(Value::as_str)
+                == Some("json_object");
+        let plain = body
+            .get("plain")
+            .and_then(Value::as_bool)
+            .unwrap_or(self.plain);
+        let reflect = !plain && !json_answer;
         let completion = match intent {
-            Intent::Final(content) => Completion::text(content),
+            // Constructed prose: rheo's own wording, so the writing book may
+            // check it. An observed answer (a retrieved story, a reader
+            // passage) is evidence and passes through untouched.
+            Intent::Final(content) => Completion::text(reflect_answer(&content, reflect)),
+            Intent::Observed(content) => Completion::text(content),
             Intent::ToolCall { name, arguments } => {
                 Completion::tool_call(self.new_call_id(), name, arguments)
             }
             Intent::Direct(value) => Completion::text(match value {
-                // A already-rendered text answer (a human plan) passes through;
+                // A already-rendered text answer (a human plan) is constructed;
                 // structured answers (queries, reads, checks) stay JSON.
-                Value::String(text) => text,
+                Value::String(text) => reflect_answer(&text, reflect),
                 other => serde_json::to_string(&other).unwrap_or_else(|_| "{}".to_string()),
             }),
-            Intent::Refuse(message) => Completion::text(message),
+            Intent::Refuse(message) => Completion::text(reflect_answer(&message, reflect)),
+        };
+        let completion = if json_answer {
+            completion.into_json()
+        } else {
+            completion
         };
         if stream {
             Reply::Stream(completion.sse(&model, now()))
@@ -690,7 +723,7 @@ impl Server {
         documents: &[Document],
     ) -> Result<Intent, String> {
         if let Some(content) = last_tool_content(messages) {
-            return Ok(Intent::Final(content));
+            return Ok(Intent::Observed(content));
         }
         let user = last_user_content(messages).unwrap_or_default();
         let system_program = system_program(messages);
@@ -754,6 +787,16 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
+        // A generation request in a form's clothing ("write a poem in the
+        // style of Rumi") is not retrieval; rheo refuses rather than pretend a
+        // quoted instance is an imitation.
+        if rheo_host::form::is_generation(&user) {
+            return Ok(Intent::Refuse(
+                "refused: rheo retrieves an attested form; it does not write in a \
+                 source's style. Ask for a form the source holds."
+                    .to_string(),
+            ));
+        }
         // A sentence-improvement request is a prose construction: apply the
         // writing book's attested rules, never a model rewrite. An unattested
         // flaw is left untouched — and reported as such, not sent to the reader.
@@ -769,7 +812,7 @@ impl Server {
         if looks_like_question(&user) {
             for document in documents {
                 if let Some(view) = self.region_answer(document, &user) {
-                    return Ok(Intent::Final(view));
+                    return Ok(Intent::Observed(view));
                 }
             }
         }
@@ -817,13 +860,13 @@ impl Server {
         // relation. Retrieval, never generation.
         if rheo_host::form::recognizes(&user) {
             return Ok(match self.form_answer(&user) {
-                Ok(answer) => Intent::Final(answer),
+                Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Final(format!("unknown: {error}")),
             });
         }
         if let Some(reader) = self.reader.as_deref() {
             return Ok(match self.reader_answer(reader, &user, documents) {
-                Ok(answer) => Intent::Final(answer),
+                Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Refuse(format!("reader: {error}")),
             });
         }
@@ -983,10 +1026,30 @@ impl Server {
                 "bash ",
             ],
         ) {
-            return Some(self.plan_bash_text(&prompt).map(|text| json!(text)));
+            if rheo_host::reflect::wants_json(user) {
+                return Some(match self.plan_bash(&prompt) {
+                    Ok(value) => Ok(value),
+                    Err(error) => Ok(json!(format!("refused: {error}"))),
+                });
+            }
+            // A failed plan is an answer — the reason the book cannot attest
+            // the request — not a transport error.
+            return Some(Ok(json!(match self.plan_bash_text(&prompt) {
+                Ok(text) => text,
+                Err(error) => format!("refused: {error}"),
+            })));
         }
         if plugin_bash::recognizes(&rheo_host::clean_action_prompt(user.trim())) {
-            return Some(self.plan_bash_text(user.trim()).map(|text| json!(text)));
+            if rheo_host::reflect::wants_json(user) {
+                return Some(match self.plan_bash(user.trim()) {
+                    Ok(value) => Ok(value),
+                    Err(error) => Ok(json!(format!("refused: {error}"))),
+                });
+            }
+            return Some(Ok(json!(match self.plan_bash_text(user.trim()) {
+                Ok(text) => text,
+                Err(error) => format!("refused: {error}"),
+            })));
         }
         if let Some(body) = strip_prefix(user.trim(), &["query ", "prove ", "ask "]) {
             let (query, path) = split_in(&body);
@@ -1268,46 +1331,83 @@ impl Server {
     /// fable from the source the request names — or, without a subject, from the
     /// first source that attests one. Retrieval, never generation.
     fn form_answer(&self, prompt: &str) -> Result<String, String> {
-        const STOP: &[&str] = &[
-            "tell", "me", "us", "a", "an", "the", "give", "show", "provide", "recite", "write",
-            "poem", "story", "fable", "quote", "verse", "parable", "one", "some", "please",
-        ];
-        let subjects: Vec<String> = prompt
-            .split(|ch: char| !ch.is_alphanumeric())
-            .map(str::to_ascii_lowercase)
-            .filter(|token| !token.is_empty() && !STOP.contains(&token.as_str()))
-            .collect();
+        let request =
+            rheo_host::form::request(prompt).ok_or_else(|| "not a form request".to_string())?;
         let entries = rheo_library::enumerate().map_err(|error| format!("library: {error}"))?;
+        // A subject word may name a source (`Rumi`) or the instance's own
+        // words (`parrot`). Resolve the source first; the rest selects the
+        // instance.
+        let names_source = |name: &str, subject: &[String]| {
+            let name = name.to_ascii_lowercase();
+            subject.iter().any(|word| {
+                name.split(|ch: char| !ch.is_alphanumeric())
+                    .any(|part| part == word)
+            })
+        };
+        let names_any = entries.iter().any(|entry| {
+            entry
+                .docs
+                .iter()
+                .any(|doc| names_source(&doc.relpath, &request.subject))
+        });
         let mut fallback: Option<String> = None;
         for entry in entries {
             for doc in &entry.docs {
                 if !doc.is_text {
                     continue;
                 }
+                let name = doc.relpath.to_ascii_lowercase();
+                let matched: Vec<String> = request
+                    .subject
+                    .iter()
+                    .filter(|word| names_source(&name, std::slice::from_ref(word)))
+                    .cloned()
+                    .collect();
+                // A source is only a candidate if its own name attests the
+                // requested form (`poems-…` for a poem, `… Stories …` for a
+                // story). A named source that does not attest the form is an
+                // honest refusal, not a licence to return its table of contents.
+                if names_any && matched.is_empty() {
+                    continue;
+                }
+                if !rheo_host::form::attests(&name, &request.form) {
+                    continue;
+                }
                 let text = std::fs::read_to_string(&doc.text_path)
                     .map_err(|error| format!("{}: {error}", doc.text_path.display()))?;
-                // A story collection is indexed by a `Title, page` table of
-                // contents; that is the authoritative list of its forms.
-                let titles = rheo_host::form::toc_titles(&text);
-                let Some(title) = titles.into_iter().next() else {
+                let topic: Vec<String> = request
+                    .subject
+                    .iter()
+                    .filter(|word| !matched.contains(word))
+                    .cloned()
+                    .collect();
+                let Some((title, body)) = rheo_host::form::select(&text, &topic) else {
                     continue;
                 };
-                let Some((title, body)) = rheo_host::form::story(&text, &title) else {
+                // Without a named source, a section of titles (a table of
+                // contents) is not the form requested; keep looking.
+                if matched.is_empty() && !rheo_host::form::prose(&body) {
                     continue;
-                };
+                }
                 let answer = format!("{title}\n\n{body}");
-                let name = doc.relpath.to_ascii_lowercase();
-                let matched = subjects.iter().any(|subject| {
-                    name.split(|ch: char| !ch.is_alphanumeric())
-                        .any(|word| word == subject)
-                });
-                if matched {
+                if !matched.is_empty() {
                     return Ok(answer);
                 }
                 fallback.get_or_insert(answer);
             }
         }
-        fallback.ok_or_else(|| "no story form attested in any source".to_string())
+        if let Some(answer) = fallback {
+            return Ok(answer);
+        }
+        Err(format!(
+            "no source attests `{}`{}",
+            request.form,
+            if request.subject.is_empty() {
+                String::new()
+            } else {
+                format!(" for {}", request.subject.join(" "))
+            }
+        ))
     }
 
     /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
@@ -1699,7 +1799,13 @@ impl Server {
 
 enum Intent {
     Final(String),
-    ToolCall { name: String, arguments: Value },
+    /// An observed answer (a retrieved form, a reader passage). It is evidence,
+    /// not draft prose, so the writing step never rewrites it.
+    Observed(String),
+    ToolCall {
+        name: String,
+        arguments: Value,
+    },
     Direct(Value),
     Refuse(String),
 }
@@ -1710,6 +1816,16 @@ struct Completion {
     finish_reason: &'static str,
 }
 
+/// Check constructed prose against the writing book. An observed quote never
+/// passes through here; callers use `Intent::Observed` for evidence.
+fn reflect_answer(text: &str, enabled: bool) -> String {
+    if enabled {
+        rheo_host::reflect::answer(text).to_string()
+    } else {
+        text.to_string()
+    }
+}
+
 impl Completion {
     fn text(content: String) -> Self {
         Self {
@@ -1717,6 +1833,17 @@ impl Completion {
             tool_calls: Vec::new(),
             finish_reason: "stop",
         }
+    }
+
+    /// JSON mode for a text answer: if the content is not already a JSON
+    /// value, wrap it as `{"answer": "..."}`. Tool calls are unchanged.
+    fn into_json(mut self) -> Self {
+        if let Some(content) = self.content.take() {
+            let value = serde_json::from_str::<Value>(&content)
+                .unwrap_or_else(|_| json!({"answer": content}));
+            self.content = Some(serde_json::to_string(&value).unwrap_or(content));
+        }
+        self
     }
 
     fn tool_call(id: String, name: String, arguments: Value) -> Self {
@@ -2239,5 +2366,23 @@ mod tests {
     fn tool_names_may_be_prefixed() {
         assert_eq!(tool_base("rheo_rheo_query"), TOOL_QUERY);
         assert_eq!(tool_base("other_rheo_check"), TOOL_CHECK);
+    }
+
+    #[test]
+    fn plain_disables_answer_reflection() {
+        let options = parse_options(&["--plain".to_string()], false).expect("options");
+        assert!(options.plain);
+        assert!(reflect_answer("A and then B and then C", false) == "A and then B and then C");
+    }
+
+    #[test]
+    fn json_mode_wraps_a_text_answer() {
+        let completion = Completion::text("hello cats".to_string()).into_json();
+        assert_eq!(
+            completion.content.as_deref(),
+            Some(r#"{"answer":"hello cats"}"#)
+        );
+        let structured = Completion::text(r#"{"status":"ok"}"#.to_string()).into_json();
+        assert_eq!(structured.content.as_deref(), Some(r#"{"status":"ok"}"#));
     }
 }

@@ -38,7 +38,7 @@ impl fmt::Display for Improvement {
 
 /// The writing book's rule against stringing clauses together (`Improve your
 /// Writing Skills`, Grammar / Clarity and brevity).
-const COORDINATION: Rule = Rule {
+pub(crate) const COORDINATION: Rule = Rule {
     name: "coordinate clauses",
     quote: "do not string together clauses which are grammatically unrelated",
 };
@@ -88,7 +88,7 @@ pub fn improve(sentence: &str) -> Improvement {
 
 /// Collapse a `A and then B and then C` chain into a punctuated series
 /// `A, B, and then C` — the book's "do not string together clauses".
-fn coordinate(sentence: &str) -> Option<String> {
+pub(crate) fn coordinate(sentence: &str) -> Option<String> {
     const SEP: &str = " and then ";
     let parts: Vec<&str> = sentence.split(SEP).collect();
     if parts.len() < 3 {

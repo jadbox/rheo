@@ -13,6 +13,7 @@ mod help;
 pub mod improve;
 mod plan;
 mod query;
+pub mod reflect;
 mod resources;
 
 pub use documents::{default_cache_dir, load_document, load_layout_document};

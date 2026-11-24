@@ -379,9 +379,18 @@ pub fn recognizes_clause(clause: &str) -> bool {
 /// directory), which its own clause handles. The book then attests the phrase
 /// or refuses — no artifact-kind list.
 fn code_request(lower: &str) -> bool {
-    ["make a ", "create a ", "write a ", "build a "]
-        .iter()
-        .any(|verb| lower.starts_with(verb))
+    [
+        "make a ",
+        "make an ",
+        "create a ",
+        "create an ",
+        "write a ",
+        "write an ",
+        "build a ",
+        "build an ",
+    ]
+    .iter()
+    .any(|verb| lower.starts_with(verb))
         && !lower.contains(" folder")
         && !lower.contains(" directory")
 }
@@ -465,15 +474,33 @@ fn split_output_clause(prompt: &str) -> (String, Option<String>) {
                 .trim()
                 .trim_end_matches(['?', '.', '!'])
                 .trim();
-            // Prefer the explicit quoted output ("that prints 'hello cat'");
-            // otherwise the tail is the output.
-            let output = first_quoted(tail).unwrap_or_else(|| tail.to_string());
-            if !output.is_empty() {
-                return (program, Some(output));
-            }
+            // A quoted span is explicitly the output. An unquoted tail is only
+            // the output when it can name a literal: a determiner or pronoun
+            // head (`each line`, `it`) describes a behavior, not a string, so
+            // it stays part of the program description.
+            let output = literal_output(tail);
+            return (program, output);
         }
     }
     (prompt.to_string(), None)
+}
+
+/// The output a clause names: its first quoted span, or an unquoted short
+/// phrase that can be a literal value (not a determiner/pronoun phrase).
+fn literal_output(tail: &str) -> Option<String> {
+    if let Some(quoted) = first_quoted(tail) {
+        return (!quoted.is_empty()).then_some(quoted);
+    }
+    let head = tail.split_whitespace().next()?.to_ascii_lowercase();
+    const NON_LITERAL_HEADS: &[&str] = &[
+        "a", "an", "the", "this", "that", "these", "those", "each", "every", "all", "any", "some",
+        "no", "its", "it", "them", "him", "her", "his", "their", "our", "your", "my", "one",
+        "another", "us", "me",
+    ];
+    if NON_LITERAL_HEADS.contains(&head.as_str()) {
+        return None;
+    }
+    (!tail.is_empty()).then(|| tail.to_string())
 }
 
 /// The first quoted span in `text`, quotes stripped.
@@ -591,6 +618,11 @@ struct Construction {
     program: CodeExample,
     format: Option<CodeExample>,
     content: Option<String>,
+    /// The deliverable's content tokens, used to bind it when the request
+    /// names it (`make a function called bob()`).
+    tokens: Vec<String>,
+    /// The name the request gives the deliverable itself (not a nested part).
+    name: Option<String>,
     /// The earlier listings of the program's incremental build (same file and
     /// section, oldest first), when the program is a patch the book elides with
     /// `// --snip-`. The host folds them into the complete program.
@@ -617,11 +649,21 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // so a nested part (`function bob()`) or the language name cannot outrank
     // the program itself. No phrase attests nothing, so fall back to the
     // document's first listing — its canonical opening example.
-    let tokens = choose_artifact(&artifact_phrases(&program));
+    let phrases = artifact_phrases(&program);
+    let tokens = choose_artifact(&phrases);
+    let binding_tokens = tokens.clone().unwrap_or_default();
+    // A name on the deliverable itself (`make a function called bob()`) binds
+    // the chosen listing; a name on a nested definition is a part, below.
+    let name = deliverable_name(&phrases);
+    // The behavior clause (`that reads a file …`) refines a generic
+    // deliverable (`a program`). It never overrides a specific artifact, and a
+    // nested part's words are excluded: the part is appended, not the whole.
+    let format_phrase = format_clause(prompt);
+    let behavior = behavior_tokens(prompt, &phrases);
     // The template is a markup listing, identified by its own content rather
     // than a caption, so the code body is scored without the heading.
-    let format_listing: Option<CodeExample> = format_clause(prompt).and_then(|phrase| {
-        let tokens = code_tokens(&phrase);
+    let format_listing: Option<CodeExample> = format_phrase.as_deref().and_then(|phrase| {
+        let tokens = code_tokens(phrase);
         (!tokens.is_empty())
             .then(|| scan(&corpus, &tokens, |example| is_markup(&example.code), false))
             .flatten()
@@ -640,7 +682,11 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
             Some(program) => (program, Some(format)),
             None => (scan(&corpus, &tokens, |_| true, true)?, None),
         },
-        (Some(tokens), None) => (scan(&corpus, &tokens, |_| true, true)?, None),
+        (Some(tokens), None) => (
+            scan_with_behavior(&corpus, &tokens, &behavior, |_| true)
+                .or_else(|| scan(&corpus, &tokens, |_| true, true))?,
+            None,
+        ),
         (None, Some(format)) => {
             let program = corpus
                 .iter()
@@ -651,8 +697,16 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
                 None => (corpus.first()?.example.clone(), None),
             }
         }
-        (None, None) => (corpus.first()?.example.clone(), None),
+        (None, None) => {
+            let found = scan_with_behavior(&corpus, &[], &behavior, |_| true)
+                .unwrap_or_else(|| corpus.first().expect("a non-empty corpus").example.clone());
+            (found, None)
+        }
     };
+    // Without a separate format clause, the deliverable itself may be the
+    // template (`make an HTML page`). The source decides: if the request's
+    // words score higher in a markup listing than in the chosen code listing,
+    // the markup is the deliverable, not a program that emits it.
     // A patch the book elides (`// --snip-`, no entry point) needs its earlier
     // listings: the incremental build of the same file and section, oldest
     // first. The host folds them; here the finder only records the source.
@@ -684,10 +738,22 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
         program: program_listing,
         format: format_listing,
         content,
+        tokens: binding_tokens,
+        name,
         base,
         parts,
         dependencies,
     })
+}
+
+/// The name the deliverable itself carries (`make a function called bob()`),
+/// read from the construction phrase — never from a nested `creates …` part.
+fn deliverable_name(phrases: &[(usize, String)]) -> Option<String> {
+    phrases
+        .iter()
+        .rev()
+        .find(|(_, phrase)| !code_tokens(phrase).is_empty())
+        .and_then(|(_, phrase)| called_name(phrase))
 }
 
 /// The dependency declarations a program's imports cite, oldest first.
@@ -783,7 +849,11 @@ fn imported_packages(code: &[String]) -> Vec<String> {
     for line in code {
         let trimmed = line.trim();
         let package = if let Some(rest) = trimmed.strip_prefix("use ") {
-            rest.split("::").next().map(str::trim).filter(|p| is_package(p)).map(str::to_string)
+            rest.split("::")
+                .next()
+                .map(str::trim)
+                .filter(|p| is_package(p))
+                .map(str::to_string)
         } else if let Some(rest) = trimmed.strip_prefix("import ") {
             first_quoted(rest).or_else(|| {
                 let name = rest.trim().trim_end_matches(';').trim();
@@ -811,12 +881,19 @@ fn imported_packages(code: &[String]) -> Vec<String> {
 }
 
 fn is_package(name: &str) -> bool {
-    !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The dependency declaration the book attests for `package`: another listing
 /// whose code names the package with a version (`rand = "0.8.5"`).
-fn dependency_listing(corpus: &[Listing], package: &str, program: &CodeExample) -> Option<CodeExample> {
+fn dependency_listing(
+    corpus: &[Listing],
+    package: &str,
+    program: &CodeExample,
+) -> Option<CodeExample> {
     corpus
         .iter()
         .find(|listing| {
@@ -904,6 +981,13 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             index += 1;
             continue;
         }
+        // A title or a filename in a tree listing is not a code listing: the
+        // body must carry code's own punctuation (a call, assignment, block,
+        // or markup tag). Prose that merely follows a filename is skipped.
+        if !looks_like_code(&code[..code.len().min(3)]) {
+            index += 1;
+            continue;
+        }
         let name = file_name(&label);
         let stem = file_stem(&label);
         // Run commands follow the listing and name its program (by the file's
@@ -948,6 +1032,111 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
     out
 }
 
+/// The words of the behavior clause (`that reads a file …`) that refine a
+/// generic deliverable. Words already belonging to the artifact phrase, a part,
+/// or the format clause are excluded: those are resolved by their own law.
+fn behavior_tokens(prompt: &str, artifacts: &[(usize, String)]) -> Vec<String> {
+    let lower = prompt.to_ascii_lowercase();
+    let Some(start) = [" that ", " which "]
+        .iter()
+        .filter_map(|marker| lower.find(marker).map(|at| at + marker.len()))
+        .min()
+    else {
+        return Vec::new();
+    };
+    let tail = &prompt[start..];
+    let mut excluded = std::collections::BTreeSet::new();
+    for (_, phrase) in artifacts {
+        excluded.extend(code_tokens(phrase));
+    }
+    for phrase in part_phrases(prompt) {
+        excluded.extend(code_tokens(&phrase));
+    }
+    if let Some(format) = format_clause(prompt) {
+        excluded.extend(code_tokens(&format));
+    }
+    const STOP: &[&str] = &[
+        "the", "and", "for", "with", "that", "this", "from", "into", "a", "an", "to", "in", "on",
+        "of", "or", "if", "when", "then", "than", "so", "it", "its", "as", "is", "are", "was",
+        "were", "be", "by", "make", "makes", "made", "create", "creates", "write", "writes",
+        "build", "builds", "call", "called", "named", "which", "who", "can", "will", "would",
+        "should",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for token in tail.split(|ch: char| !ch.is_alphanumeric()) {
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if STOP.contains(&lower.as_str()) || excluded.contains(&lower) || lower.len() < 2 {
+            continue;
+        }
+        if seen.insert(lower.clone()) {
+            out.push(lower);
+        }
+    }
+    out
+}
+
+/// Score the artifact words three times as heavily as the behavior words, so a
+/// specific artifact (`web server`, `function bob`) is not outranked by an
+/// incidental verb. A runnable listing wins a tie: a program is run; a manifest
+/// beside it is not.
+fn scan_with_behavior(
+    corpus: &[Listing],
+    artifact: &[String],
+    behavior: &[String],
+    keep: impl Fn(&CodeExample) -> bool,
+) -> Option<CodeExample> {
+    // A rare behavior word is the specific one (`hashmap`), a common one
+    // (`count`) is not. Rarity refines the behavior clause only; the artifact
+    // words keep their fixed weight and still decide the kind.
+    let total = corpus.len().max(1);
+    let weights: Vec<usize> = behavior
+        .iter()
+        .map(|token| {
+            let df = corpus
+                .iter()
+                .filter(|listing| {
+                    listing.code_words.contains(token) || listing.heading_words.contains(token)
+                })
+                .count();
+            total.saturating_sub(df) + 1
+        })
+        .collect();
+    let mut best: Option<(usize, bool, CodeExample)> = None;
+    for listing in corpus {
+        if !keep(&listing.example) {
+            continue;
+        }
+        let behavior_score: usize = behavior
+            .iter()
+            .zip(&weights)
+            .map(|(token, weight)| {
+                let code = listing.code_words.contains(token) as usize;
+                let heading = listing.heading_words.contains(token) as usize;
+                weight * (2 * code + heading)
+            })
+            .sum();
+        let combined = 3 * score(listing, artifact, true) + behavior_score;
+        if combined == 0 {
+            continue;
+        }
+        let runnable = !listing.example.commands.is_empty();
+        let better = match &best {
+            None => true,
+            Some((best_score, best_run, _)) => {
+                combined > *best_score || (combined == *best_score && runnable && !*best_run)
+            }
+        };
+        if better {
+            best = Some((combined, runnable, listing.example.clone()));
+        }
+    }
+    best.map(|(_, _, example)| example)
+}
+
 /// Score parsed listings against `tokens` and return the best one that `keep`
 /// accepts. With `score_heading`, a listing's section heading — the document's
 /// own label for a program — joins the score; without it, only the code body
@@ -959,24 +1148,39 @@ fn scan(
     keep: impl Fn(&CodeExample) -> bool,
     score_heading: bool,
 ) -> Option<CodeExample> {
+    scan_scored(corpus, tokens, keep, score_heading).map(|(_, example)| example)
+}
+
+/// The score of one listing against `tokens`, under the same weights `scan`
+/// uses. Code words weigh double when the section heading joins the score.
+fn score(listing: &Listing, tokens: &[String], score_heading: bool) -> usize {
+    let code_score = tokens
+        .iter()
+        .filter(|token| listing.code_words.contains(*token))
+        .count();
+    if score_heading {
+        let heading_score = tokens
+            .iter()
+            .filter(|token| listing.heading_words.contains(*token))
+            .count();
+        code_score * 2 + heading_score
+    } else {
+        code_score
+    }
+}
+
+fn scan_scored(
+    corpus: &[Listing],
+    tokens: &[String],
+    keep: impl Fn(&CodeExample) -> bool,
+    score_heading: bool,
+) -> Option<(usize, CodeExample)> {
     let mut best: Option<(usize, CodeExample)> = None;
     for listing in corpus {
         if !keep(&listing.example) {
             continue;
         }
-        let code_score = tokens
-            .iter()
-            .filter(|token| listing.code_words.contains(*token))
-            .count();
-        let heading_score = tokens
-            .iter()
-            .filter(|token| listing.heading_words.contains(*token))
-            .count();
-        let score = if score_heading {
-            code_score * 2 + heading_score
-        } else {
-            code_score
-        };
+        let score = score(listing, tokens, score_heading);
         if score == 0 {
             continue;
         }
@@ -987,7 +1191,7 @@ fn scan(
             best = Some((score, listing.example.clone()));
         }
     }
-    best.map(|(_, example)| example)
+    best
 }
 
 /// Choose the deliverable of a construction request. A `make a …` /
@@ -1005,6 +1209,17 @@ fn choose_artifact(phrases: &[(usize, String)]) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+/// Whether a listing's body is code rather than a prose paragraph that follows
+/// a filename in the book's text. rheo names no language: a call, assignment,
+/// block, shell expansion, or markup tag is the shared signal.
+fn looks_like_code(code: &[String]) -> bool {
+    code.iter().any(|line| {
+        line.chars()
+            .any(|ch| matches!(ch, '=' | '(' | '{' | '}' | '<' | '>' | '|' | '$'))
+            || line.trim_start().starts_with('#')
+    })
 }
 
 /// Whether a listing's code is a markup template: most non-blank lines carry an
@@ -1185,18 +1400,31 @@ fn listing_label(line: &str) -> Option<String> {
     }
     if let Some(rest) = trimmed.strip_prefix("//")
         && let Some(token) = path_token(rest)
+        // A comment labels a file (`// main.rs`), not a blog URL
+        // (`//shiflett.org/blog/...`). The last segment carries the extension.
+        && file_name(&token).contains('.')
     {
         return Some(token);
     }
     for cue in ["named ", "called "] {
         if let Some(position) = trimmed.find(cue)
+            // A caption introduces a file in its first words; a sentence that
+            // happens to contain `called` in its middle does not. A dotfile's
+            // long suffix is prose, not a source extension.
+            && trimmed.split_whitespace().count() <= 12
+            && trimmed[..position].split_whitespace().count() <= 8
             && let Some(token) = path_token(&trimmed[position + cue.len()..])
+            && file_name(&token)
+                .rsplit_once('.')
+                .is_none_or(|(_, extension)| extension.len() <= 4)
         {
             return Some(token);
         }
     }
-    // A bare path token on its own line (`gopl.io/ch1/helloworld`).
-    if trimmed.split_whitespace().count() == 1 && is_path_token(trimmed) {
+    // A bare path token on its own line (`gopl.io/ch1/helloworld`). A trailing
+    // period is the book's prose punctuation, not a file name.
+    if trimmed.split_whitespace().count() == 1 && !trimmed.ends_with('.') && is_path_token(trimmed)
+    {
         return Some(trimmed.to_string());
     }
     None
@@ -1208,7 +1436,7 @@ fn path_token(text: &str) -> Option<String> {
     let token = text
         .split_whitespace()
         .next()?
-        .trim_matches(|c: char| matches!(c, ',' | ':' | ';' | ')' | ']' | '}'));
+        .trim_matches(|c: char| matches!(c, ':' | ';' | ')' | ']' | '}'));
     is_path_token(token).then(|| token.to_string())
 }
 
@@ -1220,12 +1448,20 @@ fn is_path_token(token: &str) -> bool {
         || token.contains('\'')
         || token.contains('<')
         || token.contains('>')
+        || token.contains('#')
+        || token.contains('?')
         || token.starts_with('-')
+        // A writable artifact is relative to the workspace. A prose `called
+        // /usr/local/bin/bash` names a system path, not a source file.
+        || token.starts_with('/')
+        || token.contains("..")
     {
         return false;
     }
     if token.contains('/') {
-        return true;
+        // A path names a file (a dotted last segment) or a nested path; a
+        // single bare slash pair (`if/else`) is a section title, not a file.
+        return token.contains('.') || token.matches('/').count() >= 2;
     }
     // A bare filename has exactly one dot and a short lowercase extension.
     // This rejects a section number (`2.2.4`) and a dotted identifier
@@ -1412,6 +1648,20 @@ fn plan_code_example(
             program_code.push('\n');
             program_code.push_str(&bound.join("\n"));
         }
+    }
+    // A named deliverable (`make a function called bob()`) is not appended to
+    // anything: the request's own name replaces the listing's symbol, and the
+    // bound symbol becomes the program.
+    if let Some(name) = &construction.name
+        && let Some(bound) = (oracles.bind)(
+            &construction.program.file,
+            &program_code,
+            &construction.tokens,
+            name,
+        )
+    {
+        let lines: Vec<String> = bound.lines().map(str::to_string).collect();
+        program_code = substitute_content(&lines, content.as_deref()).join("\n");
     }
     if construction.format.is_none() {
         let lines: Vec<String> = program_code.lines().map(str::to_string).collect();
@@ -2736,6 +2986,22 @@ mod tests {
     }
 
     #[test]
+    fn a_named_struct_part_resolves() {
+        let pages = vec![Page {
+            number: 1,
+            text: "5.1. Defining Structs\nFilename: main.rs\n\nstruct User {\nactive: bool,\n}\n\nfn main() {\nlet user = User { active: true };\n}\n".to_string(),
+        }];
+        let corpus = listings(&pages);
+        let parts = resolve_parts(
+            "make a program in Rust that defines a struct called Point and prints it",
+            &corpus,
+        );
+        assert_eq!(parts.len(), 1, "one named part");
+        assert_eq!(parts[0].name, "Point");
+        assert!(parts[0].listing.code.join("\n").contains("struct User"));
+    }
+
+    #[test]
     fn a_nested_part_does_not_outrank_the_deliverable() {
         // A document with a functions section and a web-server section. A
         // request nesting `... a web server that creates a function ...` wants
@@ -2969,7 +3235,7 @@ mod tests {
                    // --snip-fn handle_connection(mut stream: std::net::TcpStream) {\n\
                    let contents = fs::read_to_string(\"hello.html\").unwrap();\n\
                    }\n"
-                .to_string(),
+            .to_string(),
         }];
         let root = PathBuf::from("/tmp/rheo-merge-test");
         let help = |_: &str, _: &str| None;
@@ -3022,7 +3288,7 @@ mod tests {
                        // --snip-fn handle_connection(mut stream: std::net::TcpStream) {\n\
                        let contents = fs::read_to_string(\"hello.html\").unwrap();\n\
                        }\n"
-                    .to_string(),
+                .to_string(),
             },
             Page {
                 number: 2,
@@ -3031,7 +3297,7 @@ mod tests {
                        fn another_function() {\n\
                        println!(\"Another function.\");\n\
                        }\n"
-                    .to_string(),
+                .to_string(),
             },
         ];
         let root = PathBuf::from("/tmp/rheo-bind-test");
@@ -3079,12 +3345,12 @@ mod tests {
                    let secret = rand::thread_rng().gen_range(1..=100);\n\
                    println!(\"{secret}\");\n\
                    }\n"
-                .to_string(),
+            .to_string(),
         }];
         let root = PathBuf::from("/tmp/rheo-import-test");
         let help = |_: &str, _: &str| None;
-        let steps = plan("make a guessing game program in Rust", &root, &pages, &help)
-            .expect("plan");
+        let steps =
+            plan("make a guessing game program in Rust", &root, &pages, &help).expect("plan");
         let toml = steps
             .iter()
             .position(|step| step.command.contains("Cargo.toml"))
@@ -3093,7 +3359,10 @@ mod tests {
             .iter()
             .position(|step| step.command.contains("src/main.rs"))
             .expect("program step");
-        assert!(toml < program, "dependency must precede the program: {steps:?}");
+        assert!(
+            toml < program,
+            "dependency must precede the program: {steps:?}"
+        );
         assert!(
             steps[toml].command.contains("rand = \"0.8.5\""),
             "{}",

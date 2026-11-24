@@ -355,6 +355,12 @@ source. "One law, many projections."
       (4 tests) + a `rheo-serve` route; the live service returns the improved
       sentence with the rule quote. An unattested flaw (`for walk`) is left
       untouched.
+- [x] Answer reflection: a constructed text answer is checked against the same
+      attested rule before it leaves rheo; an observed answer (a retrieved form,
+      a reader passage, a tool result) is evidence and passes byte for byte.
+      `rheo-host::reflect` (4 tests), `Intent::Observed`, and `serve --plain`;
+      JSON and a `respond in json` directive skip the step. A rule that fires
+      carries its quote (`writing: …`), so the wording is checkable.
 - [ ] **Determiner rule, resolved cross-book.** `for walk` → `for a walk` is not
       in the writing book (it defers parts of speech). It *is* attested in
       `english.pdf` — "A, an article set before nouns of the singular". The prose
@@ -395,9 +401,50 @@ the honest floor before any generation.
       quoted, not generated. `toc_titles` + `story` in `rheo-host::form` (4 tests);
       the live service returns "The Parrot and the Grocer". The PDF drop-cap
       (`T\nhere was…`) is left as extracted.
+- [x] Form requests are grammatical, not a noun list: the cue and the head noun
+      are parsed; the source's own name attests the form (`poems-…`,
+      `… Stories and Fables …`). A named source that does not attest the form
+      refuses (`Provide a Longchen story`), instead of returning its table of
+      contents. Subject words select the instance by title then body
+      (`tell me the story of the parrot and the grocer`); no match abstains.
+- [x] A generation request in a form's clothing (`write a poem in the style of
+      Rumi`) refuses: retrieval, not imitation. A `respond in json` directive is
+      stripped before routing and makes the content JSON.
 
 **Falsifier:** a model writes the poem; the answer has no citation; a form is
 returned that the book does not attest; `provide` is treated as an event kind.
+
+## H. Hard prompt bank (done, living)
+
+**Question:** which prompts break the foundation once the easy ones pass, and
+what do they measure?
+
+**Law:** the bank is data, not an essay. `docs/prompt-bank.tsv` holds the
+prompts and expectations; `scripts/prompt-bank.sh` runs them against the live
+service. `pass` rows are commitments; `probe` rows report `GAP`/`FIXED` and do
+not fail the run. The design notes are in `docs/prompt-bank.md`.
+
+- [x] 31 cases over code construction (whole, part, content, source, behavior),
+      literature retrieval (source, subject, form absence), and the answer
+      surface (reflection, `--plain`, JSON directive).
+- [x] Result: **0 failed, 5 known gaps, 5 gaps fixed**. The fixed set includes
+      the quoted-literal guard, the named deliverable, the `an` article, the
+      false prose listing guard, behavior selection (HashMap, file reading,
+      command-line arguments, `add`), and the Longchen form refusal.
+- [ ] **Gap:** `make a shell script that loops over files` and `make an HTML
+      page with a form …` refuse. The bash book's scripts are introduced in
+      prose/tree output; the HTML cookbook's snippets often lack a path label
+      and `is_markup` wants most lines tagged. Next: parse script blocks by
+      prompt/indentation, and a markup shape oracle by tag density + section.
+- [ ] **Gap:** `make a program in Go that reads a file` reaches a Go example but
+      not `os.Open`; Go listing labels/bodies truncate at imports.
+- [ ] **Gap:** `defines a struct called Point …` takes 20.2 s and drops the
+      part: the LSP readiness bound (20 s) expires, though `bind_symbol` passes
+      a live struct test in 3.5 s. Next: cache the analyzer workspace/session,
+      or surface the dropped part in the plan.
+
+**Falsifier:** a `pass` row is allowed to fail quietly; a probe is counted as a
+pass; a prompt is added without an expectation.
 
 ## Order
 

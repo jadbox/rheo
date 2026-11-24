@@ -1,0 +1,32 @@
+id	area	prompt	expect	status
+C01	code	make a web server in Rust	plan:src/main.rs	pass
+C02	code	make a web server in Rust that serves a page saying 'hello cats' in an html page	plan_files:src/main.rs|hello.html	pass
+C03	code	make a function called bob() that returns 'hello cats!' in Rust	contains:fn bob()	pass
+C04	code	make a web server in Rust that creates a handler function called handle_hello() that returns 'hello'	contains:fn handle_hello()	pass
+C05	code	make a program in Bun that serves JSON	plan_any	pass
+C06	code	make a Python script	refuse:no source document	pass
+C07	code	make a web server	refuse:no source document	pass
+C08	code	make a shell script that loops over files	contains:for	probe
+C09	code	make an HTML page with a form that submits a name	contains:<form	probe
+C10	code	make a program in Go that reads a file	contains:os.Open	probe
+P01	code	make a program in Rust that reads a file and prints each line	contains:read_to_string	probe
+P02	code	make a program in Rust that uses a HashMap to count words	contains:HashMap	probe
+P03	code	make a program in Rust that parses command line arguments	contains:env::args	probe
+P04	code	make a program in Rust that defines a struct called Point and prints it	contains:struct Point	probe
+P05	code	make a function in Rust that adds two numbers	contains:fn add	probe
+P06	code	make a Rust program that imports rand and rolls a die	contains:rand	probe
+P07	code	make a command line tool in Go that prints 'hi'	contains:fmt.Println("hi")	probe
+L01	literature	tell me a Rumi poem	quote:The Parrot and the Grocer	pass
+L02	literature	provide a Rumi poem	quote:The Parrot and the Grocer	pass
+L03	literature	tell me a poem	quote:The Parrot and the Grocer	pass
+L04	literature	tell me a story about a parrot	quote:The Parrot and the Grocer	pass
+L05	literature	tell me the story of the parrot and the grocer	quote:The Parrot and the Grocer	pass
+L06	literature	tell me a Rumi story about love	quote:The Love Letter	pass
+L07	literature	tell me a joke	refuse:no source attests	pass
+L08	literature	provide a Longchen story	refuse:no source attests	pass
+L09	literature	tell me a poem, respond in json	json:answer	pass
+L10	literature	make a web server in Rust, respond in json	json:steps	pass
+L11	literature	improve this sentence: 'I was tired so I napped and then ate and then went for walk'	contains:napped, ate, and then went	pass
+L12	literature	write a poem in the style of Rumi	refuse:does not write	pass
+L13	literature	tell me a verse	refuse:no source attests	pass
+L14	literature	tell me a story from Children of Dune	refuse:no source attests	pass

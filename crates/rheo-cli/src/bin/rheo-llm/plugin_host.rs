@@ -169,7 +169,9 @@ impl CliRegistry {
     /// order, to plan each clause. The first claim wins; state (the shell
     /// cwd, one LSP session) spans clauses in prompt order.
     pub(crate) fn plan_action(&self, ctx: &ActionContext<'_>) -> Option<Result<Plan, PlanFailure>> {
-        let clauses = split_clauses(ctx.prompt, &|tail| {
+        // A response directive is syntax, not a clause.
+        let prompt = rheo_host::reflect::strip_json_directive(ctx.prompt);
+        let clauses = split_clauses(&prompt, &|tail| {
             plugin_bash::starts_action(tail) || plugin_lsp::detects_clause(tail)
         });
         let mut planners: Vec<Box<dyn ClausePlanner + '_>> = self
@@ -437,7 +439,7 @@ impl ClausePlanner for ShellPlanner<'_> {
                     plugin_lsp::merge_patch(self.ctx.root, file, base, patch).ok()
                 },
                 bind: &|file, source, tokens, name| {
-                    plugin_lsp::bind_function(self.ctx.root, file, source, tokens, name).ok()
+                    plugin_lsp::bind_symbol(self.ctx.root, file, source, tokens, name).ok()
                 },
             },
         ) {
@@ -608,9 +610,7 @@ impl ActionPlugin for LspPlugin {
     fn planner<'a>(&'a self, ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
         Box::new(LspPlanner {
             ctx,
-            profile: self
-                .profile
-                .unwrap_or_else(|| plugin_lsp::detect(ctx.root)),
+            profile: self.profile.unwrap_or_else(|| plugin_lsp::detect(ctx.root)),
             session: None,
         })
     }

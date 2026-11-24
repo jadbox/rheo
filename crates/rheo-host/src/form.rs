@@ -1,22 +1,135 @@
-//! Retrieve a form the source attests: `tell me a Rumi poem` returns a poem or
-//! story from the book, the way `make a web server` returns a program from a
+//! Retrieve a form the source attests: `tell me a Rumi poem` returns an
+//! instance from the book, the way `make a web server` returns a program from a
 //! programming book. Retrieval, not generation — the source already holds the
-//! form, so the answer is quoted and labelled by the form the book attests.
+//! form, so the answer is quoted and selected by the request's own words.
 
-/// Whether a request asks to retrieve a form (a poem, story, fable, quote).
-pub fn recognizes(prompt: &str) -> bool {
-    let lower = prompt.trim().to_ascii_lowercase();
-    ["tell me a ", "tell me the ", "give me a ", "show me a ", "provide a ", "recite ", "write a "]
-        .iter()
-        .any(|cue| lower.contains(cue))
-        && ["poem", "story", "fable", "quote", "parable", "verse"]
-            .iter()
-            .any(|form| lower.contains(form))
+/// A form request split into the form named and the words that select an
+/// instance (a source name, a topic, or both).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    /// The head noun after the request cue (`poem`, `story`, `fable`). rheo
+    /// keeps no form list: the source's own name attests or refuses it.
+    pub form: String,
+    /// Content words outside the form: `Rumi` names the source, `parrot` names
+    /// the story.
+    pub subject: Vec<String>,
 }
 
-/// The story titles of a source: Title Case headings, the book's own form. A
-/// significant word is capitalized; a small word (article, preposition,
-/// conjunction) may be lowercase in the middle of the title.
+const CUES: &[&str] = &[
+    "tell me a ",
+    "tell me the ",
+    "give me a ",
+    "give me the ",
+    "show me a ",
+    "show me the ",
+    "provide a ",
+    "provide ",
+    "recite a ",
+    "recite ",
+    "read me a ",
+    "read me ",
+    "write a ",
+];
+
+/// A generation request wears a retrieval cue ("write a poem in the style of
+/// Rumi"). It is not retrieval; rheo refuses rather than mislabel a quote.
+const GENERATION: &[&str] = &[
+    " in the style of ",
+    " in the manner of ",
+    " in the voice of ",
+    " inspired by ",
+    " imagine ",
+    " as if ",
+];
+
+const TOPIC_CUES: &[&str] = &[
+    " about ", " of ", " from ", " with ", " in ", " on ", " for ",
+];
+
+const STOP: &[&str] = &[
+    "a", "an", "the", "and", "or", "about", "of", "from", "with", "in", "on", "for", "to",
+    "please", "some", "one", "me", "us",
+];
+
+/// Parse a retrieval cue into its form and subject words.
+pub fn request(prompt: &str) -> Option<Request> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let body = CUES.iter().find_map(|cue| lower.strip_prefix(cue))?;
+    if GENERATION.iter().any(|cue| lower.contains(cue)) {
+        return None;
+    }
+    let body = crate::reflect::strip_json_directive(body);
+    let body = body.trim();
+    // The form is the head noun before a topic phrase: `Rumi poem about love`
+    // names the poem, then the topic.
+    let head_end = TOPIC_CUES
+        .iter()
+        .filter_map(|cue| body.find(cue))
+        .min()
+        .unwrap_or(body.len());
+    let head = body[..head_end].trim();
+    let form = head
+        .split_whitespace()
+        .last()?
+        .trim_matches(|ch: char| !ch.is_alphanumeric())
+        .to_string();
+    let mut subject = words(body);
+    subject.retain(|word| word != &form && !STOP.contains(&word.as_str()));
+    Some(Request { form, subject })
+}
+
+/// Whether a request asks to retrieve a form. The cue is grammatical; the
+/// source, not a list in rheo, decides whether the form is attested.
+pub fn recognizes(prompt: &str) -> bool {
+    request(prompt).is_some()
+}
+
+/// Whether a form-shaped request asks for generation instead of retrieval
+/// (`write a poem in the style of Rumi`). rheo refuses; it does not imitate.
+pub fn is_generation(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    CUES.iter().any(|cue| lower.starts_with(cue))
+        && GENERATION.iter().any(|cue| lower.contains(cue))
+}
+
+/// Whether a source name attests the requested form: `poems-…` attests `poem`,
+/// `105 Stories and Fables` attests `story`. This is morphology over the
+/// source's own name, not a table of forms.
+pub fn attests(name: &str, form: &str) -> bool {
+    let form = form.to_ascii_lowercase();
+    words(name).iter().any(|word| {
+        *word == form
+            || *word == format!("{form}s")
+            || *word == format!("{form}es")
+            || (form.ends_with('y') && *word == format!("{}ies", &form[..form.len() - 1]))
+    })
+}
+
+/// Story titles from the book's own table of contents (`Title, page`). This is
+/// the book's index of its stories, so it is authoritative over a Title Case
+/// scan, which also matches front-matter headings.
+pub fn toc_titles(text: &str) -> Vec<String> {
+    let mut titles = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some((title, page)) = line.rsplit_once(',') else {
+            continue;
+        };
+        let title = title.trim();
+        let page = page.trim();
+        if !page.is_empty()
+            && page.chars().all(|ch| ch.is_ascii_digit())
+            && is_title(title)
+            && !titles.iter().any(|seen| seen == title)
+        {
+            titles.push(title.to_string());
+        }
+    }
+    titles
+}
+
+/// The story titles of a source: Title Case headings, the book's own form.
 pub fn story_titles(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)
@@ -25,22 +138,52 @@ pub fn story_titles(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Story titles from the book's own table of contents (`Title, page`). This is
-/// the book's index of its stories, so it is authoritative over a Title Case
-/// scan, which also matches front-matter headings.
-pub fn toc_titles(text: &str) -> Vec<String> {
-    text.lines()
-        .map(str::trim)
-        .filter_map(|line| {
-            let (title, page) = line.rsplit_once(',')?;
-            let title = title.trim();
-            let page = page.trim();
-            if !page.is_empty() && page.chars().all(|ch| ch.is_ascii_digit()) && is_title(title) {
-                Some(title.to_string())
-            } else {
-                None
-            }
-        })
+/// The indexed titles of a source: its table of contents when it has one, its
+/// Title Case headings otherwise.
+pub fn titles(text: &str) -> Vec<String> {
+    let toc = toc_titles(text);
+    if toc.is_empty() {
+        story_titles(text)
+    } else {
+        toc
+    }
+}
+
+/// Select the instance the request's subject words attest. A title match
+/// outweighs a body match; with no subject words the first indexed instance is
+/// returned. With subject words, an instance that mentions none of them is not
+/// an answer: return `None`, so the caller can abstain.
+pub fn select(text: &str, subject: &[String]) -> Option<(String, String)> {
+    let titles = titles(text);
+    let mut best: Option<(usize, String)> = None;
+    for title in titles {
+        let Some((_, body)) = story(text, &title) else {
+            continue;
+        };
+        let score = 2 * overlap(&title, subject) + overlap(&body, subject);
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
+            best = Some((score, title));
+        }
+    }
+    let (score, title) = best?;
+    if score == 0 && !subject.is_empty() {
+        return None;
+    }
+    story(text, &title)
+}
+
+fn overlap(text: &str, subject: &[String]) -> usize {
+    let words = words(text);
+    subject.iter().filter(|token| words.contains(token)).count()
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
         .collect()
 }
 
@@ -69,9 +212,41 @@ fn is_word_char(ch: char) -> bool {
 fn is_small_word(word: &str) -> bool {
     matches!(
         word.to_ascii_lowercase().as_str(),
-        "the" | "and" | "of" | "a" | "an" | "in" | "on" | "with" | "to" | "for" | "his" | "her"
-            | "by" | "at" | "or" | "who" | "which" | "that" | "is" | "was"
+        "the"
+            | "and"
+            | "of"
+            | "a"
+            | "an"
+            | "in"
+            | "on"
+            | "with"
+            | "to"
+            | "for"
+            | "his"
+            | "her"
+            | "by"
+            | "at"
+            | "or"
+            | "who"
+            | "which"
+            | "that"
+            | "is"
+            | "was"
     )
+}
+
+/// Whether a body reads as prose rather than a list of titles. A sentence
+/// terminator on a line of several words is the cheap, source-independent
+/// signal; a table of contents does not have one.
+pub fn prose(body: &str) -> bool {
+    body.lines().any(|line| {
+        let line = line.trim_end();
+        line.split_whitespace().count() >= 4
+            && line
+                .chars()
+                .last()
+                .is_some_and(|ch| matches!(ch, '.' | '?' | '!'))
+    })
 }
 
 /// The story `title` and its body, up to the next title or a page marker.
@@ -123,40 +298,130 @@ A
 destitute man was standing by the side of the road.
 ";
 
+    const TOC: &str = "\
+The Parrot and the Grocer, 6
+The Lover Who Was Nothing, 25
+Merchant and Parrot, 10
+
+=== page 1 ===
+The Parrot and the Grocer
+
+T
+
+here was once a grocer who owned a green parrot.
+
+=== page 2 ===
+The Lover Who Was Nothing
+
+A
+
+lover had nothing, yet love was everywhere.
+
+=== page 3 ===
+Merchant and Parrot
+
+A
+
+merchant owned a parrot.
+";
+
     #[test]
     fn recognizes_a_form_request() {
         assert!(recognizes("tell me a Rumi poem"));
-        assert!(recognizes("give me a Rumi story"));
+        assert!(recognizes("provide a Rumi poem"));
+        assert!(recognizes("tell me a poem"));
         assert!(!recognizes("who was possessed?"));
         assert!(!recognizes("make a web server in Rust"));
+        // A generation request is not retrieval.
+        assert!(!recognizes("write a poem in the style of Rumi"));
     }
 
     #[test]
-    fn finds_story_titles() {
-        let titles = story_titles(RUMI);
+    fn parses_the_form_and_its_subject() {
         assert_eq!(
-            titles,
-            vec!["The Zoroastrian and the Moslem".to_string(), "True Servitude".to_string()]
+            request("provide a Rumi poem"),
+            Some(Request {
+                form: "poem".to_string(),
+                subject: vec!["rumi".to_string()]
+            })
+        );
+        assert_eq!(
+            request("tell me the story of the parrot and the grocer"),
+            Some(Request {
+                form: "story".to_string(),
+                subject: vec!["parrot".to_string(), "grocer".to_string()]
+            })
+        );
+        // A response directive is not part of the request's subject.
+        assert_eq!(
+            request("tell me a Rumi poem, respond in json"),
+            Some(Request {
+                form: "poem".to_string(),
+                subject: vec!["rumi".to_string()]
+            })
         );
     }
 
     #[test]
+    fn a_source_name_attests_its_forms() {
+        assert!(attests("poems-Book-of-Rumi", "poem"));
+        assert!(attests(
+            "poems-Book-of-Rumi_-105-Stories-and-Fables-that-Illumine-Delight-and-Inform-PDFDrive-.pdf.txt",
+            "poem"
+        ));
+        assert!(attests("105 Stories and Fables", "story"));
+        assert!(attests("105 Stories and Fables", "fable"));
+        assert!(!attests("The Go Programming Language", "story"));
+    }
+
+    #[test]
+    fn selects_the_instance_the_subject_names() {
+        let (title, body) =
+            select(TOC, &["parrot".to_string(), "grocer".to_string()]).expect("a matching story");
+        assert_eq!(title, "The Parrot and the Grocer");
+        assert!(body.contains("green parrot"), "{body}");
+
+        let (title, _) = select(TOC, &["love".to_string()]).expect("a body match");
+        assert_eq!(title, "The Lover Who Was Nothing");
+
+        assert!(
+            select(TOC, &["quantum".to_string()]).is_none(),
+            "an unattested topic abstains"
+        );
+        let (title, _) = select(TOC, &[]).expect("the first instance");
+        assert_eq!(title, "The Parrot and the Grocer");
+    }
+
+    #[test]
     fn reads_toc_titles() {
-        let toc = "Introduction, 1\nThe Parrot and the Grocer, 6\nMerchant and Parrot, 10\n";
         assert_eq!(
-            toc_titles(toc),
+            toc_titles(TOC),
             vec![
                 "The Parrot and the Grocer".to_string(),
+                "The Lover Who Was Nothing".to_string(),
                 "Merchant and Parrot".to_string()
             ]
         );
     }
 
     #[test]
+    fn prose_is_not_a_list_of_titles() {
+        assert!(prose(
+            "There was once a grocer who owned a green parrot.\nHe kept watch."
+        ));
+        assert!(!prose(
+            "The Precious Treasury of the Basic Space\nThe Precious Treasury of Pith Instructions"
+        ));
+    }
+
+    #[test]
     fn extracts_a_story_body() {
         let (title, body) = story(RUMI, "The Zoroastrian and the Moslem").expect("story");
         assert_eq!(title, "The Zoroastrian and the Moslem");
-        assert!(body.contains("wo men had been friends since childhood"), "{body}");
+        assert!(
+            body.contains("wo men had been friends since childhood"),
+            "{body}"
+        );
         assert!(!body.contains("True Servitude"), "{body}");
     }
 }

@@ -16,7 +16,7 @@ mod text;
 
 pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name};
-pub use merge::{bind_function, merge_patch};
+pub use merge::{bind_symbol, merge_patch};
 pub use profile::{GO, LanguageProfile, RUST, TYPESCRIPT, detect};
 use std::path::{Path, PathBuf};
 

@@ -486,6 +486,12 @@ pub(crate) fn ledger_command(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+/// A source-name word matches a request word; a trailing version number is a
+/// suffix (`HTML5` attests `html`), not a different name.
+fn basis_word(word: &str, token: &str) -> bool {
+    word == token || word.trim_end_matches(|ch: char| ch.is_ascii_digit()) == token
+}
+
 /// Resolve the best document for an action's basis, printing only the winner
 /// (the five-candidate list is for `ask`, not for planner provenance).
 pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, String> {
@@ -525,7 +531,7 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
                         .name
                         .to_ascii_lowercase()
                         .split(|ch: char| !ch.is_alphanumeric())
-                        .any(|word| word == *token);
+                        .any(|word| basis_word(word, token));
                     if words {
                         eprintln!("basis document: {}", entry.name);
                         return Ok(entry.path.display().to_string());
@@ -540,7 +546,7 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
                         .relpath
                         .to_ascii_lowercase()
                         .split(|ch: char| !ch.is_alphanumeric())
-                        .any(|word| word == token);
+                        .any(|word| basis_word(word, token));
                     if words {
                         eprintln!("basis document: {}", doc.relpath);
                         return Ok(doc.text_path.display().to_string());
@@ -548,6 +554,15 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
                 }
             }
         }
+    }
+    // A code request cites its book by name. Falling back to BM25 for code
+    // would answer from the nearest prose, not the source that attests the
+    // language; refuse instead.
+    if plugin_bash::is_code_request(&crate::plugin_host::clean_action_prompt(question)) {
+        return Err(format!(
+            "no library book attests `{}`; add the book or name an attested source",
+            question.trim()
+        ));
     }
     let outcome = lib::resolve_question(question, top)?;
     eprintln!("basis document: {}", outcome.winner_relpath);

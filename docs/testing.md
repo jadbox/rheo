@@ -44,6 +44,14 @@ A gate is a test with a recorded number. The current count is maintained in
 [`tasks.md`](../tasks.md) §Evidence log; this plan records gates, not a second
 ledger.
 
+## Prompt bank (hard cases)
+
+[`docs/prompt-bank.tsv`](./prompt-bank.tsv) holds prompts that stress code
+construction, literature retrieval, and the answer surface; run them against a
+live service with `scripts/prompt-bank.sh`. `pass` rows are commitments; `probe`
+rows expose the known gaps and report `GAP`/`FIXED`. The design notes are in
+[`docs/prompt-bank.md`](./prompt-bank.md).
+
 ## Tier 1 — synthetic gold programs (now, growing)
 
 `tests/gold/*.rhl` — hand-written programs with `query` lines. Each program has

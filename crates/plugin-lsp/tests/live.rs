@@ -551,3 +551,25 @@ fn merge_patch_reconstructs_a_complete_program() {
     assert!(merged.contains("fs,\n"), "{merged}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn bind_symbol_renames_a_named_struct() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("bind-struct")
+        .canonicalize()
+        .expect("canonical root");
+    let source = "struct User {\n    name: String,\n}\n";
+    let block = plugin_lsp::bind_symbol(
+        &root,
+        "src/main.rs",
+        source,
+        &["struct".to_string(), "point".to_string()],
+        "Point",
+    )
+    .expect("bind struct");
+    assert!(block.contains("struct Point"), "{block}");
+    assert!(!block.contains("struct User"), "{block}");
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -471,6 +471,43 @@ another construction (a part the program defines), or a dependency the book adds
 before the program runs. Those are the next stratum — resolved and composed by
 the same law, then appended or hoisted — not yet folded into the default path.
 
+A name on the deliverable itself (`make a function called bob()`) binds the
+chosen listing: the language server reports the symbol and its kind, and the
+request's name replaces it. A name on a nested definition stays a part. The
+same binding resolves a kind without a table of kinds: the server's own kind
+name (`Function`, `Struct`, `Enum`) is compared with the request's noun
+(`defines a struct called Point`). An unquoted `prints …` tail is content only
+when it can name a literal; a determiner or pronoun head (`prints each line`,
+`prints it`) describes behavior and stays part of the program. A quote is
+always the explicit output.
+
+**Answer reflection.** A text answer has two provenances. An *observed* answer
+(a retrieved story, a reader passage, a tool result) is evidence: it passes
+through byte for byte. A *constructed* answer (a plan's prose, a refusal, an
+improvement) is rheo's own writing, so a final step checks it against the
+writing book's attested rules — the same rules `improve this sentence` uses —
+and, when a rule fires, cites the rule and its quote. The step leaves code
+fences, blockquotes, headings, tables, and JSON untouched. `serve --plain`
+disables it; `--json` and a `respond in json` directive in the prompt always
+disable it, and the directive is stripped before routing so it cannot become
+content (`tell me a poem, respond in json` still names a poem). In JSON mode a
+text answer is wrapped as `{"answer": "..."}`; a plan returns its structured
+steps; an already-structured answer is left as JSON. The guarantee is narrow and
+checkable: rheo never calls a model to reword, and an unattested flaw is left
+alone.
+
+**Form retrieval.** A form request (`tell me a Rumi poem`) is retrieval, not a
+query. The cue is grammatical; the form is the head noun; the source is the
+subject. A source is a candidate only when its own name attests the form
+(`poems-…` for `poem`, `… Stories and Fables …` for `story`); otherwise the
+answer is `Unknown`, never the source's table of contents. Within a candidate,
+the subject words select an indexed instance by title and body; no attested
+match abstains. The form list lives in the book's name, not in rheo. The oracle
+is **offline**: a pure function of the source text and the request, with no
+daemon and no state between requests. A live process is reserved for the
+language server, the one oracle that must follow an external, changing
+workspace (decision `0136`).
+
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
 residuals are supported: a roster admits `Bell` and the lowercase term
@@ -709,6 +746,7 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0133`](./decisions/0133-language-neutral-lsp.md) | language-neutral LSP profiles |
 | [`0134`](./decisions/0134-serve-prose-reader.md) | the service's prose reader |
 | [`0135`](./decisions/0135-composed-construction.md) | a construction is a composition of artifacts |
+| [`0136`](./decisions/0136-form-oracle-offline.md) | the form oracle is offline, not a service |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work

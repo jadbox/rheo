@@ -206,7 +206,9 @@ pub(crate) fn pre_resolve(args: &[String]) -> Result<Option<ExitCode>, String> {
     }) else {
         return Ok(None);
     };
-    if args.iter().any(|arg| arg == "--json") {
+    if args.iter().any(|arg| arg == "--json")
+        || crate::agent::prompt(args).is_some_and(|prompt| rheo_host::reflect::wants_json(&prompt))
+    {
         println!("{}", output.json);
     } else {
         println!("{}", output.text);
@@ -232,6 +234,14 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(code);
     }
     let mut options = parse_options(args)?;
+    // A directive in the prompt ("respond in json") is the same as `--json`.
+    if options
+        .questions
+        .iter()
+        .any(|question| rheo_host::reflect::wants_json(question))
+    {
+        options.json = true;
+    }
     let questions = std::mem::take(&mut options.questions);
     let mut failed = false;
     for question in questions {
