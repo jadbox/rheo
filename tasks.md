@@ -335,6 +335,13 @@ source. "One law, many projections."
       (4 tests) + a `rheo-serve` route; the live service returns the improved
       sentence with the rule quote. An unattested flaw (`for walk`) is left
       untouched.
+- [ ] **Determiner rule, resolved cross-book.** `for walk` → `for a walk` is not
+      in the writing book (it defers parts of speech). It *is* attested in
+      `english.pdf` — "A, an article set before nouns of the singular". The prose
+      structure oracle is **WordNet** (already loaded): it decides whether a token
+      is a singular countable noun, so `for walk` takes `a` but `for advice` and
+      `for running` do not. Rule from the book, structure from the lexicon — the
+      LSP's prose analogue.
 - [ ] Widen: extract the rule shape from the book rather than hand-coding the
       pattern; add the structure oracle (clause segmentation) so rules apply by
       structure, not substring.
