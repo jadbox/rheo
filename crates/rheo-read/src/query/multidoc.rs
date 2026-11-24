@@ -27,6 +27,25 @@ impl Quantifier {
     }
 }
 
+/// The scope bound. A scope above either bound refuses rather than silently
+/// truncating; the caller checks before building any ledger.
+pub const MAX_SCOPE_MEMBERS: usize = 10_000;
+pub const MAX_SCOPE_BYTES: u64 = 512 * 1024 * 1024;
+
+pub fn check_scope_bounds(members: usize, bytes: u64) -> Result<(), String> {
+    if members > MAX_SCOPE_MEMBERS {
+        return Err(format!(
+            "the scope has {members} members; the bound is {MAX_SCOPE_MEMBERS}"
+        ));
+    }
+    if bytes > MAX_SCOPE_BYTES {
+        return Err(format!(
+            "the scope is {bytes} bytes; the bound is {MAX_SCOPE_BYTES}"
+        ));
+    }
+    Ok(())
+}
+
 /// One document in a scope. The caller builds the index and graph; the fold
 /// never re-indexes and never chooses a document itself.
 pub struct ScopedDocument<'a> {
@@ -197,6 +216,250 @@ impl ScopeReply {
             "members": members,
             "witnesses": witnesses,
         })
+    }
+}
+
+impl ScopeReply {
+    /// A checkable record of the scope: members, coverage, witnesses, the fold
+    /// result, and a state hash. The hash covers the canonical JSON without the
+    /// `state_hash` field itself.
+    pub fn certificate(&self, selector: &str) -> serde_json::Value {
+        let members: Vec<serde_json::Value> = self
+            .members
+            .iter()
+            .map(|member| {
+                serde_json::json!({
+                    "document": member.id,
+                    "status": status_label(member.status),
+                    "pages": member.pages,
+                    "reason": member.reason,
+                    "witnesses": member.witnesses.iter().map(witness_json).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let witnesses: Vec<serde_json::Value> = self.witnesses().iter().map(witness_json).collect();
+        let verdict = match &self.verdict {
+            ScopeVerdict::Exists { witnesses } => serde_json::json!({
+                "kind": "exists",
+                "witnesses": witnesses.len(),
+            }),
+            ScopeVerdict::Forall { counterexamples } => serde_json::json!({
+                "kind": "forall",
+                "counterexamples": counterexamples.len(),
+            }),
+            ScopeVerdict::Unknown { reason } => serde_json::json!({
+                "kind": "unknown",
+                "reason": reason,
+            }),
+        };
+        let mut certificate = serde_json::json!({
+            "version": 1,
+            "query": self.question,
+            "quantifier": self.quantifier.label(),
+            "scope": self.scope,
+            "selector": selector,
+            "coverage": {"indexed": self.coverage().0, "total": self.coverage().1},
+            "members": members,
+            "witnesses": witnesses,
+            "verdict": verdict,
+            "assumption": self.assumption,
+        });
+        let hash = state_hash(&certificate);
+        if let Some(object) = certificate.as_object_mut() {
+            object.insert("state_hash".to_string(), serde_json::json!(hash));
+        }
+        certificate
+    }
+}
+
+fn status_label(status: MemberStatus) -> &'static str {
+    match status {
+        MemberStatus::Witness => "witness",
+        MemberStatus::NoWitness => "no_witness",
+        MemberStatus::Malformed => "malformed",
+        MemberStatus::Unindexed => "unindexed",
+    }
+}
+
+fn witness_json(witness: &ScopeWitness) -> serde_json::Value {
+    serde_json::json!({
+        "document": witness.document,
+        "page": witness.page,
+        "range_end": witness.range_end,
+        "sentence": witness.sentence,
+        "proof": witness.proof,
+        "tier": witness.tier.label(),
+    })
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn canonical(value: &serde_json::Value) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+fn state_hash(value: &serde_json::Value) -> String {
+    let mut value = value.clone();
+    if let Some(object) = value.as_object_mut() {
+        object.remove("state_hash");
+    }
+    format!(
+        "{:016x}",
+        rheo_reason::fnv1a64(canonical(&value).as_bytes())
+    )
+}
+
+/// Verify a scope certificate without trusting it. The structural checks are
+/// always run; when `sources` is provided, every observed witness sentence must
+/// occur in its document. A missing member, an unindexed member behind a `no`,
+/// or a tampered witness fails.
+pub fn verify_certificate(
+    certificate: &serde_json::Value,
+    sources: Option<&[(String, String)]>,
+) -> Result<(), String> {
+    let object = certificate
+        .as_object()
+        .ok_or_else(|| "certificate is not an object".to_string())?;
+    if object.get("version").and_then(|value| value.as_u64()) != Some(1) {
+        return Err("unsupported certificate version".to_string());
+    }
+    let declared = object
+        .get("state_hash")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| "certificate has no state hash".to_string())?;
+    let recomputed = state_hash(certificate);
+    if declared != recomputed {
+        return Err(format!(
+            "state hash mismatch: declared {declared}, recomputed {recomputed}"
+        ));
+    }
+
+    let members = object
+        .get("members")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| "certificate has no members".to_string())?;
+    let mut ids = std::collections::BTreeSet::new();
+    for member in members {
+        let id = member
+            .get("document")
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| "member has no document".to_string())?;
+        if !ids.insert(id.to_string()) {
+            return Err(format!("duplicate member `{id}`"));
+        }
+    }
+    let coverage = object
+        .get("coverage")
+        .and_then(|value| value.as_object())
+        .ok_or_else(|| "certificate has no coverage".to_string())?;
+    let indexed = coverage
+        .get("indexed")
+        .and_then(|value| value.as_u64())
+        .ok_or_else(|| "coverage has no indexed count".to_string())?;
+    let total = coverage
+        .get("total")
+        .and_then(|value| value.as_u64())
+        .ok_or_else(|| "coverage has no total".to_string())?;
+    if total as usize != members.len() {
+        return Err(format!(
+            "coverage total {total} does not match {} members",
+            members.len()
+        ));
+    }
+    let indexed_members = members
+        .iter()
+        .filter(|member| member.get("status").and_then(|value| value.as_str()) != Some("unindexed"))
+        .count();
+    if indexed as usize != indexed_members {
+        return Err(format!(
+            "coverage indexed {indexed} does not match {indexed_members} indexed members"
+        ));
+    }
+
+    let witnesses = object
+        .get("witnesses")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| "certificate has no witnesses".to_string())?;
+    for witness in witnesses {
+        let document = witness
+            .get("document")
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| "witness has no document".to_string())?;
+        if !ids.contains(document) {
+            return Err(format!("witness names missing member `{document}`"));
+        }
+        let tier = witness
+            .get("tier")
+            .and_then(|value| value.as_str())
+            .unwrap_or("Observed");
+        if tier == "Observed"
+            && let Some(sources) = sources
+        {
+            let source = sources
+                .iter()
+                .find(|(id, _)| id == document)
+                .ok_or_else(|| format!("source for `{document}` is missing"))?;
+            let sentence = witness
+                .get("sentence")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| "witness has no sentence".to_string())?;
+            if !flat(&source.1).contains(&flat(sentence)) {
+                return Err(format!(
+                    "witness in `{document}` is not in the source: `{sentence}`"
+                ));
+            }
+        }
+    }
+
+    let verdict = object
+        .get("verdict")
+        .and_then(|value| value.as_object())
+        .ok_or_else(|| "certificate has no verdict".to_string())?;
+    match verdict.get("kind").and_then(|value| value.as_str()) {
+        Some("unknown") => Ok(()),
+        Some("exists") => {
+            let count = verdict
+                .get("witnesses")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            if count == 0 {
+                if members.iter().any(|member| {
+                    matches!(
+                        member.get("status").and_then(|value| value.as_str()),
+                        Some("unindexed") | Some("malformed")
+                    )
+                }) {
+                    return Err("a `no` answer has an unindexed or malformed member".to_string());
+                }
+            } else if !members.iter().any(|member| {
+                member.get("status").and_then(|value| value.as_str()) == Some("witness")
+            }) {
+                return Err("an `exists` answer has no witness member".to_string());
+            }
+            Ok(())
+        }
+        Some("forall") => {
+            let counterexamples = verdict
+                .get("counterexamples")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            let no_witness = members
+                .iter()
+                .filter(|member| {
+                    member.get("status").and_then(|value| value.as_str()) == Some("no_witness")
+                })
+                .count();
+            if counterexamples as usize != no_witness {
+                return Err(format!(
+                    "`forall` reports {counterexamples} counterexamples but {no_witness} members have no witness"
+                ));
+            }
+            Ok(())
+        }
+        Some(other) => Err(format!("unknown verdict kind `{other}`")),
+        None => Err("verdict has no kind".to_string()),
     }
 }
 

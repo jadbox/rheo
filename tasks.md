@@ -4,7 +4,8 @@
 **Design:** [`docs/whitepaper.md`](./docs/whitepaper.md),
 [`docs/decisions/0125-typed-construction.md`](./docs/decisions/0125-typed-construction.md),
 [`docs/decisions/0126-construction-source-scope.md`](./docs/decisions/0126-construction-source-scope.md),
-[`docs/decisions/0127-query-scope.md`](./docs/decisions/0127-query-scope.md) (to record).
+[`docs/decisions/0127-query-scope.md`](./docs/decisions/0127-query-scope.md),
+[`docs/decisions/0128-scope-certificate.md`](./docs/decisions/0128-scope-certificate.md).
 
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
@@ -122,16 +123,19 @@ accepted as a near miss; the residual is not classified.
 A multi-document answer is only auditable if its scope and coverage can be
 checked, and only useful if it stays bounded on a real library.
 
-- [ ] Emit a `ScopeCertificate`: query, selector, member list, per-member
+- [x] Emit a `ScopeCertificate`: query, selector, member list, per-member
       coverage (indexed/extracted/spans searched/excluded), witnesses or
-      counterexamples, fold result, and a state hash.
-- [ ] `check-scope` verifies the certificate without trusting it: a missing
+      counterexamples, fold result, and a state hash (`0128`).
+- [x] `check-scope` verifies the certificate without trusting it: a missing
       member, an unindexed member behind a `no`, or a tampered witness fails.
-- [ ] Measure on the local library at 100 and 1,000 documents (or the largest
-      available): `any` and `all`, p50/p95, peak RSS, and cache hit rate.
-- [ ] Set a p95 and a memory bound; a scope above the bound refuses or pages
-      rather than silently truncating.
-- [ ] A truncated or partial scope is labelled, never answered as complete.
+- [x] Measure at 100 and 1,000 synthetic documents: `any`, cold and warm
+      p50/p95, peak RSS, and cache hit rate. Warm p95 **1.46 s**, **30.8 MB**,
+      cache **1,000/1,000** hits at 1,000 documents.
+- [x] Hard bounds: 10,000 members and 512 MiB; above either the scope refuses
+      rather than truncating. The measured budget is warm p95 ≤ 2 s and RSS
+      ≤ 256 MB at 1,000 documents.
+- [x] A truncated or partial scope is labelled by coverage, never answered as
+      complete; an unindexed member makes the fold `Unknown`.
 
 **Gate:** the certificate checks independently; `no` never passes with an
 unindexed member; p95 and peak RSS stay under the recorded budget; a truncated

@@ -433,6 +433,14 @@ The residual is classified, not hidden: four questions are outside the current
 patterns, and several definitions come back as source-attested passages or
 mentions rather than definition claims. No parser is added to chase them.
 
+A scope answer can carry a `ScopeCertificate`: the selector, every member with
+its coverage and witnesses, the fold result, and a state hash. `check-scope`
+verifies the hash and structure; with the scope path it re-reads each document
+and checks every observed witness quote. A `no` requires full coverage; an
+unindexed member makes the fold `Unknown`. The hard bounds are 10,000 members
+and 512 MiB; above either the scope refuses rather than truncating. Measured at
+1,000 synthetic documents, warm p95 is 1.46 s and peak RSS is 30.8 MB.
+
 The reader ledger is already ground atoms (`event`, `event_kind`,
 `event_role`, ...). A branch bridge parses that program, retracts one ground
 atom in a `BranchDelta`, and answers a ground query on the base and the branch.

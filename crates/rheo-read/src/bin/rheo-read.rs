@@ -44,6 +44,7 @@ fn run() -> Result<ExitCode, String> {
     let mut branch_mode = false;
     let mut retract: Option<String> = None;
     let mut query_atom: Option<String> = None;
+    let mut check_scope: Option<String> = None;
     let mut gold = None;
     let mut wordnet = None;
     let mut verbnet = None;
@@ -98,6 +99,14 @@ fn run() -> Result<ExitCode, String> {
                 scope_texts.push(
                     args.get(index + 1)
                         .ok_or_else(|| "`--scope-text` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--check-scope" => {
+                check_scope = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--check-scope` requires a certificate".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -434,6 +443,41 @@ fn run() -> Result<ExitCode, String> {
         println!("{}", graph.summary());
         return Ok(ExitCode::SUCCESS);
     }
+    if let Some(path) = check_scope {
+        let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        let certificate: serde_json::Value =
+            serde_json::from_str(&input).map_err(|error| format!("{path}: {error}"))?;
+        let sources = if let Some(scope) = scope.as_deref() {
+            let mut sources = Vec::new();
+            for document in resolve_scope_paths(scope)? {
+                if let Ok(text) = std::fs::read_to_string(&document) {
+                    sources.push((document.display().to_string(), text));
+                }
+            }
+            Some(sources)
+        } else {
+            None
+        };
+        return match query::multidoc::verify_certificate(&certificate, sources.as_deref()) {
+            Ok(()) => {
+                if json_mode {
+                    println!("{}", serde_json::json!({"ok": true}));
+                } else {
+                    println!("scope certificate: ok");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            Err(error) => {
+                if json_mode {
+                    println!("{}", serde_json::json!({"ok": false, "error": error}));
+                } else {
+                    eprintln!("scope certificate: {error}");
+                }
+                Ok(ExitCode::from(1))
+            }
+        };
+    }
+
     if branch_mode {
         let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
         let query_atom =
@@ -456,6 +500,8 @@ fn run() -> Result<ExitCode, String> {
                 quantifier,
                 &wordnet,
                 roster.as_deref(),
+                cert.as_deref(),
+                cache.as_deref(),
                 json_mode,
             );
         }
@@ -522,6 +568,8 @@ fn run() -> Result<ExitCode, String> {
                 quantifier,
                 &wordnet,
                 roster.as_deref(),
+                cert.as_deref(),
+                cache.as_deref(),
                 json_mode,
             );
         }
@@ -1131,6 +1179,86 @@ fn resolve_scope(
     Ok(Some(query::Scope { start, end, label }))
 }
 
+type ScopeBuilt = (String, String, index::IndexReport, graph::GraphReport, bool);
+
+fn build_scope_documents(
+    paths: Vec<PathBuf>,
+    roster: Option<&index::Roster>,
+    wordnet: &WordNet,
+    roster_hash: u64,
+    cache: Option<&str>,
+) -> Result<Vec<ScopeBuilt>, String> {
+    let mut bytes = 0u64;
+    for path in &paths {
+        bytes += std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    }
+    query::multidoc::check_scope_bounds(paths.len(), bytes)?;
+    let cache_dir = cache
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|home| PathBuf::from(home).join(".cache/rheo-llm/ask"))
+        })
+        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+    let mut built = Vec::new();
+    let mut hits = 0usize;
+    let mut misses = 0usize;
+    for path in paths {
+        let text = std::fs::read_to_string(&path).ok();
+        let indexed = text.is_some();
+        let text = text.unwrap_or_default();
+        let (index, graph, hit) = if indexed {
+            scope_ledger(&text, roster, wordnet, &cache_dir, roster_hash)
+        } else {
+            let index = index::build("", roster);
+            let graph = graph::build("", &index, wordnet);
+            (index, graph, false)
+        };
+        if hit {
+            hits += 1;
+        } else {
+            misses += 1;
+        }
+        built.push((path.display().to_string(), text, index, graph, indexed));
+    }
+    eprintln!(
+        "scope: {} documents (cache {hits} hits, {misses} misses)",
+        built.len()
+    );
+    Ok(built)
+}
+
+fn scope_ledger(
+    text: &str,
+    roster: Option<&index::Roster>,
+    wordnet: &WordNet,
+    cache_dir: &Path,
+    roster_hash: u64,
+) -> (index::IndexReport, graph::GraphReport, bool) {
+    let document_hash = index::document_hash(text);
+    let ledger_dir = cache_dir.join(format!(
+        "scope-ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
+    ));
+    match (
+        index::IndexReport::load(&ledger_dir),
+        graph::GraphReport::load(&ledger_dir),
+    ) {
+        (Ok(index), Ok(graph))
+            if index.document_hash == document_hash && graph.document_hash == document_hash =>
+        {
+            (index, graph, true)
+        }
+        _ => {
+            let index = index::build(text, roster);
+            let graph = graph::build(text, &index, wordnet);
+            let _ = index.write(&ledger_dir);
+            let _ = graph.write(&ledger_dir);
+            (index, graph, false)
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_scope(
     question: &str,
@@ -1139,9 +1267,12 @@ fn run_scope(
     quantifier: query::multidoc::Quantifier,
     wordnet: &str,
     roster: Option<&str>,
+    cert: Option<&str>,
+    cache: Option<&str>,
     json_mode: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
+    let roster_hash = roster.map(fnv).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
@@ -1156,15 +1287,7 @@ fn run_scope(
     paths.sort();
     paths.dedup();
 
-    let mut built = Vec::new();
-    for path in paths {
-        let text = std::fs::read_to_string(&path).ok();
-        let indexed = text.is_some();
-        let text = text.unwrap_or_default();
-        let report = index::build(&text, roster.as_ref());
-        let graph = graph::build(&text, &report, &wordnet);
-        built.push((path.display().to_string(), text, report, graph, indexed));
-    }
+    let built = build_scope_documents(paths, roster.as_ref(), &wordnet, roster_hash, cache)?;
     let docs: Vec<query::multidoc::ScopedDocument<'_>> = built
         .iter()
         .map(
@@ -1178,6 +1301,15 @@ fn run_scope(
         )
         .collect();
     let reply = query::multidoc::ask_scope(question, &docs, quantifier, &label, &wordnet);
+    if let Some(path) = cert {
+        let certificate = reply.certificate(&label);
+        std::fs::write(
+            path,
+            serde_json::to_string_pretty(&certificate).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| format!("{path}: {error}"))?;
+        eprintln!("scope certificate: {path}");
+    }
     if json_mode {
         println!(
             "{}",
@@ -1198,9 +1330,12 @@ fn run_scope_branch(
     quantifier: query::multidoc::Quantifier,
     wordnet: &str,
     roster: Option<&str>,
+    cert: Option<&str>,
+    cache: Option<&str>,
     json_mode: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
+    let roster_hash = roster.map(fnv).unwrap_or(0);
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
@@ -1215,15 +1350,7 @@ fn run_scope_branch(
     paths.sort();
     paths.dedup();
 
-    let mut built = Vec::new();
-    for path in paths {
-        let text = std::fs::read_to_string(&path).ok();
-        let indexed = text.is_some();
-        let text = text.unwrap_or_default();
-        let report = index::build(&text, roster.as_ref());
-        let graph = graph::build(&text, &report, &wordnet);
-        built.push((path.display().to_string(), text, report, graph, indexed));
-    }
+    let built = build_scope_documents(paths, roster.as_ref(), &wordnet, roster_hash, cache)?;
     let docs: Vec<query::multidoc::ScopedDocument<'_>> = built
         .iter()
         .map(
@@ -1237,6 +1364,15 @@ fn run_scope_branch(
         )
         .collect();
     let reply = query::multidoc::ask_scope_branch(query, &docs, quantifier, retract, &label);
+    if let Some(path) = cert {
+        let certificate = reply.certificate(&label);
+        std::fs::write(
+            path,
+            serde_json::to_string_pretty(&certificate).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| format!("{path}: {error}"))?;
+        eprintln!("scope certificate: {path}");
+    }
     if json_mode {
         println!(
             "{}",

@@ -2236,6 +2236,27 @@ fn reader_binary() -> Option<std::path::PathBuf> {
     None
 }
 
+/// `check-scope <cert> [--scope <dir>]`: verify a multi-document certificate
+/// through the reader binary. The CLI does not link the reader; the check runs
+/// where the certificate was made.
+pub(crate) fn check_scope_command(args: &[String]) -> Result<ExitCode, String> {
+    let reader = reader_binary().ok_or_else(|| {
+        "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+    })?;
+    let mut command = Command::new(reader);
+    command.arg("--check-scope").args(args);
+    let output = command
+        .output()
+        .map_err(|error| format!("rheo-read: {error}"))?;
+    std::io::stdout()
+        .write_all(&output.stdout)
+        .map_err(|error| format!("stdout: {error}"))?;
+    std::io::stderr()
+        .write_all(&output.stderr)
+        .map_err(|error| format!("stderr: {error}"))?;
+    Ok(ExitCode::from(output.status.code().unwrap_or(3) as u8))
+}
+
 /// `check-reader <cert> --text <document>`: verify a source-attested reader
 /// certificate against the exact text it was built from.
 pub(crate) fn check_reader_command(args: &[String]) -> Result<ExitCode, String> {

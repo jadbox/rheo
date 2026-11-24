@@ -202,3 +202,54 @@ fn ask_branch_carries_a_checked_certificate() {
     assert!(stdout.contains("certificate: ok"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn scope_certificate_checks_and_rejects_a_tampered_witness() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dir = fixture("cert");
+    let cert = dir.join("scope.json");
+    let ask = Command::new(binary())
+        .arg("ask")
+        .arg(&dir)
+        .arg("who killed Agarves?")
+        .args(["--any", "--roster"])
+        .arg(dir.join("roster.tsv"))
+        .args(["--cert"])
+        .arg(&cert)
+        .output()
+        .expect("scope cert");
+    let stdout = String::from_utf8_lossy(&ask.stdout);
+    let stderr = String::from_utf8_lossy(&ask.stderr);
+    assert_eq!(ask.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(cert.is_file(), "{stdout}{stderr}");
+
+    let check = Command::new(binary())
+        .arg("check-scope")
+        .arg(&cert)
+        .args(["--scope"])
+        .arg(&dir)
+        .output()
+        .expect("check-scope");
+    let stdout = String::from_utf8_lossy(&check.stdout);
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert_eq!(check.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("scope certificate: ok"), "{stdout}");
+
+    let text = fs::read_to_string(&cert).expect("cert");
+    let tampered = text.replace("Stilgar had killed Agarves.", "not in the source");
+    fs::write(&cert, tampered).expect("tamper");
+    let check = Command::new(binary())
+        .arg("check-scope")
+        .arg(&cert)
+        .args(["--scope"])
+        .arg(&dir)
+        .output()
+        .expect("check-scope tampered");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert_ne!(check.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("state hash mismatch"), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}

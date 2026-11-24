@@ -2,7 +2,10 @@
 
 use rheo_read::graph::{self, GraphReport};
 use rheo_read::index::{self, IndexReport, Roster};
-use rheo_read::query::multidoc::{Quantifier, ScopedDocument, ask_scope, ask_scope_branch};
+use rheo_read::query::multidoc::{
+    MAX_SCOPE_BYTES, MAX_SCOPE_MEMBERS, Quantifier, ScopedDocument, ask_scope, ask_scope_branch,
+    check_scope_bounds, verify_certificate,
+};
 use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -208,4 +211,98 @@ fn a_branch_folds_hypothetically_and_names_the_assumption() {
     let text = retracted.to_string();
     assert!(text.contains("no: no witness"), "{text}");
     assert!(text.contains("hypothetical:"), "{text}");
+}
+
+fn rehash(certificate: &mut serde_json::Value) {
+    let mut clone = certificate.clone();
+    clone.as_object_mut().expect("object").remove("state_hash");
+    let hash = format!(
+        "{:016x}",
+        rheo_reason::fnv1a64(serde_json::to_string(&clone).expect("json").as_bytes())
+    );
+    certificate["state_hash"] = serde_json::json!(hash);
+}
+
+#[test]
+fn a_scope_certificate_checks_structure_and_sources() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let roster = roster();
+    let built = vec![
+        build("kill.txt", KILL, &roster, &wordnet),
+        build("possess.txt", POSSESS, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text: *text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "who killed Agarves?",
+        &docs,
+        Quantifier::Any,
+        "two books",
+        &wordnet,
+    );
+    let sources = vec![
+        ("kill.txt".to_string(), KILL.to_string()),
+        ("possess.txt".to_string(), POSSESS.to_string()),
+    ];
+    let mut certificate = reply.certificate("two books");
+    verify_certificate(&certificate, None).expect("structural check");
+    verify_certificate(&certificate, Some(&sources)).expect("source check");
+
+    // A tampered witness with the old hash fails.
+    certificate["witnesses"][0]["sentence"] = serde_json::json!("not in the source");
+    assert!(
+        verify_certificate(&certificate, None)
+            .expect_err("tampered witness")
+            .contains("state hash")
+    );
+    // A tampered witness with a recomputed hash fails against the source.
+    rehash(&mut certificate);
+    assert!(
+        verify_certificate(&certificate, Some(&sources))
+            .expect_err("tampered source check")
+            .contains("not in the source")
+    );
+
+    // A missing member fails the coverage count.
+    let mut missing = reply.certificate("two books");
+    missing["members"].as_array_mut().expect("members").pop();
+    rehash(&mut missing);
+    assert!(
+        verify_certificate(&missing, None)
+            .expect_err("missing member")
+            .contains("coverage total")
+    );
+
+    // A `no` with an unindexed member fails.
+    let mut unindexed = reply.certificate("two books");
+    unindexed["members"][1]["status"] = serde_json::json!("unindexed");
+    unindexed["coverage"]["indexed"] = serde_json::json!(1);
+    unindexed["verdict"] = serde_json::json!({"kind": "exists", "witnesses": 0});
+    rehash(&mut unindexed);
+    assert!(
+        verify_certificate(&unindexed, None)
+            .expect_err("unindexed no")
+            .contains("unindexed")
+    );
+}
+
+#[test]
+fn scope_bounds_refuse_rather_than_truncate() {
+    assert!(check_scope_bounds(0, 0).is_ok());
+    assert!(check_scope_bounds(MAX_SCOPE_MEMBERS, 0).is_ok());
+    assert!(check_scope_bounds(MAX_SCOPE_MEMBERS + 1, 0).is_err());
+    assert!(check_scope_bounds(0, MAX_SCOPE_BYTES).is_ok());
+    assert!(check_scope_bounds(0, MAX_SCOPE_BYTES + 1).is_err());
 }
