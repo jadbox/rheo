@@ -990,3 +990,49 @@ fn how_to_questions_return_cited_passages_or_abstain() {
     assert_eq!(cd_s2[0].text, "cd Downloads");
     assert_eq!(cd_s2[0].substitutions, vec!["Downloads".to_string()]);
 }
+
+#[test]
+fn how_to_rejects_scattered_attribute_noise() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let text = "=== page 1 ===\n\
+                HTML5 Global Attributes\n\
+                autocomplete=\"on|off\"\n\
+                autofocus (autofocus=\"autofocus\" in XHTML)\n\
+                disabled (disabled=\"disabled\" in XHTML)\n\
+                form=\"id of form owner\"\n\
+                list=\"id of datalist\"\n\
+                max=\"number\"\n\
+                min=\"number\"\n\
+                name=\"name\"\n\
+                placeholder=\"text string\"\n\
+                readonly (readonly=\"readonly\" in XHTML)\n\
+                required (required=\"required\" in XHTML)\n\
+                step=\"any|number\"\n\
+                value=\"text or number string\"\n\
+                input type=\"password\"\n\
+                Creates a text input element, but the input text is rendered\n\
+                in a way that hides the characters, such as by displaying a\n\
+                string of asterisks or bullets.\n\
+                \u{c}=== page 2 ===\n\
+                Defines an unordered list, in which the order of the list items\n\
+                is not important. By default, visual browsers display items in\n\
+                an unordered list with bullets.\n";
+    let index = index::build(text, None);
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let graph = graph::build(text, &index, &wordnet);
+    let rendered = query::reply_with_text(
+        "How do I make a bullet list in html?",
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+    )
+    .expect("bullet list")
+    .to_string();
+    assert!(rendered.contains("p2"), "{rendered}");
+    assert!(!rendered.contains("p1"), "{rendered}");
+}

@@ -46,6 +46,17 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.32 How-to proximity gate (`0124`)
+
+- [x] The how-to content fallback requires all query terms within a 12-token
+      window; scattered attribute blocks are not passages.
+- [x] `how_to_rejects_scattered_attribute_noise`: p1 rejected, p2 `ul`
+      definition retained.
+- [x] 126 workspace suites; strict gate; clippy clean.
+
+**Falsifier:** a scattered attribute block is returned as a how-to passage while
+a local definition exists.
+
 ## P1.31 Service crate (`0123`)
 
 - [x] `crates/rheo-serve` owns HTTP, OpenAI/SSE, MCP, tool schemas, lifecycle,

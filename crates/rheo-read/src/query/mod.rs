@@ -1704,6 +1704,7 @@ fn how_to_all_content(
     phrase: &str,
     wordnet: &WordNet,
 ) -> Vec<(usize, String, usize)> {
+    const WINDOW: usize = 12;
     let content: Vec<String> = tokenize(&fold_separators(&fold_apostrophes(phrase)))
         .into_iter()
         .filter(|token| !stopword(token) && token.len() > 1)
@@ -1723,15 +1724,27 @@ fn how_to_all_content(
                 continue;
             }
             let sent_tokens = tokenize(&lower);
-            let sent_lemmas: BTreeSet<String> = sent_tokens
+            let sent_sets: Vec<BTreeSet<String>> = sent_tokens
                 .iter()
-                .flat_map(|token| [token.clone(), wordnet.inflected_lemma(token)])
+                .map(|token| {
+                    let mut set = BTreeSet::new();
+                    set.insert(token.clone());
+                    set.insert(wordnet.inflected_lemma(token));
+                    set
+                })
                 .collect();
-            if lemmas
-                .iter()
-                .zip(content.iter())
-                .all(|(lemma, raw)| sent_lemmas.contains(raw) || sent_lemmas.contains(lemma))
-            {
+            // All content terms must occur close together. A bag-of-words
+            // match over a long attribute block is not a procedural passage:
+            // `list="..."` and a later "bullets" are unrelated.
+            let close = (0..sent_sets.len()).any(|start| {
+                let end = (start + WINDOW).min(sent_sets.len());
+                content.iter().zip(lemmas.iter()).all(|(raw, lemma)| {
+                    sent_sets[start..end]
+                        .iter()
+                        .any(|set| set.contains(raw) || set.contains(lemma))
+                })
+            });
+            if close {
                 let words = sentence.split_whitespace().count();
                 found.push((page.number, sentence, words));
             }
