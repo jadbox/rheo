@@ -118,7 +118,7 @@ pub(crate) fn plan_replace(
     Ok(EditStep {
         title: format!("replace {name} in {}", display_path(&path, root)),
         files: vec![file_edit(&path, vec![edit])?],
-        basis: symbol_basis(&symbol),
+        basis: symbol_basis(&symbol, session.profile().index_label),
     })
 }
 
@@ -165,7 +165,7 @@ pub(crate) fn plan_remove(
     Ok(EditStep {
         title: format!("remove {name} from {}", display_path(&path, root)),
         files: vec![file_edit(&path, vec![edit])?],
-        basis: symbol_basis(&symbol),
+        basis: symbol_basis(&symbol, session.profile().index_label),
     })
 }
 
@@ -244,17 +244,19 @@ pub(crate) fn select(
     Ok((symbol.file.clone(), symbol))
 }
 
-fn symbol_basis(symbol: &Symbol) -> Option<(String, String)> {
+fn symbol_basis(symbol: &Symbol, index_label: &str) -> Option<(String, String)> {
     symbol
         .signature_text()
-        .map(|signature| ("rust-analyzer".to_string(), signature))
+        .map(|signature| (index_label.to_string(), signature))
 }
 
 fn source_has_leading_meta(source: &str) -> bool {
     let source = source.trim_start();
     source.starts_with("///")
         || source.starts_with("//!")
+        || source.starts_with("//")
         || source.starts_with("/**")
+        || source.starts_with("/*")
         || source.starts_with("#[")
 }
 
@@ -281,6 +283,7 @@ pub(crate) fn function_name_in_source(source: &str) -> Option<String> {
                 "pub(crate) ",
                 "pub(super) ",
                 "pub ",
+                "export ",
                 "const ",
                 "async ",
                 "unsafe ",
@@ -293,7 +296,11 @@ pub(crate) fn function_name_in_source(source: &str) -> Option<String> {
                 None => break,
             }
         }
-        let Some(after) = rest.strip_prefix("fn ") else {
+        // `fn` (Rust), `func` (Go), `function` (TypeScript).
+        let Some(after) = ["fn ", "func ", "function "]
+            .iter()
+            .find_map(|keyword| rest.strip_prefix(keyword))
+        else {
             continue;
         };
         let name: String = after

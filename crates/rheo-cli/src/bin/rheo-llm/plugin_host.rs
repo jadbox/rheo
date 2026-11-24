@@ -574,14 +574,13 @@ impl ClausePlanner for BuildPlanner<'_> {
 /// Code queries and edits through rust-analyzer, composed with bash clauses in
 /// prompt order. Registered before `agent`: pure shell prompts fall through.
 pub(crate) struct LspPlugin {
-    pub(crate) profile: plugin_lsp::LanguageProfile,
+    pub(crate) profile: Option<plugin_lsp::LanguageProfile>,
 }
 
 impl LspPlugin {
-    pub(crate) fn rust() -> Self {
-        Self {
-            profile: plugin_lsp::RUST,
-        }
+    /// Detect the language profile from the workspace's own files.
+    pub(crate) fn auto() -> Self {
+        Self { profile: None }
     }
 }
 
@@ -599,7 +598,9 @@ impl ActionPlugin for LspPlugin {
     fn planner<'a>(&'a self, ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
         Box::new(LspPlanner {
             ctx,
-            profile: self.profile,
+            profile: self
+                .profile
+                .unwrap_or_else(|| plugin_lsp::detect(ctx.root)),
             session: None,
         })
     }
@@ -619,7 +620,10 @@ impl ClausePlanner for LspPlanner<'_> {
         }
         if self.session.is_none() {
             match plugin_lsp::Session::open_with(self.ctx.root, self.profile) {
-                Ok(session) => self.session = Some(session),
+                Ok(mut session) => {
+                    plugin_lsp::warm_up(&mut session, self.ctx.root);
+                    self.session = Some(session);
+                }
                 Err(error) => return Claim::Refuse(error),
             }
         }

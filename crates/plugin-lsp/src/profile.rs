@@ -2,14 +2,19 @@
 //!
 //! The client, session, and source walk are language-neutral. A profile names
 //! the server, its override variable, the file extension, the language id,
-//! and the probe buffer shape. The clause grammar is still Rust-flavored;
-//! a second language needs planner vocabulary as well as a profile.
+//! and how to tell that the server has finished indexing. This is
+//! infrastructure, not language logic: rheo learns a language's *code* from
+//! its book, and only binds the server binary and LSP `languageId` here.
+
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy)]
 pub struct LanguageProfile {
     pub name: &'static str,
     /// Server executable.
     pub server: &'static str,
+    /// Extra arguments before the server's own flags (tls needs `--stdio`).
+    pub server_args: &'static [&'static str],
     /// Environment variable that overrides `server`.
     pub server_env: &'static str,
     /// LSP `languageId`.
@@ -20,6 +25,9 @@ pub struct LanguageProfile {
     pub index_label: &'static str,
     /// Query prefix for `workspace/symbol` (rust-analyzer accepts `#`).
     pub symbol_prefix: &'static str,
+    /// Substring of the `$/progress` end token that marks indexing complete,
+    /// or `None` when the first `$/progress` `end` is the signal.
+    pub ready_token: Option<&'static str>,
     /// Probe buffer opening line.
     pub probe_open: &'static str,
     /// Probe buffer indentation.
@@ -31,12 +39,95 @@ pub struct LanguageProfile {
 pub const RUST: LanguageProfile = LanguageProfile {
     name: "rust",
     server: "rust-analyzer",
+    server_args: &[],
     server_env: "RHEO_RUST_ANALYZER",
     language_id: "rust",
     extension: ".rs",
     index_label: "rust-analyzer",
     symbol_prefix: "#",
+    ready_token: Some("cachePriming"),
     probe_open: "fn __rheo_api_probe() {",
     probe_indent: "    ",
     probe_close: "}",
 };
+
+pub const GO: LanguageProfile = LanguageProfile {
+    name: "go",
+    server: "gopls",
+    server_args: &[],
+    server_env: "RHEO_GOPLS",
+    language_id: "go",
+    extension: ".go",
+    index_label: "gopls",
+    symbol_prefix: "",
+    ready_token: None,
+    probe_open: "func __rheo_api_probe() {",
+    probe_indent: "\t",
+    probe_close: "}",
+};
+
+pub const TYPESCRIPT: LanguageProfile = LanguageProfile {
+    name: "typescript",
+    server: "typescript-language-server",
+    server_args: &["--stdio"],
+    server_env: "RHEO_TYPESCRIPT_LANGUAGE_SERVER",
+    language_id: "typescript",
+    extension: ".ts",
+    index_label: "typescript-language-server",
+    symbol_prefix: "",
+    ready_token: None,
+    probe_open: "function __rheo_api_probe() {",
+    probe_indent: "    ",
+    probe_close: "}",
+};
+
+/// Pick the profile from the workspace's own files. `go.mod` or a `.go` file
+/// means Go; a Bun lockfile or a `.ts` file means TypeScript; otherwise Rust.
+pub fn detect(root: &Path) -> LanguageProfile {
+    if root.join("go.mod").is_file() || has_extension(root, ".go") {
+        return GO;
+    }
+    if root.join("bun.lockb").is_file()
+        || root.join("bun.lock").is_file()
+        || has_extension(root, ".ts")
+    {
+        return TYPESCRIPT;
+    }
+    RUST
+}
+
+/// A bounded walk for a source-file extension. The workspace's files name their
+/// language; no directory of languages is hard-coded.
+fn has_extension(root: &Path, extension: &str) -> bool {
+    let mut stack = vec![root.to_path_buf()];
+    let mut visited = 0usize;
+    while let Some(dir) = stack.pop() {
+        if visited > 2_000 {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if file_type.is_dir() {
+                if name.starts_with('.')
+                    || matches!(name.as_str(), "target" | "node_modules" | "vendor")
+                {
+                    continue;
+                }
+                stack.push(entry.path());
+            } else if name.ends_with(extension) {
+                return true;
+            }
+        }
+    }
+    false
+}

@@ -344,3 +344,165 @@ fn live_rust_analyzer_discovers_and_uses_a_write_api() {
     assert!(status.success());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn gopls_available() -> bool {
+    Command::new("gopls")
+        .arg("version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn require_gopls() -> bool {
+    if gopls_available() {
+        return true;
+    }
+    if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+        panic!("RHEO_REQUIRE_INPUTS is set but gopls is not installed");
+    }
+    eprintln!("skip: gopls not installed");
+    false
+}
+
+fn typescript_server_available() -> bool {
+    Command::new("typescript-language-server")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn require_typescript_server() -> bool {
+    if typescript_server_available() {
+        return true;
+    }
+    if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
+        panic!("RHEO_REQUIRE_INPUTS is set but typescript-language-server is not installed");
+    }
+    eprintln!("skip: typescript-language-server not installed");
+    false
+}
+
+fn go_project(name: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tmpagent")
+        .join(format!("lsp-live-go-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("go root");
+    std::fs::write(root.join("go.mod"), "module livedemo\n\ngo 1.21\n").expect("go.mod");
+    std::fs::write(
+        root.join("main.go"),
+        "package main\n\nfunc add(a, b int) int { return a + b }\n\nfunc main() { _ = add(1, 2) }\n",
+    )
+    .expect("main.go");
+    root
+}
+
+fn ts_project(name: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tmpagent")
+        .join(format!("lsp-live-ts-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("ts root");
+    std::fs::write(
+        root.join("package.json"),
+        "{\"name\":\"livedemo\",\"version\":\"1.0.0\"}\n",
+    )
+    .expect("package.json");
+    std::fs::write(
+        root.join("tsconfig.json"),
+        "{\"compilerOptions\":{\"strict\":true}}\n",
+    )
+    .expect("tsconfig.json");
+    std::fs::write(
+        root.join("lib.ts"),
+        "export function greet(name: string): string {\n  return `Hello, ${name}`;\n}\n\nfunction helper(): number { return 42 }\n",
+    )
+    .expect("lib.ts");
+    root
+}
+
+#[test]
+fn live_gopls_symbols_and_rename() {
+    if !require_gopls() {
+        return;
+    }
+    let root = go_project("rename").canonicalize().expect("root");
+    assert_eq!(plugin_lsp::detect(&root).name, "go");
+    let lib = root.join("main.go");
+    let mut session = Session::open_with(&root, plugin_lsp::GO).expect("session");
+    let symbols = session.document_symbols(&lib).expect("symbols");
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert!(names.contains(&"add"), "{names:?}");
+    let add = symbols
+        .iter()
+        .find(|symbol| symbol.name == "add" && symbol.kind == FUNCTION)
+        .expect("add");
+    let edits = session
+        .rename(
+            &lib,
+            Position {
+                line: add.line,
+                character: add.character,
+            },
+            "sum",
+        )
+        .expect("rename");
+    assert!(edits.iter().any(|file| file.path == lib));
+    session.shutdown();
+
+    let step = plugin_lsp::EditStep {
+        title: "rename add to sum".to_string(),
+        files: edits,
+        basis: None,
+    };
+    let applied = plugin_lsp::apply(&root, &step).expect("apply");
+    assert!(applied.edits >= 2, "{applied:?}");
+    let text = std::fs::read_to_string(&lib).expect("main.go");
+    assert!(text.contains("func sum("), "{text}");
+    assert!(!text.contains("func add("), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn live_typescript_symbols_and_rename() {
+    if !require_typescript_server() {
+        return;
+    }
+    let root = ts_project("rename").canonicalize().expect("root");
+    assert_eq!(plugin_lsp::detect(&root).name, "typescript");
+    let lib = root.join("lib.ts");
+    let mut session = Session::open_with(&root, plugin_lsp::TYPESCRIPT).expect("session");
+    plugin_lsp::warm_up(&mut session, &root);
+    let symbols = session.document_symbols(&lib).expect("symbols");
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert!(names.contains(&"greet"), "{names:?}");
+    let greet = symbols
+        .iter()
+        .find(|symbol| symbol.name == "greet" && symbol.kind == FUNCTION)
+        .expect("greet");
+    let edits = session
+        .rename(
+            &lib,
+            Position {
+                line: greet.line,
+                character: greet.character,
+            },
+            "hello",
+        )
+        .expect("rename");
+    assert!(edits.iter().any(|file| file.path == lib));
+    session.shutdown();
+
+    let step = plugin_lsp::EditStep {
+        title: "rename greet to hello".to_string(),
+        files: edits,
+        basis: None,
+    };
+    let applied = plugin_lsp::apply(&root, &step).expect("apply");
+    assert!(applied.edits >= 1, "{applied:?}");
+    let text = std::fs::read_to_string(&lib).expect("lib.ts");
+    assert!(text.contains("function hello("), "{text}");
+    assert!(!text.contains("function greet("), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}

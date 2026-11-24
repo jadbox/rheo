@@ -15,7 +15,7 @@ mod text;
 
 pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name};
-pub use profile::{LanguageProfile, RUST};
+pub use profile::{LanguageProfile, RUST, detect, GO, TYPESCRIPT};
 use std::path::{Path, PathBuf};
 
 pub use plugin_api::{
@@ -167,6 +167,29 @@ pub fn detects_clause(clause: &str) -> bool {
         || parse_format(clause).is_some()
 }
 
+/// A construction/import idiom that is Rust-modeled (function templates,
+/// `use` imports, `Result` error policy). For another language, refuse and
+/// point at the language-neutral paths instead of guessing syntax.
+fn rust_only(profile: LanguageProfile, what: &str) -> Option<Result<Plan, String>> {
+    (profile.name != "rust").then(|| {
+        Err(format!(
+            "`{what}` is a Rust-modeled construction; name the book's code example, or use rename/move/format/replace/remove"
+        ))
+    })
+}
+
+/// Open the workspace's source files so a lazy server (tsserver) loads its
+/// project before `workspace/symbol`. Idempotent and bounded; rust-analyzer
+/// and gopls read from disk and ignore it.
+pub fn warm_up(session: &mut Session, root: &Path) {
+    let extension = session.profile().extension;
+    if let Ok((files, _)) = search::source_files(root, extension) {
+        for file in files.into_iter().take(50) {
+            let _ = session.open_document(&file);
+        }
+    }
+}
+
 /// Plan one LSP clause. `None` means the clause is not an LSP clause.
 pub fn plan_clause(
     session: &mut Session,
@@ -175,6 +198,9 @@ pub fn plan_clause(
 ) -> Option<Result<Plan, String>> {
     let profile = session.profile();
     if let Some(create) = parse_create(clause) {
+        if let Some(error) = rust_only(profile, "add a function") {
+            return Some(error);
+        }
         return Some(
             mutate::plan_create(
                 session,
@@ -215,6 +241,9 @@ pub fn plan_clause(
         return Some(plan_move(session, mv, root));
     }
     if let Some(call) = parse_write_call(clause) {
+        if let Some(error) = rust_only(profile, "write a file from a function") {
+            return Some(error);
+        }
         return Some(
             api::plan_write_call(
                 session,
@@ -228,9 +257,15 @@ pub fn plan_clause(
         );
     }
     if let Some(api) = parse_api(clause) {
+        if let Some(error) = rust_only(profile, "discover an API") {
+            return Some(error);
+        }
         return Some(plan_api(api, root, profile));
     }
     if let Some(import) = parse_import(clause) {
+        if let Some(error) = rust_only(profile, "import a symbol") {
+            return Some(error);
+        }
         return Some(plan_import(import, root, profile));
     }
     if let Some(rename) = parse_rename(clause) {
@@ -614,7 +649,10 @@ fn plan_list(session: &mut Session, clause: ListClause, root: &Path) -> Result<P
         })
         .collect::<Vec<_>>();
     let lines = if lines.is_empty() {
-        vec!["no symbols (is the file part of a Cargo project?)".to_string()]
+        vec![format!(
+            "no symbols (is the file part of a {} project?)",
+            session.profile().name
+        )]
     } else {
         lines
     };
@@ -727,7 +765,7 @@ fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Resu
             if files.len() == 1 { "" } else { "s" }
         ),
         files,
-        basis: Some(("rust-analyzer".to_string(), quote)),
+        basis: Some((session.profile().index_label.to_string(), quote)),
     }))
 }
 
@@ -1430,7 +1468,16 @@ fn clean_file(text: &str) -> Option<PathBuf> {
 }
 
 fn looks_like_path(text: &str) -> bool {
-    text.contains('/') || text.ends_with(".rs")
+    if text.contains('/') {
+        return true;
+    }
+    // A file name carries an extension (`main.go`, `index.ts`, `lib.rs`); no
+    // extension list is hard-coded.
+    text.rfind('.').is_some_and(|dot| {
+        let extension = &text[dot + 1..];
+        (1..=8).contains(&extension.len())
+            && extension.chars().all(|c| c.is_ascii_alphanumeric())
+    })
 }
 
 fn split_outside_quotes<'a>(text: &'a str, separator: &str) -> Option<(&'a str, &'a str)> {

@@ -14,7 +14,7 @@ pub(crate) fn register(registry: &mut CliRegistry) {
     // agent; the fallback and help capabilities are the agent's.
     registry.register_pre(Box::new(CalcPlugin));
     registry.register_pre(Box::new(MathLpPlugin));
-    registry.register_action(Box::new(LspPlugin::rust()));
+    registry.register_action(Box::new(LspPlugin::auto()));
     registry.register_action(Box::new(BuildPlugin));
     registry.register_fallback(Box::new(AgentPlugin));
     registry.register_help(Box::new(AgentPlugin));

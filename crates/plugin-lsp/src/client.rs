@@ -8,6 +8,7 @@ use crate::json::Value;
 use crate::profile::{self, LanguageProfile};
 use crate::text::{FileEdit, Position, Range, TextEdit};
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -159,6 +160,8 @@ pub struct Session {
     /// Last lines of server stderr, included in hard-failure errors.
     stderr: Arc<Mutex<VecDeque<String>>>,
     profile: LanguageProfile,
+    /// Files already sent to the server via `didOpen`.
+    opened: BTreeSet<PathBuf>,
 }
 
 impl Session {
@@ -201,6 +204,7 @@ impl Session {
             .map_err(|error| format!("{}: {error}", root.display()))?;
         let bin = std::env::var(profile.server_env).unwrap_or_else(|_| profile.server.to_string());
         let mut child = Command::new(&bin)
+            .args(profile.server_args)
             .current_dir(&root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -249,6 +253,7 @@ impl Session {
             last_progress: Instant::now(),
             stderr: stderr_tail,
             profile,
+            opened: BTreeSet::new(),
         };
         session.initialize(&root)?;
         session.notify("initialized", Value::Object(BTreeMap::new()));
@@ -376,10 +381,22 @@ impl Session {
             return Ok(());
         }
         let deadline = Instant::now() + self.ready_timeout;
+        // A non-rust server loads lazily and has no `cachePriming` end token;
+        // a short grace period lets it start, and the first real request blocks
+        // until it is ready.
+        let grace = self
+            .profile
+            .ready_token
+            .is_none()
+            .then_some(Duration::from_millis(3000));
+        let started = Instant::now();
         loop {
             let now = Instant::now();
             if self.indexed && now.duration_since(self.last_progress) > Duration::from_millis(1500)
             {
+                return Ok(());
+            }
+            if grace.is_some_and(|grace| now.duration_since(started) > grace) {
                 return Ok(());
             }
             if now >= deadline {
@@ -419,7 +436,36 @@ impl Session {
         }
     }
 
+    /// Ensure the server has the file's content. rust-analyzer reads from disk;
+    /// tsserver returns nothing until `didOpen`. Idempotent.
+    pub fn open_document(&mut self, path: &Path) -> Result<(), String> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if !self.opened.insert(canonical.clone()) {
+            return Ok(());
+        }
+        let text = std::fs::read_to_string(&canonical)
+            .map_err(|error| format!("{}: {error}", canonical.display()))?;
+        let uri = file_uri(&canonical)?;
+        self.notify(
+            "textDocument/didOpen",
+            Value::object(vec![(
+                "textDocument",
+                Value::object(vec![
+                    ("uri", Value::String(uri)),
+                    (
+                        "languageId",
+                        Value::String(self.profile.language_id.to_string()),
+                    ),
+                    ("version", Value::number(1)),
+                    ("text", Value::String(text)),
+                ]),
+            )]),
+        );
+        Ok(())
+    }
+
     pub fn document_symbols(&mut self, path: &Path) -> Result<Vec<Symbol>, String> {
+        self.open_document(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/documentSymbol",
@@ -472,6 +518,7 @@ impl Session {
         position: Position,
         new_name: &str,
     ) -> Result<Vec<FileEdit>, String> {
+        self.open_document(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/rename",
@@ -494,6 +541,7 @@ impl Session {
     }
 
     pub fn format(&mut self, path: &Path) -> Result<Vec<FileEdit>, String> {
+        self.open_document(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/formatting",
@@ -637,6 +685,7 @@ impl Session {
 
     /// Hover at a symbol position: signature and doc comment.
     pub fn hover(&mut self, path: &Path, position: Position) -> Result<Option<Hover>, String> {
+        self.open_document(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
             "textDocument/hover",
@@ -703,11 +752,14 @@ impl Session {
                     thread::sleep(Duration::from_millis(400));
                 }
                 Err((_, message)) => {
-                    return Err(format!("rust-analyzer `{method}`: {message}"));
+                    return Err(format!("{} `{method}`: {message}", self.profile.index_label));
                 }
             }
         }
-        Err(format!("rust-analyzer `{method}` was cancelled repeatedly"))
+        Err(format!(
+            "{} `{method}` was cancelled repeatedly",
+            self.profile.index_label
+        ))
     }
 
     fn request_once(&mut self, method: &str, params: Value) -> Result<Value, (i64, String)> {
@@ -754,13 +806,16 @@ impl Session {
                 }
                 Ok(Message::Notification { method, params }) => self.record(&method, &params),
                 Ok(Message::Closed) => {
-                    return Err(self.hard_failure("rust-analyzer exited".to_string()));
+                    return Err(self.hard_failure(format!("{} exited", self.profile.index_label)));
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     return Err(self.hard_failure(format!("timed out on `{method}`")));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(self.hard_failure("rust-analyzer connection closed".to_string()));
+                    return Err(self.hard_failure(format!(
+                        "{} connection closed",
+                        self.profile.index_label
+                    )));
                 }
             }
         }
@@ -778,10 +833,10 @@ impl Session {
     fn send(&mut self, message: &Value) -> Result<(), String> {
         let body = message.render();
         write!(self.stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body)
-            .map_err(|error| format!("rust-analyzer stdin: {error}"))?;
+            .map_err(|error| format!("{} stdin: {error}", self.profile.index_label))?;
         self.stdin
             .flush()
-            .map_err(|error| format!("rust-analyzer stdin: {error}"))
+            .map_err(|error| format!("{} stdin: {error}", self.profile.index_label))
     }
 
     fn answer_request(&mut self, id: i64, method: &str, params: Value) -> Result<(), String> {
@@ -840,8 +895,17 @@ impl Session {
                 .and_then(|value| value.get("kind"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if kind == "end" && token.contains("cachePriming") {
-                self.indexed = true;
+            if kind == "end" {
+                // rust-analyzer finishes indexing at its `cachePriming` token;
+                // gopls and typescript-language-server finish at the first
+                // `$/progress` `end`.
+                let ready = match self.profile.ready_token {
+                    Some(ready_token) => token.contains(ready_token),
+                    None => true,
+                };
+                if ready {
+                    self.indexed = true;
+                }
             }
         } else if method.contains("serverStatus")
             && params
@@ -1082,6 +1146,10 @@ fn parse_hover(value: &Value) -> Option<Hover> {
             "enum ",
             "pub trait ",
             "trait ",
+            "func ",
+            "function ",
+            "class ",
+            "interface ",
         ]
         .iter()
         .any(|prefix| candidate.starts_with(prefix));
