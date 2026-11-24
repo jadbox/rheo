@@ -7,7 +7,7 @@ is data (`docs/prompt-bank.tsv`) and a runner (`scripts/prompt-bank.sh`).
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 31 cases: 0 failed, 4 known gaps
+# 33 cases: 0 failed, 3 known gaps
 ```
 
 `pass` rows are commitments; a mismatch fails the run. `probe` rows are the
@@ -48,6 +48,8 @@ fail the run. A `FIXED` probe is a prompt that used to fail and now passes.
 | L12 | write a poem in the style of Rumi | refuses: retrieval, not imitation |
 | L13 | tell me a verse | refuses: the Rumi book attests stories, not verse |
 | L14 | tell me a story from Children of Dune | refuses: no story index |
+| L15 | Tell me a poem that includes cat | the parrot story, selected by body content |
+| L16 | Tell me a poem that includes quantum | refuses: no attested instance mentions it |
 
 ## Fixed during this bank
 
@@ -61,6 +63,8 @@ fail the run. A `FIXED` probe is a prompt that used to fail and now passes.
 | Go `echo1` across a page break | cut at the imports | the complete listing (`func main`) |
 | `reads a file` (Go) | `bzipper` | `dup2`, which opens the file (`os.Open`); plural inflection lets `file` match `files` |
 | `make a function called bob()` | occasionally refused after a selection change | a name on the deliverable beats the behavior clause |
+| `defines a struct called Point …` | refused at the 20 s cold bind | one warm language-server session per process; the part binds |
+| `Tell me a poem that includes cat` | form `cat`, no subject | a constraint cue (`that includes`) names the topic; the parrot story is selected by its body |
 | `reads a file …` | hello world | the `fs::read_to_string` listing |
 | `parses command line arguments` | hello world | the `env::args` listing |
 | `a function that adds two numbers` | `another_function` | the `add` listing |

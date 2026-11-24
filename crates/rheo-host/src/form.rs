@@ -43,12 +43,57 @@ const GENERATION: &[&str] = &[
 ];
 
 const TOPIC_CUES: &[&str] = &[
-    " about ", " of ", " from ", " with ", " in ", " on ", " for ",
+    " about ",
+    " of ",
+    " from ",
+    " with ",
+    " in ",
+    " on ",
+    " for ",
+    " that includes ",
+    " that include ",
+    " that mentions ",
+    " that mention ",
+    " that features ",
+    " that feature ",
+    " that contains ",
+    " that contain ",
+    " featuring ",
+    " containing ",
+    " including ",
 ];
 
 const STOP: &[&str] = &[
-    "a", "an", "the", "and", "or", "about", "of", "from", "with", "in", "on", "for", "to",
-    "please", "some", "one", "me", "us",
+    "a",
+    "an",
+    "the",
+    "and",
+    "or",
+    "about",
+    "of",
+    "from",
+    "with",
+    "in",
+    "on",
+    "for",
+    "to",
+    "please",
+    "some",
+    "one",
+    "me",
+    "us",
+    "that",
+    "includes",
+    "include",
+    "mentions",
+    "mention",
+    "features",
+    "feature",
+    "contains",
+    "contain",
+    "featuring",
+    "containing",
+    "including",
 ];
 
 /// Parse a retrieval cue into its form and subject words.
@@ -61,20 +106,22 @@ pub fn request(prompt: &str) -> Option<Request> {
     }
     let body = crate::reflect::strip_json_directive(body);
     let body = body.trim();
-    // The form is the head noun before a topic phrase: `Rumi poem about love`
-    // names the poem, then the topic.
-    let head_end = TOPIC_CUES
+    // The form is the head noun; a topic phrase follows it: `Rumi poem about
+    // love`, `poem that includes cat`. The cue words are grammar, not subject.
+    let topic_at = TOPIC_CUES
         .iter()
         .filter_map(|cue| body.find(cue))
         .min()
         .unwrap_or(body.len());
-    let head = body[..head_end].trim();
+    let head = body[..topic_at].trim();
+    let topic = &body[topic_at..];
     let form = head
         .split_whitespace()
         .last()?
         .trim_matches(|ch: char| !ch.is_alphanumeric())
         .to_string();
-    let mut subject = words(body);
+    let mut subject = words(head);
+    subject.extend(words(topic));
     subject.retain(|word| word != &form && !STOP.contains(&word.as_str()));
     Some(Request { form, subject })
 }
@@ -350,6 +397,13 @@ merchant owned a parrot.
             Some(Request {
                 form: "story".to_string(),
                 subject: vec!["parrot".to_string(), "grocer".to_string()]
+            })
+        );
+        assert_eq!(
+            request("Tell me a poem that includes cat"),
+            Some(Request {
+                form: "poem".to_string(),
+                subject: vec!["cat".to_string()]
             })
         );
         // A response directive is not part of the request's subject.

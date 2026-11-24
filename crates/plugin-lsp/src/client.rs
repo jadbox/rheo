@@ -162,6 +162,8 @@ pub struct Session {
     profile: LanguageProfile,
     /// Files already sent to the server via `didOpen`.
     opened: BTreeSet<PathBuf>,
+    /// Last document version sent for a file, so a rewrite is a `didChange`.
+    versions: BTreeMap<PathBuf, u32>,
 }
 
 impl Session {
@@ -254,6 +256,7 @@ impl Session {
             stderr: stderr_tail,
             profile,
             opened: BTreeSet::new(),
+            versions: BTreeMap::new(),
         };
         session.initialize(&root)?;
         session.notify("initialized", Value::Object(BTreeMap::new()));
@@ -437,30 +440,63 @@ impl Session {
     }
 
     /// Ensure the server has the file's content. rust-analyzer reads from disk;
-    /// tsserver returns nothing until `didOpen`. Idempotent.
+    /// tsserver returns nothing until `didOpen`. A file already open is
+    /// updated with `didChange`, so a cached session sees a rewritten source.
     pub fn open_document(&mut self, path: &Path) -> Result<(), String> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        if !self.opened.insert(canonical.clone()) {
-            return Ok(());
-        }
         let text = std::fs::read_to_string(&canonical)
             .map_err(|error| format!("{}: {error}", canonical.display()))?;
+        self.sync_document(&canonical, &text)
+    }
+
+    /// Send the current text for `path`: `didOpen` the first time, `didChange`
+    /// afterwards. The version increments per file.
+    pub fn sync_document(&mut self, path: &Path, text: &str) -> Result<(), String> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let uri = file_uri(&canonical)?;
-        self.notify(
-            "textDocument/didOpen",
-            Value::object(vec![(
-                "textDocument",
+        if self.opened.insert(canonical.clone()) {
+            self.versions.insert(canonical.clone(), 1);
+            self.notify(
+                "textDocument/didOpen",
+                Value::object(vec![(
+                    "textDocument",
+                    Value::object(vec![
+                        ("uri", Value::String(uri)),
+                        (
+                            "languageId",
+                            Value::String(self.profile.language_id.to_string()),
+                        ),
+                        ("version", Value::number(1)),
+                        ("text", Value::String(text.to_string())),
+                    ]),
+                )]),
+            );
+        } else {
+            let version = {
+                let version = self.versions.entry(canonical.clone()).or_insert(1);
+                *version += 1;
+                *version
+            };
+            self.notify(
+                "textDocument/didChange",
                 Value::object(vec![
-                    ("uri", Value::String(uri)),
                     (
-                        "languageId",
-                        Value::String(self.profile.language_id.to_string()),
+                        "textDocument",
+                        Value::object(vec![
+                            ("uri", Value::String(uri)),
+                            ("version", Value::number(version)),
+                        ]),
                     ),
-                    ("version", Value::number(1)),
-                    ("text", Value::String(text)),
+                    (
+                        "contentChanges",
+                        Value::array(vec![Value::object(vec![(
+                            "text",
+                            Value::String(text.to_string()),
+                        )])]),
+                    ),
                 ]),
-            )]),
-        );
+            );
+        }
         Ok(())
     }
 

@@ -10,7 +10,8 @@
 
 use crate::client::{FUNCTION, Session, Symbol};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// Fold a patch listing over its base into a complete program. Functions the
 /// patch redefines win; the base's other functions (its entry point) are kept;
@@ -20,13 +21,11 @@ pub fn merge_patch(root: &Path, file: &str, base: &str, patch: &str) -> Result<S
     let (workspace, path) = scratch_workspace(root, file)?;
     let patch = strip_snip(patch);
 
-    let merged = (|| {
+    (|| {
         let base_symbols = symbols(&workspace, &path, base)?;
         let patch_symbols = symbols(&workspace, &path, &patch)?;
         merge_symbols(base, &patch, &base_symbols, &patch_symbols)
-    })();
-    let _ = std::fs::remove_dir_all(&workspace);
-    merged
+    })()
 }
 
 /// Rename the symbol a part names and return just that declaration. The
@@ -45,7 +44,7 @@ pub fn bind_symbol(
     name: &str,
 ) -> Result<String, String> {
     let (workspace, path) = scratch_workspace(root, file)?;
-    let bound = (|| {
+    (|| {
         let symbols = symbols(&workspace, &path, source)?;
         let target = symbols
             .iter()
@@ -67,9 +66,7 @@ pub fn bind_symbol(
             .collect::<Vec<_>>()
             .join("\n");
         Ok(block)
-    })();
-    let _ = std::fs::remove_dir_all(&workspace);
-    bound
+    })()
 }
 
 /// Whether the request names the symbol's kind, using the language server's own
@@ -87,14 +84,10 @@ fn scratch_workspace(
     root: &Path,
     file: &str,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(1);
     let _ = root;
-    let workspace = std::env::temp_dir().join(format!(
-        "rheo-merge-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    // One scratch workspace per process: the language server stays warm across
+    // parts, so the first bind pays the index cost and later binds do not.
+    let workspace = std::env::temp_dir().join(format!("rheo-merge-{}", std::process::id()));
     let path = workspace.join(file);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -233,13 +226,28 @@ fn merge_symbols(
     Ok(format!("{}\n", out.join("\n")))
 }
 
-/// Query the top-level symbols of `text` written to `path` under `root`.
+static SESSION: OnceLock<Mutex<Option<(PathBuf, Session)>>> = OnceLock::new();
+
+/// Query the top-level symbols of `text` written to `path` under `root`,
+/// through one warm session per process. A rewrite of the same path is a
+/// `didChange`, so the server sees the new text.
 fn symbols(root: &Path, path: &Path, text: &str) -> Result<Vec<Symbol>, String> {
+    let session = SESSION.get_or_init(|| Mutex::new(None));
+    let mut session = session
+        .lock()
+        .map_err(|_| "language server lock".to_string())?;
+    // Write under the lock: two plans must not overwrite each other's buffer
+    // between the write and the symbol request.
     std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut session = Session::open(root)?;
-    let symbols = session.document_symbols(path);
-    drop(session);
-    symbols
+    let missing = session
+        .as_ref()
+        .is_none_or(|(workspace, _)| workspace != root);
+    if missing {
+        *session = Some((root.to_path_buf(), Session::open(root)?));
+    }
+    let (_, session) = session.as_mut().expect("session just opened");
+    session.sync_document(path, text)?;
+    session.document_symbols(path)
 }
 
 /// The book marks elision with `// --snip-`; strip it so the fragment parses.

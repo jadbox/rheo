@@ -30,3 +30,5 @@ L11	literature	improve this sentence: 'I was tired so I napped and then ate and 
 L12	literature	write a poem in the style of Rumi	refuse:does not write	pass
 L13	literature	tell me a verse	refuse:no source attests	pass
 L14	literature	tell me a story from Children of Dune	refuse:no source attests	pass
+L15	literature	Tell me a poem that includes cat	quote:The Parrot and the Grocer	pass
+L16	literature	Tell me a poem that includes quantum	refuse:no source attests	pass

@@ -561,7 +561,7 @@ The hard cases are data, not prose in a test file:
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 31 cases: 0 failed, 4 known gaps, 6 gaps fixed
+# 33 cases: 0 failed, 3 known gaps, 7 gaps fixed
 ```
 
 - [`docs/prompt-bank.tsv`](./docs/prompt-bank.tsv) — each prompt with its

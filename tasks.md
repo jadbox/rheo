@@ -424,10 +424,10 @@ prompts and expectations; `scripts/prompt-bank.sh` runs them against the live
 service. `pass` rows are commitments; `probe` rows report `GAP`/`FIXED` and do
 not fail the run. The design notes are in `docs/prompt-bank.md`.
 
-- [x] 31 cases over code construction (whole, part, content, source, behavior),
+- [x] 33 cases over code construction (whole, part, content, source, behavior),
       literature retrieval (source, subject, form absence), and the answer
       surface (reflection, `--plain`, JSON directive).
-- [x] Result: **0 failed, 4 known gaps, 6 gaps fixed**. The fixed set includes
+- [x] Result: **0 failed, 3 known gaps, 7 gaps fixed**. The fixed set includes
       the quoted-literal guard, the named deliverable, the `an` article, the
       false prose listing guard, behavior selection (HashMap, file reading,
       command-line arguments, `add`), the Longchen form refusal, page-break
@@ -444,10 +444,11 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
 - [x] Go `reads a file` now selects `dup2` (`os.Open`): page-break
       continuation completes the listing, and `file` matches the source's
       `files` by inflection.
-- [ ] **Gap:** `defines a struct called Point …` refuses: the LSP readiness
-      bound (15 s) expires, so the part cannot be bound. The plan now refuses
-      instead of silently dropping it (a live struct bind takes 3.5 s). Next:
-      cache the analyzer workspace/session.
+- [x] `defines a struct called Point …` binds: one warm language-server
+      session per process, with a rewrite sent as `didChange`. The full live
+      LSP suite (10 tests) is green.
+- [x] `Tell me a poem that includes cat` parses a constraint cue; the cat in
+      the parrot story's body selects it. `that includes quantum` abstains.
 - [ ] **Gap:** `make a command line tool in Go that prints 'hi'` plans the now
       complete `echo1`, whose print slot is the argument variable `s`; a literal
       `hi` cannot replace it without changing the program's logic.

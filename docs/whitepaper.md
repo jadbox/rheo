@@ -497,7 +497,9 @@ signal is page furniture plus section identity, not a language keyword.
 A requested part is never silently dropped. If the structure oracle cannot bind
 it (the language server is absent, or its readiness bound expires), the plan
 refuses and names the part. A program without the function or struct the request
-named is not an answer.
+named is not an answer. The server is one warm session per process: a rewrite of
+the scratch file is a `didChange`, so the first bind pays the index cost and
+later binds do not.
 
 The composition is a controlled recursion: a component's phrase may itself name
 another construction (a part the program defines), or a dependency the book adds
