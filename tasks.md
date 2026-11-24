@@ -389,6 +389,13 @@ the honest floor before any generation.
   in the source — title case, line length, verse breaks — the prose analogue of
   `is_markup` / the LSP. Start with one form, one book, measured.
 
+- [x] First slice: `tell me a Rumi poem` routes to `rheo_host::form` (before the
+      reader), resolves the book by its name, reads its table of contents as the
+      authoritative story index, and returns a story (`title + body`) — retrieved,
+      quoted, not generated. `toc_titles` + `story` in `rheo-host::form` (4 tests);
+      the live service returns "The Parrot and the Grocer". The PDF drop-cap
+      (`T\nhere was…`) is left as extracted.
+
 **Falsifier:** a model writes the poem; the answer has no citation; a form is
 returned that the book does not attest; `provide` is treated as an event kind.
 
