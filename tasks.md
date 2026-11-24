@@ -549,6 +549,10 @@ notebook adds no solver: it compiles to `Spec`, then explains the result:
 conflict; a “dual” that is not a tested re-solve; capturing a normal document
 question.
 
+- [ ] **General-purpose code-generation reasoning (brainstorm).** Treat
+      generation as constructive abduction + proof search + CEGIS over
+      attested transformations; LSP/LP/tests are oracles, not the engine. See
+      [`docs/brainstorming/2026-11-24-general-codegen-reasoning.md`](./docs/brainstorming/2026-11-24-general-codegen-reasoning.md).
 - [ ] **LP + LSP code generation (brainstorm).** LSP is the hard structural
       oracle; LP/ILP is the soft choice oracle over *verified* candidates
       (composition under budgets, repair sets, test/review budgets, fragment
