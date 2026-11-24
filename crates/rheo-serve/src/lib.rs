@@ -33,9 +33,18 @@ const TOOL_LIST: &str = "rheo_list_resources";
 const TOOL_PLAN: &str = "rheo_plan";
 const TOOL_HELP: &str = "rheo_help";
 
-pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
+pub fn command(args: &[String]) -> Result<ExitCode, String> {
+    dispatch(args, &[])
+}
+
+/// CLI wrapper entry: `rheo-llm serve ...` starts `rheo-llm serve run`.
+pub fn cli_command(args: &[String]) -> Result<ExitCode, String> {
+    dispatch(args, &["serve"])
+}
+
+fn dispatch(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
-        Some("start") => start(&args[1..]),
+        Some("start") => start(&args[1..], prefix),
         Some("stop") => stop(&args[1..]),
         Some("status") => status(&args[1..]),
         Some("run") => run(&args[1..]),
@@ -52,7 +61,8 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
 fn print_help() {
     println!(
         "\
-Usage: rheo-llm serve <start|stop|status|run> [options]
+Usage: rheo-serve <start|stop|status|run> [options]
+       rheo-llm serve <start|stop|status|run> [options]
 
   start    start a background service
   stop     stop the service recorded for the bind address
@@ -64,6 +74,7 @@ Options:
   --root DIR        workspace root for resources and program paths (default: .)
   --state-dir DIR   PID and log directory (default: XDG state or ~/.local/state/rheo)
   --log FILE        start: service log file
+  --pdf-script FILE PDF extraction script (default: checkout scripts/pdf-to-text.sh)
   --library         expose the global library as resources (default: on)
   --no-library      do not expose the global library
   -h, --help        show this help
@@ -86,6 +97,7 @@ struct Options {
     state_dir: PathBuf,
     log: Option<PathBuf>,
     library: bool,
+    pdf_script: PathBuf,
 }
 
 fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
@@ -95,6 +107,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         state_dir: default_state_dir(),
         log: None,
         library: true,
+        pdf_script: default_pdf_script(),
     };
     let mut index = 0usize;
     while index < args.len() {
@@ -135,6 +148,13 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                 options.library = false;
                 index += 1;
             }
+            "--pdf-script" => {
+                options.pdf_script = PathBuf::from(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--pdf-script` requires a path".to_string())?,
+                );
+                index += 2;
+            }
             "-h" | "--help" => {
                 print_help();
                 return Err("help".to_string());
@@ -147,6 +167,30 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         return Err("`--bind` must use a fixed port, not 0".to_string());
     }
     Ok(options)
+}
+
+fn default_pdf_script() -> PathBuf {
+    if let Some(path) = std::env::var_os("RHEO_PDF_SCRIPT") {
+        return PathBuf::from(path);
+    }
+    let mut starts = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        starts.push(parent.to_path_buf());
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    for start in starts {
+        for dir in start.ancestors() {
+            let candidate = dir.join("scripts/pdf-to-text.sh");
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("scripts/pdf-to-text.sh")
 }
 
 fn default_state_dir() -> PathBuf {
@@ -185,7 +229,7 @@ fn canonical_root(root: &Path) -> Result<PathBuf, String> {
         .map_err(|error| format!("{}: {error}", root.display()))
 }
 
-fn start(args: &[String]) -> Result<ExitCode, String> {
+fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     let options = match parse_options(args, true) {
         Ok(options) => options,
         Err(error) if error == "help" => return Ok(ExitCode::SUCCESS),
@@ -220,10 +264,13 @@ fn start(args: &[String]) -> Result<ExitCode, String> {
         Command::new(&exe)
     };
     let mut child = command
-        .args(["serve", "run", "--bind", &options.bind, "--root"])
+        .args(prefix)
+        .args(["run", "--bind", &options.bind, "--root"])
         .arg(&root)
         .arg("--state-dir")
         .arg(&options.state_dir)
+        .arg("--pdf-script")
+        .arg(&options.pdf_script)
         .args(if options.library {
             vec![]
         } else {
@@ -403,7 +450,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let host = Host::new(HostOptions {
         root: root.clone(),
         cache_dir: options.state_dir.join("cache"),
-        pdf_script: crate::workspace_root().join("scripts/pdf-to-text.sh"),
+        pdf_script: options.pdf_script.clone(),
         library: options.library,
     });
     let server = Arc::new(Server {

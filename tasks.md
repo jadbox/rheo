@@ -46,6 +46,19 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.31 Service crate (`0123`)
+
+- [x] `crates/rheo-serve` owns HTTP, OpenAI/SSE, MCP, tool schemas, lifecycle,
+      and service tests.
+- [x] `rheo-serve` depends on `rheo-host`, not `rheo-cli`; `rheo-llm serve`
+      delegates to `rheo_serve::cli_command`.
+- [x] PDF script resolution is explicit: `--pdf-script`, `RHEO_PDF_SCRIPT`, or
+      checkout-relative ancestors.
+- [x] 126 workspace suites; strict gate; clippy clean.
+
+**Falsifier:** `rheo-serve` imports `rheo-cli`; the CLI builds its own server
+state; standalone and wrapper entry points diverge.
+
 ## P1.30 Host facade (`0122`)
 
 - [x] `rheo-host` owns exact query projection, document loading/cache,

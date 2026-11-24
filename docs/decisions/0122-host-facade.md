@@ -35,9 +35,8 @@ rheo-cli         local adapter: ask, agent, serve, flags, output
 rheo-read        typed document reader
 ```
 
-The service remains in `rheo-cli` for now because its planning path still
-depends on the CLI-owned command-help registry. A later extraction to
-`rheo-serve` is a packaging step, not a semantic one.
+The service was extracted to `rheo-serve` in `0123`; the host boundary is
+unchanged.
 
 ## Boundaries
 

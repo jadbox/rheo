@@ -1,7 +1,7 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
 **Status:** 2026-11-23. The engine, reader, CLI/agent, proof certificates, and
-plugin foundation are implemented. The workspace passes **123 test suites**, the
+plugin foundation are implemented. The workspace passes **126 test suites**, the
 strict input gate, and `cargo clippy --workspace`. This document is the
 authoritative statement of the broad architecture and its laws. Measured corpus
 results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
@@ -23,7 +23,7 @@ results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
 | Reader | Profiles and no-profile discovery, claims, roles/scopes, calculation/LP, reader certificates |
 | CLI / agent | One `rheo-llm` surface; capability plugins; approval, sandbox, compiler verification, LSP edits |
 | Composition | `rheo-reason` is plugin-free; `rheo-cli` is the composition root; `rheo-read` is a separate process |
-| Verification | 123 workspace suites, strict input gate, clippy clean |
+| Verification | 126 workspace suites, strict input gate, clippy clean |
 
 ## 1. Purpose and boundary
 
@@ -273,7 +273,8 @@ composition root:
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
 | `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
-| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve`, plugin host, repair, library | engine, host, plugins, library |
+| `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
+| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
@@ -285,8 +286,8 @@ composition root:
 
 ```text
 rheo-reason  ←  rheo-host  ←  rheo-cli  →  plugin-*  →  plugin-api
-     ↑              ↑
-  rheo-algebra   rheo-read (typed reader, separate process)
+     ↑              ↑  ↖
+  rheo-algebra   rheo-read  rheo-serve (HTTP/OpenAI/MCP)
 ```
 
 The dependency rule is strict: **the engine does not link a plugin.** The CLI

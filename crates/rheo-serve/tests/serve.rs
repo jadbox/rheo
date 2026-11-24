@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_rheo-llm")
+    env!("CARGO_BIN_EXE_rheo-serve")
 }
 
 fn root() -> PathBuf {
@@ -86,7 +86,7 @@ impl Service {
         };
         let output = Command::new(binary())
             .env("RHEO_LIBRARY_DIR", &service.library)
-            .args(["serve", "start", "--bind", &bind, "--root"])
+            .args(["start", "--bind", &bind, "--root"])
             .arg(&dir)
             .arg("--state-dir")
             .arg(&service.state)
@@ -107,7 +107,7 @@ impl Service {
 
     fn stop(&self) {
         let _ = Command::new(binary())
-            .args(["serve", "stop", "--bind", &self.bind, "--state-dir"])
+            .args(["stop", "--bind", &self.bind, "--state-dir"])
             .arg(&self.state)
             .status();
     }
@@ -545,14 +545,14 @@ fn serve_start_status_stop() {
     let service = Service::start("lifecycle");
     wait_for_health(&service);
     let status = Command::new(binary())
-        .args(["serve", "status", "--bind", &service.bind, "--state-dir"])
+        .args(["status", "--bind", &service.bind, "--state-dir"])
         .arg(&service.state)
         .status()
         .expect("status");
     assert!(status.success());
     service.stop();
     let status = Command::new(binary())
-        .args(["serve", "status", "--bind", &service.bind, "--state-dir"])
+        .args(["status", "--bind", &service.bind, "--state-dir"])
         .arg(&service.state)
         .status()
         .expect("status after stop");

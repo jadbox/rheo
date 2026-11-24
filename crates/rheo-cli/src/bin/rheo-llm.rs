@@ -30,8 +30,6 @@ mod plugin_host;
 mod plugins;
 #[path = "rheo-llm/repair.rs"]
 mod repair;
-#[path = "rheo-llm/serve.rs"]
-mod serve;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
@@ -101,7 +99,7 @@ fn run() -> Result<ExitCode, String> {
         Some("check") => return check_command(&raw[1..]),
         Some("check-reader") => return ask::check_reader_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
-        Some("serve") => return serve::command(&raw[1..]),
+        Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         Some("plan") => return plan_command(&raw[1..]),
         _ => {}
     }
@@ -1217,7 +1215,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         "check" => check_command(&help),
         "plan" => plan_command(&help),
         "fold" => fold_command(&help),
-        "serve" => serve::command(&help),
+        "serve" => rheo_serve::cli_command(&help),
         other => Err(format!("unknown command `{other}`; see --help")),
     }
 }

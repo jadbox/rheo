@@ -98,7 +98,7 @@ A following `tool` message is returned as the final assistant content. The MCP
 
 | check | result |
 |---|---|
-| `crates/rheo-cli/tests/serve.rs` | 6 integration tests: chat, tool call, tools/list, resources/list/read, library on/off, attachments, research, plan, start/status/stop |
+| `crates/rheo-serve/tests/serve.rs` | 6 integration tests: chat, tool call, tools/list, resources/list/read, library on/off, attachments, research, plan, start/status/stop |
 | `serve::tests` | URI round-trip, tool inventory, prefixed tool names |
 | `cargo test --workspace` | 121 suites, 0 failures |
 | `cargo clippy --workspace` | clean |
