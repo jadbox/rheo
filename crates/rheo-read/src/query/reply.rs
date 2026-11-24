@@ -199,9 +199,24 @@ impl Reply {
                 id: Some(source_proof(*page, sentence)),
                 proof: Some(source_proof(*page, sentence)),
             }],
-            Verdict::Consistency { pairs, .. } => pairs
+            Verdict::Consistency {
+                pairs,
+                temporal,
+                contrasts,
+                ..
+            } => pairs
                 .iter()
                 .flat_map(|pair| [pair.positive.clone(), pair.negative.clone()])
+                .chain(
+                    temporal
+                        .iter()
+                        .flat_map(|conflict| [conflict.earlier.clone(), conflict.later.clone()]),
+                )
+                .chain(
+                    contrasts
+                        .iter()
+                        .flat_map(|contrast| [contrast.first.clone(), contrast.second.clone()]),
+                )
                 .collect(),
             Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
         }
@@ -264,6 +279,29 @@ pub enum ConsistencyKind {
 pub struct Inconsistency {
     pub positive: Evidence,
     pub negative: Evidence,
+}
+
+/// A temporal conflict under the declared profile: a later event requires a
+/// state that an earlier event ended, with no restart between them.
+#[derive(Debug, Clone)]
+pub struct TemporalConflict {
+    pub subject: String,
+    pub event: String,
+    pub state: String,
+    pub basis: String,
+    pub earlier_year: u32,
+    pub later_year: u32,
+    pub earlier: Evidence,
+    pub later: Evidence,
+}
+
+/// A same-subject change with a contrast marker (`but`, `however`). It is a
+/// narrative note, never counted as an inconsistency.
+#[derive(Debug, Clone)]
+pub struct Contrast {
+    pub subject: String,
+    pub first: Evidence,
+    pub second: Evidence,
 }
 
 pub enum Verdict {
@@ -340,6 +378,8 @@ pub enum Verdict {
         checked: usize,
         kind: ConsistencyKind,
         pairs: Vec<Inconsistency>,
+        temporal: Vec<TemporalConflict>,
+        contrasts: Vec<Contrast>,
     },
     /// No answer, with the reason.
     Unknown(String),
@@ -752,26 +792,28 @@ impl fmt::Display for Verdict {
                 checked,
                 kind,
                 pairs,
+                temporal,
+                contrasts,
             } => {
-                let count = pairs.len();
-                let lead = match (kind, count) {
+                let hard = pairs.len() + temporal.len();
+                let lead = match (kind, hard) {
                     (ConsistencyKind::Logical, 0) => {
                         format!("yes: no explicit contradiction in {checked} attested claims")
                     }
                     (ConsistencyKind::Logical, _) => {
-                        format!("no: {count} inconsistency(ies) in {checked} attested claims")
+                        format!("no: {hard} inconsistency(ies) in {checked} attested claims")
                     }
                     (ConsistencyKind::Illogical, 0) => {
                         format!("no: no explicit contradiction in {checked} attested claims")
                     }
                     (ConsistencyKind::Illogical, _) => {
-                        format!("yes: {count} inconsistency(ies) in {checked} attested claims")
+                        format!("yes: {hard} inconsistency(ies) in {checked} attested claims")
                     }
                     (ConsistencyKind::List, 0) => {
                         format!("none: no explicit contradiction in {checked} attested claims")
                     }
                     (ConsistencyKind::List, _) => {
-                        format!("{count} inconsistency(ies) in {checked} attested claims")
+                        format!("{hard} inconsistency(ies) in {checked} attested claims")
                     }
                 };
                 writeln!(formatter, "{lead}")?;
@@ -783,6 +825,33 @@ impl fmt::Display for Verdict {
                         pair.positive.quote,
                         pair.negative.page,
                         pair.negative.quote
+                    )?;
+                }
+                for conflict in temporal {
+                    writeln!(
+                        formatter,
+                        "  - temporal (inferred: {}): p{} \"{}\" ({} ends {}), then p{} \"{}\" ({} {} requires {})",
+                        conflict.basis,
+                        conflict.earlier.page,
+                        conflict.earlier.quote,
+                        conflict.earlier_year,
+                        conflict.state,
+                        conflict.later.page,
+                        conflict.later.quote,
+                        conflict.later_year,
+                        conflict.event,
+                        conflict.state
+                    )?;
+                }
+                for contrast in contrasts {
+                    writeln!(
+                        formatter,
+                        "  - narrative contrast (not a contradiction): {} p{} \"{}\" / p{} \"{}\"",
+                        contrast.subject,
+                        contrast.first.page,
+                        contrast.first.quote,
+                        contrast.second.page,
+                        contrast.second.quote
                     )?;
                 }
                 Ok(())

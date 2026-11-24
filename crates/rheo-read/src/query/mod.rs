@@ -13,8 +13,8 @@ pub mod suggest;
 pub mod whatif;
 
 pub use reply::{
-    ConsistencyKind, Definition, EntityRow, EntityView, Evidence, Group, Inconsistency,
-    Optimization, Reply, Row, Scope, Value, Verdict, Witness,
+    ConsistencyKind, Contrast, Definition, EntityRow, EntityView, Evidence, Group, Inconsistency,
+    Optimization, Reply, Row, Scope, TemporalConflict, Value, Verdict, Witness,
 };
 pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
@@ -1120,8 +1120,27 @@ fn consistency(
     }
     type ClaimKey = (String, String, String);
     type ClaimRow = (bool, usize, String);
+    struct DatedEvent {
+        entity: String,
+        rule: &'static crate::temporal::TemporalRule,
+        year: u32,
+        page: usize,
+        sentence: String,
+        verb: String,
+    }
+    // "Whole document" means every page of the text, not the last page that
+    // happened to admit a graph event. A copula-only page still carries a claim.
+    let scope = match crate::reader::pages(document).last() {
+        Some(last) if scope.label == "whole document" => Scope {
+            start: 1,
+            end: last.number,
+            label: scope.label.clone(),
+        },
+        _ => scope.clone(),
+    };
     let parses = crate::patterns::parse_text(document, &verbs);
     let mut claims: BTreeMap<ClaimKey, Vec<ClaimRow>> = BTreeMap::new();
+    let mut dated: Vec<DatedEvent> = Vec::new();
     for parse in parses {
         if parse.page < scope.start || parse.page > scope.end {
             continue;
@@ -1138,7 +1157,28 @@ fn consistency(
         claims
             .entry(key)
             .or_default()
-            .push((!parse.negative, parse.page, parse.sentence));
+            .push((!parse.negative, parse.page, parse.sentence.clone()));
+        if !parse.negative
+            && let Some(year) = extract_year(&parse.sentence)
+            && let Some(rule) = crate::temporal::rule(&wordnet.inflected_lemma(&parse.verb))
+        {
+            let entity = match rule.role {
+                crate::temporal::TemporalRole::Subject => normalize_claim(&parse.subject),
+                crate::temporal::TemporalRole::Patient => {
+                    normalize_claim(&strip_years(&parse.object))
+                }
+            };
+            if !entity.is_empty() {
+                dated.push(DatedEvent {
+                    entity,
+                    rule,
+                    year,
+                    page: parse.page,
+                    sentence: parse.sentence.clone(),
+                    verb: parse.verb.clone(),
+                });
+            }
+        }
     }
     // `X is not Y` keeps `is` before the negation; the relation parser does not
     // see it as a negative relation, so scan the copula directly.
@@ -1147,12 +1187,50 @@ fn consistency(
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
+            // A contrast sentence often has an adjunct before the main clause
+            // (`But then, without explanation, Betty marries Bob`). The whole
+            // sentence gives the adjunct as subject; the final comma clause is
+            // the claim. Parse it separately so the subject is attested.
+            if contrast_marker(&sentence)
+                && let Some(clause) = final_clause(&sentence)
+            {
+                for parse in crate::patterns::parse_sentence(clause, page.number, &verbs) {
+                    if parse.negative {
+                        continue;
+                    }
+                    let key = claim_key(&parse.subject, &parse.verb, &parse.object, wordnet);
+                    claims
+                        .entry(key)
+                        .or_default()
+                        .push((true, page.number, sentence.clone()));
+                }
+            }
             if let Some((subject, object, negative)) = copula_claim(&sentence) {
                 let key = claim_key(&subject, "is", &object, wordnet);
                 claims
                     .entry(key)
                     .or_default()
-                    .push((!negative, page.number, sentence));
+                    .push((!negative, page.number, sentence.clone()));
+                // `Mary was married in 1999` is a copula + participle; the
+                // relation parser skips it because there is no `by`. If the
+                // participle is a declared temporal event, record the event.
+                if !negative
+                    && let Some(year) = extract_year(&sentence)
+                    && let Some(word) = object.split_whitespace().next()
+                    && let Some(rule) = crate::temporal::rule(&wordnet.inflected_lemma(word))
+                {
+                    let entity = normalize_claim(&subject);
+                    if !entity.is_empty() {
+                        dated.push(DatedEvent {
+                            entity,
+                            rule,
+                            year,
+                            page: page.number,
+                            sentence: sentence.clone(),
+                            verb: word.to_string(),
+                        });
+                    }
+                }
             }
         }
     }
@@ -1177,29 +1255,196 @@ fn consistency(
         )
         .at(scope.clone()));
     }
+
+    // A declared temporal profile, applied generically: an event's `ends`
+    // states become false at its year; a later event `requires` a state that
+    // was ended with no restart between them is a conflict.
+    let mut ends: BTreeMap<(String, &'static str), Vec<u32>> = BTreeMap::new();
+    let mut starts: BTreeMap<(String, &'static str), Vec<u32>> = BTreeMap::new();
+    for event in &dated {
+        for &state in event.rule.ends {
+            ends.entry((event.entity.clone(), state))
+                .or_default()
+                .push(event.year);
+        }
+        for &state in event.rule.starts {
+            starts
+                .entry((event.entity.clone(), state))
+                .or_default()
+                .push(event.year);
+        }
+    }
+    let mut temporal = Vec::new();
+    let mut seen_temporal = BTreeSet::new();
+    for event in &dated {
+        for &state in event.rule.requires {
+            let Some(end_years) = ends.get(&(event.entity.clone(), state)) else {
+                continue;
+            };
+            let Some(end_year) = end_years
+                .iter()
+                .filter(|year| **year < event.year)
+                .max()
+                .copied()
+            else {
+                continue;
+            };
+            let restarted = starts
+                .get(&(event.entity.clone(), state))
+                .is_some_and(|years| {
+                    years
+                        .iter()
+                        .any(|year| *year > end_year && *year < event.year)
+                });
+            if restarted {
+                continue;
+            }
+            let Some(ending) = dated.iter().find(|candidate| {
+                candidate.entity == event.entity
+                    && candidate.year == end_year
+                    && candidate.rule.ends.contains(&state)
+            }) else {
+                continue;
+            };
+            let key = (
+                event.entity.clone(),
+                state.to_string(),
+                end_year,
+                event.year,
+                ending.sentence.clone(),
+                event.sentence.clone(),
+            );
+            if seen_temporal.insert(key) {
+                temporal.push(TemporalConflict {
+                    subject: event.entity.clone(),
+                    event: event.verb.clone(),
+                    state: state.to_string(),
+                    basis: "declared temporal profile".to_string(),
+                    earlier_year: end_year,
+                    later_year: event.year,
+                    earlier: source_evidence(ending.page, &ending.sentence),
+                    later: source_evidence(event.page, &event.sentence),
+                });
+            }
+        }
+    }
+
+    // A same-subject change with a contrast marker is a narrative note, never a
+    // hard inconsistency.
+    let mut by_subject: BTreeMap<String, Vec<(String, String, usize, String)>> = BTreeMap::new();
+    for ((subject, verb, object), rows) in &claims {
+        for (polarity, page, sentence) in rows {
+            if *polarity {
+                by_subject.entry(subject.clone()).or_default().push((
+                    verb.clone(),
+                    object.clone(),
+                    *page,
+                    sentence.clone(),
+                ));
+            }
+        }
+    }
+    let mut contrasts = Vec::new();
+    let mut seen_contrasts = BTreeSet::new();
+    for (subject, rows) in &by_subject {
+        for first in rows {
+            for second in rows {
+                if first.2 >= second.2 || first.1 == second.1 || !contrast_marker(&second.3) {
+                    continue;
+                }
+                let key = (
+                    subject.clone(),
+                    first.2,
+                    first.3.clone(),
+                    second.2,
+                    second.3.clone(),
+                );
+                if seen_contrasts.insert(key) {
+                    contrasts.push(Contrast {
+                        subject: subject.clone(),
+                        first: source_evidence(first.2, &first.3),
+                        second: source_evidence(second.2, &second.3),
+                    });
+                }
+            }
+        }
+    }
+
     let pair_count = pairs.len();
+    let temporal_count = temporal.len();
+    let contrast_count = contrasts.len();
+    let hard = pair_count + temporal_count;
     let mut reply = Reply::new(
         question,
         Verdict::Consistency {
             checked,
             kind,
             pairs,
+            temporal,
+            contrasts,
         },
     );
-    if pair_count == 0 {
+    if hard == 0 {
         reply.notes.push(
-            "no explicit positive/negative pair; state changes and multiple senses are not contradictions"
+            "no explicit positive/negative pair or temporal conflict; state changes and multiple senses are not contradictions"
                 .to_string(),
+        );
+        reply.notes.push(
+            "timeline checks order only claims with explicit years and a declared rule".to_string(),
         );
         reply.notes.push(
             "this is a check of the attested claims, not a proof of global consistency".to_string(),
         );
     } else {
-        reply
-            .notes
-            .push(format!("{pair_count} explicit positive/negative pair(s)"));
+        reply.notes.push(format!(
+            "{pair_count} explicit pair(s), {temporal_count} temporal conflict(s)"
+        ));
+        reply.notes.push(
+            "temporal conflicts are inferred under the declared profile, not observed".to_string(),
+        );
+    }
+    if contrast_count > 0 {
+        reply.notes.push(format!(
+            "{contrast_count} narrative contrast(s), not counted as inconsistencies"
+        ));
     }
     Ok(reply.at(scope.clone()))
+}
+
+fn extract_year(text: &str) -> Option<u32> {
+    crate::reader::tokenize(text).into_iter().find_map(|token| {
+        let digits: String = token.chars().filter(char::is_ascii_digit).collect();
+        let year: u32 = digits.parse().ok()?;
+        (1900..=2099).contains(&year).then_some(year)
+    })
+}
+
+fn strip_years(text: &str) -> String {
+    text.split_whitespace()
+        .filter(|word| extract_year(word).is_none())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn final_clause(sentence: &str) -> Option<&str> {
+    let (_, tail) = sentence.rsplit_once(',')?;
+    let clause = tail.trim().trim_end_matches('.');
+    (!clause.is_empty()).then_some(clause)
+}
+
+fn contrast_marker(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    [
+        "but ",
+        "however",
+        "nevertheless",
+        "yet ",
+        "instead",
+        "although",
+        "though",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
 }
 
 fn source_evidence(page: usize, sentence: &str) -> Evidence {

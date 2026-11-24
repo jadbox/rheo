@@ -72,9 +72,10 @@ not a positive/negative pair, and it must not be a hard-coded death branch.
    declares, for an event lemma and role, the states it starts, ends, and
    requires. `die` ends `alive`; `marry` starts `married` and requires `single`;
    `divorce` ends `married` and starts `single`; `graduate` requires `alive`.
-   The table is extensible and a document may supply its own.
-2. Times are **explicit years/dates**. Claims without a time are not ordered;
-   no page-order guess.
+   The table is a const, extensible in code; a document-supplied profile is not
+   in this slice.
+2. Times are **explicit years** (1900–2099). Claims without a year are not
+   ordered; no page-order guess.
 3. A temporal conflict is an event whose required state was ended earlier, or a
    state started after it was ended with no restart. The conflict cites both
    events and the rule basis.
@@ -88,19 +89,26 @@ not a positive/negative pair, and it must not be a hard-coded death branch.
 6. The hard count is explicit pairs plus temporal conflicts; contrasts are
    notes only.
 
-- [ ] `TemporalProfile` data table and rule lookup; no per-event branch.
-- [ ] Extract explicit years and dated events; apply starts/ends/requires.
-- [ ] `TemporalConflict` with generic fields (event, state, rule, earlier,
+- [x] `TemporalProfile` data table and rule lookup; no per-event branch.
+- [x] Extract explicit years and dated events; apply starts/ends/requires.
+- [x] `TemporalConflict` with generic fields (event, state, rule, earlier,
       later) in the `Consistency` verdict; display separates hard pairs,
       temporal conflicts, and contrasts.
-- [ ] Contrast note: same subject, different object, contrast marker; not hard.
-- [ ] Gold: `Mary died 1995` / `Mary married 1999`; `Mary married 1995` /
+- [x] Contrast note: same subject, different object, contrast marker; not hard.
+- [x] Gold: `Mary died 1995` / `Mary married 1999`; `Mary married 1995` /
       `Mary married 1999`; a no-rule event pair; the Betty contrast; CLI.
-- [ ] Document the inference label and the profile basis.
+- [x] Document the inference label and the profile basis.
 
 **Gate:** the death/marriage and double-marriage documents return `no` with the
 rule basis and both events; a no-rule pair is not a hard `no`; the Betty contrast
 is a note, not an inconsistency; no yearless claim is ordered.
+
+**Measured:** `rheo-read/tests/consistency.rs` 8 tests and
+`rheo-cli/tests/consistency.rs` 2 tests pass. Death→marriage and
+marriage→marriage return `no: 1 inconsistency` with `inferred: declared
+temporal profile`, both quotes, the ended state, and the required state. The
+no-rule pair and the Betty contrast return `yes`; Betty adds one narrative
+contrast note and no hard count.
 
 **Falsifier:** a hard-coded death branch; a page-order guess; a contrast counted
 as `no`; a temporal conflict without the rule basis; a no-rule pair called

@@ -7,6 +7,9 @@ use std::process::Command;
 const CONTRADICTION: &str = "=== page 1 ===\nThe door is open.\nThe door is not open.\n";
 const CONSISTENT: &str = "=== page 1 ===\nThe door is open.\nThe sky is blue.\n";
 const NO_CLAIMS: &str = "=== page 1 ===\nContents\n1. Introduction\n2. Methods\n";
+const MARY_TIMELINE: &str =
+    "=== page 1 ===\nMary died in 1995.\n\x0C=== page 2 ===\nMary was married in 1999.\n";
+const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\n\x0C=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n";
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo-llm")
@@ -82,6 +85,43 @@ fn consistency_questions_answer_from_the_attested_claims() {
     );
 
     for dir in [contradiction, consistent, no_claims] {
+        let _ = fs::remove_dir_all(dir.parent().expect("parent"));
+    }
+}
+
+#[test]
+fn temporal_conflicts_and_contrasts_are_labelled() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let mary = fixture("mary", MARY_TIMELINE);
+    let conflict = ask(&mary, "is this document logical?");
+    let stdout = String::from_utf8_lossy(&conflict.stdout);
+    assert_eq!(conflict.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("no: 1 inconsistency"), "{stdout}");
+    assert!(
+        stdout.contains("inferred: declared temporal profile"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Mary died in 1995."), "{stdout}");
+    assert!(stdout.contains("Mary was married in 1999."), "{stdout}");
+
+    let betty = fixture("betty", BETTY_CONTRAST);
+    let contrast = ask(&betty, "is this document logical?");
+    let stdout = String::from_utf8_lossy(&contrast.stdout);
+    assert_eq!(contrast.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("yes: no explicit contradiction"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("narrative contrast (not a contradiction)"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("inconsistency(ies)"), "{stdout}");
+
+    for dir in [mary, betty] {
         let _ = fs::remove_dir_all(dir.parent().expect("parent"));
     }
 }

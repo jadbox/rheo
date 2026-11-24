@@ -10,6 +10,12 @@ const CONTRADICTION: &str = "=== page 1 ===\nThe door is open.\nThe door is not 
 const CONSISTENT: &str = "=== page 1 ===\nThe door is open.\nThe sky is blue.\n";
 const STATE_CHANGE: &str = "=== page 1 ===\nThe door is open.\nThe door is closed.\n";
 const NO_CLAIMS: &str = "=== page 1 ===\nContents\n1. Introduction\n2. Methods\n";
+const MARY_TIMELINE: &str =
+    "=== page 1 ===\nMary died in 1995.\n\x0C=== page 2 ===\nMary was married in 1999.\n";
+const DOUBLE_MARRIAGE: &str =
+    "=== page 1 ===\nMary married in 1995.\n\x0C=== page 2 ===\nMary married in 1999.\n";
+const NO_RULE_TIMELINE: &str = "=== page 1 ===\nThe server started in 2020.\n\x0C=== page 2 ===\nThe server stopped in 2019.\n";
+const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\n\x0C=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n";
 
 fn wordnet_dir() -> Option<PathBuf> {
     let path =
@@ -81,4 +87,62 @@ fn a_document_with_no_claims_is_unknown_not_logical() {
     }
     let text = reply(NO_CLAIMS, "is this document logical?").expect("no claims");
     assert!(text.contains("unknown: no formalizable claims"), "{text}");
+}
+
+#[test]
+fn a_later_event_after_death_is_a_cited_temporal_conflict() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = reply(MARY_TIMELINE, "is this document logical?").expect("mary");
+    assert!(text.contains("no: 1 inconsistency"), "{text}");
+    assert!(
+        text.contains("inferred: declared temporal profile"),
+        "{text}"
+    );
+    assert!(text.contains("Mary died in 1995."), "{text}");
+    assert!(text.contains("Mary was married in 1999."), "{text}");
+    assert!(text.contains("ends alive"), "{text}");
+    assert!(text.contains("requires alive"), "{text}");
+}
+
+#[test]
+fn a_second_marriage_without_a_divorce_conflicts_on_the_state() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = reply(DOUBLE_MARRIAGE, "is this document logical?").expect("marriage");
+    assert!(text.contains("no: 1 inconsistency"), "{text}");
+    assert!(text.contains("ends single"), "{text}");
+    assert!(text.contains("requires single"), "{text}");
+}
+
+#[test]
+fn a_pair_with_no_declared_rule_is_not_called_illogical() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = reply(NO_RULE_TIMELINE, "is this document logical?").expect("no rule");
+    assert!(text.contains("yes: no explicit contradiction"), "{text}");
+    assert!(!text.contains("temporal (inferred"), "{text}");
+}
+
+#[test]
+fn a_contrast_is_a_note_not_an_inconsistency() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = reply(BETTY_CONTRAST, "is this document logical?").expect("betty");
+    assert!(text.contains("yes: no explicit contradiction"), "{text}");
+    assert!(
+        text.contains("narrative contrast (not a contradiction)"),
+        "{text}"
+    );
+    assert!(text.contains("Betty loves Tom"), "{text}");
+    assert!(text.contains("Betty marries Bob"), "{text}");
+    assert!(!text.contains("inconsistency(ies)"), "{text}");
 }

@@ -369,6 +369,9 @@ fn parse_create(clause: &str) -> Option<CreateClause> {
     .find_map(|(prefix, public)| {
         strip_prefix_ci(text, prefix).map(|rest| (rest.trim_start(), *public))
     })?;
+    let rest = strip_prefix_ci(rest, "named ")
+        .or_else(|| strip_prefix_ci(rest, "called "))
+        .unwrap_or(rest);
     if let Some((source, open, end)) = quoted_span_with_index(rest) {
         if !mutate::is_function_source(&source) {
             return None;
@@ -1615,6 +1618,10 @@ mod tests {
         assert_eq!(create.name.as_deref(), Some("square"));
         assert_eq!(create.file, PathBuf::from("src/lib.rs"));
         assert!(create.source.contains("fn square()"), "{}", create.source);
+
+        let named = parse_create("add a function named cube to src/lib.rs").expect("named");
+        assert_eq!(named.name.as_deref(), Some("cube"));
+        assert_eq!(named.file, PathBuf::from("src/lib.rs"));
 
         let create = parse_create(
             "add the function \"pub fn cube(v: i32) -> i32 { v * v * v }\" to src/lib.rs",

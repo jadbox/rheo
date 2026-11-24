@@ -388,7 +388,11 @@ fn relations(
         if tokens
             .get(index + 1)
             .is_some_and(|token| is_preposition(token))
+            && !tokens[index + 1..].iter().any(|token| is_year(token))
         {
+            // A verb followed by a preposition is usually a PP complement
+            // (`lives in Paris`). A following explicit year is a temporal
+            // event (`died in 1995`), not a reason to drop the relation.
             continue;
         }
         if index > 0
@@ -449,6 +453,14 @@ fn window(tokens: &[String], needle: &[&str]) -> Option<usize> {
             .zip(needle)
             .all(|(a, b)| a == b)
     })
+}
+
+fn is_year(token: &str) -> bool {
+    let digits: String = token.chars().filter(char::is_ascii_digit).collect();
+    digits.len() == 4
+        && digits
+            .parse::<u32>()
+            .is_ok_and(|year| (1900..=2099).contains(&year))
 }
 
 fn is_preposition(token: &str) -> bool {
