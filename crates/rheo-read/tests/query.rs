@@ -1019,7 +1019,16 @@ fn how_to_rejects_scattered_attribute_noise() {
                 \u{c}=== page 2 ===\n\
                 Defines an unordered list, in which the order of the list items\n\
                 is not important. By default, visual browsers display items in\n\
-                an unordered list with bullets.\n";
+                an unordered list with bullets.\n\
+                \u{c}=== page 3 ===\n\
+                Attributes\n\
+                HTML5 Global Attributes\n\
+                \n\
+                Example\n\
+                      <ul>\n\
+                        <li>About</li>\n\
+                        <li>Portfolio</li>\n\
+                      </ul>\n";
     let index = index::build(text, None);
     let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
     let graph = graph::build(text, &index, &wordnet);
@@ -1034,5 +1043,7 @@ fn how_to_rejects_scattered_attribute_noise() {
     .expect("bullet list")
     .to_string();
     assert!(rendered.contains("p2"), "{rendered}");
+    assert!(rendered.contains("p3"), "{rendered}");
+    assert!(rendered.contains("<li>"), "{rendered}");
     assert!(!rendered.contains("p1"), "{rendered}");
 }

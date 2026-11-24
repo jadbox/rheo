@@ -1512,6 +1512,7 @@ fn how_to(
             format!("no attested passage for `{display_term}`"),
         );
     }
+    let rows = add_how_to_examples(&pages, expand_how_to_rows(&pages, rows));
 
     let mut reply = Reply::new(
         question,
@@ -1697,6 +1698,135 @@ fn how_to_article_phrase(
         }
     }
     found
+}
+
+/// A reference entry often continues onto the next page with an `Example`
+/// block. Add that example as its own cited row; the quote stays on the page
+/// that contains it.
+fn add_how_to_examples(pages: &[crate::reader::Page], mut rows: Vec<Row>) -> Vec<Row> {
+    let mut extra = Vec::new();
+    let mut seen = BTreeSet::new();
+    for row in &rows {
+        let Some(index) = pages.iter().position(|page| page.number == row.page) else {
+            continue;
+        };
+        let Some(next) = pages.get(index + 1) else {
+            continue;
+        };
+        if !seen.insert(next.number) || !continues_entry(&next.text) {
+            continue;
+        }
+        if let Some(example) = example_block(&next.text) {
+            extra.push(Row {
+                label: row.label.clone(),
+                page: next.number,
+                sentence: example,
+                proof: None,
+            });
+        }
+    }
+    rows.extend(extra);
+    rows.sort_by_key(|row| row.page);
+    rows.dedup_by_key(|row| row.page);
+    rows.truncate(5);
+    rows
+}
+
+fn continues_entry(text: &str) -> bool {
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    matches!(
+        first,
+        "Attributes"
+            | "Usage"
+            | "Example"
+            | "Categories:"
+            | "Permitted contexts:"
+            | "Permitted content:"
+            | "Start/end tags:"
+            | "HTML5 Global Attributes"
+    )
+}
+
+fn example_block(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| line.trim().eq_ignore_ascii_case("Example"))?;
+    let mut end = start + 1;
+    while end < lines.len() && lines[end].trim().is_empty() {
+        end += 1;
+    }
+    let code_start = end;
+    while end < lines.len() && !lines[end].trim().is_empty() {
+        end += 1;
+    }
+    if end <= code_start {
+        return None;
+    }
+    let code = lines[code_start..end].join("\n");
+    if !code.contains('<') && !code.contains('>') && !code.contains('=') {
+        return None;
+    }
+    Some(format!("Example\n{code}"))
+}
+
+const HOW_TO_BEFORE_LINES: usize = 6;
+const HOW_TO_AFTER_LINES: usize = 28;
+const HOW_TO_MAX_CHARS: usize = 1800;
+
+/// A how-to hit is a section, not one sentence. Expand around the matched
+/// sentence so the usage/example that follows it is visible, while keeping the
+/// passage bounded.
+fn expand_how_to_rows(pages: &[crate::reader::Page], rows: Vec<Row>) -> Vec<Row> {
+    let by_page: BTreeMap<usize, &str> = pages
+        .iter()
+        .map(|page| (page.number, page.text.as_str()))
+        .collect();
+    rows.into_iter()
+        .map(|mut row| {
+            if let Some(text) = by_page.get(&row.page) {
+                row.sentence = expand_how_to_passage(text, &row.sentence);
+            }
+            row
+        })
+        .collect()
+}
+
+fn expand_how_to_passage(text: &str, sentence: &str) -> String {
+    let Some(offset) = text.find(sentence) else {
+        return sentence.to_string();
+    };
+    let mut line_starts = vec![0usize];
+    for (index, ch) in text.char_indices() {
+        if ch == '\n' {
+            line_starts.push(index + 1);
+        }
+    }
+    let first_line = line_starts
+        .partition_point(|start| *start <= offset)
+        .saturating_sub(1);
+    let last_line = line_starts
+        .partition_point(|start| *start < offset + sentence.len())
+        .saturating_sub(1);
+    let from = line_starts[first_line.saturating_sub(HOW_TO_BEFORE_LINES)];
+    let to_line = (last_line + HOW_TO_AFTER_LINES + 1).min(line_starts.len());
+    let to = line_starts.get(to_line).copied().unwrap_or(text.len());
+    let mut expanded = text[from..to].trim().to_string();
+    if expanded.chars().count() > HOW_TO_MAX_CHARS {
+        expanded = expanded.chars().take(HOW_TO_MAX_CHARS).collect();
+        if let Some(last) = expanded.rfind('\n') {
+            expanded.truncate(last);
+        }
+    }
+    if expanded.is_empty() {
+        sentence.to_string()
+    } else {
+        expanded
+    }
 }
 
 fn how_to_all_content(

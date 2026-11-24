@@ -362,7 +362,8 @@ Current capabilities:
 - definition claims, passages, consensus/abstention, first/count/threshold,
   yes/no, comparison, and counterfactual question shapes;
 - procedural passages from exact/articulated phrases or a local 12-token
-  content window; no procedure is invented;
+  content window; a matched entry expands to its local section and a
+  next-page `Example` block is cited as its own row; no procedure is invented;
 - exact calculation and LP/measurement answers through `plugin-calc`,
   `plugin-lp`, and `rheo-math`;
 - `reader 1` certificates and `--rebuild` authenticity checks.

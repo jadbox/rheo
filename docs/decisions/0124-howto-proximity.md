@@ -12,6 +12,12 @@ The how-to content fallback requires every non-stopword query term to occur in
 one **12-token window** of a prose sentence. Exact quoted matching and
 article-flexible phrase matching are unchanged.
 
+A how-to hit is also a **section**, not one sentence. The matched sentence is
+expanded by a bounded line window. When the next page continues the entry
+(`Attributes`, `Usage`, `Example`, …), its `Example` block becomes a separate
+cited row. The example's own page is the proof; it is not attributed to the
+definition page.
+
 - A scattered attribute list is not a procedural passage.
 - A matching element definition (`unordered list with bullets`) remains.
 - The result is still labelled `passages, not a procedure`; the reader does not
@@ -21,7 +27,7 @@ article-flexible phrase matching are unchanged.
 
 | check | result |
 |---|---|
-| `tests/query.rs::how_to_rejects_scattered_attribute_noise` | p1 attribute block rejected; p2 unordered-list passage retained |
+| `tests/query.rs::how_to_rejects_scattered_attribute_noise` | p1 attribute block rejected; p2 definition and p3 `Example` retained |
 | existing how-to gold | create/redirect/quoted/scope cases unchanged |
 | `cargo test --workspace` | 126 suites, 0 failures |
 | strict gate | exit 0 |
@@ -31,8 +37,14 @@ The real HTML5 check now returns only the `ul` page:
 
 ```text
 passages: make a bullet list
-  - make a bullet list — p152 — "By default, visual browsers display items in an
-unordered list with bullets."
+  - make a bullet list — p152 — "ul
+<ul> . . . </ul>
+Defines an unordered list ..."
+  - make a bullet list — p153 — "Example
+      <ul>
+        <li>About</li>
+        ...
+      </ul>"
 note: passages, not a procedure
 ```
 
