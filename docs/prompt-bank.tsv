@@ -36,3 +36,5 @@ N01	notebook	Can I finish the report (6 hours), fix the bike (3 hours), and host
 N02	notebook	Can I do the report (12 hours) and the bike (9 hours) within 20 hours?	contains:short by 1 hour	pass
 N03	notebook	Which of these should I do with 10 hours and 20 dollars: report (6 hours, 0 dollars, value 3), bike (3 hours, 10 dollars, value 2), call (2 hours, 0 dollars, value 4), dinner (4 hours, 40 dollars, value 5)?	contains:objective (value): 7	pass
 N04	notebook	Can I finish the report (6 hours, 0 dollars), fix the bike (3 hours, 10 dollars), and host dinner (4 hours, 40 dollars) within 20 hours and 100 dollars?	contains:USD: 50/100	pass
+N05	notebook	Split 10 hours fairly between Alice, Bob, and Carol.	contains:minimum: 3.333 hours	pass
+N06	notebook	Split 10 hours fairly between Alice, Bob, and Carol with at least 4 hours each.	contains:short by 2 hours	pass

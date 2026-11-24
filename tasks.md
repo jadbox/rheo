@@ -424,10 +424,10 @@ prompts and expectations; `scripts/prompt-bank.sh` runs them against the live
 service. `pass` rows are commitments; `probe` rows report `GAP`/`FIXED` and do
 not fail the run. The design notes are in `docs/prompt-bank.md`.
 
-- [x] 37 cases over code construction (whole, part, content, source, behavior),
+- [x] 39 cases over code construction (whole, part, content, source, behavior),
       literature retrieval (source, subject, form absence), the answer surface
       (reflection, `--plain`, JSON directive), and the constraint notebook
-      (feasible slack, infeasible shortfall).
+      (feasible slack, infeasible shortfall, preference, fairness).
 - [x] Result: **0 failed, 0 known gaps**. The fixed set includes the
       quoted-literal guard, the named deliverable, the `an` article, the false
       prose listing guard, behavior selection (HashMap, file reading,
@@ -525,14 +525,23 @@ notebook adds no solver: it compiles to `Spec`, then explains the result:
       dollars, value N)` compiles to a 0/1 selection with a linear value; it
       returns the selected tasks, the objective, and the tested one-unit
       resource relaxation. Bank N03: objective 7, report + call.
-- [ ] **Next:** group fairness (max-min), continuous effort preferences, and a
-      `what if +1` counterfactual rendered as a dedicated request. The LP
-      robustness plan is in
+- [x] Group fairness (max-min): a shared resource is split to maximize the
+      smallest allocation, with optional floors. Bank N05: 10 hours across
+      three people gives 3.333 each. N06: floors of 4 each make it infeasible
+      and report the 2-hour shortfall.
+- [ ] **Next:** continuous effort preferences, a dedicated `what if +1` request,
+      and per-person floors. The LP robustness plan is in
       [`docs/brainstorming/2026-11-24-lp-robustness.md`](./docs/brainstorming/2026-11-24-lp-robustness.md).
 
 **Falsifier:** a plan without a status; an infeasible answer without a named
 conflict; a “dual” that is not a tested re-solve; capturing a normal document
 question.
+
+- [ ] **LP + LSP code generation (brainstorm).** LSP is the hard structural
+      oracle; LP/ILP is the soft choice oracle over *verified* candidates
+      (composition under budgets, repair sets, test/review budgets, fragment
+      scheduling). See
+      [`docs/brainstorming/2026-11-24-lp-lsp-codegen.md`](./docs/brainstorming/2026-11-24-lp-lsp-codegen.md).
 
 ## Order
 

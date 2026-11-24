@@ -33,15 +33,25 @@ pub struct TaskPlan {
 }
 
 #[derive(Debug, Clone)]
+pub struct Fairness {
+    pub minimum: f64,
+    pub allocations: Vec<(String, f64)>,
+}
+
+#[derive(Debug, Clone)]
 pub struct NotebookAnswer {
     pub report: NotebookReport,
     pub resources: Vec<ResourceUse>,
     pub tasks: Vec<TaskPlan>,
+    pub fairness: Option<Fairness>,
 }
 
 impl NotebookAnswer {
     pub fn render_text(&self) -> String {
         let mut text = String::new();
+        if let Some(fairness) = &self.fairness {
+            return self.render_fairness(fairness);
+        }
         match &self.report.status {
             Status::Feasible => {
                 text.push_str("status: feasible\nplan:\n");
@@ -132,6 +142,82 @@ impl NotebookAnswer {
         text
     }
 
+    fn render_fairness(&self, fairness: &Fairness) -> String {
+        let mut text = String::new();
+        match &self.report.status {
+            Status::Optimal | Status::Feasible => {
+                text.push_str(
+                    "status: optimal
+",
+                );
+                text.push_str(&format!(
+                    "minimum: {}\n",
+                    amount(fairness.minimum, &self.resources[0].unit)
+                ));
+                text.push_str("allocations:\n");
+                for (name, value) in &fairness.allocations {
+                    text.push_str(&format!(
+                        "  {name} = {}\n",
+                        amount(*value, &self.resources[0].unit)
+                    ));
+                }
+                for resource in &self.resources {
+                    let slack = (resource.capacity - resource.used).max(0.0);
+                    text.push_str(&format!(
+                        "{}: {}/{} (slack: {})\n",
+                        resource.label,
+                        number(resource.used),
+                        number(resource.capacity),
+                        amount(slack, &resource.unit)
+                    ));
+                }
+                for relaxation in &self.report.relaxations {
+                    if relaxation.label.starts_with("fair:")
+                        || relaxation.label.starts_with("floor:")
+                    {
+                        continue;
+                    }
+                    text.push_str(&format!(
+                        "relax `{}` by one unit: objective {} (delta {})\n",
+                        relaxation.label,
+                        number(relaxation.objective),
+                        number(relaxation.delta)
+                    ));
+                }
+            }
+            Status::Infeasible => {
+                text.push_str("status: infeasible\n");
+                text.push_str(&format!("conflict: {}\n", self.report.conflict.join(" + ")));
+                for resource in &self.resources {
+                    let short = resource.used - resource.capacity;
+                    if short > 1e-9 {
+                        text.push_str(&format!(
+                            "short by {}: used {}, limit {}\n",
+                            amount(short, &resource.unit),
+                            number(resource.used),
+                            number(resource.capacity)
+                        ));
+                        if short <= 1.0 + 1e-9 {
+                            text.push_str(&format!(
+                                "one more {} would be enough\n",
+                                singular(&resource.unit)
+                            ));
+                        } else {
+                            text.push_str(&format!(
+                                "one more {} is not enough; short by {}\n",
+                                singular(&resource.unit),
+                                amount(short, &resource.unit)
+                            ));
+                        }
+                    }
+                }
+            }
+            Status::Unbounded => text.push_str("status: unbounded\n"),
+            Status::Unknown(reason) => text.push_str(&format!("status: unknown: {reason}\n")),
+        }
+        text
+    }
+
     fn amounts_text(&self, task: &TaskPlan) -> String {
         task.amounts
             .iter()
@@ -147,6 +233,11 @@ impl NotebookAnswer {
 /// this shape; the caller must fall through, not guess.
 pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
     let lower = prompt.to_lowercase();
+    if is_fairness(&lower)
+        && let Some(answer) = fairness_answer(prompt)
+    {
+        return Some(answer);
+    }
     let optimal = is_optimal(&lower);
     let feasibility = [
         "can i ",
@@ -304,6 +395,214 @@ pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
         report,
         resources,
         tasks,
+        fairness: None,
+    })
+}
+
+fn first_quantity(text: &str) -> Option<Quantity> {
+    let tokens: Vec<&str> = text
+        .split_whitespace()
+        .map(|token| {
+            token.trim_matches(|ch: char| {
+                matches!(ch, ',' | ';' | ':' | '?' | '!' | '(' | ')' | '[' | ']')
+            })
+        })
+        .filter(|token| !token.is_empty())
+        .collect();
+    for index in 0..tokens.len() {
+        if let Some(next) = tokens.get(index + 1)
+            && let Ok(quantity) = units::parse_quantity(&format!("{} {}", tokens[index], next))
+        {
+            return Some(quantity);
+        }
+        if let Ok(quantity) = units::parse_quantity(tokens[index]) {
+            return Some(quantity);
+        }
+    }
+    None
+}
+
+fn is_fairness(lower: &str) -> bool {
+    (lower.contains("fairly") || lower.contains("fair ") || lower.contains("maximize the minimum"))
+        && (lower.contains("split ") || lower.contains("allocate "))
+}
+
+/// Max-min fairness: maximize the smallest allocation subject to a shared
+/// resource and optional floors. The LP is the same `Spec`; only the objective
+/// and the constraints are new.
+fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
+    let lower = prompt.to_lowercase();
+    let verb = lower.find("split ").or_else(|| lower.find("allocate "))?;
+    let tail = &prompt[verb..];
+    let tail_lower = tail.to_lowercase();
+    let separator = tail_lower
+        .find(" between ")
+        .or_else(|| tail_lower.find(" among "))?;
+    let cue_len = if tail_lower[separator..].starts_with(" between ") {
+        " between ".len()
+    } else {
+        " among ".len()
+    };
+    let head = &tail[..separator];
+    let resource = first_quantity(
+        head.trim_start_matches("split ")
+            .trim_start_matches("allocate "),
+    )?;
+    let after = &tail[separator + cue_len..];
+    let names_end = [" with ", " at least "]
+        .iter()
+        .filter_map(|cue| after.to_lowercase().find(cue))
+        .min()
+        .unwrap_or(after.len());
+    let names: Vec<String> = after[..names_end]
+        .split([',', ';'])
+        .flat_map(|part| part.split(" and "))
+        .map(|name| {
+            name.trim()
+                .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+                .trim_end_matches(" fairly")
+                .trim()
+                .to_string()
+        })
+        .filter(|name| !name.is_empty() && name != "fairly")
+        .collect();
+    if names.len() < 2 {
+        return None;
+    }
+    let floor = lower.find("at least ").and_then(|at| {
+        first_quantity(&prompt[at + "at least ".len()..]).and_then(|quantity| {
+            units::convert(&quantity.value, &quantity.unit, &resource.unit)
+                .ok()
+                .map(|(value, _)| value)
+        })
+    });
+    let capacity = to_f64(&resource.value);
+    let mut activities = names
+        .iter()
+        .map(|name| ActivitySpec {
+            name: name.clone(),
+            min: 0.0,
+            max: capacity,
+            integer: false,
+            objective: ValueSpec::Exact(Exact::from_integer(0.into())),
+            objective_unit: None,
+            source: Some("prompt".to_string()),
+        })
+        .collect::<Vec<_>>();
+    activities.push(ActivitySpec {
+        name: "minimum".to_string(),
+        min: 0.0,
+        max: capacity,
+        integer: false,
+        objective: ValueSpec::Exact(Exact::from_integer(1.into())),
+        objective_unit: None,
+        source: Some("prompt".to_string()),
+    });
+    let mut constraints = Vec::new();
+    let unit = resource.unit.name.clone();
+    constraints.push(SpecConstraint {
+        label: unit.clone(),
+        terms: names
+            .iter()
+            .map(|name| SpecTerm {
+                activity: name.clone(),
+                coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
+                unit: None,
+                source: Some("prompt".to_string()),
+            })
+            .collect(),
+        relation: Relation::Le,
+        rhs: ValueSpec::Exact(resource.value.clone()),
+        unit: None,
+        source: Some("prompt".to_string()),
+    });
+    for name in &names {
+        constraints.push(SpecConstraint {
+            label: format!("fair:{name}"),
+            terms: vec![
+                SpecTerm {
+                    activity: "minimum".to_string(),
+                    coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
+                    unit: None,
+                    source: Some("prompt".to_string()),
+                },
+                SpecTerm {
+                    activity: name.clone(),
+                    coefficient: ValueSpec::Exact(Exact::from_integer((-1).into())),
+                    unit: None,
+                    source: Some("prompt".to_string()),
+                },
+            ],
+            relation: Relation::Le,
+            rhs: ValueSpec::Exact(Exact::from_integer(0.into())),
+            unit: None,
+            source: Some("prompt".to_string()),
+        });
+    }
+    if let Some(floor) = &floor {
+        for name in &names {
+            constraints.push(SpecConstraint {
+                label: format!("floor:{name}"),
+                terms: vec![SpecTerm {
+                    activity: name.clone(),
+                    coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
+                    unit: None,
+                    source: Some("prompt".to_string()),
+                }],
+                relation: Relation::Ge,
+                rhs: ValueSpec::Exact(floor.clone()),
+                unit: None,
+                source: Some("prompt".to_string()),
+            });
+        }
+    }
+    let spec = Spec {
+        sense: Sense::Maximize,
+        objective_label: "minimum".to_string(),
+        objective_unit: None,
+        activities,
+        constraints,
+    };
+    let report = notebook::solve(&spec);
+    let allocations: Vec<(String, f64)> = names
+        .iter()
+        .map(|name| {
+            let value = report
+                .plan
+                .iter()
+                .find(|(seen, _)| seen == name)
+                .map(|(_, value)| *value)
+                .unwrap_or(0.0);
+            (name.clone(), value)
+        })
+        .collect();
+    let used = if report.status == Status::Infeasible {
+        floor
+            .as_ref()
+            .map(|floor| to_f64(floor) * names.len() as f64)
+            .unwrap_or(capacity)
+    } else {
+        allocations.iter().map(|(_, value)| *value).sum()
+    };
+    let minimum = report
+        .plan
+        .iter()
+        .find(|(name, _)| name == "minimum")
+        .map(|(_, value)| *value)
+        .unwrap_or(0.0);
+    Some(NotebookAnswer {
+        report,
+        resources: vec![ResourceUse {
+            label: unit.clone(),
+            unit,
+            capacity,
+            used,
+        }],
+        tasks: Vec::new(),
+        fairness: Some(Fairness {
+            minimum,
+            allocations,
+        }),
     })
 }
 
@@ -490,6 +789,28 @@ mod tests {
         let text = answer.render_text();
         assert!(text.contains("objective (value): 7"), "{text}");
         assert!(text.contains("report, call"), "{text}");
+    }
+
+    #[test]
+    fn a_fair_split_maximizes_the_minimum() {
+        let answer =
+            try_answer("Split 10 hours fairly between Alice, Bob, and Carol.").expect("notebook");
+        assert_eq!(answer.report.status, Status::Optimal);
+        let fairness = answer.fairness.as_ref().expect("fairness");
+        assert!((fairness.minimum - 10.0 / 3.0).abs() < 1e-6);
+        assert!(answer.render_text().contains("minimum: 3.333 hours"));
+    }
+
+    #[test]
+    fn conflicting_fairness_floors_are_infeasible() {
+        let answer = try_answer(
+            "Split 10 hours fairly between Alice, Bob, and Carol with at least 4 hours each.",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Infeasible);
+        let text = answer.render_text();
+        assert!(text.contains("short by 2 hours"), "{text}");
+        assert!(text.contains("one more hour is not enough"), "{text}");
     }
 
     #[test]

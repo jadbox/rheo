@@ -7,7 +7,7 @@ is data (`docs/prompt-bank.tsv`) and a runner (`scripts/prompt-bank.sh`).
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 37 cases: 0 failed, 0 known gaps
+# 39 cases: 0 failed, 0 known gaps
 ```
 
 Every row is a commitment; a mismatch fails the run. The ten rows that began as
@@ -51,6 +51,8 @@ Every row is a commitment; a mismatch fails the run. The ten rows that began as
 | N02 | Can I do the report (12h) and bike (9h) within 20h? | infeasible; short by 1h; one more hour is enough |
 | N03 | Which tasks should I do with 10h and $20? | optimal value 7; report + call |
 | N04 | Can I do three tasks within 20h and $100? | feasible; 13h/20h and $50/$100 |
+| N05 | Split 10h fairly between Alice, Bob, and Carol | optimum minimum 3.333h each |
+| N06 | Same, with at least 4h each | infeasible; short by 2h |
 | L15 | Tell me a poem that includes cat | the parrot story, selected by body content |
 | L16 | Tell me a poem that includes quantum | refuses: no attested instance mentions it |
 
@@ -112,7 +114,7 @@ score:
 
 H04 (Go HTTP server), H07 (shell greeting), and the five literature prompts
 (H08–H12) transfer. The held-out set is the admission gate: a new signal must
-keep the 37-case bank green **and** move one of these rows without a
+keep the 39-case bank green **and** move one of these rows without a
 book-specific patch.
 
 ## Form oracle, still open
