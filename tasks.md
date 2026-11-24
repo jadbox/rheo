@@ -18,9 +18,9 @@ targets; page and section sources; exact surface rewrites; overwrite diff
 preview; explicit-or-one-scoped-document source binding. Measured: **gold 56
 exact cases**, phrasing **24/30 resolved, 3/30 scope, 3/30 refused**, LSP move
 live and CLI-tested. **130 workspace suites**, strict gate exit 0, clippy clean.
-The next work is the query-scope law, then the reader → reasoner branch bridge,
-then a fourth unseen-document gold, then a scope certificate at library scale.
-The model proposer and the P2 parser stay deferred.
+P1.35–P1.38 are complete and measured: multi-document scope, the branch bridge,
+the fourth unseen-document gold, and the scope certificate with its scale gate.
+The active plan is empty; the deferred triggers are below.
 
 ## P1.35 Query scope (`0127`) — next
 
@@ -56,7 +56,7 @@ constructions.
       logic.
 - [x] Gold: three documents; `any` with a witness; `all` with a counterexample;
       empty scope; one unindexed member.
-- [ ] Counterfactual branch over the set: composed in P1.36.
+- [x] Counterfactual branch over the set: composed in P1.36 (`ask_scope_branch`, `Hypothetical` witnesses, assumption named).
 - [x] CLI: `ask` over a folder, a path glob, and a library tag (`--scope-tag`).
 - [x] Keep construction on singleton sources; a set construction (comparison
       table) is a later, explicit fold goal.
@@ -149,6 +149,9 @@ blows the latency or RSS budget.
 shortcut; unbounded fan-out; a second ledger.
 
 ## Frozen and deferred
+
+These are not active tasks. Each has an explicit trigger; none is waiting on
+work in this plan.
 
 - [x] Construction surface frozen (`0126`). A new frame needs an exact gold case
       and an adversarial refusal.
