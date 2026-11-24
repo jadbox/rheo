@@ -576,10 +576,12 @@ minimal conflicting set) and the shortfall; optimal gives the plan and the
 **tested** one-unit relaxation of each constraint, a re-solve rather than a
 floating-point dual. A preference prompt is the same Spec with a linear value
 and 0/1 task variables; it returns the selected tasks, the objective, and the
-tested relaxation of each resource. Multiple labeled resources are checked
-together, and an infeasible plan states the shortfall plus whether one more unit
-would be enough. The LP is the oracle, and every number is traceable to the
-prompt; an unrecognized sentence falls through.
+tested relaxation of each resource. A continuous-effort prompt allocates
+fractional hours across tasks with a linear value per hour and optional resource
+cost per hour. Multiple labeled resources are checked together, and an
+infeasible plan states the shortfall plus whether one more unit would be enough.
+The LP is the oracle, and every number is traceable to the prompt; an
+unrecognized sentence falls through.
 
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former

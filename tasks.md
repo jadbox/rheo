@@ -424,7 +424,7 @@ prompts and expectations; `scripts/prompt-bank.sh` runs them against the live
 service. `pass` rows are commitments; `probe` rows report `GAP`/`FIXED` and do
 not fail the run. The design notes are in `docs/prompt-bank.md`.
 
-- [x] 39 cases over code construction (whole, part, content, source, behavior),
+- [x] 41 cases over code construction (whole, part, content, source, behavior),
       literature retrieval (source, subject, form absence), the answer surface
       (reflection, `--plain`, JSON directive), and the constraint notebook
       (feasible slack, infeasible shortfall, preference, fairness).
@@ -529,8 +529,13 @@ notebook adds no solver: it compiles to `Spec`, then explains the result:
       smallest allocation, with optional floors. Bank N05: 10 hours across
       three people gives 3.333 each. N06: floors of 4 each make it infeasible
       and report the 2-hour shortfall.
-- [ ] **Next:** continuous effort preferences, a dedicated `what if +1` request,
-      and per-person floors. The LP robustness plan is in
+- [x] Continuous effort: `Allocate 10 hours between report and bike to
+      maximize value; ... at least 2 hours each` compiles to continuous hourly
+      activities with a linear value and optional cost per hour. Bank N07:
+      report 8, bike 2, value 28. N08 adds a $50 budget: report 6, bike 2,
+      value 22, USD 50/50.
+- [ ] **Next:** per-person fairness floors and a dedicated `what if +1`
+      request. The LP robustness plan is in
       [`docs/brainstorming/2026-11-24-lp-robustness.md`](./docs/brainstorming/2026-11-24-lp-robustness.md).
 
 **Falsifier:** a plan without a status; an infeasible answer without a named

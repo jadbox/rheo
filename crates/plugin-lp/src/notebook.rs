@@ -15,6 +15,7 @@ use rheo_math::lp::{Relation, Sense};
 use rheo_math::notebook::{self, NotebookReport, Status};
 use rheo_math::spec::{ActivitySpec, Spec, SpecConstraint, SpecTerm, ValueSpec};
 use rheo_math::units::{self, Quantity};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub struct ResourceUse {
@@ -39,11 +40,18 @@ pub struct Fairness {
 }
 
 #[derive(Debug, Clone)]
+pub struct Effort {
+    pub allocations: Vec<(String, f64)>,
+    pub unit: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct NotebookAnswer {
     pub report: NotebookReport,
     pub resources: Vec<ResourceUse>,
     pub tasks: Vec<TaskPlan>,
     pub fairness: Option<Fairness>,
+    pub effort: Option<Effort>,
 }
 
 impl NotebookAnswer {
@@ -51,6 +59,9 @@ impl NotebookAnswer {
         let mut text = String::new();
         if let Some(fairness) = &self.fairness {
             return self.render_fairness(fairness);
+        }
+        if let Some(effort) = &self.effort {
+            return self.render_effort(effort);
         }
         match &self.report.status {
             Status::Feasible => {
@@ -134,6 +145,65 @@ impl NotebookAnswer {
                         number(relaxation.objective),
                         number(relaxation.delta)
                     ));
+                }
+            }
+            Status::Unbounded => text.push_str("status: unbounded\n"),
+            Status::Unknown(reason) => text.push_str(&format!("status: unknown: {reason}\n")),
+        }
+        text
+    }
+
+    fn render_effort(&self, effort: &Effort) -> String {
+        let mut text = String::new();
+        match &self.report.status {
+            Status::Optimal | Status::Feasible => {
+                text.push_str("status: optimal\n");
+                text.push_str(&format!(
+                    "objective ({}): {}\n",
+                    self.report.objective_label,
+                    self.report.objective.map(number).unwrap_or_default()
+                ));
+                text.push_str("allocations:\n");
+                for (name, value) in &effort.allocations {
+                    text.push_str(&format!("  {name} = {}\n", amount(*value, &effort.unit)));
+                }
+                for resource in &self.resources {
+                    let slack = (resource.capacity - resource.used).max(0.0);
+                    text.push_str(&format!(
+                        "{}: {}/{} (slack: {})\n",
+                        resource.label,
+                        number(resource.used),
+                        number(resource.capacity),
+                        amount(slack, &resource.unit)
+                    ));
+                }
+                for relaxation in &self.report.relaxations {
+                    if relaxation.label.starts_with("fair:")
+                        || relaxation.label.starts_with("floor:")
+                    {
+                        continue;
+                    }
+                    text.push_str(&format!(
+                        "relax `{}` by one unit: objective {} (delta {})\n",
+                        relaxation.label,
+                        number(relaxation.objective),
+                        number(relaxation.delta)
+                    ));
+                }
+            }
+            Status::Infeasible => {
+                text.push_str("status: infeasible\n");
+                text.push_str(&format!("conflict: {}\n", self.report.conflict.join(" + ")));
+                for resource in &self.resources {
+                    let short = resource.used - resource.capacity;
+                    if short > 1e-9 {
+                        text.push_str(&format!(
+                            "short by {}: used {}, limit {}\n",
+                            amount(short, &resource.unit),
+                            number(resource.used),
+                            number(resource.capacity)
+                        ));
+                    }
                 }
             }
             Status::Unbounded => text.push_str("status: unbounded\n"),
@@ -233,6 +303,11 @@ impl NotebookAnswer {
 /// this shape; the caller must fall through, not guess.
 pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
     let lower = prompt.to_lowercase();
+    if is_continuous(&lower)
+        && let Some(answer) = continuous_answer(prompt)
+    {
+        return Some(answer);
+    }
     if is_fairness(&lower)
         && let Some(answer) = fairness_answer(prompt)
     {
@@ -396,6 +471,7 @@ pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
         resources,
         tasks,
         fairness: None,
+        effort: None,
     })
 }
 
@@ -417,6 +493,287 @@ fn first_quantity(text: &str) -> Option<Quantity> {
         }
         if let Ok(quantity) = units::parse_quantity(tokens[index]) {
             return Some(quantity);
+        }
+    }
+    None
+}
+
+fn is_continuous(lower: &str) -> bool {
+    (lower.contains("allocate ") || lower.contains("split "))
+        && lower.contains(" between ")
+        && (lower.contains("maximize ") || lower.contains("maximise "))
+        && lower.contains(" per hour")
+}
+
+/// Continuous effort: allocate a time budget across tasks, each with a linear
+/// value per hour and optional resource cost per hour, with optional floors.
+fn continuous_answer(prompt: &str) -> Option<NotebookAnswer> {
+    let lower = prompt.to_lowercase();
+    let verb = lower.find("allocate ").or_else(|| lower.find("split "))?;
+    let tail = &prompt[verb..];
+    let tail_lower = tail.to_lowercase();
+    let separator = tail_lower.find(" between ")? + " between ".len();
+    let head = &tail[..separator - " between ".len()];
+    let head = head
+        .split_once(' ')
+        .map(|(word, rest)| {
+            if word.eq_ignore_ascii_case("allocate") || word.eq_ignore_ascii_case("split") {
+                rest
+            } else {
+                head
+            }
+        })
+        .unwrap_or(head);
+    let quantities = quantities_in(head);
+    let time = quantities.first()?;
+    let time_cap = to_f64(&time.value);
+    let extras = &quantities[1..];
+    let after = &tail[separator..];
+    let names_end = [
+        " to maximize ",
+        " to maximise ",
+        " maximize ",
+        " maximise ",
+        ";",
+        ":",
+    ]
+    .iter()
+    .filter_map(|cue| after.to_lowercase().find(cue))
+    .min()
+    .unwrap_or(after.len());
+    let names: Vec<String> = after[..names_end]
+        .split([',', ';'])
+        .flat_map(|part| part.split(" and "))
+        .map(|name| {
+            name.trim()
+                .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+                .to_string()
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.len() < 2 {
+        return None;
+    }
+    let objective_at = lower
+        .find("maximize ")
+        .or_else(|| lower.find("maximise "))?;
+    let label_tail = &prompt[objective_at + "maximize ".len()..];
+    let label_tail = label_tail.strip_prefix("maximise ").unwrap_or(label_tail);
+    let label_end = label_tail.find([';', ',', '.']).unwrap_or(label_tail.len());
+    let objective_label = label_tail[..label_end]
+        .trim()
+        .trim_start_matches("the ")
+        .to_string();
+    if objective_label.is_empty() {
+        return None;
+    }
+    let floor = lower.find("at least ").and_then(|at| {
+        first_quantity(&prompt[at + "at least ".len()..]).and_then(|quantity| {
+            units::convert(&quantity.value, &quantity.unit, &time.unit)
+                .ok()
+                .map(|(value, _)| value)
+        })
+    });
+    let clauses: Vec<&str> = prompt.split([';', ',']).collect();
+    let mut values = BTreeMap::new();
+    let mut costs: Vec<BTreeMap<String, Exact>> = vec![BTreeMap::new(); extras.len()];
+    for name in &names {
+        let clause = clauses.iter().find(|clause| {
+            let lower = clause.to_lowercase();
+            contains_word_simple(&lower, name)
+                && (lower.contains("gives") || lower.contains("earns") || lower.contains("worth"))
+        })?;
+        let rate = number_after(clause, &["gives ", "earns ", "is worth ", "worth "])?;
+        values.insert(name.clone(), rate);
+        for (index, extra) in extras.iter().enumerate() {
+            let Some(cost_text) = section_after(clause, &["costs ", "uses ", "spends "]) else {
+                continue;
+            };
+            let Some(cost) = first_quantity(cost_text) else {
+                continue;
+            };
+            if cost.unit.dimension != extra.unit.dimension {
+                continue;
+            }
+            let (converted, _) = units::convert(&cost.value, &cost.unit, &extra.unit).ok()?;
+            costs[index].insert(name.clone(), converted);
+        }
+    }
+    let mut activities = names
+        .iter()
+        .map(|name| ActivitySpec {
+            name: name.clone(),
+            min: 0.0,
+            max: time_cap,
+            integer: false,
+            objective: ValueSpec::Exact(
+                values
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| Exact::from_integer(0.into())),
+            ),
+            objective_unit: None,
+            source: Some("prompt".to_string()),
+        })
+        .collect::<Vec<_>>();
+    let mut constraints = Vec::new();
+    let time_label = time.unit.name.clone();
+    constraints.push(SpecConstraint {
+        label: time_label.clone(),
+        terms: names
+            .iter()
+            .map(|name| SpecTerm {
+                activity: name.clone(),
+                coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
+                unit: None,
+                source: Some("prompt".to_string()),
+            })
+            .collect(),
+        relation: Relation::Le,
+        rhs: ValueSpec::Exact(time.value.clone()),
+        unit: None,
+        source: Some("prompt".to_string()),
+    });
+    for (index, extra) in extras.iter().enumerate() {
+        let terms = names
+            .iter()
+            .filter_map(|name| {
+                costs[index].get(name).map(|cost| SpecTerm {
+                    activity: name.clone(),
+                    coefficient: ValueSpec::Exact(cost.clone()),
+                    unit: None,
+                    source: Some("prompt".to_string()),
+                })
+            })
+            .collect::<Vec<_>>();
+        if terms.is_empty() {
+            continue;
+        }
+        constraints.push(SpecConstraint {
+            label: extra.unit.name.clone(),
+            terms,
+            relation: Relation::Le,
+            rhs: ValueSpec::Exact(extra.value.clone()),
+            unit: None,
+            source: Some("prompt".to_string()),
+        });
+    }
+    if let Some(floor) = &floor {
+        for name in &names {
+            constraints.push(SpecConstraint {
+                label: format!("floor:{name}"),
+                terms: vec![SpecTerm {
+                    activity: name.clone(),
+                    coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
+                    unit: None,
+                    source: Some("prompt".to_string()),
+                }],
+                relation: Relation::Ge,
+                rhs: ValueSpec::Exact(floor.clone()),
+                unit: None,
+                source: Some("prompt".to_string()),
+            });
+        }
+    }
+    // Drop the placeholder activities' unused warning path: each name has a
+    // value rate by construction.
+    activities.shrink_to_fit();
+    let spec = Spec {
+        sense: Sense::Maximize,
+        objective_label: objective_label.clone(),
+        objective_unit: None,
+        activities,
+        constraints,
+    };
+    let report = notebook::solve(&spec);
+    let allocations: Vec<(String, f64)> = names
+        .iter()
+        .map(|name| {
+            let value = report
+                .plan
+                .iter()
+                .find(|(seen, _)| seen == name)
+                .map(|(_, value)| *value)
+                .unwrap_or(0.0);
+            (name.clone(), value)
+        })
+        .collect();
+    let used = if report.status == Status::Infeasible {
+        floor
+            .as_ref()
+            .map(|floor| to_f64(floor) * names.len() as f64)
+            .unwrap_or(time_cap)
+    } else {
+        allocations.iter().map(|(_, value)| *value).sum()
+    };
+    let mut resources = vec![ResourceUse {
+        label: time_label,
+        unit: time.unit.name.clone(),
+        capacity: time_cap,
+        used,
+    }];
+    for (index, extra) in extras.iter().enumerate() {
+        let used = if report.status == Status::Infeasible {
+            floor
+                .as_ref()
+                .map(|floor| to_f64(floor) * costs[index].values().map(to_f64).sum::<f64>())
+                .unwrap_or(0.0)
+        } else {
+            allocations
+                .iter()
+                .filter_map(|(name, value)| costs[index].get(name).map(|cost| to_f64(cost) * value))
+                .sum()
+        };
+        resources.push(ResourceUse {
+            label: extra.unit.name.clone(),
+            unit: extra.unit.name.clone(),
+            capacity: to_f64(&extra.value),
+            used,
+        });
+    }
+    Some(NotebookAnswer {
+        report,
+        resources,
+        tasks: Vec::new(),
+        fairness: None,
+        effort: Some(Effort {
+            allocations,
+            unit: time.unit.name.clone(),
+        }),
+    })
+}
+
+fn quantities_in(text: &str) -> Vec<Quantity> {
+    text.split(" and ")
+        .flat_map(|part| part.split(','))
+        .filter_map(|part| units::parse_quantity(part.trim()).ok())
+        .collect()
+}
+
+fn contains_word_simple(text: &str, name: &str) -> bool {
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .any(|word| word.eq_ignore_ascii_case(name))
+}
+
+fn number_after(text: &str, cues: &[&str]) -> Option<Exact> {
+    for cue in cues {
+        if let Some(position) = text.to_ascii_lowercase().find(cue) {
+            for token in text[position + cue.len()..].split_whitespace() {
+                let token =
+                    token.trim_matches(|ch: char| matches!(ch, ',' | ';' | ':' | '.' | '?' | '!'));
+                if let Ok(value) = parse_exact(token) {
+                    return Some(value);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn section_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
+    for cue in cues {
+        if let Some(position) = text.to_ascii_lowercase().find(cue) {
+            return Some(&text[position + cue.len()..]);
         }
     }
     None
@@ -603,6 +960,7 @@ fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
             minimum,
             allocations,
         }),
+        effort: None,
     })
 }
 
@@ -789,6 +1147,55 @@ mod tests {
         let text = answer.render_text();
         assert!(text.contains("objective (value): 7"), "{text}");
         assert!(text.contains("report, call"), "{text}");
+    }
+
+    #[test]
+    fn continuous_effort_allocates_by_value() {
+        let answer = try_answer(
+            "Allocate 10 hours between report and bike to maximize value; report gives 3 value per hour, bike gives 2 value per hour, at least 2 hours each.",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Optimal);
+        let effort = answer.effort.as_ref().expect("effort");
+        assert!(
+            (effort
+                .allocations
+                .iter()
+                .find(|(name, _)| name == "report")
+                .unwrap()
+                .1
+                - 8.0)
+                .abs()
+                < 1e-6
+        );
+        assert!(
+            (effort
+                .allocations
+                .iter()
+                .find(|(name, _)| name == "bike")
+                .unwrap()
+                .1
+                - 2.0)
+                .abs()
+                < 1e-6
+        );
+        assert!(
+            answer.render_text().contains("objective (value): 28"),
+            "{}",
+            answer.render_text()
+        );
+    }
+
+    #[test]
+    fn continuous_effort_respects_a_second_resource() {
+        let answer = try_answer(
+            "Allocate 10 hours and 50 dollars between report and bike to maximize value; report gives 3 value per hour and costs 5 dollars per hour, bike gives 2 value per hour and costs 10 dollars per hour, at least 2 hours each.",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Optimal);
+        let text = answer.render_text();
+        assert!(text.contains("objective (value): 22"), "{text}");
+        assert!(text.contains("USD: 50/50"), "{text}");
     }
 
     #[test]

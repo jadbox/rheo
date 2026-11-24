@@ -307,6 +307,36 @@ impl PrePlugin for MathLpPlugin {
                         ])
                     })
                     .collect();
+                let allocations: Vec<Json> = if let Some(effort) = &answer.effort {
+                    effort
+                        .allocations
+                        .iter()
+                        .map(|(name, value)| {
+                            Json::object(vec![
+                                ("name", Json::string(name)),
+                                ("value", Json::number(*value)),
+                                ("unit", Json::string(&effort.unit)),
+                            ])
+                        })
+                        .collect()
+                } else if let Some(fairness) = &answer.fairness {
+                    fairness
+                        .allocations
+                        .iter()
+                        .map(|(name, value)| {
+                            Json::object(vec![
+                                ("name", Json::string(name)),
+                                ("value", Json::number(*value)),
+                            ])
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let minimum = answer
+                    .fairness
+                    .as_ref()
+                    .map_or(Json::Null, |fairness| Json::number(fairness.minimum));
                 let conflict: Vec<Json> = answer.report.conflict.iter().map(Json::string).collect();
                 Some(PreOutput {
                     text: answer.render_text(),
@@ -315,6 +345,8 @@ impl PrePlugin for MathLpPlugin {
                         ("kind", Json::string("notebook")),
                         ("resources", Json::array(resources)),
                         ("tasks", Json::array(tasks)),
+                        ("allocations", Json::array(allocations)),
+                        ("minimum", minimum),
                         ("conflict", Json::array(conflict)),
                     ])
                     .render(),
