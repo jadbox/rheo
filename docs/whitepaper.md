@@ -453,9 +453,20 @@ cites the template's file (`read_to_string("hello.html")`), so `make a web
 server ... in an html page` plans the server *and* the page, with the content
 substituted into the template's text nodes. rheo names no markup dialect and no
 language: the `<`…`>` bracket shape and the quoted filename citation are the two
-structural signals. The composition is a controlled recursion — a component's
-phrase may itself name another construction — left bounded at one level until a
-measured need for deeper nesting appears.
+structural signals.
+
+A request may name several constructions — `... a web server that creates a
+function called bob()`. The deliverable is the phrase the document attests most
+*specifically*: each content word weighs its rarity across the document's
+listings, so a language name or a ubiquitous word (`function`) cannot outrank
+`web` and `server`, and a part the caller names in any language — a function, a
+lambda, a macro — is judged only by how well the book attests it. rheo carries no
+artifact-kind list.
+
+The composition is a controlled recursion: a component's phrase may itself name
+another construction (a part the program defines), or a dependency the book adds
+before the program runs. Those are the next stratum — resolved and composed by
+the same law, then appended or hoisted — not yet folded into the default path.
 
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former

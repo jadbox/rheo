@@ -318,13 +318,16 @@ pub fn recognizes_clause(clause: &str) -> bool {
         || code_request(&lower)
 }
 
-/// Whether a clause asks for a file/program that an attested code block could
-/// satisfy.
+/// Whether a clause asks for a code artifact. A `make a <phrase>` construction
+/// is a code request unless it names a filesystem object (a folder or
+/// directory), which its own clause handles. The book then attests the phrase
+/// or refuses — no artifact-kind list.
 fn code_request(lower: &str) -> bool {
-    (lower.starts_with("make a ")
-        || lower.starts_with("create a ")
-        || lower.starts_with("write a "))
-        && (lower.contains(" file") || lower.contains(" program"))
+    ["make a ", "create a ", "write a ", "build a "]
+        .iter()
+        .any(|verb| lower.starts_with(verb))
+        && !lower.contains(" folder")
+        && !lower.contains(" directory")
 }
 
 /// Whether a clause is a code-example request. The host refuses a failed one
@@ -342,14 +345,40 @@ pub fn needs_evidence(prompt: &str) -> bool {
         return false;
     }
     // A literal file body or an explicit file name is handled by
-    // `strip_file_clause`, not the code-example path. Anything else — including
-    // a quoted output ("that returns 'hello cats!'") — still cites a book; the
-    // quotes are the program's output, not a literal file body.
-    !lower.contains(" with the text ")
-        && !lower.contains(" with the content ")
-        && !lower.contains(" containing ")
-        && !lower.contains(" named ")
-        && !lower.contains(" called ")
+    // `strip_file_clause`, a folder by `strip_mkdir_clause`, and a quoted code
+    // body (`'fn main() {}'`) is written as given — none cite a book. Ask those
+    // same detectors, so a code noun that happens to share a word — `creates a
+    // function called bob()` — still cites a book; only an actual file, folder,
+    // or literal body opts out.
+    !has_quoted_code(prompt.trim())
+        && strip_file_clause(prompt.trim(), &lower).is_none()
+        && strip_mkdir_clause(prompt.trim(), &lower).is_none()
+}
+
+/// Whether the request supplies a literal code body in quotes (`'fn main() {}'`),
+/// which is written as given, not resolved from a book. A quoted output
+/// (`'hello cats!'`) is not one: output text carries no statement or block
+/// punctuation.
+fn has_quoted_code(prompt: &str) -> bool {
+    let mut quote = None;
+    let mut start = 0;
+    for (index, ch) in prompt.char_indices() {
+        match quote {
+            Some(open) if ch == open => {
+                if prompt[start..index].contains(['{', '}', ';']) {
+                    return true;
+                }
+                quote = None;
+            }
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                start = index + ch.len_utf8();
+            }
+            None => {}
+        }
+    }
+    false
 }
 
 /// Split `make a hello world rust file that says hello cat` into the program
@@ -490,91 +519,91 @@ fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
     result
 }
 
-/// A resolved artifact of a construction request: a listing to write and the
-/// content to substitute into its output slot (a print literal for code, a text
-/// node for a template).
-struct Artifact {
-    listing: CodeExample,
+/// The resolved components of a construction request: the program and the
+/// template its output is cast into, each resolved from the source by the same
+/// law and composed.
+struct Construction {
+    program: CodeExample,
+    format: Option<CodeExample>,
     content: Option<String>,
 }
 
 /// Resolve a construction request into the listings that compose it. A request
-/// is a conjunction of artifacts: the program ("web server") and, when a format
-/// clause names one ("in an html page"), the template the output is cast into.
-/// rheo knows no format names; both artifacts resolve by the same law — match
-/// content words against a listing — and they link by reference: the program is
-/// the listing that cites the template's file.
-fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Vec<Artifact>> {
+/// is a conjunction of artifacts: the program ("web server"), the template its
+/// output is cast into ("in an html page"), and the parts the program defines
+/// ("creates a function called bob()"). rheo knows no format names and no
+/// artifact kinds; every artifact resolves by the same law — match content
+/// words against a listing — and links by reference: the program is the listing
+/// that cites the template's file.
+fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     let (program, content) = split_output_clause(prompt);
-    // The request may carry a modifier ("hello world output program") and a
-    // head construction ("makes a web server"). The head is the last `make a X`
-    // phrase; target it, so `hello world` does not outvote `web server`.
-    let target = artifact_phrase(&program).unwrap_or_else(|| program.clone());
-    let program_tokens = code_tokens(&target);
-    if program_tokens.is_empty() {
-        return None;
-    }
+    // Parse the document once; every score below runs over the same listings.
+    let corpus = listings(pages);
+    // The deliverable is the request's most specifically attested construction,
+    // so a nested part (`function bob()`) or the language name cannot outrank
+    // the program itself. No phrase attests nothing, so fall back to the
+    // document's first listing — its canonical opening example.
+    let tokens = choose_artifact(&artifact_phrases(&program), &corpus);
     // The template is a markup listing, identified by its own content rather
     // than a caption, so the code body is scored without the heading.
     let format_listing: Option<CodeExample> = format_clause(prompt).and_then(|phrase| {
         let tokens = code_tokens(&phrase);
         (!tokens.is_empty())
-            .then(|| scan_listings(&tokens, pages, |example| is_markup(&example.code), false))
+            .then(|| scan(&corpus, &tokens, |example| is_markup(&example.code), false))
             .flatten()
     });
     // The program is the listing that produces the request. With a template, it
     // is the one that cites the template's file (the server that reads it), not
-    // the first echo; when no listing cites the template, fall back to a single
-    // component and degrade gracefully.
-    let (program_listing, format_listing) = match format_listing {
-        Some(format) => match scan_listings(
-            &program_tokens,
-            pages,
+    // the artifact kind; when no listing cites the template, degrade to a single
+    // component.
+    let (program_listing, format_listing) = match (tokens, format_listing) {
+        (Some(tokens), Some(format)) => match scan(
+            &corpus,
+            &tokens,
             |example| references_file(&example.code, &format.file),
             true,
         ) {
             Some(program) => (program, Some(format)),
-            None => (scan_listings(&program_tokens, pages, |_| true, true)?, None),
+            None => (scan(&corpus, &tokens, |_| true, true)?, None),
         },
-        None => (scan_listings(&program_tokens, pages, |_| true, true)?, None),
+        (Some(tokens), None) => (scan(&corpus, &tokens, |_| true, true)?, None),
+        (None, Some(format)) => {
+            let program = corpus
+                .iter()
+                .find(|listing| references_file(&listing.example.code, &format.file))
+                .map(|listing| listing.example.clone());
+            match program {
+                Some(program) => (program, Some(format)),
+                None => (corpus.first()?.example.clone(), None),
+            }
+        }
+        (None, None) => (corpus.first()?.example.clone(), None),
     };
-    let mut components = vec![Artifact {
-        listing: program_listing,
-        // With a template, the content flows to the template; the program is
-        // written verbatim so it keeps citing the template's file.
-        content: if format_listing.is_some() {
-            None
-        } else {
-            content.clone()
-        },
-    }];
-    if let Some(format) = format_listing {
-        components.push(Artifact {
-            listing: format,
-            content,
-        });
-    }
-    Some(components)
+    Some(Construction {
+        program: program_listing,
+        format: format_listing,
+        content,
+    })
 }
 
-/// Scan a document for listings, score each against `tokens`, and return the
-/// best-scoring one that `keep` accepts. With `score_heading`, a listing's
-/// section heading — the document's own label for a program — joins the score;
-/// without it, only the code body counts, which is how a template is matched
-/// (by its content, not its caption). Code words weigh double.
-fn scan_listings(
-    tokens: &[String],
-    pages: &[Page],
-    keep: impl Fn(&CodeExample) -> bool,
-    score_heading: bool,
-) -> Option<CodeExample> {
+/// A parsed source listing: its example plus the content words of its code and
+/// its section heading, so the finder and the artifact selector can score it
+/// without re-parsing the document.
+struct Listing {
+    example: CodeExample,
+    code_words: std::collections::BTreeSet<String>,
+    heading_words: std::collections::BTreeSet<String>,
+}
+
+/// Parse every source listing in the document, in order.
+fn listings(pages: &[Page]) -> Vec<Listing> {
     // One flat stream of `(page, line)` so a listing's run commands may sit on
     // a later page than its code.
     let lines: Vec<(usize, &str)> = pages
         .iter()
         .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
         .collect();
-    let mut best: Option<(usize, CodeExample)> = None;
+    let mut out = Vec::new();
     let mut index = 0usize;
     while index < lines.len() {
         let trimmed = lines[index].1.trim();
@@ -627,27 +656,6 @@ fn scan_listings(
             index += 1;
             continue;
         }
-        let code_words = words(&code.join(" "));
-        let heading_words = nearest_heading(&lines, index)
-            .map(words)
-            .unwrap_or_default();
-        let code_score = tokens
-            .iter()
-            .filter(|token| code_words.contains(*token))
-            .count();
-        let heading_score = tokens
-            .iter()
-            .filter(|token| heading_words.contains(*token))
-            .count();
-        let score = if score_heading {
-            code_score * 2 + heading_score
-        } else {
-            code_score
-        };
-        if score == 0 {
-            index += 1;
-            continue;
-        }
         let name = file_name(&label);
         let stem = file_stem(&label);
         // Run commands follow the listing and name its program (by the file's
@@ -672,26 +680,120 @@ fn scan_listings(
             .first()
             .and_then(|command| file_from_command(command))
             .unwrap_or_else(|| label.clone());
-        let example = CodeExample {
-            file,
-            code,
-            commands,
-            page: lines[index].0,
-            quote: trimmed.to_string(),
+        let code_words = words(&code.join(" "));
+        let heading_words = nearest_heading(&lines, index)
+            .map(words)
+            .unwrap_or_default();
+        out.push(Listing {
+            example: CodeExample {
+                file,
+                code,
+                commands,
+                page: lines[index].0,
+                quote: trimmed.to_string(),
+            },
+            code_words,
+            heading_words,
+        });
+        index += 1;
+    }
+    out
+}
+
+/// Score parsed listings against `tokens` and return the best one that `keep`
+/// accepts. With `score_heading`, a listing's section heading — the document's
+/// own label for a program — joins the score; without it, only the code body
+/// counts, which is how a template is matched (by its content, not its
+/// caption). Code words weigh double.
+fn scan(
+    corpus: &[Listing],
+    tokens: &[String],
+    keep: impl Fn(&CodeExample) -> bool,
+    score_heading: bool,
+) -> Option<CodeExample> {
+    let mut best: Option<(usize, CodeExample)> = None;
+    for listing in corpus {
+        if !keep(&listing.example) {
+            continue;
+        }
+        let code_score = tokens
+            .iter()
+            .filter(|token| listing.code_words.contains(*token))
+            .count();
+        let heading_score = tokens
+            .iter()
+            .filter(|token| listing.heading_words.contains(*token))
+            .count();
+        let score = if score_heading {
+            code_score * 2 + heading_score
+        } else {
+            code_score
         };
-        if !keep(&example) {
-            index += 1;
+        if score == 0 {
             continue;
         }
         if best
             .as_ref()
             .is_none_or(|(best_score, _)| score > *best_score)
         {
-            best = Some((score, example));
+            best = Some((score, listing.example.clone()));
         }
-        index += 1;
     }
     best.map(|(_, example)| example)
+}
+
+/// Choose the deliverable of a construction request: among the request's
+/// `make a …` phrases, the one the document attests most *specifically*. A
+/// token weighs its rarity across the document's listings — a language name or
+/// a ubiquitous word (`function`) appears in many listings and carries little
+/// weight, while `web` and `server` appear in few and carry much. Ties go to
+/// the later phrase, the more specific refinement. rheo names no artifact kind,
+/// so a part the caller names in any language — a function, a lambda, a macro —
+/// is judged only by how well the book attests it.
+fn choose_artifact(phrases: &[(usize, String)], corpus: &[Listing]) -> Option<Vec<String>> {
+    let total = corpus.len();
+    if total == 0 {
+        return None;
+    }
+    // Document frequency: in how many listings (code or heading) each word
+    // appears.
+    let mut frequency: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for listing in corpus {
+        for word in listing
+            .code_words
+            .iter()
+            .chain(listing.heading_words.iter())
+        {
+            *frequency.entry(word.as_str()).or_default() += 1;
+        }
+    }
+    let mut best: Option<(f64, usize, Vec<String>)> = None;
+    for (position, phrase) in phrases {
+        let tokens = code_tokens(phrase);
+        if tokens.is_empty() {
+            continue;
+        }
+        let mut score = 0.0f64;
+        let mut attested = 0usize;
+        for token in &tokens {
+            if let Some(&count) = frequency.get(token.as_str())
+                && count > 0
+            {
+                attested += 1;
+                // Rare words weigh more: ln(total / df).
+                score += (total as f64 / count as f64).ln();
+            }
+        }
+        if attested == 0 {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(best_score, best_pos, _)| {
+            score > *best_score || (score == *best_score && position >= best_pos)
+        }) {
+            best = Some((score, *position, tokens));
+        }
+    }
+    best.map(|(_, _, tokens)| tokens)
 }
 
 /// Whether a listing's code is a markup template: most non-blank lines carry an
@@ -784,10 +886,11 @@ fn words(text: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// The last `make a <phrase>` / `create a <phrase>` in the request: the head
-/// construction. `make a hello world program that makes a web server` targets
-/// `web server`, not `hello world`.
-fn artifact_phrase(prompt: &str) -> Option<String> {
+/// All `make a <phrase>` / `create a <phrase>` constructions in a request, in
+/// document order, with their byte positions. rheo names no artifact kind: the
+/// caller chooses which construction is the deliverable by how fully the book
+/// attests it.
+fn artifact_phrases(prompt: &str) -> Vec<(usize, String)> {
     const VERBS: &[&str] = &[
         "makes a ",
         "makes an ",
@@ -803,7 +906,7 @@ fn artifact_phrase(prompt: &str) -> Option<String> {
         "write an ",
     ];
     let lower = prompt.to_ascii_lowercase();
-    let mut best: Option<(usize, String)> = None;
+    let mut out: Vec<(usize, String)> = Vec::new();
     for verb in VERBS {
         let mut start = 0;
         while let Some(found) = lower[start..].find(verb) {
@@ -816,13 +919,15 @@ fn artifact_phrase(prompt: &str) -> Option<String> {
                 .min()
                 .unwrap_or(rest.len());
             let phrase = rest[..stop].trim().to_string();
-            if !phrase.is_empty() && best.as_ref().is_none_or(|(p, _)| position >= *p) {
-                best = Some((position, phrase));
+            if !phrase.is_empty() {
+                out.push((position, phrase));
             }
             start = position + verb.len();
         }
     }
-    best.map(|(_, phrase)| phrase)
+    out.sort_by_key(|(position, _)| *position);
+    out.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    out
 }
 
 /// A section heading: a number like `1.1.`, `20.1.`, or `2.2.4` followed by a
@@ -1060,12 +1165,42 @@ fn plan_code_example(
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
 ) -> Option<Result<Vec<Step>, String>> {
-    let components = find_code_examples(prompt, pages)?;
+    let construction = find_code_examples(prompt, pages)?;
+    let content = construction.content;
+    // The content flows to the template when one is named; otherwise it flows to
+    // the program's own output slot.
     let mut steps = Vec::new();
-    for component in components {
-        let code =
-            substitute_content(&component.listing.code, component.content.as_deref()).join("\n");
-        match write_steps(&code, &component.listing, root, cwd, last_file, last_cwd) {
+    if construction.format.is_some() {
+        let program_code = construction.program.code.join("\n");
+        match write_steps(
+            &program_code,
+            &construction.program,
+            root,
+            cwd,
+            last_file,
+            last_cwd,
+        ) {
+            Ok(more) => steps.extend(more),
+            Err(error) => return Some(Err(error)),
+        }
+        if let Some(format) = &construction.format {
+            let format_code = substitute_content(&format.code, content.as_deref()).join("\n");
+            match write_steps(&format_code, format, root, cwd, last_file, last_cwd) {
+                Ok(more) => steps.extend(more),
+                Err(error) => return Some(Err(error)),
+            }
+        }
+    } else {
+        let program_code =
+            substitute_content(&construction.program.code, content.as_deref()).join("\n");
+        match write_steps(
+            &program_code,
+            &construction.program,
+            root,
+            cwd,
+            last_file,
+            last_cwd,
+        ) {
             Ok(more) => steps.extend(more),
             Err(error) => return Some(Err(error)),
         }
@@ -2325,6 +2460,11 @@ mod tests {
             "make a hello world program that says \"hi\""
         ));
         assert!(needs_evidence("make a web server program in Go"));
+        // A code noun that shares a word with the file-clause cues ("called",
+        // "named") is still a code request, not a literal file body.
+        assert!(needs_evidence(
+            "make a hello world output program in Rust that make a web server that creates a function called bob() that returns 'hello cats!' in an html page"
+        ));
         // A literal file body or a quoted program body is handled elsewhere.
         assert!(!needs_evidence(
             "create a file named test.txt with the text 'hello'"
@@ -2332,6 +2472,29 @@ mod tests {
         assert!(!needs_evidence(
             "make a rust function 'fn main() {}' in src/main.rs"
         ));
+    }
+
+    #[test]
+    fn a_nested_part_does_not_outrank_the_deliverable() {
+        // A document with a functions section and a web-server section. A
+        // request nesting `... a web server that creates a function called
+        // bob()` wants the server: `web`+`server` are rare in the document,
+        // while `function` is common and `bob` is absent, so the server wins on
+        // specificity alone — no artifact-kind list.
+        let pages = vec![Page {
+            number: 1,
+            text: "3.3. Functions\nFilename: funcs.rs\n\nfn another_function() {\nprintln!(\"Another function.\");\n}\n\n20.1. Building a Web Server\nFilename: server.rs\n\nuse std::net::TcpListener;\nfn main() {\nlet listener = TcpListener::bind(\"127.0.0.1:8787\").unwrap();\n}\n".to_string(),
+        }];
+        let corpus = listings(&pages);
+        let phrases = artifact_phrases(
+            "make a hello world output program in Rust that make a web server that creates a function called bob()",
+        );
+        let tokens = choose_artifact(&phrases, &corpus).expect("a deliverable");
+        let chosen = scan(&corpus, &tokens, |_| true, true).expect("a listing");
+        assert!(
+            chosen.code.join("\n").contains("TcpListener::bind"),
+            "{chosen:?}"
+        );
     }
 
     #[test]
@@ -2367,16 +2530,15 @@ mod tests {
     }
 
     #[test]
-    fn a_compound_request_targets_the_last_construction() {
-        assert_eq!(
-            artifact_phrase("make a hello world output program in Rust that makes a web server")
-                .as_deref(),
-            Some("web server")
-        );
-        assert_eq!(
-            artifact_phrase("make a hello world program in Bun").as_deref(),
-            Some("hello world program")
-        );
+    fn artifact_phrases_lists_each_construction() {
+        let phrases =
+            artifact_phrases("make a hello world output program in Rust that makes a web server");
+        let texts: Vec<&str> = phrases.iter().map(|(_, phrase)| phrase.as_str()).collect();
+        assert!(texts.contains(&"hello world output program"), "{texts:?}");
+        assert!(texts.contains(&"web server"), "{texts:?}");
+        let single = artifact_phrases("make a hello world program in Bun");
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].1, "hello world program");
     }
 
     #[test]

@@ -35,28 +35,52 @@ was a bare `println!`, not an HTML page. An earlier patch hard-coded the format
    Listing 20-5), so the server that serves HTML scored zero. The nearest
    preceding numbered heading is exactly the containing section; no bound is
    correct.
+6. **The deliverable is the most specifically attested construction.** A request
+   may name several — `... a web server that creates a function called bob()`.
+   Each content word weighs its rarity across the document's listings
+   (`ln(total / df)`), so a language name or a ubiquitous word (`function`)
+   cannot outrank `web` and `server`, and a part the caller names in any
+   language — a function, a lambda, a macro — is judged only by how well the
+   book attests it. rheo carries no artifact-kind list. Ties go to the later
+   phrase, the more specific refinement.
+7. **A construction request is any `make a <phrase>`.** `code_request` no longer
+   requires the words `file`/`program`: a `make`/`create`/`write`/`build a …`
+   that names no folder or directory resolves against the book or refuses. A
+   quoted code body (`'fn main() {}'`), a literal file, and a folder are their
+   own clauses; `needs_evidence` asks those same detectors, so a code noun that
+   shares a word (`creates a function called bob()`) still cites a book.
 
 ## Measurement
 
-- `plugin-bash` 21 tests (added `a_format_clause_composes_the_template_with_the_program`);
-  clippy clean.
+- `plugin-bash` 22 tests (added `a_nested_part_does_not_outrank_the_deliverable`
+  and routing/evidence cases); clippy clean; strict gate 136 suites green.
 - Live Rust book: the compound prompt plans `src/main.rs` (Listing 20-5, the
   server that reads `hello.html` and sends `Content-Length`) *and* `hello.html`
-  (Listing 20-4) with every text node carrying `hello cats!`.
+  (Listing 20-4) with every text node carrying `hello cats!`. A nested part
+  (`creates a function called bob()`) does not outrank the server: `web`+`server`
+  are rare, `function` is common, `bob` is absent.
+- `make a program in Rust that prints 'hi'` falls back to the document's first
+  listing (the hello-world) and substitutes `hi`; `make a web server in Rust`
+  (no `program`) now routes to the code path instead of the query path.
 - A markup closing tag (`</title>`) was misread as a path (`/`); `is_path_token`
-  now rejects `<`/`>` so markup is never a path. Covered by the new test.
+  now rejects `<`/`>` so markup is never a path.
 
 ## Boundaries
 
-- The composition is one level. A component's phrase that itself names another
-  construction (`an html page containing a form`) is a controlled recursion left
-  for a measured need, not implemented here.
+- **Parts are resolved, not yet composed.** A `creates a function called bob()`
+  is recognized and does not outrank the deliverable, but its synthesis needs the
+  book's function shape, the bound name, and — because the Rust book bundles
+  functions with `main` — a multi-listing merge. That merge (the book's own
+  incremental listings: a complete `main` plus a later handler) is the next
+  stratum, together with package dependency steps (a preliminary `Cargo.toml` /
+  `bun add` / `go get` when the listing imports a package). Both resolve and
+  compose by the same law; neither is folded into the default path yet.
 - The format template is a markup listing in the same book; resolving it from a
-  second basis book (the HTML reference) is a later step, not this one.
+  second basis book (the HTML reference) is a later step.
 - Content substitutes into every text node of a minimal template; a larger
   template with real copy would over-replace. Minimal templates only, for now.
 
-**Falsifiers:** a format name (`html`, `json`) appears in the finder; a markup
-closing tag is treated as a path; a compound request plans one file instead of
-two; the server that serves HTML is outscored by the echo because the heading
-window is bounded.
+**Falsifiers:** a format name (`html`, `json`) or an artifact-kind noun appears in
+the finder; a markup closing tag is treated as a path; a compound request plans
+one file instead of two; a nested part outranks the deliverable; `make a web
+server` without the word `program` misroutes to the query path.
