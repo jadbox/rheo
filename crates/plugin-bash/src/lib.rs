@@ -415,6 +415,12 @@ fn replace_first_literal(line: &str, output: &str) -> Option<String> {
     let quote = line.as_bytes()[quote_index] as char;
     let rest = &line[quote_index + 1..];
     let end = rest.find(quote)?;
+    // Only a literal that reads as output text is substituted. A network
+    // endpoint, path, or format string (`127.0.0.1:7878`, `http://…`, `{}`) is
+    // not the program's output; substituting it would corrupt the example.
+    if !is_output_text(&rest[..end]) {
+        return None;
+    }
     let escaped = output
         .replace('\\', "\\\\")
         .replace(quote, &format!("\\{quote}"));
@@ -424,6 +430,17 @@ fn replace_first_literal(line: &str, output: &str) -> Option<String> {
         escaped,
         &rest[end..]
     ))
+}
+
+/// A quoted literal that reads as human-readable output rather than a machine
+/// value: it has letters and is not an endpoint, path, or format string.
+fn is_output_text(literal: &str) -> bool {
+    literal.chars().any(char::is_alphabetic)
+        && !literal.contains("://")
+        && (literal.contains(' ')
+            || !literal
+                .chars()
+                .any(|c| c.is_ascii_digit() || c == ':' || c == '/'))
 }
 
 /// Replace the first print literal with the requested output.
@@ -454,8 +471,12 @@ fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
 /// executable on `PATH`.
 fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
     let (program, output) = split_output_clause(prompt);
-    let tokens = code_tokens(&program);
-    if tokens.len() < 2 {
+    // The request may carry a modifier ("hello world output program") and a
+    // head construction ("makes a web server"). The head is the last `make a X`
+    // phrase; target it, so `hello world` does not outvote `web server`.
+    let target = artifact_phrase(&program).unwrap_or_else(|| program.clone());
+    let tokens = code_tokens(&target);
+    if tokens.is_empty() {
         return None;
     }
     // One flat stream of `(page, line)` so a listing's run commands may sit on
@@ -521,17 +542,21 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
         // manifest must not win because the chapter mentions the same words.
         // One shared content word is enough once the book is resolved by its
         // domain token (`Go`, `Bun`); the max score still picks the best.
-        let code_words: std::collections::BTreeSet<String> = code
-            .join(" ")
-            .to_ascii_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| word.len() >= 3)
-            .map(str::to_string)
-            .collect();
-        let score = tokens
+        // Score the code body and the listing's section heading. The heading is
+        // the document's own label for the listing ("Building a Web Server"),
+        // so it matches the requested artifact even when the code uses a
+        // lower-level word (`TcpListener`). Code words weigh double.
+        let code_words = words(&code.join(" "));
+        let heading_words = nearest_heading(&lines, index).map(words).unwrap_or_default();
+        let code_score = tokens
             .iter()
             .filter(|token| code_words.contains(*token))
             .count();
+        let heading_score = tokens
+            .iter()
+            .filter(|token| heading_words.contains(*token))
+            .count();
+        let score = code_score * 2 + heading_score;
         if score == 0 {
             index += 1;
             continue;
@@ -554,12 +579,13 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
                 commands.push(command);
             }
         }
-        // The file the command runs is the file to write; the label's name is
-        // the fallback (`gopl.io/ch1/helloworld` -> the command's `helloworld.go`).
+        // The file the command runs is the file to write; the label's own path
+        // is the fallback (`Filename: src/main.rs` -> `src/main.rs`; a package
+        // path like `gopl.io/ch1/helloworld` relies on the command's file).
         let file = commands
             .first()
             .and_then(|command| file_from_command(command))
-            .unwrap_or_else(|| name.clone());
+            .unwrap_or_else(|| label.clone());
         let example = CodeExample {
             file,
             code,
@@ -576,6 +602,80 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
         index += 1;
     }
     best.map(|(_, example)| example)
+}
+
+/// Content words of a text, used to score a listing by its code or heading.
+fn words(text: &str) -> std::collections::BTreeSet<String> {
+    text.to_ascii_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.len() >= 3)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The last `make a <phrase>` / `create a <phrase>` in the request: the head
+/// construction. `make a hello world program that makes a web server` targets
+/// `web server`, not `hello world`.
+fn artifact_phrase(prompt: &str) -> Option<String> {
+    const VERBS: &[&str] = &[
+        "makes a ",
+        "makes an ",
+        "make a ",
+        "make an ",
+        "creates a ",
+        "creates an ",
+        "create a ",
+        "create an ",
+        "writes a ",
+        "writes an ",
+        "write a ",
+        "write an ",
+    ];
+    let lower = prompt.to_ascii_lowercase();
+    let mut best: Option<(usize, String)> = None;
+    for verb in VERBS {
+        let mut start = 0;
+        while let Some(found) = lower[start..].find(verb) {
+            let position = start + found;
+            let rest = &prompt[position + verb.len()..];
+            let rest_lower = rest.to_ascii_lowercase();
+            let stop = [" in ", " that ", " which ", " to ", " with ", " for "]
+                .iter()
+                .filter_map(|separator| rest_lower.find(separator))
+                .min()
+                .unwrap_or(rest.len());
+            let phrase = rest[..stop].trim().to_string();
+            if !phrase.is_empty() && best.as_ref().is_none_or(|(p, _)| position >= *p) {
+                best = Some((position, phrase));
+            }
+            start = position + verb.len();
+        }
+    }
+    best.map(|(_, phrase)| phrase)
+}
+
+/// A section heading: a number like `1.1.`, `20.1.`, or `2.2.4` followed by a
+/// title. Not a code line (`fmt.Println`) and not a bare page number.
+fn section_heading(line: &str) -> bool {
+    let mut parts = line.trim().splitn(2, char::is_whitespace);
+    let Some(number) = parts.next() else {
+        return false;
+    };
+    let Some(title) = parts.next() else {
+        return false;
+    };
+    !title.trim().is_empty()
+        && number.chars().any(|c| c.is_ascii_digit())
+        && number.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// The nearest section heading before `index`, within a bounded window.
+fn nearest_heading<'a>(lines: &[(usize, &'a str)], index: usize) -> Option<&'a str> {
+    let start = index.saturating_sub(80);
+    (start..index)
+        .rev()
+        .find(|j| section_heading(lines[*j].1))
+        .map(|j| lines[j].1)
 }
 
 /// A listing label names a source file in one of the document's conventions:
@@ -2025,5 +2125,76 @@ mod tests {
         assert!(is_path_token("main.go"));
         assert!(is_path_token("index.ts"));
         assert!(is_path_token("gopl.io/ch1/helloworld"));
+    }
+
+    #[test]
+    fn a_compound_request_targets_the_last_construction() {
+        assert_eq!(
+            artifact_phrase("make a hello world output program in Rust that makes a web server")
+                .as_deref(),
+            Some("web server")
+        );
+        assert_eq!(
+            artifact_phrase("make a hello world program in Bun").as_deref(),
+            Some("hello world program")
+        );
+    }
+
+    #[test]
+    fn a_section_heading_is_numbered() {
+        assert!(section_heading("1.1. Hello, World"));
+        assert!(section_heading("20.1. Building a Single-Threaded Web Server"));
+        assert!(section_heading("2.2.4 Running a Bun HTTP Server"));
+        assert!(!section_heading("fmt.Println(\"hi\")"));
+        assert!(!section_heading("package main"));
+    }
+
+    #[test]
+    fn output_text_is_not_an_endpoint_or_format() {
+        assert!(is_output_text("Hello, world!"));
+        assert!(is_output_text("hello"));
+        assert!(is_output_text("Connection established!"));
+        assert!(!is_output_text("127.0.0.1:7878"));
+        assert!(!is_output_text("http://localhost:3000"));
+        assert!(!is_output_text("{}"));
+    }
+
+    #[test]
+    fn a_compound_request_finds_the_web_server_and_keeps_the_endpoint() {
+        let pages = vec![
+            Page {
+                number: 1,
+                text: "1.1. Hello, World\nFilename: main.rs\n\nfn main() {\nprintln!(\"Hello, world!\");\n}\n$ rustc main.rs\n$ ./main\n".to_string(),
+            },
+            Page {
+                number: 2,
+                text: "20.1. Building a Single-Threaded Web Server\nFilename: src/main.rs\n\nuse std::net::TcpListener;\nfn main() {\nlet listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\nfor stream in listener.incoming() {\nprintln!(\"Connection established!\");\n}\n}\n$ cargo run\n".to_string(),
+            },
+        ];
+        let root = PathBuf::from("/tmp/rheo-heading-test");
+        let help = |_: &str, _: &str| None;
+
+        // A plain web server request targets the section titled "Web Server",
+        // not the hello-world, and keeps the endpoint intact.
+        let steps = plan("make a web server program in Rust", &root, &pages, &help)
+            .expect("web server");
+        let command = &steps[0].command;
+        assert!(
+            command.contains("TcpListener::bind(\"127.0.0.1:7878\")"),
+            "{command}"
+        );
+
+        // The compound request keeps the endpoint and substitutes the output
+        // line, not the bind address.
+        let steps = plan(
+            "make a hello world output program in Rust that makes a web server that returns 'hello cats!' in an html page",
+            &root,
+            &pages,
+            &help,
+        )
+        .expect("compound");
+        let command = &steps[0].command;
+        assert!(command.contains("127.0.0.1:7878"), "{command}");
+        assert!(command.contains("println!(\"hello cats!\")"), "{command}");
     }
 }
