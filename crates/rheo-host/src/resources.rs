@@ -115,7 +115,7 @@ impl Host {
         Ok(canonical)
     }
 
-    fn library_resources(&self) -> Result<Vec<Resource>, String> {
+    pub(crate) fn library_resources(&self) -> Result<Vec<Resource>, String> {
         let mut resources = Vec::new();
         for entry in lib::enumerate()? {
             match entry.kind {
