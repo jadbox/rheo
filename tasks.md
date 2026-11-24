@@ -303,8 +303,12 @@ by grammar, never by a kind list.
       function listing, `plugin_lsp::bind_function` renames it (rust-analyzer
       finds the function that shares a content word with the request), and it is
       appended with the content composed in. `fn bob()` appears in the plan.
-- [ ] **Package imports** — a preliminary `Cargo.toml` / `bun add` / `go get`
-      when the listing imports a package. Not yet implemented.
+- [x] **Package imports hoisted.** `imported_packages` reads the code's imports
+      (`use rand::Rng`, `import "fmt"`, `require("chalk")`, `from x import y`);
+      the book's attested dependency declaration (a listing naming the package
+      with a version — `rand = "0.8.5"`) is emitted as a step before the program.
+      Deterministic test `an_imported_package_precedes_the_program` asserts the
+      manifest precedes the source.
 
 **Falsifier:** a format or artifact-kind noun in the finder; a nested part
 outranks the deliverable; `make a web server` (no `program`) misroutes; a

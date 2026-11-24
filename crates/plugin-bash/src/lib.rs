@@ -597,6 +597,9 @@ struct Construction {
     base: Vec<CodeExample>,
     /// The parts the request names (`creates a function called bob()`).
     parts: Vec<Part>,
+    /// The dependency declarations the program's imports cite (`rand` ->
+    /// `Cargo.toml`), hoisted before the program.
+    dependencies: Vec<CodeExample>,
 }
 
 /// Resolve a construction request into the listings that compose it. A request
@@ -675,13 +678,24 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     } else {
         Vec::new()
     };
+    let parts = resolve_parts(prompt, &corpus);
+    let dependencies = resolve_dependencies(&program_listing, &corpus);
     Some(Construction {
         program: program_listing,
         format: format_listing,
         content,
         base,
-        parts: resolve_parts(prompt, &corpus),
+        parts,
+        dependencies,
     })
+}
+
+/// The dependency declarations a program's imports cite, oldest first.
+fn resolve_dependencies(program: &CodeExample, corpus: &[Listing]) -> Vec<CodeExample> {
+    imported_packages(&program.code)
+        .into_iter()
+        .filter_map(|package| dependency_listing(corpus, &package, program))
+        .collect()
 }
 
 /// Resolve the parts a request names (`creates a function called bob()`): each
@@ -760,6 +774,60 @@ fn called_name(phrase: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The packages a listing imports, by the document's own conventions
+/// (`use rand::Rng`, `import "fmt"`, `require("chalk")`, `from x import y`).
+fn imported_packages(code: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in code {
+        let trimmed = line.trim();
+        let package = if let Some(rest) = trimmed.strip_prefix("use ") {
+            rest.split("::").next().map(str::trim).filter(|p| is_package(p)).map(str::to_string)
+        } else if let Some(rest) = trimmed.strip_prefix("import ") {
+            first_quoted(rest).or_else(|| {
+                let name = rest.trim().trim_end_matches(';').trim();
+                is_package(name).then(|| name.to_string())
+            })
+        } else if trimmed.contains("require(") {
+            // `const chalk = require("chalk");` — the call may be mid-line.
+            let position = trimmed.find("require(").unwrap();
+            first_quoted(&trimmed[position..])
+        } else if let Some(rest) = trimmed.strip_prefix("from ") {
+            rest.find(" import ")
+                .map(|index| rest[..index].trim())
+                .filter(|name| is_package(name))
+                .map(str::to_string)
+        } else {
+            None
+        };
+        if let Some(package) = package
+            && !out.contains(&package)
+        {
+            out.push(package);
+        }
+    }
+    out
+}
+
+fn is_package(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The dependency declaration the book attests for `package`: another listing
+/// whose code names the package with a version (`rand = "0.8.5"`).
+fn dependency_listing(corpus: &[Listing], package: &str, program: &CodeExample) -> Option<CodeExample> {
+    corpus
+        .iter()
+        .find(|listing| {
+            let example = &listing.example;
+            (example.page != program.page || example.quote != program.quote)
+                && example.code.iter().any(|line| {
+                    let trimmed = line.trim();
+                    trimmed.starts_with(package) && trimmed.contains('=') && trimmed.contains('"')
+                })
+        })
+        .map(|listing| listing.example.clone())
 }
 
 /// A parsed source listing: its example plus the content words of its code and
@@ -1350,6 +1418,14 @@ fn plan_code_example(
         program_code = substitute_content(&lines, content.as_deref()).join("\n");
     }
     let mut steps = Vec::new();
+    // The dependency declarations the program's imports cite come first.
+    for dependency in &construction.dependencies {
+        let dependency_code = dependency.code.join("\n");
+        match write_steps(&dependency_code, dependency, root, cwd, last_file, last_cwd) {
+            Ok(more) => steps.extend(more),
+            Err(error) => return Some(Err(error)),
+        }
+    }
     match write_steps(
         &program_code,
         &construction.program,
@@ -2984,5 +3060,57 @@ mod tests {
             .expect("program step");
         assert!(command.contains("fn bob()"), "{command}");
         assert!(command.contains("println!(\"hello cats!\")"), "{command}");
+    }
+
+    #[test]
+    fn an_imported_package_precedes_the_program() {
+        // A manifest (Cargo.toml) and a program that imports its package. The
+        // dependency declaration is hoisted before the program write.
+        let pages = vec![Page {
+            number: 1,
+            text: "2.1. Guessing Game\n\
+                   Filename: Cargo.toml\n\n\
+                   [dependencies]\n\
+                   rand = \"0.8.5\"\n\n\
+                   Filename: src/main.rs\n\n\
+                   // Guessing game\n\
+                   use rand::Rng;\n\
+                   fn main() {\n\
+                   let secret = rand::thread_rng().gen_range(1..=100);\n\
+                   println!(\"{secret}\");\n\
+                   }\n"
+                .to_string(),
+        }];
+        let root = PathBuf::from("/tmp/rheo-import-test");
+        let help = |_: &str, _: &str| None;
+        let steps = plan("make a guessing game program in Rust", &root, &pages, &help)
+            .expect("plan");
+        let toml = steps
+            .iter()
+            .position(|step| step.command.contains("Cargo.toml"))
+            .expect("manifest step");
+        let program = steps
+            .iter()
+            .position(|step| step.command.contains("src/main.rs"))
+            .expect("program step");
+        assert!(toml < program, "dependency must precede the program: {steps:?}");
+        assert!(
+            steps[toml].command.contains("rand = \"0.8.5\""),
+            "{}",
+            steps[toml].command
+        );
+    }
+
+    #[test]
+    fn imported_packages_are_read_from_the_code() {
+        let code = vec![
+            "use rand::Rng;".to_string(),
+            "import \"fmt\"".to_string(),
+            "const chalk = require(\"chalk\");".to_string(),
+        ];
+        assert_eq!(
+            imported_packages(&code),
+            vec!["rand".to_string(), "fmt".to_string(), "chalk".to_string()]
+        );
     }
 }
