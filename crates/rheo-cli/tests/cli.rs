@@ -655,7 +655,18 @@ fn rust_analyzer_available() -> bool {
         .unwrap_or(false)
 }
 
+/// Live LSP tests spawn real servers (seconds each). They run only when asked
+/// (`RHEO_LIVE_TESTS=1`) or under the strict gate (`RHEO_REQUIRE_INPUTS=1`).
+fn live_tests_enabled() -> bool {
+    std::env::var_os("RHEO_LIVE_TESTS").is_some()
+        || std::env::var_os("RHEO_REQUIRE_INPUTS").is_some()
+}
+
 fn require_rust_analyzer() -> bool {
+    if !live_tests_enabled() {
+        eprintln!("skip: live LSP test (set RHEO_LIVE_TESTS=1 to run)");
+        return false;
+    }
     if rust_analyzer_available() {
         return true;
     }
