@@ -386,6 +386,7 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 ./rheo --document book.pdf -p "turn the section titles into an html list in outline.html" --yes
 
 # Multi-document scope (the source and the question carry the quantifier)
+# `books` is a library entry; use `rheo ls` to see your entries.
 ./rheo ask books "who was possessed?"
 ./rheo ask "*.txt" "what is a shell?"
 ./rheo ask books "does any of the books mention gold?"

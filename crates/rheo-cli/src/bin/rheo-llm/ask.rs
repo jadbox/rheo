@@ -2803,7 +2803,7 @@ Smart source defaults:
   is a scope when the question starts with `any`/`all`; otherwise the best
   matching document loads. A multi-document scope answers `any` by default.
   The question itself may carry the quantifier:
-    rheo-llm ask books "who was possessed?"
+    rheo-llm ask books "who was possessed?"   # `books` is a library entry
     rheo-llm ask "*.txt" "what is a shell?"
     rheo-llm ask books "does any of the books mention gold?"
 
@@ -2834,7 +2834,7 @@ attestation and carry their role bindings; absence is not evidence of absence.
 A scope query folds one question over a folder, path glob, or library entry.
 The quantifier is usually already in the question; the flags force it when the
 wording is unusual:
-  rheo-llm ask books "who was possessed?"
+  rheo-llm ask books "who was possessed?"   # `books` is a library entry
   rheo-llm ask "*.txt" "what is a shell?"
   rheo-llm ask books "does any of the books mention gold?"
 
