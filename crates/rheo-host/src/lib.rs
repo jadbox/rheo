@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 pub mod cmd_help;
 mod documents;
 mod help;
+pub mod improve;
 mod plan;
 mod query;
 mod resources;

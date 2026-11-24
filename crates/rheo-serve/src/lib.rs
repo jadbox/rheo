@@ -754,6 +754,17 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
+        // A sentence-improvement request is a prose construction: apply the
+        // writing book's attested rules, never a model rewrite. An unattested
+        // flaw is left untouched — the reader still gets the question.
+        if rheo_host::improve::recognizes(&user)
+            && let Some(sentence) = rheo_host::improve::sentence_of(&user)
+        {
+            let improvement = rheo_host::improve::improve(&sentence);
+            if !improvement.rules.is_empty() {
+                return Ok(Intent::Final(improvement.to_string()));
+            }
+        }
         // A layout region is a document view, not the prose reader: it works
         // for an attached PDF even without `--reader`.
         if looks_like_question(&user) {

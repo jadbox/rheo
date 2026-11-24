@@ -329,6 +329,16 @@ source. "One law, many projections."
 - Start with one book, one rule family (coordination/run-on), then widen; the
   falsifier is a model rewriting the sentence, or a rule not present in the book.
 
+- [x] First slice: `improve this sentence` resolves the writing book and applies
+      the coordination rule — a `and then` chain collapses to a punctuated series,
+      citing the book's "do not string together clauses". `rheo-host::improve`
+      (4 tests) + a `rheo-serve` route; the live service returns the improved
+      sentence with the rule quote. An unattested flaw (`for walk`) is left
+      untouched.
+- [ ] Widen: extract the rule shape from the book rather than hand-coding the
+      pattern; add the structure oracle (clause segmentation) so rules apply by
+      structure, not substring.
+
 **Falsifier:** a model writes the improvement; the answer cites no rule; a rule
 is applied that the book does not attest; code and prose fork into two laws.
 
