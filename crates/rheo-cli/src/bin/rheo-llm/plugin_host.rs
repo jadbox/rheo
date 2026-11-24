@@ -432,7 +432,14 @@ impl ClausePlanner for ShellPlanner<'_> {
             self.ctx.root,
             self.ctx.pages,
             self.ctx.help,
-            &|file, base, patch| plugin_lsp::merge_patch(self.ctx.root, file, base, patch).ok(),
+            &plugin_bash::Oracles {
+                merge: &|file, base, patch| {
+                    plugin_lsp::merge_patch(self.ctx.root, file, base, patch).ok()
+                },
+                bind: &|file, source, tokens, name| {
+                    plugin_lsp::bind_function(self.ctx.root, file, source, tokens, name).ok()
+                },
+            },
         ) {
             Ok(steps) => Claim::Plan(
                 steps

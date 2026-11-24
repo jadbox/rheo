@@ -47,28 +47,51 @@ pub struct Execution {
 }
 
 /// Compile a prompt into sequential bash steps.
+/// A structure oracle that folds a patch listing over its base.
+pub type MergeFn<'a> = dyn Fn(&str, &str, &str) -> Option<String> + 'a;
+/// A structure oracle that renames a part's function to its request name.
+pub type BindFn<'a> = dyn Fn(&str, &str, &[String], &str) -> Option<String> + 'a;
+
+/// The structure oracles the host injects (the language server). `merge` folds
+/// a patch listing over its base; `bind` renames a part's function to the name
+/// the request gives it.
+pub struct Oracles<'a> {
+    pub merge: &'a MergeFn<'a>,
+    pub bind: &'a BindFn<'a>,
+}
+
 pub fn plan(
     prompt: &str,
     root: &Path,
     pages: &[Page],
     help: &HelpLookup<'_>,
 ) -> Result<Vec<Step>, String> {
-    plan_with(prompt, root, pages, help, &|_, _, _| None)
+    plan_with(
+        prompt,
+        root,
+        pages,
+        help,
+        &Oracles {
+            merge: &|_, _, _| None,
+            bind: &|_, _, _, _| None,
+        },
+    )
 }
 
-/// Like `plan`, with a structure oracle that folds a patch listing over its
-/// incremental base (the LSP). Returns `None` to leave the fragment as written.
+/// Like `plan`, with structure oracles that fold a patch over its base and bind
+/// a part's function name (the LSP). Each returns `None` to leave the source
+/// as written.
 pub fn plan_with(
     prompt: &str,
     root: &Path,
     pages: &[Page],
     help: &HelpLookup<'_>,
-    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+    oracles: &Oracles<'_>,
 ) -> Result<Vec<Step>, String> {
     let mut planner = Planner::new(root);
     let mut steps = Vec::new();
     for clause in split_clauses(prompt) {
-        steps.extend(planner.clause_with(&clause, root, pages, help, merge)?);
+        steps.extend(planner.clause_with(&clause, root, pages, help, oracles)?);
     }
     Ok(steps)
 }
@@ -97,7 +120,16 @@ impl Planner {
         pages: &[Page],
         help: &HelpLookup<'_>,
     ) -> Result<Vec<Step>, String> {
-        self.clause_with(clause, root, pages, help, &|_, _, _| None)
+        self.clause_with(
+            clause,
+            root,
+            pages,
+            help,
+            &Oracles {
+                merge: &|_, _, _| None,
+                bind: &|_, _, _, _| None,
+            },
+        )
     }
 
     pub fn clause_with(
@@ -106,7 +138,7 @@ impl Planner {
         root: &Path,
         pages: &[Page],
         help: &HelpLookup<'_>,
-        merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+        oracles: &Oracles<'_>,
     ) -> Result<Vec<Step>, String> {
         compile_clause(
             clause,
@@ -116,7 +148,7 @@ impl Planner {
             &mut self.last_cwd,
             pages,
             help,
-            merge,
+            oracles,
         )
     }
 }
@@ -543,6 +575,15 @@ fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
     result
 }
 
+/// A part the program defines (`creates a function called bob()`): the listing
+/// the book attests for it, the name bound to it, and the request's tokens that
+/// select the function to rename.
+struct Part {
+    listing: CodeExample,
+    name: String,
+    tokens: Vec<String>,
+}
+
 /// The resolved components of a construction request: the program and the
 /// template its output is cast into, each resolved from the source by the same
 /// law and composed.
@@ -554,6 +595,8 @@ struct Construction {
     /// section, oldest first), when the program is a patch the book elides with
     /// `// --snip-`. The host folds them into the complete program.
     base: Vec<CodeExample>,
+    /// The parts the request names (`creates a function called bob()`).
+    parts: Vec<Part>,
 }
 
 /// Resolve a construction request into the listings that compose it. A request
@@ -637,7 +680,86 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
         format: format_listing,
         content,
         base,
+        parts: resolve_parts(prompt, &corpus),
     })
+}
+
+/// Resolve the parts a request names (`creates a function called bob()`): each
+/// resolves to the listing the book attests for it, its name bound.
+fn resolve_parts(prompt: &str, corpus: &[Listing]) -> Vec<Part> {
+    let mut parts = Vec::new();
+    for phrase in part_phrases(prompt) {
+        let Some(name) = called_name(&phrase) else {
+            continue;
+        };
+        let tokens = code_tokens(&phrase);
+        if tokens.is_empty() {
+            continue;
+        }
+        let Some(listing) = scan(corpus, &tokens, |_| true, true) else {
+            continue;
+        };
+        parts.push(Part {
+            listing,
+            name,
+            tokens,
+        });
+    }
+    parts
+}
+
+/// The sub-constructions a request `creates` / `defines` — components composed
+/// into the deliverable, not the deliverable itself.
+fn part_phrases(prompt: &str) -> Vec<String> {
+    const VERBS: &[&str] = &[
+        "creates a ",
+        "creates an ",
+        "defines a ",
+        "defines an ",
+        "declares a ",
+        "declares an ",
+        "adds a ",
+        "adds an ",
+    ];
+    let lower = prompt.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for verb in VERBS {
+        let mut start = 0;
+        while let Some(found) = lower[start..].find(verb) {
+            let position = start + found;
+            let rest = &prompt[position + verb.len()..];
+            let rest_lower = rest.to_ascii_lowercase();
+            let stop = [" in ", " that ", " which ", " to ", " with ", " for "]
+                .iter()
+                .filter_map(|separator| rest_lower.find(separator))
+                .min()
+                .unwrap_or(rest.len());
+            let phrase = rest[..stop].trim().to_string();
+            if !phrase.is_empty() {
+                out.push(phrase);
+            }
+            start = position + verb.len();
+        }
+    }
+    out
+}
+
+/// The name a phrase binds: `function called bob()` -> `bob`.
+fn called_name(phrase: &str) -> Option<String> {
+    let lower = phrase.to_ascii_lowercase();
+    for cue in ["called ", "named "] {
+        if let Some(position) = lower.find(cue) {
+            let tail = phrase[position + cue.len()..].trim();
+            let ident: String = tail
+                .chars()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                .collect();
+            if !ident.is_empty() {
+                return Some(ident);
+            }
+        }
+    }
+    None
 }
 
 /// A parsed source listing: its example plus the content words of its code and
@@ -1188,11 +1310,12 @@ fn plan_code_example(
     last_file: &mut Option<PathBuf>,
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
-    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+    oracles: &Oracles<'_>,
 ) -> Option<Result<Vec<Step>, String>> {
     let construction = find_code_examples(prompt, pages)?;
     let content = construction.content;
-    // Fold a patch over its incremental base, then flow the content to the
+    // Fold a patch over its incremental base, then bind each part (a function
+    // the request names) into the program, then flow the content to the
     // template when one is named, else to the program's own output slot.
     let mut program_code = if construction.base.is_empty() {
         construction.program.code.join("\n")
@@ -1204,8 +1327,24 @@ fn plan_code_example(
             .map(|listing| listing.code.join("\n"))
             .collect();
         codes.push(construction.program.code.join("\n"));
-        fold_codes(&file, &codes, merge).unwrap_or_else(|| construction.program.code.join("\n"))
+        fold_codes(&file, &codes, oracles.merge)
+            .unwrap_or_else(|| construction.program.code.join("\n"))
     };
+    // Bind each part: rename the book's function to the requested name and
+    // append it, with the content composed into its output slot.
+    for part in &construction.parts {
+        if let Some(bound) = (oracles.bind)(
+            &construction.program.file,
+            &part.listing.code.join("\n"),
+            &part.tokens,
+            &part.name,
+        ) {
+            let bound: Vec<String> = bound.lines().map(str::to_string).collect();
+            let bound = substitute_content(&bound, content.as_deref());
+            program_code.push('\n');
+            program_code.push_str(&bound.join("\n"));
+        }
+    }
     if construction.format.is_none() {
         let lines: Vec<String> = program_code.lines().map(str::to_string).collect();
         program_code = substitute_content(&lines, content.as_deref()).join("\n");
@@ -1289,7 +1428,7 @@ fn compile_clause(
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
     help: &HelpLookup<'_>,
-    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+    oracles: &Oracles<'_>,
 ) -> Result<Vec<Step>, String> {
     let lower = clause
         .trim()
@@ -1448,7 +1587,7 @@ fn compile_clause(
             last_file,
             last_cwd,
             pages,
-            merge,
+            oracles,
         ) {
             return result;
         }
@@ -2767,7 +2906,10 @@ mod tests {
             &root,
             &pages,
             &help,
-            &merge,
+            &Oracles {
+                merge: &merge,
+                bind: &|_, _, _, _| None,
+            },
         )
         .expect("plan");
         let command = steps
@@ -2780,5 +2922,67 @@ mod tests {
             command.contains("read_to_string(\"hello.html\")"),
             "{command}"
         );
+    }
+
+    #[test]
+    fn a_named_part_is_bound_into_the_program() {
+        // A web-server section (base + patch + template) and a functions
+        // section. The request names a function; the bind oracle renames the
+        // book's function to `bob`, and the plan appends it to the program.
+        let pages = vec![
+            Page {
+                number: 1,
+                text: "20.1. Building a Web Server\n\
+                       Filename: src/main.rs\n\n\
+                       use std::net::TcpListener;\n\
+                       fn main() {\n\
+                       let listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\n\
+                       }\n\n\
+                       Filename: hello.html\n\n\
+                       <!DOCTYPE html>\n\
+                       <h1>Hello!</h1>\n\n\
+                       Filename: src/main.rs\n\n\
+                       use std::fs;\n\
+                       // --snip-fn handle_connection(mut stream: std::net::TcpStream) {\n\
+                       let contents = fs::read_to_string(\"hello.html\").unwrap();\n\
+                       }\n"
+                    .to_string(),
+            },
+            Page {
+                number: 2,
+                text: "3.3. Functions\n\
+                       Filename: src/main.rs\n\n\
+                       fn another_function() {\n\
+                       println!(\"Another function.\");\n\
+                       }\n"
+                    .to_string(),
+            },
+        ];
+        let root = PathBuf::from("/tmp/rheo-bind-test");
+        let help = |_: &str, _: &str| None;
+        let merge = |_: &str, base: &str, patch: &str| -> Option<String> {
+            Some(format!("{base}\n{patch}"))
+        };
+        let bind = |_: &str, _: &str, _: &[String], name: &str| -> Option<String> {
+            Some(format!("fn {name}() {{\nprintln!(\"bound\");\n}}"))
+        };
+        let steps = plan_with(
+            "make a web server program in Rust that creates a function called bob() that returns 'hello cats!' in an html page",
+            &root,
+            &pages,
+            &help,
+            &Oracles {
+                merge: &merge,
+                bind: &bind,
+            },
+        )
+        .expect("plan");
+        let command = steps
+            .iter()
+            .find(|step| step.command.contains("src/main.rs"))
+            .map(|step| &step.command)
+            .expect("program step");
+        assert!(command.contains("fn bob()"), "{command}");
+        assert!(command.contains("println!(\"hello cats!\")"), "{command}");
     }
 }

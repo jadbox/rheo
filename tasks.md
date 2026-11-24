@@ -295,10 +295,16 @@ by grammar, never by a kind list.
       `20.5` patch reconstruct a complete server — `main` restored, the patched
       `handle_connection` wins, the elided `// --snip-` stripped. Runs under
       `RHEO_REQUIRE_INPUTS=1`.
-- [ ] **Wire it:** `find_code_examples` detects a fragment (`--snip-` in the
-      program code) and records the base listing; the host merges via
-      `merge_patch` so `make a web server … in an html page` plans a runnable
-      program, not a patch.
+- [x] **Wired.** `find_code_examples` detects a fragment (`--snip-`), records
+      its earlier same-file same-section listings, and `plan_code_example` folds
+      them via the injected oracle; the host/CLI inject `merge_patch`. The
+      compound prompt now plans a runnable server with `fn main`.
+- [x] **Parts bound.** `creates a function called bob()` resolves the book's
+      function listing, `plugin_lsp::bind_function` renames it (rust-analyzer
+      finds the function that shares a content word with the request), and it is
+      appended with the content composed in. `fn bob()` appears in the plan.
+- [ ] **Package imports** — a preliminary `Cargo.toml` / `bun add` / `go get`
+      when the listing imports a package. Not yet implemented.
 
 **Falsifier:** a format or artifact-kind noun in the finder; a nested part
 outranks the deliverable; `make a web server` (no `program`) misroutes; a

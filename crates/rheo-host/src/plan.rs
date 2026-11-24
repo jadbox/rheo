@@ -53,8 +53,11 @@ impl Host {
             self.help(command, modifier)
                 .ok()
                 .map(|report| (report.source, report.matches))
-        }, &|file, base, patch| {
-            plugin_lsp::merge_patch(&root, file, base, patch).ok()
+        }, &plugin_bash::Oracles {
+            merge: &|file, base, patch| plugin_lsp::merge_patch(&root, file, base, patch).ok(),
+            bind: &|file, source, tokens, name| {
+                plugin_lsp::bind_function(&root, file, source, tokens, name).ok()
+            },
         })?;
         Ok(PlanReport {
             steps: steps

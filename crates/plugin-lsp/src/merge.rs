@@ -17,9 +17,55 @@ use std::path::Path;
 /// the patch's header (imports/uses) replaces the base's. Returns the merged
 /// source.
 pub fn merge_patch(root: &Path, file: &str, base: &str, patch: &str) -> Result<String, String> {
-    // A minimal Cargo workspace so rust-analyzer loads the fragment as a crate,
-    // regardless of the caller's (empty) root. The result is returned before the
-    // scratch crate is removed.
+    let (workspace, path) = scratch_workspace(root, file)?;
+    let patch = strip_snip(patch);
+
+    let merged = (|| {
+        let base_symbols = symbols(&workspace, &path, base)?;
+        let patch_symbols = symbols(&workspace, &path, &patch)?;
+        merge_symbols(base, &patch, &base_symbols, &patch_symbols)
+    })();
+    let _ = std::fs::remove_dir_all(&workspace);
+    merged
+}
+
+/// Rename the function a part names and return just that function. The request
+/// `creates a function called bob()` resolves the book's function listing; the
+/// language server supplies the top-level functions, rheo picks the one whose
+/// name shares a content word with the request (the book's `another_function`
+/// for `function`), renames it to `bob`, and returns its body — no syntax
+/// hard-coded.
+pub fn bind_function(
+    root: &Path,
+    file: &str,
+    source: &str,
+    tokens: &[String],
+    name: &str,
+) -> Result<String, String> {
+    let (workspace, path) = scratch_workspace(root, file)?;
+    let bound = (|| {
+        let symbols = symbols(&workspace, &path, source)?;
+        let target = symbols
+            .iter()
+            .find(|symbol| {
+                symbol.kind == FUNCTION && symbol.container.is_none() && shares_token(&symbol.name, tokens)
+            })
+            .ok_or_else(|| format!("no function matching {tokens:?} in {file}"))?;
+        let lines: Vec<&str> = source.lines().collect();
+        let block: String = lines[target.start_line as usize..=target.end_line as usize]
+            .iter()
+            .map(|line| replace_identifier(line, &target.name, name))
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(block)
+    })();
+    let _ = std::fs::remove_dir_all(&workspace);
+    bound
+}
+
+/// A minimal Cargo workspace so rust-analyzer loads the fragment as a crate,
+/// regardless of the caller's (empty) root.
+fn scratch_workspace(root: &Path, file: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let workspace = root.join(format!(".rheo-merge-{}", std::process::id()));
     let path = workspace.join(file);
     if let Some(parent) = path.parent() {
@@ -33,15 +79,42 @@ pub fn merge_patch(root: &Path, file: &str, base: &str, patch: &str) -> Result<S
         )
         .map_err(|error| format!("{}: {error}", workspace.display()))?;
     }
-    let patch = strip_snip(patch);
+    Ok((workspace, path))
+}
 
-    let merged = (|| {
-        let base_symbols = symbols(&workspace, &path, base)?;
-        let patch_symbols = symbols(&workspace, &path, &patch)?;
-        merge_symbols(base, &patch, &base_symbols, &patch_symbols)
-    })();
-    let _ = std::fs::remove_dir_all(&workspace);
-    merged
+/// Whether a symbol name shares a content word with the request's tokens.
+fn shares_token(name: &str, tokens: &[String]) -> bool {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .any(|part| tokens.iter().any(|token| token == &part.to_ascii_lowercase()))
+}
+
+/// Replace whole-identifier occurrences of `old` with `new`.
+fn replace_identifier(line: &str, old: &str, new: &str) -> String {
+    if old.is_empty() {
+        return line.to_string();
+    }
+    let chars: Vec<char> = line.chars().collect();
+    let old_chars: Vec<char> = old.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let boundary_before = index == 0 || !is_ident_char(chars[index - 1]);
+        let boundary_after =
+            index + old_chars.len() >= chars.len() || !is_ident_char(chars[index + old_chars.len()]);
+        if boundary_before && boundary_after && chars[index..].starts_with(&old_chars) {
+            out.push_str(new);
+            index += old_chars.len();
+        } else {
+            out.push(chars[index]);
+            index += 1;
+        }
+    }
+    out
+}
+
+fn is_ident_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
 }
 
 fn merge_symbols(
@@ -155,6 +228,24 @@ mod tests {
         assert_eq!(
             strip_snip("use std::net;\n// --snip-fn handle_connection(s: S) {\n}"),
             "use std::net;\nfn handle_connection(s: S) {\n}"
+        );
+    }
+
+    #[test]
+    fn shares_token_matches_on_a_content_word() {
+        assert!(shares_token("another_function", &["function".to_string(), "called".to_string()]));
+        assert!(!shares_token("main", &["function".to_string(), "called".to_string()]));
+    }
+
+    #[test]
+    fn replace_identifier_renames_whole_words_only() {
+        assert_eq!(
+            replace_identifier("fn another_function() {", "another_function", "bob"),
+            "fn bob() {"
+        );
+        assert_eq!(
+            replace_identifier("println!(\"Another function.\")", "another_function", "bob"),
+            "println!(\"Another function.\")"
         );
     }
 }
