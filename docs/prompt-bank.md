@@ -7,12 +7,11 @@ is data (`docs/prompt-bank.tsv`) and a runner (`scripts/prompt-bank.sh`).
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 33 cases: 0 failed, 3 known gaps
+# 33 cases: 0 failed, 0 known gaps
 ```
 
-`pass` rows are commitments; a mismatch fails the run. `probe` rows are the
-harder cases the bank exists to expose; they report `GAP` or `FIXED` and never
-fail the run. A `FIXED` probe is a prompt that used to fail and now passes.
+Every row is a commitment; a mismatch fails the run. The ten rows that began as
+`probe` now pass; a regression is a `FAIL`.
 
 ## What the bank tests
 
@@ -81,12 +80,11 @@ A runnable listing wins a tie over a manifest.
 
 ## Open gaps
 
-| Case | Evidence | Cause / next |
-|---|---|---|
-| C08 `make a shell script that loops over files` | refuses: no code example | The bash book's script listings are introduced in prose or tree output; the new code gate refuses false positives rather than emitting prose. Next: parse `$`/`#!` blocks by prompt and indentation. |
-| C09 `make an HTML page with a form …` | refuses: no code example | The HTML cookbook's snippets often lack a `Filename:`/path label, and `is_markup` wants most lines tagged; a `<form>` snippet is not "mostly tags". Next: a markup shape oracle (tag density + section), not a format list. |
-| P04 `defines a struct called Point …` | refuses: part `Point` could not be bound | The LSP readiness bound (20 s) expires on the cold first bind; the plan refuses instead of silently dropping the part. `bind_symbol` itself passes a live struct test (3.5 s). Next: cache the analyzer workspace/session. |
-| P07 `make a command line tool in Go that prints 'hi'` | the complete `echo1` listing, but no `fmt.Println("hi")` | The book's echo prints its argument variable, not a literal; substituting `hi` would change the program's logic, not a print slot. The page-break continuation is fixed. |
+None (2026-11-24). The three former gaps — a shell script in a prose caption, a
+label-less HTML form, and a literal output with no literal slot — are crossed by
+the general laws in `docs/brainstorming/2026-11-24-remaining-prompt-gaps.md`:
+prose/function region labels, tag-delimited markup regions with a request-named
+suffix, and source-learned output-call slots.
 
 ## Form oracle, still open
 

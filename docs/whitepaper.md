@@ -501,6 +501,22 @@ named is not an answer. The server is one warm session per process: a rewrite of
 the scratch file is a `didChange`, so the first bind pays the index cost and
 later binds do not.
 
+A listing need not begin with a path label. A prose caption that names a script
+(`consider this script, tracedir, …`) and a shell function definition
+(`recls ( )`) are labels; a tag-delimited block (`<name>` … `</name>`) is a
+region even when the book gives it no path, and page breaks or figures inside it
+are skipped. A region's file stem is the section slug; its suffix is the format
+word the request names (`HTML page` → `.html`), not a rheo table. A loop request
+adds the source's loop construct (`for`/`while`) and the compound object
+(`tryfile` ends with `file`) so the loop over the requested object wins.
+
+Content needs an attested slot. A quoted literal is one; a markup text node is
+another; the source's own output call is a third. The output-call names are
+learned from the book's standalone literal calls (`fmt.Println("…")` teaches
+`fmt.Println`), so a variable slot (`fmt.Println(s)`) receives the requested
+literal without a hard-coded print table. An assignment or a non-output call is
+not a slot.
+
 The composition is a controlled recursion: a component's phrase may itself name
 another construction (a part the program defines), or a dependency the book adds
 before the program runs. Those are the next stratum — resolved and composed by

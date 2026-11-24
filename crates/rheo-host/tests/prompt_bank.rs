@@ -47,6 +47,13 @@ fn code_pass_rows_still_plan() {
             "make a function called bob() that returns 'hello cats!' in Rust",
             "fn bob()",
         ),
+        ("make a shell script that loops over files", "for "),
+        ("make an HTML page with a form that submits a name", "<form"),
+        ("make a program in Go that reads a file", "os.Open"),
+        (
+            "make a command line tool in Go that prints 'hi'",
+            "fmt.Println(\"hi\")",
+        ),
         (
             "make a web server in Rust that creates a handler function called handle_hello() that returns 'hello'",
             "fn handle_hello()",
@@ -79,10 +86,6 @@ fn code_refusals_stay_refusals() {
     for (prompt, needle) in [
         ("make a Python script", "no source document"),
         ("make a web server", "no source document"),
-        (
-            "make a shell script that loops over files",
-            "no code example",
-        ),
     ] {
         match plan(prompt) {
             Ok(steps) => panic!("{prompt} planned {} steps instead of refusing", steps.len()),

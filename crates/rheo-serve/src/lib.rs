@@ -408,9 +408,15 @@ fn stop(args: &[String]) -> Result<ExitCode, String> {
     };
     let pid_file = pid_path(&options)?;
     let recorded = read_pid(&pid_file)?;
-    let target = recorded
-        .filter(|pid| alive(*pid))
-        .or_else(|| pid_on_port(&options.bind));
+    // A live recorded PID is authoritative. Fall back to the port only when
+    // the recorded PID is stale; a missing PID file must not let `stop` kill
+    // another service that happens to hold the port (parallel tests reuse
+    // ephemeral ports).
+    let target = match recorded {
+        Some(pid) if alive(pid) => Some(pid),
+        Some(_) => pid_on_port(&options.bind),
+        None => None,
+    };
     let Some(pid) = target else {
         let _ = fs::remove_file(&pid_file);
         println!("rheo-serve is not running at {}", options.bind);

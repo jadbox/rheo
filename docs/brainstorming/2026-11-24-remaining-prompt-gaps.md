@@ -1,8 +1,8 @@
 # The three remaining prompt gaps
 
-**Status:** brainstorming / plan (2026-11-24). The bank is at **0 failed, 3 known
-gaps, 7 fixed**. Two of the three gaps were attempted and reverted; the lessons
-are recorded here so the next attempt does not repeat them.
+**Status:** crossed (2026-11-24). The bank is at **0 failed, 0 known gaps**.
+The lessons from the first, reverted attempt are kept below; the final signals
+are recorded at the end.
 
 ## C08 — `make a shell script that loops over files`
 
@@ -108,5 +108,18 @@ claims a literal it did not place.
 2. P07 content-slot certificate — one law already used by the HTML template.
 3. C09 balanced-tag block + suffix policy — largest; needs a file-name decision.
 
-The bank remains the gate: `pass` rows cannot change; a probe flips to `fixed`
-only when its expected behaviour is met.
+## What actually crossed
+
+- **C08:** a prose caption (`script, <name>`) and a shell function definition
+  (`name ( )`) are region labels. A loop-construct bonus (a `for`/`while` line)
+  plus the compound object (`tryfile` ends with `file`) selects the loop over
+  the requested object. The global selector is unchanged.
+- **C09:** a label-less markup block is a **tag-delimited region** (`<name>` …
+  `</name>`), with page breaks and figures skipped. The file stem is the section
+  slug; the suffix is the format word the request names (`HTML page` → `.html`).
+- **P07:** the source's own **output-call names** are learned from its
+  standalone literal calls (`fmt.Println("…")`), so `fmt.Println(s)` receives
+  the requested literal. An assignment or a non-print call is not a slot. No
+  print table is hard-coded.
+
+The bank is the gate: 33 rows, all `pass`.

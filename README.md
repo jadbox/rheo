@@ -60,7 +60,7 @@ explicit lexicon.
 - **A text answer declares its provenance.** Constructed prose may be checked by
   the writing book; an observed quote is never rewritten. `serve --plain`
   disables the check; JSON never runs it.
-- **Hard prompts are data.** A 31-case bank tests code construction, form
+- **Hard prompts are data.** A 33-case bank tests code construction, form
   retrieval, and the answer surface: `scripts/prompt-bank.sh`.
 
 ## Quick start
@@ -534,7 +534,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **665 tests across 137 test binaries**, all
+Every gate is measured. The suite is **667 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
@@ -561,12 +561,12 @@ The hard cases are data, not prose in a test file:
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 33 cases: 0 failed, 3 known gaps, 7 gaps fixed
+# 33 cases: 0 failed, 0 known gaps
 ```
 
 - [`docs/prompt-bank.tsv`](./docs/prompt-bank.tsv) — each prompt with its
-  expectation and status. `pass` rows are commitments; `probe` rows are the
-  known-hard cases and report `GAP` or `FIXED` without failing the run.
+  expectation and status. Every row is a commitment; the ten rows that began as
+  probes now pass, and a regression fails the live run.
 - [`docs/prompt-bank.md`](./docs/prompt-bank.md) — the laws under test, the
   fixes, and the measured gaps.
 - `scripts/prompt-bank.sh` — the runner. It talks to the live service, so it

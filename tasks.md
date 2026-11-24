@@ -427,20 +427,28 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
 - [x] 33 cases over code construction (whole, part, content, source, behavior),
       literature retrieval (source, subject, form absence), and the answer
       surface (reflection, `--plain`, JSON directive).
-- [x] Result: **0 failed, 3 known gaps, 7 gaps fixed**. The fixed set includes
-      the quoted-literal guard, the named deliverable, the `an` article, the
-      false prose listing guard, behavior selection (HashMap, file reading,
+- [x] Result: **0 failed, 0 known gaps**. The fixed set includes the
+      quoted-literal guard, the named deliverable, the `an` article, the false
+      prose listing guard, behavior selection (HashMap, file reading,
       command-line arguments, `add`), the Longchen form refusal, page-break
-      continuation (Go `echo1` is complete), and plural inflection (`file`
-      matches `files`, selecting `dup2`).
+      continuation, plural inflection, prose/function region labels, the loop
+      construct with the compound object, tag-delimited markup regions, and
+      source-learned output-call slots.
 - [x] The pass rows are a test, not only a script: `crates/rheo-host/tests/
       prompt_bank.rs` drives `Host::plan` and `form::select`, gated by
       `RHEO_REQUIRE_INPUTS`. The live script still covers the service surface.
-- [ ] **Gap:** `make a shell script that loops over files` and `make an HTML
-      page with a form …` refuse. The bash book's scripts are introduced in
-      prose/tree output; the HTML cookbook's snippets often lack a path label
-      and `is_markup` wants most lines tagged. Next: parse script blocks by
-      prompt/indentation, and a markup shape oracle by tag density + section.
+- [x] A shell script named in a prose caption (`consider this script,
+      tracedir`) and a shell function definition (`recls ( )`) are listings; a
+      loop construct bonus plus the compound object (`tryfile` / `file`) selects
+      the `for` script. `make a shell script that loops over files` plans
+      `listpath`.
+- [x] A label-less markup block is a tag-delimited region; page breaks and
+      figures are skipped, and the file suffix is the format word the request
+      names (`HTML page` -> `.html`). `make an HTML page with a form …` plans
+      the appointment page.
+- [x] A literal output uses the source's own output-call slot: the print names
+      are learned from the book's standalone literal calls, so `fmt.Println(s)`
+      becomes `fmt.Println("hi")`; no print table is hard-coded.
 - [x] Go `reads a file` now selects `dup2` (`os.Open`): page-break
       continuation completes the listing, and `file` matches the source's
       `files` by inflection.
@@ -453,10 +461,9 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
       complete `echo1`, whose print slot is the argument variable `s`; a literal
       `hi` cannot replace it without changing the program's logic.
 
-- [ ] **C08/C09/P07 plan.** The remaining three gaps, what was tried, why the
-      global-scoring attempt was reverted, and the next local experiment are in
+- [x] **C08/C09/P07 crossed.** The signal-by-signal record is in
       [`docs/brainstorming/2026-11-24-remaining-prompt-gaps.md`](./docs/brainstorming/2026-11-24-remaining-prompt-gaps.md).
-      The bank stays at 0 failed, 3 gaps, 7 fixed in the meantime.
+      The bank is 0 failed, 0 known gaps.
 
 **Falsifier:** a `pass` row is allowed to fail quietly; a probe is counted as a
 pass; a prompt is added without an expectation.

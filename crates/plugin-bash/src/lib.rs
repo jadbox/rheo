@@ -308,6 +308,9 @@ struct CodeExample {
     commands: Vec<String>,
     page: usize,
     quote: String,
+    /// A label named the file; an unlabelled region does not, so its suffix is
+    /// taken from the format word the request names.
+    named: bool,
 }
 
 fn code_tokens(text: &str) -> Vec<String> {
@@ -621,6 +624,10 @@ struct Construction {
     /// The deliverable's content tokens, used to bind it when the request
     /// names it (`make a function called bob()`).
     tokens: Vec<String>,
+    /// The source's own output-call names, learned from listings with a
+    /// standalone literal call (`fmt.Println("…")`), so `fmt.Println(s)` can
+    /// receive the requested content without a hard-coded print table.
+    print_names: std::collections::BTreeSet<String>,
     /// The name the request gives the deliverable itself (not a nested part).
     name: Option<String>,
     /// The earlier listings of the program's incremental build (same file and
@@ -644,7 +651,8 @@ struct Construction {
 fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     let (program, content) = split_output_clause(prompt);
     // Parse the document once; every score below runs over the same listings.
-    let corpus = listings(pages);
+    let mut corpus = listings(pages);
+    corpus.extend(markup_regions(pages, &corpus));
     // The deliverable is the request's most specifically attested construction,
     // so a nested part (`function bob()`) or the language name cannot outrank
     // the program itself. No phrase attests nothing, so fall back to the
@@ -672,7 +680,7 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // is the one that cites the template's file (the server that reads it), not
     // the artifact kind; when no listing cites the template, degrade to a single
     // component.
-    let (program_listing, format_listing) = match (tokens, format_listing) {
+    let (mut program_listing, format_listing) = match (tokens, format_listing) {
         (Some(tokens), Some(format)) => match scan(
             &corpus,
             &tokens,
@@ -713,6 +721,9 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // template (`make an HTML page`). The source decides: if the request's
     // words score higher in a markup listing than in the chosen code listing,
     // the markup is the deliverable, not a program that emits it.
+    if !program_listing.named {
+        program_listing.file = format!("{}.{}", program_listing.file, format_word(&program));
+    }
     // A patch the book elides (`// --snip-`, no entry point) needs its earlier
     // listings: the incremental build of the same file and section, oldest
     // first. The host folds them; here the finder only records the source.
@@ -740,11 +751,13 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     };
     let parts = resolve_parts(prompt, &corpus);
     let dependencies = resolve_dependencies(&program_listing, &corpus);
+    let print_names = learn_print_names(&corpus);
     Some(Construction {
         program: program_listing,
         format: format_listing,
         content,
         tokens: binding_tokens,
+        print_names,
         name,
         base,
         parts,
@@ -760,6 +773,120 @@ fn deliverable_name(phrases: &[(usize, String)]) -> Option<String> {
         .rev()
         .find(|(_, phrase)| !code_tokens(phrase).is_empty())
         .and_then(|(_, phrase)| called_name(phrase))
+}
+
+/// Unlabelled markup regions: a tag that opens a block and its matching close
+/// delimit a listing, even when the book gives it no path. Prose and page
+/// furniture between the tags are skipped. The region is file-less until the
+/// request's format word names its suffix.
+fn markup_regions(pages: &[Page], existing: &[Listing]) -> Vec<Listing> {
+    let lines: Vec<(usize, &str)> = pages
+        .iter()
+        .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
+        .collect();
+    let furniture = page_furniture(pages);
+    let existing_code: std::collections::BTreeSet<String> = existing
+        .iter()
+        .map(|listing| listing.example.code.join("\n"))
+        .collect();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let line = lines[index].1.trim();
+        let Some(name) = opening_tag(line) else {
+            index += 1;
+            continue;
+        };
+        let close = format!("</{name}>");
+        let mut code: Vec<String> = Vec::new();
+        let mut next = index;
+        let mut closed = false;
+        while next < lines.len() && code.len() < 120 {
+            let text = lines[next].1.trim();
+            if text.contains('<') && text.contains('>') {
+                if !furniture.contains(text) {
+                    code.push(text.to_string());
+                }
+                if text.contains(&close) {
+                    closed = true;
+                    break;
+                }
+            }
+            next += 1;
+        }
+        if closed && code.len() >= 2 {
+            let joined = code.join("\n");
+            if !existing_code.contains(&joined) {
+                let section = nearest_heading(&lines, index).map(str::to_string);
+                out.push(Listing {
+                    example: CodeExample {
+                        file: slug(section.as_deref().unwrap_or("page")),
+                        code,
+                        commands: Vec::new(),
+                        page: lines[index].0,
+                        quote: section.clone().unwrap_or_else(|| "markup".to_string()),
+                        named: false,
+                    },
+                    code_words: words(&joined),
+                    heading_words: section.as_deref().map(words).unwrap_or_default(),
+                    section,
+                });
+            }
+        }
+        index += 1;
+    }
+    out
+}
+
+/// The first opening tag name on a line (`<form>` -> `form`); a closing tag or
+/// a doctype has no name to match.
+fn opening_tag(line: &str) -> Option<String> {
+    let rest = line.trim_start().strip_prefix('<')?;
+    if rest.starts_with('/') || rest.starts_with('!') || rest.starts_with('?') {
+        return None;
+    }
+    let name: String = rest
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// A file-name stem from a section heading.
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            dash = false;
+        } else if !dash && !out.is_empty() {
+            out.push('-');
+            dash = true;
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// The format word a request names: the first word of its artifact phrase
+/// (`HTML page` -> `html`). The suffix is the user's word, not a rheo table.
+fn format_word(prompt: &str) -> String {
+    let phrases = artifact_phrases(prompt);
+    let phrase = phrases
+        .last()
+        .map(|(_, phrase)| phrase.as_str())
+        .unwrap_or(prompt);
+    let word = phrase.split_whitespace().next().unwrap_or("page");
+    let word: String = word
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if word.is_empty() {
+        "page".to_string()
+    } else {
+        word
+    }
 }
 
 /// The dependency declarations a program's imports cite, oldest first.
@@ -952,8 +1079,10 @@ fn opens_block(line: &str) -> bool {
     line.ends_with('{')
         || line.ends_with('(')
         || line.ends_with(':')
-        || line.starts_with('}')
-        || line.starts_with(')')
+        || line.ends_with(" do")
+        || line.ends_with(" then")
+        || line == "do"
+        || line == "then"
 }
 
 /// Find the first line on the following page that resumes a listing: skip
@@ -964,6 +1093,7 @@ fn resume_listing(
     mut at: usize,
     section: Option<&str>,
     furniture: &std::collections::BTreeSet<String>,
+    open: bool,
 ) -> Option<usize> {
     let section = section?;
     let mut skipped = 0usize;
@@ -983,7 +1113,7 @@ fn resume_listing(
         {
             return None;
         }
-        if opens_block(line) {
+        if (open && line.split_whitespace().count() <= 8) || opens_block(line) {
             return Some(at);
         }
         at += 1;
@@ -1019,8 +1149,12 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
         // commands (`touch`, `mkdir`), and a prose cue that introduces code
         // (`add the following code`) are skipped; the body then runs to the
         // next blank line, caption, command, or listing label.
+        let prose_caption = trimmed.contains("script,")
+            || trimmed.contains("script named ")
+            || trimmed.contains("script called ");
         let mut next = index + 1;
         let mut start = next;
+        let mut skipped = 0usize;
         while next < lines.len() {
             let line = lines[next].1.trim();
             if line.is_empty() || is_shell_command(line) {
@@ -1033,10 +1167,22 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 start = next;
                 continue;
             }
+            if prose_caption
+                && skipped < 10
+                && !line
+                    .chars()
+                    .any(|ch| matches!(ch, '=' | '(' | '{' | '}' | '<' | '>' | '|' | '$'))
+                && !line.starts_with('#')
+            {
+                skipped += 1;
+                next += 1;
+                start = next;
+                continue;
+            }
             break;
         }
         let section = nearest_heading(&lines, index).map(str::to_string);
-        let mut code = Vec::new();
+        let mut code: Vec<String> = Vec::new();
         next = start;
         while next < lines.len() && code.len() < 60 {
             let (page, raw) = lines[next];
@@ -1046,13 +1192,19 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 // continuation. Skip the page's furniture and resume only in
                 // the same numbered section, at a block opener.
                 let mut ahead = next + 1;
-                while ahead < lines.len() && lines[ahead].1.trim().is_empty() {
-                    ahead += 1;
+                while ahead < lines.len() {
+                    let text = lines[ahead].1.trim();
+                    if text.is_empty() || text.chars().all(|ch| ch.is_ascii_digit()) {
+                        ahead += 1;
+                        continue;
+                    }
+                    break;
                 }
+                let open = code.last().is_some_and(|line| opens_block(line));
                 if ahead < lines.len()
                     && lines[ahead].0 != page
                     && let Some(resume) =
-                        resume_listing(&lines, ahead, section.as_deref(), &furniture)
+                        resume_listing(&lines, ahead, section.as_deref(), &furniture, open)
                 {
                     next = resume;
                     continue;
@@ -1132,6 +1284,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
                 commands,
                 page: lines[index].0,
                 quote: trimmed.to_string(),
+                named: true,
             },
             code_words,
             heading_words,
@@ -1206,6 +1359,9 @@ fn scan_with_behavior(
     let weights: Vec<usize> = behavior
         .iter()
         .map(|token| {
+            if is_loop_word(token) {
+                return 0;
+            }
             let df = corpus
                 .iter()
                 .filter(|listing| {
@@ -1216,6 +1372,7 @@ fn scan_with_behavior(
             total.saturating_sub(df) + 1
         })
         .collect();
+    let wants_loop = behavior.iter().any(|token| is_loop_word(token));
     let mut best: Option<(usize, bool, CodeExample)> = None;
     for listing in corpus {
         if !keep(&listing.example) {
@@ -1230,7 +1387,13 @@ fn scan_with_behavior(
                 weight * (2 * code + heading)
             })
             .sum();
-        let combined = 3 * score(listing, artifact, true) + behavior_score;
+        let loop_bonus = if wants_loop && listing.example.code.iter().any(|line| is_loop_line(line))
+        {
+            total
+        } else {
+            0
+        };
+        let combined = 3 * score(listing, artifact, true) + behavior_score + loop_bonus;
         if combined == 0 {
             continue;
         }
@@ -1287,12 +1450,47 @@ fn contains_word(words: &std::collections::BTreeSet<String>, token: &str) -> boo
     if words.contains(token) {
         return true;
     }
-    if let Some(singular) = singular(token)
-        && words.contains(&singular)
+    let singular = singular(token);
+    let plural = plural(token);
+    if let Some(singular) = &singular
+        && words.contains(singular)
     {
         return true;
     }
-    words.contains(&plural(token))
+    if words.contains(&plural) {
+        return true;
+    }
+    // A compound source word ends with the request's noun (`tryfile` /
+    // `file`, `thisfile` / `file`). A stem (`serve` for `server`) must not
+    // match: only the source word may be longer.
+    if token.len() >= 4 {
+        let forms = [Some(token), singular.as_deref()];
+        for form in forms.iter().flatten().filter(|form| form.len() >= 4) {
+            if words
+                .iter()
+                .any(|word| word.len() > form.len() && word.ends_with(form))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// A light loop verb (`loops over files`) names the construct, not the example;
+/// the construct bonus below handles it, and the object decides.
+fn is_loop_word(token: &str) -> bool {
+    matches!(token, "loop" | "loops" | "iterate" | "iterates")
+}
+
+fn is_loop_line(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("for ")
+        || line.starts_with("while ")
+        || line.starts_with("foreach ")
+        || line.starts_with("loop ")
+        || line.starts_with("for(")
+        || line.starts_with("while(")
 }
 
 fn singular(word: &str) -> Option<String> {
@@ -1407,6 +1605,14 @@ fn references_file(code: &[String], file: &str) -> bool {
 /// Substitute `content` into a listing's output slot: a print literal for code,
 /// or a text node for a template. One law, two surfaces.
 fn substitute_content(code: &[String], content: Option<&str>) -> Vec<String> {
+    substitute_content_with(code, content, &std::collections::BTreeSet::new())
+}
+
+fn substitute_content_with(
+    code: &[String],
+    content: Option<&str>,
+    print_names: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
     let Some(content) = content else {
         return code.to_vec();
     };
@@ -1414,7 +1620,91 @@ fn substitute_content(code: &[String], content: Option<&str>) -> Vec<String> {
     if with_print.iter().zip(code).any(|(a, b)| a != b) {
         return with_print;
     }
+    let with_call = substitute_output_call(code, content, print_names);
+    if with_call.iter().zip(code).any(|(a, b)| a != b) {
+        return with_call;
+    }
     substitute_text_nodes(code, content)
+}
+
+/// The output-call names the source itself uses: a standalone call with a
+/// literal that reads as text. `fmt.Println("Hello")` teaches `fmt.Println`;
+/// `let x = read("file")` teaches nothing (it is an assignment).
+fn learn_print_names(corpus: &[Listing]) -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for listing in corpus {
+        for line in &listing.example.code {
+            if let Some((callee, inner)) = call_parts(line)
+                && first_quoted(inner).is_some_and(|literal| is_output_text(&literal))
+            {
+                names.insert(callee.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// A standalone call: `callee(argument)`, not an assignment or control line.
+fn call_parts(line: &str) -> Option<(&str, &str)> {
+    let text = line.trim();
+    if text.starts_with("let ")
+        || text.starts_with("var ")
+        || text.starts_with("const ")
+        || text.starts_with("return ")
+        || text.starts_with("if ")
+        || text.starts_with("for ")
+        || text.starts_with("while ")
+    {
+        return None;
+    }
+    let open = text.find('(')?;
+    let close = text.rfind(')')?;
+    if close <= open {
+        return None;
+    }
+    let callee = text[..open].trim();
+    if callee.is_empty() || callee.contains(' ') || callee.contains('=') || callee.contains("->") {
+        return None;
+    }
+    Some((callee, &text[open + 1..close]))
+}
+
+/// Put the content into the source's own output call when its argument is a
+/// simple expression (`fmt.Println(s)` -> `fmt.Println("hi")`).
+fn substitute_output_call(
+    code: &[String],
+    output: &str,
+    print_names: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut replaced = false;
+    for line in code {
+        if !replaced
+            && let Some((callee, inner)) = call_parts(line)
+            && print_names.contains(callee)
+        {
+            let argument = inner.trim();
+            if !argument.is_empty()
+                && argument
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
+            {
+                let open = line.find('(').expect("call has a paren");
+                let close = line.rfind(')').expect("call has a close");
+                let escaped = output.replace('\\', "\\\\").replace('"', "\\\"");
+                result.push(format!(
+                    "{}\"{}\"{}",
+                    &line[..=open],
+                    escaped,
+                    &line[close..]
+                ));
+                replaced = true;
+                continue;
+            }
+        }
+        result.push(line.clone());
+    }
+    result
 }
 
 /// Replace each text node of a markup template with `content`. A text node is
@@ -1572,6 +1862,36 @@ fn listing_label(line: &str) -> Option<String> {
                 .is_none_or(|(_, extension)| extension.len() <= 4)
         {
             return Some(token);
+        }
+    }
+    // A prose caption can name a script without a path: "consider this
+    // script, tracedir, in your home directory:".
+    for cue in ["script, ", "script named ", "script called "] {
+        if let Some(position) = trimmed.find(cue) {
+            let tail = &trimmed[position + cue.len()..];
+            let name: String = tail
+                .chars()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
+                .collect();
+            let rest = tail[name.len()..].trim_start();
+            if name.len() > 1
+                && (rest.is_empty() || rest.starts_with(',') || rest.starts_with(" in "))
+            {
+                return Some(name);
+            }
+        }
+    }
+    // A shell function definition on its own line (`recls ( )`, `recls()`)
+    // names the function; the body follows.
+    if let Some((name, rest)) = trimmed.split_once('(') {
+        let name = name.trim();
+        let rest = rest.trim_start();
+        if !name.is_empty()
+            && name.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+            && let Some(after) = rest.strip_prefix(')')
+            && (after.trim().is_empty() || after.trim() == "{")
+        {
+            return Some(name.to_string());
         }
     }
     // A bare path token on its own line (`gopl.io/ch1/helloworld`). A trailing
@@ -1803,7 +2123,7 @@ fn plan_code_example(
             )));
         };
         let bound: Vec<String> = bound.lines().map(str::to_string).collect();
-        let bound = substitute_content(&bound, content.as_deref());
+        let bound = substitute_content_with(&bound, content.as_deref(), &construction.print_names);
         program_code.push('\n');
         program_code.push_str(&bound.join("\n"));
     }
@@ -1822,11 +2142,15 @@ fn plan_code_example(
             )));
         };
         let lines: Vec<String> = bound.lines().map(str::to_string).collect();
-        program_code = substitute_content(&lines, content.as_deref()).join("\n");
+        program_code =
+            substitute_content_with(&lines, content.as_deref(), &construction.print_names)
+                .join("\n");
     }
     if construction.format.is_none() {
         let lines: Vec<String> = program_code.lines().map(str::to_string).collect();
-        program_code = substitute_content(&lines, content.as_deref()).join("\n");
+        program_code =
+            substitute_content_with(&lines, content.as_deref(), &construction.print_names)
+                .join("\n");
     }
     let mut steps = Vec::new();
     // The dependency declarations the program's imports cite come first.
@@ -3551,6 +3875,38 @@ mod tests {
             .expect("program step");
         assert!(command.contains("fn bob()"), "{command}");
         assert!(command.contains("println!(\"hello cats!\")"), "{command}");
+    }
+
+    #[test]
+    fn a_learned_output_call_takes_literal_content() {
+        let code = vec!["fmt.Println(s)".to_string()];
+        let names = std::collections::BTreeSet::from(["fmt.Println".to_string()]);
+        let result = substitute_content_with(&code, Some("hi"), &names);
+        assert_eq!(result, vec!["fmt.Println(\"hi\")".to_string()]);
+    }
+
+    #[test]
+    fn an_unlabelled_markup_block_spans_a_page_break() {
+        let pages = vec![
+            Page {
+                number: 75,
+                text: "3.5. Building a Form\n<form>\n<p><label>Search <input type=\"search\" name=\"query\"></label></p>\n53\n".to_string(),
+            },
+            Page {
+                number: 76,
+                text: "Figure 3-1. A blank search field.\n<p><button type=\"submit\">Submit</button></p>\n</form>\n".to_string(),
+            },
+        ];
+        let existing = listings(&pages);
+        let regions = markup_regions(&pages, &existing);
+        let form = regions
+            .iter()
+            .find(|listing| listing.example.code.join("\n").contains("<form>"))
+            .expect("form region");
+        let code = form.example.code.join("\n");
+        assert!(code.contains("</form>"), "{code}");
+        assert!(!code.contains("Figure"), "{code}");
+        assert!(!form.example.named);
     }
 
     #[test]
