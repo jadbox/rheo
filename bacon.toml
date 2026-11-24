@@ -1,0 +1,13 @@
+# bacon (https://dystroy.org/bacon/) watches the workspace and rebuilds on save.
+# `on_success` runs only after a successful build, so the service restarts with
+# a good binary.
+#
+#   paru -S bacon            # or: cargo install --locked bacon
+#   bacon serve              # watch + rebuild + restart on success
+#
+# `cargo serve` (see .cargo/config.toml) is the manual, dependency-free form.
+default_job = "serve"
+
+[jobs.serve]
+command = ["cargo", "build", "-p", "rheo-cli"]
+on_success = "cmd(./target/debug/rheo-llm serve restart --reader books)"

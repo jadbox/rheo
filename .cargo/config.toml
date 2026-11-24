@@ -1,0 +1,9 @@
+# `cargo serve` — rebuild the CLI (which embeds the service) and restart the
+# local service with the same flags.
+#
+# Cargo has no post-build hook: `build.rs` runs *before* the package compiles,
+# and `!` shell aliases are not supported (the `!` becomes part of the command
+# name). A subcommand alias that runs `cargo run … serve restart` is supported
+# and does exactly "build, then restart on success".
+[alias]
+serve = "run --quiet --bin rheo-llm -- serve restart --reader books"

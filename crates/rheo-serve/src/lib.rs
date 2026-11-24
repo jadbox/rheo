@@ -49,6 +49,7 @@ pub fn cli_command(args: &[String]) -> Result<ExitCode, String> {
 fn dispatch(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
         Some("start") => start(&args[1..], prefix),
+        Some("restart") => restart(&args[1..], prefix),
         Some("stop") => stop(&args[1..]),
         Some("status") => status(&args[1..]),
         Some("run") => run(&args[1..]),
@@ -65,10 +66,11 @@ fn dispatch(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
 fn print_help() {
     println!(
         "\
-Usage: rheo-serve <start|stop|status|run> [options]
-       rheo-llm serve <start|stop|status|run> [options]
+Usage: rheo-serve <start|restart|stop|status|run> [options]
+       rheo-llm serve <start|restart|stop|status|run> [options]
 
   start    start a background service
+  restart  stop the service, then start it again with the same flags
   stop     stop the service recorded for the bind address
   status   report whether it is running
   run      run in the foreground
@@ -416,6 +418,13 @@ fn stop(args: &[String]) -> Result<ExitCode, String> {
     let _ = fs::remove_file(&pid_file);
     println!("rheo-serve stopped pid={pid}");
     Ok(ExitCode::SUCCESS)
+}
+
+/// Stop the service at the bind address (a no-op when it is not running), then
+/// start it again with the same flags. A rebuild hook calls this.
+fn restart(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
+    let _ = stop(args)?;
+    start(args, prefix)
 }
 
 fn status(args: &[String]) -> Result<ExitCode, String> {
