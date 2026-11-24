@@ -12,6 +12,11 @@ The how-to content fallback requires every non-stopword query term to occur in
 one **12-token window** of a prose sentence. Exact quoted matching and
 article-flexible phrase matching are unchanged.
 
+Trailing context after `in`, `on`, `under`, `using`, or `with` is removed as a
+fallback core phrase. If the core rather than the full phrase matches, the reply
+says so: `using attested core ...; the requested context is not in the
+document`. The user's values are substitutions, not attested facts.
+
 A how-to hit is also a **section**, not one sentence. The matched sentence is
 expanded by a bounded line window. When the next page continues the entry
 (`Attributes`, `Usage`, `Example`, …), its `Example` block becomes a separate
@@ -27,7 +32,7 @@ definition page.
 
 | check | result |
 |---|---|
-| `tests/query.rs::how_to_rejects_scattered_attribute_noise` | p1 attribute block rejected; p2 definition and p3 `Example` retained |
+| `tests/query.rs::how_to_rejects_scattered_attribute_noise` | p1 attribute block rejected; p2 definition and p3 `Example` retained; trailing `cat, dog, fish` context noted |
 | existing how-to gold | create/redirect/quoted/scope cases unchanged |
 | `cargo test --workspace` | 126 suites, 0 failures |
 | strict gate | exit 0 |
@@ -46,6 +51,7 @@ Defines an unordered list ..."
         ...
       </ul>"
 note: passages, not a procedure
+note: using attested core `make a bullet list`; the requested context is not in the document
 ```
 
 **Falsifier:** a scattered attribute block or an unrelated page is returned as a

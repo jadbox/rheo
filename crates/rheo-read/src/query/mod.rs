@@ -1517,11 +1517,16 @@ fn how_to(
     let mut reply = Reply::new(
         question,
         Verdict::Passages {
-            term: matched_term,
+            term: matched_term.clone(),
             rows,
         },
     );
     reply.notes.push("passages, not a procedure".to_string());
+    if !full.is_empty() && full != matched_term {
+        reply.notes.push(format!(
+            "using attested core `{matched_term}`; the requested context is not in the document"
+        ));
+    }
     for quote in unattested_quotes {
         reply
             .notes
@@ -1601,14 +1606,11 @@ fn remove_quote_tokens(tokens: &mut Vec<String>, quote_tokens: &[String]) {
 /// Strip a trailing bare context phrase (`in bash`, `on linux`, `using git`)
 /// when at least two tokens remain and no article follows the preposition.
 fn strip_trailing_context(tokens: &[String]) -> Option<String> {
-    if tokens.len() >= 4
-        && matches!(
-            tokens[tokens.len() - 2].as_str(),
-            "in" | "on" | "under" | "using"
-        )
-        && !matches!(tokens[tokens.len() - 1].as_str(), "a" | "an" | "the")
-    {
-        return Some(tokens[..tokens.len() - 2].join(" "));
+    const CONTEXT: &[&str] = &["in", "on", "under", "using", "with"];
+    for (index, token) in tokens.iter().enumerate().skip(2) {
+        if CONTEXT.contains(&token.as_str()) && index + 1 < tokens.len() {
+            return Some(tokens[..index].join(" "));
+        }
     }
     None
 }

@@ -54,6 +54,8 @@ its authenticity is closed (`0084`): every answer row has a proof;
       definition and p3 `Example` retained.
 - [x] How-to rows expand to a bounded section; a next-page `Example` block is
       its own cited row.
+- [x] Trailing `in/on/under/using/with` context falls back to the core phrase;
+      the reply notes that the requested context is not attested.
 - [x] 126 workspace suites; strict gate; clippy clean.
 
 **Falsifier:** a scattered attribute block is returned as a how-to passage while

@@ -1033,7 +1033,7 @@ fn how_to_rejects_scattered_attribute_noise() {
     let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
     let graph = graph::build(text, &index, &wordnet);
     let rendered = query::reply_with_text(
-        "How do I make a bullet list in html?",
+        "How do I make a bullet list in html with a list of cat, dog, fish?",
         &index,
         &graph,
         &wordnet,
@@ -1046,4 +1046,8 @@ fn how_to_rejects_scattered_attribute_noise() {
     assert!(rendered.contains("p3"), "{rendered}");
     assert!(rendered.contains("<li>"), "{rendered}");
     assert!(!rendered.contains("p1"), "{rendered}");
+    assert!(
+        rendered.contains("using attested core `make a bullet list`"),
+        "{rendered}"
+    );
 }
