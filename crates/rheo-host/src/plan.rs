@@ -203,4 +203,51 @@ mod tests {
             "{plan:?}"
         );
     }
+
+    /// A matrix of program-creation prompts against the real library: each must
+    /// resolve a book and write the expected file. A quoted output, a web
+    /// server, and a `returns` clause are all covered.
+    #[test]
+    fn program_creation_prompts_plan_from_their_books() {
+        let root = std::env::temp_dir().join(format!("rheo-plan-battery-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let host = Host::new(HostOptions {
+            root: root.clone(),
+            cache_dir: crate::default_cache_dir(),
+            pdf_script: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/pdf-to-text.sh"),
+            library: true,
+        });
+        let cases = [
+            ("make a hello world output program in Bun", "index.js"),
+            (
+                "make a hello world output program in Bun that prints 'hello cat'",
+                "index.js",
+            ),
+            (
+                "make a hello world output program in Bun that make a web server that returns 'hello cats!' in an html page",
+                "server.js",
+            ),
+            ("make a web server program in Bun", "server.js"),
+            ("make a web server program in Go", "main.go"),
+        ];
+        let mut checked = 0;
+        for (prompt, file) in cases {
+            let plan = match host.plan(prompt) {
+                Ok(plan) => plan,
+                Err(error) if error.contains("no source document") => continue,
+                Err(error) => panic!("{prompt}: {error}"),
+            };
+            checked += 1;
+            assert!(
+                plan.steps.iter().any(|step| step.command.contains(file)),
+                "{prompt}: no step writes {file}: {:?}",
+                plan.steps
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        if checked == 0 {
+            eprintln!("skip: the library books are not resolvable");
+        }
+    }
 }

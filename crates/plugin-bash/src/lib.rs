@@ -336,16 +336,13 @@ pub fn needs_evidence(prompt: &str) -> bool {
     if !code_request(&lower) {
         return false;
     }
-    // A code request with an output clause ("that prints 'hello cat'") still
-    // cites a book: the quotes are the program's output, not a literal file
-    // body. Without this, quoting the requested output drops the basis
-    // document and the request is refused.
-    if split_output_clause(prompt).1.is_some() {
-        return true;
-    }
-    // A literal file body or a named file is handled by `strip_file_clause`.
-    !lower.contains('"')
-        && !lower.contains('\'')
+    // A literal file body or an explicit file name is handled by
+    // `strip_file_clause`, not the code-example path. Anything else — including
+    // a quoted output ("that returns 'hello cats!'") — still cites a book; the
+    // quotes are the program's output, not a literal file body.
+    !lower.contains(" with the text ")
+        && !lower.contains(" with the content ")
+        && !lower.contains(" containing ")
         && !lower.contains(" named ")
         && !lower.contains(" called ")
 }
@@ -357,28 +354,54 @@ fn split_output_clause(prompt: &str) -> (String, Option<String>) {
     for marker in [
         " that says ",
         " that prints ",
+        " that outputs ",
+        " that returns ",
         " which says ",
         " which prints ",
+        " which outputs ",
+        " which returns ",
         " saying ",
         " to print ",
+        " to output ",
+        " to return ",
         " prints ",
         " says ",
         " outputs ",
+        " returns ",
     ] {
         if let Some(position) = lower.find(marker) {
             let program = prompt[..position].to_string();
-            let output = prompt[position + marker.len()..]
+            let tail = prompt[position + marker.len()..]
                 .trim()
                 .trim_end_matches(['?', '.', '!'])
-                .trim()
-                .trim_matches(['"', '\''])
                 .trim();
+            // Prefer the explicit quoted output ("that prints 'hello cat'");
+            // otherwise the tail is the output.
+            let output = first_quoted(tail).unwrap_or_else(|| tail.to_string());
             if !output.is_empty() {
-                return (program, Some(output.to_string()));
+                return (program, Some(output));
             }
         }
     }
     (prompt.to_string(), None)
+}
+
+/// The first quoted span in `text`, quotes stripped.
+fn first_quoted(text: &str) -> Option<String> {
+    let mut quote = None;
+    let mut start = 0;
+    for (index, ch) in text.char_indices() {
+        match quote {
+            Some(open) if ch == open => return Some(text[start..index].to_string()),
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                start = index + ch.len_utf8();
+            }
+            None => {}
+        }
+    }
+    None
 }
 
 fn is_print_line(line: &str) -> bool {
@@ -602,6 +625,8 @@ fn is_path_token(token: &str) -> bool {
     if token.is_empty()
         || token.contains('(')
         || token.contains('=')
+        || token.contains('"')
+        || token.contains('\'')
         || token.starts_with('-')
     {
         return false;
@@ -609,10 +634,18 @@ fn is_path_token(token: &str) -> bool {
     if token.contains('/') {
         return true;
     }
+    // A bare filename has exactly one dot and a short lowercase extension.
+    // This rejects a section number (`2.2.4`) and a dotted identifier
+    // (`io.Writer`), which are not files.
+    if token.matches('.').count() != 1 {
+        return false;
+    }
     token.rfind('.').is_some_and(|dot| {
         let extension = &token[dot + 1..];
         (1..=8).contains(&extension.len())
-            && extension.chars().all(|c| c.is_ascii_alphanumeric())
+            && extension
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
     })
 }
 
@@ -690,8 +723,14 @@ fn file_from_command(command: &str) -> Option<String> {
     command
         .split_whitespace()
         .map(|token| token.trim_matches(|c: char| matches!(c, ',' | ':' | ';')))
-        .find(|token| (token.contains('.') && !token.contains('/')) || token.starts_with("./"))
-        .map(str::to_string)
+        .find_map(|token| {
+            if token.starts_with('-') {
+                return None;
+            }
+            // The file a command names may be a path: take the basename.
+            let name = token.rsplit('/').next().unwrap_or(token);
+            (name.contains('.') && !name.starts_with('.')).then(|| name.to_string())
+        })
 }
 
 fn plan_code_example(
@@ -1942,7 +1981,11 @@ mod tests {
         assert!(needs_evidence(
             "make a hello world output program in Bun that prints 'hello cat'"
         ));
+        assert!(needs_evidence(
+            "make a hello world output program in Bun that make a web server that returns 'hello cats!' in an html page"
+        ));
         assert!(needs_evidence("make a hello world program that says \"hi\""));
+        assert!(needs_evidence("make a web server program in Go"));
         // A literal file body or a quoted program body is handled elsewhere.
         assert!(!needs_evidence(
             "create a file named test.txt with the text 'hello'"
@@ -1950,5 +1993,37 @@ mod tests {
         assert!(!needs_evidence(
             "make a rust function 'fn main() {}' in src/main.rs"
         ));
+    }
+
+    #[test]
+    fn a_returns_clause_yields_the_quoted_output() {
+        let (program, output) = split_output_clause(
+            "make a web server program in Bun that returns 'hello cats!' in an html page",
+        );
+        assert_eq!(output.as_deref(), Some("hello cats!"));
+        assert!(program.contains("web server program"), "{program}");
+    }
+
+    #[test]
+    fn a_command_path_yields_its_basename() {
+        assert_eq!(
+            file_from_command("go run src/gopl.io/ch1/server1/main.go &").as_deref(),
+            Some("main.go")
+        );
+        assert_eq!(
+            file_from_command("bun index.js").as_deref(),
+            Some("index.js")
+        );
+        assert_eq!(file_from_command("./helloworld"), None);
+    }
+
+    #[test]
+    fn section_numbers_and_dotted_identifiers_are_not_filenames() {
+        assert!(!is_path_token("2.2.4"));
+        assert!(!is_path_token("io.Writer"));
+        assert!(!is_path_token("\"net/http\""));
+        assert!(is_path_token("main.go"));
+        assert!(is_path_token("index.ts"));
+        assert!(is_path_token("gopl.io/ch1/helloworld"));
     }
 }
