@@ -466,6 +466,24 @@ A language named as an adjective (`a rust program`) is not an artifact word;
 the document resolves the phrase or the request falls back to the book's first
 listing.
 
+**Behavior refines a generic deliverable.** `a program` has no artifact word
+after the stop list, so the relative clause carries the selection: `that reads a
+file`, `that uses a HashMap`, `that parses command line arguments`. Artifact
+words weigh three times a behavior word; within the behavior the rarer word
+weighs more (a `hashmap` is specific, a `count` is not), and a runnable listing
+wins a tie over a manifest. The clause is not a second selector with its own
+kind: it only refines a deliverable the book already attests.
+
+**A listing is code, not prose.** A listing label is a caption — a short line
+whose `called`/`named` cue is near the start, with a short file suffix — not a
+sentence in a paragraph. A bare path is a file only if it has a dotted last
+segment or a nested path; an absolute path is not a writable artifact. The first
+lines must carry code's own punctuation (a call, assignment, block, expansion,
+or tag), so a prose paragraph that follows a filename in a tree is skipped. This
+guard turned a false shell script into an honest refusal and kept the HTML
+cookbook's URLs from becoming filenames. rheo names no language: the signals are
+caption shape, path shape, and code punctuation.
+
 The composition is a controlled recursion: a component's phrase may itself name
 another construction (a part the program defines), or a dependency the book adds
 before the program runs. Those are the next stratum — resolved and composed by

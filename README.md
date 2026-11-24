@@ -57,6 +57,11 @@ explicit lexicon.
   re-derives the facts, so a resealed role swap fails.
 - **Unknown abstains.** No attested fact is `unknown` — never a zero, never a
   guess, always with a hint at what the ledger does hold.
+- **A text answer declares its provenance.** Constructed prose may be checked by
+  the writing book; an observed quote is never rewritten. `serve --plain`
+  disables the check; JSON never runs it.
+- **Hard prompts are data.** A 31-case bank tests code construction, form
+  retrieval, and the answer surface: `scripts/prompt-bank.sh`.
 
 ## Quick start
 
@@ -529,7 +534,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **620 tests across 136 test binaries**, all
+Every gate is measured. The suite is **658 tests across 136 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
@@ -548,6 +553,70 @@ predicate, and field rules ([`0093`](./docs/decisions/0093-definition-sentence-b
 gate run uses the strict form. The corpus, the tiers, and each gold are in
 [`docs/testing.md`](./docs/testing.md); the recorded numbers are in
 [`tasks.md`](./tasks.md).
+
+## The prompt bank and the oracle
+
+The hard cases are data, not prose in a test file:
+
+```bash
+rheo-llm serve start
+scripts/prompt-bank.sh
+# 31 cases: 0 failed, 5 known gaps, 5 gaps fixed
+```
+
+- [`docs/prompt-bank.tsv`](./docs/prompt-bank.tsv) — each prompt with its
+  expectation and status. `pass` rows are commitments; `probe` rows are the
+  known-hard cases and report `GAP` or `FIXED` without failing the run.
+- [`docs/prompt-bank.md`](./docs/prompt-bank.md) — the laws under test, the
+  fixes, and the measured gaps.
+- `scripts/prompt-bank.sh` — the runner. It talks to the live service, so it
+  tests the same path a user does.
+
+### Three things grow, separately
+
+| Layer | Grows by | Example |
+|---|---|---|
+| Sources | adding a book to the library | a new story collection |
+| Signals | adding one predicate to the oracle | “a filename label is a short caption, not a sentence” |
+| Cases | adding a prompt and its expected class | `make a program in Rust that reads a file` |
+
+The book is the data. The signal is the reusable lens. The case is the test that
+says whether the lens read the book correctly.
+
+**A signal, concretely.** `make a shell script that loops over files` once
+produced a shell script made of prose. The bash book contains the sentence
+“Further assume that a file exists called `.hist537` in user alice's home
+directory…”. The old oracle saw `called`, took `.hist537`, and treated the
+paragraph as code. The signal added: *a `called`/`named` caption must be near
+the start of a short line, and a file suffix is short; a sentence in the middle
+of a paragraph is prose.* One predicate. No page-specific patch. On the rerun,
+the shell prompt refuses honestly, and the Bun caption “Create a new TypeScript
+file named `index.ts`” parses correctly — the same signal helps two books.
+
+**The bank grows by evidence.** Add a prompt with the result you are willing to
+defend. If it fails, the failure names the missing distinction. Add that
+distinction once; re-run; every source benefits. A failure that needs a new book
+adds a source, not a signal. The two are never confused.
+
+### Why the form oracle is offline
+
+Form retrieval (`tell me a Rumi poem`) is a pure function of one source: parse
+the cue, check the source's own name attests the form, read its table of
+contents, select the instance the subject names. No daemon, no state between
+requests; median **927 ms** for the 1.2 MB Rumi book. A live process is reserved
+for rust-analyzer, the one oracle that must follow an external, changing
+workspace ([`0136`](./docs/decisions/0136-form-oracle-offline.md)). If the form
+oracle grows, build a content-addressed sidecar at `add`/`ledger` time — still
+offline, still derived from the source, never a frozen copy.
+
+### The answer surface
+
+A text answer declares its provenance. A *constructed* answer (a plan's prose, a
+refusal, an improvement) may be checked against the writing book's attested
+rules; an *observed* answer (a retrieved story, a reader passage, a tool result)
+is evidence and passes byte for byte. `serve --plain` disables the check.
+`--json` and a `respond in json` directive never reflect; a plan returns its
+structured steps, and any other text answer is wrapped as `{"answer": "..."}`.
 
 ## Local development
 
