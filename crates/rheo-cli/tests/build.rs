@@ -231,6 +231,37 @@ fn overwrite_preview_shows_removed_lines() {
 }
 
 #[test]
+fn a_rust_function_refuses_to_overwrite_an_existing_file() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("build-guard-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("guard src");
+    let existing = "fn main() { println!(\"hi\"); }\n";
+    fs::write(dir.join("src/main.rs"), existing).expect("existing main");
+
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "make a rust function named health_body that returns a string that contains an html list with items ok in src/main.rs",
+            "--yes",
+            "--no-verify",
+            "--root",
+        ])
+        .arg(&dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("guard build");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stdout}{stderr}");
+    assert!(stderr.contains("already has content"), "{stdout}{stderr}");
+    let main = fs::read_to_string(dir.join("src/main.rs")).expect("main");
+    assert_eq!(main, existing, "main.rs must be unchanged");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rewrites_ordinary_phrasing() {
     let dir = root()
         .join("tmpagent")

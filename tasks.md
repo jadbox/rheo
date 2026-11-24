@@ -120,20 +120,32 @@ web server with endpoints under `tmpagent/rust`?
 **Law:** the agent plans, the LSP edits, the build verifies. The book in the
 global library is the source; the code is constructed, not observed.
 
-- [ ] Use the Rust/HTML book in the global library to answer the how-to
-      question; record the cited pages/quotes.
-- [ ] Create `tmpagent/rust` as a dependency-free Rust HTTP server (`std::net`),
-      with `/`, `/health`, and `/echo` endpoints returning HTML/JSON.
-- [ ] Run `cargo check`, start the server on loopback, and `curl` every
-      endpoint; assert status, content type, and body.
-- [ ] Exercise the agent/build/LSP path on the project: create/edit a function,
-      format, and verify. Record any failure and fix it.
-- [ ] Add a regression test for every failure found; keep the server runnable.
-- [ ] Document the limits: loopback only, no dependencies, no TLS.
+- [x] Use the Rust book in the global library: `rust_book.pdf.txt` p595 “Web
+      Server … listen for TCP connections … parse HTTP requests … create a
+      proper HTTP response”; p597 “The standard library offers a `std::net`
+      module … listen at the local address 127.0.0.1:7878 for incoming TCP
+      streams.”
+- [x] Create `tmpagent/rust` as a dependency-free Rust HTTP server (`std::net`),
+      with `/`, `/health`, `/list`, and `/echo?message=` endpoints returning
+      HTML/JSON.
+- [x] `cargo check` clean; `test.sh` starts it on loopback `:18080` and `curl`s
+      every endpoint, asserting status, body, and content type; prints
+      `web server: ok`.
+- [x] Exercise the agent/build/LSP path: the build plugin once overwrote
+      `src/main.rs` with a single constructed function, destroying the entry
+      point. Fix: a `Rust::Function` is a fragment, so writing it over an
+      existing non-empty file now refuses. The LSP `create` parser also accepts
+      `named`/`called` names.
+- [x] Regression test for the overwrite: `a_rust_function_refuses_to_overwrite_an_existing_file`
+      asserts the refusal and that `main.rs` is unchanged.
+- [x] Document limits: loopback only, no dependencies, no TLS, no thread pool.
 
 **Gate:** `cargo check` is clean; every endpoint returns the expected status and
-body; a second run is idempotent; the agent/LSP path leaves the project
-compiling.
+body (`web server: ok`); a second run is idempotent; the agent/LSP path leaves the
+project compiling.
+
+**Measured:** `test.sh` → `web server: ok`; `cargo test -p rheo-cli --test build`
+5 tests pass including the overwrite guard; the full workspace stays green.
 
 **Falsifier:** the server works only by hand; an endpoint returns the wrong
 content type; the agent edit leaves the project broken; a test depends on a
@@ -141,9 +153,11 @@ network package.
 
 ## Order
 
-A is complete. A2 is the temporal/contrast extension: a data-driven temporal
-profile, not a death branch. Then B: the coding exercise uses the reader for
-how-to evidence and exercises the agent, build, and LSP on a real project.
+A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency
+engine (temporal, status, contrast) without a per-event branch. B is complete:
+the coding exercise is a dependency-free Rust web server, with the one real
+failure — a constructed function overwriting `main.rs` — guarded and regression
+tested.
 
 ## Guardrails
 

@@ -516,6 +516,23 @@ impl ClausePlanner for BuildPlanner<'_> {
                     None => format!("build {}", path.display()),
                 };
                 let previous = previous_content(self.ctx.root, &path);
+                // A constructed Rust artifact is a fragment (one function), not
+                // a whole file: writing it over an existing file would destroy
+                // that file. Refuse rather than overwrite; the LSP edits in
+                // place instead.
+                if matches!(
+                    build.artifact,
+                    rheo_build::Artifact::Rust(rheo_build::Rust::Function { .. })
+                ) && matches!(
+                    &previous,
+                    Some(plugin_api::Previous::Text(text)) if !text.trim().is_empty()
+                ) {
+                    return Claim::Refuse(format!(
+                        "{} already has content; a constructed function is a fragment, not a whole file. Write it to a new file, or edit {} with the LSP",
+                        path.display(),
+                        path.display()
+                    ));
+                }
                 Box::new(plugin_api::WriteStep {
                     title,
                     needs_verification: matches!(build.artifact, rheo_build::Artifact::Rust(_)),
