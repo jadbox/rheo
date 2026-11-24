@@ -455,6 +455,7 @@ dependencies = [
  "rheo-library",
  "rheo-reason",
  "rheo-serve",
+ "serde_json",
 ]
 
 [[package]]
