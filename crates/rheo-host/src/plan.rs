@@ -155,10 +155,7 @@ fn parse_pages(text: &str) -> Vec<plugin_bash::Page> {
             .collect::<Vec<_>>()
             .join("\n");
         if !body.trim().is_empty() {
-            pages.push(plugin_bash::Page {
-                number,
-                text: body,
-            });
+            pages.push(plugin_bash::Page { number, text: body });
             next = number + 1;
         }
     }

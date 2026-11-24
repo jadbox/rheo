@@ -240,6 +240,11 @@ pub fn starts_action(fragment: &str) -> bool {
     VERBS.contains(&word.as_str())
 }
 
+/// A source-file listing observed in a document: its file, its code body, and
+/// the commands the document shows for running it. rheo knows no language and
+/// no file-extension list: the file, the code, and the commands all come from
+/// the document, and a command is accepted only when its first word is a real
+/// executable on `PATH`.
 #[derive(Debug, Clone)]
 struct CodeExample {
     file: String,
@@ -404,34 +409,25 @@ fn first_quoted(text: &str) -> Option<String> {
     None
 }
 
-/// The output format a request names ("html page", "json"). None otherwise.
-fn output_format(prompt: &str) -> Option<&'static str> {
+/// The output format a request names: a trailing `in a <phrase>` / `in an
+/// <phrase>` / `as a <phrase>` / `as an <phrase>`. The article is what sets a
+/// format apart from a domain (`in Rust` names the book, not a format). rheo
+/// knows no format names; it returns the phrase for the host to resolve
+/// against the library.
+pub fn format_clause(prompt: &str) -> Option<String> {
     let lower = prompt.to_ascii_lowercase();
-    if lower.contains("html page")
-        || lower.contains("html document")
-        || lower.contains(" as html")
-        || lower.contains(" html page")
-    {
-        Some("html")
-    } else if lower.contains(" as json") || lower.contains(" json response") {
-        Some("json")
-    } else {
-        None
+    for cue in [" in an ", " in a ", " as an ", " as a "] {
+        if let Some(position) = lower.rfind(cue) {
+            let phrase = prompt[position + cue.len()..]
+                .trim()
+                .trim_end_matches(['.', '?', '!'])
+                .trim();
+            if !phrase.is_empty() && phrase.split_whitespace().count() <= 4 {
+                return Some(phrase.to_string());
+            }
+        }
     }
-}
-
-/// The canonical minimal HTML document displaying `text`: one line, so it fits
-/// inside a string literal without language-specific newline escapes. This is
-/// form, not a language hack — the skeleton every HTML reference teaches; a
-/// later step reads the page structure from the HTML book itself.
-fn html_document(text: &str) -> String {
-    let escaped = text
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    format!(
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{escaped}</title></head><body><p>{escaped}</p></body></html>"
-    )
+    None
 }
 
 fn is_print_line(line: &str) -> bool {
@@ -494,28 +490,84 @@ fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
     result
 }
 
-/// A source-file listing observed in a document: its file, its code body, and
-/// the commands the document shows for running it. rheo knows no language and
-/// no file-extension list: the file, the code, and the commands all come from
-/// the document, and a command is accepted only when its first word is a real
-/// executable on `PATH`.
-fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
-    let (program, output) = split_output_clause(prompt);
-    // A requested format composes the output: "... returns 'hello cats!' in an
-    // html page" wraps the text in a page, so the example emits HTML, not bare
-    // text.
-    let output = output.map(|text| match output_format(prompt) {
-        Some("html") => html_document(&text),
-        _ => text,
-    });
+/// A resolved artifact of a construction request: a listing to write and the
+/// content to substitute into its output slot (a print literal for code, a text
+/// node for a template).
+struct Artifact {
+    listing: CodeExample,
+    content: Option<String>,
+}
+
+/// Resolve a construction request into the listings that compose it. A request
+/// is a conjunction of artifacts: the program ("web server") and, when a format
+/// clause names one ("in an html page"), the template the output is cast into.
+/// rheo knows no format names; both artifacts resolve by the same law — match
+/// content words against a listing — and they link by reference: the program is
+/// the listing that cites the template's file.
+fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Vec<Artifact>> {
+    let (program, content) = split_output_clause(prompt);
     // The request may carry a modifier ("hello world output program") and a
     // head construction ("makes a web server"). The head is the last `make a X`
     // phrase; target it, so `hello world` does not outvote `web server`.
     let target = artifact_phrase(&program).unwrap_or_else(|| program.clone());
-    let tokens = code_tokens(&target);
-    if tokens.is_empty() {
+    let program_tokens = code_tokens(&target);
+    if program_tokens.is_empty() {
         return None;
     }
+    // The template is a markup listing, identified by its own content rather
+    // than a caption, so the code body is scored without the heading.
+    let format_listing: Option<CodeExample> = format_clause(prompt).and_then(|phrase| {
+        let tokens = code_tokens(&phrase);
+        (!tokens.is_empty())
+            .then(|| scan_listings(&tokens, pages, |example| is_markup(&example.code), false))
+            .flatten()
+    });
+    // The program is the listing that produces the request. With a template, it
+    // is the one that cites the template's file (the server that reads it), not
+    // the first echo; when no listing cites the template, fall back to a single
+    // component and degrade gracefully.
+    let (program_listing, format_listing) = match format_listing {
+        Some(format) => match scan_listings(
+            &program_tokens,
+            pages,
+            |example| references_file(&example.code, &format.file),
+            true,
+        ) {
+            Some(program) => (program, Some(format)),
+            None => (scan_listings(&program_tokens, pages, |_| true, true)?, None),
+        },
+        None => (scan_listings(&program_tokens, pages, |_| true, true)?, None),
+    };
+    let mut components = vec![Artifact {
+        listing: program_listing,
+        // With a template, the content flows to the template; the program is
+        // written verbatim so it keeps citing the template's file.
+        content: if format_listing.is_some() {
+            None
+        } else {
+            content.clone()
+        },
+    }];
+    if let Some(format) = format_listing {
+        components.push(Artifact {
+            listing: format,
+            content,
+        });
+    }
+    Some(components)
+}
+
+/// Scan a document for listings, score each against `tokens`, and return the
+/// best-scoring one that `keep` accepts. With `score_heading`, a listing's
+/// section heading — the document's own label for a program — joins the score;
+/// without it, only the code body counts, which is how a template is matched
+/// (by its content, not its caption). Code words weigh double.
+fn scan_listings(
+    tokens: &[String],
+    pages: &[Page],
+    keep: impl Fn(&CodeExample) -> bool,
+    score_heading: bool,
+) -> Option<CodeExample> {
     // One flat stream of `(page, line)` so a listing's run commands may sit on
     // a later page than its code.
     let lines: Vec<(usize, &str)> = pages
@@ -575,16 +627,10 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
             index += 1;
             continue;
         }
-        // Score the code body itself, not the surrounding prose: an unrelated
-        // manifest must not win because the chapter mentions the same words.
-        // One shared content word is enough once the book is resolved by its
-        // domain token (`Go`, `Bun`); the max score still picks the best.
-        // Score the code body and the listing's section heading. The heading is
-        // the document's own label for the listing ("Building a Web Server"),
-        // so it matches the requested artifact even when the code uses a
-        // lower-level word (`TcpListener`). Code words weigh double.
         let code_words = words(&code.join(" "));
-        let heading_words = nearest_heading(&lines, index).map(words).unwrap_or_default();
+        let heading_words = nearest_heading(&lines, index)
+            .map(words)
+            .unwrap_or_default();
         let code_score = tokens
             .iter()
             .filter(|token| code_words.contains(*token))
@@ -593,12 +639,15 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
             .iter()
             .filter(|token| heading_words.contains(*token))
             .count();
-        let score = code_score * 2 + heading_score;
+        let score = if score_heading {
+            code_score * 2 + heading_score
+        } else {
+            code_score
+        };
         if score == 0 {
             index += 1;
             continue;
         }
-        let code = substitute_output(&code, output.as_deref());
         let name = file_name(&label);
         let stem = file_stem(&label);
         // Run commands follow the listing and name its program (by the file's
@@ -630,6 +679,10 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
             page: lines[index].0,
             quote: trimmed.to_string(),
         };
+        if !keep(&example) {
+            index += 1;
+            continue;
+        }
         if best
             .as_ref()
             .is_none_or(|(best_score, _)| score > *best_score)
@@ -639,6 +692,87 @@ fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
         index += 1;
     }
     best.map(|(_, example)| example)
+}
+
+/// Whether a listing's code is a markup template: most non-blank lines carry an
+/// angle-bracket tag (`<`…`>`). rheo knows no markup dialect; the bracket shape
+/// is the one signal shared by every markup format, and it is what sets a
+/// template apart from program code.
+fn is_markup(code: &[String]) -> bool {
+    let lines: Vec<&str> = code
+        .iter()
+        .map(String::as_str)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return false;
+    }
+    let tagged = lines
+        .iter()
+        .filter(|line| line.contains('<') && line.contains('>'))
+        .count();
+    tagged * 2 >= lines.len()
+}
+
+/// Whether a listing's code cites `file` by a quoted literal — a server that
+/// reads `hello.html`. rheo knows no I/O call; the signal is the file's name
+/// appearing as a string, the way `read_to_string("hello.html")` names it.
+fn references_file(code: &[String], file: &str) -> bool {
+    let name = file_name(file);
+    code.iter()
+        .any(|line| first_quoted(line).as_deref() == Some(name.as_str()))
+}
+
+/// Substitute `content` into a listing's output slot: a print literal for code,
+/// or a text node for a template. One law, two surfaces.
+fn substitute_content(code: &[String], content: Option<&str>) -> Vec<String> {
+    let Some(content) = content else {
+        return code.to_vec();
+    };
+    let with_print = substitute_output(code, Some(content));
+    if with_print.iter().zip(code).any(|(a, b)| a != b) {
+        return with_print;
+    }
+    substitute_text_nodes(code, content)
+}
+
+/// Replace each text node of a markup template with `content`. A text node is
+/// the run between a closing `>` and an opening `<`; rheo knows no markup
+/// dialect, and this bracket shape is shared by every one.
+fn substitute_text_nodes(code: &[String], content: &str) -> Vec<String> {
+    code.iter()
+        .map(|line| replace_text_nodes(line, content))
+        .collect()
+}
+
+fn replace_text_nodes(line: &str, content: &str) -> String {
+    let mut result = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(gt) = rest.find('>') {
+        let before = &rest[..=gt];
+        let after = &rest[gt + 1..];
+        match after.find('<') {
+            Some(lt) => {
+                let text = &after[..lt];
+                if text.trim().chars().any(char::is_alphabetic) {
+                    result.push_str(before);
+                    result.push_str(content);
+                    rest = &after[lt..];
+                } else {
+                    result.push_str(before);
+                    result.push_str(text);
+                    result.push('<');
+                    rest = &after[lt + 1..];
+                }
+            }
+            None => {
+                result.push_str(rest);
+                rest = "";
+            }
+        }
+    }
+    result.push_str(rest);
+    result
 }
 
 /// Content words of a text, used to score a listing by its code or heading.
@@ -706,10 +840,11 @@ fn section_heading(line: &str) -> bool {
         && number.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-/// The nearest section heading before `index`, within a bounded window.
+/// The nearest section heading before `index`. Numbered section headings
+/// partition a document, so the nearest preceding one is exactly the section
+/// that contains the listing — no window bound is needed, and none is correct.
 fn nearest_heading<'a>(lines: &[(usize, &'a str)], index: usize) -> Option<&'a str> {
-    let start = index.saturating_sub(80);
-    (start..index)
+    (0..index)
         .rev()
         .find(|j| section_heading(lines[*j].1))
         .map(|j| lines[j].1)
@@ -764,6 +899,8 @@ fn is_path_token(token: &str) -> bool {
         || token.contains('=')
         || token.contains('"')
         || token.contains('\'')
+        || token.contains('<')
+        || token.contains('>')
         || token.starts_with('-')
     {
         return false;
@@ -817,8 +954,7 @@ fn run_command(line: &str, name: &str, stem: &str) -> Option<String> {
     }
     // A sibling file with the same stem (`index.js` vs `index.ts`) is not this
     // listing; only the full name or a `./stem` binary run counts.
-    let mentions =
-        command.contains(name) || (first.starts_with("./") && command.contains(stem));
+    let mentions = command.contains(name) || (first.starts_with("./") && command.contains(stem));
     if mentions {
         Some(command.to_string())
     } else {
@@ -830,27 +966,73 @@ fn run_command(line: &str, name: &str, stem: &str) -> Option<String> {
 fn is_prose_word(word: &str) -> bool {
     matches!(
         word.to_ascii_lowercase().as_str(),
-        "the" | "a" | "an" | "that" | "which" | "this" | "these" | "those" | "has" | "have"
-            | "had" | "is" | "are" | "was" | "were" | "it" | "they" | "we" | "you" | "and"
-            | "or" | "of" | "to" | "in" | "on" | "for" | "with" | "by" | "as" | "if" | "then"
-            | "not" | "but"
+        "the"
+            | "a"
+            | "an"
+            | "that"
+            | "which"
+            | "this"
+            | "these"
+            | "those"
+            | "has"
+            | "have"
+            | "had"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "it"
+            | "they"
+            | "we"
+            | "you"
+            | "and"
+            | "or"
+            | "of"
+            | "to"
+            | "in"
+            | "on"
+            | "for"
+            | "with"
+            | "by"
+            | "as"
+            | "if"
+            | "then"
+            | "not"
+            | "but"
     )
 }
 
 /// A prose line that introduces a code block (`add the following code:`).
 fn code_intro(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
-    ["following code", "the code below", "this code", "add the code", "code as follows"]
-        .iter()
-        .any(|cue| lower.contains(cue))
+    [
+        "following code",
+        "the code below",
+        "this code",
+        "add the code",
+        "code as follows",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
 }
 
 /// A terminal/creation command shown before a code body (`touch index.ts`).
 fn is_shell_command(line: &str) -> bool {
     matches!(
         line.split_whitespace().next().unwrap_or(""),
-        "touch" | "mkdir" | "cd" | "cat" | "echo" | "cp" | "mv" | "rm" | "chmod" | "chown"
-            | "ls" | "curl" | "wget"
+        "touch"
+            | "mkdir"
+            | "cd"
+            | "cat"
+            | "echo"
+            | "cp"
+            | "mv"
+            | "rm"
+            | "chmod"
+            | "chown"
+            | "ls"
+            | "curl"
+            | "wget"
     )
 }
 
@@ -878,33 +1060,51 @@ fn plan_code_example(
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
 ) -> Option<Result<Vec<Step>, String>> {
-    let example = find_code_example(prompt, pages)?;
-    let rel = match safe_rel_path(&example.file, root, cwd) {
-        Ok(rel) => rel,
-        Err(error) => return Some(Err(error)),
-    };
+    let components = find_code_examples(prompt, pages)?;
+    let mut steps = Vec::new();
+    for component in components {
+        let code =
+            substitute_content(&component.listing.code, component.content.as_deref()).join("\n");
+        match write_steps(&code, &component.listing, root, cwd, last_file, last_cwd) {
+            Ok(more) => steps.extend(more),
+            Err(error) => return Some(Err(error)),
+        }
+    }
+    Some(Ok(steps))
+}
+
+/// Build the write-and-run steps for a listing whose code has already been
+/// substituted (plain output, or a composed format).
+fn write_steps(
+    code: &str,
+    example: &CodeExample,
+    root: &Path,
+    cwd: &Path,
+    last_file: &mut Option<PathBuf>,
+    last_cwd: &mut Option<PathBuf>,
+) -> Result<Vec<Step>, String> {
+    let rel = safe_rel_path(&example.file, root, cwd)?;
     let quoted = shell_quote(&rel.display().to_string());
-    let code = example.code.join("\n");
     let page = format!("p{}", example.page);
     *last_file = Some(rel.clone());
     *last_cwd = Some(cwd.to_path_buf());
     let mut steps = vec![Step {
         command: format!("cat > {quoted} <<'EOF'\n{code}\nEOF"),
-        basis: Some((page.clone(), example.quote)),
+        basis: Some((page.clone(), example.quote.clone())),
         checks: vec![Check::FileContains {
             path: rel,
-            text: Some(code),
+            text: Some(code.to_string()),
         }],
     }];
     // One command per step: a compile failure stops before `./main`.
-    for command in example.commands {
+    for command in &example.commands {
         steps.push(Step {
             command: command.clone(),
             basis: Some((page.clone(), format!("$ {command}"))),
             checks: Vec::new(),
         });
     }
-    Some(Ok(steps))
+    Ok(steps)
 }
 
 fn compile_clause(
@@ -2121,7 +2321,9 @@ mod tests {
         assert!(needs_evidence(
             "make a hello world output program in Bun that make a web server that returns 'hello cats!' in an html page"
         ));
-        assert!(needs_evidence("make a hello world program that says \"hi\""));
+        assert!(needs_evidence(
+            "make a hello world program that says \"hi\""
+        ));
         assert!(needs_evidence("make a web server program in Go"));
         // A literal file body or a quoted program body is handled elsewhere.
         assert!(!needs_evidence(
@@ -2180,7 +2382,9 @@ mod tests {
     #[test]
     fn a_section_heading_is_numbered() {
         assert!(section_heading("1.1. Hello, World"));
-        assert!(section_heading("20.1. Building a Single-Threaded Web Server"));
+        assert!(section_heading(
+            "20.1. Building a Single-Threaded Web Server"
+        ));
         assert!(section_heading("2.2.4 Running a Bun HTTP Server"));
         assert!(!section_heading("fmt.Println(\"hi\")"));
         assert!(!section_heading("package main"));
@@ -2197,16 +2401,19 @@ mod tests {
     }
 
     #[test]
-    fn an_html_format_wraps_the_output_in_a_page() {
+    fn the_format_clause_is_the_article_phrase_not_the_domain() {
         assert_eq!(
-            output_format("returns 'hello' in an html page"),
-            Some("html")
+            format_clause("returns 'hello' in an html page").as_deref(),
+            Some("html page")
         );
-        assert_eq!(output_format("returns 'hello'"), None);
-        let html = html_document("hello cats!");
-        assert!(html.starts_with("<!DOCTYPE html><html"), "{html}");
-        assert!(html.contains("<p>hello cats!</p>"), "{html}");
-        assert!(!html.contains('\n'), "single line fits a string literal");
+        assert_eq!(
+            format_clause("make a web server in Rust that returns 'hello cats!' in an html page")
+                .as_deref(),
+            Some("html page")
+        );
+        // `in Rust` names the book, not a format.
+        assert_eq!(format_clause("make a web server program in Rust"), None);
+        assert_eq!(format_clause("returns 'hello'"), None);
     }
 
     #[test]
@@ -2226,8 +2433,8 @@ mod tests {
 
         // A plain web server request targets the section titled "Web Server",
         // not the hello-world, and keeps the endpoint intact.
-        let steps = plan("make a web server program in Rust", &root, &pages, &help)
-            .expect("web server");
+        let steps =
+            plan("make a web server program in Rust", &root, &pages, &help).expect("web server");
         let command = &steps[0].command;
         assert!(
             command.contains("TcpListener::bind(\"127.0.0.1:7878\")"),
@@ -2245,8 +2452,74 @@ mod tests {
         .expect("compound");
         let command = &steps[0].command;
         assert!(command.contains("127.0.0.1:7878"), "{command}");
-        // The output composes the requested format: an HTML page, not bare text.
-        assert!(command.contains("<!DOCTYPE html>"), "{command}");
-        assert!(command.contains("<p>hello cats!</p>"), "{command}");
+        assert!(command.contains("println!(\"hello cats!\")"), "{command}");
+    }
+
+    #[test]
+    fn a_format_clause_composes_the_template_with_the_program() {
+        // Mirrors the Rust book's web-server chapter: an echo server, a markup
+        // template (`hello.html`), and the server that reads it.
+        let pages = vec![Page {
+            number: 1,
+            text: "20.1. Building a Single-Threaded Web Server\n\
+                   Filename: src/main.rs\n\n\
+                   use std::net::TcpListener;\n\
+                   fn main() {\n\
+                   let listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\n\
+                   for stream in listener.incoming() {\n\
+                   println!(\"Connection established!\");\n\
+                   }\n\
+                   }\n\
+                   $ cargo run\n\n\
+                   Filename: hello.html\n\n\
+                   <!DOCTYPE html>\n\
+                   <html lang=\"en\">\n\
+                   <head>\n\
+                   <title>Hello!</title>\n\
+                   </head>\n\
+                   <body>\n\
+                   <h1>Hello!</h1>\n\
+                   <p>Hi from Rust</p>\n\
+                   </body>\n\
+                   </html>\n\n\
+                   Filename: src/main.rs\n\n\
+                   use std::fs;\n\
+                   fn handle_connection(mut stream: std::net::TcpStream) {\n\
+                   let contents = fs::read_to_string(\"hello.html\").unwrap();\n\
+                   let length = contents.len();\n\
+                   let response = format!(\"HTTP/1.1 200 OK\\r\\nContent-Length: {length}\\r\\n\\r\\n{contents}\");\n\
+                   }\n"
+                .to_string(),
+        }];
+        let root = PathBuf::from("/tmp/rheo-format-test");
+        let help = |_: &str, _: &str| None;
+        let steps = plan(
+            "make a web server program in Rust that returns 'hello cats!' in an html page",
+            &root,
+            &pages,
+            &help,
+        )
+        .expect("composed");
+
+        // Two artifacts: the server (which reads the template) and the template
+        // itself (whose text nodes now carry the requested content).
+        assert_eq!(steps.len(), 2, "{steps:?}");
+        assert!(steps[0].command.contains("src/main.rs"), "{steps:?}");
+        assert!(
+            steps[0].command.contains("read_to_string(\"hello.html\")"),
+            "{}",
+            steps[0].command
+        );
+        assert!(steps[1].command.contains("hello.html"), "{steps:?}");
+        assert!(
+            steps[1].command.contains("<p>hello cats!</p>"),
+            "{}",
+            steps[1].command
+        );
+        assert!(
+            steps[1].command.contains("<title>hello cats!</title>"),
+            "{}",
+            steps[1].command
+        );
     }
 }

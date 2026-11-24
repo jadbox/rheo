@@ -33,7 +33,7 @@ and observes effects.
 | **State as an interval** | Change is not contradiction: `--as-of` decides the state; a later death does not contradict an earlier life. |
 | **Unknown abstains** | A well-formed question the ledger cannot settle is `Unknown`, with a hint at what it does hold — never a guess, never a zero. |
 | **One law, many projections** | The engine is the symbolic stratum (`Q = 0`); the geometric reading (`Q = g`) is justified and measured, not on the default path. |
-| **Corpus-driven code** | A construction request resolves its book from the library and replays the book's own code and commands; rheo names no language. |
+| **Corpus-driven code** | A construction request resolves its book from the library and replays the book's own code and commands; rheo names no language. A compound request composes artifacts — the program and the template it cites — not one replay. |
 
 ## 1. Purpose and boundary
 
@@ -444,6 +444,19 @@ a path token, a comment, or a prose cue; a failed request is a refusal, not an
 `unsupported action step`. The same rule set serves the CLI and the service
 (`Host::plan`), so a chat prompt and a shell prompt plan the same way.
 
+A construction request is a conjunction of artifacts, not one replay. A format
+clause (`in an <phrase>`, `as an <phrase>`; the article is what sets a format
+apart from a domain like `in Rust`) resolves a second artifact — a markup
+listing, recognized by the angle-bracket shape of its code, never by a format
+name. The two artifacts link by reference: the program is the listing that
+cites the template's file (`read_to_string("hello.html")`), so `make a web
+server ... in an html page` plans the server *and* the page, with the content
+substituted into the template's text nodes. rheo names no markup dialect and no
+language: the `<`…`>` bracket shape and the quoted filename citation are the two
+structural signals. The composition is a controlled recursion — a component's
+phrase may itself name another construction — left bounded at one level until a
+measured need for deeper nesting appears.
+
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
 residuals are supported: a roster admits `Bell` and the lowercase term
@@ -681,6 +694,7 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0132`](./decisions/0132-corpus-driven-code-development.md) | the book is the code lexicon |
 | [`0133`](./decisions/0133-language-neutral-lsp.md) | language-neutral LSP profiles |
 | [`0134`](./decisions/0134-serve-prose-reader.md) | the service's prose reader |
+| [`0135`](./decisions/0135-composed-construction.md) | a construction is a composition of artifacts |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work
