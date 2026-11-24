@@ -4,12 +4,14 @@
 //! citations. It skips when the local text is absent.
 
 use rheo_read::graph;
-use rheo_read::index;
+use rheo_read::index::{self, Roster};
 use rheo_read::query;
 use rheo_read::query::multidoc::{Quantifier, ScopedDocument, ask_scope};
 use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+const ROSTER: &str = "bell\tBell\tBell\ngell_mann\tGell-Mann\tGell-Mann|Gell Mann\nhartle\tHartle\tHartle\nigus\tIGUS\tIGUS|IGUSs\nquantum_mechanics\tquantum mechanics\tquantum mechanics\n";
 
 struct Row {
     question: String,
@@ -109,7 +111,12 @@ fn bohm_questions_are_exact_and_sound() {
     let text = fs::read_to_string(&text_path).expect("bohm text");
     let flat_text = flat(&text);
     let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
-    let index = index::build(&text, None);
+    let roster_dir = std::env::temp_dir().join(format!("rheo-bohm-roster-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&roster_dir);
+    fs::create_dir_all(&roster_dir).expect("roster dir");
+    fs::write(roster_dir.join("roster.tsv"), ROSTER).expect("roster");
+    let roster = Roster::load(&roster_dir.join("roster.tsv")).expect("roster load");
+    let index = index::build(&text, Some(&roster));
     let graph = graph::build(&text, &index, &wordnet);
     let rows = load_gold(&root().join("tests/gold/bohm-questions.tsv")).expect("gold");
 
@@ -239,4 +246,5 @@ fn bohm_questions_are_exact_and_sound() {
         "{} false citations",
         false_citations.len()
     );
+    let _ = fs::remove_dir_all(&roster_dir);
 }

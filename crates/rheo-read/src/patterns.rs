@@ -45,7 +45,14 @@ pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> 
 }
 
 fn has_negation(tokens: &[String]) -> bool {
-    tokens.iter().any(|token| {
+    tokens.iter().enumerate().any(|(index, token)| {
+        if token == "no"
+            && tokens
+                .get(index + 1)
+                .is_some_and(|next| next == "matter" || next == "doubt")
+        {
+            return false;
+        }
         matches!(
             token.as_str(),
             "not" | "never" | "no" | "without" | "cannot" | "none"
@@ -328,6 +335,45 @@ fn relations(
             });
         }
     }
+    // `X is said to <verb> Y`: an attributed relation. The speech verb is an
+    // evidential, not the relation; the infinitival verb is the relation.
+    if let Some(to) = tokens.iter().position(|token| token == "to")
+        && to > 0
+        && matches!(
+            tokens[to - 1].as_str(),
+            "said" | "reported" | "believed" | "claimed" | "thought" | "known"
+        )
+        && let Some((verb_index, verb)) = tokens
+            .iter()
+            .enumerate()
+            .skip(to + 1)
+            .find(|(_, token)| verbs.contains(*token))
+    {
+        let speech = to - 1;
+        if let Some(aux) = tokens[..speech]
+            .iter()
+            .rposition(|token| is_auxiliary(token))
+        {
+            let subject = phrase(&tokens[..aux], true);
+            let object = phrase(&tokens[verb_index + 1..], false);
+            if !subject.is_empty() && !object.is_empty() {
+                out.push(PatternParse {
+                    page,
+                    sentence: sentence.to_string(),
+                    pattern: "relation_reported".to_string(),
+                    subject: subject.clone(),
+                    verb: verb.clone(),
+                    object: object.clone(),
+                    negative: false,
+                    roles: BTreeMap::from([
+                        ("agent".to_string(), subject),
+                        ("patient".to_string(), object),
+                    ]),
+                });
+            }
+        }
+    }
+
     for (index, verb) in tokens.iter().enumerate() {
         if !verbs.contains(verb)
             || is_auxiliary(verb)

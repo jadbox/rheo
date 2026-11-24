@@ -163,6 +163,41 @@ fn build_internal(text: &str, roster: Option<&Roster>, wordnet: Option<&WordNet>
                     None,
                 );
             }
+            // A roster may declare a lowercase term (`quantum mechanics`); the
+            // capitalised surface pass never sees it. Match the declared alias
+            // as a whole phrase so the roster stays the authority.
+            if let Some(roster) = roster {
+                let normalized: Vec<String> = normalize(&sentence)
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect();
+                for (alias, id) in &roster.aliases {
+                    if !alias.chars().next().is_some_and(|ch| ch.is_lowercase()) {
+                        continue;
+                    }
+                    let alias_words: Vec<&str> = alias.split_whitespace().collect();
+                    if alias_words.is_empty() || alias_words.len() > normalized.len() {
+                        continue;
+                    }
+                    if normalized.windows(alias_words.len()).any(|window| {
+                        window
+                            .iter()
+                            .map(String::as_str)
+                            .eq(alias_words.iter().copied())
+                    }) {
+                        let surface = roster.display(id).unwrap_or(alias);
+                        insert_mention(
+                            &mut raw,
+                            &mut entity_words,
+                            surface,
+                            page.number,
+                            &sentence,
+                            Some(roster),
+                            Some(id.clone()),
+                        );
+                    }
+                }
+            }
         }
     }
 

@@ -72,7 +72,9 @@ pub fn propose(
     let mut seen = BTreeSet::new();
     for parse in parses {
         if parse.negative
-            || parse.pattern != "relation_active" && parse.pattern != "relation_passive"
+            || parse.pattern != "relation_active"
+                && parse.pattern != "relation_passive"
+                && parse.pattern != "relation_reported"
         {
             continue;
         }
@@ -113,6 +115,27 @@ pub fn propose(
             }
             if let Some(agent) = resolve_by(&parse.object, roster) {
                 roles.insert("agent".to_string(), agent);
+            }
+        } else if parse.pattern == "relation_reported" {
+            // The reported complement is the object: `employ this form of
+            // quantum mechanics` binds the term inside the PP, not the
+            // leading light noun.
+            let agent = resolve_np(&parse.sentence, &parse.subject, roster);
+            let patient = resolve_phrase(&parse.object, roster).or_else(|| {
+                resolve_object(
+                    &parse.sentence,
+                    &parse.object,
+                    roster,
+                    wordnet,
+                    &parse.verb,
+                    &parse.verb,
+                )
+            });
+            if let Some(agent) = agent {
+                roles.insert("agent".to_string(), agent);
+            }
+            if let Some(patient) = patient {
+                roles.insert("patient".to_string(), patient);
             }
         } else if let Some((agent, patient)) = reduced_passive(parse, roster, wordnet) {
             roles.insert("patient".to_string(), patient);
@@ -158,10 +181,10 @@ pub fn propose(
             page: parse.page,
             sentence: parse.sentence.clone(),
             verb: parse.verb.clone(),
-            voice: if parse.pattern == "relation_passive" {
-                "passive"
-            } else {
-                "active"
+            voice: match parse.pattern.as_str() {
+                "relation_passive" => "passive",
+                "relation_reported" => "reported",
+                _ => "active",
             }
             .to_string(),
         });

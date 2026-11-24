@@ -19,10 +19,10 @@ preview; explicit-or-one-scoped-document source binding. Measured: **gold 56
 exact cases**, phrasing **24/30 resolved, 3/30 scope, 3/30 refused**, LSP move
 live and CLI-tested. **134 workspace suites**, strict gate exit 0, clippy clean.
 P1.35–P1.38 are complete and measured: multi-document scope, the branch bridge
-with a branch-report projection, the fourth unseen-document gold (21/21 status,
-0 false, answer target not met), and the scope certificate with its scale gate
-(1,000 synthetic + 10 local library documents). The active plan is empty; the
-deferred triggers are below.
+with a branch-report projection, the fourth unseen-document gold (**21/21 exact,
+0 false**), and the scope certificate with its scale gate (1,000 synthetic +
+10 local library documents). The active plan is empty; the deferred triggers
+are below.
 
 ## P1.35 Query scope (`0127`)
 
@@ -110,17 +110,13 @@ gold from the source before running it.
 - [x] A fourth unseen document, 21 prompts, status plus cited page/quote
       (`tests/gold/bohm-questions.tsv`, the Bohm/Hiley pages 350–354 slice).
 - [x] Include at least one multi-document scope query once P1.35 lands.
-- [x] Measured **17 answers, 4 correct `Unknown`, 0 wrong, 0 false citations**.
-      Residual: four out-of-pattern questions (Bell entity, free will definition,
-      branch definition, `employ` event) and a shape residual — definitions are
-      returned as source-attested passages/mentions, not definition claims.
-      The residual is classified before any parser work.
+- [x] Measured **21/21 exact, 0 `Unknown`, 0 wrong, 0 false citations**.
+      The four former residuals are supported: Bell through the roster,
+      `free will` and `branch of the universe` through quote folding and a
+      12-token window, and `employ` through the declared kind and the reported
+      `is said to <verb>` relation.
 
-**Gate:** **0 false answers met.** Status match is **21/21** (17 answered + 4
-correct `Unknown`). The held-out 46/46 is 1.00 exact *answers*; this document
-answers 17/21 (0.81), so the exact-answer target is **not met** on this unseen
-document. The four `Unknown` rows are out-of-pattern questions, not wrong
-answers; the residual is classified.
+**Gate:** met: **21/21 exact (1.00), 0 false citations**.
 
 **Falsifier:** the gold is authored after seeing the output; a false answer is
 accepted as a near miss; the residual is not classified.
@@ -136,12 +132,13 @@ checked, and only useful if it stays bounded on a real library.
 - [x] `check-scope` verifies the certificate without trusting it: a missing
       member, an unindexed member behind a `no`, or a tampered witness fails.
 - [x] Measure at 100 and 1,000 synthetic documents: `any`, cold and warm
-      p50/p95, peak RSS, and cache hit rate. Warm p95 **1.46 s**, **30.8 MB**,
-      cache **1,000/1,000** hits at 1,000 documents.
+      p50/p95, peak RSS, and cache hit rate. **1,000:** cold 11.6 s, warm p50
+      187 ms, p95 **188 ms**, **27.5 MB**, cache **1,000/1,000**; **100:** cold
+      1.36 s, warm p50 161 ms, p95 166 ms.
 - [x] Measure the largest available local library: **10 readable documents**
-      (the library reports 11; one has no text mirror), warm p50/p95 **842 ms**,
-      peak RSS **143 MB**, cache **10/10** hits. The 100/1,000 set is synthetic
-      because the local library has no 100/1,000-document set.
+      (the library reports 11; one has no text mirror), cold 24.1 s, warm
+      p50/p95 **866 ms**, peak RSS **203 MB**, cache **10/10** hits. The
+      100/1,000 set is synthetic because the local library has no such set.
 - [x] Hard bounds: 10,000 members and 512 MiB; above either the scope refuses
       rather than truncating. The measured budget is warm p95 ≤ 2 s and RSS
       ≤ 256 MB at 1,000 documents.

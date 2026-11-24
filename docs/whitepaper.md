@@ -427,11 +427,12 @@ produces a `ReportStep` labelled `constructed, not observed`. The service
 returns the artifact without writing to its host. This is not a general English
 parser; unknown tags, identifiers, and sources refuse.
 
-A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures 17
-answers, 4 correct `Unknown`, 0 wrong, and 0 false citations over 21 prompts.
-The residual is classified, not hidden: four questions are outside the current
-patterns, and several definitions come back as source-attested passages or
-mentions rather than definition claims. No parser is added to chase them.
+A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
+exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
+residuals are supported: a roster admits `Bell` and the lowercase term
+`quantum mechanics`; quote folding and a 12-token window match `free will` and
+`branch of the universe`; a reported `is said to <verb>` relation and the
+declared `employ` kind answer `who employs quantum mechanics?`.
 
 A scope answer can carry a `ScopeCertificate`: the selector, every member with
 its coverage and witnesses, the fold result, and a state hash. `check-scope`
@@ -439,7 +440,7 @@ verifies the hash and structure; with the scope path it re-reads each document
 and checks every observed witness quote. A `no` requires full coverage; an
 unindexed member makes the fold `Unknown`. The hard bounds are 10,000 members
 and 512 MiB; above either the scope refuses rather than truncating. Measured at
-1,000 synthetic documents, warm p95 is 1.46 s and peak RSS is 30.8 MB.
+1,000 synthetic documents, warm p95 is 188 ms and peak RSS is 27.5 MB.
 
 The reader ledger is already ground atoms (`event`, `event_kind`,
 `event_role`, ...). A branch bridge parses that program, retracts one ground

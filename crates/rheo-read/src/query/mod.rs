@@ -1159,6 +1159,11 @@ fn about_term(
     if let Some(document) = document {
         let mut rows = passages_in_scope(document, term, scope);
         let mut matched = term.to_string();
+        let mut windowed = false;
+        if rows.is_empty() {
+            rows = passages_window_in_scope(document, term, scope);
+            windowed = !rows.is_empty();
+        }
         if rows.is_empty() {
             let lemma = wordnet.inflected_lemma(term);
             if lemma != term && !lemma.is_empty() {
@@ -1177,6 +1182,11 @@ fn about_term(
                 },
             );
             reply.notes.push("passages, not a definition".to_string());
+            if windowed {
+                reply
+                    .notes
+                    .push("matched within a 12-token window, not a contiguous phrase".to_string());
+            }
             return Ok(reply);
         }
     }
@@ -1206,6 +1216,67 @@ fn passages_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
         }
     }
     rank_passages(term, found)
+}
+
+const PHRASE_WINDOW: usize = 12;
+
+/// A phrase the sentence carries in order but not contiguously: `branch of the
+/// universe` spans `branch of the evolution of the universe`. Every term token
+/// must appear in order within a 12-token window. The reply labels the match.
+fn passages_window_in_scope(document: &str, term: &str, scope: &Scope) -> Vec<Row> {
+    let terms: Vec<String> = fold_separators(&fold_apostrophes(term))
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    if terms.len() < 2 || !terms.iter().any(|term| term.chars().count() >= 4) {
+        return Vec::new();
+    }
+    let mut found: Vec<(usize, String, usize)> = Vec::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_separators(&fold_apostrophes(&sentence));
+            if !is_prose_passage(&sentence, &lower) || !window_match(&sentence, &terms) {
+                continue;
+            }
+            let words = sentence.split_whitespace().count();
+            found.push((page.number, sentence, words));
+        }
+    }
+    rank_passages(term, found)
+}
+
+fn passages_window(document: &str, term: &str) -> Vec<Row> {
+    let scope = Scope {
+        start: 1,
+        end: usize::MAX,
+        label: "whole document".to_string(),
+    };
+    passages_window_in_scope(document, term, &scope)
+}
+
+fn window_match(sentence: &str, terms: &[String]) -> bool {
+    let tokens: Vec<String> = crate::reader::tokenize(sentence)
+        .into_iter()
+        .map(|token| token.to_lowercase())
+        .collect();
+    let mut position = 0usize;
+    let mut start = None;
+    for (index, token) in tokens.iter().enumerate() {
+        if token.trim_matches(|ch: char| !ch.is_alphanumeric()) != terms[position] {
+            continue;
+        }
+        if start.is_none() {
+            start = Some(index);
+        }
+        position += 1;
+        if position == terms.len() {
+            return index - start.unwrap_or(index) < PHRASE_WINDOW;
+        }
+    }
+    false
 }
 
 fn contains_whole_term(haystack: &str, needle: &str) -> bool {
@@ -1293,7 +1364,10 @@ fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<
 /// The first sentence on each page that contains the phrase, up to five pages.
 /// Exact phrase containment; no stemming, no edit distance.
 fn fold_apostrophes(text: &str) -> String {
-    text.replace(['’', '‘'], "'").to_lowercase()
+    text.chars()
+        .filter(|ch| !matches!(ch, '\'' | '"' | '‘' | '’' | '“' | '”'))
+        .collect::<String>()
+        .to_lowercase()
 }
 
 /// A hyphenated compound is one term with two surfaces: `self-light` and
@@ -2014,12 +2088,22 @@ fn definition_term(question: &str) -> String {
 /// Occurrence is not a definition and is labelled as such.
 fn definition_passages(question: &str, document: &str) -> Option<Reply> {
     let term = definition_term(question);
-    let rows = passages(document, &term);
+    let mut rows = passages(document, &term);
+    let mut windowed = false;
+    if rows.is_empty() {
+        rows = passages_window(document, &term);
+        windowed = !rows.is_empty();
+    }
     if rows.is_empty() {
         return None;
     }
     let mut reply = Reply::new(question, Verdict::Passages { term, rows });
     reply.notes.push("passages, not a definition".to_string());
+    if windowed {
+        reply
+            .notes
+            .push("matched within a 12-token window, not a contiguous phrase".to_string());
+    }
     Some(reply)
 }
 

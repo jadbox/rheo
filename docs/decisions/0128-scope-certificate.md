@@ -29,8 +29,8 @@ A negative without coverage is an absence of evidence.
 |---|---|
 | `rheo-read/tests/scope.rs` | certificate structure, source check, tampered witness, missing member, unindexed `no`, bounds |
 | `rheo-cli/tests/scope.rs` | `ask --cert` writes; `check-scope` verifies; a tampered witness fails |
-| `scripts/scope-scale.py 100 1000` | 100: cold 5.9 s, warm p50 815 ms, p95 827 ms, 30.8 MB; 1,000: cold 46.5 s, warm p50 1,049 ms, p95 1,461 ms, 30.8 MB; cache 100/100 and 1,000/1,000 hits |
-| local library | 10 readable documents (library reports 11; one has no text mirror): warm p50/p95 842 ms, 143 MB, cache 10/10 |
+| `scripts/scope-scale.py 100 1000` | 100: cold 1.36 s, warm p50 161 ms, p95 166 ms, 27.7 MB; 1,000: cold 11.6 s, warm p50 187 ms, p95 188 ms, 27.5 MB; cache 100/100 and 1,000/1,000 hits |
+| local library | 10 readable documents (library reports 11; one has no text mirror): cold 24.1 s, warm p50/p95 866 ms, 203 MB, cache 10/10 |
 | workspace | 134 suites, strict gate, clippy clean |
 
 ## Boundaries
