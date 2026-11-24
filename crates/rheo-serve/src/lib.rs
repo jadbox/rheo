@@ -667,9 +667,12 @@ impl Server {
             Intent::ToolCall { name, arguments } => {
                 Completion::tool_call(self.new_call_id(), name, arguments)
             }
-            Intent::Direct(value) => {
-                Completion::text(serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string()))
-            }
+            Intent::Direct(value) => Completion::text(match value {
+                // A already-rendered text answer (a human plan) passes through;
+                // structured answers (queries, reads, checks) stay JSON.
+                Value::String(text) => text,
+                other => serde_json::to_string(&other).unwrap_or_else(|_| "{}".to_string()),
+            }),
             Intent::Refuse(message) => Completion::text(message),
         };
         if stream {
@@ -961,10 +964,10 @@ impl Server {
                 "bash ",
             ],
         ) {
-            return Some(self.plan_bash(&prompt));
+            return Some(self.plan_bash_text(&prompt).map(|text| json!(text)));
         }
         if plugin_bash::recognizes(&rheo_host::clean_action_prompt(user.trim())) {
-            return Some(self.plan_bash(user.trim()));
+            return Some(self.plan_bash_text(user.trim()).map(|text| json!(text)));
         }
         if let Some(body) = strip_prefix(user.trim(), &["query ", "prove ", "ask "]) {
             let (query, path) = split_in(&body);
@@ -1020,6 +1023,25 @@ impl Server {
                 "basis": step.basis,
             })).collect::<Vec<_>>(),
         }))
+    }
+
+    /// A human-readable plan for the chat surface. The `rheo_plan` tool keeps
+    /// the structured JSON; a chat prompt should not show that blob.
+    fn plan_bash_text(&self, prompt: &str) -> Result<String, String> {
+        let plan = self.host.plan(prompt)?;
+        let mut text = format!(
+            "**Plan ({} step{})** — execute these in your client; the service has changed no files.\n",
+            plan.steps.len(),
+            if plan.steps.len() == 1 { "" } else { "s" }
+        );
+        for (index, step) in plan.steps.iter().enumerate() {
+            text.push_str(&format!("\n**{}.**", index + 1));
+            if let Some((source, quote)) = &step.basis {
+                text.push_str(&format!(" basis: {source} — {quote}"));
+            }
+            text.push_str(&format!("\n```sh\n{}\n```\n", step.command));
+        }
+        Ok(text)
     }
 
     fn documents(&self, messages: &[Value]) -> Result<Vec<Document>, String> {

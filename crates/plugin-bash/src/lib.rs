@@ -333,8 +333,18 @@ pub fn is_code_request(prompt: &str) -> bool {
 /// load a basis document only when the code-example path might need one.
 pub fn needs_evidence(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    code_request(&lower)
-        && !lower.contains('"')
+    if !code_request(&lower) {
+        return false;
+    }
+    // A code request with an output clause ("that prints 'hello cat'") still
+    // cites a book: the quotes are the program's output, not a literal file
+    // body. Without this, quoting the requested output drops the basis
+    // document and the request is refused.
+    if split_output_clause(prompt).1.is_some() {
+        return true;
+    }
+    // A literal file body or a named file is handled by `strip_file_clause`.
+    !lower.contains('"')
         && !lower.contains('\'')
         && !lower.contains(" named ")
         && !lower.contains(" called ")
@@ -1923,5 +1933,22 @@ mod tests {
             .is_err()
         );
         assert!(plan("create a folder called /etc/evil", &root, &[], &|_, _| None).is_err());
+    }
+
+    #[test]
+    fn a_quoted_output_still_needs_a_book() {
+        // The quotes hold the requested output, not a literal file body: this
+        // still cites a code example from a book.
+        assert!(needs_evidence(
+            "make a hello world output program in Bun that prints 'hello cat'"
+        ));
+        assert!(needs_evidence("make a hello world program that says \"hi\""));
+        // A literal file body or a quoted program body is handled elsewhere.
+        assert!(!needs_evidence(
+            "create a file named test.txt with the text 'hello'"
+        ));
+        assert!(!needs_evidence(
+            "make a rust function 'fn main() {}' in src/main.rs"
+        ));
     }
 }
