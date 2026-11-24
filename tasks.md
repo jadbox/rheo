@@ -16,8 +16,9 @@
 **Plan state.** The prior plan is archived. Construction is frozen at `0126`;
 query scope, the branch bridge, the Bohm gold (21/21 exact), and the scope
 certificate are complete. **134 workspace suites**, strict gate, clippy clean.
-This session starts two tasks: document-level logical consistency (now
-supported, `0129`), then coding-development robustness.
+This session starts with document-level logical consistency (explicit pairs,
+`0129`), then its temporal/contrast extension (A2), then coding-development
+robustness (B).
 
 ## A. Document logical consistency
 
@@ -59,6 +60,52 @@ returns `Unknown`; no false `no`; every row has a page and quote.
 claim is called inconsistent; a no-claims document is called logical; an
 inconsistency has no cited pair.
 
+## A2. Temporal consistency and narrative contrast
+
+The first slice handles explicit positive/negative pairs. A document can also be
+temporally inconsistent: `Mary died in 1995` then `Mary married in 1999`. That is
+not a positive/negative pair, and it must not be a hard-coded death branch.
+
+**Law:**
+
+1. Temporal rules are **data**, not `if verb == "die"`. A `TemporalProfile`
+   declares, for an event lemma and role, the states it starts, ends, and
+   requires. `die` ends `alive`; `marry` starts `married` and requires `single`;
+   `divorce` ends `married` and starts `single`; `graduate` requires `alive`.
+   The table is extensible and a document may supply its own.
+2. Times are **explicit years/dates**. Claims without a time are not ordered;
+   no page-order guess.
+3. A temporal conflict is an event whose required state was ended earlier, or a
+   state started after it was ended with no restart. The conflict cites both
+   events and the rule basis.
+4. A temporal conflict is **inferred under the declared profile**, so it is
+   labelled `Inferred`, never `Observed`. If no rule covers the events, no hard
+   conflict is claimed; the answer says the timeline is not checked.
+5. Narrative contrast is **not** inconsistency: same subject, different object,
+   and a contrast marker (`but`, `however`, `yet`, `instead`). The note is
+   labelled “narrative contrast, not a contradiction”; it never turns `logical`
+   into `no`.
+6. The hard count is explicit pairs plus temporal conflicts; contrasts are
+   notes only.
+
+- [ ] `TemporalProfile` data table and rule lookup; no per-event branch.
+- [ ] Extract explicit years and dated events; apply starts/ends/requires.
+- [ ] `TemporalConflict` with generic fields (event, state, rule, earlier,
+      later) in the `Consistency` verdict; display separates hard pairs,
+      temporal conflicts, and contrasts.
+- [ ] Contrast note: same subject, different object, contrast marker; not hard.
+- [ ] Gold: `Mary died 1995` / `Mary married 1999`; `Mary married 1995` /
+      `Mary married 1999`; a no-rule event pair; the Betty contrast; CLI.
+- [ ] Document the inference label and the profile basis.
+
+**Gate:** the death/marriage and double-marriage documents return `no` with the
+rule basis and both events; a no-rule pair is not a hard `no`; the Betty contrast
+is a note, not an inconsistency; no yearless claim is ordered.
+
+**Falsifier:** a hard-coded death branch; a page-order guess; a contrast counted
+as `no`; a temporal conflict without the rule basis; a no-rule pair called
+illogical.
+
 ## B. Coding-development robustness
 
 **Question:** does the coding path survive a real, end-to-end task: a Rust HTML
@@ -88,9 +135,9 @@ network package.
 
 ## Order
 
-A first: it is a reader capability with a small, exact gold. Then B: the
-coding exercise uses the reader for how-to evidence and exercises the agent,
-build, and LSP on a real project.
+A is complete. A2 is the temporal/contrast extension: a data-driven temporal
+profile, not a death branch. Then B: the coding exercise uses the reader for
+how-to evidence and exercises the agent, build, and LSP on a real project.
 
 ## Guardrails
 
