@@ -1,70 +1,89 @@
-//! The constraint notebook: a feasibility/trade-off surface for personal
-//! planning prompts.
+//! The constraint notebook: feasibility and preference prompts over the same
+//! exact `Spec`.
 //!
-//! The grammar is deliberately narrow: a feasibility cue, two or more
-//! parenthesized task quantities, and one named limit. It compiles to the same
-//! `Spec` the optimizer uses; `rheo_math::notebook` explains the result
-//! (slack, conflict, tested one-unit relaxation). An unrecognized sentence
-//! falls through untouched.
+//! The grammar is deliberately narrow. A feasibility prompt asks whether a set
+//! of fixed tasks fits named limits; a preference prompt asks which tasks to
+//! choose under those limits and a linear value. Both compile to the same
+//! `Spec`; `rheo_math::notebook` explains the result (slack, conflict,
+//! relaxation). Unrecognized sentences fall through untouched.
+//!
+//! No second solver and no hard-coded domains: units, limits, tasks, and values
+//! come from the user's words.
 
-use rheo_math::exact::to_f64;
+use rheo_math::exact::{Exact, parse as parse_exact, to_f64};
 use rheo_math::lp::{Relation, Sense};
 use rheo_math::notebook::{self, NotebookReport, Status};
 use rheo_math::spec::{ActivitySpec, Spec, SpecConstraint, SpecTerm, ValueSpec};
 use rheo_math::units::{self, Quantity};
 
 #[derive(Debug, Clone)]
-pub struct NotebookAnswer {
-    pub report: NotebookReport,
+pub struct ResourceUse {
+    pub label: String,
     pub unit: String,
     pub capacity: f64,
-    pub total: f64,
-    pub shortfall: Option<f64>,
+    pub used: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct TaskPlan {
+    pub name: String,
+    pub amounts: Vec<f64>,
+    pub value: Option<f64>,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct NotebookAnswer {
+    pub report: NotebookReport,
+    pub resources: Vec<ResourceUse>,
+    pub tasks: Vec<TaskPlan>,
 }
 
 impl NotebookAnswer {
     pub fn render_text(&self) -> String {
-        let unit = &self.unit;
-        let amount = |value: f64| {
-            let unit = if (value - 1.0).abs() < 1e-9 && unit.ends_with('s') {
-                &unit[..unit.len() - 1]
-            } else {
-                unit.as_str()
-            };
-            format!("{} {unit}", number(value))
-        };
         let mut text = String::new();
         match &self.report.status {
             Status::Feasible => {
                 text.push_str("status: feasible\nplan:\n");
-                for (name, value) in &self.report.plan {
-                    text.push_str(&format!("  {name} = {}\n", amount(*value)));
+                for task in &self.tasks {
+                    text.push_str(&format!("  {} = {}\n", task.name, self.amounts_text(task)));
                 }
-                let slack = self.capacity - self.total;
-                text.push_str(&format!(
-                    "capacity: {}; used: {}; slack: {}\n",
-                    amount(self.capacity),
-                    amount(self.total),
-                    amount(slack)
-                ));
-                if let Some(tight) = self.report.tight.iter().find(|tight| tight.label == *unit) {
+                for resource in &self.resources {
+                    let slack = (resource.capacity - resource.used).max(0.0);
                     text.push_str(&format!(
-                        "tight: {} (slack {})\n",
-                        tight.label,
-                        number(tight.slack)
+                        "{}: {}/{} (slack: {})\n",
+                        resource.label,
+                        number(resource.used),
+                        number(resource.capacity),
+                        amount(slack, &resource.unit)
                     ));
                 }
             }
             Status::Infeasible => {
                 text.push_str("status: infeasible\n");
                 text.push_str(&format!("conflict: {}\n", self.report.conflict.join(" + ")));
-                if let Some(shortfall) = self.shortfall {
-                    text.push_str(&format!(
-                        "short by {}: these tasks need {}, the limit is {}\n",
-                        amount(shortfall),
-                        amount(self.total),
-                        amount(self.capacity)
-                    ));
+                for resource in &self.resources {
+                    let short = resource.used - resource.capacity;
+                    if short > 1e-9 {
+                        text.push_str(&format!(
+                            "short by {}: used {}, limit {}\n",
+                            amount(short, &resource.unit),
+                            number(resource.used),
+                            number(resource.capacity)
+                        ));
+                        if short <= 1.0 + 1e-9 {
+                            text.push_str(&format!(
+                                "one more {} would be enough\n",
+                                singular(&resource.unit)
+                            ));
+                        } else {
+                            text.push_str(&format!(
+                                "one more {} is not enough; short by {}\n",
+                                singular(&resource.unit),
+                                amount(short, &resource.unit)
+                            ));
+                        }
+                    }
                 }
             }
             Status::Optimal => {
@@ -74,8 +93,29 @@ impl NotebookAnswer {
                     self.report.objective_label,
                     self.report.objective.map(number).unwrap_or_default()
                 ));
-                for (name, value) in &self.report.plan {
-                    text.push_str(&format!("  {name} = {}\n", number(*value)));
+                let selected: Vec<&str> = self
+                    .tasks
+                    .iter()
+                    .filter(|task| task.selected)
+                    .map(|task| task.name.as_str())
+                    .collect();
+                text.push_str(&format!(
+                    "selected: {}\n",
+                    if selected.is_empty() {
+                        "none".to_string()
+                    } else {
+                        selected.join(", ")
+                    }
+                ));
+                for resource in &self.resources {
+                    let slack = (resource.capacity - resource.used).max(0.0);
+                    text.push_str(&format!(
+                        "{}: {}/{} (slack: {})\n",
+                        resource.label,
+                        number(resource.used),
+                        number(resource.capacity),
+                        amount(slack, &resource.unit)
+                    ));
                 }
                 for relaxation in &self.report.relaxations {
                     text.push_str(&format!(
@@ -91,13 +131,24 @@ impl NotebookAnswer {
         }
         text
     }
+
+    fn amounts_text(&self, task: &TaskPlan) -> String {
+        task.amounts
+            .iter()
+            .zip(&self.resources)
+            .filter(|(value, _)| value.abs() > 1e-9)
+            .map(|(value, resource)| amount(*value, &resource.unit))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
 }
 
-/// Parse a feasibility prompt. `None` means the sentence is not this shape;
-/// the caller must fall through, not guess.
+/// Parse a feasibility or preference prompt. `None` means the sentence is not
+/// this shape; the caller must fall through, not guess.
 pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
     let lower = prompt.to_lowercase();
-    let cue = [
+    let optimal = is_optimal(&lower);
+    let feasibility = [
         "can i ",
         "can we ",
         "is it possible",
@@ -108,188 +159,254 @@ pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
     ]
     .iter()
     .any(|cue| lower.contains(cue));
-    if !cue {
+    if !optimal && !feasibility {
         return None;
     }
-    let resource = resource_quantity(prompt)?;
-    let tasks = task_quantities(prompt)?;
+    let resources = resource_quantities(prompt)?;
+    let tasks = task_quantities(prompt, &resources, optimal)?;
     if tasks.is_empty() {
         return None;
     }
 
-    let unit = resource.unit.name.clone();
-    let capacity = to_f64(&resource.value);
     let mut activities = Vec::new();
     let mut constraints = Vec::new();
-    let mut total = 0.0;
-    for (index, (name, quantity)) in tasks.iter().enumerate() {
-        let (converted, _) =
-            units::convert(&quantity.value, &quantity.unit, &resource.unit).ok()?;
-        let value = to_f64(&converted);
-        if value < 0.0 {
-            return None;
+    let mut labels: Vec<String> = Vec::new();
+    for (index, resource) in resources.iter().enumerate() {
+        let mut label = resource.unit.name.clone();
+        if labels.contains(&label) {
+            label = format!("{label}#{}", index + 1);
         }
-        let name = if activities
+        labels.push(label.clone());
+        let terms: Vec<SpecTerm> = tasks
             .iter()
-            .any(|activity: &ActivitySpec| activity.name == *name)
-        {
-            format!("{name}#{}", index + 1)
-        } else {
-            name.clone()
-        };
-        total += value;
-        activities.push(ActivitySpec {
-            name: name.clone(),
-            min: 0.0,
-            max: 1e9,
-            integer: false,
-            objective: ValueSpec::Exact(rheo_math::exact::Exact::from_integer(0.into())),
-            objective_unit: None,
-            source: Some("prompt".to_string()),
-        });
-        constraints.push(SpecConstraint {
-            label: name.clone(),
-            terms: vec![SpecTerm {
-                activity: name,
-                coefficient: ValueSpec::Exact(rheo_math::exact::Exact::from_integer(1.into())),
+            .filter(|task| task.amounts[index] != Exact::from_integer(0.into()))
+            .map(|task| SpecTerm {
+                activity: task.name.clone(),
+                coefficient: ValueSpec::Exact(task.amounts[index].clone()),
                 unit: None,
                 source: Some("prompt".to_string()),
-            }],
-            relation: Relation::Eq,
-            rhs: ValueSpec::Exact(converted.clone()),
+            })
+            .collect();
+        if terms.is_empty() {
+            continue;
+        }
+        constraints.push(SpecConstraint {
+            label,
+            terms,
+            relation: Relation::Le,
+            rhs: ValueSpec::Exact(resource.value.clone()),
             unit: None,
             source: Some("prompt".to_string()),
         });
     }
-    // The activity values are normalized to the resource unit, so the limit and
-    // task equations are unit-free and a slack is exact in that unit.
-    constraints.push(SpecConstraint {
-        label: unit.clone(),
-        terms: activities
-            .iter()
-            .map(|activity| SpecTerm {
-                activity: activity.name.clone(),
-                coefficient: ValueSpec::Exact(rheo_math::exact::Exact::from_integer(1.into())),
+    for task in &tasks {
+        let objective = task
+            .value
+            .clone()
+            .unwrap_or_else(|| Exact::from_integer(0.into()));
+        activities.push(ActivitySpec {
+            name: task.name.clone(),
+            min: 0.0,
+            max: 1.0,
+            integer: true,
+            objective: ValueSpec::Exact(objective),
+            objective_unit: None,
+            source: Some("prompt".to_string()),
+        });
+        if !optimal {
+            constraints.push(SpecConstraint {
+                label: task.name.clone(),
+                terms: vec![SpecTerm {
+                    activity: task.name.clone(),
+                    coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
+                    unit: None,
+                    source: Some("prompt".to_string()),
+                }],
+                relation: Relation::Eq,
+                rhs: ValueSpec::Exact(Exact::from_integer(1.into())),
                 unit: None,
                 source: Some("prompt".to_string()),
-            })
-            .collect(),
-        relation: Relation::Le,
-        rhs: ValueSpec::Exact(resource.value.clone()),
-        unit: None,
-        source: Some("prompt".to_string()),
-    });
+            });
+        }
+    }
+    if activities.is_empty() {
+        return None;
+    }
+    let activity_names: Vec<String> = activities
+        .iter()
+        .map(|activity| activity.name.clone())
+        .collect();
+    let activity_count = activity_names.len();
     let spec = Spec {
-        sense: Sense::Minimize,
-        objective_label: "feasibility".to_string(),
+        sense: if optimal {
+            Sense::Maximize
+        } else {
+            Sense::Minimize
+        },
+        objective_label: if optimal {
+            "value".to_string()
+        } else {
+            "feasibility".to_string()
+        },
         objective_unit: None,
         activities,
         constraints,
     };
     let report = notebook::solve(&spec);
-    let shortfall = (report.status == Status::Infeasible).then(|| (total - capacity).max(0.0));
+    let selected: Vec<bool> = if report.status == Status::Optimal {
+        activity_names
+            .iter()
+            .map(|name| {
+                report
+                    .plan
+                    .iter()
+                    .any(|(seen, value)| seen == name && *value > 0.5)
+            })
+            .collect()
+    } else if matches!(report.status, Status::Feasible | Status::Infeasible) {
+        // The request asks to do all tasks; the infeasible report still needs
+        // their usage to name the shortfall.
+        vec![true; activity_count]
+    } else {
+        vec![false; activity_count]
+    };
+    let resources = resources
+        .iter()
+        .enumerate()
+        .map(|(index, resource)| ResourceUse {
+            label: labels[index].clone(),
+            unit: resource.unit.name.clone(),
+            capacity: to_f64(&resource.value),
+            used: tasks
+                .iter()
+                .zip(&selected)
+                .map(|(task, selected)| {
+                    if *selected {
+                        to_f64(&task.amounts[index])
+                    } else {
+                        0.0
+                    }
+                })
+                .sum(),
+        })
+        .collect::<Vec<_>>();
+    let tasks = tasks
+        .iter()
+        .zip(selected)
+        .map(|(task, selected)| TaskPlan {
+            name: task.name.clone(),
+            amounts: task.amounts.iter().map(to_f64).collect(),
+            value: task.value.as_ref().map(to_f64),
+            selected,
+        })
+        .collect();
     Some(NotebookAnswer {
         report,
-        unit,
-        capacity,
-        total,
-        shortfall,
+        resources,
+        tasks,
     })
 }
 
-fn resource_quantity(prompt: &str) -> Option<Quantity> {
+fn is_optimal(lower: &str) -> bool {
+    (lower.contains("which")
+        && (lower.contains("should i")
+            || lower.contains("should we")
+            || lower.contains("choose")
+            || lower.contains("best")))
+        || lower.contains("maximize value")
+        || lower.contains("maximise value")
+        || lower.contains("best value")
+}
+
+#[derive(Debug)]
+struct TaskSpec {
+    name: String,
+    amounts: Vec<Exact>,
+    value: Option<Exact>,
+}
+
+fn resource_quantities(prompt: &str) -> Option<Vec<Quantity>> {
     let lower = prompt.to_lowercase();
     for cue in [
         " within ",
-        " in ",
-        " have ",
         " with ",
+        " have ",
         " at most ",
         " budget ",
+        " in ",
     ] {
         if let Some(position) = lower.find(cue) {
             let tail = &prompt[position + cue.len()..];
-            if let Some(quantity) = first_quantity(tail) {
-                return Some(quantity);
+            let head = tail.split([':', ';', '.']).next().unwrap_or(tail);
+            let mut out = Vec::new();
+            for part in head.split(" and ").flat_map(|part| part.split(',')) {
+                let part = part
+                    .trim()
+                    .trim_matches(|ch: char| matches!(ch, '?' | '!' | ':' | ';' | '(' | ')'));
+                if let Ok(quantity) = units::parse_quantity(part) {
+                    out.push(quantity);
+                }
+            }
+            if !out.is_empty() {
+                return Some(out);
             }
         }
     }
     None
 }
 
-fn task_quantities(prompt: &str) -> Option<Vec<(String, Quantity)>> {
-    let mut tasks = Vec::new();
+fn task_quantities(prompt: &str, resources: &[Quantity], optimal: bool) -> Option<Vec<TaskSpec>> {
+    let mut tasks: Vec<TaskSpec> = Vec::new();
     let mut rest = prompt;
     while let Some(open) = rest.find('(') {
         let after = &rest[open + 1..];
         let Some(close) = after.find(')') else {
             break;
         };
-        let inside = after[..close].trim();
-        if let Ok(quantity) = units::parse_quantity(inside) {
-            let name = last_word(&rest[..open]);
-            if !name.is_empty() {
-                tasks.push((name, quantity));
+        let inside = &after[..close];
+        let mut amounts = vec![Exact::from_integer(0.into()); resources.len()];
+        let mut value = None;
+        for part in inside.split(',') {
+            let part = part.trim();
+            if let Some(rest) = part.to_ascii_lowercase().strip_prefix("value ") {
+                value = parse_exact(rest.trim()).ok();
+                continue;
             }
+            let Ok(quantity) = units::parse_quantity(part) else {
+                continue;
+            };
+            let Some(index) = resources
+                .iter()
+                .position(|resource| resource.unit.dimension == quantity.unit.dimension)
+            else {
+                continue;
+            };
+            let Ok((converted, _)) =
+                units::convert(&quantity.value, &quantity.unit, &resources[index].unit)
+            else {
+                continue;
+            };
+            amounts[index] = converted;
+        }
+        let name = last_word(&rest[..open]);
+        if !name.is_empty() {
+            tasks.push(TaskSpec {
+                name,
+                amounts,
+                value,
+            });
         }
         rest = &after[close + 1..];
     }
-    if tasks.is_empty() {
-        // Clause form: `report needs 6 hours, bike takes 3 hours`.
-        for clause in prompt.split([',', ';']) {
-            let lower_clause = clause.to_lowercase();
-            if [
-                " within ",
-                " in ",
-                " have ",
-                " with ",
-                " at most ",
-                " budget ",
-            ]
-            .iter()
-            .any(|cue| lower_clause.contains(cue))
-            {
-                continue;
-            }
-            let Some(quantity) = first_quantity(clause) else {
-                continue;
-            };
-            let name = last_word(clause);
-            if !name.is_empty() && !tasks.iter().any(|(seen, _)| seen == &name) {
-                tasks.push((name, quantity));
-            }
-        }
+    if optimal && tasks.iter().any(|task| task.value.is_none()) {
+        return None;
     }
     Some(tasks)
 }
 
-fn first_quantity(text: &str) -> Option<Quantity> {
-    let tokens: Vec<&str> = text
-        .split_whitespace()
-        .map(|token| {
-            token.trim_matches(|ch: char| {
-                matches!(ch, ',' | ';' | ':' | '?' | '!' | '(' | ')' | '[' | ']')
-            })
-        })
-        .filter(|token| !token.is_empty())
-        .collect();
-    for index in 0..tokens.len() {
-        if let Some(next) = tokens.get(index + 1)
-            && let Ok(quantity) = units::parse_quantity(&format!("{} {}", tokens[index], next))
-        {
-            return Some(quantity);
-        }
-        if let Ok(quantity) = units::parse_quantity(tokens[index]) {
-            return Some(quantity);
-        }
-    }
-    None
-}
-
 fn last_word(text: &str) -> String {
     const STOP: &[&str] = &[
-        "the", "a", "an", "and", "to", "of", "for", "my", "our", "finish", "fix", "host", "do",
-        "buy", "make", "write", "call", "need", "needs", "take", "takes", "require", "requires",
+        "the", "a", "an", "and", "to", "of", "for", "my", "our", "with", "within",
     ];
     text.split(|ch: char| !ch.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -309,6 +426,19 @@ fn number(value: f64) -> String {
     }
 }
 
+fn amount(value: f64, unit: &str) -> String {
+    let unit = if (value - 1.0).abs() < 1e-9 {
+        singular(unit)
+    } else {
+        unit.to_string()
+    };
+    format!("{} {unit}", number(value))
+}
+
+fn singular(unit: &str) -> String {
+    unit.strip_suffix('s').unwrap_or(unit).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,23 +450,46 @@ mod tests {
         )
         .expect("notebook");
         assert_eq!(answer.report.status, Status::Feasible);
-        assert_eq!(answer.unit, "hours");
-        assert!(answer.total == 13.0);
-        assert!(answer.render_text().contains("slack: 7 hours"));
+        assert!(
+            answer.render_text().contains("slack: 7 hours"),
+            "{}",
+            answer.render_text()
+        );
     }
 
     #[test]
-    fn an_infeasible_plan_names_the_shortfall() {
+    fn an_infeasible_plan_names_the_shortfall_and_one_more_unit() {
         let answer =
             try_answer("Can I do the report (12 hours) and the bike (9 hours) within 20 hours?")
                 .expect("notebook");
         assert_eq!(answer.report.status, Status::Infeasible);
-        assert!(
-            answer.render_text().contains("short by 1 hour"),
-            "{}",
-            answer.render_text()
-        );
-        assert!(!answer.report.conflict.is_empty());
+        let text = answer.render_text();
+        assert!(text.contains("short by 1 hour"), "{text}");
+        assert!(text.contains("one more hour would be enough"), "{text}");
+    }
+
+    #[test]
+    fn multiple_resources_are_checked_together() {
+        let answer = try_answer(
+            "Can I finish the report (6 hours, 0 dollars), fix the bike (3 hours, 10 dollars), and host dinner (4 hours, 40 dollars) within 20 hours and 100 dollars?",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Feasible);
+        let text = answer.render_text();
+        assert!(text.contains("hours: 13/20"), "{text}");
+        assert!(text.contains("USD: 50/100"), "{text}");
+    }
+
+    #[test]
+    fn a_preference_picks_the_best_tasks() {
+        let answer = try_answer(
+            "Which of these should I do with 10 hours and 20 dollars: report (6 hours, 0 dollars, value 3), bike (3 hours, 10 dollars, value 2), call (2 hours, 0 dollars, value 4), dinner (4 hours, 40 dollars, value 5)?",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Optimal);
+        let text = answer.render_text();
+        assert!(text.contains("objective (value): 7"), "{text}");
+        assert!(text.contains("report, call"), "{text}");
     }
 
     #[test]
@@ -344,7 +497,6 @@ mod tests {
         let answer = try_answer("Can I do alpha (1.5 hours) and beta (2.25 hours) within 4 hours?")
             .expect("notebook");
         assert_eq!(answer.report.status, Status::Feasible);
-        assert!((answer.total - 3.75).abs() < 1e-9);
         assert!(
             answer.render_text().contains("slack: 0.25 hours"),
             "{}",

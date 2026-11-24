@@ -284,14 +284,26 @@ impl PrePlugin for MathLpPlugin {
                     plugin_lp::NotebookStatus::Unbounded => "unbounded",
                     plugin_lp::NotebookStatus::Unknown(_) => "unknown",
                 };
-                let plan: Vec<Json> = answer
-                    .report
-                    .plan
+                let resources: Vec<Json> = answer
+                    .resources
                     .iter()
-                    .map(|(name, value)| {
+                    .map(|resource| {
                         Json::object(vec![
-                            ("name", Json::string(name)),
-                            ("value", Json::number(*value)),
+                            ("label", Json::string(&resource.label)),
+                            ("unit", Json::string(&resource.unit)),
+                            ("capacity", Json::number(resource.capacity)),
+                            ("used", Json::number(resource.used)),
+                        ])
+                    })
+                    .collect();
+                let tasks: Vec<Json> = answer
+                    .tasks
+                    .iter()
+                    .map(|task| {
+                        Json::object(vec![
+                            ("name", Json::string(&task.name)),
+                            ("selected", Json::bool(task.selected)),
+                            ("value", task.value.map_or(Json::Null, Json::number)),
                         ])
                     })
                     .collect();
@@ -301,10 +313,8 @@ impl PrePlugin for MathLpPlugin {
                     json: Json::object(vec![
                         ("status", Json::string(status)),
                         ("kind", Json::string("notebook")),
-                        ("unit", Json::string(&answer.unit)),
-                        ("capacity", Json::number(answer.capacity)),
-                        ("used", Json::number(answer.total)),
-                        ("plan", Json::array(plan)),
+                        ("resources", Json::array(resources)),
+                        ("tasks", Json::array(tasks)),
                         ("conflict", Json::array(conflict)),
                     ])
                     .render(),

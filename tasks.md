@@ -424,7 +424,7 @@ prompts and expectations; `scripts/prompt-bank.sh` runs them against the live
 service. `pass` rows are commitments; `probe` rows report `GAP`/`FIXED` and do
 not fail the run. The design notes are in `docs/prompt-bank.md`.
 
-- [x] 35 cases over code construction (whole, part, content, source, behavior),
+- [x] 37 cases over code construction (whole, part, content, source, behavior),
       literature retrieval (source, subject, form absence), the answer surface
       (reflection, `--plain`, JSON directive), and the constraint notebook
       (feasible slack, infeasible shortfall).
@@ -516,11 +516,18 @@ notebook adds no solver: it compiles to `Spec`, then explains the result:
       `Can I <task> (<qty>) … within <qty>?`; exact unit conversion to the
       resource unit; shortfall; text renderer.
 - [x] Surfaces: the CLI `math-lp` pre-resolver and the service chat (before the
-      reader). Bank rows N01/N02: feasible 13/20 (slack 7), infeasible 21/20
-      (short by 1).
-- [ ] **Next:** preferences/optimal notebooks, multiple resources, a `what if
-      +1` counterfactual on infeasible plans, and a group fairness (max-min)
-      mode. The LP robustness plan is in
+      reader). Bank N01/N02: feasible 13/20 (slack 7), infeasible 21/20
+      (short by 1, and "one more hour would be enough").
+- [x] Multiple labeled resources: tasks carry amounts per resource
+      (`6 hours, 10 dollars`); limits are `20 hours and 100 dollars`; the
+      report lists each resource's used/capacity/slack and each shortfall.
+- [x] Preference notebook: `Which ... should I do with ...: task (hours,
+      dollars, value N)` compiles to a 0/1 selection with a linear value; it
+      returns the selected tasks, the objective, and the tested one-unit
+      resource relaxation. Bank N03: objective 7, report + call.
+- [ ] **Next:** group fairness (max-min), continuous effort preferences, and a
+      `what if +1` counterfactual rendered as a dedicated request. The LP
+      robustness plan is in
       [`docs/brainstorming/2026-11-24-lp-robustness.md`](./docs/brainstorming/2026-11-24-lp-robustness.md).
 
 **Falsifier:** a plan without a status; an infeasible answer without a named
