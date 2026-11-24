@@ -19,8 +19,9 @@ functions.
 4. **Host types are domain types.** `QueryAnswer`, `Document`, `Resource`, and
    `QueryAnswer::json` replace adapter-private JSON builders. The reader's typed
    `Reply` remains separate.
-5. **Planning has one implementation.** Both surfaces call
-   `plugin_host::plan_shell`; the service returns a plan, never executes it.
+5. **Planning has one implementation.** Both surfaces call `Host::plan`; the
+   service returns a plan, never executes it. `Host::help` is the same cited
+   command-help path used by planning and by the `rheo_help` tool.
 6. **State is explicit.** `HostOptions` carries root, document cache, PDF
    script, and library enablement. The service and CLI cannot silently use
    different roots or caches.
@@ -46,8 +47,9 @@ depends on the CLI-owned command-help registry. A later extraction to
 - `Host::document` and `Host::read_resource` own path confinement and the PDF
   cache. The service imports uploads, then asks the host to read them.
 - `Host::resources` is the only workspace/library enumerator.
+- `Host::help` owns command-help lookup; `plugin_host` delegates to it.
 - `ask` still owns its document-reading policy; only the loader and cache moved.
-- `plugin_host::plan_shell` remains the one bash planner.
+- `Host::plan` is the one bash planner.
 - The service's research/tool choice stays an adapter policy.
 
 ## Measurement

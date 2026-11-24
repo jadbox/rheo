@@ -7,5 +7,6 @@ license = "MIT OR Apache-2.0"
 description = "Shared host policy for the rheo CLI and the local service."
 
 [dependencies]
+plugin-bash = { path = "../plugin-bash" }
 rheo-library = { path = "../rheo-library" }
 rheo-reason = { path = "../.." }

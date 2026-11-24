@@ -49,7 +49,8 @@ its authenticity is closed (`0084`): every answer row has a proof;
 ## P1.30 Host facade (`0122`)
 
 - [x] `rheo-host` owns exact query projection, document loading/cache,
-      certificates, workspace resources, and global-library resources.
+      certificates, workspace resources, global-library resources, command
+      help, and pure bash planning.
 - [x] `Host::load` returns `QuerySession`; the CLI uses it for multiple
       queries, stats, and `--say`; `Host::query` is the one-shot service path.
 - [x] CLI `answer_json` and `ask::load_document` delegate to the host.
@@ -69,7 +70,7 @@ resource enumerator appears.
 - [x] `GET /v1/models`, `POST /v1/chat/completions` (streaming and non-streaming,
       tools/tool_choice), `POST /mcp` with JSON-RPC tools/resources.
 - [x] Tools: `rheo_query`, `rheo_check`, `rheo_read_resource`,
-      `rheo_list_resources`, `rheo_plan`; resources are workspace `rheo:///`
+      `rheo_list_resources`, `rheo_help`, `rheo_plan`; resources are workspace `rheo:///`
       URIs plus the global library `rheo-library:///` (enabled by default,
       `--no-library` disables). `rheo_plan` is pure; the client executes.
 - [x] Attachments: file parts and named `.txt`/`.md`/`.pdf` paths are read

@@ -3,7 +3,7 @@
 //!
 //! The service is an adapter, never a second implementation:
 //! - answers and documents come from `rheo-host`;
-//! - bash plans come from `plugin_host::plan_shell`.
+//! - bash plans and command help come from `rheo-host`.
 //!
 //! A chat request either answers an explicit `{program, query}` request or
 //! returns a tool call for one of the engine tools. MCP exposes `tools/list`,
@@ -31,6 +31,7 @@ const TOOL_CHECK: &str = "rheo_check";
 const TOOL_READ: &str = "rheo_read_resource";
 const TOOL_LIST: &str = "rheo_list_resources";
 const TOOL_PLAN: &str = "rheo_plan";
+const TOOL_HELP: &str = "rheo_help";
 
 pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
@@ -686,6 +687,14 @@ impl Server {
             {
                 return Some((TOOL_PLAN, json!({"prompt": prompt})));
             }
+            if let Some(command) = value.get("help").and_then(Value::as_str) {
+                let modifier = value.get("modifier").and_then(Value::as_str).unwrap_or("");
+                return Some((TOOL_HELP, json!({"command": command, "modifier": modifier})));
+            }
+        }
+        if let Some(command) = strip_prefix(text, &["help ", "look up help for ", "look up "]) {
+            let (command, modifier) = split_help(&command);
+            return Some((TOOL_HELP, json!({"command": command, "modifier": modifier})));
         }
         if let Some(prompt) = strip_prefix(
             text,
@@ -726,7 +735,7 @@ impl Server {
                 return Some((TOOL_QUERY, json!({"program": program, "query": query})));
             }
         }
-        if plugin_bash::recognizes(&crate::plugin_host::clean_action_prompt(text)) {
+        if plugin_bash::recognizes(&rheo_host::clean_action_prompt(text)) {
             return Some((TOOL_PLAN, json!({"prompt": text})));
         }
         None
@@ -785,7 +794,7 @@ impl Server {
         ) {
             return Some(self.plan_bash(&prompt));
         }
-        if plugin_bash::recognizes(&crate::plugin_host::clean_action_prompt(user.trim())) {
+        if plugin_bash::recognizes(&rheo_host::clean_action_prompt(user.trim())) {
             return Some(self.plan_bash(user.trim()));
         }
         if let Some(body) = strip_prefix(user.trim(), &["query ", "prove ", "ask "]) {
@@ -833,11 +842,11 @@ impl Server {
     }
 
     fn plan_bash(&self, prompt: &str) -> Result<Value, String> {
-        let steps = crate::plugin_host::plan_shell(prompt, self.host.root())?;
+        let plan = self.host.plan(prompt)?;
         Ok(json!({
             "plan_only": true,
             "note": "execute these commands in the client; the service has not changed any files",
-            "steps": steps.into_iter().map(|step| json!({
+            "steps": plan.steps.into_iter().map(|step| json!({
                 "command": step.command,
                 "basis": step.basis,
             })).collect::<Vec<_>>(),
@@ -1129,6 +1138,23 @@ impl Server {
                     .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
                 self.plan_bash(prompt).map_err(|error| (-32603, error))
             }
+            TOOL_HELP => {
+                let command = args
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "command is required".to_string()))?;
+                let modifier = args.get("modifier").and_then(Value::as_str).unwrap_or("");
+                self.host
+                    .help(command, modifier)
+                    .map(|report| {
+                        json!({
+                            "command": report.command,
+                            "source": report.source,
+                            "matches": report.matches,
+                        })
+                    })
+                    .map_err(|error| (-32603, error))
+            }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
                 if let Some(uri) = args.get("uri").and_then(Value::as_str) {
@@ -1323,6 +1349,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_LIST
     } else if name.ends_with(TOOL_PLAN) {
         TOOL_PLAN
+    } else if name.ends_with(TOOL_HELP) {
+        TOOL_HELP
     } else {
         ""
     }
@@ -1360,6 +1388,18 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {"uri": {"type":"string"}, "path": {"type":"string"}}
+            }
+        },
+        {
+            "name": TOOL_HELP,
+            "description": "Look up a command's own --help/man page and return only attested flags or subcommands.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": {"type":"string"},
+                    "modifier": {"type":"string"}
+                },
+                "required": ["command"]
             }
         },
         {
@@ -1567,6 +1607,17 @@ fn jsonrpc_error(id: Value, code: i32, message: &str) -> Reply {
     )
 }
 
+fn split_help(text: &str) -> (String, String) {
+    let text = text.trim();
+    if let Some((command, modifier)) = text.split_once(" -- ") {
+        return (command.trim().to_string(), modifier.trim().to_string());
+    }
+    let mut words = text.split_whitespace();
+    let command = words.next().unwrap_or("").to_string();
+    let modifier = words.collect::<Vec<_>>().join(" ");
+    (command, modifier)
+}
+
 fn looks_like_question(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
     if lower.ends_with('?') {
@@ -1686,7 +1737,9 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec![TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_PLAN, TOOL_LIST]
+            vec![
+                TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_HELP, TOOL_PLAN, TOOL_LIST
+            ]
         );
     }
 

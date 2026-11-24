@@ -17,7 +17,6 @@ use plugin_api::{
 };
 use plugin_lp::Answer;
 use rheo_reason::json::Json;
-use std::path::Path;
 
 /// Capability-separated plugin registry. Registration order is precedence
 /// within a capability; the name order follows first registration.
@@ -355,71 +354,6 @@ impl PrePlugin for MathLpPlugin {
     }
 }
 
-/// Resolve one modifier clause against a command's own help: exact flag
-/// words, then documented values, then a subcommand whose own help explains
-/// the remaining words (`git status short` -> `git status --short`).
-fn resolve_modifier(
-    cmd: &str,
-    doc: &cmd_help::HelpDoc,
-    modifier: &str,
-) -> Option<Vec<(String, String)>> {
-    // An exact subcommand name is unambiguous: `cargo build with verbose` is
-    // the build command, not the global `--verbose` flag.
-    let first = modifier.split_whitespace().next().unwrap_or("");
-    let exact = cmd_help::exact_subcommand(doc, first);
-    if exact.is_none()
-        && let Some(flags) = resolve_flags(doc, modifier)
-    {
-        return Some(flags);
-    }
-    if let Some((name, line)) = exact {
-        let mut found = vec![(name.clone(), line)];
-        let rest = strip_word(modifier, &name);
-        if !rest.is_empty() {
-            let sub = cmd_help::fetch_sub(cmd, &name)?;
-            found.extend(resolve_flags(&sub, rest)?);
-        }
-        return Some(found);
-    }
-    // A paraphrase match (`compile` -> `build`) names no words to carry over;
-    // its own help may still explain modifiers, but a miss is not a failure.
-    let (name, line) = cmd_help::match_subcommand(doc, modifier)?;
-    let mut found = vec![(name.clone(), line)];
-    if let Some(sub) = cmd_help::fetch_sub(cmd, &name)
-        && let Some(flags) = resolve_flags(&sub, modifier)
-    {
-        found.extend(flags);
-    }
-    Some(found)
-}
-
-/// Flags only: covered words and flag names first, then documented `=VALUE`
-/// choices that the other words do not cover (`date created` -> `creation`).
-fn resolve_flags(doc: &cmd_help::HelpDoc, modifier: &str) -> Option<Vec<(String, String)>> {
-    let strict = cmd_help::match_options(doc, modifier);
-    if !strict.is_empty() {
-        return Some(strict);
-    }
-    let dynamic = cmd_help::match_options_dynamic(doc, modifier, 5);
-    (!dynamic.is_empty()).then_some(dynamic)
-}
-
-/// Remove the matched subcommand word from a clause, keeping the rest.
-fn strip_word<'a>(text: &'a str, word: &str) -> &'a str {
-    match text.find(word) {
-        Some(index) => {
-            let (head, tail) = text.split_at(index);
-            let rest = &tail[word.len()..];
-            if head.trim().is_empty() {
-                rest.trim()
-            } else {
-                text.trim()
-            }
-        }
-        None => text.trim(),
-    }
-}
-
 /// The default agent plugin: action planning/execution plus the read-only
 /// `--help`/`man` fallback and flag lookup that planning depends on.
 pub(crate) struct AgentPlugin;
@@ -465,22 +399,7 @@ impl HelpProvider for AgentPlugin {
         cmd: &str,
         modifier: &str,
     ) -> Option<(String, Vec<(String, String)>)> {
-        let help = cmd_help::fetch(cmd)?;
-        let mut matched = Vec::new();
-        // Independent modifier clauses each bind to their own attested option:
-        // `with human readable sizes and sorted by size` -> `-h --sort=size`.
-        for part in modifier.split(" and ") {
-            let part = part.trim();
-            if part.is_empty() {
-                continue;
-            }
-            match resolve_modifier(cmd, &help, part) {
-                Some(found) => matched.extend(found),
-                // The help was read; nothing in it explains this clause.
-                None => return Some((help.source, Vec::new())),
-            }
-        }
-        Some((help.source, matched))
+        rheo_host::cmd_help::lookup_command_flags(cmd, modifier)
     }
 }
 
@@ -590,55 +509,10 @@ impl ClausePlanner for LspPlanner<'_> {
     }
 }
 
-/// Plan a bash prompt without executing it. The service and the agent share
-/// this path; the host owns the command-help lookup.
-pub(crate) fn plan_shell(prompt: &str, root: &Path) -> Result<Vec<plugin_bash::Step>, String> {
-    let cleaned = clean_action_prompt(prompt);
-    if !plugin_bash::recognizes(&cleaned) {
-        return Err("not a recognized bash action".to_string());
-    }
-    plugin_bash::plan(&cleaned, root, &[], &|cmd, modifier| {
-        AgentPlugin.lookup_command_flags(cmd, modifier)
-    })
-}
-
 /// Strip a leading shell context and how-to framing so an imperative action can
 /// be planned: "In bash, how do I make a file..." -> "make a file...".
 pub(crate) fn clean_action_prompt(prompt: &str) -> String {
-    const CONTEXT: &[&str] = &[
-        "in bash, ",
-        "in bash ",
-        "using bash, ",
-        "using bash ",
-        "with bash, ",
-        "with bash ",
-        "bash: ",
-        "bash, ",
-    ];
-    const FRAMING: &[&str] = &[
-        "please ",
-        "how do i ",
-        "how can i ",
-        "how would i ",
-        "how should i ",
-        "how to ",
-        "what is the command to ",
-        "what's the command to ",
-    ];
-    let mut text = prompt.trim().to_string();
-    for _ in 0..2 {
-        let lower = text.to_ascii_lowercase();
-        if let Some(prefix) = CONTEXT.iter().find(|prefix| lower.starts_with(**prefix)) {
-            text = text[prefix.len()..].trim().to_string();
-            continue;
-        }
-        if let Some(prefix) = FRAMING.iter().find(|prefix| lower.starts_with(**prefix)) {
-            text = text[prefix.len()..].trim().to_string();
-            continue;
-        }
-        break;
-    }
-    text
+    rheo_host::clean_action_prompt(prompt)
 }
 
 /// Conservative action detection: a supported imperative prefix, and not a
@@ -731,6 +605,7 @@ mod tests {
 #[cfg(test)]
 mod action_prompt_tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn agent_detects_contextual_how_to_file_creation() {

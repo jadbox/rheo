@@ -6,11 +6,16 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod cmd_help;
 mod documents;
+mod help;
+mod plan;
 mod query;
 mod resources;
 
 pub use documents::{default_cache_dir, load_document};
+pub use help::HelpReport;
+pub use plan::clean_action_prompt;
 pub use query::{QueryAnswer, QuerySession, answer, load, query};
 pub use resources::{Document, Resource};
 
@@ -29,6 +34,17 @@ pub struct HostOptions {
     pub cache_dir: PathBuf,
     pub pdf_script: PathBuf,
     pub library: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanStep {
+    pub command: String,
+    pub basis: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanReport {
+    pub steps: Vec<PlanStep>,
 }
 
 impl Host {

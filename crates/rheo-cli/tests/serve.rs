@@ -403,6 +403,41 @@ fn human_question_can_use_a_declared_research_tool() {
 }
 
 #[test]
+fn command_help_is_available_as_a_tool() {
+    let service = Service::start("help");
+    wait_for_health(&service);
+    let (status, help) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":40,"method":"tools/call",
+            "params":{"name":"rheo_help","arguments":{"command":"ls","modifier":"sorted by size"}}
+        })),
+    );
+    assert_eq!(status, 200);
+    let text = help["result"]["content"][0]["text"].as_str().unwrap();
+    let text: Value = serde_json::from_str(text).unwrap();
+    assert!(text["source"].as_str().unwrap().contains("ls"));
+    assert!(!text["matches"].as_array().unwrap().is_empty());
+
+    let (status, call) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"help ls sorted by size"}],
+            "tools":[{"type":"function","function":{"name":"rheo_help","parameters":{}}}]
+        })),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(call["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(
+        call["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "rheo_help"
+    );
+}
+
+#[test]
 fn bash_plan_is_returned_without_mutating_the_host() {
     let service = Service::start("plan");
     wait_for_health(&service);

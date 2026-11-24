@@ -272,7 +272,7 @@ composition root:
 | Package | Role | Depends on |
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
-| `rheo-host` | query sessions, answer projection, documents/resources, certificates | engine, library |
+| `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
 | `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve`, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
@@ -456,7 +456,8 @@ contradiction, `3` error.
 OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
 a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
 and `resources/read`. Tools are `rheo_query`, `rheo_check`,
-`rheo_read_resource`, `rheo_list_resources`, and `rheo_plan`; resources are
+`rheo_read_resource`, `rheo_list_resources`, `rheo_help`, and `rheo_plan`;
+resources are
 workspace `rheo:///` URIs plus the global library `rheo-library:///` (enabled by
 default, `--no-library` disables). File and path attachments are read through
 the shared document loader and exposed as `uploads/` resources; an attached

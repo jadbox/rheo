@@ -380,8 +380,9 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 
 The service exposes OpenAI chat/tool calling and MCP `tools/list`,
 `tools/call`, `resources/list`, and `resources/read` on loopback. Tools are
-`rheo_query`, `rheo_check`, `rheo_read_resource`, `rheo_list_resources`, and
-`rheo_plan`; plan returns commands only. Workspace and global-library
+`rheo_query`, `rheo_check`, `rheo_read_resource`, `rheo_list_resources`,
+`rheo_help`, and `rheo_plan`; help returns attested flags, and plan returns
+commands only. Workspace and global-library
 resources are exposed (`--no-library` disables the library, which is on by
 default); uploaded text/Markdown/PDF files become resources, an uploaded `.rhl`
 can supply the program, and a plain question can use a declared Perplexity
