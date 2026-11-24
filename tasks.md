@@ -65,7 +65,11 @@ its authenticity is closed (`0084`): every answer row has a proof;
       coalesce into one verified batch.
 - [x] Overwrite preview is a unified diff; >1 MiB is named, not loaded.
 - [x] Rust wrapper nests any target; source cues include chapter/headings.
-- [x] Phrasing diagnostic: 15/30; next widening is a lexicon, not a parser.
+- [x] Phrasing diagnostic: 24/30; the refusals are a missing document or an
+      ambiguous target.
+- [x] Surface rewrite lexicon: turn/save/write/list/put frames, ordered and
+      unordered word order, table-in-markdown; canonical grammar is the
+      authority.
 - [x] 130 workspace suites; strict gate; clippy clean.
 
 **Falsifier:** a construct falls through to shell `printf`; a write escapes the

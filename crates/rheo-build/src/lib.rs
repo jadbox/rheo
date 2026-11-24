@@ -6,6 +6,7 @@
 //! lists, and ambiguous destinations refuse.
 
 mod profile;
+mod rewrite;
 
 use profile::Target;
 use std::path::PathBuf;
@@ -142,15 +143,20 @@ pub struct Build {
 }
 
 pub fn recognizes(prompt: &str) -> bool {
-    let lower = prompt.trim().to_ascii_lowercase();
-    profile::target_of(&lower).is_some()
+    let text = prompt.trim();
+    canonical_recognizes(&text.to_ascii_lowercase())
+        || rewrite::canonical(text)
+            .is_some_and(|canonical| canonical_recognizes(&canonical.to_ascii_lowercase()))
+}
+
+fn canonical_recognizes(lower: &str) -> bool {
+    profile::target_of(lower).is_some()
         || (profile::VERBS
             .iter()
             .any(|verb| lower.starts_with(&format!("{verb} ")))
-            && (lower.contains(" from pages ")
-                || lower.contains(" from page ")
-                || lower.contains(" from the section titles ")
-                || lower.contains(" from section titles ")))
+            && profile::SOURCE_TAILS
+                .iter()
+                .any(|tail| lower.contains(tail)))
 }
 
 pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
@@ -169,9 +175,18 @@ pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
 
 pub fn parse_request(prompt: &str) -> Result<Option<Request>, String> {
     let text = prompt.trim().trim_end_matches(['.', '?']);
-    if !recognizes(text) {
-        return Ok(None);
+    if canonical_recognizes(&text.to_ascii_lowercase()) {
+        return parse_canonical(text);
     }
+    match rewrite::canonical(text) {
+        Some(canonical) if canonical_recognizes(&canonical.to_ascii_lowercase()) => {
+            parse_canonical(&canonical)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn parse_canonical(text: &str) -> Result<Option<Request>, String> {
     let (body, destination) = split_destination(text);
     if let Some((source, prefix)) = parse_source(&body)? {
         let goal = source_goal(prefix, &source)?;
@@ -246,6 +261,7 @@ fn parse_source(body: &str) -> Result<Option<(SourceSpec, &str)>, String> {
         "sections of ",
         "chapter titles of ",
         "chapter headings of ",
+        "chapters of ",
         "headings of ",
     ] {
         if let Some(path) = source.strip_prefix(cue) {
@@ -288,15 +304,16 @@ fn parse_range(range: &str) -> Result<(usize, usize), String> {
 
 fn source_goal(prefix: &str, source: &SourceSpec) -> Result<Goal, String> {
     let lower = prefix.to_ascii_lowercase();
-    if lower.contains("html list") || lower.contains("bulleted list") {
-        return Ok(Goal::HtmlList {
-            ordered: false,
+    let ordered =
+        lower.contains("numbered") || (lower.contains("ordered") && !lower.contains("unordered"));
+    if lower.contains("markdown") && lower.contains("list") {
+        return Ok(Goal::MarkdownList {
+            ordered,
             items: Vec::new(),
         });
     }
-    if lower.contains("markdown list") {
-        let ordered = lower.contains("numbered") || lower.contains("ordered");
-        return Ok(Goal::MarkdownList {
+    if (lower.contains("html") && lower.contains("list")) || lower.contains("bulleted list") {
+        return Ok(Goal::HtmlList {
             ordered,
             items: Vec::new(),
         });
@@ -555,8 +572,11 @@ fn parse_html(body: &str) -> Result<Goal, String> {
         || body_lower.starts_with("li list")
         || body_lower.starts_with("bullet list")
         || body_lower.starts_with("numbered list")
+        || body_lower.starts_with("ordered list")
+        || body_lower.starts_with("unordered list")
     {
-        let ordered = body_lower.contains("numbered") || body_lower.contains("ordered");
+        let ordered = body_lower.contains("numbered")
+            || (body_lower.contains("ordered") && !body_lower.contains("unordered"));
         let items = items_after(body)?;
         if items.is_empty() {
             return Err("an html list needs at least one item".to_string());
@@ -597,7 +617,8 @@ fn parse_markdown(body: &str) -> Result<Goal, String> {
         || lower.starts_with("numbered list")
         || lower.starts_with("ordered list")
     {
-        let ordered = lower.contains("numbered") || lower.contains("ordered");
+        let ordered = lower.contains("numbered")
+            || (lower.contains("ordered") && !lower.contains("unordered"));
         let items = items_after(body)?;
         if items.is_empty() {
             return Err("a markdown list needs at least one item".to_string());
@@ -647,6 +668,8 @@ fn parse_markdown_table(rest: &str) -> Result<Goal, String> {
 fn parse_markdown_heading(rest: &str) -> Result<Goal, String> {
     let rest = rest.trim();
     let (level, text) = parse_heading_level(rest);
+    let text = text.trim();
+    let text = strip_prefixes(text, &["called ", "named "]).unwrap_or(text);
     let text = unquote(text.trim());
     if text.is_empty() {
         return Err("a markdown heading needs text".to_string());
@@ -881,7 +904,7 @@ fn split_unquoted(text: &str, separator: char) -> Vec<String> {
     out
 }
 
-fn split_destination(text: &str) -> (String, Option<PathBuf>) {
+pub(crate) fn split_destination(text: &str) -> (String, Option<PathBuf>) {
     let lower = text.to_ascii_lowercase();
     let mut best = None;
     for (index, _) in lower.match_indices(" in ") {

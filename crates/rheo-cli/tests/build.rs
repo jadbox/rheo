@@ -229,3 +229,38 @@ fn overwrite_preview_shows_removed_lines() {
     assert!(!page.contains("<p>old</p>"), "{page}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rewrites_ordinary_phrasing() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("build-rewrite-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("rewrite root");
+    fs::write(
+        dir.join("doc.txt"),
+        "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n\u{c}=== page 3 ===\nGamma text.\n",
+    )
+    .expect("doc");
+
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "turn pages 1-2 of doc.txt into markdown in notes.md",
+            "--root",
+        ])
+        .arg(&dir)
+        .args(["--yes", "--no-verify"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("rewrite build");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}{stderr}");
+    let notes = fs::read_to_string(dir.join("notes.md")).expect("notes");
+    assert!(notes.contains("Alpha text."), "{notes}");
+    assert!(notes.contains("Beta text."), "{notes}");
+    assert!(!notes.contains("Gamma text."), "{notes}");
+
+    let _ = fs::remove_dir_all(&dir);
+}

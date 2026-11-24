@@ -32,3 +32,28 @@ md_refuse_row	make a markdown table with headers A, B and rows x	!refuse:a table
 md_refuse_rows	make a markdown table with headers A, B	!refuse:expected `headers A, B and rows x, y | z, w`	-
 md_chapters	make a markdown list from the chapter titles of source.txt	md_sections.txt	source.txt
 rust_markdown	make a rust function named list_md that returns a string that contains a markdown list with items cat, dog	rust_md.txt	-
+turn_pages	turn pages 1-2 of source.txt into markdown	pages.txt	source.txt
+save_pages	save pages 1-2 of source.txt as markdown in notes.md	pages.txt	source.txt	notes.md
+write_pages	write pages 1-2 of source.txt to notes.md	pages.txt	source.txt	notes.md
+list_as_html	list the items cat, dog, fish as html	list.txt	-
+put_bulleted	put cat, dog, fish in a bulleted list	list.txt	-
+list_of_chapters	make a list of the chapters in source.txt	sections.txt	source.txt
+ordered_list_of	build an ordered list of One, Two in steps.html	ordered.txt	-	steps.html
+numbered_html	make a numbered html list with items One, Two	ordered.txt	-
+heading_called	develop a markdown heading called Trailer	heading_trailer.txt	-
+unordered_in_html	make an unordered list in html with items a, b	ab.txt	-
+write_md_list	write a markdown list of cat, dog to list.md	md_catdog.txt	-	list.md
+table_in_markdown	make a table in markdown with headers Name, Age and rows Alice, 30 | Bob, 25	md_table.txt	-
+chapters_file	create a markdown file from the chapters of source.txt	titles.txt	source.txt
+md_chapter_titles	make a markdown list from the chapter titles of source.txt	md_sections.txt	source.txt
+first_page_html	turn the first page of source.txt into an html list	page1_html.txt	source.txt
+list_as_markdown	list cat, dog as markdown	md_catdog.txt	-
+put_numbered	put One, Two in a numbered list	ordered.txt	-
+refuse_ambiguous_put	put the chapter titles in a bulleted list	!refuse:not a construction request	-
+refuse_unsourced_write	write the section headings to outline.md	!refuse:not a construction request	-
+refuse_unsourced_save	save pages 14-26 as markdown in notes.md	!refuse:expected `pages A-B of <document>`	source.txt
+refuse_unsourced_turn	turn the section titles into an html list	!refuse:not a construction request	-
+refuse_unknown_target	turn pages 1-2 of source.txt into frobnicate	!refuse:not a construction request	source.txt
+refuse_empty_list	list the items as html	!refuse:not a construction request	-
+refuse_single_put	put just one in a bulleted list	!refuse:not a construction request	-
+refuse_bad_range	save pages 0-2 of source.txt as markdown	!refuse:is not a page range	source.txt

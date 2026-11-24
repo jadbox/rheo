@@ -25,6 +25,22 @@ pub(crate) const TARGETS: &[(&str, Target)] = &[
     ("a markdown ", Target::Markdown),
 ];
 
+/// The parenthetical after a verb that names a document source.
+pub(crate) const SOURCE_TAILS: &[&str] = &[
+    " from pages ",
+    " from page ",
+    " from the section titles ",
+    " from section titles ",
+    " from the chapter titles ",
+    " from chapter titles ",
+    " from the sections ",
+    " from sections ",
+    " from the chapters ",
+    " from chapters ",
+    " from the headings ",
+    " from headings ",
+];
+
 /// The target named after `verb ` in `lower`, with the byte offset of the
 /// target phrase's end. `lower` must be an ASCII lowercase copy of the body,
 /// so offsets are valid in the original.

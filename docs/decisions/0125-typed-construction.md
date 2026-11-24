@@ -12,7 +12,10 @@ validation.
    `rheo_build::parse` recognizes a small construction grammar and returns
    `Goal`; `rheo_build::solve` composes it into `Artifact`; one target renderer
    produces the bytes. Verbs and target phrases are one table (one `VERBS` x
-   `TARGETS` product); adding a target is a row, not a prefix chain.
+   `TARGETS` product); adding a target is a row, not a prefix chain. Ordinary
+   frames (`turn ... into ...`, `save ... as ...`, `write ... to ...`) are
+   exact, anchored rewrites to the canonical sentence; the canonical grammar
+   stays the authority and an unmatched frame refuses.
 2. **The solver is recursive.** `HtmlList`, `HtmlElement`, and `RustFunction`
    are typed nodes. A Rust function may contain an HTML artifact; the solver
    renders the inner artifact and wraps it in a Rust string literal.
@@ -54,6 +57,16 @@ make a rust function named list_md that returns a string that contains
 make a markdown file from pages 14–26 of book.pdf in notes.md
 make an html list from the section titles of book.pdf in outline.html
 make a markdown list from the section titles of book.pdf
+
+turn pages 1-2 of book.pdf into markdown in notes.md
+save pages 14-26 of book.pdf as markdown in notes.md
+write pages 1-2 of book.pdf to notes.md
+list the items cat, dog as html
+put cat, dog in a bulleted list
+make a list of the chapters in book.pdf
+write a markdown list of cat, dog to list.md
+make a numbered html list with items one, two
+make a table in markdown with headers Name, Age and rows Alice, 30 | Bob, 25
 ```
 
 The same artifact grammar accepts `make`, `create`, `develop`, `return`,
@@ -66,9 +79,10 @@ construction grammar, not general English. Unknown shape or tag refuses.
 | check | result |
 |---|---|
 | `rheo_build` unit tests | list, bullet points, Markdown list/table/heading, nested Rust function, source pages/sections, verbs, unknown tag |
-| `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write, overwrite diff preview |
+| `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write, overwrite diff preview, rewrite frame |
 | `rheo-serve` `rheo_build` tool | composed artifact, source pages, no write |
-| construction gold | 34 exact cases: artifact bytes or refusal |
+| construction gold | 59 exact cases: artifact bytes or refusal |
+| phrasing diagnostic | 24/30 ordinary sentences; the six refusals are a missing document or an ambiguous target |
 | `cargo test --workspace` | 130 suites, 0 failures |
 | strict gate | exit 0 |
 | clippy | clean |
@@ -77,7 +91,9 @@ construction grammar, not general English. Unknown shape or tag refuses.
 
 - HTML, Markdown, and Rust profiles; JSON is next.
 - The phrasing diagnostic (`cargo run -p rheo-build --example phrasing`) is
-  15/30 on ordinary sentences; widening is a lexicon, not a parser.
+  24/30 on ordinary sentences; the refusals are a missing document or an
+  ambiguous target. Widening is a lexicon, not a parser; a frame that does not
+  match refuses rather than guesses.
 - The sentence grammar is deliberately small; a model proposer into the same
   `Goal` is the next step for broader phrasing, behind the same solver and
   validation.
