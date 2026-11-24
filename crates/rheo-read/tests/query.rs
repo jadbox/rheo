@@ -22,7 +22,8 @@ fn query_answers_without_a_profile() {
     fs::write(dir.join("characters.tsv"), ROSTER).expect("roster");
     let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
     let index = index::build(TEXT, Some(&roster));
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let graph = graph::build(TEXT, &index, &wordnet);
 
     let answer = query::ask("who was possessed?", &index, &graph, &wordnet).expect("possessed");
@@ -150,7 +151,8 @@ fn count_corpus() -> Option<(index::IndexReport, graph::GraphReport, WordNet)> {
     fs::write(dir.join("characters.tsv"), COUNT_ROSTER).expect("roster");
     let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
     let index = index::build(COUNT_TEXT, Some(&roster));
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let graph = graph::build(COUNT_TEXT, &index, &wordnet);
     let _ = fs::remove_dir_all(dir);
     Some((index, graph, wordnet))
@@ -449,7 +451,8 @@ fn dune_questions_get_cited_answers_without_a_profile() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let roster = Roster::load(&root.join("corpora/profiles/dune/characters.tsv")).expect("roster");
     let index = index::build(&text, Some(&roster));
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let graph = graph::build(&text, &index, &wordnet);
 
     let possessed =
@@ -566,7 +569,11 @@ fn a_discovery_answer_writes_a_checkable_certificate() {
 #[test]
 fn a_contents_page_is_not_a_passage() {
     let text = "=== page 1 ===\nContents ix\n1.1 Canvas 12\n1.2 Order 15\n\u{c}=== page 2 ===\nThe canvas appears in this chapter as a drawing surface.\n";
-    let wordnet = WordNet::load_cached(&wordnet_dir().expect("wordnet"), Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(
+        &wordnet_dir().expect("wordnet"),
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
     let index = index::build(text, None);
     let graph = graph::build(text, &index, &wordnet);
     let answer = query::reply_with_text(
@@ -599,7 +606,8 @@ fn definition_phrases_and_document_self_reference() {
                 The canvas appears in this chapter.\n\
                 How do I use canvas?\n";
     let index = index::build(text, None);
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let graph = graph::build(text, &index, &wordnet);
 
     // A copula definition is a definition.
@@ -772,7 +780,8 @@ fn dune_no_roster_discovery_answers_target_questions() {
         eprintln!("skip: Dune text cache not found");
         return;
     };
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let index = index::build_filtered(&text, None, Some(&wordnet));
     let graph = graph::build(&text, &index, &wordnet);
     println!(
@@ -812,7 +821,8 @@ fn how_to_questions_return_cited_passages_or_abstain() {
                 \u{c}=== page 4 ===\n\
                 You can redirect standard output to a named file with the > operator.\n";
     let index = index::build(text, None);
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let graph = graph::build(text, &index, &wordnet);
 
     // Article-flexible phrase + unattested quoted literal note.
@@ -1030,7 +1040,8 @@ fn how_to_rejects_scattered_attribute_noise() {
                         <li>Portfolio</li>\n\
                       </ul>\n";
     let index = index::build(text, None);
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let graph = graph::build(text, &index, &wordnet);
     let rendered = query::reply_with_text(
         "How do I make a bullet list in html with a list of cat, dog, fish?",
@@ -1058,7 +1069,8 @@ fn a_bare_given_name_resolves_to_its_full_name() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
 
     // Unambiguous: `Gurney` is the given name of exactly one full name.
     let text = "=== page 1 ===\nGurney Halleck arrived at dawn.\nGurney Halleck spoke.\nGurney Halleck left.\n";

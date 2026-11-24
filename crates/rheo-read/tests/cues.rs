@@ -15,7 +15,8 @@ fn dune_admitted_cues_are_a_subset_of_k1_expansion() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let seeds =
         cues::load_seeds(&root.join("corpora/profiles/dune/cues.seeds.tsv")).expect("seeds");
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let verbnet = VerbNet::load(&verbnet_dir).expect("verbnet");
     let broad: BTreeSet<(String, String)> = cues::expand(&seeds, &wordnet, &verbnet)
         .into_iter()

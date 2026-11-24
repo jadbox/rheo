@@ -282,7 +282,8 @@ impl WordNet {
     /// Load the full lexicon, caching the parsed maps in `cache` so separate
     /// suites share one artifact. The lexicon directory is never written.
     pub fn load_cached(dir: &Path, cache: Option<&Path>) -> Result<Self, String> {
-        let artifact = cache.map(|cache| cache.join(format!("wordnet-full-{:016x}.lex", hash(dir))));
+        let artifact =
+            cache.map(|cache| cache.join(format!("wordnet-full-{:016x}.lex", hash(dir))));
         if let Some(path) = &artifact
             && let Some(wordnet) = Self::read_full(path, dir)
         {

@@ -177,34 +177,6 @@ fn probe_text(
     (text, base + 2)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn docs_example_order_comes_from_code_fences() {
-        assert!(docs_path_first(
-            "```rust\nfs::write(\"x\", b\"y\")?;\n```",
-            "write"
-        ));
-        assert!(docs_path_first(
-            "```rust\nwrite(path, contents)?;\n```",
-            "write"
-        ));
-        assert!(!docs_path_first(
-            "```rust\nwrite(contents, path)?;\n```",
-            "write"
-        ));
-    }
-
-    #[test]
-    fn probe_line_is_the_prefix_line() {
-        let (text, line) = probe_text("fn a() {}\n", "write", crate::profile::RUST);
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[line as usize], "    write");
-    }
-}
-
 /// Compose `<discovered>(path, value)?;` inside `function`, with the server's
 /// import. The API name, signature, docs, and import all come from the server;
 /// only the call template is ours.
@@ -422,4 +394,32 @@ fn docs_path_first(docs: &str, name: &str) -> bool {
         || lower.contains("path")
         || lower.contains("file")
         || lower.contains("dest")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn docs_example_order_comes_from_code_fences() {
+        assert!(docs_path_first(
+            "```rust\nfs::write(\"x\", b\"y\")?;\n```",
+            "write"
+        ));
+        assert!(docs_path_first(
+            "```rust\nwrite(path, contents)?;\n```",
+            "write"
+        ));
+        assert!(!docs_path_first(
+            "```rust\nwrite(contents, path)?;\n```",
+            "write"
+        ));
+    }
+
+    #[test]
+    fn probe_line_is_the_prefix_line() {
+        let (text, line) = probe_text("fn a() {}\n", "write", crate::profile::RUST);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[line as usize], "    write");
+    }
 }

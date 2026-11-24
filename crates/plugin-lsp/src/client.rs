@@ -752,7 +752,10 @@ impl Session {
                     thread::sleep(Duration::from_millis(400));
                 }
                 Err((_, message)) => {
-                    return Err(format!("{} `{method}`: {message}", self.profile.index_label));
+                    return Err(format!(
+                        "{} `{method}`: {message}",
+                        self.profile.index_label
+                    ));
                 }
             }
         }
@@ -812,10 +815,8 @@ impl Session {
                     return Err(self.hard_failure(format!("timed out on `{method}`")));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(self.hard_failure(format!(
-                        "{} connection closed",
-                        self.profile.index_label
-                    )));
+                    return Err(self
+                        .hard_failure(format!("{} connection closed", self.profile.index_label)));
                 }
             }
         }

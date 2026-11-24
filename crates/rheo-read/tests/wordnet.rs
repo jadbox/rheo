@@ -77,7 +77,11 @@ fn full_cache_round_trips_synonyms_and_synsets() {
             assert_eq!(net.synonyms(word), full.synonyms(word), "{word}");
         }
         for offset in ["02084071", "00001740"] {
-            assert_eq!(net.synset_words(offset), full.synset_words(offset), "{offset}");
+            assert_eq!(
+                net.synset_words(offset),
+                full.synset_words(offset),
+                "{offset}"
+            );
         }
     }
     let _ = fs::remove_dir_all(&cache);

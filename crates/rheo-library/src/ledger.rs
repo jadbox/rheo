@@ -171,10 +171,12 @@ mod tests {
     fn round_trip_through_path() {
         let dir = temp_dir();
         let path = dir.join("ledger.json");
-        let mut ledger = Ledger::default();
-        ledger.config = EmbedderConfig {
-            avgdl: 12.0,
-            ..EmbedderConfig::default()
+        let mut ledger = Ledger {
+            config: EmbedderConfig {
+                avgdl: 12.0,
+                ..EmbedderConfig::default()
+            },
+            ..Ledger::default()
         };
         ledger.records.insert(
             "rust.txt".to_string(),

@@ -24,7 +24,8 @@ fn identity_is_measured_on_mentions_and_pairs() {
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let roster = Roster::load(&root.join("corpora/profiles/dune/characters.tsv")).expect("roster");
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let mentions = load_mentions(&root.join("tests/gold/dune-mentions.tsv"));
     let pairs = load_pairs(&root.join("tests/gold/dune-identity-pairs.tsv"));
     let canon = canonical_aliases(&root.join("corpora/profiles/dune/characters.tsv"));

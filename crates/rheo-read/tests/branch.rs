@@ -23,7 +23,8 @@ fn a_ground_retraction_changes_the_answer_and_certifies_the_branch() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let dir = std::env::temp_dir().join(format!("rheo-branch-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp");
@@ -57,7 +58,8 @@ fn an_unrelated_retraction_leaves_the_answer_unchanged() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let dir = std::env::temp_dir().join(format!("rheo-branch-nop-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp");
@@ -96,7 +98,8 @@ fn an_empty_branch_matches_the_base_state() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let dir = std::env::temp_dir().join(format!("rheo-branch-empty-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp");

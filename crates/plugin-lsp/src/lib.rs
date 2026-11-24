@@ -15,7 +15,7 @@ mod text;
 
 pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name};
-pub use profile::{LanguageProfile, RUST, detect, GO, TYPESCRIPT};
+pub use profile::{GO, LanguageProfile, RUST, TYPESCRIPT, detect};
 use std::path::{Path, PathBuf};
 
 pub use plugin_api::{
@@ -1475,8 +1475,7 @@ fn looks_like_path(text: &str) -> bool {
     // extension list is hard-coded.
     text.rfind('.').is_some_and(|dot| {
         let extension = &text[dot + 1..];
-        (1..=8).contains(&extension.len())
-            && extension.chars().all(|c| c.is_ascii_alphanumeric())
+        (1..=8).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric())
     })
 }
 

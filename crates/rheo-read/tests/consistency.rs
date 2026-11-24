@@ -28,7 +28,11 @@ fn wordnet_dir() -> Option<PathBuf> {
 }
 
 fn reply(text: &str, question: &str) -> Result<String, String> {
-    let wordnet = WordNet::load_cached(&wordnet_dir().expect("wordnet"), Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(
+        &wordnet_dir().expect("wordnet"),
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
     let index = index::build(text, None);
     let graph = graph::build(text, &index, &wordnet);
     let reply = query::reply_with_text(question, &index, &graph, &wordnet, None, Some(text))?;

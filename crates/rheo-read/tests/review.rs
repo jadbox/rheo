@@ -31,7 +31,8 @@ fn review_accepts_a_new_relation_and_ask_answers_it() {
     let decisions = dir.join("decisions.tsv");
     fs::write(&decisions, "accept p1\n").expect("decisions");
 
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let mut verbs = BTreeSet::new();
     for seed in seed_verbs() {
         for form in cues::forms(seed) {
@@ -232,7 +233,8 @@ fn reject_keeps_negative_evidence_and_no_profile_line() {
         "stilgar\tStilgar\tStilgar\nagarves\tAgarves\tAgarves\n",
     )
     .expect("roster");
-    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
     let mut verbs = BTreeSet::new();
     for form in cues::forms("kill") {
         verbs.insert(form);
