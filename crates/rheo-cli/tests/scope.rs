@@ -94,7 +94,7 @@ fn ask_any_over_an_empty_folder_is_unknown() {
 }
 
 #[test]
-fn ask_scope_tag_resolves_a_library_entry() {
+fn ask_auto_scopes_a_library_entry() {
     if !wordnet_available() {
         eprintln!("skip: WordNet not found");
         return;
@@ -120,8 +120,9 @@ fn ask_scope_tag_resolves_a_library_entry() {
 
     let output = Command::new(binary())
         .arg("ask")
+        .arg("dune")
         .arg("who killed Agarves?")
-        .args(["--scope-tag", "dune", "--any", "--roster"])
+        .args(["--roster"])
         .arg(books.join("roster.tsv"))
         .env("RHEO_LIBRARY_DIR", &library)
         .output()
@@ -136,7 +137,7 @@ fn ask_scope_tag_resolves_a_library_entry() {
 }
 
 #[test]
-fn ask_any_over_a_glob() {
+fn ask_auto_scopes_a_glob() {
     if !wordnet_available() {
         eprintln!("skip: WordNet not found");
         return;
@@ -149,7 +150,7 @@ fn ask_any_over_a_glob() {
         .arg("ask")
         .arg(&glob)
         .arg("who killed Agarves?")
-        .args(["--any", "--roster"])
+        .args(["--roster"])
         .arg(dir.join("roster.tsv"))
         .env("RHEO_LIBRARY_DIR", &empty_library)
         .output()

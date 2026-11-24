@@ -385,10 +385,12 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 ./rheo -p "develop an html list from the section titles of book.pdf in outline.html"
 ./rheo --document book.pdf -p "turn the section titles into an html list in outline.html" --yes
 
-# Multi-document scope and branches
-./rheo ask books/ "who was possessed?" --any
-./rheo ask "*.txt" "what is a shell?" --all
-./rheo ask "what is a shell?" --any --scope-tag books
+# Multi-document scope (the source and the question carry the quantifier)
+./rheo ask books "who was possessed?"
+./rheo ask "*.txt" "what is a shell?"
+./rheo ask books "does any of the books mention gold?"
+
+# Debugging: a branch projection and its certificates
 ./rheo ask doc.txt --retract "event_role(e1, patient, agarves)" --query-atom "event_role(e1, patient, agarves)" --cert branch.rheom
 ./rheo check-scope scope.json --scope books/
 ./rheo branch-report doc.txt --retract "event_role(e1, patient, agarves)" --query-atom "event_role(e1, patient, agarves)" --out report.md --yes

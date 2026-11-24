@@ -1015,6 +1015,9 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         && prompt_document.is_none()
         && !Path::new(first).is_file()
         && !Path::new(first).is_dir()
+        && !first.contains('*')
+        && !first.contains('?')
+        && crate::library::scope_paths(first).is_err()
         && crate::library::has_books()
     {
         let shifted = document.take().expect("document");
@@ -1045,10 +1048,33 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             None => return Err("`ask` requires a document; see --help".to_string()),
         }
     };
+    // Smart source defaults: a glob or a library entry is a scope; a folder is
+    // a scope only when the question carries an explicit `any`/`all` quantifier.
+    let is_glob = document.contains('*') || document.contains('?');
+    let is_dir = Path::new(&document).is_dir();
+    let library_tag = !Path::new(&document).is_file()
+        && !is_dir
+        && !is_glob
+        && crate::library::scope_paths(&document).is_ok();
+    if library_tag && scope_tag.is_none() {
+        scope_tag = Some(document.clone());
+    }
+    if (is_glob || scope_tag.is_some()) && !any && !all {
+        any = true;
+    }
+    if (is_dir || is_glob || library_tag || scope_tag.is_some())
+        && let Some(question) = questions.first().cloned()
+        && let Some((all_quantifier, cleaned)) = inferred_quantifier(&question, Some(&document))
+    {
+        all = all_quantifier;
+        any = !all_quantifier;
+        questions[0] = cleaned;
+    }
+
     // `ask <folder> "q"` scores the folder's documents with the same pipeline
     // as the global library; the winner is still the only document loaded.
     // A scope query keeps the whole folder; the reader folds every member.
-    let document = if !any && !all && Path::new(&document).is_dir() {
+    let document = if !any && !all && is_dir && scope_tag.is_none() {
         let hint_q = questions.first().map(String::as_str).unwrap_or("");
         crate::library::resolve_folder(
             Path::new(&document),
@@ -1101,10 +1127,68 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     })
 }
 
-fn ask_scope_tag(options: &Options) -> Result<u8, String> {
-    if options.any == options.all {
-        return Err("a scope query needs exactly one of `--any` or `--all`".to_string());
+/// A leading `does any`/`do all` names the scope quantifier; the rest is the
+/// per-document question. A trailing `of the <scope>` / `in the <scope>` is
+/// the source the positional already names.
+fn inferred_quantifier(question: &str, scope: Option<&str>) -> Option<(bool, String)> {
+    let trimmed = question.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let all_prefixes = [
+        "do all ",
+        "does all ",
+        "are all ",
+        "is every ",
+        "does every ",
+        "do every ",
+        "are every ",
+    ];
+    let any_prefixes = [
+        "does any ",
+        "do any ",
+        "is there any ",
+        "are there any ",
+        "is any ",
+        "are any ",
+        "does either ",
+        "do either ",
+    ];
+    let (all, prefix) = all_prefixes
+        .iter()
+        .find_map(|prefix| lower.starts_with(prefix).then_some((true, *prefix)))
+        .or_else(|| {
+            any_prefixes
+                .iter()
+                .find_map(|prefix| lower.starts_with(prefix).then_some((false, *prefix)))
+        })?;
+    let rest = trimmed[prefix.len()..].trim_start();
+    let rest = strip_scope_phrase(rest, scope).unwrap_or(rest);
+    Some((all, rest.to_string()))
+}
+
+fn strip_scope_phrase<'a>(rest: &'a str, scope: Option<&str>) -> Option<&'a str> {
+    let scope = scope?;
+    if scope.contains('/') || scope.contains('\\') {
+        return None;
     }
+    let lower = rest.to_ascii_lowercase();
+    for cue in [
+        format!("of the {scope} "),
+        format!("of {scope} "),
+        format!("in the {scope} "),
+        format!("in {scope} "),
+    ] {
+        if lower.starts_with(&cue) {
+            return Some(rest[cue.len()..].trim_start());
+        }
+    }
+    None
+}
+
+fn ask_scope_tag(options: &Options) -> Result<u8, String> {
+    if options.any && options.all {
+        return Err("a scope query cannot be both `--any` and `--all`".to_string());
+    }
+    let quantifier = if options.all { "all" } else { "any" };
     let tag = options.scope_tag.as_deref().expect("scope tag");
     let paths = crate::library::scope_paths(tag)?;
     let reader = reader_binary().ok_or_else(|| {
@@ -1118,12 +1202,11 @@ fn ask_scope_tag(options: &Options) -> Result<u8, String> {
     for path in &paths {
         command.arg("--scope-text").arg(path);
     }
-    if options.any {
-        command.arg("--any");
-    }
-    if options.all {
-        command.arg("--all");
-    }
+    command.arg(if quantifier == "all" {
+        "--all"
+    } else {
+        "--any"
+    });
     if let Some(roster) = &options.roster {
         command.arg("--roster").arg(roster);
     }
@@ -2681,7 +2764,9 @@ pub(crate) fn check_reader_command(args: &[String]) -> Result<ExitCode, String> 
 
 fn print_help() {
     print!(
-        r#"usage: rheo-llm ask <document.pdf|.txt|.rhl> "<question>" [-p "<question>" ...] [options]
+        r#"usage: rheo-llm ask <source> "<question>" [-p "<question>" ...] [options]
+
+A source is a document, folder, path glob, or library entry.
 
 The document profile defines the supported relations, cues, roles, entities,
 salience method, scope table, and labels. The CLI does not hard-code "main",
@@ -2690,13 +2775,6 @@ salience method, scope table, and labels. The CLI does not hard-code "main",
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)
       --against FILE     Validate the answer against a narrative .rhl
-      --cert FILE        Reader certificate; branch `.rheom`; scope JSON
-      --any              Fold the question over a document scope: any witness
-      --all              Fold the question over a document scope: every document
-      --scope-tag NAME   Use a library entry as the scope (with --any/--all)
-      --roster FILE      Entity roster for discovery or branch mode
-      --retract ATOM     Branch: retract a ground atom (with --query-atom)
-      --query-atom ATOM  Branch: answer this ground atom on the branch
       --limit N          Entity proxy size (default: profile limit)
       --top N            Library candidates to show (default: 5; winner loads)
       --through-page N   Scope events through this page
@@ -2720,6 +2798,23 @@ Options:
       --lexicon FILE     Lexicon for claims mode (.rhl input)
   -h, --help             Show this help
 
+Smart source defaults:
+  A document answers alone. A path glob or a library entry is a scope. A folder
+  is a scope when the question starts with `any`/`all`; otherwise the best
+  matching document loads. A multi-document scope answers `any` by default.
+  The question itself may carry the quantifier:
+    rheo-llm ask books "who was possessed?"
+    rheo-llm ask "*.txt" "what is a shell?"
+    rheo-llm ask books "does any of the books mention gold?"
+
+Debugging overrides (not needed for normal use):
+      --any / --all        Force the scope quantifier
+      --scope-tag NAME     Force a library entry scope
+      --roster FILE        Force an entity roster
+      --retract ATOM       Branch: retract a ground atom
+      --query-atom ATOM    Branch: answer a ground atom
+      --cert FILE          Write a reader, branch, or scope certificate
+
 Action prompts (create/make/write/cd/run/list files) are handled by the default
 `agent` plugin: it prints a numbered bash plan, asks for approval, then runs it
 in a sandbox and verifies the effects.
@@ -2736,12 +2831,14 @@ The answer is a cited table plus caveats. Entity rankings use the profile's
 declared salience proxy. Relation rows are admitted only by source
 attestation and carry their role bindings; absence is not evidence of absence.
 
-A scope query folds one question over a folder, path glob, or library entry:
-  rheo-llm ask books/ "who was possessed?" --any
-  rheo-llm ask "*.txt" "what is a shell?" --all
-  rheo-llm ask "what is a shell?" --any --scope-tag books
+A scope query folds one question over a folder, path glob, or library entry.
+The quantifier is usually already in the question; the flags force it when the
+wording is unusual:
+  rheo-llm ask books "who was possessed?"
+  rheo-llm ask "*.txt" "what is a shell?"
+  rheo-llm ask books "does any of the books mention gold?"
 
-A branch query retracts one ground atom in a `.rheom` branch:
+Debugging commands (a branch retracts one ground atom in a `.rheom` branch):
   rheo-llm ask doc.txt --retract "<atom>" --query-atom "<atom>" --cert branch.rheom
   rheo-llm branch-report doc.txt --retract "<atom>" --query-atom "<atom>" --out report.md --yes
   rheo-llm check-scope <scope.json> [--scope <dir|glob>]
@@ -5197,6 +5294,22 @@ mod tests {
             Some("Namri".to_string())
         );
         assert_eq!(transposed_entity("Bohr", &entities), None);
+    }
+
+    #[test]
+    fn infers_scope_quantifiers() {
+        assert_eq!(
+            inferred_quantifier("does any of the books talk about gold?", Some("books")),
+            Some((false, "talk about gold?".to_string()))
+        );
+        assert_eq!(
+            inferred_quantifier("do all of the books mention multiplication?", Some("books")),
+            Some((true, "mention multiplication?".to_string()))
+        );
+        assert_eq!(
+            inferred_quantifier("who was possessed?", Some("books")),
+            None
+        );
     }
 
     #[test]
