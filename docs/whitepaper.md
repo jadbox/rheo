@@ -578,8 +578,10 @@ floating-point dual. A preference prompt is the same Spec with a linear value
 and 0/1 task variables; it returns the selected tasks, the objective, and the
 tested relaxation of each resource. A continuous-effort prompt allocates
 fractional hours across tasks with a linear value per hour and optional resource
-cost per hour. Multiple labeled resources are checked together, and an
-infeasible plan states the shortfall plus whether one more unit would be enough.
+cost per hour. Fairness can carry per-person floors. A dedicated "what if one
+more hour" parses the base notebook twice and reports the tested delta. Multiple
+labeled resources are checked together, and an infeasible plan states the
+shortfall plus whether one more unit would be enough.
 The LP is the oracle, and every number is traceable to the prompt; an
 unrecognized sentence falls through.
 

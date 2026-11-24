@@ -40,3 +40,7 @@ N05	notebook	Split 10 hours fairly between Alice, Bob, and Carol.	contains:minim
 N06	notebook	Split 10 hours fairly between Alice, Bob, and Carol with at least 4 hours each.	contains:short by 2 hours	pass
 N07	notebook	Allocate 10 hours between report and bike to maximize value; report gives 3 value per hour, bike gives 2 value per hour, at least 2 hours each.	contains:objective (value): 28	pass
 N08	notebook	Allocate 10 hours and 50 dollars between report and bike to maximize value; report gives 3 value per hour and costs 5 dollars per hour, bike gives 2 value per hour and costs 10 dollars per hour, at least 2 hours each.	contains:USD: 50/50	pass
+N09	notebook	Split 10 hours fairly between Alice, Bob, and Carol with Alice at least 5 hours and Bob at least 2 hours.	contains:minimum: 2.5 hours	pass
+N10	notebook	Split 10 hours fairly between Alice, Bob, and Carol with Alice at least 6 hours and Bob at least 4 hours and Carol at least 2 hours.	contains:short by 2 hours	pass
+N11	notebook	What if I have one more hour? Allocate 10 hours between report and bike to maximize value; report gives 3 value per hour, bike gives 2 value per hour, at least 2 hours each.	contains:delta 3	pass
+N12	notebook	What if I have one more hour? Split 10 hours fairly between Alice, Bob, and Carol.	contains:delta 0.333	pass

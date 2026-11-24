@@ -46,17 +46,30 @@ pub struct Effort {
 }
 
 #[derive(Debug, Clone)]
+pub struct WhatIf {
+    pub measure: String,
+    pub unit: String,
+    pub baseline: f64,
+    pub after: f64,
+    pub delta: f64,
+}
+
+#[derive(Debug, Clone)]
 pub struct NotebookAnswer {
     pub report: NotebookReport,
     pub resources: Vec<ResourceUse>,
     pub tasks: Vec<TaskPlan>,
     pub fairness: Option<Fairness>,
     pub effort: Option<Effort>,
+    pub whatif: Option<WhatIf>,
 }
 
 impl NotebookAnswer {
     pub fn render_text(&self) -> String {
         let mut text = String::new();
+        if let Some(whatif) = &self.whatif {
+            return self.render_whatif(whatif);
+        }
         if let Some(fairness) = &self.fairness {
             return self.render_fairness(fairness);
         }
@@ -151,6 +164,29 @@ impl NotebookAnswer {
             Status::Unknown(reason) => text.push_str(&format!("status: unknown: {reason}\n")),
         }
         text
+    }
+
+    fn render_whatif(&self, whatif: &WhatIf) -> String {
+        let unit = if whatif.unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", whatif.unit)
+        };
+        let amount = |value: f64| {
+            if whatif.unit.is_empty() {
+                number(value)
+            } else {
+                format!("{}{unit}", number(value))
+            }
+        };
+        format!(
+            "status: what-if\nbaseline {}: {}\nwith one more {}: {} (delta {})\n",
+            whatif.measure,
+            amount(whatif.baseline),
+            singular(&whatif.unit),
+            amount(whatif.after),
+            number(whatif.delta)
+        )
     }
 
     fn render_effort(&self, effort: &Effort) -> String {
@@ -303,6 +339,11 @@ impl NotebookAnswer {
 /// this shape; the caller must fall through, not guess.
 pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
     let lower = prompt.to_lowercase();
+    if lower.contains("what if")
+        && let Some(answer) = whatif_answer(prompt)
+    {
+        return Some(answer);
+    }
     if is_continuous(&lower)
         && let Some(answer) = continuous_answer(prompt)
     {
@@ -472,6 +513,7 @@ pub fn try_answer(prompt: &str) -> Option<NotebookAnswer> {
         tasks,
         fairness: None,
         effort: None,
+        whatif: None,
     })
 }
 
@@ -496,6 +538,73 @@ fn first_quantity(text: &str) -> Option<Quantity> {
         }
     }
     None
+}
+
+/// A dedicated what-if request: "What if I have one more hour? <notebook>".
+/// The base notebook is parsed twice, once as written and once with the first
+/// quantity incremented by one; the difference is the tested value of the unit.
+fn whatif_answer(prompt: &str) -> Option<NotebookAnswer> {
+    let lower = prompt.to_lowercase();
+    if !(lower.contains("one more")
+        || lower.contains("another")
+        || lower.contains("an extra")
+        || lower.contains("+1"))
+    {
+        return None;
+    }
+    let base = prompt
+        .split_once('?')
+        .map(|(_, rest)| rest)
+        .unwrap_or(prompt);
+    let base = base.trim();
+    let baseline = try_answer(base)?;
+    let incremented = increment_first_quantity(base)?;
+    let after = try_answer(&incremented)?;
+    let (measure, unit, before_value, after_value) = match (&baseline.effort, &after.effort) {
+        (Some(_before), Some(_after_effort)) => (
+            "objective",
+            String::new(),
+            baseline.report.objective?,
+            after.report.objective?,
+        ),
+        _ => {
+            let before = baseline.fairness.as_ref()?;
+            let after = after.fairness.as_ref()?;
+            (
+                "minimum",
+                baseline.resources.first()?.unit.clone(),
+                before.minimum,
+                after.minimum,
+            )
+        }
+    };
+    Some(NotebookAnswer {
+        report: after.report,
+        resources: after.resources,
+        tasks: after.tasks,
+        fairness: after.fairness,
+        effort: after.effort,
+        whatif: Some(WhatIf {
+            measure: measure.to_string(),
+            unit,
+            baseline: before_value,
+            after: after_value,
+            delta: after_value - before_value,
+        }),
+    })
+}
+
+fn increment_first_quantity(prompt: &str) -> Option<String> {
+    let quantity = first_quantity(prompt)?;
+    let old = number(to_f64(&quantity.value));
+    let new = number(to_f64(&quantity.value) + 1.0);
+    let at = prompt.find(&old)?;
+    Some(format!(
+        "{}{}{}",
+        &prompt[..at],
+        new,
+        &prompt[at + old.len()..]
+    ))
 }
 
 fn is_continuous(lower: &str) -> bool {
@@ -740,6 +849,7 @@ fn continuous_answer(prompt: &str) -> Option<NotebookAnswer> {
             allocations,
             unit: time.unit.name.clone(),
         }),
+        whatif: None,
     })
 }
 
@@ -787,6 +897,36 @@ fn is_fairness(lower: &str) -> bool {
 /// Max-min fairness: maximize the smallest allocation subject to a shared
 /// resource and optional floors. The LP is the same `Spec`; only the objective
 /// and the constraints are new.
+/// Per-person floors from the tail after the names. `with at least 4 hours
+/// each` applies to everyone; `with Alice at least 5 hours and Bob at least 2`
+/// applies per person. No floor means zero.
+fn parse_floors(text: &str, names: &[String], unit: &units::Unit) -> Vec<Exact> {
+    let mut floors = vec![Exact::from_integer(0.into()); names.len()];
+    for clause in text.split(" and ").flat_map(|part| part.split(',')) {
+        let lower = clause.to_ascii_lowercase();
+        let Some(at) = lower.find("at least ") else {
+            continue;
+        };
+        let Some(quantity) = first_quantity(&clause[at + "at least ".len()..]) else {
+            continue;
+        };
+        let Ok((value, _)) = units::convert(&quantity.value, &quantity.unit, unit) else {
+            continue;
+        };
+        if let Some(index) = names
+            .iter()
+            .position(|name| contains_word_simple(&lower, name))
+        {
+            floors[index] = value;
+        } else if lower.contains("each") || lower.contains("everyone") || lower.contains("all") {
+            for floor in &mut floors {
+                *floor = value.clone();
+            }
+        }
+    }
+    floors
+}
+
 fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
     let lower = prompt.to_lowercase();
     let verb = lower.find("split ").or_else(|| lower.find("allocate "))?;
@@ -826,13 +966,7 @@ fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
     if names.len() < 2 {
         return None;
     }
-    let floor = lower.find("at least ").and_then(|at| {
-        first_quantity(&prompt[at + "at least ".len()..]).and_then(|quantity| {
-            units::convert(&quantity.value, &quantity.unit, &resource.unit)
-                .ok()
-                .map(|(value, _)| value)
-        })
-    });
+    let floors = parse_floors(&after[names_end..], &names, &resource.unit);
     let capacity = to_f64(&resource.value);
     let mut activities = names
         .iter()
@@ -896,22 +1030,23 @@ fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
             source: Some("prompt".to_string()),
         });
     }
-    if let Some(floor) = &floor {
-        for name in &names {
-            constraints.push(SpecConstraint {
-                label: format!("floor:{name}"),
-                terms: vec![SpecTerm {
-                    activity: name.clone(),
-                    coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
-                    unit: None,
-                    source: Some("prompt".to_string()),
-                }],
-                relation: Relation::Ge,
-                rhs: ValueSpec::Exact(floor.clone()),
+    for (name, floor) in names.iter().zip(&floors) {
+        if *floor == Exact::from_integer(0.into()) {
+            continue;
+        }
+        constraints.push(SpecConstraint {
+            label: format!("floor:{name}"),
+            terms: vec![SpecTerm {
+                activity: name.clone(),
+                coefficient: ValueSpec::Exact(Exact::from_integer(1.into())),
                 unit: None,
                 source: Some("prompt".to_string()),
-            });
-        }
+            }],
+            relation: Relation::Ge,
+            rhs: ValueSpec::Exact(floor.clone()),
+            unit: None,
+            source: Some("prompt".to_string()),
+        });
     }
     let spec = Spec {
         sense: Sense::Maximize,
@@ -934,10 +1069,8 @@ fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
         })
         .collect();
     let used = if report.status == Status::Infeasible {
-        floor
-            .as_ref()
-            .map(|floor| to_f64(floor) * names.len() as f64)
-            .unwrap_or(capacity)
+        let floors = floors.iter().map(to_f64).sum::<f64>();
+        if floors > 0.0 { floors } else { capacity }
     } else {
         allocations.iter().map(|(_, value)| *value).sum()
     };
@@ -961,6 +1094,7 @@ fn fairness_answer(prompt: &str) -> Option<NotebookAnswer> {
             allocations,
         }),
         effort: None,
+        whatif: None,
     })
 }
 
@@ -1209,6 +1343,42 @@ mod tests {
     }
 
     #[test]
+    fn per_person_fairness_floors_are_respected() {
+        let answer = try_answer(
+            "Split 10 hours fairly between Alice, Bob, and Carol with Alice at least 5 hours and Bob at least 2 hours.",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Optimal);
+        let fairness = answer.fairness.as_ref().expect("fairness");
+        assert!((fairness.minimum - 2.5).abs() < 1e-6);
+        assert!(
+            (fairness
+                .allocations
+                .iter()
+                .find(|(name, _)| name == "Alice")
+                .unwrap()
+                .1
+                - 5.0)
+                .abs()
+                < 1e-6
+        );
+    }
+
+    #[test]
+    fn conflicting_per_person_floors_are_infeasible() {
+        let answer = try_answer(
+            "Split 10 hours fairly between Alice, Bob, and Carol with Alice at least 6 hours and Bob at least 4 hours and Carol at least 2 hours.",
+        )
+        .expect("notebook");
+        assert_eq!(answer.report.status, Status::Infeasible);
+        assert!(
+            answer.render_text().contains("short by 2 hours"),
+            "{}",
+            answer.render_text()
+        );
+    }
+
+    #[test]
     fn conflicting_fairness_floors_are_infeasible() {
         let answer = try_answer(
             "Split 10 hours fairly between Alice, Bob, and Carol with at least 4 hours each.",
@@ -1230,6 +1400,34 @@ mod tests {
             "{}",
             answer.render_text()
         );
+    }
+
+    #[test]
+    fn a_what_if_request_prices_one_more_unit() {
+        let answer = try_answer(
+            "What if I have one more hour? Allocate 10 hours between report and bike to maximize value; report gives 3 value per hour, bike gives 2 value per hour, at least 2 hours each.",
+        )
+        .expect("notebook");
+        let whatif = answer.whatif.as_ref().expect("what-if");
+        assert!((whatif.baseline - 28.0).abs() < 1e-6);
+        assert!((whatif.after - 31.0).abs() < 1e-6);
+        assert!((whatif.delta - 3.0).abs() < 1e-6);
+        assert!(
+            answer.render_text().contains("delta 3"),
+            "{}",
+            answer.render_text()
+        );
+    }
+
+    #[test]
+    fn a_fair_what_if_prices_one_more_hour() {
+        let answer = try_answer(
+            "What if I have one more hour? Split 10 hours fairly between Alice, Bob, and Carol.",
+        )
+        .expect("notebook");
+        let whatif = answer.whatif.as_ref().expect("what-if");
+        assert!((whatif.baseline - 10.0 / 3.0).abs() < 1e-6);
+        assert!((whatif.after - 11.0 / 3.0).abs() < 1e-6);
     }
 
     #[test]

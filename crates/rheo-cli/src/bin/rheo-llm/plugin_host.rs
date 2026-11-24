@@ -337,6 +337,15 @@ impl PrePlugin for MathLpPlugin {
                     .fairness
                     .as_ref()
                     .map_or(Json::Null, |fairness| Json::number(fairness.minimum));
+                let whatif = answer.whatif.as_ref().map_or(Json::Null, |whatif| {
+                    Json::object(vec![
+                        ("measure", Json::string(&whatif.measure)),
+                        ("unit", Json::string(&whatif.unit)),
+                        ("baseline", Json::number(whatif.baseline)),
+                        ("after", Json::number(whatif.after)),
+                        ("delta", Json::number(whatif.delta)),
+                    ])
+                });
                 let conflict: Vec<Json> = answer.report.conflict.iter().map(Json::string).collect();
                 Some(PreOutput {
                     text: answer.render_text(),
@@ -347,6 +356,7 @@ impl PrePlugin for MathLpPlugin {
                         ("tasks", Json::array(tasks)),
                         ("allocations", Json::array(allocations)),
                         ("minimum", minimum),
+                        ("whatif", whatif),
                         ("conflict", Json::array(conflict)),
                     ])
                     .render(),
