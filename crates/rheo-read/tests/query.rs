@@ -1051,3 +1051,29 @@ fn how_to_rejects_scattered_attribute_noise() {
         "{rendered}"
     );
 }
+
+#[test]
+fn a_bare_given_name_resolves_to_its_full_name() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+
+    // Unambiguous: `Gurney` is the given name of exactly one full name.
+    let text = "=== page 1 ===\nGurney Halleck arrived at dawn.\nGurney Halleck spoke.\nGurney Halleck left.\n";
+    let index = index::build(text, None);
+    let graph = graph::build(text, &index, &wordnet);
+    let answer = query::ask("who is Gurney?", &index, &graph, &wordnet).expect("gurney");
+    assert!(answer.contains("Gurney Halleck"), "{answer}");
+
+    // Ambiguous: `Paul` prefixes two full names; the answer names both instead
+    // of refusing the bare name.
+    let text = "=== page 1 ===\nPaul Atreides arrived.\nPaul Atreides spoke.\nPaul Atreides left.\nPaul Muad'Dib ruled.\nPaul Muad'Dib dreamed.\nPaul Muad'Dib watched.\n";
+    let index = index::build(text, None);
+    let graph = graph::build(text, &index, &wordnet);
+    let answer = query::ask("who is Paul?", &index, &graph, &wordnet).expect("paul");
+    assert!(answer.contains("given name of Paul Atreides"), "{answer}");
+    assert!(answer.contains("Paul Muad'Dib"), "{answer}");
+    assert!(!answer.contains("no entity named"), "{answer}");
+}

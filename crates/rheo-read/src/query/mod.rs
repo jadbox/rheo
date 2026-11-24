@@ -170,6 +170,7 @@ pub fn reply_with_plugins(
     if !term_question
         && let Some(entity) = clause::unknown_entity(check, index, graph, wordnet)
         && clause::candidate_entity(index, &entity).is_none()
+        && clause::given_name_candidates(index, &entity).is_empty()
     {
         let suggestions = entity_suggestions(index, &entity);
         let hint = if suggestions.is_empty() {
@@ -2041,6 +2042,31 @@ fn who_is(
             .find(|token| !clause::is_question_word(token))
             .cloned()
             .unwrap_or_default();
+        // A bare given name resolves to the full name(s) it prefixes; admitted
+        // full names are stronger evidence than a candidate mention.
+        let given = clause::given_name_candidates(index, &term);
+        match given.as_slice() {
+            [entity] => {
+                let mut reply = Reply::new(question, Verdict::Known(entity_view(entity)));
+                reply.notes.push(format!(
+                    "inferred: `{term}` is the given name of {}",
+                    entity.display
+                ));
+                return Ok(reply);
+            }
+            [first, rest @ ..] if !rest.is_empty() => {
+                let names = std::iter::once(first)
+                    .chain(rest.iter())
+                    .map(|entity| entity.display.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Ok(Reply::unknown(
+                    question,
+                    format!("`{term}` is the given name of {names}; the full name disambiguates"),
+                ));
+            }
+            _ => {}
+        }
         if let Some(entity) = clause::candidate_entity(index, &term) {
             let mut reply = Reply::new(question, Verdict::Known(entity_view(entity)));
             reply

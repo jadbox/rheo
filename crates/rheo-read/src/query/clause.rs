@@ -380,6 +380,37 @@ pub fn candidate_entity<'a>(
     (found.len() == 1).then(|| found[0])
 }
 
+/// Admitted entities whose given name (first token of a **two-token** name) is
+/// `name`: a bare title-case name is inferred to name the full entity (`Paul` ->
+/// `Paul Atreides`). This is a query-time bridge, never an observed identity;
+/// the roster stays the only authoritative alias source. Three-token concepts
+/// (`Bohr Atomic Physics`) are not names, so they never answer a bare `Bohr`.
+pub fn given_name_candidates<'a>(
+    index: &'a IndexReport,
+    name: &str,
+) -> Vec<&'a crate::index::Entity> {
+    let name = name.to_lowercase();
+    let name = name
+        .strip_suffix("'s")
+        .or_else(|| name.strip_suffix("’s"))
+        .unwrap_or(&name);
+    index
+        .admitted()
+        .filter(|entity| {
+            let mut surfaces = entity
+                .aliases
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once(entity.display.as_str()))
+                .chain(std::iter::once(entity.id.as_str()));
+            surfaces.any(|surface| {
+                let tokens = tokenize(surface);
+                tokens.len() == 2 && tokens.first().is_some_and(|token| token == name)
+            })
+        })
+        .collect()
+}
+
 /// A relative marker after the question word begins an embedded clause.
 /// `Who` at position zero is the question word, not a relative marker.
 fn is_relative_marker(tokens: &[String], position: usize) -> bool {
