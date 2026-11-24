@@ -58,6 +58,7 @@ fail the run. A `FIXED` probe is a prompt that used to fail and now passes.
 | `make a function called bob()` | returned `another_function` | binds `fn bob()` |
 | `imports rand …` | emitted only `Cargo.toml` | selects the `use rand` program and hoists the manifest |
 | `uses a HashMap …` | hello world | the HashMap listing |
+| Go `echo1` across a page break | cut at the imports | the complete listing (`func main`) |
 | `reads a file …` | hello world | the `fs::read_to_string` listing |
 | `parses command line arguments` | hello world | the `env::args` listing |
 | `a function that adds two numbers` | `another_function` | the `add` listing |
@@ -78,9 +79,9 @@ A runnable listing wins a tie over a manifest.
 |---|---|---|
 | C08 `make a shell script that loops over files` | refuses: no code example | The bash book's script listings are introduced in prose or tree output; the new code gate refuses false positives rather than emitting prose. Next: parse `$`/`#!` blocks by prompt and indentation. |
 | C09 `make an HTML page with a form …` | refuses: no code example | The HTML cookbook's snippets often lack a `Filename:`/path label, and `is_markup` wants most lines tagged; a `<form>` snippet is not "mostly tags". Next: a markup shape oracle (tag density + section), not a format list. |
-| C10 `make a program in Go that reads a file` | 2-step plan, no `os.Open` | Go book listing labels/bodies truncate at imports; behavior selection reaches the wrong Go example. |
-| P04 `defines a struct called Point …` | plan takes 20.2 s, struct absent | The LSP readiness bound (20 s) expires; the part is dropped silently. `bind_symbol` itself passes a live struct test (3.5 s). Next: cache the analyzer workspace/session, or surface the dropped part in the plan. |
-| P07 `make a command line tool in Go that prints 'hi'` | plan has no `fmt.Println("hi")` | Go listing truncation and content substitution. |
+| C10 `make a program in Go that reads a file` | 2-step `bzipper` plan, no `os.Open` | Behavior words prefer the rare verb `reads` over the object `file`; the book has an `os.Open` example. Next: weight the behavior object over the light verb. |
+| P04 `defines a struct called Point …` | refuses: part `Point` could not be bound | The LSP readiness bound (15 s) expires; the plan now refuses instead of silently dropping the part. `bind_symbol` itself passes a live struct test (3.5 s). Next: cache the analyzer workspace/session. |
+| P07 `make a command line tool in Go that prints 'hi'` | the complete `echo1` listing, but no `fmt.Println("hi")` | The book's echo prints its argument variable, not a literal; substituting `hi` would change the program's logic, not a print slot. The page-break continuation is fixed. |
 
 ## Form oracle, still open
 

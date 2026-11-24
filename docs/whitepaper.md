@@ -484,6 +484,17 @@ guard turned a false shell script into an honest refusal and kept the HTML
 cookbook's URLs from becoming filenames. rheo names no language: the signals are
 caption shape, path shape, and code punctuation.
 
+A listing may cross a page break. The lines repeated at the top of several pages
+(a running title, copyright, revision) are page furniture; they are skipped, not
+merged. A listing resumes on the next page only when the first block opener is
+in the same numbered section; a new section number or a new caption ends it. The
+signal is page furniture plus section identity, not a language keyword.
+
+A requested part is never silently dropped. If the structure oracle cannot bind
+it (the language server is absent, or its readiness bound expires), the plan
+refuses and names the part. A program without the function or struct the request
+named is not an answer.
+
 The composition is a controlled recursion: a component's phrase may itself name
 another construction (a part the program defines), or a dependency the book adds
 before the program runs. Those are the next stratum — resolved and composed by

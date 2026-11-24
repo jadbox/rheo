@@ -430,18 +430,26 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
 - [x] Result: **0 failed, 5 known gaps, 5 gaps fixed**. The fixed set includes
       the quoted-literal guard, the named deliverable, the `an` article, the
       false prose listing guard, behavior selection (HashMap, file reading,
-      command-line arguments, `add`), and the Longchen form refusal.
+      command-line arguments, `add`), the Longchen form refusal, and page-break
+      continuation (Go `echo1` is now complete).
+- [x] The pass rows are a test, not only a script: `crates/rheo-host/tests/
+      prompt_bank.rs` drives `Host::plan` and `form::select`, gated by
+      `RHEO_REQUIRE_INPUTS`. The live script still covers the service surface.
 - [ ] **Gap:** `make a shell script that loops over files` and `make an HTML
       page with a form …` refuse. The bash book's scripts are introduced in
       prose/tree output; the HTML cookbook's snippets often lack a path label
       and `is_markup` wants most lines tagged. Next: parse script blocks by
       prompt/indentation, and a markup shape oracle by tag density + section.
-- [ ] **Gap:** `make a program in Go that reads a file` reaches a Go example but
-      not `os.Open`; Go listing labels/bodies truncate at imports.
-- [ ] **Gap:** `defines a struct called Point …` takes 20.2 s and drops the
-      part: the LSP readiness bound (20 s) expires, though `bind_symbol` passes
-      a live struct test in 3.5 s. Next: cache the analyzer workspace/session,
-      or surface the dropped part in the plan.
+- [ ] **Gap:** `make a program in Go that reads a file` reaches `bzipper`, not
+      `os.Open`: behavior words prefer the rare verb `reads` over the object
+      `file`. Next: weight the behavior object over the light verb.
+- [ ] **Gap:** `defines a struct called Point …` refuses: the LSP readiness
+      bound (15 s) expires, so the part cannot be bound. The plan now refuses
+      instead of silently dropping it (a live struct bind takes 3.5 s). Next:
+      cache the analyzer workspace/session.
+- [ ] **Gap:** `make a command line tool in Go that prints 'hi'` plans the now
+      complete `echo1`, whose print slot is the argument variable `s`; a literal
+      `hi` cannot replace it without changing the program's logic.
 
 **Falsifier:** a `pass` row is allowed to fail quietly; a probe is counted as a
 pass; a prompt is added without an expectation.

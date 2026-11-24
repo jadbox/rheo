@@ -50,7 +50,10 @@ ledger.
 construction, literature retrieval, and the answer surface; run them against a
 live service with `scripts/prompt-bank.sh`. `pass` rows are commitments; `probe`
 rows expose the known gaps and report `GAP`/`FIXED`. The design notes are in
-[`docs/prompt-bank.md`](./prompt-bank.md).
+[`docs/prompt-bank.md`](./prompt-bank.md). The committed rows are also a gate:
+`crates/rheo-host/tests/prompt_bank.rs` drives `Host::plan` and `form::select`
+under `RHEO_REQUIRE_INPUTS=1`, so a regression fails `cargo test` without a
+service.
 
 ## Tier 1 — synthetic gold programs (now, growing)
 

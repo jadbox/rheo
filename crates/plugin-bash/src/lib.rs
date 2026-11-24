@@ -920,6 +920,75 @@ struct Listing {
     section: Option<String>,
 }
 
+/// Lines repeated at the top of several pages: a running title, copyright, or
+/// revision. They are page furniture, not code, and never part of a listing.
+fn page_furniture(pages: &[Page]) -> std::collections::BTreeSet<String> {
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for page in pages {
+        for line in page.text.lines().take(3) {
+            let line = line.trim();
+            if line.len() >= 8 {
+                *counts.entry(line.to_string()).or_default() += 1;
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .filter(|(_, count)| *count >= 3)
+        .map(|(line, _)| line)
+        .collect()
+}
+
+/// Whether a line opens a block or closes one. A page-break continuation
+/// starts with such a line; a prose line that merely contains `(` does not.
+fn opens_block(line: &str) -> bool {
+    let line = line.trim_end();
+    line.ends_with('{')
+        || line.ends_with('(')
+        || line.ends_with(':')
+        || line.starts_with('}')
+        || line.starts_with(')')
+}
+
+/// Find the first line on the following page that resumes a listing: skip
+/// blanks, page furniture, page numbers, and short page headings, then accept a
+/// block opener in the same numbered section. A new section is a new listing.
+fn resume_listing(
+    lines: &[(usize, &str)],
+    mut at: usize,
+    section: Option<&str>,
+    furniture: &std::collections::BTreeSet<String>,
+) -> Option<usize> {
+    let section = section?;
+    let mut skipped = 0usize;
+    while at < lines.len() {
+        let line = lines[at].1.trim();
+        if line.is_empty() || furniture.contains(line) || line.chars().all(|ch| ch.is_ascii_digit())
+        {
+            at += 1;
+            continue;
+        }
+        if nearest_heading(lines, at).map(str::to_string).as_deref() != Some(section)
+            || listing_label(line).is_some()
+            || line.starts_with("Listing ")
+            || line.starts_with("Figure ")
+            || line.starts_with("Note ")
+            || line.starts_with("$ ")
+        {
+            return None;
+        }
+        if opens_block(line) {
+            return Some(at);
+        }
+        at += 1;
+        skipped += 1;
+        if skipped > 8 {
+            return None;
+        }
+    }
+    None
+}
+
 /// Parse every source listing in the document, in order.
 fn listings(pages: &[Page]) -> Vec<Listing> {
     // One flat stream of `(page, line)` so a listing's run commands may sit on
@@ -928,6 +997,10 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
         .iter()
         .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
         .collect();
+    // Lines repeated at the top of many pages are page furniture (a running
+    // title, copyright, revision), not code. A listing may continue across a
+    // page break; the header is skipped, not merged.
+    let furniture = page_furniture(pages);
     let mut out = Vec::new();
     let mut index = 0usize;
     while index < lines.len() {
@@ -956,15 +1029,47 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             }
             break;
         }
+        let section = nearest_heading(&lines, index).map(str::to_string);
         let mut code = Vec::new();
         next = start;
         while next < lines.len() && code.len() < 60 {
-            let line = lines[next].1.trim();
-            if line.is_empty()
-                || line.starts_with("Listing ")
+            let (page, raw) = lines[next];
+            let line = raw.trim();
+            if line.is_empty() {
+                // A blank at a page boundary may separate a listing from its
+                // continuation. Skip the page's furniture and resume only in
+                // the same numbered section, at a block opener.
+                let mut ahead = next + 1;
+                while ahead < lines.len() && lines[ahead].1.trim().is_empty() {
+                    ahead += 1;
+                }
+                if ahead < lines.len()
+                    && lines[ahead].0 != page
+                    && let Some(resume) =
+                        resume_listing(&lines, ahead, section.as_deref(), &furniture)
+                {
+                    next = resume;
+                    continue;
+                }
+                break;
+            }
+            // A page's running header is not code.
+            if next > start && page != lines[next - 1].0 {
+                if furniture.contains(line) || line.chars().all(|c| c.is_ascii_digit()) {
+                    next += 1;
+                    continue;
+                }
+                if section.as_deref()
+                    != nearest_heading(&lines, next).map(str::to_string).as_deref()
+                {
+                    break;
+                }
+            }
+            if line.starts_with("Listing ")
                 || line.starts_with("Figure ")
                 || line.starts_with("Note ")
                 || line.starts_with("$ ")
+                || section_heading(line)
                 || listing_label(line).is_some()
             {
                 break;
@@ -1013,7 +1118,6 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             .and_then(|command| file_from_command(command))
             .unwrap_or_else(|| label.clone());
         let code_words = words(&code.join(" "));
-        let section = nearest_heading(&lines, index).map(str::to_string);
         let heading_words = section.as_deref().map(words).unwrap_or_default();
         out.push(Listing {
             example: CodeExample {
@@ -1637,29 +1741,36 @@ fn plan_code_example(
     // Bind each part: rename the book's function to the requested name and
     // append it, with the content composed into its output slot.
     for part in &construction.parts {
-        if let Some(bound) = (oracles.bind)(
+        let Some(bound) = (oracles.bind)(
             &construction.program.file,
             &part.listing.code.join("\n"),
             &part.tokens,
             &part.name,
-        ) {
-            let bound: Vec<String> = bound.lines().map(str::to_string).collect();
-            let bound = substitute_content(&bound, content.as_deref());
-            program_code.push('\n');
-            program_code.push_str(&bound.join("\n"));
-        }
+        ) else {
+            return Some(Err(format!(
+                "the request names a part `{}` but the structure oracle could not bind it; refusing rather than planning a program without it",
+                part.name
+            )));
+        };
+        let bound: Vec<String> = bound.lines().map(str::to_string).collect();
+        let bound = substitute_content(&bound, content.as_deref());
+        program_code.push('\n');
+        program_code.push_str(&bound.join("\n"));
     }
     // A named deliverable (`make a function called bob()`) is not appended to
     // anything: the request's own name replaces the listing's symbol, and the
     // bound symbol becomes the program.
-    if let Some(name) = &construction.name
-        && let Some(bound) = (oracles.bind)(
+    if let Some(name) = &construction.name {
+        let Some(bound) = (oracles.bind)(
             &construction.program.file,
             &program_code,
             &construction.tokens,
             name,
-        )
-    {
+        ) else {
+            return Some(Err(format!(
+                "the request names `{name}` but the structure oracle could not bind it; refusing rather than planning a different program"
+            )));
+        };
         let lines: Vec<String> = bound.lines().map(str::to_string).collect();
         program_code = substitute_content(&lines, content.as_deref()).join("\n");
     }
@@ -2983,6 +3094,69 @@ mod tests {
         assert!(!needs_evidence(
             "make a rust function 'fn main() {}' in src/main.rs"
         ));
+    }
+
+    #[test]
+    fn a_listing_continues_across_a_page_break() {
+        let pages = vec![
+            Page {
+                number: 23,
+                text: "1.2. Command-Line Arguments\ngopl.io/ch1/echo1\n\n// Echo1 prints its arguments.\npackage main\nimport (\n\"fmt\"\n\"os\"\n)\n".to_string(),
+            },
+            Page {
+                number: 24,
+                text: "The Go Programming Language\n© 2016 Alan A. A. Donovan & Brian W. Kernighan\nrevision 3b600c, date 29 Sep 2015\nSECTION 1.2. COMMAND-LINE ARGUMENTS\n5\nfunc main() {\nfmt.Println(\"hi\")\n}\n".to_string(),
+            },
+        ];
+        let corpus = listings(&pages);
+        let echo = corpus
+            .iter()
+            .find(|listing| listing.example.file == "gopl.io/ch1/echo1")
+            .expect("echo1");
+        assert!(echo.example.code.join("\n").contains("func main()"));
+    }
+
+    #[test]
+    fn a_new_section_does_not_continue_a_listing() {
+        let pages = vec![
+            Page {
+                number: 23,
+                text: "1.2. Command-Line Arguments\ngopl.io/ch1/echo1\n\npackage main\nimport (\n\"fmt\"\n)\n".to_string(),
+            },
+            Page {
+                number: 24,
+                text: "1.3. A New Section\nfunc helper() {\nfmt.Println(\"no\")\n}\n".to_string(),
+            },
+        ];
+        let corpus = listings(&pages);
+        let echo = corpus
+            .iter()
+            .find(|listing| listing.example.file == "gopl.io/ch1/echo1")
+            .expect("echo1");
+        assert!(!echo.example.code.join("\n").contains("func helper"));
+    }
+
+    #[test]
+    fn an_unbound_part_refuses_instead_of_disappearing() {
+        let pages = vec![Page {
+            number: 1,
+            text: "3.3. Functions\nFilename: funcs.rs\n\nfn another_function() {\nprintln!(\"x\");\n}\n\n20.1. Web Server\nFilename: server.rs\n\nuse std::net::TcpListener;\nfn main() {\nlet listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\n}\n".to_string(),
+        }];
+        let root = PathBuf::from("/tmp/rheo-unbound-part");
+        let help = |_: &str, _: &str| None;
+        let error = plan_with(
+            "make a web server in Rust that creates a function called bob()",
+            &root,
+            &pages,
+            &help,
+            &Oracles {
+                merge: &|_, _, _| None,
+                bind: &|_, _, _, _| None,
+            },
+        )
+        .expect_err("an unbound part refuses");
+        assert!(error.contains("could not bind"), "{error}");
+        assert!(error.contains("bob"), "{error}");
     }
 
     #[test]
