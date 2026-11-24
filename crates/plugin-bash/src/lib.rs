@@ -53,10 +53,22 @@ pub fn plan(
     pages: &[Page],
     help: &HelpLookup<'_>,
 ) -> Result<Vec<Step>, String> {
+    plan_with(prompt, root, pages, help, &|_, _, _| None)
+}
+
+/// Like `plan`, with a structure oracle that folds a patch listing over its
+/// incremental base (the LSP). Returns `None` to leave the fragment as written.
+pub fn plan_with(
+    prompt: &str,
+    root: &Path,
+    pages: &[Page],
+    help: &HelpLookup<'_>,
+    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+) -> Result<Vec<Step>, String> {
     let mut planner = Planner::new(root);
     let mut steps = Vec::new();
     for clause in split_clauses(prompt) {
-        steps.extend(planner.clause(&clause, root, pages, help)?);
+        steps.extend(planner.clause_with(&clause, root, pages, help, merge)?);
     }
     Ok(steps)
 }
@@ -85,6 +97,17 @@ impl Planner {
         pages: &[Page],
         help: &HelpLookup<'_>,
     ) -> Result<Vec<Step>, String> {
+        self.clause_with(clause, root, pages, help, &|_, _, _| None)
+    }
+
+    pub fn clause_with(
+        &mut self,
+        clause: &str,
+        root: &Path,
+        pages: &[Page],
+        help: &HelpLookup<'_>,
+        merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+    ) -> Result<Vec<Step>, String> {
         compile_clause(
             clause,
             root,
@@ -93,6 +116,7 @@ impl Planner {
             &mut self.last_cwd,
             pages,
             help,
+            merge,
         )
     }
 }
@@ -526,6 +550,10 @@ struct Construction {
     program: CodeExample,
     format: Option<CodeExample>,
     content: Option<String>,
+    /// The earlier listings of the program's incremental build (same file and
+    /// section, oldest first), when the program is a patch the book elides with
+    /// `// --snip-`. The host folds them into the complete program.
+    base: Vec<CodeExample>,
 }
 
 /// Resolve a construction request into the listings that compose it. A request
@@ -579,10 +607,36 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
         }
         (None, None) => (corpus.first()?.example.clone(), None),
     };
+    // A patch the book elides (`// --snip-`, no entry point) needs its earlier
+    // listings: the incremental build of the same file and section, oldest
+    // first. The host folds them; here the finder only records the source.
+    let is_fragment = program_listing
+        .code
+        .iter()
+        .any(|line| line.contains("--snip-"));
+    let base = if is_fragment {
+        let program_index = corpus
+            .iter()
+            .position(|listing| listing.example.code == program_listing.code)?;
+        let section = corpus[program_index].section.clone();
+        corpus
+            .iter()
+            .enumerate()
+            .filter(|(index, listing)| {
+                *index < program_index
+                    && listing.example.file == program_listing.file
+                    && listing.section == section
+            })
+            .map(|(_, listing)| listing.example.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
     Some(Construction {
         program: program_listing,
         format: format_listing,
         content,
+        base,
     })
 }
 
@@ -593,6 +647,10 @@ struct Listing {
     example: CodeExample,
     code_words: std::collections::BTreeSet<String>,
     heading_words: std::collections::BTreeSet<String>,
+    /// The nearest numbered section heading, so the listings of one incremental
+    /// build (the book's `20.1 …` web server) are told apart from another
+    /// section's `src/main.rs`.
+    section: Option<String>,
 }
 
 /// Parse every source listing in the document, in order.
@@ -681,9 +739,8 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             .and_then(|command| file_from_command(command))
             .unwrap_or_else(|| label.clone());
         let code_words = words(&code.join(" "));
-        let heading_words = nearest_heading(&lines, index)
-            .map(words)
-            .unwrap_or_default();
+        let section = nearest_heading(&lines, index).map(str::to_string);
+        let heading_words = section.as_deref().map(words).unwrap_or_default();
         out.push(Listing {
             example: CodeExample {
                 file,
@@ -694,6 +751,7 @@ fn listings(pages: &[Page]) -> Vec<Listing> {
             },
             code_words,
             heading_words,
+            section,
         });
         index += 1;
     }
@@ -1130,48 +1188,62 @@ fn plan_code_example(
     last_file: &mut Option<PathBuf>,
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
+    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
 ) -> Option<Result<Vec<Step>, String>> {
     let construction = find_code_examples(prompt, pages)?;
     let content = construction.content;
-    // The content flows to the template when one is named; otherwise it flows to
-    // the program's own output slot.
-    let mut steps = Vec::new();
-    if construction.format.is_some() {
-        let program_code = construction.program.code.join("\n");
-        match write_steps(
-            &program_code,
-            &construction.program,
-            root,
-            cwd,
-            last_file,
-            last_cwd,
-        ) {
-            Ok(more) => steps.extend(more),
-            Err(error) => return Some(Err(error)),
-        }
-        if let Some(format) = &construction.format {
-            let format_code = substitute_content(&format.code, content.as_deref()).join("\n");
-            match write_steps(&format_code, format, root, cwd, last_file, last_cwd) {
-                Ok(more) => steps.extend(more),
-                Err(error) => return Some(Err(error)),
-            }
-        }
+    // Fold a patch over its incremental base, then flow the content to the
+    // template when one is named, else to the program's own output slot.
+    let mut program_code = if construction.base.is_empty() {
+        construction.program.code.join("\n")
     } else {
-        let program_code =
-            substitute_content(&construction.program.code, content.as_deref()).join("\n");
-        match write_steps(
-            &program_code,
-            &construction.program,
-            root,
-            cwd,
-            last_file,
-            last_cwd,
-        ) {
+        let file = construction.program.file.clone();
+        let mut codes: Vec<String> = construction
+            .base
+            .iter()
+            .map(|listing| listing.code.join("\n"))
+            .collect();
+        codes.push(construction.program.code.join("\n"));
+        fold_codes(&file, &codes, merge).unwrap_or_else(|| construction.program.code.join("\n"))
+    };
+    if construction.format.is_none() {
+        let lines: Vec<String> = program_code.lines().map(str::to_string).collect();
+        program_code = substitute_content(&lines, content.as_deref()).join("\n");
+    }
+    let mut steps = Vec::new();
+    match write_steps(
+        &program_code,
+        &construction.program,
+        root,
+        cwd,
+        last_file,
+        last_cwd,
+    ) {
+        Ok(more) => steps.extend(more),
+        Err(error) => return Some(Err(error)),
+    }
+    if let Some(format) = &construction.format {
+        let format_code = substitute_content(&format.code, content.as_deref()).join("\n");
+        match write_steps(&format_code, format, root, cwd, last_file, last_cwd) {
             Ok(more) => steps.extend(more),
             Err(error) => return Some(Err(error)),
         }
     }
     Some(Ok(steps))
+}
+
+/// Fold a patch and its earlier listings (oldest first) into one program. The
+/// structure oracle merges a pair; rheo only records the source.
+fn fold_codes(
+    file: &str,
+    codes: &[String],
+    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
+) -> Option<String> {
+    let mut acc = codes.first()?.clone();
+    for next in &codes[1..] {
+        acc = merge(file, &acc, next)?;
+    }
+    Some(acc)
 }
 
 /// Build the write-and-run steps for a listing whose code has already been
@@ -1208,6 +1280,7 @@ fn write_steps(
     Ok(steps)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compile_clause(
     clause: &str,
     root: &Path,
@@ -1216,6 +1289,7 @@ fn compile_clause(
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
     help: &HelpLookup<'_>,
+    merge: &dyn Fn(&str, &str, &str) -> Option<String>,
 ) -> Result<Vec<Step>, String> {
     let lower = clause
         .trim()
@@ -1367,9 +1441,15 @@ fn compile_clause(
     // must reach the command/help path. A recognized code request with no
     // document or no matching listing is a refusal, not an unsupported step.
     if code_request(&lower) {
-        if let Some(result) =
-            plan_code_example(clause, root, cwd.as_path(), last_file, last_cwd, pages)
-        {
+        if let Some(result) = plan_code_example(
+            clause,
+            root,
+            cwd.as_path(),
+            last_file,
+            last_cwd,
+            pages,
+            merge,
+        ) {
             return result;
         }
         return Err(if pages.is_empty() {
@@ -2650,6 +2730,55 @@ mod tests {
             steps[1].command.contains("<title>hello cats!</title>"),
             "{}",
             steps[1].command
+        );
+    }
+
+    #[test]
+    fn a_fragment_folds_over_its_base_with_the_merge_oracle() {
+        // A base (complete) and a patch (`--snip-`, no `main`). The prompt
+        // resolves the patch; the injected structure oracle folds them, so the
+        // planned program carries the base's entry point.
+        let pages = vec![Page {
+            number: 1,
+            text: "20.1. Building a Web Server\n\
+                   Filename: src/main.rs\n\n\
+                   use std::net::TcpListener;\n\
+                   fn main() {\n\
+                   let listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\n\
+                   }\n\n\
+                   Filename: hello.html\n\n\
+                   <!DOCTYPE html>\n\
+                   <h1>Hello!</h1>\n\n\
+                   Filename: src/main.rs\n\n\
+                   use std::fs;\n\
+                   // --snip-fn handle_connection(mut stream: std::net::TcpStream) {\n\
+                   let contents = fs::read_to_string(\"hello.html\").unwrap();\n\
+                   }\n"
+                .to_string(),
+        }];
+        let root = PathBuf::from("/tmp/rheo-merge-test");
+        let help = |_: &str, _: &str| None;
+        let merge = |file: &str, base: &str, patch: &str| -> Option<String> {
+            assert_eq!(file, "src/main.rs");
+            Some(format!("// folded\n{base}\n{patch}"))
+        };
+        let steps = plan_with(
+            "make a web server program in Rust that returns 'hello cats!' in an html page",
+            &root,
+            &pages,
+            &help,
+            &merge,
+        )
+        .expect("plan");
+        let command = steps
+            .iter()
+            .find(|step| step.command.contains("src/main.rs"))
+            .map(|step| &step.command)
+            .expect("program step");
+        assert!(command.contains("fn main()"), "{command}");
+        assert!(
+            command.contains("read_to_string(\"hello.html\")"),
+            "{command}"
         );
     }
 }

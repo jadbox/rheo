@@ -17,12 +17,39 @@ use std::path::Path;
 /// the patch's header (imports/uses) replaces the base's. Returns the merged
 /// source.
 pub fn merge_patch(root: &Path, file: &str, base: &str, patch: &str) -> Result<String, String> {
-    let path = root.join(file);
-    std::fs::create_dir_all(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    // A minimal Cargo workspace so rust-analyzer loads the fragment as a crate,
+    // regardless of the caller's (empty) root. The result is returned before the
+    // scratch crate is removed.
+    let workspace = root.join(format!(".rheo-merge-{}", std::process::id()));
+    let path = workspace.join(file);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    if !workspace.join("Cargo.toml").exists() {
+        std::fs::write(
+            workspace.join("Cargo.toml"),
+            "[package]\nname = \"merge\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .map_err(|error| format!("{}: {error}", workspace.display()))?;
+    }
     let patch = strip_snip(patch);
 
-    let base_symbols = symbols(root, &path, base)?;
-    let patch_symbols = symbols(root, &path, &patch)?;
+    let merged = (|| {
+        let base_symbols = symbols(&workspace, &path, base)?;
+        let patch_symbols = symbols(&workspace, &path, &patch)?;
+        merge_symbols(base, &patch, &base_symbols, &patch_symbols)
+    })();
+    let _ = std::fs::remove_dir_all(&workspace);
+    merged
+}
+
+fn merge_symbols(
+    base: &str,
+    patch: &str,
+    base_symbols: &[Symbol],
+    patch_symbols: &[Symbol],
+) -> Result<String, String> {
 
     let base_lines: Vec<&str> = base.lines().collect();
     let patch_lines: Vec<&str> = patch.lines().collect();
@@ -40,19 +67,32 @@ pub fn merge_patch(root: &Path, file: &str, base: &str, patch: &str) -> Result<S
             })
             .collect()
     };
-    let base_fns = top_functions(&base_symbols);
-    let patch_fns = top_functions(&patch_symbols);
+    let base_fns = top_functions(base_symbols);
+    let patch_fns = top_functions(patch_symbols);
 
     // Header: the patch's lines before its first function (its imports/uses).
+    // A patch that shows only a function (the Rust book's 20-3) has no header;
+    // keep the base's then.
     let header_end = patch_fns
         .iter()
         .map(|(_, start, _)| *start)
         .min()
         .unwrap_or(patch_lines.len());
-    let mut out: Vec<String> = patch_lines[..header_end]
-        .iter()
-        .map(|line| line.to_string())
-        .collect();
+    let patch_header = &patch_lines[..header_end];
+    let header: Vec<String> = if patch_header.iter().all(|line| line.trim().is_empty()) {
+        let base_header_end = base_fns
+            .iter()
+            .map(|(_, start, _)| *start)
+            .min()
+            .unwrap_or(base_lines.len());
+        base_lines[..base_header_end]
+            .iter()
+            .map(|line| line.to_string())
+            .collect()
+    } else {
+        patch_header.iter().map(|line| line.to_string()).collect()
+    };
+    let mut out: Vec<String> = header;
 
     // Functions: base order, the patch's redefinition where it exists, then
     // patch-only functions appended.

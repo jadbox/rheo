@@ -463,6 +463,7 @@ name = "rheo-host"
 version = "0.1.0"
 dependencies = [
  "plugin-bash",
+ "plugin-lsp",
  "rheo-library",
  "rheo-reason",
 ]

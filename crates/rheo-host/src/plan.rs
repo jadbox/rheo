@@ -48,10 +48,13 @@ impl Host {
         // A code request cites its book. The CLI resolves the basis document
         // in `agent.rs`; the service goes through here, so resolve it too.
         let pages = self.basis_pages(&cleaned);
-        let steps = plugin_bash::plan(&cleaned, self.root(), &pages, &|command, modifier| {
+        let root = self.root().to_path_buf();
+        let steps = plugin_bash::plan_with(&cleaned, self.root(), &pages, &|command, modifier| {
             self.help(command, modifier)
                 .ok()
                 .map(|report| (report.source, report.matches))
+        }, &|file, base, patch| {
+            plugin_lsp::merge_patch(&root, file, base, patch).ok()
         })?;
         Ok(PlanReport {
             steps: steps

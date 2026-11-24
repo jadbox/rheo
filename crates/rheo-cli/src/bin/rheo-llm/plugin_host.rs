@@ -427,10 +427,13 @@ impl ClausePlanner for ShellPlanner<'_> {
         if !plugin_bash::recognizes_clause(&clause) {
             return Claim::NotMine;
         }
-        match self
-            .planner
-            .clause(&clause, self.ctx.root, self.ctx.pages, self.ctx.help)
-        {
+        match self.planner.clause_with(
+            &clause,
+            self.ctx.root,
+            self.ctx.pages,
+            self.ctx.help,
+            &|file, base, patch| plugin_lsp::merge_patch(self.ctx.root, file, base, patch).ok(),
+        ) {
             Ok(steps) => Claim::Plan(
                 steps
                     .into_iter()
