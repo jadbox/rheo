@@ -6,6 +6,7 @@
 
 pub mod clause;
 pub mod measurement;
+pub mod multidoc;
 pub mod numeric;
 mod reply;
 pub mod suggest;

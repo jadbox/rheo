@@ -16,7 +16,7 @@ use rheo_read::review;
 use rheo_read::scope;
 use rheo_read::verbnet::VerbNet;
 use rheo_read::wordnet::WordNet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
@@ -36,6 +36,10 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut text = None;
+    let mut scope: Option<String> = None;
+    let mut scope_texts: Vec<String> = Vec::new();
+    let mut any_mode = false;
+    let mut all_mode = false;
     let mut gold = None;
     let mut wordnet = None;
     let mut verbnet = None;
@@ -77,6 +81,30 @@ fn run() -> Result<ExitCode, String> {
                         .clone(),
                 );
                 index += 2;
+            }
+            "--scope" => {
+                scope = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--scope` requires a path, directory, or glob".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--scope-text" => {
+                scope_texts.push(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--scope-text` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--any" => {
+                any_mode = true;
+                index += 1;
+            }
+            "--all" => {
+                all_mode = true;
+                index += 1;
             }
             "--gold" => {
                 gold = Some(
@@ -383,13 +411,35 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     if ask_mode {
-        let text = text.ok_or_else(|| "`--ask` requires `--text`".to_string())?;
         let question = match question {
             Some(question) => question,
             None if overview_mode || suggest_mode => String::new(),
             None => return Err("`--ask` requires `--question`".to_string()),
         };
         let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
+        if scope.is_some() || !scope_texts.is_empty() {
+            if any_mode == all_mode {
+                return Err("a scope query needs exactly one of `--any` or `--all`".to_string());
+            }
+            if overview_mode || suggest_mode {
+                return Err("`--overview`/`--suggest` are not scope queries".to_string());
+            }
+            let quantifier = if any_mode {
+                query::multidoc::Quantifier::Any
+            } else {
+                query::multidoc::Quantifier::All
+            };
+            return run_scope(
+                &question,
+                scope.as_deref(),
+                &scope_texts,
+                quantifier,
+                &wordnet,
+                roster.as_deref(),
+                json_mode,
+            );
+        }
+        let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
         let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
         let cache_dir = cache
@@ -993,6 +1043,145 @@ fn resolve_scope(
     }
     let (start, end, label) = scope::intersect(&resolved)?;
     Ok(Some(query::Scope { start, end, label }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_scope(
+    question: &str,
+    scope: Option<&str>,
+    scope_texts: &[String],
+    quantifier: query::multidoc::Quantifier,
+    wordnet: &str,
+    roster: Option<&str>,
+    json_mode: bool,
+) -> Result<ExitCode, String> {
+    let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
+    let roster = match roster {
+        Some(path) => Some(index::Roster::load(Path::new(path))?),
+        None => None,
+    };
+    let mut paths: Vec<PathBuf> = scope_texts.iter().map(PathBuf::from).collect();
+    let label = if let Some(scope) = scope {
+        paths.extend(resolve_scope_paths(scope)?);
+        scope.to_string()
+    } else {
+        "explicit list".to_string()
+    };
+    paths.sort();
+    paths.dedup();
+
+    let mut built = Vec::new();
+    for path in paths {
+        let text = std::fs::read_to_string(&path).ok();
+        let indexed = text.is_some();
+        let text = text.unwrap_or_default();
+        let report = index::build(&text, roster.as_ref());
+        let graph = graph::build(&text, &report, &wordnet);
+        built.push((path.display().to_string(), text, report, graph, indexed));
+    }
+    let docs: Vec<query::multidoc::ScopedDocument<'_>> = built
+        .iter()
+        .map(
+            |(id, text, index, graph, indexed)| query::multidoc::ScopedDocument {
+                id: id.clone(),
+                text,
+                index,
+                graph,
+                indexed: *indexed,
+            },
+        )
+        .collect();
+    let reply = query::multidoc::ask_scope(question, &docs, quantifier, &label, &wordnet);
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&reply.json()).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!("{reply}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn resolve_scope_paths(scope: &str) -> Result<Vec<PathBuf>, String> {
+    let path = Path::new(scope);
+    if path.is_file() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+    if path.is_dir() {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(path).map_err(|error| format!("{scope}: {error}"))? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let candidate = entry.path();
+            if candidate.is_file() && is_text_path(&candidate) {
+                files.push(candidate);
+            }
+        }
+        files.sort();
+        return Ok(files);
+    }
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let pattern = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("{scope}: not a path or glob"))?;
+    let mut files = Vec::new();
+    for entry in
+        std::fs::read_dir(parent).map_err(|error| format!("{}: {error}", parent.display()))?
+    {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let candidate = entry.path();
+        if candidate.is_file()
+            && is_text_path(&candidate)
+            && candidate
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| glob_match(pattern, name))
+        {
+            files.push(candidate);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn is_text_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "txt" | "md" | "markdown"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn glob_match(pattern: &str, name: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    let (mut pi, mut ni) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while ni < name.len() {
+        if pi < pattern.len() && (pattern[pi] == '?' || pattern[pi] == name[ni]) {
+            pi += 1;
+            ni += 1;
+        } else if pi < pattern.len() && pattern[pi] == '*' {
+            star = Some(pi);
+            mark = ni;
+            pi += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ni = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == '*' {
+        pi += 1;
+    }
+    pi == pattern.len()
 }
 
 fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u64) {

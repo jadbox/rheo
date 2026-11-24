@@ -55,6 +55,10 @@ struct Options {
     cert: Option<String>,
     what_if: Option<String>,
     suggest: bool,
+    any: bool,
+    all: bool,
+    roster: Option<String>,
+    scope_tag: Option<String>,
 }
 
 impl Options {
@@ -236,6 +240,12 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
+    if options.scope_tag.is_some() {
+        return ask_scope_tag(options);
+    }
+    if options.any || options.all {
+        return ask_discover(&discovery_args(options));
+    }
     if Path::new(&options.document)
         .extension()
         .and_then(|extension| extension.to_str())
@@ -748,6 +758,10 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut cert: Option<String> = None;
     let mut what_if: Option<String> = None;
     let mut suggest = false;
+    let mut any = false;
+    let mut all = false;
+    let mut roster: Option<String> = None;
+    let mut scope_tag: Option<String> = None;
     let mut top: Option<usize> = None;
     let mut index = 0usize;
     while index < args.len() {
@@ -903,6 +917,30 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 suggest = true;
                 index += 1;
             }
+            "--scope-tag" => {
+                scope_tag = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--scope-tag` requires a library entry name".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--roster" => {
+                roster = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--roster` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--any" => {
+                any = true;
+                index += 1;
+            }
+            "--all" => {
+                all = true;
+                index += 1;
+            }
             "-p" | "--question" => {
                 let question = args
                     .get(index + 1)
@@ -968,18 +1006,26 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             *question = cleaned;
         }
     }
-    let document = match document.or_else(|| prompt_document.map(|path| path.display().to_string()))
-    {
-        Some(doc) => doc,
-        None if crate::library::has_books() => {
-            let hint_q = questions.first().map(String::as_str).unwrap_or("");
-            crate::library::resolve_for_question(hint_q, top.unwrap_or(5), cache_dir.as_deref())?
+    let document = if let Some(tag) = &scope_tag {
+        tag.clone()
+    } else {
+        match document.or_else(|| prompt_document.map(|path| path.display().to_string())) {
+            Some(doc) => doc,
+            None if crate::library::has_books() => {
+                let hint_q = questions.first().map(String::as_str).unwrap_or("");
+                crate::library::resolve_for_question(
+                    hint_q,
+                    top.unwrap_or(5),
+                    cache_dir.as_deref(),
+                )?
+            }
+            None => return Err("`ask` requires a document; see --help".to_string()),
         }
-        None => return Err("`ask` requires a document; see --help".to_string()),
     };
     // `ask <folder> "q"` scores the folder's documents with the same pipeline
     // as the global library; the winner is still the only document loaded.
-    let document = if Path::new(&document).is_dir() {
+    // A scope query keeps the whole folder; the reader folds every member.
+    let document = if !any && !all && Path::new(&document).is_dir() {
         let hint_q = questions.first().map(String::as_str).unwrap_or("");
         crate::library::resolve_folder(
             Path::new(&document),
@@ -1017,7 +1063,67 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         cert,
         what_if,
         suggest,
+        any,
+        all,
+        roster,
+        scope_tag,
     })
+}
+
+fn ask_scope_tag(options: &Options) -> Result<u8, String> {
+    if options.any == options.all {
+        return Err("a scope query needs exactly one of `--any` or `--all`".to_string());
+    }
+    let tag = options.scope_tag.as_deref().expect("scope tag");
+    let paths = crate::library::scope_paths(tag)?;
+    let reader = reader_binary().ok_or_else(|| {
+        "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+    })?;
+    let mut command = Command::new(reader);
+    command
+        .arg("--ask")
+        .arg("--question")
+        .arg(options.question());
+    for path in &paths {
+        command.arg("--scope-text").arg(path);
+    }
+    if options.any {
+        command.arg("--any");
+    }
+    if options.all {
+        command.arg("--all");
+    }
+    if let Some(roster) = &options.roster {
+        command.arg("--roster").arg(roster);
+    }
+    if options.json {
+        command.arg("--json");
+    }
+    if options.explain {
+        command.arg("--explain");
+    }
+    if let Some(cache) = &options.cache_dir {
+        command.arg("--cache").arg(cache);
+    }
+    match find_lexicons() {
+        Some((wordnet, verbnet)) => {
+            command.arg("--wordnet").arg(wordnet);
+            if let Some(verbnet) = verbnet {
+                command.arg("--verbnet").arg(verbnet);
+            }
+        }
+        None => return Err("no WordNet found; set RHEO_LEXICONS".to_string()),
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("rheo-read: {error}"))?;
+    std::io::stdout()
+        .write_all(&output.stdout)
+        .map_err(|error| format!("stdout: {error}"))?;
+    std::io::stderr()
+        .write_all(&output.stderr)
+        .map_err(|error| format!("stderr: {error}"))?;
+    Ok(output.status.code().unwrap_or(3) as u8)
 }
 
 /// A counterfactual prompt must go to the discovery reader; the profile plan
@@ -1787,6 +1893,16 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--cert".to_string());
         args.push(cert.clone());
     }
+    if options.any {
+        args.push("--any".to_string());
+    }
+    if options.all {
+        args.push("--all".to_string());
+    }
+    if let Some(roster) = &options.roster {
+        args.push("--roster".to_string());
+        args.push(roster.clone());
+    }
     if options.suggest {
         args.push("--suggest".to_string());
         if let Some(limit) = options.limit {
@@ -1905,8 +2021,14 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     }
     let registry = crate::plugin_host::CliRegistry::load();
     let question = question.map(|q| registry.normalize(&q));
+    let scope_mode = rest.iter().any(|arg| arg == "--any" || arg == "--all");
     let mut command = Command::new(reader);
-    command.arg("--ask").arg("--text").arg(&document);
+    command.arg("--ask");
+    if scope_mode {
+        command.arg("--scope").arg(&document);
+    } else {
+        command.arg("--text").arg(&document);
+    }
     if let Some(question) = &question {
         command.arg("--question").arg(question);
     }

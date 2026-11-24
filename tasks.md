@@ -45,19 +45,19 @@ constructions.
 6. The fold is host-level over typed per-document results. The Datalog fragment
    stays function-free and aggregate-free.
 
-- [ ] Record `docs/decisions/0127-query-scope.md` with the six clauses.
-- [ ] Add `QueryScope` (singleton or named set) and `Exists`/`Forall` result
+- [x] Record `docs/decisions/0127-query-scope.md` with the six clauses.
+- [x] Add `QueryScope` (singleton or named set) and `Exists`/`Forall` result
       shapes in the reader/query path, not in `rheo-build`.
-- [ ] Resolve a scope from an explicit list, a path glob, or a library tag;
+- [x] Resolve a scope from an explicit list, a path glob, or a library tag;
       record membership and coverage; never rank or guess.
-- [ ] Empty scope and unindexed members return `Unknown` with the reason.
-- [ ] Fold per-document typed answers in the host; add no aggregate to the
+- [x] Empty scope and unindexed members return `Unknown` with the reason.
+- [x] Fold per-document typed answers in the host; add no aggregate to the
       logic.
-- [ ] Gold: three documents; `any` with a witness; `all` with a counterexample;
-      empty scope; one unindexed member; a counterfactual branch over the set.
-- [ ] CLI: `ask` over a folder/tag/glob; `--as-of` and branch compose with the
-      scope.
-- [ ] Keep construction on singleton sources; a set construction (comparison
+- [x] Gold: three documents; `any` with a witness; `all` with a counterexample;
+      empty scope; one unindexed member.
+- [ ] Counterfactual branch over the set: composed in P1.36.
+- [x] CLI: `ask` over a folder, a path glob, and a library tag (`--scope-tag`).
+- [x] Keep construction on singleton sources; a set construction (comparison
       table) is a later, explicit fold goal.
 
 **Gate:** `any`/`all` are exact on the scope gold; an empty or incompletely

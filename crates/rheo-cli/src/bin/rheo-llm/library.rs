@@ -643,6 +643,30 @@ fn stem(entry: &lib::Entry) -> &str {
         .unwrap_or(&entry.name)
 }
 
+/// The text paths a library tag names. A folder entry yields its flattened
+/// text docs; a file entry yields the file itself.
+pub(crate) fn scope_paths(tag: &str) -> Result<Vec<PathBuf>, String> {
+    let entries = lib::enumerate()?;
+    let entry = entries
+        .iter()
+        .find(|entry| exact_name(entry, tag))
+        .or_else(|| entries.iter().find(|entry| name_matches(entry, tag)))
+        .ok_or_else(|| format!("no library entry named `{tag}`"))?;
+    let paths: Vec<PathBuf> = match entry.kind {
+        lib::EntryKind::File => vec![entry.path.clone()],
+        lib::EntryKind::Folder => entry
+            .docs
+            .iter()
+            .filter(|doc| doc.is_text)
+            .map(|doc| doc.text_path.clone())
+            .collect(),
+    };
+    if paths.is_empty() {
+        return Err(format!("library entry `{tag}` has no text documents"));
+    }
+    Ok(paths)
+}
+
 fn entry_kind(entry: &lib::Entry) -> &'static str {
     match entry.kind {
         lib::EntryKind::Folder => "folder",

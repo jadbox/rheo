@@ -427,6 +427,13 @@ produces a `ReportStep` labelled `constructed, not observed`. The service
 returns the artifact without writing to its host. This is not a general English
 parser; unknown tags, identifiers, and sources refuse.
 
+Multi-document queries are a host-level fold, not a second logic. A named
+scope (folder, path glob, or library entry) binds once; `any`/`all` are result
+shapes (`Exists`/`Forall`) with witnesses or counterexamples that carry a
+document id, a page, and a quote. An empty scope, an unindexed member, or a
+malformed per-member question is `Unknown`; a missing entity in one document is
+a negative for that document. The Datalog fragment gains no aggregate.
+
 The LSP plugin provides symbols, signatures, docs, literal function location,
 rename/format, staged edits, API discovery through a scratch completion buffer,
 write-call composition, and a composed move: `move the function <name> from
