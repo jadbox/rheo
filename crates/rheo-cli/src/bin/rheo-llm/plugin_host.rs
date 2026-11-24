@@ -276,6 +276,41 @@ impl PrePlugin for MathLpPlugin {
 
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<PreOutput> {
         match plugin_lp::answer(ctx.question, None) {
+            Answer::Notebook(answer) => {
+                let status = match &answer.report.status {
+                    plugin_lp::NotebookStatus::Feasible => "feasible",
+                    plugin_lp::NotebookStatus::Optimal => "optimal",
+                    plugin_lp::NotebookStatus::Infeasible => "infeasible",
+                    plugin_lp::NotebookStatus::Unbounded => "unbounded",
+                    plugin_lp::NotebookStatus::Unknown(_) => "unknown",
+                };
+                let plan: Vec<Json> = answer
+                    .report
+                    .plan
+                    .iter()
+                    .map(|(name, value)| {
+                        Json::object(vec![
+                            ("name", Json::string(name)),
+                            ("value", Json::number(*value)),
+                        ])
+                    })
+                    .collect();
+                let conflict: Vec<Json> = answer.report.conflict.iter().map(Json::string).collect();
+                Some(PreOutput {
+                    text: answer.render_text(),
+                    json: Json::object(vec![
+                        ("status", Json::string(status)),
+                        ("kind", Json::string("notebook")),
+                        ("unit", Json::string(&answer.unit)),
+                        ("capacity", Json::number(answer.capacity)),
+                        ("used", Json::number(answer.total)),
+                        ("plan", Json::array(plan)),
+                        ("conflict", Json::array(conflict)),
+                    ])
+                    .render(),
+                    exit: 0,
+                })
+            }
             Answer::Solved {
                 solution,
                 citations,

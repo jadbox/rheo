@@ -568,6 +568,15 @@ optimality; a changed command with a still-valid quote is not detected. The
 held-out prompt set is the admission gate for a new signal: the main bank must
 stay green, and the held-out row must move without a source-specific patch.
 
+**A constraint notebook.** A feasibility question is an LP with labeled
+requirements: each task is an equality, the limit is an inequality. The notebook
+adds no solver; it explains the `Spec` result. Feasible gives the plan, used
+capacity, slack, and the tight limit; infeasible gives a deletion-filter IIS (a
+minimal conflicting set) and the shortfall; optimal gives the plan and the
+**tested** one-unit relaxation of each constraint, a re-solve rather than a
+floating-point dual. The LP is the oracle, and every number is traceable to the
+prompt; an unrecognized sentence falls through.
+
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
 residuals are supported: a roster admits `Bell` and the lowercase term

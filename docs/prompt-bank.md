@@ -7,7 +7,7 @@ is data (`docs/prompt-bank.tsv`) and a runner (`scripts/prompt-bank.sh`).
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 33 cases: 0 failed, 0 known gaps
+# 35 cases: 0 failed, 0 known gaps
 ```
 
 Every row is a commitment; a mismatch fails the run. The ten rows that began as
@@ -47,6 +47,8 @@ Every row is a commitment; a mismatch fails the run. The ten rows that began as
 | L12 | write a poem in the style of Rumi | refuses: retrieval, not imitation |
 | L13 | tell me a verse | refuses: the Rumi book attests stories, not verse |
 | L14 | tell me a story from Children of Dune | refuses: no story index |
+| N01 | Can I finish the report (6h), bike (3h), dinner (4h) within 20h? | feasible; slack 7h |
+| N02 | Can I do the report (12h) and bike (9h) within 20h? | infeasible; short by 1h |
 | L15 | Tell me a poem that includes cat | the parrot story, selected by body content |
 | L16 | Tell me a poem that includes quantum | refuses: no attested instance mentions it |
 
@@ -108,7 +110,7 @@ score:
 
 H04 (Go HTTP server), H07 (shell greeting), and the five literature prompts
 (H08–H12) transfer. The held-out set is the admission gate: a new signal must
-keep the 33-case bank green **and** move one of these rows without a
+keep the 35-case bank green **and** move one of these rows without a
 book-specific patch.
 
 ## Form oracle, still open

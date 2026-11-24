@@ -32,3 +32,5 @@ L13	literature	tell me a verse	refuse:no source attests	pass
 L14	literature	tell me a story from Children of Dune	refuse:no source attests	pass
 L15	literature	Tell me a poem that includes cat	quote:The Parrot and the Grocer	pass
 L16	literature	Tell me a poem that includes quantum	refuse:no source attests	pass
+N01	notebook	Can I finish the report (6 hours), fix the bike (3 hours), and host dinner (4 hours) within 20 hours?	contains:slack: 7 hours	pass
+N02	notebook	Can I do the report (12 hours) and the bike (9 hours) within 20 hours?	contains:short by 1 hour	pass

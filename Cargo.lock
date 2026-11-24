@@ -512,6 +512,7 @@ name = "rheo-serve"
 version = "0.1.0"
 dependencies = [
  "plugin-bash",
+ "plugin-lp",
  "rheo-build",
  "rheo-host",
  "rheo-library",

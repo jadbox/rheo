@@ -834,6 +834,12 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
+        // A feasibility/trade-off prompt is a constraint notebook, not a
+        // document question: it compiles to the same exact LP and explains the
+        // plan, the slack, or the conflict.
+        if let Some(answer) = plugin_lp::notebook::try_answer(&user) {
+            return Ok(Intent::Final(answer.render_text()));
+        }
         // A generation request in a form's clothing ("write a poem in the
         // style of Rumi") is not retrieval; rheo refuses rather than pretend a
         // quoted instance is an imitation.

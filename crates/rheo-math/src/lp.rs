@@ -93,6 +93,8 @@ pub struct Solution {
 pub enum LpError {
     Empty,
     Invalid(String),
+    Infeasible,
+    Unbounded,
     Solve(String),
     InvalidSolution(String),
 }
@@ -102,6 +104,8 @@ impl fmt::Display for LpError {
         match self {
             Self::Empty => write!(formatter, "empty model"),
             Self::Invalid(text) => write!(formatter, "invalid model: {text}"),
+            Self::Infeasible => write!(formatter, "infeasible"),
+            Self::Unbounded => write!(formatter, "unbounded"),
             Self::Solve(text) => write!(formatter, "solver refused: {text}"),
             Self::InvalidSolution(text) => write!(formatter, "solution failed the check: {text}"),
         }
@@ -143,9 +147,17 @@ pub fn solve(model: &Model) -> Result<Solution, LpError> {
         };
         problem = problem.with(constraint);
     }
-    let solved = problem
-        .solve()
-        .map_err(|error| LpError::Solve(error.to_string()))?;
+    let solved = problem.solve().map_err(|error| {
+        let text = error.to_string();
+        let lower = text.to_lowercase();
+        if lower.contains("infeasible") {
+            LpError::Infeasible
+        } else if lower.contains("unbounded") {
+            LpError::Unbounded
+        } else {
+            LpError::Solve(text)
+        }
+    })?;
     let mut values: Vec<f64> = variables
         .iter()
         .map(|variable| solved.value(*variable))
@@ -407,7 +419,7 @@ mod tests {
                 },
             ],
         };
-        assert!(matches!(solve(&model), Err(LpError::Solve(_))));
+        assert!(matches!(solve(&model), Err(LpError::Infeasible)));
     }
 
     #[test]

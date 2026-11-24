@@ -4,12 +4,15 @@
 //! plugins. It has no document or `Reply` dependency: a caller supplies an
 //! optional [`Measurer`] to ground a missing coefficient in a document.
 
+pub mod notebook;
 pub mod optimize;
 
+pub use notebook::NotebookAnswer;
 pub use optimize::{
     CitedMeasurement, Outcome as OptimizeOutcome, looks_like_optimization,
     try_solve as try_optimize,
 };
+pub use rheo_math::notebook::Status as NotebookStatus;
 
 pub use rheo_math::lp::Sense;
 use rheo_math::spec::SpecSolution;
@@ -45,6 +48,8 @@ pub trait Measurer {
 pub enum Answer {
     /// Not a math prompt; fall through to the caller.
     NotMath,
+    /// A feasibility/trade-off notebook answer.
+    Notebook(NotebookAnswer),
     Solved {
         solution: SpecSolution,
         citations: Vec<CitedMeasurement>,
@@ -56,6 +61,9 @@ pub enum Answer {
 /// Try optimization first, then exact calculation, matching the reader's
 /// historical order.
 pub fn answer(question: &str, measurer: Option<&dyn Measurer>) -> Answer {
+    if let Some(answer) = notebook::try_answer(question) {
+        return Answer::Notebook(answer);
+    }
     match optimize::try_solve(question, measurer) {
         optimize::Outcome::NotOptimization => Answer::NotMath,
         optimize::Outcome::Unknown(reason) => Answer::Unknown(reason),

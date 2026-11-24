@@ -60,8 +60,11 @@ explicit lexicon.
 - **A text answer declares its provenance.** Constructed prose may be checked by
   the writing book; an observed quote is never rewritten. `serve --plain`
   disables the check; JSON never runs it.
-- **Hard prompts are data.** A 33-case bank tests code construction, form
-  retrieval, and the answer surface: `scripts/prompt-bank.sh`.
+- **Hard prompts are data.** A 35-case bank tests code construction, form
+  retrieval, the answer surface, and the constraint notebook:
+  `scripts/prompt-bank.sh`.
+- **A constraint notebook.** “Can I do A, B, C within X?” returns a plan, its
+  slack, or the exact conflicting set; infeasible is explained, not guessed.
 
 ## Quick start
 
@@ -534,7 +537,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **670 tests across 137 test binaries**, all
+Every gate is measured. The suite is **677 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
@@ -561,7 +564,7 @@ The hard cases are data, not prose in a test file:
 ```bash
 rheo-llm serve start
 scripts/prompt-bank.sh
-# 33 cases: 0 failed, 0 known gaps
+# 35 cases: 0 failed, 0 known gaps
 ```
 
 - [`docs/prompt-bank.tsv`](./docs/prompt-bank.tsv) — each prompt with its
@@ -609,7 +612,29 @@ the stronger form.
 
 `docs/prompt-bank-heldout.tsv` is 12 unseen prompts. The first run is 7 pass /
 5 gap; the gaps are the learning queue, and a new signal must keep the main
-33-case bank green and move a held-out row without a book-specific patch.
+35-case bank green and move a held-out row without a book-specific patch.
+
+### A constraint notebook
+
+Ask a feasibility question in ordinary language:
+
+```text
+Can I finish the report (6 hours), fix the bike (3 hours), and host dinner
+(4 hours) within 20 hours?
+
+status: feasible
+plan:
+  report = 6 hours
+  bike = 3 hours
+  dinner = 4 hours
+capacity: 20 hours; used: 13 hours; slack: 7 hours
+```
+
+The notebook compiles to the same exact LP as the optimizer. It adds no solver:
+it explains the result. Feasible → plan, used, slack, tight limit. Infeasible →
+a minimal conflicting set and the shortfall (`these tasks need 21 hours, the
+limit is 20`). Optimal → the plan and the tested one-unit relaxation of each
+constraint. Unrecognized sentences fall through untouched.
 
 ### Why the form oracle is offline
 

@@ -11,6 +11,7 @@ pub mod units;
 
 #[cfg(feature = "lp")]
 pub mod lp;
+pub mod notebook;
 #[cfg(feature = "lp")]
 pub mod spec;
 

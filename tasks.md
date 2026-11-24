@@ -424,9 +424,10 @@ prompts and expectations; `scripts/prompt-bank.sh` runs them against the live
 service. `pass` rows are commitments; `probe` rows report `GAP`/`FIXED` and do
 not fail the run. The design notes are in `docs/prompt-bank.md`.
 
-- [x] 33 cases over code construction (whole, part, content, source, behavior),
-      literature retrieval (source, subject, form absence), and the answer
-      surface (reflection, `--plain`, JSON directive).
+- [x] 35 cases over code construction (whole, part, content, source, behavior),
+      literature retrieval (source, subject, form absence), the answer surface
+      (reflection, `--plain`, JSON directive), and the constraint notebook
+      (feasible slack, infeasible shortfall).
 - [x] Result: **0 failed, 0 known gaps**. The fixed set includes the
       quoted-literal guard, the named deliverable, the `an` article, the false
       prose listing guard, behavior selection (HashMap, file reading,
@@ -483,7 +484,7 @@ the exact source it used?
 - [x] Held-out transfer set: `docs/prompt-bank-heldout.tsv`, 12 unseen prompts,
       **7 pass / 5 gap**. The gaps are the learning queue (thread verb, enum and
       trait part kinds, TypeScript file region, HTML table region). A new signal
-      must keep the 33-case main bank green and move a held-out row without a
+      must keep the 35-case main bank green and move a held-out row without a
       book-specific patch.
 - [ ] **Next:** move the form TOC/title grammar onto `Source`; strengthen the
       plan certificate to bind the command to the cited code (not only the
@@ -491,6 +492,40 @@ the exact source it used?
 
 **Falsifier:** a projection re-reads raw text; a certificate passes after a
 quote is changed; a signal is admitted on the main bank alone.
+
+## J. Constraint notebook (done, first slice)
+
+**Question:** can a general user ask “can I do these things within this limit?”
+and get a plan, the slack, or the exact conflict — from the same LP that already
+answers optimization prompts?
+
+**Law:** a feasibility question is an LP with labeled requirements. The
+notebook adds no solver: it compiles to `Spec`, then explains the result:
+
+- feasible: the plan, the used capacity, the slack, and the tight limit;
+- infeasible: a deletion-filter IIS (the minimal conflicting requirements) and
+  the shortfall;
+- optimal: the plan, objective, and the **tested** one-unit relaxation of each
+  constraint (a re-solve, not a floating-point dual);
+- unrecognized sentences fall through; no ordinary question is captured.
+
+- [x] `rheo-math::notebook` over `Spec`: status, plan, slack/tight, relaxation,
+      IIS, and a certificate. `LpError` now classifies `Infeasible` and
+      `Unbounded` instead of hiding them in a solver string.
+- [x] `plugin-lp::notebook`: the feasibility grammar
+      `Can I <task> (<qty>) … within <qty>?`; exact unit conversion to the
+      resource unit; shortfall; text renderer.
+- [x] Surfaces: the CLI `math-lp` pre-resolver and the service chat (before the
+      reader). Bank rows N01/N02: feasible 13/20 (slack 7), infeasible 21/20
+      (short by 1).
+- [ ] **Next:** preferences/optimal notebooks, multiple resources, a `what if
+      +1` counterfactual on infeasible plans, and a group fairness (max-min)
+      mode. The LP robustness plan is in
+      [`docs/brainstorming/2026-11-24-lp-robustness.md`](./docs/brainstorming/2026-11-24-lp-robustness.md).
+
+**Falsifier:** a plan without a status; an infeasible answer without a named
+conflict; a “dual” that is not a tested re-solve; capturing a normal document
+question.
 
 ## Order
 
