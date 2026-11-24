@@ -289,6 +289,16 @@ by grammar, never by a kind list.
       `document_symbols` (function names/line ranges) and `mutate`, not brace
       counting. Then bind part functions, and hoist package imports as a
       preliminary `Cargo.toml` / `bun add` / `go get` step.
+- [x] `plugin_lsp::merge_patch` folds a patch listing over its base by
+      top-level function name, using rust-analyzer's `document_symbols` for
+      structure (no syntax hard-coded). Live test: the Rust book's `20.2` base +
+      `20.5` patch reconstruct a complete server — `main` restored, the patched
+      `handle_connection` wins, the elided `// --snip-` stripped. Runs under
+      `RHEO_REQUIRE_INPUTS=1`.
+- [ ] **Wire it:** `find_code_examples` detects a fragment (`--snip-` in the
+      program code) and records the base listing; the host merges via
+      `merge_patch` so `make a web server … in an html page` plans a runnable
+      program, not a patch.
 
 **Falsifier:** a format or artifact-kind noun in the finder; a nested part
 outranks the deliverable; `make a web server` (no `program`) misroutes; a

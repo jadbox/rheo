@@ -526,3 +526,28 @@ fn live_typescript_symbols_and_rename() {
     assert!(!text.contains("function greet("), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn merge_patch_reconstructs_a_complete_program() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("merge").canonicalize().expect("canonical root");
+    // The Rust book builds one server across listings: 20-2 is the complete
+    // base (main calls handle_connection), 20-5 is the patch (elided main,
+    // handle_connection now serves hello.html).
+    let base = "use std::{\nio::{prelude::*, BufReader},\nnet::{TcpListener, TcpStream},\n};\nfn main() {\nlet listener = TcpListener::bind(\"127.0.0.1:7878\").unwrap();\nfor stream in listener.incoming() {\nlet stream = stream.unwrap();\nhandle_connection(stream);\n}\n}\nfn handle_connection(mut stream: TcpStream) {\nlet buf_reader = BufReader::new(&mut stream);\nprintln!(\"echo\");\n}\n";
+    let patch = "use std::{\nfs,\nio::{prelude::*, BufReader},\nnet::{TcpListener, TcpStream},\n};\n// --snip-fn handle_connection(mut stream: TcpStream) {\nlet buf_reader = BufReader::new(&mut stream);\nlet contents = fs::read_to_string(\"hello.html\").unwrap();\nstream.write_all(contents.as_bytes()).unwrap();\n}\n";
+
+    let merged = plugin_lsp::merge_patch(&root, "src/main.rs", base, patch).expect("merge");
+
+    // The entry point is restored; the patched handler wins; the old body is gone.
+    assert!(merged.contains("fn main()"), "{merged}");
+    assert!(
+        merged.contains("fs::read_to_string(\"hello.html\")"),
+        "{merged}"
+    );
+    assert!(!merged.contains("println!(\"echo\")"), "{merged}");
+    assert!(merged.contains("fs,\n"), "{merged}");
+    let _ = std::fs::remove_dir_all(&root);
+}
