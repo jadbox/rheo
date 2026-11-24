@@ -14,12 +14,15 @@ use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -78,9 +81,11 @@ Options:
   --pdf-script FILE PDF extraction script (default: checkout scripts/pdf-to-text.sh)
   --library         expose the global library as resources (default: on)
   --no-library      do not expose the global library
+  --reader NAME     answer prose questions from a library entry or text file
   -h, --help        show this help
 
 Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
+Prose: with --reader NAME, a normal question goes to rheo-read (same as the CLI).
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
 Tools: rheo_query, rheo_check, rheo_read_resource, rheo_list_resources,
        rheo_plan (returns commands only; the client executes them).
@@ -99,6 +104,7 @@ struct Options {
     log: Option<PathBuf>,
     library: bool,
     pdf_script: PathBuf,
+    reader: Option<String>,
 }
 
 fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
@@ -109,6 +115,7 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
         log: None,
         library: true,
         pdf_script: default_pdf_script(),
+        reader: None,
     };
     let mut index = 0usize;
     while index < args.len() {
@@ -156,6 +163,16 @@ fn parse_options(args: &[String], allow_log: bool) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--reader" => {
+                options.reader = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| {
+                            "`--reader` requires a library entry or text file".to_string()
+                        })?
+                        .clone(),
+                );
+                index += 2;
+            }
             "-h" | "--help" => {
                 print_help();
                 return Err("help".to_string());
@@ -192,6 +209,56 @@ fn default_pdf_script() -> PathBuf {
         }
     }
     PathBuf::from("scripts/pdf-to-text.sh")
+}
+
+/// The reader binary the CLI uses: `RHEO_READ_BIN`, or a `rheo-read` sibling
+/// found by walking up from this executable.
+fn reader_binary() -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("RHEO_READ_BIN") {
+        let path = PathBuf::from(path);
+        return path.is_file().then_some(path);
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut dir = exe.parent();
+    while let Some(parent) = dir {
+        let candidate = parent.join("rheo-read");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        dir = parent.parent();
+    }
+    None
+}
+
+/// WordNet/VerbNet resolution shared with the CLI: `RHEO_LEXICONS`, cwd, or
+/// an ancestor's `training/lexicons`.
+fn find_lexicons() -> Option<(PathBuf, Option<PathBuf>)> {
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::var_os("RHEO_LEXICONS") {
+        starts.push(PathBuf::from(dir));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        starts.push(parent.to_path_buf());
+    }
+    for start in starts {
+        for dir in start.ancestors() {
+            let roots = [dir.to_path_buf(), dir.join("training/lexicons")];
+            if let Some(root) = roots
+                .into_iter()
+                .find(|root| root.join("wordnet-3.1/dict").is_dir())
+            {
+                let wordnet = root.join("wordnet-3.1/dict");
+                let verbnet = root.join("verbnet-3.3");
+                return Some((wordnet, verbnet.is_dir().then_some(verbnet)));
+            }
+        }
+    }
+    None
 }
 
 fn default_state_dir() -> PathBuf {
@@ -264,14 +331,18 @@ fn start(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
     } else {
         Command::new(&exe)
     };
-    let mut child = command
+    command
         .args(prefix)
         .args(["run", "--bind", &options.bind, "--root"])
         .arg(&root)
         .arg("--state-dir")
         .arg(&options.state_dir)
         .arg("--pdf-script")
-        .arg(&options.pdf_script)
+        .arg(&options.pdf_script);
+    if let Some(reader) = &options.reader {
+        command.arg("--reader").arg(reader);
+    }
+    let mut child = command
         .args(if options.library {
             vec![]
         } else {
@@ -445,6 +516,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         .map_err(|error| format!("{}: {error}", pid_file.display()))?;
     eprintln!("rheo-serve listening on http://{addr}");
     eprintln!("  root: {}", root.display());
+    if let Some(reader) = &options.reader {
+        eprintln!("  reader: {reader}");
+    }
     if !addr.ip().is_loopback() {
         eprintln!("warning: the service is bound to a non-loopback address");
     }
@@ -456,6 +530,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     });
     let server = Arc::new(Server {
         host,
+        reader: options.reader.clone(),
+        reader_lock: Mutex::new(()),
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -474,6 +550,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 
 struct Server {
     host: Host,
+    reader: Option<String>,
+    reader_lock: Mutex<()>,
     counter: AtomicU64,
 }
 
@@ -561,6 +639,15 @@ impl Server {
             Ok(documents) => documents,
             Err(error) => return json_error(400, &error),
         };
+        if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
+            eprintln!(
+                "chat documents: {:?}",
+                documents
+                    .iter()
+                    .map(|document| (document.name.as_str(), document.text.len()))
+                    .collect::<Vec<_>>()
+            );
+        }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
         let intent = match self.intent(messages, &tools, &tool_choice, &documents) {
             Ok(intent) => intent,
@@ -655,6 +742,15 @@ impl Server {
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
         }
+        // A layout region is a document view, not the prose reader: it works
+        // for an attached PDF even without `--reader`.
+        if looks_like_question(&user) {
+            for document in documents {
+                if let Some(view) = self.region_answer(document, &user) {
+                    return Ok(Intent::Final(view));
+                }
+            }
+        }
         if let Some(value) = self.direct_query(&user, system_program.as_deref(), documents) {
             let value = value?;
             if value.get("status").and_then(Value::as_str) == Some("unknown")
@@ -692,6 +788,12 @@ impl Server {
             return Ok(Intent::ToolCall {
                 name: name.to_string(),
                 arguments: research_arguments(name, &user),
+            });
+        }
+        if let Some(reader) = self.reader.as_deref() {
+            return Ok(match self.reader_answer(reader, &user, documents) {
+                Ok(answer) => Intent::Final(answer),
+                Err(error) => Intent::Refuse(format!("reader: {error}")),
             });
         }
         Ok(Intent::Refuse(
@@ -880,7 +982,7 @@ impl Server {
         if let Some(path) = strip_prefix(user.trim(), &["check ", "verify "]) {
             return Some(self.check(&path).map(|_| json!({"status": "valid"})));
         }
-        if !documents.is_empty() {
+        if !documents.is_empty() && self.reader.is_none() {
             return Some(Ok(self.document_report(documents)));
         }
         None
@@ -912,14 +1014,22 @@ impl Server {
     }
 
     fn documents(&self, messages: &[Value]) -> Result<Vec<Document>, String> {
+        // Attachments stay in scope for the whole conversation. Identical
+        // resends (same extracted text) collapse to one document, so three
+        // historical copies of one resume are still one resume.
         let mut documents = Vec::new();
         for message in messages {
             if let Some(content) = message.get("content") {
                 self.collect_content(content, &mut documents)?;
             }
         }
-        let mut seen = BTreeSet::new();
-        documents.retain(|document| seen.insert(document.uri.clone()));
+        let mut uris = BTreeSet::new();
+        let mut texts = BTreeSet::new();
+        documents.retain(|document| {
+            let mut hasher = DefaultHasher::new();
+            document.text.hash(&mut hasher);
+            uris.insert(document.uri.clone()) && texts.insert(hasher.finish())
+        });
         Ok(documents)
     }
 
@@ -1102,6 +1212,176 @@ impl Server {
                 .map(|document| json!({"uri": document.uri, "name": document.name}))
                 .collect::<Vec<_>>(),
         })
+    }
+
+    /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
+    /// The exact JSON and tool paths win before this is reached.
+    fn reader_answer(
+        &self,
+        source: &str,
+        question: &str,
+        documents: &[Document],
+    ) -> Result<String, String> {
+        let question = question.trim();
+        if question.is_empty() {
+            return Err("empty question".to_string());
+        }
+        let paths = if documents.is_empty() {
+            self.reader_paths(source)?
+        } else {
+            self.upload_paths(documents)?
+        };
+        let reader = reader_binary().ok_or_else(|| {
+            "cannot find `rheo-read`; build the workspace or set RHEO_READ_BIN".to_string()
+        })?;
+        let (wordnet, verbnet) =
+            find_lexicons().ok_or_else(|| "no WordNet found; set RHEO_LEXICONS".to_string())?;
+        // One reader at a time: the index cache is file-backed.
+        let _guard = self
+            .reader_lock
+            .lock()
+            .map_err(|_| "reader lock poisoned".to_string())?;
+        let mut command = Command::new(reader);
+        command.arg("--ask");
+        if paths.len() == 1 {
+            command.arg("--text").arg(&paths[0]);
+        } else {
+            for path in &paths {
+                command.arg("--scope-text").arg(path);
+            }
+            command.arg("--any");
+        }
+        command
+            .arg("--question")
+            .arg(question)
+            .arg("--wordnet")
+            .arg(wordnet);
+        if let Some(verbnet) = verbnet {
+            command.arg("--verbnet").arg(verbnet);
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("rheo-read: {error}"))?;
+        drop(_guard);
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !stdout.is_empty() {
+            if (stdout.starts_with("unknown:")
+                || stdout.starts_with("no:")
+                || stdout.starts_with("refused:"))
+                && !documents.is_empty()
+            {
+                for document in documents {
+                    if let Some(view) = self.term_answer(document, question) {
+                        return Ok(view);
+                    }
+                }
+            }
+            return Ok(stdout);
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if !stderr.is_empty() {
+            return Err(stderr);
+        }
+        Err(format!("rheo-read exited with {}", output.status))
+    }
+
+    /// A PDF region is a layout view: the existing PDF pipeline in layout mode,
+    /// then `rheo-read --region`. No body keyword search and no resume branch.
+    fn region_answer(&self, document: &Document, question: &str) -> Option<String> {
+        self.layout_answer(document, question, "--region", "region:")
+    }
+
+    /// A term occurrence is the fallback for a yes/no question the prose reader
+    /// cannot witness. The line is quoted; the service does not infer "knows".
+    fn term_answer(&self, document: &Document, question: &str) -> Option<String> {
+        self.layout_answer(document, question, "--term", "term:")
+    }
+
+    fn layout_answer(
+        &self,
+        document: &Document,
+        question: &str,
+        mode: &str,
+        prefix: &str,
+    ) -> Option<String> {
+        let name = document.name.as_str();
+        if !name.to_lowercase().ends_with(".pdf") {
+            return None;
+        }
+        let path = self.host.root().join(name);
+        if !path.is_file() {
+            return None;
+        }
+        let _guard = self.reader_lock.lock().ok()?;
+        let layout = match self.host.layout_document(path.to_str()?, false) {
+            Ok(layout) => layout,
+            Err(error) => {
+                if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
+                    eprintln!("layout: {error}");
+                }
+                return None;
+            }
+        };
+        let reader = reader_binary()?;
+        let dir = self.host.cache_dir().join("reader");
+        fs::create_dir_all(&dir).ok()?;
+        let layout_path = dir.join("region.layout.txt");
+        fs::write(&layout_path, layout).ok()?;
+        let output = Command::new(reader)
+            .arg(mode)
+            .arg("--layout")
+            .arg(&layout_path)
+            .arg("--source")
+            .arg(name)
+            .arg("--question")
+            .arg(question)
+            .output()
+            .ok()?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        stdout.starts_with(prefix).then_some(stdout)
+    }
+
+    fn reader_paths(&self, source: &str) -> Result<Vec<PathBuf>, String> {
+        let path = self.host.root().join(source);
+        if path.is_file() {
+            return Ok(vec![path]);
+        }
+        let entries = rheo_library::enumerate().map_err(|error| format!("library: {error}"))?;
+        let entry = entries
+            .iter()
+            .find(|entry| entry.name == source)
+            .or_else(|| {
+                entries
+                    .iter()
+                    .find(|entry| entry.name.eq_ignore_ascii_case(source))
+            })
+            .ok_or_else(|| format!("no library entry named `{source}`"))?;
+        let paths: Vec<PathBuf> = match entry.kind {
+            rheo_library::EntryKind::File => vec![entry.path.clone()],
+            rheo_library::EntryKind::Folder => entry
+                .docs
+                .iter()
+                .filter(|doc| doc.is_text)
+                .map(|doc| doc.text_path.clone())
+                .collect(),
+        };
+        if paths.is_empty() {
+            return Err(format!("library entry `{source}` has no text documents"));
+        }
+        Ok(paths)
+    }
+
+    fn upload_paths(&self, documents: &[Document]) -> Result<Vec<PathBuf>, String> {
+        let dir = self.host.cache_dir().join("reader");
+        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        let mut paths = Vec::new();
+        for (index, document) in documents.iter().enumerate() {
+            let path = dir.join(format!("{index}.txt"));
+            fs::write(&path, &document.text)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            paths.push(path);
+        }
+        Ok(paths)
     }
 
     fn mcp(&self, request: &Request) -> Reply {
@@ -1761,6 +2041,9 @@ fn looks_like_question(text: &str) -> bool {
         "define ",
         "summarize ",
         "summarise ",
+        "list ",
+        "show ",
+        "give ",
     ];
     STARTS.iter().any(|start| lower.starts_with(start))
 }

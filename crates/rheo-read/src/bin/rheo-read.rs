@@ -52,6 +52,10 @@ fn run() -> Result<ExitCode, String> {
     let mut index_mode = false;
     let mut graph_mode = false;
     let mut ask_mode = false;
+    let mut region_mode = false;
+    let mut term_mode = false;
+    let mut layout: Option<String> = None;
+    let mut source: Option<String> = None;
     let mut overview_mode = false;
     let mut suggest_mode = false;
     let mut suggest_limit: usize = 5;
@@ -174,6 +178,30 @@ fn run() -> Result<ExitCode, String> {
             "--ask" => {
                 ask_mode = true;
                 index += 1;
+            }
+            "--region" => {
+                region_mode = true;
+                index += 1;
+            }
+            "--term" => {
+                term_mode = true;
+                index += 1;
+            }
+            "--layout" => {
+                layout = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--layout` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--source" => {
+                source = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--source` requires a name".to_string())?
+                        .clone(),
+                );
+                index += 2;
             }
             "--overview" => {
                 ask_mode = true;
@@ -331,6 +359,30 @@ fn run() -> Result<ExitCode, String> {
             }
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
+    }
+    if region_mode {
+        let path = layout.ok_or_else(|| "`--region` requires `--layout`".to_string())?;
+        let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        let question = question.ok_or_else(|| "`--region` requires `--question`".to_string())?;
+        let source = source.unwrap_or_else(|| path.clone());
+        if let Some(view) = rheo_read::layout::region_view(&text, &question, &source) {
+            println!("{view}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        println!("unknown: no region named in the question");
+        return Ok(ExitCode::from(1));
+    }
+    if term_mode {
+        let path = layout.ok_or_else(|| "`--term` requires `--layout`".to_string())?;
+        let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        let question = question.ok_or_else(|| "`--term` requires `--question`".to_string())?;
+        let source = source.unwrap_or_else(|| path.clone());
+        if let Some(view) = rheo_read::layout::term_view(&text, &question, &source) {
+            println!("{view}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        println!("unknown: no occurrence in the layout");
+        return Ok(ExitCode::from(1));
     }
     if let Some(cert_path) = check_cert {
         let text = text.ok_or_else(|| "`--check-cert` requires `--text`".to_string())?;
@@ -1530,6 +1582,10 @@ fn print_help() {
          or:    rheo-read --ask --scope <dir|glob> --any|--all \
          --question \"<q>\" --wordnet <dir> [--scope-text <file> ...] \
          [--cache <dir>] [--cert <scope.json>] [--json]\n\
+         or:    rheo-read --region --layout <layout.txt> --question \"<q>\" \
+         [--source <name>]\n\
+         or:    rheo-read --term --layout <layout.txt> --question \"<q>\" \
+         [--source <name>]\n\
          or:    rheo-read --branch --text <file.txt> --retract <atom> \
          --query-atom <atom> --wordnet <dir> [--roster <characters.tsv>] \
          [--cert <branch.rheom>] [--json]\n\

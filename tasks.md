@@ -151,6 +151,106 @@ project compiling.
 content type; the agent edit leaves the project broken; a test depends on a
 network package.
 
+## C. Web prose reader
+
+**Question:** can a LibreChat user send a normal question (`who was possessed?`)
+and get a cited answer, without knowing the exact `{program, query}` contract?
+
+**Law:** the CLI's reader is the one prose path; the service is an adapter, not
+a second logic. `rheo-serve --reader NAME` resolves a library entry or text
+file, spawns `rheo-read` (the same binary `rheo ask` uses), and returns its
+cited text. Exact JSON, a system program plus a ground atom, explicit prefixes,
+and declared tools still win first. No reader means the exact-only contract is
+unchanged.
+
+- [x] `--reader NAME` option, forwarded through `start`/`run`; lazy resolution
+      so the library may be added later.
+- [x] Attached documents take precedence; a single text file uses `--text`, a
+      library entry uses `--scope-text ... --any`.
+- [x] `rheo-read` resolution (`RHEO_READ_BIN`, sibling binary) and
+      WordNet/VerbNet resolution (`RHEO_LEXICONS`, ancestors).
+- [x] One reader at a time (file-backed index cache); missing reader/lexicons
+      is a visible refusal.
+- [x] LibreChat welcome no longer asks for JSON; `up.sh` builds `rheo-read` and
+      starts with `--reader books`.
+
+**Gate:** a normal prompt through the fake-reader test returns the reader's
+text; an exact JSON request still returns `proven`; the live `books` query
+returns cited witnesses; without `--reader` the uploaded-document resource
+report is unchanged; no model in the path.
+
+**Measured:** `rheo-serve` fake-reader integration test passes; live
+`./rheo ask books "who was possessed?"` and the service's `--reader books`
+path return cited witnesses (coverage 11/11); LibreChat sends the same prompt
+and renders the cited answer. Full strict workspace gate:
+`RHEO_REQUIRE_INPUTS=1 cargo test --workspace` → exit 0; `cargo clippy
+-p rheo-serve` clean.
+
+**Falsifier:** a normal prompt is answered without `--reader`; the reader
+invents a fact or drops a citation; the exact path is intercepted; a missing
+reader/WordNet answers silently; a second parser or model appears.
+
+## D. Layout-aware document regions (proposed)
+
+**Question:** can a user ask by region name — “what are the skills?”, “what is
+in the education section?” — and get that region's verbatim content with a
+span, without a per-document schema?
+
+**Law:** a region is evidence, not a guess.
+
+1. A region is a heading with layout evidence (font size/weight, x/y, level)
+   or an explicit Markdown heading. An ALL-CAPS line alone is not a heading;
+   `structure.rs` already refuses that fiction.
+2. One region tree for every document type: resumes, manuals, books, tables.
+   No per-document branch, no keyword window over body text.
+3. PDF ingestion keeps layout. `pdftohtml -xml` gives font/position; a
+   two-column page clusters by x before it is read in order. Reading-order text
+   alone cannot separate a skills column from an experience column.
+4. A region query returns the region's lines and a page/line span, labelled
+   `Observed`. If no region matches, `Unknown`. It never becomes a fact and
+   never summarizes. A yes/no question the prose reader cannot witness falls
+   back to a term occurrence: the last content word, quoted with its region and
+   page; the term occurs, the person “knows” is not inferred.
+5. The service is a thin adapter. `rheo-read` resolves regions; `rheo-serve`
+   carries the answer. No section heuristic in the web layer. Every distinct
+   conversation attachment stays in scope; identical copies dedupe to one.
+
+- [x] Reject the keyword/heading window in `rheo-serve`; the resume question
+      correctly returns `unknown: no definition` today.
+- [x] `pdf-to-text.sh --layout`: page/line markers with x/y/font from the
+      existing PDF pipeline; `rheo-host` caches a separate `-layout.txt`.
+- [x] `rheo-read --region`: body height from the lower quartile, heading by
+      1.2× height and column-width share, low-ink gutter, region by title token,
+      quoted page view.
+- [x] `rheo-read --term`: last content word, whole-word occurrence, region and
+      page; the Azure false `no` becomes `term: azure — SKILLS`.
+- [x] `rheo-serve`: attached PDFs try the region view first, then the prose
+      reader, then the term occurrence; no resume branch, no body keyword
+      search. Every distinct conversation attachment stays in scope; a
+      follow-up without a file still sees it, and copies dedupe by content.
+- [x] Gold: layout tests (column isolation, wide line in a column, spanning
+      title across the gutter, title exclusion, abstention, term occurrence,
+      absent term), host layout cache test, live resume region and Azure term.
+
+**Gate:** a named region returns verbatim lines with a span; a two-column resume
+separates skills from experience; a spanning title crossing the gutter does not
+merge the columns; a term query returns its quoted occurrence, not a false
+`no`; a document with no layout evidence abstains; no ALL-CAPS prose becomes a
+heading; no keyword search over body text.
+
+**Measured:** the resume layout yields `region: SKILLS` with the language,
+framework, database, platform, and leadership skills and no experience lines;
+`Does Jonathan know Azure?` yields `term: azure — SKILLS p1 [Observed]`, not
+`no`, including on a follow-up turn that carries no new file; `rheo-serve`
+returns the same views for the attached PDF. `rheo-read` layout tests and the
+`rheo-host` layout cache test pass. Strict workspace gate
+`RHEO_REQUIRE_INPUTS=1 cargo test --workspace` → exit 0.
+
+**Falsifier:** an ALL-CAPS sentence becomes a section; columns merge; the
+service guesses a section; a region answer states a fact not in the quoted
+lines; a term query answers `no` when the term occurs; historical uploads
+inflate the scope; a resume-specific branch appears.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

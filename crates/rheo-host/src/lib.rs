@@ -13,7 +13,7 @@ mod plan;
 mod query;
 mod resources;
 
-pub use documents::{default_cache_dir, load_document};
+pub use documents::{default_cache_dir, load_document, load_layout_document};
 pub use help::HelpReport;
 pub use plan::clean_action_prompt;
 pub use query::{QueryAnswer, QuerySession, answer, load, query};
@@ -67,5 +67,10 @@ impl Host {
 
     pub fn library_enabled(&self) -> bool {
         self.library
+    }
+
+    /// The layout view of a PDF: page and line markers with x/y/font metrics.
+    pub fn layout_document(&self, path: &str, refresh: bool) -> Result<String, String> {
+        documents::load_layout_document(path, Some(&self.cache_dir), &self.pdf_script, refresh)
     }
 }

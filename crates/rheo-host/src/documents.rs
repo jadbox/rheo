@@ -12,6 +12,27 @@ pub fn load_document(
     pdf_script: &Path,
     refresh: bool,
 ) -> Result<String, String> {
+    load_pdf(path, cache_dir, pdf_script, refresh, false)
+}
+
+/// The same PDF pipeline, in layout mode: each line keeps its x/y and font
+/// metrics. It is a view for document regions, not prose.
+pub fn load_layout_document(
+    path: &str,
+    cache_dir: Option<&Path>,
+    pdf_script: &Path,
+    refresh: bool,
+) -> Result<String, String> {
+    load_pdf(path, cache_dir, pdf_script, refresh, true)
+}
+
+fn load_pdf(
+    path: &str,
+    cache_dir: Option<&Path>,
+    pdf_script: &Path,
+    refresh: bool,
+    layout: bool,
+) -> Result<String, String> {
     let source = Path::new(path);
     if !source.is_file() {
         return Err(format!("{path}: not a file"));
@@ -34,7 +55,8 @@ pub fn load_document(
         .unwrap_or("document");
     let stem = sanitize(stem);
     let key = file_key(source)?;
-    let output = cache.join(format!("{stem}-{key:016x}.txt"));
+    let suffix = if layout { "-layout.txt" } else { ".txt" };
+    let output = cache.join(format!("{stem}-{key:016x}{suffix}"));
     if output.is_file() && !refresh {
         // Quiet on a hit: the question's output is the answer, not the cache.
     } else {
@@ -44,15 +66,17 @@ pub fn load_document(
                 pdf_script.display()
             ));
         }
-        eprintln!("extracting: {path}");
+        eprintln!("extracting{}: {path}", if layout { " layout" } else { "" });
         // Write beside the cache entry, not into it: a killed extraction must
         // not look like a cached document to the next question.
         let partial = PathBuf::from(format!("{}.part", output.display()));
         let _ = fs::remove_file(&partial);
-        let status = Command::new("bash")
-            .arg(pdf_script)
-            .arg("--output")
-            .arg(&partial)
+        let mut command = Command::new("bash");
+        command.arg(pdf_script).arg("--output").arg(&partial);
+        if layout {
+            command.arg("--layout");
+        }
+        let status = command
             .arg(source)
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -198,6 +222,38 @@ mod tests {
         fs::write(&path, b"a longer body").expect("grow");
         assert_ne!(file_key(&path).expect("key"), first);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn layout_uses_its_own_cache_entry() {
+        let dir = std::env::temp_dir().join(format!("rheo-layout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        let pdf = dir.join("resume.pdf");
+        fs::write(&pdf, b"not a real pdf").expect("pdf");
+        let script = dir.join("pdf.sh");
+        fs::write(
+            &script,
+            "out=''\n\
+             while [ $# -gt 0 ]; do\n\
+               case \"$1\" in --output) out=$2; shift 2 ;; *) shift ;; esac\n\
+             done\n\
+             printf '=== page 1 ===\\n=== line left=1 top=1 width=1 height=2 font=1 ===\\nSKILLS\\n' > \"$out\"\n",
+        )
+        .expect("script");
+        let text = load_layout_document(pdf.to_str().expect("path"), Some(&dir), &script, true)
+            .expect("layout");
+        assert!(text.contains("SKILLS"), "{text}");
+        let names: Vec<String> = fs::read_dir(&dir)
+            .expect("entries")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(
+            names.iter().any(|name| name.ends_with("-layout.txt")),
+            "{names:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

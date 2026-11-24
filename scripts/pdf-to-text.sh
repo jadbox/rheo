@@ -30,6 +30,8 @@ usage: pdf-to-text.sh [options] INPUT.pdf
 options:
   -o, --output FILE   Output text (default: INPUT.txt)
       --engine NAME   auto | text | tesseract | easyocr (default: auto)
+      --layout        emit layout lines (left/top/width/height/font) from the
+                      text layer; used for document regions, not prose
       --first N       First PDF page, 1-based (default: 1)
       --last N        Last PDF page, 1-based (default: last page)
       --dpi N         Render resolution for OCR (default: 300)
@@ -44,6 +46,8 @@ notes:
   * auto uses the text layer when it has text, otherwise Tesseract.
   * Tesseract at 300 DPI with psm 3 reads clean two-column book pages in
     column order; inspect a sample before a full-book run.
+  * --layout needs a PDF text layer; it preserves each line's x/y and font
+    metrics so a document region can be detected from layout, not guesswork.
   * EasyOCR returns detection-order text and usually needs more cleanup.
   * For layout-heavy scans, PaddleOCR-VL-1.6 is the measured fallback.
 EOF
@@ -64,6 +68,7 @@ lang=eng
 psm=3
 force_ocr=0
 keep=0
+layout=0
 work_dir=""
 
 while (($#)); do
@@ -110,6 +115,10 @@ while (($#)); do
             ;;
         --force-ocr)
             force_ocr=1
+            shift
+            ;;
+        --layout)
+            layout=1
             shift
             ;;
         --keep)
@@ -211,16 +220,62 @@ fi
 if [[ $engine == text ]] && ((!has_text)); then
     die "no text layer on pages $first..$last; use --engine tesseract"
 fi
+if ((layout)); then
+    ((force_ocr)) && die "--layout conflicts with --force-ocr"
+    [[ $engine == text ]] || die "--layout requires a PDF text layer (--engine text)"
+    command -v pdftohtml >/dev/null || die "pdftohtml is missing: sudo pacman -S poppler"
+    command -v python3 >/dev/null || die "python3 is required for --layout"
+fi
 
 started=$SECONDS
 case "$engine" in
     text)
-        command -v pdftotext >/dev/null || die "pdftotext is missing: sudo pacman -S poppler"
-        pdftotext -f "$first" -l "$last" "$input" - |
-            awk -v first="$first" 'BEGIN { RS = "\f" } {
-                printf "%s=== page %d ===\n%s\n",
-                    (NR == 1 ? "" : "\f"), NR + first - 1, $0
-            }' >"$output"
+        if ((layout)); then
+            pdftohtml -xml -stdout -i -f "$first" -l "$last" "$input" >"$work/layout.xml" 2>/dev/null
+            cat >"$work/layout.py" <<'PY'
+import html
+import re
+import sys
+
+page = 0
+with open(sys.argv[1], encoding="utf-8", errors="replace") as source:
+    for raw in source:
+        line = raw.strip()
+        if line.startswith("<page "):
+            match = re.search(r'number="(\d+)"', line)
+            if match:
+                page = int(match.group(1))
+                print(("\f" if page > 1 else "") + f"=== page {page} ===")
+            continue
+        if not line.startswith("<text "):
+            continue
+        match = re.search(r'<text ([^>]*)>(.*?)</text>', line)
+        if not match:
+            continue
+        attrs, body = match.groups()
+
+        def attr(name):
+            found = re.search(name + r'="([^"]*)"', attrs)
+            return found.group(1) if found else "0"
+
+        text = html.unescape(re.sub(r"<[^>]+>", "", body)).strip()
+        if not text:
+            continue
+        print(
+            f'=== line left={attr("left")} top={attr("top")} '
+            f'width={attr("width")} height={attr("height")} font={attr("font")} ==='
+        )
+        print(text)
+PY
+            python3 "$work/layout.py" "$work/layout.xml" >"$output"
+        else
+            command -v pdftotext >/dev/null || die "pdftotext is missing: sudo pacman -S poppler"
+            pdftotext -f "$first" -l "$last" "$input" - |
+                awk -v first="$first" 'BEGIN { RS = "\f" } {
+                    printf "%s=== page %d ===\n%s\n",
+                        (NR == 1 ? "" : "\f"), NR + first - 1, $0
+                }' >"$output"
+        fi
         ;;
     tesseract | easyocr)
         command -v pdftoppm >/dev/null || die "pdftoppm is missing: sudo pacman -S poppler"

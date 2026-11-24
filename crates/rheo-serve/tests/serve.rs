@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -60,6 +61,10 @@ impl Service {
     }
 
     fn start_args(name: &str, extra: &[&str]) -> Self {
+        Self::start_args_env(name, extra, &[])
+    }
+
+    fn start_args_env(name: &str, extra: &[&str], env: &[(&str, &str)]) -> Self {
         let dir = root()
             .join("tmpagent")
             .join(format!("serve-{name}-{}", std::process::id()));
@@ -84,8 +89,12 @@ impl Service {
             state: dir.join("state"),
             library: library.clone(),
         };
-        let output = Command::new(binary())
-            .env("RHEO_LIBRARY_DIR", &service.library)
+        let mut command = Command::new(binary());
+        command.env("RHEO_LIBRARY_DIR", &service.library);
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let output = command
             .args(["start", "--bind", &bind, "--root"])
             .arg(&dir)
             .arg("--state-dir")
@@ -677,6 +686,181 @@ fn global_library_is_enabled_by_default_and_can_be_disabled() {
         })),
     );
     assert!(read["error"].is_object(), "{read}");
+}
+
+#[test]
+fn reader_answers_a_normal_prompt() {
+    let script = root()
+        .join("tmpagent")
+        .join(format!("fake-rheo-read-{}", std::process::id()));
+    fs::create_dir_all(script.parent().expect("script parent")).expect("script dir");
+    fs::write(&script, "#!/bin/sh\nprintf 'reader answer [Observed]\\n'\n").expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let lexicons = root().join("training/lexicons");
+    let service = Service::start_args_env(
+        "reader",
+        &["--reader", "notes.txt"],
+        &[
+            ("RHEO_READ_BIN", script.to_str().expect("script path")),
+            ("RHEO_LEXICONS", lexicons.to_str().expect("lexicons")),
+        ],
+    );
+    wait_for_health(&service);
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"who was possessed?"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert_eq!(content.trim(), "reader answer [Observed]");
+
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":"{\"program_path\":\"sign.rhl\",\"query\":\"sign(bob,treaty)\"}"}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content: Value = serde_json::from_str(
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content"),
+    )
+    .expect("answer json");
+    assert_eq!(content["status"], "proven");
+
+    let _ = fs::remove_file(&script);
+}
+
+#[test]
+fn attached_pdf_uses_a_layout_region() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("region-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let pdf_script = dir.join("pdf.sh");
+    fs::write(
+        &pdf_script,
+        "out=''\n\
+         layout=0\n\
+         while [ $# -gt 0 ]; do\n\
+           case \"$1\" in --output) out=$2; shift 2 ;; --layout) layout=1; shift ;; *) shift ;; esac\n\
+         done\n\
+         if [ \"$layout\" = 1 ]; then\n\
+           printf '=== page 1 ===\\n=== line left=1 top=1 width=1 height=22 font=2 ===\\nSKILLS\\n' > \"$out\"\n\
+         else\n\
+           printf 'plain resume text\\n' > \"$out\"\n\
+         fi\n",
+    )
+    .expect("pdf script");
+    let reader = dir.join("reader.sh");
+    fs::write(
+        &reader,
+        "#!/bin/sh\nprintf 'region: SKILLS — uploads/resume.pdf p1 [Observed]\\nSKILLS\\nRust\\nnote: quoted\\n'\n",
+    )
+    .expect("reader");
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o755)).expect("executable");
+    let service = Service::start_args_env(
+        "region",
+        &[],
+        &[
+            ("RHEO_PDF_SCRIPT", pdf_script.to_str().expect("pdf path")),
+            ("RHEO_READ_BIN", reader.to_str().expect("reader path")),
+        ],
+    );
+    wait_for_health(&service);
+    let pdf = base64(b"%PDF-1.4 fake");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[{"role":"user","content":[
+                {"type":"input_file","filename":"resume.pdf","file_data":pdf},
+                {"type":"text","text":"what are the skills?"}
+            ]}]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("region: SKILLS"), "{content}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn attached_pdf_term_falls_back_to_a_quoted_occurrence() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("term-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let pdf_script = dir.join("pdf.sh");
+    fs::write(
+        &pdf_script,
+        "out=''\n\
+         while [ $# -gt 0 ]; do\n\
+           case \"$1\" in --output) out=$2; shift 2 ;; *) shift ;; esac\n\
+         done\n\
+         printf 'plain resume text\\n' > \"$out\"\n",
+    )
+    .expect("pdf script");
+    let reader = dir.join("reader.sh");
+    fs::write(
+        &reader,
+        "#!/bin/sh\n\
+         mode='ask'\n\
+         for arg in \"$@\"; do case \"$arg\" in --region) mode=region ;; --term) mode=term ;; esac; done\n\
+         case \"$mode\" in\n\
+           region) printf 'unknown: no region named in the question\\n'; exit 1 ;;\n\
+           term) printf 'term: azure — SKILLS p1 [Observed]\\n  Azure\\nnote: occurrence\\n'; exit 0 ;;\n\
+         esac\n\
+         printf 'unknown: no attested azure event\\n'\n",
+    )
+    .expect("reader");
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o755)).expect("executable");
+    let service = Service::start_args_env(
+        "term",
+        &["--reader", "notes.txt"],
+        &[
+            ("RHEO_PDF_SCRIPT", pdf_script.to_str().expect("pdf path")),
+            ("RHEO_READ_BIN", reader.to_str().expect("reader path")),
+        ],
+    );
+    wait_for_health(&service);
+    let pdf = base64(b"%PDF-1.4 fake");
+    let (status, answer) = service.request(
+        "POST",
+        "/v1/chat/completions",
+        Some(json!({
+            "model":"rheo-llm",
+            "messages":[
+                {"role":"user","content":[
+                    {"type":"input_file","filename":"resume.pdf","file_data":pdf},
+                    {"type":"text","text":"What are the skills?"}
+                ]},
+                {"role":"assistant","content":"region: SKILLS ..."},
+                {"role":"user","content":"Does Jonathan know Azure?"}
+            ]
+        })),
+    );
+    assert_eq!(status, 200);
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("term: azure"), "{content}");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -536,9 +536,25 @@ the shared document loader and exposed as `uploads/` resources; an attached
 declared Perplexity tool, marked external and not admitted; a plain question
 with no local program or document also routes to that declared tool.
 `rheo_plan` returns commands only; the service never executes them or applies
-edits. The adapter is
-deterministic: an explicit program/query or tool request is answered, anything
-else refuses. It binds loopback by default and has no auth.
+edits. With `--reader NAME` the service routes a prose prompt to the same
+`rheo-read` binary the CLI uses, scoped to a global-library entry or a text
+file; answers carry page citations and an unknown abstains. Without `--reader`
+the adapter is exact-only: an explicit program/query or tool request is
+answered, anything else refuses. It binds loopback by default and has no
+auth.
+
+**Document regions.** The PDF pipeline's `--layout` mode keeps each line's
+`left`, `top`, `width`, `height`, and `font`; a heading is a short line at least
+1.2× the body height, and a region is that heading plus the lines in its column
+until the next heading of equal or greater height. `rheo-read --region` matches
+a question to a region title (never a body keyword) and returns the region's
+verbatim lines, page, and `Observed`. `rheo-serve` tries the region view for an
+attached PDF before the prose reader. A two-column page splits at its widest
+low-ink band; a spanning title is a thin crossing, not a wall. When the prose
+reader cannot witness a yes/no question, `rheo-read --term` quotes the last
+content word where it occurs, with its region and page; it says the term
+occurs, never that the person knows it. A document without layout evidence
+abstains. The view is a quoted section, not an inferred fact.
 
 ## 12. Provenance and certificates
 

@@ -373,7 +373,8 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 # Capabilities: pre, normalize, fallback, help, action (plugin-api contexts)
 
 # Local OpenAI-compatible chat + MCP tools/resources
-./rheo serve start --bind 127.0.0.1:8787 --root .
+# --reader <entry|file> answers a normal prompt with the document reader.
+./rheo serve start --bind 127.0.0.1:8787 --root . --reader books
 ./rheo serve status
 ./rheo serve stop
 
@@ -398,7 +399,12 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 ```
 
 The service exposes OpenAI chat/tool calling and MCP `tools/list`,
-`tools/call`, `resources/list`, and `resources/read` on loopback. Tools are
+`tools/call`, `resources/list`, and `resources/read` on loopback. With
+`--reader <entry|file>` a normal prompt goes to the same document reader as
+`rheo ask` and returns cited text; without it the adapter is exact-only. An
+attached PDF with a text layer is tried first as a layout region
+(`pdf-to-text.sh --layout` + `rheo-read --region`): a question naming a section
+returns that section's quoted lines and page, then the prose reader. Tools are
 `rheo_query`, `rheo_check`, `rheo_read_resource`, `rheo_list_resources`,
 `rheo_help`, `rheo_build`, and `rheo_plan`; help returns attested flags, build
 returns a constructed artifact without host writes, and plan returns commands

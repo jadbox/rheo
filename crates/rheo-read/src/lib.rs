@@ -10,6 +10,7 @@ pub mod cues;
 pub mod field;
 pub mod graph;
 pub mod index;
+pub mod layout;
 pub mod patterns;
 pub mod plugin;
 pub mod query;

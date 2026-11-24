@@ -513,6 +513,7 @@ dependencies = [
  "plugin-bash",
  "rheo-build",
  "rheo-host",
+ "rheo-library",
  "rheo-reason",
  "serde_json",
 ]
