@@ -59,6 +59,8 @@ struct Options {
     all: bool,
     roster: Option<String>,
     scope_tag: Option<String>,
+    retract: Option<String>,
+    query_atom: Option<String>,
 }
 
 impl Options {
@@ -240,6 +242,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
+    if options.retract.is_some() || options.query_atom.is_some() {
+        return ask_discover(&discovery_args(options));
+    }
     if options.scope_tag.is_some() {
         return ask_scope_tag(options);
     }
@@ -762,6 +767,8 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut all = false;
     let mut roster: Option<String> = None;
     let mut scope_tag: Option<String> = None;
+    let mut retract: Option<String> = None;
+    let mut query_atom: Option<String> = None;
     let mut top: Option<usize> = None;
     let mut index = 0usize;
     while index < args.len() {
@@ -917,6 +924,22 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 suggest = true;
                 index += 1;
             }
+            "--retract" => {
+                retract = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--retract` requires a ground atom".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--query-atom" => {
+                query_atom = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--query-atom` requires a ground atom".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--scope-tag" => {
                 scope_tag = Some(
                     args.get(index + 1)
@@ -1037,11 +1060,17 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     } else {
         document
     };
-    if !suggest && questions.iter().all(|question| question.trim().is_empty()) {
+    if !suggest
+        && query_atom.is_none()
+        && questions.iter().all(|question| question.trim().is_empty())
+    {
         return Err("`ask` requires a question; see --help".to_string());
     }
     if suggest && questions.is_empty() {
         questions.push(String::new());
+    }
+    if query_atom.is_some() && questions.is_empty() {
+        questions.push(query_atom.clone().unwrap_or_default());
     }
     Ok(Options {
         document,
@@ -1067,6 +1096,8 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         all,
         roster,
         scope_tag,
+        retract,
+        query_atom,
     })
 }
 
@@ -1858,10 +1889,14 @@ fn asks_scoped(question: &str) -> bool {
 }
 
 fn discovery_args(options: &Options) -> Vec<String> {
+    let question = options
+        .query_atom
+        .as_deref()
+        .unwrap_or_else(|| options.question());
     let mut args = vec![
         "--discover".to_string(),
         options.document.clone(),
-        options.question().to_string(),
+        question.to_string(),
     ];
     if let Some(dir) = &options.cache_dir {
         args.push("--cache-dir".to_string());
@@ -1892,6 +1927,14 @@ fn discovery_args(options: &Options) -> Vec<String> {
     if let Some(cert) = &options.cert {
         args.push("--cert".to_string());
         args.push(cert.clone());
+    }
+    if let Some(retract) = &options.retract {
+        args.push("--retract".to_string());
+        args.push(retract.clone());
+    }
+    if let Some(query_atom) = &options.query_atom {
+        args.push("--query-atom".to_string());
+        args.push(query_atom.clone());
     }
     if options.any {
         args.push("--any".to_string());
@@ -1934,6 +1977,8 @@ const VALUE_FLAGS: &[&str] = &[
     "--profile",
     "--against",
     "--cert",
+    "--retract",
+    "--query-atom",
 ];
 
 fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
@@ -2021,9 +2066,12 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     }
     let registry = crate::plugin_host::CliRegistry::load();
     let question = question.map(|q| registry.normalize(&q));
+    let branch_mode = rest
+        .iter()
+        .any(|arg| arg == "--retract" || arg == "--query-atom");
     let scope_mode = rest.iter().any(|arg| arg == "--any" || arg == "--all");
     let mut command = Command::new(reader);
-    command.arg("--ask");
+    command.arg(if branch_mode { "--branch" } else { "--ask" });
     if scope_mode {
         command.arg("--scope").arg(&document);
     } else {

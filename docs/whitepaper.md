@@ -427,6 +427,14 @@ produces a `ReportStep` labelled `constructed, not observed`. The service
 returns the artifact without writing to its host. This is not a general English
 parser; unknown tags, identifiers, and sources refuse.
 
+The reader ledger is already ground atoms (`event`, `event_kind`,
+`event_role`, ...). A branch bridge parses that program, retracts one ground
+atom in a `BranchDelta`, and answers a ground query on the base and the branch.
+The branch serializes to `.rheom`; `check` verifies it without re-running the
+closure. A scoped branch folds the per-document answers and labels every
+derived witness `Hypothetical`, naming the assumption. Construction stays
+branch-free: a branch is a query projection, not a write.
+
 Multi-document queries are a host-level fold, not a second logic. A named
 scope (folder, path glob, or library entry) binds once; `any`/`all` are result
 shapes (`Exists`/`Forall`) with witnesses or counterexamples that carry a

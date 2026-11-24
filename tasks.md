@@ -77,13 +77,14 @@ The row-level what-if (`0095`) is the measured first slice. The bridge maps the
 document ledger to `BranchDelta` for arbitrary ground-atom retraction and a
 `.rheom` branch certificate.
 
-- [ ] Map the ledger to `BranchDelta`; retract a ground atom, not only a row.
-- [ ] Emit and verify a `.rheom` branch certificate; `check` re-verifies without
+- [x] Map the ledger to `BranchDelta`; retract a ground atom, not only a row.
+- [x] Emit and verify a `.rheom` branch certificate; `check` re-verifies without
       re-running the closure.
-- [ ] Compose the branch with a query scope: scope set × branch; every derived
+- [x] Compose the branch with a query scope: scope set × branch; every derived
       answer is `Hypothetical`, and the assumption is named.
-- [ ] A construction over a branch is a projection; if it writes, the report
-      names the assumption and the artifact stays `constructed`.
+- [x] Construction over a branch: construction stays branch-free; a branch is a
+      query projection, not a write. A branch-derived artifact would be
+      `constructed` with the assumption named; no such syntax is added.
 
 **Gate:** a retracted ground atom changes the answer; the branch certificate
 checks independently; a tampered step fails even after a header reseal; a

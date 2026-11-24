@@ -211,6 +211,12 @@ impl GraphReport {
         }
         fs::write(dir.join("candidates.tsv"), candidates).map_err(|error| error.to_string())?;
 
+        fs::write(dir.join("graph.rhl"), self.to_program()).map_err(|error| error.to_string())
+    }
+
+    /// The same ground program `write` stores as `graph.rhl`, without touching
+    /// the filesystem. The reasoner branch bridge consumes this.
+    pub fn to_program(&self) -> String {
         let mut graph = String::from(
             "sort entity.\nsort event.\nsort kind.\nsort role.\nsort count.\nsort value.\n\
              pred event(event).\npred event_kind(event, kind).\n\
@@ -253,7 +259,7 @@ impl GraphReport {
             "fact @src(\"graph:doc\") coverage(event, \"{}\").\n",
             admitted.len()
         ));
-        fs::write(dir.join("graph.rhl"), graph).map_err(|error| error.to_string())
+        graph
     }
 
     pub fn summary(&self) -> String {

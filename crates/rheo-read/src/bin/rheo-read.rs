@@ -6,6 +6,7 @@
 //!           --verbnet training/lexicons/verbnet-3.3/verbnet3.3
 //! ```
 
+use rheo_read::branch;
 use rheo_read::cues;
 use rheo_read::graph;
 use rheo_read::index;
@@ -40,6 +41,9 @@ fn run() -> Result<ExitCode, String> {
     let mut scope_texts: Vec<String> = Vec::new();
     let mut any_mode = false;
     let mut all_mode = false;
+    let mut branch_mode = false;
+    let mut retract: Option<String> = None;
+    let mut query_atom: Option<String> = None;
     let mut gold = None;
     let mut wordnet = None;
     let mut verbnet = None;
@@ -94,6 +98,26 @@ fn run() -> Result<ExitCode, String> {
                 scope_texts.push(
                     args.get(index + 1)
                         .ok_or_else(|| "`--scope-text` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--branch" => {
+                branch_mode = true;
+                index += 1;
+            }
+            "--retract" => {
+                retract = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--retract` requires a ground atom".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--query-atom" => {
+                query_atom = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--query-atom` requires a ground atom".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -410,6 +434,68 @@ fn run() -> Result<ExitCode, String> {
         println!("{}", graph.summary());
         return Ok(ExitCode::SUCCESS);
     }
+    if branch_mode {
+        let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
+        let query_atom =
+            query_atom.ok_or_else(|| "`--branch` requires `--query-atom`".to_string())?;
+        let wordnet = wordnet.ok_or_else(|| "`--branch` requires `--wordnet`".to_string())?;
+        if scope.is_some() || !scope_texts.is_empty() {
+            if any_mode == all_mode {
+                return Err("a scoped branch needs exactly one of `--any` or `--all`".to_string());
+            }
+            let quantifier = if any_mode {
+                query::multidoc::Quantifier::Any
+            } else {
+                query::multidoc::Quantifier::All
+            };
+            return run_scope_branch(
+                &query_atom,
+                &retract,
+                scope.as_deref(),
+                &scope_texts,
+                quantifier,
+                &wordnet,
+                roster.as_deref(),
+                json_mode,
+            );
+        }
+        let text = text.ok_or_else(|| "`--branch` requires `--text` or `--scope`".to_string())?;
+        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        let roster = match roster {
+            Some(path) => Some(index::Roster::load(Path::new(&path))?),
+            None => None,
+        };
+        let wordnet = WordNet::load_ask(Path::new(&wordnet), None)?;
+        let report = index::build(&text, roster.as_ref());
+        let graph = graph::build(&text, &report, &wordnet);
+        let branch = branch::branch_graph(&graph, &retract, &query_atom)?;
+        if let Some(path) = &cert {
+            std::fs::write(path, &branch.certificate)
+                .map_err(|error| format!("{path}: {error}"))?;
+            eprintln!(
+                "branch certificate: {} bytes -> {path}",
+                branch.certificate.len()
+            );
+        }
+        if json_mode {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "assumption": branch.assumption,
+                    "query": branch.query,
+                    "before": branch.before,
+                    "after": branch.after,
+                    "changed": branch.changed,
+                    "branch": branch.state_hash,
+                    "certificate_bytes": branch.certificate.len(),
+                })
+            );
+        } else {
+            println!("{branch}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
     if ask_mode {
         let question = match question {
             Some(question) => question,
@@ -1092,6 +1178,65 @@ fn run_scope(
         )
         .collect();
     let reply = query::multidoc::ask_scope(question, &docs, quantifier, &label, &wordnet);
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&reply.json()).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!("{reply}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_scope_branch(
+    query: &str,
+    retract: &str,
+    scope: Option<&str>,
+    scope_texts: &[String],
+    quantifier: query::multidoc::Quantifier,
+    wordnet: &str,
+    roster: Option<&str>,
+    json_mode: bool,
+) -> Result<ExitCode, String> {
+    let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
+    let roster = match roster {
+        Some(path) => Some(index::Roster::load(Path::new(path))?),
+        None => None,
+    };
+    let mut paths: Vec<PathBuf> = scope_texts.iter().map(PathBuf::from).collect();
+    let label = if let Some(scope) = scope {
+        paths.extend(resolve_scope_paths(scope)?);
+        scope.to_string()
+    } else {
+        "explicit list".to_string()
+    };
+    paths.sort();
+    paths.dedup();
+
+    let mut built = Vec::new();
+    for path in paths {
+        let text = std::fs::read_to_string(&path).ok();
+        let indexed = text.is_some();
+        let text = text.unwrap_or_default();
+        let report = index::build(&text, roster.as_ref());
+        let graph = graph::build(&text, &report, &wordnet);
+        built.push((path.display().to_string(), text, report, graph, indexed));
+    }
+    let docs: Vec<query::multidoc::ScopedDocument<'_>> = built
+        .iter()
+        .map(
+            |(id, text, index, graph, indexed)| query::multidoc::ScopedDocument {
+                id: id.clone(),
+                text,
+                index,
+                graph,
+                indexed: *indexed,
+            },
+        )
+        .collect();
+    let reply = query::multidoc::ask_scope_branch(query, &docs, quantifier, retract, &label);
     if json_mode {
         println!(
             "{}",

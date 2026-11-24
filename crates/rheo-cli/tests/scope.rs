@@ -161,3 +161,44 @@ fn ask_any_over_a_glob() {
     assert!(stdout.contains("coverage 2/2"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ask_branch_carries_a_checked_certificate() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dir = fixture("branch-cert");
+    let cert = dir.join("branch.rheom");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(dir.join("kill.txt"))
+        .args(["--retract"])
+        .arg("event_role(e_kill_0f52fb9814ed8ffe, patient, agarves)")
+        .args(["--query-atom"])
+        .arg("event_role(e_kill_0f52fb9814ed8ffe, patient, agarves)")
+        .args(["--roster"])
+        .arg(dir.join("roster.tsv"))
+        .args(["--cert"])
+        .arg(&cert)
+        .output()
+        .expect("branch");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("before: proven:Observed"), "{stdout}");
+    assert!(stdout.contains("after: unknown"), "{stdout}");
+    assert!(stdout.contains("changed: true"), "{stdout}");
+    assert!(cert.is_file(), "{stdout}{stderr}");
+
+    let check = Command::new(binary())
+        .arg("check")
+        .arg(&cert)
+        .output()
+        .expect("check branch");
+    let stdout = String::from_utf8_lossy(&check.stdout);
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert_eq!(check.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("certificate: ok"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -2,7 +2,7 @@
 
 use rheo_read::graph::{self, GraphReport};
 use rheo_read::index::{self, IndexReport, Roster};
-use rheo_read::query::multidoc::{Quantifier, ScopedDocument, ask_scope};
+use rheo_read::query::multidoc::{Quantifier, ScopedDocument, ask_scope, ask_scope_branch};
 use rheo_read::wordnet::WordNet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -161,4 +161,51 @@ fn a_clean_negative_over_every_member_is_not_unknown() {
     let text = any.to_string();
     assert!(text.starts_with("no:"), "{text}");
     assert!(text.contains("coverage 2/2"), "{text}");
+}
+
+#[test]
+fn a_branch_folds_hypothetically_and_names_the_assumption() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let roster = roster();
+    let built = vec![
+        build("kill.txt", KILL, &roster, &wordnet),
+        build("possess.txt", POSSESS, &roster, &wordnet),
+    ];
+    let event = built[0]
+        .3
+        .events
+        .iter()
+        .find(|event| event.status == "admitted")
+        .expect("an admitted event")
+        .id
+        .clone();
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text: *text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let query = format!("event_role({event}, patient, agarves)");
+    let unrelated = format!("event({event})");
+
+    let any = ask_scope_branch(&query, &docs, Quantifier::Any, &unrelated, "two books");
+    let text = any.to_string();
+    assert!(text.contains("hypothetical:"), "{text}");
+    assert!(text.starts_with("hypothetical: "), "{text}");
+    assert!(text.contains("kill.txt p1"), "{text}");
+    assert!(text.contains("[Hypothetical]"), "{text}");
+    assert_eq!(any.assumption.as_deref(), Some(unrelated.as_str()));
+
+    let retracted = ask_scope_branch(&query, &docs, Quantifier::Any, &query, "two books");
+    let text = retracted.to_string();
+    assert!(text.contains("no: no witness"), "{text}");
+    assert!(text.contains("hypothetical:"), "{text}");
 }

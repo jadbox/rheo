@@ -44,6 +44,8 @@ pub enum Tier {
     Observed,
     /// A searched page range where no witness was found.
     Coverage,
+    /// A branch answer: the assumption is named in the reply.
+    Hypothetical,
 }
 
 impl Tier {
@@ -51,6 +53,7 @@ impl Tier {
         match self {
             Tier::Observed => "Observed",
             Tier::Coverage => "Coverage",
+            Tier::Hypothetical => "Hypothetical",
         }
     }
 }
@@ -104,6 +107,8 @@ pub struct ScopeReply {
     pub scope: String,
     pub members: Vec<ScopeMember>,
     pub verdict: ScopeVerdict,
+    /// The branch assumption, when the fold is over a counterfactual.
+    pub assumption: Option<String>,
 }
 
 impl ScopeReply {
@@ -183,6 +188,7 @@ impl ScopeReply {
             "question": self.question,
             "quantifier": self.quantifier.label(),
             "scope": self.scope,
+            "assumption": self.assumption,
             "coverage": {
                 "indexed": self.coverage().0,
                 "total": self.coverage().1,
@@ -197,6 +203,9 @@ impl ScopeReply {
 impl fmt::Display for ScopeReply {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (indexed, total) = self.coverage();
+        if let Some(assumption) = &self.assumption {
+            writeln!(formatter, "hypothetical: {assumption}")?;
+        }
         match &self.verdict {
             ScopeVerdict::Exists { witnesses } if witnesses.is_empty() => {
                 write!(
@@ -272,6 +281,7 @@ pub fn ask_scope(
             verdict: ScopeVerdict::Unknown {
                 reason: format!("the scope `{scope}` is empty"),
             },
+            assumption: None,
         };
     }
 
@@ -401,7 +411,173 @@ pub fn ask_scope(
         scope: scope.to_string(),
         members,
         verdict,
+        assumption: None,
     }
+}
+
+/// Fold a ground query over a branch of every member. Every derived witness is
+/// `Hypothetical`; the assumption is named in the reply. The branch is built
+/// per document, never shared across documents.
+pub fn ask_scope_branch(
+    query: &str,
+    documents: &[ScopedDocument<'_>],
+    quantifier: Quantifier,
+    retract: &str,
+    scope: &str,
+) -> ScopeReply {
+    let Ok(query_atom) = ground_atom(query) else {
+        return ScopeReply {
+            question: query.to_string(),
+            quantifier,
+            scope: scope.to_string(),
+            members: Vec::new(),
+            verdict: ScopeVerdict::Unknown {
+                reason: format!("`{query}` is not a ground atom"),
+            },
+            assumption: Some(retract.to_string()),
+        };
+    };
+    if documents.is_empty() {
+        return ScopeReply {
+            question: query.to_string(),
+            quantifier,
+            scope: scope.to_string(),
+            members: Vec::new(),
+            verdict: ScopeVerdict::Unknown {
+                reason: format!("the scope `{scope}` is empty"),
+            },
+            assumption: Some(retract.to_string()),
+        };
+    }
+
+    let mut members = Vec::new();
+    let mut positives = Vec::new();
+    let mut unknown = None;
+    for document in documents {
+        if !document.indexed {
+            members.push(ScopeMember {
+                id: document.id.clone(),
+                status: MemberStatus::Unindexed,
+                pages: document.index.pages,
+                witnesses: Vec::new(),
+                reason: Some("not indexed".to_string()),
+            });
+            unknown.get_or_insert_with(|| format!("`{}` is not indexed", document.id));
+            continue;
+        }
+        match crate::branch::branch_knowledge(document.graph, retract) {
+            Ok(branch) => match branch.answer(&query_atom) {
+                rheo_reason::Answer::Proven { .. } => {
+                    let witness = atom_witness(document, &query_atom);
+                    positives.push(witness.clone());
+                    members.push(ScopeMember {
+                        id: document.id.clone(),
+                        status: MemberStatus::Witness,
+                        pages: document.index.pages,
+                        witnesses: vec![witness],
+                        reason: None,
+                    });
+                }
+                rheo_reason::Answer::Unknown { .. } => {
+                    members.push(ScopeMember {
+                        id: document.id.clone(),
+                        status: MemberStatus::NoWitness,
+                        pages: document.index.pages,
+                        witnesses: Vec::new(),
+                        reason: Some("no proof in the branch".to_string()),
+                    });
+                }
+                rheo_reason::Answer::Contradiction { .. } => {
+                    members.push(ScopeMember {
+                        id: document.id.clone(),
+                        status: MemberStatus::Malformed,
+                        pages: document.index.pages,
+                        witnesses: Vec::new(),
+                        reason: Some("contradiction in the branch".to_string()),
+                    });
+                    unknown.get_or_insert_with(|| {
+                        format!("`{}` contradicts the query in the branch", document.id)
+                    });
+                }
+            },
+            Err(reason) => {
+                members.push(ScopeMember {
+                    id: document.id.clone(),
+                    status: MemberStatus::Malformed,
+                    pages: document.index.pages,
+                    witnesses: Vec::new(),
+                    reason: Some(reason.clone()),
+                });
+                unknown.get_or_insert_with(|| format!("`{}`: {reason}", document.id));
+            }
+        }
+    }
+
+    let verdict = if let Some(reason) = unknown {
+        ScopeVerdict::Unknown { reason }
+    } else {
+        match quantifier {
+            Quantifier::Any => ScopeVerdict::Exists {
+                witnesses: positives,
+            },
+            Quantifier::All => {
+                let counterexamples = members
+                    .iter()
+                    .filter(|member| member.status == MemberStatus::NoWitness)
+                    .map(|member| coverage_witness(&member.id, member.pages))
+                    .collect();
+                ScopeVerdict::Forall { counterexamples }
+            }
+        }
+    };
+
+    ScopeReply {
+        question: query.to_string(),
+        quantifier,
+        scope: scope.to_string(),
+        members,
+        verdict,
+        assumption: Some(retract.to_string()),
+    }
+}
+
+fn atom_witness(document: &ScopedDocument<'_>, atom: &rheo_reason::GroundAtom) -> ScopeWitness {
+    if let Some(event) = atom
+        .args
+        .first()
+        .and_then(|id| document.graph.events.iter().find(|event| &event.id == id))
+    {
+        return ScopeWitness {
+            document: document.id.clone(),
+            page: event.page,
+            range_end: event.page,
+            sentence: event.sentence.clone(),
+            proof: Some(atom.key()),
+            tier: Tier::Hypothetical,
+        };
+    }
+    ScopeWitness {
+        document: document.id.clone(),
+        page: 1,
+        range_end: document.index.pages,
+        sentence: atom.key(),
+        proof: Some(atom.key()),
+        tier: Tier::Hypothetical,
+    }
+}
+
+fn ground_atom(text: &str) -> Result<rheo_reason::GroundAtom, String> {
+    let atom = rheo_reason::parse_atom(text).map_err(|error| format!("`{text}`: {error}"))?;
+    if atom.args.iter().any(|arg| arg.is_var()) {
+        return Err(format!(
+            "`{text}` is not ground; name constants, not variables"
+        ));
+    }
+    Ok(rheo_reason::GroundAtom {
+        pred: atom.pred,
+        args: atom.args.iter().map(|arg| arg.name().to_string()).collect(),
+        negated: atom.negated,
+    })
 }
 
 fn reply_witnesses(document: &str, verdict: &Verdict) -> Vec<ScopeWitness> {
