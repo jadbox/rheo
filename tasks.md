@@ -15,10 +15,11 @@
 
 **Plan state.** The prior plan is archived. Construction is frozen at `0126`;
 query scope, the branch bridge, the Bohm gold (21/21 exact), and the scope
-certificate are complete. **134 workspace suites**, strict gate, clippy clean.
-This session starts with document-level logical consistency (explicit pairs,
-`0129`), then its temporal/contrast extension (A2), then coding-development
-robustness (B).
+certificate are complete. **136 workspace suites**, strict gate, clippy clean.
+A–D are complete. This session's live work is the corpus-driven code path
+(`0132`–`0135`), in section **E**; its next stratum — multi-listing assembly
+and package imports — and the prose counterpart — improving a sentence from a
+writing book — are in section **F**, one law projected onto code and prose.
 
 ## A. Document logical consistency
 
@@ -251,13 +252,95 @@ service guesses a section; a region answer states a fact not in the quoted
 lines; a term query answers `no` when the term occurs; historical uploads
 inflate the scope; a resume-specific branch appears.
 
+## E. Corpus-driven code development (in progress)
+
+**Question:** does `make a hello world output program in Rust that make a web
+server that creates a function called bob() that returns 'hello cats!' in an
+html page` plan the right files from the book, with no language or format name
+in rheo?
+
+**Law:** the book is the code lexicon; a construction is a composition resolved
+by grammar, never by a kind list.
+
+1. The deliverable is the last `make`/`create`/`write`/`build a …` clause; a
+   `creates`/`defines`/`declares a …` relative names a part, not the whole. A
+   function, a lambda, or a macro is a part by its clause, not its noun
+   (`0135`).
+2. A format clause (`in an <phrase>`; the article separates a format from a
+   domain `in Rust`) resolves a markup listing by the angle-bracket shape of its
+   code; the program is the listing that cites the template's file. Content
+   substitutes into text nodes (markup) or print literals (code) — one law, two
+   surfaces.
+3. Any `make a …` is a code request; a generic artifact falls back to the
+   book's first listing; a literal body, a folder, or a named file is its own
+   clause.
+
+- [x] `choose_artifact`: grammatical whole/part selection; reverted an
+      specificity (IDF) scheme that let `function` outrank `web server` because
+      code writes `fn`, not `function`.
+- [x] `code_request` accepts any `make a …` (was `file`/`program` only), so
+      `make a web server in Rust` routes to the code path, not the query path.
+- [x] `needs_evidence` asks the same detectors as the clauses, so `creates a
+      function called bob()` still cites a book (the original failure).
+- [x] Composition writes the server and the template; the nested part does not
+      outrank the deliverable. 22 `plugin-bash` tests; 136 suites, strict gate.
+- [ ] **Next:** assemble a fragment from its incremental base — the book's
+      `20.5` is a patch (`// --snip-`, no `main`) over `20.2` — using LSP
+      `document_symbols` (function names/line ranges) and `mutate`, not brace
+      counting. Then bind part functions, and hoist package imports as a
+      preliminary `Cargo.toml` / `bun add` / `go get` step.
+
+**Falsifier:** a format or artifact-kind noun in the finder; a nested part
+outranks the deliverable; `make a web server` (no `program`) misroutes; a
+fragment is replayed without its base.
+
+## F. General usage — one law for code and prose (proposed)
+
+**Question:** can `improve this sentence: "I was tired so I napped and then ate
+and then went for walk"` be answered from a writing book the way `make a web
+server` is answered from a programming book — assembled from what the source
+attests, never written by a model?
+
+**The unification.** Code and prose are two projections of one law. A request
+names an **operation** (`make`/`improve`), a **target**, and **content**; rheo
+resolves a source document, finds the source's attested transformations, and
+applies them with a **structure oracle** — the LSP for code (function
+boundaries), a grammar/parse for prose (clause boundaries) — then cites the
+source. "One law, many projections."
+
+1. Code: source = listings; structure = LSP symbols; assembly = merge listings.
+2. Prose: source = writing rules; structure = clause segmentation; assembly =
+   apply rules to the sentence.
+3. Both refuse when the source does not attest the transformation; both label
+   the answer `Observed` (quoted) or `constructed` (from an attested rule), never
+   `invented`.
+
+**Design to settle before building (think critically):**
+
+- The writing book must attest *rules*, not examples alone — "coordinate
+  `and then` chains are run-on; punctuate or subordinate", "a missing article"
+  (`for walk` → `for a walk`). rheo extracts the rule shape (pattern →
+  replacement) the way it extracts a listing, then applies it to the sentence.
+- Prose's structure oracle is the open question: a clause segmenter + the
+  existing WordNet/VerbNet lexicons may find the `and then` chain; that is the
+  LSP's analogue and must be measured, not assumed.
+- The improvement is `constructed` and cites the rule, so a checkable proof
+  stays possible — the same certificate discipline as code.
+- Start with one book, one rule family (coordination/run-on), then widen; the
+  falsifier is a model rewriting the sentence, or a rule not present in the book.
+
+**Falsifier:** a model writes the improvement; the answer cites no rule; a rule
+is applied that the book does not attest; code and prose fork into two laws.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency
 engine (temporal, status, contrast) without a per-event branch. B is complete:
 the coding exercise is a dependency-free Rust web server, with the one real
 failure — a constructed function overwriting `main.rs` — guarded and regression
-tested.
+tested. C and D are complete. E (corpus-driven code) has the selection, routing,
+and composition done; its assembly (fragment merge, parts, imports) is next. F
+is the prose projection of the same law, proposed, unstarted.
 
 ## Guardrails
 

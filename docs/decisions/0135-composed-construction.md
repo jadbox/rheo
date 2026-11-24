@@ -35,14 +35,15 @@ was a bare `println!`, not an HTML page. An earlier patch hard-coded the format
    Listing 20-5), so the server that serves HTML scored zero. The nearest
    preceding numbered heading is exactly the containing section; no bound is
    correct.
-6. **The deliverable is the most specifically attested construction.** A request
-   may name several — `... a web server that creates a function called bob()`.
-   Each content word weighs its rarity across the document's listings
-   (`ln(total / df)`), so a language name or a ubiquitous word (`function`)
-   cannot outrank `web` and `server`, and a part the caller names in any
-   language — a function, a lambda, a macro — is judged only by how well the
-   book attests it. rheo carries no artifact-kind list. Ties go to the later
-   phrase, the more specific refinement.
+6. **Whole and part are separated by grammar, not a noun list.** A request may
+   name several constructions — `... a web server that creates a function called
+   bob()`. A `make`/`create`/`write`/`build a …` clause refines the deliverable
+   (the last such clause is the most specific kind); a `creates`/`defines`/
+   `declares a …` relative names a part and is not a candidate for the whole.
+   rheo carries no artifact-kind list, so a function, a lambda, or a macro named
+   in any language is a part by its clause. A language as an adjective (`a rust
+   program`) carries no artifact word; the request falls back to the book's first
+   listing.
 7. **A construction request is any `make a <phrase>`.** `code_request` no longer
    requires the words `file`/`program`: a `make`/`create`/`write`/`build a …`
    that names no folder or directory resolves against the book or refuses. A
@@ -57,8 +58,10 @@ was a bare `println!`, not an HTML page. An earlier patch hard-coded the format
 - Live Rust book: the compound prompt plans `src/main.rs` (Listing 20-5, the
   server that reads `hello.html` and sends `Content-Length`) *and* `hello.html`
   (Listing 20-4) with every text node carrying `hello cats!`. A nested part
-  (`creates a function called bob()`) does not outrank the server: `web`+`server`
-  are rare, `function` is common, `bob` is absent.
+  (`creates a function called bob()`) does not outrank the server: it is a
+  definition clause, not a construction clause — `web server` alone is the
+  deliverable. This holds for both the named (`called bob()`) and unnamed
+  (`creates a function`) phrasing.
 - `make a program in Rust that prints 'hi'` falls back to the document's first
   listing (the hello-world) and substitutes `hi`; `make a web server in Rust`
   (no `program`) now routes to the code path instead of the query path.

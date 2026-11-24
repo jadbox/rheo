@@ -456,12 +456,15 @@ language: the `<`…`>` bracket shape and the quoted filename citation are the t
 structural signals.
 
 A request may name several constructions — `... a web server that creates a
-function called bob()`. The deliverable is the phrase the document attests most
-*specifically*: each content word weighs its rarity across the document's
-listings, so a language name or a ubiquitous word (`function`) cannot outrank
-`web` and `server`, and a part the caller names in any language — a function, a
-lambda, a macro — is judged only by how well the book attests it. rheo carries no
-artifact-kind list.
+function called bob()`. The parser separates whole from part by grammar: a
+`make` / `create` / `write` / `build a …` clause refines the deliverable (the
+last such clause is the most specific kind), while a `creates` / `defines` /
+`declares a …` relative names a part the deliverable defines and is not a
+candidate for the whole. rheo carries no artifact-kind list, so a function, a
+lambda, or a macro named in any language is a part by its clause, not its noun.
+A language named as an adjective (`a rust program`) is not an artifact word;
+the document resolves the phrase or the request falls back to the book's first
+listing.
 
 The composition is a controlled recursion: a component's phrase may itself name
 another construction (a part the program defines), or a dependency the book adds

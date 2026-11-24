@@ -543,7 +543,7 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     // so a nested part (`function bob()`) or the language name cannot outrank
     // the program itself. No phrase attests nothing, so fall back to the
     // document's first listing — its canonical opening example.
-    let tokens = choose_artifact(&artifact_phrases(&program), &corpus);
+    let tokens = choose_artifact(&artifact_phrases(&program));
     // The template is a markup listing, identified by its own content rather
     // than a caption, so the code body is scored without the heading.
     let format_listing: Option<CodeExample> = format_clause(prompt).and_then(|phrase| {
@@ -742,58 +742,21 @@ fn scan(
     best.map(|(_, example)| example)
 }
 
-/// Choose the deliverable of a construction request: among the request's
-/// `make a …` phrases, the one the document attests most *specifically*. A
-/// token weighs its rarity across the document's listings — a language name or
-/// a ubiquitous word (`function`) appears in many listings and carries little
-/// weight, while `web` and `server` appear in few and carry much. Ties go to
-/// the later phrase, the more specific refinement. rheo names no artifact kind,
-/// so a part the caller names in any language — a function, a lambda, a macro —
-/// is judged only by how well the book attests it.
-fn choose_artifact(phrases: &[(usize, String)], corpus: &[Listing]) -> Option<Vec<String>> {
-    let total = corpus.len();
-    if total == 0 {
-        return None;
-    }
-    // Document frequency: in how many listings (code or heading) each word
-    // appears.
-    let mut frequency: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for listing in corpus {
-        for word in listing
-            .code_words
-            .iter()
-            .chain(listing.heading_words.iter())
-        {
-            *frequency.entry(word.as_str()).or_default() += 1;
-        }
-    }
-    let mut best: Option<(f64, usize, Vec<String>)> = None;
-    for (position, phrase) in phrases {
+/// Choose the deliverable of a construction request. A `make a …` /
+/// `create a …` / `write a …` / `build a …` clause refines the deliverable;
+/// the last such clause is the most specific kind. A clause a `creates` /
+/// `defines` / `declares` relative introduces names a *part* of the deliverable,
+/// not the deliverable — `artifact_phrases` omits those. rheo names no artifact
+/// kind: the grammar (construction vs definition) separates whole from part, so
+/// a function, a lambda, or a macro named in any language is a part.
+fn choose_artifact(phrases: &[(usize, String)]) -> Option<Vec<String>> {
+    for (_, phrase) in phrases.iter().rev() {
         let tokens = code_tokens(phrase);
-        if tokens.is_empty() {
-            continue;
-        }
-        let mut score = 0.0f64;
-        let mut attested = 0usize;
-        for token in &tokens {
-            if let Some(&count) = frequency.get(token.as_str())
-                && count > 0
-            {
-                attested += 1;
-                // Rare words weigh more: ln(total / df).
-                score += (total as f64 / count as f64).ln();
-            }
-        }
-        if attested == 0 {
-            continue;
-        }
-        if best.as_ref().is_none_or(|(best_score, best_pos, _)| {
-            score > *best_score || (score == *best_score && position >= best_pos)
-        }) {
-            best = Some((score, *position, tokens));
+        if !tokens.is_empty() {
+            return Some(tokens);
         }
     }
-    best.map(|(_, _, tokens)| tokens)
+    None
 }
 
 /// Whether a listing's code is a markup template: most non-blank lines carry an
@@ -886,24 +849,27 @@ fn words(text: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// All `make a <phrase>` / `create a <phrase>` constructions in a request, in
-/// document order, with their byte positions. rheo names no artifact kind: the
-/// caller chooses which construction is the deliverable by how fully the book
-/// attests it.
+/// All `make a <phrase>` / `create a <phrase>` / `write a <phrase>` / `build a
+/// <phrase>` constructions in a request, in document order, with their byte
+/// positions. A `creates a …` / `defines a …` / `declares a …` clause names a
+/// part the deliverable defines, so it is omitted: the part is a sub-construction
+/// composed into the whole, not a candidate for the whole.
 fn artifact_phrases(prompt: &str) -> Vec<(usize, String)> {
     const VERBS: &[&str] = &[
         "makes a ",
         "makes an ",
         "make a ",
         "make an ",
-        "creates a ",
-        "creates an ",
         "create a ",
         "create an ",
         "writes a ",
         "writes an ",
         "write a ",
         "write an ",
+        "builds a ",
+        "builds an ",
+        "build a ",
+        "build an ",
     ];
     let lower = prompt.to_ascii_lowercase();
     let mut out: Vec<(usize, String)> = Vec::new();
@@ -2477,24 +2443,26 @@ mod tests {
     #[test]
     fn a_nested_part_does_not_outrank_the_deliverable() {
         // A document with a functions section and a web-server section. A
-        // request nesting `... a web server that creates a function called
-        // bob()` wants the server: `web`+`server` are rare in the document,
-        // while `function` is common and `bob` is absent, so the server wins on
-        // specificity alone — no artifact-kind list.
+        // request nesting `... a web server that creates a function ...` wants
+        // the server: the `creates a function` clause is a definition (a part),
+        // so only `web server` is a construction candidate. This holds whether
+        // the function is named or unnamed — no artifact-kind list.
         let pages = vec![Page {
             number: 1,
             text: "3.3. Functions\nFilename: funcs.rs\n\nfn another_function() {\nprintln!(\"Another function.\");\n}\n\n20.1. Building a Web Server\nFilename: server.rs\n\nuse std::net::TcpListener;\nfn main() {\nlet listener = TcpListener::bind(\"127.0.0.1:8787\").unwrap();\n}\n".to_string(),
         }];
         let corpus = listings(&pages);
-        let phrases = artifact_phrases(
+        for request in [
             "make a hello world output program in Rust that make a web server that creates a function called bob()",
-        );
-        let tokens = choose_artifact(&phrases, &corpus).expect("a deliverable");
-        let chosen = scan(&corpus, &tokens, |_| true, true).expect("a listing");
-        assert!(
-            chosen.code.join("\n").contains("TcpListener::bind"),
-            "{chosen:?}"
-        );
+            "make a hello world output program in Rust that make a web server that creates a function that returns 'hi'",
+        ] {
+            let tokens = choose_artifact(&artifact_phrases(request)).expect("a deliverable");
+            let chosen = scan(&corpus, &tokens, |_| true, true).expect("a listing");
+            assert!(
+                chosen.code.join("\n").contains("TcpListener::bind"),
+                "{request}: {chosen:?}"
+            );
+        }
     }
 
     #[test]
