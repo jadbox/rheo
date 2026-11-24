@@ -17,12 +17,12 @@
 targets; page and section sources; exact surface rewrites; overwrite diff
 preview; explicit-or-one-scoped-document source binding. Measured: **gold 56
 exact cases**, phrasing **24/30 resolved, 3/30 scope, 3/30 refused**, LSP move
-live and CLI-tested. **130 workspace suites**, strict gate exit 0, clippy clean.
+live and CLI-tested. **134 workspace suites**, strict gate exit 0, clippy clean.
 P1.35–P1.38 are complete and measured: multi-document scope, the branch bridge,
 the fourth unseen-document gold, and the scope certificate with its scale gate.
 The active plan is empty; the deferred triggers are below.
 
-## P1.35 Query scope (`0127`) — next
+## P1.35 Query scope (`0127`)
 
 **Question:** can a query span several documents without an ambient or fuzzy
 scope? “Does any of the Dune books talk about gold?” and “Do all algebra source
