@@ -453,6 +453,11 @@ not fail the run. The design notes are in `docs/prompt-bank.md`.
       complete `echo1`, whose print slot is the argument variable `s`; a literal
       `hi` cannot replace it without changing the program's logic.
 
+- [ ] **C08/C09/P07 plan.** The remaining three gaps, what was tried, why the
+      global-scoring attempt was reverted, and the next local experiment are in
+      [`docs/brainstorming/2026-11-24-remaining-prompt-gaps.md`](./docs/brainstorming/2026-11-24-remaining-prompt-gaps.md).
+      The bank stays at 0 failed, 3 gaps, 7 fixed in the meantime.
+
 **Falsifier:** a `pass` row is allowed to fail quietly; a probe is counted as a
 pass; a prompt is added without an expectation.
 
