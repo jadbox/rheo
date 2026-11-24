@@ -18,8 +18,8 @@ preview; explicit-or-one-scoped-document source binding. Measured: **gold 56
 exact cases**, phrasing **24/30 resolved, 3/30 scope, 3/30 refused**, LSP move
 live and CLI-tested. **130 workspace suites**, strict gate exit 0, clippy clean.
 The next work is the query-scope law, then the reader → reasoner branch bridge,
-then a fourth unseen-document gold. The model proposer and the P2 parser stay
-deferred.
+then a fourth unseen-document gold, then a scope certificate at library scale.
+The model proposer and the P2 parser stay deferred.
 
 ## P1.35 Query scope (`0127`) — next
 
@@ -110,6 +110,33 @@ residual is classified before any parser work.
 
 **Falsifier:** the gold is authored after seeing the output; a false answer is
 accepted as a near miss; the residual is not classified.
+
+## P1.38 Scope certificate and library scale
+
+A multi-document answer is only auditable if its scope and coverage can be
+checked, and only useful if it stays bounded on a real library.
+
+- [ ] Emit a `ScopeCertificate`: query, selector, member list, per-member
+      coverage (indexed/extracted/spans searched/excluded), witnesses or
+      counterexamples, fold result, and a state hash.
+- [ ] `check-scope` verifies the certificate without trusting it: a missing
+      member, an unindexed member behind a `no`, or a tampered witness fails.
+- [ ] Measure on the local library at 100 and 1,000 documents (or the largest
+      available): `any` and `all`, p50/p95, peak RSS, and cache hit rate.
+- [ ] Set a p95 and a memory bound; a scope above the bound refuses or pages
+      rather than silently truncating.
+- [ ] A truncated or partial scope is labelled, never answered as complete.
+
+**Gate:** the certificate checks independently; `no` never passes with an
+unindexed member; p95 and peak RSS stay under the recorded budget; a truncated
+scope is labelled.
+
+**Falsifier:** a certificate passes with a missing member; a negative answer
+hides an unindexed member; the scope silently truncates; a 1,000-document query
+blows the latency or RSS budget.
+
+**Losers:** a scope answer without a coverage record; a recency or similarity
+shortcut; unbounded fan-out; a second ledger.
 
 ## Frozen and deferred
 
