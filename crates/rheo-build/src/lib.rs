@@ -5,13 +5,37 @@
 //! only when it matches the construction grammar; unknown tags, empty item
 //! lists, and ambiguous destinations refuse.
 
+mod profile;
+
+use profile::Target;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Goal {
-    HtmlList { ordered: bool, items: Vec<String> },
-    HtmlElement { tag: String, children: Vec<String> },
-    RustFunction { name: String, body: Box<Goal> },
+    HtmlList {
+        ordered: bool,
+        items: Vec<String>,
+    },
+    HtmlElement {
+        tag: String,
+        children: Vec<String>,
+    },
+    MarkdownList {
+        ordered: bool,
+        items: Vec<String>,
+    },
+    MarkdownTable {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    MarkdownHeading {
+        level: u8,
+        text: String,
+    },
+    RustFunction {
+        name: String,
+        body: Box<Goal>,
+    },
     Text,
 }
 
@@ -78,6 +102,7 @@ impl SourceData {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Artifact {
     Html(Html),
+    Markdown(Markdown),
     Rust(Rust),
     Text(String),
 }
@@ -86,6 +111,22 @@ pub enum Artifact {
 pub enum Html {
     List { ordered: bool, items: Vec<String> },
     Element { tag: String, children: Vec<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Markdown {
+    List {
+        ordered: bool,
+        items: Vec<String>,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Heading {
+        level: u8,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,25 +141,16 @@ pub struct Build {
     pub destination: Option<PathBuf>,
 }
 
-const VERBS: &[&str] = &[
-    "make", "create", "develop", "return", "produce", "build", "generate",
-];
-
 pub fn recognizes(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    let artifact = VERBS.iter().any(|verb| {
-        lower.starts_with(&format!("{verb} an html "))
-            || lower.starts_with(&format!("{verb} a html "))
-            || lower.starts_with(&format!("{verb} a rust function"))
-    });
-    let source = VERBS
-        .iter()
-        .any(|verb| lower.starts_with(&format!("{verb} ")))
-        && (lower.contains(" from pages ")
-            || lower.contains(" from page ")
-            || lower.contains(" from the section titles ")
-            || lower.contains(" from section titles "));
-    artifact || source
+    profile::target_of(&lower).is_some()
+        || (profile::VERBS
+            .iter()
+            .any(|verb| lower.starts_with(&format!("{verb} ")))
+            && (lower.contains(" from pages ")
+                || lower.contains(" from page ")
+                || lower.contains(" from the section titles ")
+                || lower.contains(" from section titles ")))
 }
 
 pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
@@ -165,13 +197,14 @@ pub fn source_path(prompt: &str) -> Option<String> {
 
 fn parse_goal(body: &str) -> Result<Goal, String> {
     let lower = body.to_ascii_lowercase();
-    if VERBS
-        .iter()
-        .any(|verb| lower.starts_with(&format!("{verb} a rust function")))
-    {
-        parse_rust_function(body)
-    } else {
-        parse_html(body)
+    let Some((target, offset)) = profile::target_of(&lower) else {
+        return Err("expected a construction target such as `an html list`".to_string());
+    };
+    let rest = body[offset..].trim_start();
+    match target {
+        Target::Html => parse_html(rest),
+        Target::RustFunction => parse_rust_function(rest),
+        Target::Markdown => parse_markdown(rest),
     }
 }
 
@@ -254,6 +287,13 @@ fn source_goal(prefix: &str, source: &SourceSpec) -> Result<Goal, String> {
             items: Vec::new(),
         });
     }
+    if lower.contains("markdown list") {
+        let ordered = lower.contains("numbered") || lower.contains("ordered");
+        return Ok(Goal::MarkdownList {
+            ordered,
+            items: Vec::new(),
+        });
+    }
     if lower.contains("markdown")
         || lower.contains("text")
         || lower.contains("file")
@@ -261,7 +301,10 @@ fn source_goal(prefix: &str, source: &SourceSpec) -> Result<Goal, String> {
     {
         return Ok(Goal::Text);
     }
-    Err("expected `make a markdown file` or `make an html list`".to_string())
+    Err(
+        "expected `make a markdown file`, `make an html list`, or `make a markdown list`"
+            .to_string(),
+    )
 }
 
 pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, String> {
@@ -286,19 +329,17 @@ pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, Str
                 ),
                 Goal::HtmlList { ordered, .. } => Artifact::Html(Html::List {
                     ordered,
-                    items: pages
-                        .iter()
-                        .map(|page| {
-                            page.text
-                                .lines()
-                                .map(str::trim)
-                                .find(|line| !line.is_empty())
-                                .unwrap_or("")
-                                .to_string()
-                        })
-                        .collect(),
+                    items: page_titles(&pages),
                 }),
-                _ => return Err("a page source supports text or an html list".to_string()),
+                Goal::MarkdownList { ordered, .. } => Artifact::Markdown(Markdown::List {
+                    ordered,
+                    items: page_titles(&pages),
+                }),
+                _ => {
+                    return Err(
+                        "a page source supports text, a markdown list, or an html list".to_string(),
+                    );
+                }
             }
         }
         SourceSpec::Sections { .. } => {
@@ -312,7 +353,16 @@ pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, Str
                     ordered,
                     items: titles,
                 }),
-                _ => return Err("a section source supports text or an html list".to_string()),
+                Goal::MarkdownList { ordered, .. } => Artifact::Markdown(Markdown::List {
+                    ordered,
+                    items: titles,
+                }),
+                _ => {
+                    return Err(
+                        "a section source supports text, a markdown list, or an html list"
+                            .to_string(),
+                    );
+                }
             }
         }
     };
@@ -322,19 +372,62 @@ pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, Str
     })
 }
 
+fn page_titles(pages: &[&SourcePage]) -> Vec<String> {
+    pages
+        .iter()
+        .map(|page| {
+            page.text
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect()
+}
+
 pub fn solve(goal: Goal) -> Result<Artifact, String> {
     match goal {
         Goal::HtmlList { ordered, items } => Ok(Artifact::Html(Html::List { ordered, items })),
         Goal::HtmlElement { tag, children } => {
-            if !valid_tag(&tag) {
+            if !profile::valid_tag(&tag) {
                 return Err(format!("`{tag}` is not a valid html tag"));
             }
-            if is_void_tag(&tag) && !children.is_empty() {
+            if profile::is_void_tag(&tag) && !children.is_empty() {
                 return Err(format!(
                     "`{tag}` is a void element and cannot have children"
                 ));
             }
             Ok(Artifact::Html(Html::Element { tag, children }))
+        }
+        Goal::MarkdownList { ordered, items } => {
+            if items.is_empty() {
+                return Err("a markdown list needs at least one item".to_string());
+            }
+            Ok(Artifact::Markdown(Markdown::List { ordered, items }))
+        }
+        Goal::MarkdownTable { headers, rows } => {
+            if headers.is_empty() {
+                return Err("a markdown table needs headers".to_string());
+            }
+            if rows.is_empty() {
+                return Err("a markdown table needs at least one row".to_string());
+            }
+            if rows.iter().any(|row| row.len() != headers.len()) {
+                return Err(
+                    "every table row must have the same number of cells as the headers".to_string(),
+                );
+            }
+            Ok(Artifact::Markdown(Markdown::Table { headers, rows }))
+        }
+        Goal::MarkdownHeading { level, text } => {
+            if !(1..=6).contains(&level) {
+                return Err("a heading level is 1 through 6".to_string());
+            }
+            if text.is_empty() {
+                return Err("a markdown heading needs text".to_string());
+            }
+            Ok(Artifact::Markdown(Markdown::Heading { level, text }))
         }
         Goal::Text => Ok(Artifact::Text(String::new())),
         Goal::RustFunction { name, body } => {
@@ -344,6 +437,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
             let body = solve(*body)?;
             let text = match &body {
                 Artifact::Html(html) => render_html(html)?,
+                Artifact::Markdown(markdown) => render_markdown(markdown)?,
                 Artifact::Rust(rust) => render_rust(rust)?,
                 Artifact::Text(text) => text.clone(),
             };
@@ -358,6 +452,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
 pub fn render(artifact: &Artifact) -> Result<String, String> {
     match artifact {
         Artifact::Html(html) => render_html(html),
+        Artifact::Markdown(markdown) => render_markdown(markdown),
         Artifact::Rust(rust) => render_rust(rust),
         Artifact::Text(text) => Ok(text.clone()),
     }
@@ -369,25 +464,69 @@ fn render_html(html: &Html) -> Result<String, String> {
             let tag = if *ordered { "ol" } else { "ul" };
             let mut out = format!("<{tag}>\n");
             for item in items {
-                out.push_str(&format!("  <li>{}</li>\n", escape(item)));
+                out.push_str(&format!("  <li>{}</li>\n", profile::escape(item)));
             }
             out.push_str(&format!("</{tag}>"));
             Ok(out)
         }
         Html::Element { tag, children } => {
             let mut out = format!("<{tag}>\n");
-            let child_tag = child_tag(tag);
+            let child_tag = profile::child_tag(tag);
             for child in children {
                 match child_tag {
                     Some(child_tag) => {
-                        out.push_str(&format!("  <{child_tag}>{}</{child_tag}>\n", escape(child)));
+                        out.push_str(&format!(
+                            "  <{child_tag}>{}</{child_tag}>\n",
+                            profile::escape(child)
+                        ));
                     }
-                    None => out.push_str(&format!("  {}\n", escape(child))),
+                    None => out.push_str(&format!("  {}\n", profile::escape(child))),
                 }
             }
             out.push_str(&format!("</{tag}>"));
             Ok(out)
         }
+    }
+}
+
+fn render_markdown(markdown: &Markdown) -> Result<String, String> {
+    match markdown {
+        Markdown::List { ordered, items } => {
+            let mut out = String::new();
+            for (index, item) in items.iter().enumerate() {
+                let item = profile::markdown_escape(item);
+                if *ordered {
+                    out.push_str(&format!("{}. {item}\n", index + 1));
+                } else {
+                    out.push_str(&format!("- {item}\n"));
+                }
+            }
+            Ok(out.trim_end().to_string())
+        }
+        Markdown::Table { headers, rows } => {
+            let cells = |row: &[String]| {
+                row.iter()
+                    .map(|cell| profile::markdown_escape(cell))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            };
+            let mut out = format!("| {} |\n", cells(headers));
+            let rule = headers
+                .iter()
+                .map(|_| "---")
+                .collect::<Vec<_>>()
+                .join(" | ");
+            out.push_str(&format!("| {rule} |\n"));
+            for row in rows {
+                out.push_str(&format!("| {} |\n", cells(row)));
+            }
+            Ok(out.trim_end().to_string())
+        }
+        Markdown::Heading { level, text } => Ok(format!(
+            "{} {}",
+            "#".repeat(*level as usize),
+            profile::markdown_escape(text)
+        )),
     }
 }
 
@@ -403,27 +542,7 @@ fn render_rust(rust: &Rust) -> Result<String, String> {
     }
 }
 
-fn parse_html(text: &str) -> Result<Goal, String> {
-    let body = strip_prefixes(
-        text,
-        &[
-            "make an html ",
-            "make a html ",
-            "create an html ",
-            "create a html ",
-            "develop an html ",
-            "develop a html ",
-            "return an html ",
-            "return a html ",
-            "produce an html ",
-            "produce a html ",
-            "build an html ",
-            "build a html ",
-            "generate an html ",
-            "generate a html ",
-        ],
-    )
-    .ok_or_else(|| "expected `make an html ...`".to_string())?;
+fn parse_html(body: &str) -> Result<Goal, String> {
     let body_lower = body.to_ascii_lowercase();
     if body_lower.starts_with("list")
         || body_lower.starts_with("li list")
@@ -454,7 +573,7 @@ fn parse_html(text: &str) -> Result<Goal, String> {
     let (tag, rest) = body
         .split_once(' ')
         .ok_or_else(|| "expected `with children`".to_string())?;
-    if tag.is_empty() || !valid_tag(tag) {
+    if tag.is_empty() || !profile::valid_tag(tag) {
         return Err(format!("`{tag}` is not a valid html tag"));
     }
     let children = items_after(rest)?;
@@ -464,20 +583,85 @@ fn parse_html(text: &str) -> Result<Goal, String> {
     })
 }
 
-fn parse_rust_function(text: &str) -> Result<Goal, String> {
-    let body = strip_prefixes(
-        text,
-        &[
-            "make a rust function",
-            "create a rust function",
-            "develop a rust function",
-            "return a rust function",
-            "produce a rust function",
-            "build a rust function",
-            "generate a rust function",
-        ],
-    )
-    .ok_or_else(|| "expected `make a rust function`".to_string())?;
+fn parse_markdown(body: &str) -> Result<Goal, String> {
+    let lower = body.to_ascii_lowercase();
+    if lower.starts_with("list")
+        || lower.starts_with("bullet list")
+        || lower.starts_with("numbered list")
+        || lower.starts_with("ordered list")
+    {
+        let ordered = lower.contains("numbered") || lower.contains("ordered");
+        let items = items_after(body)?;
+        if items.is_empty() {
+            return Err("a markdown list needs at least one item".to_string());
+        }
+        return Ok(Goal::MarkdownList { ordered, items });
+    }
+    if lower.starts_with("table") {
+        return parse_markdown_table(&body["table".len()..]);
+    }
+    if lower.starts_with("heading") || lower.starts_with("title") {
+        let skip = if lower.starts_with("heading") {
+            "heading".len()
+        } else {
+            "title".len()
+        };
+        return parse_markdown_heading(&body[skip..]);
+    }
+    Err("expected `markdown list`, `markdown table`, or `markdown heading`".to_string())
+}
+
+fn parse_markdown_table(rest: &str) -> Result<Goal, String> {
+    let rest = rest.trim();
+    let rest = rest.strip_prefix("with ").unwrap_or(rest);
+    let (headers_raw, rows_raw) = rest
+        .split_once(" and rows ")
+        .ok_or_else(|| "expected `headers A, B and rows x, y | z, w`".to_string())?;
+    let headers_raw = headers_raw.strip_prefix("headers ").unwrap_or(headers_raw);
+    let headers = parse_items(headers_raw)?;
+    let mut rows = Vec::new();
+    for row in split_unquoted(rows_raw, '|') {
+        let cells = parse_items(&row)?;
+        if cells.len() != headers.len() {
+            return Err(format!(
+                "a table row has {} cells; expected {}",
+                cells.len(),
+                headers.len()
+            ));
+        }
+        rows.push(cells);
+    }
+    if rows.is_empty() {
+        return Err("a markdown table needs at least one row".to_string());
+    }
+    Ok(Goal::MarkdownTable { headers, rows })
+}
+
+fn parse_markdown_heading(rest: &str) -> Result<Goal, String> {
+    let rest = rest.trim();
+    let (level, text) = parse_heading_level(rest);
+    let text = unquote(text.trim());
+    if text.is_empty() {
+        return Err("a markdown heading needs text".to_string());
+    }
+    Ok(Goal::MarkdownHeading { level, text })
+}
+
+fn parse_heading_level(rest: &str) -> (u8, &str) {
+    let lower = rest.to_ascii_lowercase();
+    if let Some(after) = lower.strip_prefix("level ") {
+        let digits: String = after.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+        if let Ok(level) = digits.parse::<u8>()
+            && (1..=6).contains(&level)
+        {
+            let consumed = "level ".len() + digits.len();
+            return (level, &rest[consumed..]);
+        }
+    }
+    (2, rest)
+}
+
+fn parse_rust_function(body: &str) -> Result<Goal, String> {
     let body = body.trim_start_matches([' ', ',']);
     let (name, rest) = parse_name(body);
     let rest_lower = rest.to_ascii_lowercase();
@@ -498,12 +682,12 @@ fn parse_rust_function(text: &str) -> Result<Goal, String> {
     let inner = inner.trim();
     let inner = inner.strip_prefix("an ").unwrap_or(inner);
     let inner = inner.strip_prefix("a ").unwrap_or(inner);
-    let inner = if inner.to_ascii_lowercase().starts_with("html ") {
-        format!("make an {inner}")
+    let body = if inner.to_ascii_lowercase().starts_with("html ") {
+        &inner["html ".len()..]
     } else {
-        format!("make an html {inner}")
+        inner
     };
-    let goal = parse_html(&inner)?;
+    let goal = parse_html(body)?;
     Ok(Goal::RustFunction {
         name,
         body: Box::new(goal),
@@ -659,6 +843,38 @@ fn split_unquoted_and(text: &str) -> Vec<String> {
     out
 }
 
+fn split_unquoted(text: &str, separator: char) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote = None;
+    for ch in text.chars() {
+        if let Some(q) = quote {
+            current.push(ch);
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if matches!(ch, '\'' | '"') {
+            quote = Some(ch);
+            current.push(ch);
+            continue;
+        }
+        if ch == separator {
+            if !current.trim().is_empty() {
+                out.push(current.trim().to_string());
+            }
+            current.clear();
+            continue;
+        }
+        current.push(ch);
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
+}
+
 fn split_destination(text: &str) -> (String, Option<PathBuf>) {
     let lower = text.to_ascii_lowercase();
     let mut best = None;
@@ -702,170 +918,12 @@ fn unquote(text: &str) -> String {
     }
 }
 
-fn valid_tag(tag: &str) -> bool {
-    const TAGS: &[&str] = &[
-        "a",
-        "abbr",
-        "address",
-        "area",
-        "article",
-        "aside",
-        "audio",
-        "b",
-        "base",
-        "bdi",
-        "bdo",
-        "blockquote",
-        "body",
-        "br",
-        "button",
-        "canvas",
-        "caption",
-        "cite",
-        "code",
-        "col",
-        "colgroup",
-        "data",
-        "datalist",
-        "dd",
-        "del",
-        "details",
-        "dfn",
-        "dialog",
-        "div",
-        "dl",
-        "dt",
-        "em",
-        "embed",
-        "fieldset",
-        "figcaption",
-        "figure",
-        "footer",
-        "form",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "head",
-        "header",
-        "hgroup",
-        "hr",
-        "html",
-        "i",
-        "iframe",
-        "img",
-        "input",
-        "ins",
-        "kbd",
-        "label",
-        "legend",
-        "li",
-        "link",
-        "main",
-        "map",
-        "mark",
-        "menu",
-        "meta",
-        "meter",
-        "nav",
-        "noscript",
-        "object",
-        "ol",
-        "optgroup",
-        "option",
-        "output",
-        "p",
-        "param",
-        "picture",
-        "pre",
-        "progress",
-        "q",
-        "rp",
-        "rt",
-        "ruby",
-        "s",
-        "samp",
-        "script",
-        "search",
-        "section",
-        "select",
-        "slot",
-        "small",
-        "source",
-        "span",
-        "strong",
-        "style",
-        "sub",
-        "summary",
-        "sup",
-        "svg",
-        "table",
-        "tbody",
-        "td",
-        "template",
-        "textarea",
-        "tfoot",
-        "th",
-        "thead",
-        "time",
-        "title",
-        "tr",
-        "track",
-        "u",
-        "ul",
-        "var",
-        "video",
-        "wbr",
-    ];
-    TAGS.contains(&tag)
-}
-
-fn child_tag(tag: &str) -> Option<&'static str> {
-    match tag {
-        "ul" | "ol" | "menu" => Some("li"),
-        "select" | "datalist" | "optgroup" => Some("option"),
-        "dl" => Some("dt"),
-        "table" => Some("tr"),
-        "tr" => Some("td"),
-        "figure" => Some("figcaption"),
-        _ => None,
-    }
-}
-
-fn is_void_tag(tag: &str) -> bool {
-    matches!(
-        tag,
-        "area"
-            | "base"
-            | "br"
-            | "col"
-            | "embed"
-            | "hr"
-            | "img"
-            | "input"
-            | "link"
-            | "meta"
-            | "param"
-            | "source"
-            | "track"
-            | "wbr"
-    )
-}
-
 fn valid_ident(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
         .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
         && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 fn escape_rust(text: &str) -> String {
@@ -906,6 +964,28 @@ mod tests {
                 items: vec!["About".into(), "Portfolio".into()]
             })
         );
+    }
+
+    #[test]
+    fn builds_markdown_targets() {
+        let build =
+            parse("make a markdown table with headers Name, Age and rows Alice, 30 | Bob, 25")
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            render(&build.artifact).unwrap(),
+            "| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |"
+        );
+
+        let build = parse("make a markdown numbered list with items one, two")
+            .unwrap()
+            .unwrap();
+        assert_eq!(render(&build.artifact).unwrap(), "1. one\n2. two");
+
+        let build = parse("make a markdown heading level 3 Trailer")
+            .unwrap()
+            .unwrap();
+        assert_eq!(render(&build.artifact).unwrap(), "### Trailer");
     }
 
     #[test]

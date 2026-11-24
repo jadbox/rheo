@@ -159,6 +159,7 @@ pub fn detects_clause(clause: &str) -> bool {
         || parse_create(clause).is_some()
         || parse_update(clause).is_some()
         || parse_remove(clause).is_some()
+        || parse_move(clause).is_some()
         || parse_write_call(clause).is_some()
         || parse_api(clause).is_some()
         || parse_import(clause).is_some()
@@ -209,6 +210,9 @@ pub fn plan_clause(
             )
             .map(plugin_api::edit_plan),
         );
+    }
+    if let Some(mv) = parse_move(clause) {
+        return Some(plan_move(session, mv, root));
     }
     if let Some(call) = parse_write_call(clause) {
         return Some(
@@ -287,6 +291,13 @@ struct UpdateClause {
 struct RemoveClause {
     name: String,
     file: Option<PathBuf>,
+    kind: Option<u32>,
+}
+
+struct MoveClause {
+    name: String,
+    from: Option<PathBuf>,
+    to: PathBuf,
     kind: Option<u32>,
 }
 
@@ -436,6 +447,32 @@ fn parse_remove(clause: &str) -> Option<RemoveClause> {
         return None;
     }
     Some(RemoveClause { name, file, kind })
+}
+
+fn parse_move(clause: &str) -> Option<MoveClause> {
+    let text = trim_sentence(clause);
+    let (rest, kind) = [
+        ("move the function ", Some(FUNCTION)),
+        ("move the method ", Some(METHOD)),
+        ("move function ", Some(FUNCTION)),
+        ("move method ", Some(METHOD)),
+        ("move ", None),
+    ]
+    .iter()
+    .find_map(|(prefix, kind)| strip_prefix_ci(text, prefix).map(|rest| (rest, *kind)))?;
+    let (left, to_raw) = split_outside_quotes(rest, " to ")?;
+    let (name_part, from) = split_tail_file_with(left, &[" from "]);
+    let name = unquote(name_part.trim());
+    if !is_symbol_name(&name) {
+        return None;
+    }
+    let to = clean_file(to_raw)?;
+    Some(MoveClause {
+        name,
+        from,
+        to,
+        kind,
+    })
 }
 
 fn parse_list(clause: &str) -> Option<ListClause> {
@@ -1144,6 +1181,30 @@ fn split_tail_file_with<'a>(text: &'a str, cues: &[&str]) -> (&'a str, Option<Pa
     (text, None)
 }
 
+fn plan_move(session: &mut Session, clause: MoveClause, root: &Path) -> Result<Plan, String> {
+    let (source_path, symbol) = mutate::select(
+        session,
+        root,
+        &clause.name,
+        clause.from.as_deref(),
+        clause.kind,
+    )?;
+    let destination = resolve_file(root, &clause.to)?;
+    if destination == source_path {
+        return Err("the source and destination are the same file".to_string());
+    }
+    let text = std::fs::read_to_string(&source_path)
+        .map_err(|error| format!("{}: {error}", source_path.display()))?;
+    let lines: Vec<&str> = text.lines().collect();
+    let source = lines
+        .get(symbol.start_line as usize..=symbol.end_line as usize)
+        .ok_or_else(|| format!("the declaration of `{}` is outside the file", clause.name))?
+        .join("\n");
+    let remove = mutate::plan_remove(session, root, &clause.name, Some(&source_path), clause.kind)?;
+    let create = mutate::plan_create(session, root, &destination, &source, Some(&clause.name))?;
+    Ok(vec![Box::new(remove), Box::new(create)])
+}
+
 fn plan_format(session: &mut Session, clause: FormatClause, root: &Path) -> Result<Plan, String> {
     let path = resolve_file(root, &clause.file)?;
     let files = session.format(&path)?;
@@ -1419,6 +1480,22 @@ mod tests {
         assert_eq!(clause.kind, Some(FUNCTION));
 
         assert!(parse_rename("rename add to not an identifier").is_none());
+    }
+
+    #[test]
+    fn parses_move_clauses() {
+        let clause =
+            parse_move("move the function subtract from src/lib.rs to src/math.rs").expect("move");
+        assert_eq!(clause.name, "subtract");
+        assert_eq!(clause.from, Some(PathBuf::from("src/lib.rs")));
+        assert_eq!(clause.to, PathBuf::from("src/math.rs"));
+        assert_eq!(clause.kind, Some(FUNCTION));
+
+        let clause = parse_move("move subtract to src/math.rs").expect("move");
+        assert_eq!(clause.from, None);
+        assert_eq!(clause.kind, None);
+
+        assert!(parse_move("move it to src/math.rs").is_none());
     }
 
     #[test]

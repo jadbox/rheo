@@ -11,13 +11,16 @@ validation.
 1. **One sentence becomes a typed goal, not shell text.**
    `rheo_build::parse` recognizes a small construction grammar and returns
    `Goal`; `rheo_build::solve` composes it into `Artifact`; one target renderer
-   produces the bytes.
+   produces the bytes. Verbs and target phrases are one table (one `VERBS` x
+   `TARGETS` product); adding a target is a row, not a prefix chain.
 2. **The solver is recursive.** `HtmlList`, `HtmlElement`, and `RustFunction`
    are typed nodes. A Rust function may contain an HTML artifact; the solver
    renders the inner artifact and wraps it in a Rust string literal.
 3. **Rendering is target-specific.** HTML escapes text and emits `ul`/`ol` or
-   an element. Rust escapes a string literal and emits a function. Unknown
-   tags, invalid identifiers, and empty item lists refuse.
+   an element; Markdown emits lists, tables, and headings; Rust escapes a
+   string literal and emits a function. The HTML tag set, void tags, and child
+   tags are data. Unknown tags, invalid identifiers, empty item lists, and
+   malformed tables refuse.
 4. **Plan, then write.** `BuildPlugin` is an action plugin before the shell
    planner. With `in <file>` it returns a `WriteStep`; without a destination it
    returns a `ReportStep`. A literal `create ... with the text ...` remains the
@@ -40,8 +43,13 @@ make a rust function named list_html that returns a string that contains
   an html list with items cat, dog [in src/lib.rs]
 return an html list with items cat, dog, fish
 
+make a markdown list with items cat, dog [in list.md]
+make a markdown table with headers Name, Age and rows Alice, 30 | Bob, 25
+make a markdown heading level 3 Trailer
+
 make a markdown file from pages 14–26 of book.pdf in notes.md
 make an html list from the section titles of book.pdf in outline.html
+make a markdown list from the section titles of book.pdf
 ```
 
 The same artifact grammar accepts `make`, `create`, `develop`, `return`,
@@ -53,22 +61,36 @@ construction grammar, not general English. Unknown shape or tag refuses.
 
 | check | result |
 |---|---|
-| `rheo_build` unit tests | list, bullet points, nested Rust function, source pages/sections, verbs, unknown tag |
+| `rheo_build` unit tests | list, bullet points, Markdown list/table/heading, nested Rust function, source pages/sections, verbs, unknown tag |
 | `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write |
 | `rheo-serve` `rheo_build` tool | composed artifact, source pages, no write |
-| `cargo test --workspace` | 129 suites, 0 failures |
+| construction gold | 32 exact cases: artifact bytes or refusal |
+| `cargo test --workspace` | 130 suites, 0 failures |
 | strict gate | exit 0 |
 | clippy | clean |
 
 ## Boundaries
 
-- HTML and Rust profiles only; Markdown/JSON profiles are next.
+- HTML, Markdown, and Rust profiles; JSON is next.
 - The sentence grammar is deliberately small; a model proposer into the same
   `Goal` is the next step for broader phrasing, behind the same solver and
   validation.
 - No arbitrary Rust or raw markup is accepted in a verbal construct.
 - The result is constructed, not an observed claim.
 
+## Code transformation projection
+
+The LSP planner is the second solver under the same contract. A clause is typed
+(the existing `RenameClause`, `MoveClause`, `FormatClause`, ...), refused when
+ambiguous, planned against the server snapshot, previewed, and verified after
+apply. `move the function <name> from <file> to <file>` is a composed
+projection: a remove edit and a create edit, coalesced into one batch.
+
+Text construction projects an `Artifact` to bytes; code transformation projects
+a typed clause to `EditStep`s. Both are `plan -> preview -> verify`; the
+representation is not unified, only the contract.
+
 **Falsifiers:** a construction request falls through to shell `printf`; a write
 has no preview or escapes the root; an unknown tag renders; the service writes
-to its host; a report claims observed.
+to its host; a report claims observed; a move applies one half and not the
+other, or writes without verification.

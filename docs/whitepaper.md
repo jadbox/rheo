@@ -411,18 +411,28 @@ and sandboxed command execution. Edits from one snapshot coalesce; an edit after
 a shell step refuses because the shell could change the file.
 
 Typed construction is a separate action capability: a small sentence grammar
-becomes `Goal`, a recursive solver becomes `Artifact`, and an HTML or Rust
-profile renders it. Sources may be literals, page ranges, or detected section
-titles; `make/create/develop/return/produce/build/generate` are one verb set.
-`in <file>` produces a previewed `WriteStep`; no destination produces a
-`ReportStep` labelled `constructed, not observed`. The service returns the
-artifact without writing to its host. This is not a general English parser;
-unknown tags, identifiers, and sources refuse.
+becomes `Goal`, a recursive solver becomes `Artifact`, and one target profile
+renders it. HTML, Markdown, and Rust are profiles: verbs and target phrases are
+one table, the HTML tag set is data, and adding a target is a row plus a
+renderer, not a new prefix chain. Sources may be literals, page ranges, or
+detected section titles; `make/create/develop/return/produce/build/generate`
+are one verb set. `in <file>` produces a previewed `WriteStep`; no destination
+produces a `ReportStep` labelled `constructed, not observed`. The service
+returns the artifact without writing to its host. This is not a general English
+parser; unknown tags, identifiers, and sources refuse.
 
 The LSP plugin provides symbols, signatures, docs, literal function location,
 rename/format, staged edits, API discovery through a scratch completion buffer,
-and write-call composition. It is independent of `plugin-bash`; the host composes
-their steps in prompt order. A `LanguageProfile` supplies the server binary,
+write-call composition, and a composed move: `move the function <name> from
+<file> to <file>` removes the declaration from the server-supplied range and
+re-creates it in the destination; the pair coalesces into one verified edit
+batch. It is independent of `plugin-bash`; the host composes their steps in
+prompt order.
+
+Text construction and code transformation are two projections of one contract:
+a typed clause, exact refusal, a previewed plan, and verification. Text projects
+to bytes; code projects to edits. The representation is not unified; only the
+contract is shared. A `LanguageProfile` supplies the server binary,
 override variable, language id, extension, index label, symbol query prefix, and
 probe buffer. The Rust clause grammar is still Rust-flavored; a second language
 needs planner vocabulary as well as a profile.

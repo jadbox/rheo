@@ -254,6 +254,53 @@ fn live_rust_analyzer_mutates_functions() {
 }
 
 #[test]
+fn live_rust_analyzer_moves_a_function() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let root = project("move").canonicalize().expect("canonical root");
+    let math = root.join("src/math.rs");
+    std::fs::write(
+        &math,
+        "pub fn multiply(left: i32, right: i32) -> i32 {\n    left * right\n}\n",
+    )
+    .expect("math");
+    let lib = root.join("src/lib.rs");
+    let text = std::fs::read_to_string(&lib).expect("lib");
+    let text = text.replace("//! Demo.\n", "//! Demo.\n\npub mod math;\n");
+    std::fs::write(&lib, text).expect("mod math");
+
+    let mut session = Session::open(&root).expect("session");
+    let plan = plugin_lsp::plan_clause(
+        &mut session,
+        "move the function subtract from src/lib.rs to src/math.rs",
+        &root,
+    )
+    .expect("recognized clause")
+    .expect("plan");
+    session.shutdown();
+    let edits: Vec<plugin_lsp::EditStep> = plan
+        .into_iter()
+        .filter_map(|step| step.as_edit().cloned())
+        .collect();
+    assert_eq!(edits.len(), 2, "remove and create");
+    plugin_lsp::apply_many(&root, &[&edits[0], &edits[1]]).expect("apply move");
+
+    let lib = std::fs::read_to_string(&lib).expect("lib");
+    let math = std::fs::read_to_string(&math).expect("math");
+    assert!(!lib.contains("pub fn subtract"), "{lib}");
+    assert!(math.contains("pub fn subtract"), "{math}");
+    assert!(math.contains("pub fn multiply"), "{math}");
+    let status = Command::new("cargo")
+        .args(["check", "--quiet"])
+        .current_dir(&root)
+        .status()
+        .expect("cargo check");
+    assert!(status.success());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn live_rust_analyzer_discovers_and_uses_a_write_api() {
     if !require_rust_analyzer() {
         return;

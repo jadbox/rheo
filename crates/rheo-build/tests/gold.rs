@@ -13,9 +13,9 @@ fn construction_gold_is_exact() {
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        assert_eq!(fields.len(), 5, "case line: {line}");
-        let (name, prompt, expected, source, destination) =
-            (fields[0], fields[1], fields[2], fields[3], fields[4]);
+        assert!((4..=5).contains(&fields.len()), "case line: {line}");
+        let destination = fields.get(4).copied().unwrap_or("");
+        let (name, prompt, expected, source) = (fields[0], fields[1], fields[2], fields[3]);
         count += 1;
         let data = if source == "-" {
             rheo_build::SourceData::default()
@@ -57,5 +57,5 @@ fn construction_gold_is_exact() {
             );
         }
     }
-    assert_eq!(count, 24, "construction gold case count");
+    assert_eq!(count, 32, "construction gold case count");
 }

@@ -860,6 +860,45 @@ fn agent_lsp_renames_and_compiles() {
 }
 
 #[test]
+fn agent_lsp_moves_a_function() {
+    if !require_rust_analyzer() {
+        return;
+    }
+    let dir = rust_project("move");
+    fs::write(
+        dir.join("src/math.rs"),
+        "pub fn multiply(left: i32, right: i32) -> i32 {\n    left * right\n}\n",
+    )
+    .expect("math");
+    let lib_path = dir.join("src/lib.rs");
+    let lib = fs::read_to_string(&lib_path).expect("lib");
+    fs::write(
+        &lib_path,
+        lib.replacen("//! Demo.\n", "//! Demo.\n\npub mod math;\n", 1),
+    )
+    .expect("mod math");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "move the function subtract from src/lib.rs to src/math.rs and then run cargo check",
+            "--yes",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("lsp move");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let lib = fs::read_to_string(&lib_path).expect("lib");
+    let math = fs::read_to_string(dir.join("src/math.rs")).expect("math");
+    assert!(!lib.contains("pub fn subtract"), "{lib}");
+    assert!(math.contains("pub fn subtract"), "{math}");
+    assert!(math.contains("pub fn multiply"), "{math}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_replaces_text_in_a_file() {
     let dir = root()
         .join("tmpagent")
