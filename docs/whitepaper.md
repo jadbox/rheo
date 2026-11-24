@@ -272,7 +272,7 @@ composition root:
 | Package | Role | Depends on |
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
-| `rheo-host` | query/document/resource/certificate policy shared by adapters | engine, library |
+| `rheo-host` | query sessions, answer projection, documents/resources, certificates | engine, library |
 | `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve`, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |

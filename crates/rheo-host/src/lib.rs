@@ -11,7 +11,7 @@ mod query;
 mod resources;
 
 pub use documents::{default_cache_dir, load_document};
-pub use query::{QueryAnswer, answer, query};
+pub use query::{QueryAnswer, QuerySession, answer, load, query};
 pub use resources::{Document, Resource};
 
 /// Paths and policy shared by every host adapter.

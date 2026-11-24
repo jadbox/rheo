@@ -212,8 +212,7 @@ fn run() -> Result<ExitCode, String> {
     }
     let path = path.ok_or_else(|| "missing input file; see --help".to_string())?;
     let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let knowledge = evaluate(&program)?;
+    let session = rheo_host::load(&input, &path)?;
     let lexicon = if say {
         let path = lexicon_path
             .as_ref()
@@ -224,8 +223,9 @@ fn run() -> Result<ExitCode, String> {
         None
     };
     let as_of = if let Some(source) = &as_of_source {
-        program.span_order(source).ok_or_else(|| {
-            let known = program
+        session.span_order(source).ok_or_else(|| {
+            let known = session
+                .program()
                 .spans
                 .iter()
                 .take(8)
@@ -244,8 +244,8 @@ fn run() -> Result<ExitCode, String> {
             .map(|query| ground_query(query))
             .collect::<Result<Vec<_>, _>>()?
     } else {
-        let mut out = Vec::with_capacity(program.queries.len());
-        for atom in &program.queries {
+        let mut out = Vec::with_capacity(session.queries().len());
+        for atom in session.queries() {
             if atom.args.iter().any(Term::is_var) {
                 return Err("`query` lines must be ground in v0.1".to_string());
             }
@@ -267,12 +267,13 @@ fn run() -> Result<ExitCode, String> {
         let mut exit = 0u8;
         let mut results = Vec::new();
         for query in &queries {
-            let (value, code) = answer_json(&knowledge, query, as_of, proof);
+            let answer = session.answer(query, Some(as_of), proof);
+            let (value, code) = (answer.json, answer.exit);
             results.push(value);
             exit = exit.max(code);
         }
         if stats || queries.is_empty() {
-            fields.push(("stats", stats_json(&knowledge)));
+            fields.push(("stats", stats_json(session.knowledge())));
         }
         if !queries.is_empty() {
             fields.push(("results", Json::Array(results)));
@@ -282,7 +283,7 @@ fn run() -> Result<ExitCode, String> {
     }
 
     if stats {
-        print_stats(&knowledge);
+        print_stats(session.knowledge());
     }
     if let Some(source) = &as_of_source {
         println!("as of @src(\"{source}\")");
@@ -290,7 +291,7 @@ fn run() -> Result<ExitCode, String> {
 
     if queries.is_empty() {
         if !stats {
-            print_stats(&knowledge);
+            print_stats(session.knowledge());
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -298,9 +299,9 @@ fn run() -> Result<ExitCode, String> {
     let mut exit = 0u8;
     for query in &queries {
         if let Some(lexicon) = &lexicon {
-            exit = exit.max(print_sentence(lexicon, &knowledge, query, as_of)?);
+            exit = exit.max(print_sentence(lexicon, session.knowledge(), query, as_of)?);
         } else {
-            exit = exit.max(print_answer(&knowledge, query, as_of));
+            exit = exit.max(print_answer(session.knowledge(), query, as_of));
         }
     }
     Ok(ExitCode::from(exit))

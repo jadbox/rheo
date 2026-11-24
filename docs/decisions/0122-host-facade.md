@@ -40,7 +40,9 @@ depends on the CLI-owned command-help registry. A later extraction to
 
 ## Boundaries
 
-- `Host::query` and `Host::answer` share the exact JSON projection with the CLI.
+- `Host::load` returns a `QuerySession`; the CLI uses it for multiple queries,
+  statistics, and `--say`. `Host::query` is the one-shot service convenience.
+- `Host::answer` is the one exact JSON projection for both adapters.
 - `Host::document` and `Host::read_resource` own path confinement and the PDF
   cache. The service imports uploads, then asks the host to read them.
 - `Host::resources` is the only workspace/library enumerator.
@@ -56,7 +58,7 @@ depends on the CLI-owned command-help registry. A later extraction to
 | `cargo clippy --workspace` | clean |
 | `cargo test -p rheo-host` | query/document/resource tests pass |
 | service integration | query, documents, resources, library on/off, plan, research, start/stop |
-| CLI | `answer_json` now delegates to `rheo_host::answer`; `ask::load_document` delegates to the host loader |
+| CLI | `answer_json` delegates to `rheo_host::answer`; the default query path uses `QuerySession`; `ask::load_document` delegates to the host loader |
 
 **Falsifiers:** the service calls a CLI-private answer/document/resource function;
 the CLI and service build different query JSON; a second document cache or

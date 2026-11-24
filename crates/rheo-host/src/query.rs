@@ -2,13 +2,57 @@
 
 use crate::Host;
 use rheo_reason::json::Json;
-use rheo_reason::{Answer, GroundAtom, Knowledge, evaluate, ground, parse_atom, parse_program};
+use rheo_reason::{
+    Answer, Atom, GroundAtom, Knowledge, Program, evaluate, ground, parse_atom, parse_program,
+};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub struct QueryAnswer {
     pub json: Json,
     pub exit: u8,
+}
+
+/// One parsed and evaluated program. The CLI uses it for multiple queries and
+/// statistics; the service uses the one-shot `Host::query` convenience.
+pub struct QuerySession {
+    program: Program,
+    knowledge: Knowledge,
+}
+
+impl QuerySession {
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    pub fn knowledge(&self) -> &Knowledge {
+        &self.knowledge
+    }
+
+    pub fn queries(&self) -> &[Atom] {
+        &self.program.queries
+    }
+
+    pub fn span_order(&self, source: &str) -> Option<usize> {
+        self.program.span_order(source)
+    }
+
+    pub fn answer(&self, query: &GroundAtom, as_of: Option<usize>, proof: bool) -> QueryAnswer {
+        answer(&self.knowledge, query, as_of, proof)
+    }
+}
+
+/// Parse and evaluate a labeled program.
+pub fn load(source: &str, label: &str) -> Result<QuerySession, String> {
+    let program = parse_program(source).map_err(|error| format!("{label}: {error}"))?;
+    let knowledge = evaluate(&program).map_err(|error| format!("{label}: {error}"))?;
+    Ok(QuerySession { program, knowledge })
+}
+
+impl Host {
+    pub fn load(&self, source: &str, label: &str) -> Result<QuerySession, String> {
+        load(source, label)
+    }
 }
 
 /// Evaluate a `.rhl` program and answer one ground query.

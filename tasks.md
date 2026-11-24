@@ -50,6 +50,8 @@ its authenticity is closed (`0084`): every answer row has a proof;
 
 - [x] `rheo-host` owns exact query projection, document loading/cache,
       certificates, workspace resources, and global-library resources.
+- [x] `Host::load` returns `QuerySession`; the CLI uses it for multiple
+      queries, stats, and `--say`; `Host::query` is the one-shot service path.
 - [x] CLI `answer_json` and `ask::load_document` delegate to the host.
 - [x] Service query/check/document/resource paths delegate to the host; no
       private CLI helper calls.
