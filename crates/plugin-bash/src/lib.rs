@@ -412,9 +412,9 @@ fn first_quoted(text: &str) -> Option<String> {
 /// The output format a request names: a trailing `in a <phrase>` / `in an
 /// <phrase>` / `as a <phrase>` / `as an <phrase>`. The article is what sets a
 /// format apart from a domain (`in Rust` names the book, not a format). rheo
-/// knows no format names; it returns the phrase for the host to resolve
-/// against the library.
-pub fn format_clause(prompt: &str) -> Option<String> {
+/// knows no format names; it returns the phrase for the finder to resolve
+/// against the document's markup listings.
+fn format_clause(prompt: &str) -> Option<String> {
     let lower = prompt.to_ascii_lowercase();
     for cue in [" in an ", " in a ", " as an ", " as a "] {
         if let Some(position) = lower.rfind(cue) {
