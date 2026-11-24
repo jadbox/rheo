@@ -442,6 +442,70 @@ impl ClausePlanner for ShellPlanner<'_> {
     }
 }
 
+/// A typed construction request: one sentence becomes a composed HTML/Rust
+/// artifact. Planning is pure; a destination becomes a WriteStep.
+pub(crate) struct BuildPlugin;
+
+impl Plugin for BuildPlugin {
+    fn name(&self) -> &'static str {
+        "build"
+    }
+}
+
+impl ActionPlugin for BuildPlugin {
+    fn detects_action(&self, prompt: &str) -> bool {
+        rheo_build::recognizes(prompt)
+    }
+
+    fn planner<'a>(&'a self, _ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
+        Box::new(BuildPlanner)
+    }
+}
+
+struct BuildPlanner;
+
+impl ClausePlanner for BuildPlanner {
+    fn plan(&mut self, clause: &str) -> Claim {
+        if !rheo_build::recognizes(clause) {
+            return Claim::NotMine;
+        }
+        let build = match rheo_build::parse(clause) {
+            Ok(Some(build)) => build,
+            Ok(None) => return Claim::NotMine,
+            Err(error) => return Claim::Refuse(error),
+        };
+        let rendered = match rheo_build::render(&build.artifact) {
+            Ok(rendered) => rendered,
+            Err(error) => return Claim::Refuse(error),
+        };
+        let step: Box<dyn StepKind> = match build.destination {
+            Some(path) => {
+                let title = format!("build {}", path.display());
+                Box::new(plugin_api::WriteStep {
+                    title,
+                    needs_verification: matches!(build.artifact, rheo_build::Artifact::Rust(_)),
+                    path,
+                    content: if rendered.ends_with('\n') {
+                        rendered
+                    } else {
+                        format!("{rendered}\n")
+                    },
+                })
+            }
+            None => {
+                let mut lines: Vec<String> = rendered.lines().map(str::to_string).collect();
+                lines.push("note: constructed, not observed".to_string());
+                lines.push("add `in <file>` to write this artifact".to_string());
+                Box::new(plugin_api::ReportStep {
+                    title: "constructed artifact".to_string(),
+                    lines,
+                })
+            }
+        };
+        Claim::Plan(vec![step])
+    }
+}
+
 /// Code queries and edits through rust-analyzer, composed with bash clauses in
 /// prompt order. Registered before `agent`: pure shell prompts fall through.
 pub(crate) struct LspPlugin {

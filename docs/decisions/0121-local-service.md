@@ -21,7 +21,9 @@ reasoner.
 4. **Engine tools.** `rheo_query` answers a ground query against an inline
    program or a workspace `.rhl`; `rheo_check` verifies a `.rheom`;
    `rheo_read_resource` reads a workspace resource; `rheo_list_resources`
-   lists resources; `rheo_plan` plans bash commands without executing them.
+   lists resources; `rheo_help` returns attested command flags;
+   `rheo_build` returns a typed constructed artifact without writing it;
+   `rheo_plan` plans bash commands without executing them.
    A tool call is returned only for a tool the caller declared, including
    OpenCode's normalized `<server>_<tool>` name.
 5. **Resources have two roots.** Workspace resources are `rheo:///` URIs and

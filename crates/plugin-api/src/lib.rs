@@ -144,6 +144,7 @@ mod json;
 mod step;
 mod text;
 mod verify;
+mod write;
 
 pub use action::{
     ActionPlugin, Claim, ClausePlanner, PlanFailure, ReportStep, edit_plan, one, split_clauses,
@@ -155,6 +156,7 @@ pub use json::Json;
 pub use step::{CheckReport, CommandOutput, Plan, StepHost, StepKind, StepOutcome};
 pub use text::{FileEdit, Position, Range, TextEdit, offset_of, position_of, text_at};
 pub use verify::{CheckResult, Diagnostic, Suggestion, Verifier};
+pub use write::WriteStep;
 
 /// Short, single-line quote for approval reports.
 pub fn compact_quote(quote: &str) -> String {

@@ -16,6 +16,7 @@ path = "src/bin/rheo-serve.rs"
 
 [dependencies]
 plugin-bash = { path = "../plugin-bash" }
+rheo-build = { path = "../rheo-build" }
 rheo-host = { path = "../rheo-host" }
 rheo-reason = { path = "../.." }
 serde_json = "1"

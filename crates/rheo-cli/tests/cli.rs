@@ -486,7 +486,10 @@ fn plugins_command_lists_default_static_plugins() {
         .expect("plugins");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("calc, math-lp, lsp, agent"), "{stdout}");
+    assert!(
+        stdout.contains("calc, math-lp, lsp, build, agent"),
+        "{stdout}"
+    );
 }
 
 #[test]

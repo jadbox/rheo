@@ -1,7 +1,7 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
 **Status:** 2026-11-23. The engine, reader, CLI/agent, proof certificates, and
-plugin foundation are implemented. The workspace passes **126 test suites**, the
+plugin foundation are implemented. The workspace passes **129 test suites**, the
 strict input gate, and `cargo clippy --workspace`. This document is the
 authoritative statement of the broad architecture and its laws. Measured corpus
 results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
@@ -23,7 +23,7 @@ results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
 | Reader | Profiles and no-profile discovery, claims, roles/scopes, calculation/LP, reader certificates |
 | CLI / agent | One `rheo-llm` surface; capability plugins; approval, sandbox, compiler verification, LSP edits |
 | Composition | `rheo-reason` is plugin-free; `rheo-cli` is the composition root; `rheo-read` is a separate process |
-| Verification | 126 workspace suites, strict input gate, clippy clean |
+| Verification | 129 workspace suites, strict input gate, clippy clean |
 
 ## 1. Purpose and boundary
 
@@ -273,6 +273,7 @@ composition root:
 |---|---|---|
 | `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
 | `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
+| `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | none |
 | `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
 | `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
@@ -409,6 +410,13 @@ and verification need; `StepHost` lends the root, current directory, file reads,
 and sandboxed command execution. Edits from one snapshot coalesce; an edit after
 a shell step refuses because the shell could change the file.
 
+Typed construction is a separate action capability: a small sentence grammar
+becomes `Goal`, a recursive solver becomes `Artifact`, and an HTML or Rust
+profile renders it. `in <file>` produces a previewed `WriteStep`; no
+destination produces a `ReportStep` labelled `constructed, not observed`. The
+service returns the artifact without writing to its host. This is not a general
+English parser; unknown tags and identifiers refuse.
+
 The LSP plugin provides symbols, signatures, docs, literal function location,
 rename/format, staged edits, API discovery through a scratch completion buffer,
 and write-call composition. It is independent of `plugin-bash`; the host composes
@@ -462,8 +470,8 @@ contradiction, `3` error.
 OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
 a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
 and `resources/read`. Tools are `rheo_query`, `rheo_check`,
-`rheo_read_resource`, `rheo_list_resources`, `rheo_help`, and `rheo_plan`;
-resources are
+`rheo_read_resource`, `rheo_list_resources`, `rheo_help`, `rheo_build`, and
+`rheo_plan`; resources are
 workspace `rheo:///` URIs plus the global library `rheo-library:///` (enabled by
 default, `--no-library` disables). File and path attachments are read through
 the shared document loader and exposed as `uploads/` resources; an attached

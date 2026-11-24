@@ -3,7 +3,9 @@
 //! Included at build time by `src/bin/rheo-llm.rs`. Comment out a
 //! `registry.register(...)` line and rebuild to disable a built-in plugin.
 
-use crate::plugin_host::{AgentPlugin, CalcPlugin, CliRegistry, LspPlugin, MathLpPlugin};
+use crate::plugin_host::{
+    AgentPlugin, BuildPlugin, CalcPlugin, CliRegistry, LspPlugin, MathLpPlugin,
+};
 use crate::repair::CargoVerifier;
 
 pub(crate) fn register(registry: &mut CliRegistry) {
@@ -13,6 +15,7 @@ pub(crate) fn register(registry: &mut CliRegistry) {
     registry.register_pre(Box::new(CalcPlugin));
     registry.register_pre(Box::new(MathLpPlugin));
     registry.register_action(Box::new(LspPlugin::rust()));
+    registry.register_action(Box::new(BuildPlugin));
     registry.register_fallback(Box::new(AgentPlugin));
     registry.register_help(Box::new(AgentPlugin));
     registry.register_action(Box::new(AgentPlugin));

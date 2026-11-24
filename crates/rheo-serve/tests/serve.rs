@@ -403,6 +403,29 @@ fn human_question_can_use_a_declared_research_tool() {
 }
 
 #[test]
+fn build_tool_returns_a_composed_artifact() {
+    let service = Service::start("build");
+    wait_for_health(&service);
+    let (status, build) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":40,"method":"tools/call",
+            "params":{"name":"rheo_build","arguments":{
+                "prompt":"make a rust function named list_html that returns a string that contains an html list with items cat, dog"
+            }}
+        })),
+    );
+    assert_eq!(status, 200);
+    let text = build["result"]["content"][0]["text"].as_str().unwrap();
+    let text: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(text["constructed"], true);
+    let artifact = text["artifact"].as_str().unwrap();
+    assert!(artifact.contains("fn list_html() -> String"), "{artifact}");
+    assert!(artifact.contains("<li>cat</li>"), "{artifact}");
+}
+
+#[test]
 fn command_help_is_available_as_a_tool() {
     let service = Service::start("help");
     wait_for_health(&service);

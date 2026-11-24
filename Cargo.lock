@@ -435,6 +435,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-build"
+version = "0.1.0"
+
+[[package]]
 name = "rheo-cli"
 version = "0.1.0"
 dependencies = [
@@ -443,6 +447,7 @@ dependencies = [
  "plugin-calc",
  "plugin-lp",
  "plugin-lsp",
+ "rheo-build",
  "rheo-host",
  "rheo-library",
  "rheo-reason",
@@ -502,6 +507,7 @@ name = "rheo-serve"
 version = "0.1.0"
 dependencies = [
  "plugin-bash",
+ "rheo-build",
  "rheo-host",
  "rheo-reason",
  "serde_json",

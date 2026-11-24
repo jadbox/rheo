@@ -46,6 +46,20 @@ Bohm QA is recorded (`0082`). The reader certificate is implemented (`0083`) and
 its authenticity is closed (`0084`): every answer row has a proof;
 `--cert`/`check-reader` verify it, and `--rebuild` re-derives the facts.
 
+## P1.33 Typed construction (`0125`)
+
+- [x] `rheo-build`: recursive `Goal -> Artifact` solver, HTML and Rust
+      renderers, strict parse, unknown tags/identifiers refuse.
+- [x] `WriteStep` in `plugin-api`: preview, path confinement, optional
+      verification; no shell.
+- [x] `plugin-build` action before shell; `in <file>` writes, no destination
+      reports `constructed, not observed`.
+- [x] `rheo_build` service tool returns the artifact without host writes.
+- [x] 129 workspace suites; strict gate; clippy clean.
+
+**Falsifier:** a construct falls through to shell `printf`; a write escapes the
+root; an unknown tag renders; the service writes to its host.
+
 ## P1.32 How-to proximity gate (`0124`)
 
 - [x] The how-to content fallback requires all query terms within a 12-token
@@ -167,7 +181,7 @@ and optional plugin linkage.
 
 - [x] `plugin-api` contexts (`Page`, `Basis`, `HelpLookup`, pre/fallback/action),
       `Plugin` + pre/normalize/fallback/help/action capabilities, typed
-      `PlanFailure`; `rheo plugins` still `calc, math-lp, lsp, agent`;
+      `PlanFailure`; `rheo plugins` still `calc, math-lp, lsp, build, agent`;
       34 binary, 36 CLI, 120 workspace tests.
 
 **Falsifier:** a plugin context names a plugin crate; a plugin name decides the

@@ -369,20 +369,26 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 ./rheo rm notes                     # unlinks; ~/notes is untouched
 
 # Static build-time plugins (configured in ./plugins.rs)
-./rheo plugins   # calc, math-lp, lsp, agent
+./rheo plugins   # calc, math-lp, lsp, build, agent
 # Capabilities: pre, normalize, fallback, help, action (plugin-api contexts)
 
 # Local OpenAI-compatible chat + MCP tools/resources
 ./rheo serve start --bind 127.0.0.1:8787 --root .
 ./rheo serve status
 ./rheo serve stop
+
+# Typed construction: one sentence -> composed artifact
+./rheo -p "make an html list with items cat, dog, fish"
+./rheo -p "make an html list with items cat, dog, fish in list.html" --yes
+./rheo -p "make a rust function named list_html that returns a string that contains an html list with items cat, dog in src/lib.rs"
 ```
 
 The service exposes OpenAI chat/tool calling and MCP `tools/list`,
 `tools/call`, `resources/list`, and `resources/read` on loopback. Tools are
 `rheo_query`, `rheo_check`, `rheo_read_resource`, `rheo_list_resources`,
-`rheo_help`, and `rheo_plan`; help returns attested flags, and plan returns
-commands only. Workspace and global-library
+`rheo_help`, `rheo_build`, and `rheo_plan`; help returns attested flags, build
+returns a constructed artifact without host writes, and plan returns commands
+only. Workspace and global-library
 resources are exposed (`--no-library` disables the library, which is on by
 default); uploaded text/Markdown/PDF files become resources, an uploaded `.rhl`
 can supply the program, and a plain question can use a declared Perplexity
@@ -477,6 +483,7 @@ crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
 crates/rheo-cli/     the composition root: rheo-llm, ask, agent, serve, plugins, verification
 crates/rheo-host/    shared query, document, resource, and certificate policy
+crates/rheo-build/   typed Goal -> Artifact construction solver
 crates/rheo-serve/   local HTTP/OpenAI/MCP service + rheo-serve binary
 crates/plugin-api/   plugin capabilities, open plan steps, contexts, verifier types
 crates/plugin-bash/  agent bash grammar, executor, attested command catalog

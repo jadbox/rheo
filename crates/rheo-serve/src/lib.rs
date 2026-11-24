@@ -32,6 +32,7 @@ const TOOL_READ: &str = "rheo_read_resource";
 const TOOL_LIST: &str = "rheo_list_resources";
 const TOOL_PLAN: &str = "rheo_plan";
 const TOOL_HELP: &str = "rheo_help";
+const TOOL_BUILD: &str = "rheo_build";
 
 pub fn command(args: &[String]) -> Result<ExitCode, String> {
     dispatch(args, &[])
@@ -738,6 +739,16 @@ impl Server {
                 let modifier = value.get("modifier").and_then(Value::as_str).unwrap_or("");
                 return Some((TOOL_HELP, json!({"command": command, "modifier": modifier})));
             }
+            if let Some(prompt) = value
+                .get("build")
+                .or_else(|| value.get("artifact"))
+                .and_then(Value::as_str)
+            {
+                return Some((TOOL_BUILD, json!({"prompt": prompt})));
+            }
+        }
+        if rheo_build::recognizes(text) {
+            return Some((TOOL_BUILD, json!({"prompt": text})));
         }
         if let Some(command) = strip_prefix(text, &["help ", "look up help for ", "look up "]) {
             let (command, modifier) = split_help(&command);
@@ -1185,6 +1196,22 @@ impl Server {
                     .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
                 self.plan_bash(prompt).map_err(|error| (-32603, error))
             }
+            TOOL_BUILD => {
+                let prompt = args
+                    .get("prompt")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
+                let build = rheo_build::parse(prompt)
+                    .map_err(|error| (-32603, error))?
+                    .ok_or_else(|| (-32602, "not a construction request".to_string()))?;
+                let rendered =
+                    rheo_build::render(&build.artifact).map_err(|error| (-32603, error))?;
+                Ok(json!({
+                    "artifact": rendered,
+                    "destination": build.destination.map(|path| path.display().to_string()),
+                    "constructed": true,
+                }))
+            }
             TOOL_HELP => {
                 let command = args
                     .get("command")
@@ -1398,6 +1425,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_PLAN
     } else if name.ends_with(TOOL_HELP) {
         TOOL_HELP
+    } else if name.ends_with(TOOL_BUILD) {
+        TOOL_BUILD
     } else {
         ""
     }
@@ -1435,6 +1464,15 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {"uri": {"type":"string"}, "path": {"type":"string"}}
+            }
+        },
+        {
+            "name": TOOL_BUILD,
+            "description": "Compose a typed artifact from one sentence. Returns the rendered artifact and an optional destination; writes nothing.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"prompt": {"type":"string"}},
+                "required": ["prompt"]
             }
         },
         {
@@ -1785,7 +1823,7 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_HELP, TOOL_PLAN, TOOL_LIST
+                TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_BUILD, TOOL_HELP, TOOL_PLAN, TOOL_LIST
             ]
         );
     }
