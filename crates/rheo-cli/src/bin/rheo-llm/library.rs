@@ -492,17 +492,31 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
     // A domain token in the prompt ("bash", "rust") is a strong hint for the
     // basis document; prefer a library document whose name carries it. Fall
     // back to BM25 ranking when no name matches.
+    // Convert any newly-added folder PDF first, so a book dropped into a linked
+    // folder resolves without a separate extraction step.
+    convert_missing_folder_pdfs(None);
     const STOP: &[&str] = &[
         "the", "and", "for", "with", "that", "this", "from", "into", "how", "do", "does", "did",
         "can", "use", "using", "run", "in", "to", "on", "of", "a", "an",
     ];
     let mut seen = std::collections::BTreeSet::new();
-    let tokens: Vec<String> = question
-        .to_ascii_lowercase()
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|token| token.len() >= 3 && !STOP.contains(token) && seen.insert(token.to_string()))
-        .map(str::to_string)
-        .collect();
+    let mut tokens: Vec<String> = Vec::new();
+    for token in question.split(|ch: char| !ch.is_alphanumeric()) {
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if STOP.contains(&lower.as_str()) {
+            continue;
+        }
+        // A capitalized token is a proper noun (a language or tool name) and is
+        // kept even when short: `Go`, `Bun`, `Rust`.
+        let capital = token.chars().next().is_some_and(char::is_uppercase);
+        let keep = (capital && token.len() >= 2) || token.len() >= 3;
+        if keep && seen.insert(lower.clone()) {
+            tokens.push(lower);
+        }
+    }
     if let Ok(entries) = lib::enumerate() {
         for token in &tokens {
             for entry in &entries {

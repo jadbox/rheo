@@ -557,6 +557,96 @@ fn agent_plans_from_a_library_code_example() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn agent_plans_a_go_code_example() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-go-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let lib = dir.join("lib");
+    fs::create_dir_all(&lib).expect("agent code lib");
+    fs::write(
+        lib.join("go.md"),
+        "1.1. Hello, World\ngopl.io/ch1/helloworld\n\npackage main\nimport \"fmt\"\nfunc main() {\nfmt.Println(\"Hello, world\")\n}\n$ go run helloworld.go\n",
+    )
+    .expect("go example");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "How do I make a hello world output program in Go?",
+            "--root",
+        ])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("agent go example");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("helloworld.go"), "{stdout}{stderr}");
+    assert!(stdout.contains("package main"), "{stdout}{stderr}");
+    assert!(stdout.contains("go run helloworld.go"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn agent_plans_a_bun_code_example() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-bun-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let lib = dir.join("lib");
+    fs::create_dir_all(&lib).expect("agent code lib");
+    fs::write(
+        lib.join("bun.md"),
+        "Create a new TypeScript file named index.ts:\ntouch index.ts\n\nOpen the file and add the following code:\nconst message: string = \"Hello, Bun!\";\nconsole.log(message);\n\nbun index.ts\n",
+    )
+    .expect("bun example");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "How do I make a hello world output program in Bun?",
+            "--root",
+        ])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", &lib)
+        .output()
+        .expect("agent bun example");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("index.ts"), "{stdout}{stderr}");
+    assert!(stdout.contains("console.log(message)"), "{stdout}{stderr}");
+    assert!(stdout.contains("bun index.ts"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_code_request_without_a_document_refuses_helpfully() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-code-none-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("root");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "How do I make a hello world output program in Go?",
+            "--root",
+        ])
+        .arg(&dir)
+        .env("RHEO_LIBRARY_DIR", dir.join("empty").to_str().unwrap())
+        .output()
+        .expect("agent no document");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stdout}{stderr}");
+    // A recognized code request with no scoped document is a refusal about the
+    // document, not `unsupported action step` and not a command-flag listing.
+    assert!(stderr.contains("source document"), "{stdout}{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn rust_analyzer_available() -> bool {
     Command::new("rust-analyzer")
         .arg("--version")

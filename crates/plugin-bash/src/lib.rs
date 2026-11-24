@@ -256,11 +256,25 @@ fn code_tokens(text: &str) -> Vec<String> {
         "in", "on", "of",
     ];
     let mut seen = std::collections::BTreeSet::new();
-    text.to_ascii_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|token| token.len() >= 3 && !STOP.contains(token) && seen.insert(token.to_string()))
-        .map(str::to_string)
-        .collect()
+    let mut out = Vec::new();
+    for token in text.split(|c: char| !c.is_alphanumeric()) {
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if STOP.contains(&lower.as_str()) {
+            continue;
+        }
+        // A capitalized token is a proper noun (a language or tool name: `Go`,
+        // `Bun`, `Rust`) and is kept even when short; a lowercase token must be
+        // a content word.
+        let capital = token.chars().next().is_some_and(char::is_uppercase);
+        let keep = (capital && token.len() >= 2) || token.len() >= 3;
+        if keep && seen.insert(lower.clone()) {
+            out.push(lower);
+        }
+    }
+    out
 }
 
 /// Whether the clause grammar recognizes this prompt. Syntax only: no help,
@@ -308,6 +322,13 @@ fn code_request(lower: &str) -> bool {
         && (lower.contains(" file") || lower.contains(" program"))
 }
 
+/// Whether a clause is a code-example request. The host refuses a failed one
+/// outright (`refused:`), so a command-`--help` listing does not hide the real
+/// reason.
+pub fn is_code_request(prompt: &str) -> bool {
+    code_request(&prompt.trim().to_ascii_lowercase())
+}
+
 /// Whether planning this prompt could cite a document page. Callers use it to
 /// load a basis document only when the code-example path might need one.
 pub fn needs_evidence(prompt: &str) -> bool {
@@ -351,16 +372,9 @@ fn split_output_clause(prompt: &str) -> (String, Option<String>) {
 }
 
 fn is_print_line(line: &str) -> bool {
-    [
-        "println!",
-        "print!",
-        "puts",
-        "printf",
-        "console.log",
-        "echo",
-    ]
-    .iter()
-    .any(|needle| line.contains(needle))
+    // A print statement is a call taking a string literal. rheo names no print
+    // function; the shape (`(` … quoted … `)`) is the only signal.
+    line.contains('(') && line.contains(')') && (line.contains('"') || line.contains('\''))
 }
 
 fn replace_first_literal(line: &str, output: &str) -> Option<String> {
@@ -400,115 +414,274 @@ fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
     result
 }
 
-/// Find an attested `Filename: ...` code block whose local context matches the
-/// prompt content words, plus the commands the page shows after it.
+/// A source-file listing observed in a document: its file, its code body, and
+/// the commands the document shows for running it. rheo knows no language and
+/// no file-extension list: the file, the code, and the commands all come from
+/// the document, and a command is accepted only when its first word is a real
+/// executable on `PATH`.
 fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
     let (program, output) = split_output_clause(prompt);
     let tokens = code_tokens(&program);
     if tokens.len() < 2 {
         return None;
     }
+    // One flat stream of `(page, line)` so a listing's run commands may sit on
+    // a later page than its code.
+    let lines: Vec<(usize, &str)> = pages
+        .iter()
+        .flat_map(|page| page.text.lines().map(move |line| (page.number, line)))
+        .collect();
     let mut best: Option<(usize, CodeExample)> = None;
-    for page in pages {
-        let lines: Vec<&str> = page.text.lines().collect();
-        for (index, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            let Some(name) = trimmed.strip_prefix("Filename:") else {
-                continue;
-            };
-            let Some(file) = name.split_whitespace().next() else {
-                continue;
-            };
-            if !file.contains('.') {
-                continue;
-            }
-            let mut code = Vec::new();
-            let mut next = index + 1;
-            while next < lines.len() && code.len() < 60 {
-                let line = lines[next].trim();
-                if line.is_empty() {
-                    if code.is_empty() {
-                        next += 1;
-                        continue;
-                    }
-                    break;
-                }
-                if line.starts_with("Listing ")
-                    || line.starts_with("Figure ")
-                    || line.starts_with("Note ")
-                    || line.starts_with("Filename:")
-                    || line.starts_with("$ ")
-                {
-                    break;
-                }
-                code.push(line.to_string());
+    let mut index = 0usize;
+    while index < lines.len() {
+        let trimmed = lines[index].1.trim();
+        let Some(label) = listing_label(trimmed) else {
+            index += 1;
+            continue;
+        };
+        // The code body follows the label. Blank lines, terminal/creation
+        // commands (`touch`, `mkdir`), and a prose cue that introduces code
+        // (`add the following code`) are skipped; the body then runs to the
+        // next blank line, caption, command, or listing label.
+        let mut next = index + 1;
+        let mut start = next;
+        while next < lines.len() {
+            let line = lines[next].1.trim();
+            if line.is_empty() || is_shell_command(line) {
                 next += 1;
-            }
-            if code.is_empty() {
+                start = next;
                 continue;
             }
-            // Score the code block itself, not the surrounding prose: an
-            // unrelated Cargo.toml must not win because the chapter mentions
-            // the same words.
-            let code_words: std::collections::BTreeSet<String> = code
-                .join(" ")
-                .to_ascii_lowercase()
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|word| word.len() >= 3)
-                .map(str::to_string)
-                .collect();
-            let score = tokens
-                .iter()
-                .filter(|token| code_words.contains(*token))
-                .count();
-            if score < 2 {
+            if code_intro(line) {
+                next += 1;
+                start = next;
                 continue;
             }
-            let code = substitute_output(&code, output.as_deref());
-            let stem = file.split('.').next().unwrap_or(file);
-            let mut commands = Vec::new();
-            for line in lines.iter().skip(index + 1) {
-                let trimmed = line.trim();
-                let command = if let Some(command) = trimmed.strip_prefix("$ ") {
-                    Some(command.trim())
-                } else if trimmed.starts_with("./") {
-                    Some(trimmed)
-                } else {
-                    None
-                };
-                let Some(command) = command else {
-                    continue;
-                };
-                if commands.len() >= 3 {
-                    break;
-                }
-                if command.contains(stem)
-                    || command.starts_with("rustc")
-                    || command.starts_with("cargo")
-                    || command.starts_with("python")
-                    || command.starts_with("bash")
-                    || command.starts_with("node")
-                    || command.starts_with("./")
-                {
-                    commands.push(command.to_string());
-                }
-            }
-            let example = CodeExample {
-                file: file.to_string(),
-                code,
-                commands,
-                page: page.number,
-                quote: trimmed.to_string(),
-            };
-            if best
-                .as_ref()
-                .is_none_or(|(best_score, _)| score > *best_score)
+            break;
+        }
+        let mut code = Vec::new();
+        next = start;
+        while next < lines.len() && code.len() < 60 {
+            let line = lines[next].1.trim();
+            if line.is_empty()
+                || line.starts_with("Listing ")
+                || line.starts_with("Figure ")
+                || line.starts_with("Note ")
+                || line.starts_with("$ ")
+                || listing_label(line).is_some()
             {
-                best = Some((score, example));
+                break;
+            }
+            // A bare number is a page footer, not code.
+            if line.chars().all(|c| c.is_ascii_digit()) {
+                next += 1;
+                continue;
+            }
+            code.push(line.to_string());
+            next += 1;
+        }
+        if code.is_empty() {
+            index += 1;
+            continue;
+        }
+        // Score the code body itself, not the surrounding prose: an unrelated
+        // manifest must not win because the chapter mentions the same words.
+        // One shared content word is enough once the book is resolved by its
+        // domain token (`Go`, `Bun`); the max score still picks the best.
+        let code_words: std::collections::BTreeSet<String> = code
+            .join(" ")
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.len() >= 3)
+            .map(str::to_string)
+            .collect();
+        let score = tokens
+            .iter()
+            .filter(|token| code_words.contains(*token))
+            .count();
+        if score == 0 {
+            index += 1;
+            continue;
+        }
+        let code = substitute_output(&code, output.as_deref());
+        let name = file_name(&label);
+        let stem = file_stem(&label);
+        // Run commands follow the listing and name its program (by the file's
+        // full name) or run its built binary (`./stem`). The first word must be
+        // a command on `PATH`, or a `./` path. The window is the listing's page
+        // and the next, so a later chapter's identically-named program does not
+        // leak in.
+        let label_page = lines[index].0;
+        let mut commands = Vec::new();
+        for (page, line) in lines.iter().skip(next) {
+            if commands.len() >= 3 || *page > label_page + 1 {
+                break;
+            }
+            if let Some(command) = run_command(line.trim(), &name, &stem) {
+                commands.push(command);
             }
         }
+        // The file the command runs is the file to write; the label's name is
+        // the fallback (`gopl.io/ch1/helloworld` -> the command's `helloworld.go`).
+        let file = commands
+            .first()
+            .and_then(|command| file_from_command(command))
+            .unwrap_or_else(|| name.clone());
+        let example = CodeExample {
+            file,
+            code,
+            commands,
+            page: lines[index].0,
+            quote: trimmed.to_string(),
+        };
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
+            best = Some((score, example));
+        }
+        index += 1;
     }
     best.map(|(_, example)| example)
+}
+
+/// A listing label names a source file in one of the document's conventions:
+/// `Filename: main.rs`, a `// main.rs` comment, a bare path token
+/// (`gopl.io/ch1/helloworld`), or a prose cue (`file named index.ts`,
+/// `Example index.ts:`). Returns the file token.
+fn listing_label(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("Filename:") {
+        return path_token(rest);
+    }
+    if let Some(rest) = trimmed.strip_prefix("Example ")
+        && let Some(token) = path_token(rest)
+    {
+        return Some(token);
+    }
+    if let Some(rest) = trimmed.strip_prefix("//")
+        && let Some(token) = path_token(rest)
+    {
+        return Some(token);
+    }
+    for cue in ["named ", "called "] {
+        if let Some(position) = trimmed.find(cue)
+            && let Some(token) = path_token(&trimmed[position + cue.len()..])
+        {
+            return Some(token);
+        }
+    }
+    // A bare path token on its own line (`gopl.io/ch1/helloworld`).
+    if trimmed.split_whitespace().count() == 1 && is_path_token(trimmed) {
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
+/// The first whitespace token that names a file or path: it contains `/`, or
+/// ends in a short `.ext` suffix.
+fn path_token(text: &str) -> Option<String> {
+    let token = text
+        .split_whitespace()
+        .next()?
+        .trim_matches(|c: char| matches!(c, ',' | ':' | ';' | ')' | ']' | '}'));
+    is_path_token(token).then(|| token.to_string())
+}
+
+fn is_path_token(token: &str) -> bool {
+    if token.is_empty()
+        || token.contains('(')
+        || token.contains('=')
+        || token.starts_with('-')
+    {
+        return false;
+    }
+    if token.contains('/') {
+        return true;
+    }
+    token.rfind('.').is_some_and(|dot| {
+        let extension = &token[dot + 1..];
+        (1..=8).contains(&extension.len())
+            && extension.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+/// The listing's file name: the last path segment, extension included.
+fn file_name(file: &str) -> String {
+    file.rsplit('/').next().unwrap_or(file).to_string()
+}
+
+/// The listing's program name: the file name minus any extension.
+fn file_stem(file: &str) -> String {
+    let name = file_name(file);
+    name.split('.').next().unwrap_or(&name).to_string()
+}
+
+/// A line that runs the listing's program: its first word is a command on
+/// `PATH` (or a `./` path) and it names the listing's file by full name, or
+/// runs its built binary by stem (`./main`). A run command is short and carries
+/// no prose function words, so a sentence that happens to start with an
+/// executable word (`named main …`) is not one.
+fn run_command(line: &str, name: &str, stem: &str) -> Option<String> {
+    let command = line.strip_prefix("$ ").unwrap_or(line).trim();
+    if command.is_empty() {
+        return None;
+    }
+    let words: Vec<&str> = command.split_whitespace().collect();
+    if words.len() > 4 || words.iter().any(|word| is_prose_word(word)) {
+        return None;
+    }
+    let first = words.first().copied().unwrap_or("");
+    if !command_on_path(first) && !first.starts_with("./") {
+        return None;
+    }
+    // A sibling file with the same stem (`index.js` vs `index.ts`) is not this
+    // listing; only the full name or a `./stem` binary run counts.
+    let mentions =
+        command.contains(name) || (first.starts_with("./") && command.contains(stem));
+    if mentions {
+        Some(command.to_string())
+    } else {
+        None
+    }
+}
+
+/// Function words that mark a line as prose, not a command.
+fn is_prose_word(word: &str) -> bool {
+    matches!(
+        word.to_ascii_lowercase().as_str(),
+        "the" | "a" | "an" | "that" | "which" | "this" | "these" | "those" | "has" | "have"
+            | "had" | "is" | "are" | "was" | "were" | "it" | "they" | "we" | "you" | "and"
+            | "or" | "of" | "to" | "in" | "on" | "for" | "with" | "by" | "as" | "if" | "then"
+            | "not" | "but"
+    )
+}
+
+/// A prose line that introduces a code block (`add the following code:`).
+fn code_intro(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    ["following code", "the code below", "this code", "add the code", "code as follows"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+}
+
+/// A terminal/creation command shown before a code body (`touch index.ts`).
+fn is_shell_command(line: &str) -> bool {
+    matches!(
+        line.split_whitespace().next().unwrap_or(""),
+        "touch" | "mkdir" | "cd" | "cat" | "echo" | "cp" | "mv" | "rm" | "chmod" | "chown"
+            | "ls" | "curl" | "wget"
+    )
+}
+
+/// The source file named in a run command (`go run helloworld.go` ->
+/// `helloworld.go`; `bun index.ts` -> `index.ts`).
+fn file_from_command(command: &str) -> Option<String> {
+    command
+        .split_whitespace()
+        .map(|token| token.trim_matches(|c: char| matches!(c, ',' | ':' | ';')))
+        .find(|token| (token.contains('.') && !token.contains('/')) || token.starts_with("./"))
+        .map(str::to_string)
 }
 
 fn plan_code_example(
@@ -702,14 +875,23 @@ fn compile_clause(
     }
 
     // 4b. An attested code example in the selected document:
-    //     `make a hello world rust file` -> `Filename: main.rs` + code + run.
+    //     `make a hello world go file` -> the book's listing + code + run.
     // Only file/program creation may use a code block; a `run ...` clause
-    // must reach the command/help path.
-    if code_request(&lower)
-        && let Some(result) =
+    // must reach the command/help path. A recognized code request with no
+    // document or no matching listing is a refusal, not an unsupported step.
+    if code_request(&lower) {
+        if let Some(result) =
             plan_code_example(clause, root, cwd.as_path(), last_file, last_cwd, pages)
-    {
-        return result;
+        {
+            return result;
+        }
+        return Err(if pages.is_empty() {
+            "no source document is in scope; name the book (for example `in Go`) and add it to the library".to_string()
+        } else {
+            format!(
+                "no code example in the scoped document matches `{clause}`; rephrase with the example's own words, or name the file directly"
+            )
+        });
     }
 
     // 5. Linux command with `--help` / `man` flag lookup:

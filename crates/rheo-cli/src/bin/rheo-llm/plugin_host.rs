@@ -437,6 +437,9 @@ impl ClausePlanner for ShellPlanner<'_> {
                     .map(|step| Box::new(step) as Box<dyn StepKind>)
                     .collect(),
             ),
+            // A failed code-example request is a refusal, not a flag-lookup
+            // miss: a command `--help` listing would hide the real reason.
+            Err(error) if plugin_bash::is_code_request(&clause) => Claim::Refuse(error),
             Err(error) => Claim::Help(error),
         }
     }
