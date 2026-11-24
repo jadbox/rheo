@@ -102,9 +102,14 @@ case.
 The 46/46 and 20/20 are three golds, not general prose coverage. Author the next
 gold from the source before running it.
 
-- [ ] A fourth unseen document, 20–30 prompts, status plus cited page/quote.
-- [ ] Include at least one multi-document scope query once P1.35 lands.
-- [ ] Measure exact, `Unknown`, and false answers; record the residual.
+- [x] A fourth unseen document, 21 prompts, status plus cited page/quote
+      (`tests/gold/bohm-questions.tsv`, the Bohm/Hiley pages 350–354 slice).
+- [x] Include at least one multi-document scope query once P1.35 lands.
+- [x] Measured **17 answers, 4 correct `Unknown`, 0 wrong, 0 false citations**.
+      Residual: four out-of-pattern questions (Bell entity, free will definition,
+      branch definition, `employ` event) and a shape residual — definitions are
+      returned as source-attested passages/mentions, not definition claims.
+      The residual is classified before any parser work.
 
 **Gate:** exact at or above the current held-out result, **0 false answers**; the
 residual is classified before any parser work.

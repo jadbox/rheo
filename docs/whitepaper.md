@@ -427,6 +427,12 @@ produces a `ReportStep` labelled `constructed, not observed`. The service
 returns the artifact without writing to its host. This is not a general English
 parser; unknown tags, identifiers, and sources refuse.
 
+A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures 17
+answers, 4 correct `Unknown`, 0 wrong, and 0 false citations over 21 prompts.
+The residual is classified, not hidden: four questions are outside the current
+patterns, and several definitions come back as source-attested passages or
+mentions rather than definition claims. No parser is added to chase them.
+
 The reader ledger is already ground atoms (`event`, `event_kind`,
 `event_role`, ...). A branch bridge parses that program, retracts one ground
 atom in a `BranchDelta`, and answers a ground query on the base and the branch.
