@@ -77,3 +77,55 @@ a plan lacks a certificate; a cost has no source or measurement.
 - Score unverified code and hope the best score compiles.
 - Let an estimated latency or coverage override an LSP diagnostic.
 - Use an LLM judge as a coefficient.
+
+## LP + code generation: parameter synthesis
+
+The generator writes structure; LP writes **numbers and choices**. The strongest
+combination is a template with typed holes:
+
+```text
+attested template (book listing)
+  -> typed holes: pool_size, queue_capacity, timeout, retries, batch, shards
+  -> LP fills them under budgets (memory, latency, cost, dependency weight)
+  -> instantiate -> LSP/compiler/test/bench verify
+  -> certificate: template hash, hole assignment, model, duals, verifier hash
+```
+
+LP never invents syntax. It chooses constants and a plan that the verifier can
+check.
+
+### Where it pays
+
+1. **Concurrency and buffering.** Choose worker count, queue capacity, read
+   buffer, keep-alive, timeout under memory and latency budgets. Generate the
+   Rust/Go/TS template, compile, load-test.
+2. **Rate limiting and retries.** Choose rate, burst, retry budget, backoff cap
+   under a cost/latency model; test the boundary.
+3. **Batch/ETL.** Choose chunk size, parallelism, and retry count under
+   wall-clock, memory, and spend caps; benchmark.
+4. **Feature/dependency selection.** Choose features under binary-size and
+   dependency-weight budgets; build with the selected features.
+5. **Repair and test budgets.** ILP chooses a minimal edit set or the tests that
+   cover changed symbols under a time budget.
+
+A template hole is admissible only if it is numeric or a finite choice, bounded,
+and verifiable. Types, ownership, and control flow stay with the compiler/LSP.
+
+### Robust loop
+
+```text
+generate candidate -> LP proposal -> instantiate -> verify (hard)
+  verified: certify and return
+  failed: add the counterexample as a hard constraint or refuse
+```
+
+The LP proposal is never the answer by itself. A failed compile or test is a hard
+failure, not a penalty. The certificate names the verifier result and the model,
+so a replay can check both.
+
+### Falsifiers
+
+- LP chooses a parameter set that does not compile or fails its test.
+- A hole is syntactic or untyped, or a coefficient has no measurement/source.
+- An estimated latency/coverage overrides a compiler/test failure.
+- A generated artifact lacks the template/parameter/verifier certificate.
