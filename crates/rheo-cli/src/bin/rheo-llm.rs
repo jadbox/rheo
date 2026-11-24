@@ -99,6 +99,7 @@ fn run() -> Result<ExitCode, String> {
         Some("check") => return check_command(&raw[1..]),
         Some("check-reader") => return ask::check_reader_command(&raw[1..]),
         Some("check-scope") => return ask::check_scope_command(&raw[1..]),
+        Some("branch-report") => return ask::branch_report_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         Some("plan") => return plan_command(&raw[1..]),
@@ -1569,6 +1570,7 @@ Usage:
   rheo-llm check <file.rheom> [--json]
   rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
   rheo-llm check-scope <cert> [--scope <dir|glob>] [--json]
+  rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
   rheo-llm serve <start|stop|status|run> [--bind ADDR] [--root DIR]

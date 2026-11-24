@@ -30,14 +30,16 @@ A negative without coverage is an absence of evidence.
 | `rheo-read/tests/scope.rs` | certificate structure, source check, tampered witness, missing member, unindexed `no`, bounds |
 | `rheo-cli/tests/scope.rs` | `ask --cert` writes; `check-scope` verifies; a tampered witness fails |
 | `scripts/scope-scale.py 100 1000` | 100: cold 5.9 s, warm p50 815 ms, p95 827 ms, 30.8 MB; 1,000: cold 46.5 s, warm p50 1,049 ms, p95 1,461 ms, 30.8 MB; cache 100/100 and 1,000/1,000 hits |
+| local library | 10 readable documents (library reports 11; one has no text mirror): warm p50/p95 842 ms, 143 MB, cache 10/10 |
 | workspace | 134 suites, strict gate, clippy clean |
 
 ## Boundaries
 
 - The certificate records a scope answer; it does not re-run the reader. Source
   checking re-reads the documents and checks each observed witness quote.
-- The scale set is synthetic and local; it measures the fold and cache, not a
-  particular library's prose.
+- The 100/1,000 set is synthetic because the local library has no such set; the
+  local library (10 readable documents) is measured separately. Both measure the
+  fold and cache, not a particular library's prose.
 - A scope above the bounds refuses; a partial scope is labelled, never answered
   as complete.
 

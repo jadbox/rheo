@@ -446,8 +446,10 @@ The reader ledger is already ground atoms (`event`, `event_kind`,
 atom in a `BranchDelta`, and answers a ground query on the base and the branch.
 The branch serializes to `.rheom`; `check` verifies it without re-running the
 closure. A scoped branch folds the per-document answers and labels every
-derived witness `Hypothetical`, naming the assumption. Construction stays
-branch-free: a branch is a query projection, not a write.
+derived witness `Hypothetical`, naming the assumption. A branch projection can
+be rendered as a constructed Markdown report (`rheo_build::project_branch`,
+`rheo-llm branch-report`): the report names the assumption, is labelled
+`constructed, not observed`, is previewed, and writes only with `--yes`.
 
 Multi-document queries are a host-level fold, not a second logic. A named
 scope (folder, path glob, or library entry) binds once; `any`/`all` are result

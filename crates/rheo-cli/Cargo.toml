@@ -17,6 +17,7 @@ rheo-library = { path = "../rheo-library" }
 rheo-host = { path = "../rheo-host" }
 rheo-serve = { path = "../rheo-serve" }
 rheo-build = { path = "../rheo-build" }
+serde_json = "1"
 plugin-api = { path = "../plugin-api" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const DEFAULT_LIMIT: usize = 8;
@@ -2234,6 +2234,237 @@ fn reader_binary() -> Option<std::path::PathBuf> {
         dir = parent.parent();
     }
     None
+}
+
+/// `branch-report <document> --retract <atom> --query-atom <atom> [--out <file>]`:
+/// project a branch result as a constructed Markdown report. The report names the
+/// assumption; a write needs `--yes`.
+pub(crate) fn branch_report_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut document: Option<String> = None;
+    let mut retract: Option<String> = None;
+    let mut query_atom: Option<String> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut yes = false;
+    let mut json = false;
+    let mut roster: Option<String> = None;
+    let mut cache: Option<String> = None;
+    let mut wordnet: Option<String> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--retract" => {
+                retract = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--retract` requires a ground atom".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--query-atom" => {
+                query_atom = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--query-atom` requires a ground atom".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--out` requires a path".to_string())?,
+                ));
+                index += 2;
+            }
+            "--roster" => {
+                roster = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--roster` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--cache" | "--cache-dir" => {
+                cache = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--cache` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--wordnet" => {
+                wordnet = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--wordnet` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--yes" | "-y" => {
+                yes = true;
+                index += 1;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if document.is_some() {
+                    return Err(format!("unexpected argument `{value}`"));
+                }
+                document = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let document = document.ok_or_else(|| "`branch-report` needs a document".to_string())?;
+    let retract = retract.ok_or_else(|| "`branch-report` needs `--retract`".to_string())?;
+    let query_atom =
+        query_atom.ok_or_else(|| "`branch-report` needs `--query-atom`".to_string())?;
+
+    let reader = reader_binary().ok_or_else(|| {
+        "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+    })?;
+    let mut command = Command::new(reader);
+    command
+        .arg("--branch")
+        .arg("--json")
+        .arg("--text")
+        .arg(&document)
+        .arg("--retract")
+        .arg(&retract)
+        .arg("--query-atom")
+        .arg(&query_atom);
+    if let Some(roster) = &roster {
+        command.arg("--roster").arg(roster);
+    }
+    if let Some(cache) = &cache {
+        command.arg("--cache").arg(cache);
+    }
+    match wordnet.or_else(|| find_lexicons().map(|(wordnet, _)| wordnet.display().to_string())) {
+        Some(wordnet) => {
+            command.arg("--wordnet").arg(wordnet);
+        }
+        None => return Err("no WordNet found; set RHEO_LEXICONS or pass --wordnet".to_string()),
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("rheo-read: {error}"))?;
+    if !output.status.success() {
+        std::io::stderr()
+            .write_all(&output.stderr)
+            .map_err(|error| format!("stderr: {error}"))?;
+        return Ok(ExitCode::from(output.status.code().unwrap_or(3) as u8));
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).map_err(|error| format!("rheo-read: {error}"))?;
+    let assumption = value
+        .get("assumption")
+        .and_then(|value| value.as_str())
+        .unwrap_or(&retract)
+        .to_string();
+    let query = value
+        .get("query")
+        .and_then(|value| value.as_str())
+        .unwrap_or(&query_atom)
+        .to_string();
+    let before = value
+        .get("before")
+        .and_then(|value| value.as_str())
+        .unwrap_or("unknown")
+        .to_string();
+    let after = value
+        .get("after")
+        .and_then(|value| value.as_str())
+        .unwrap_or("unknown")
+        .to_string();
+    let changed = value
+        .get("changed")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    let witnesses = value
+        .get("witnesses")
+        .and_then(|value| value.as_array())
+        .map(|rows| {
+            rows.iter()
+                .map(|row| rheo_build::BranchWitness {
+                    document: row
+                        .get("document")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    page: row
+                        .get("page")
+                        .and_then(|value| value.as_u64())
+                        .unwrap_or(1) as usize,
+                    range_end: row
+                        .get("range_end")
+                        .and_then(|value| value.as_u64())
+                        .unwrap_or_else(|| {
+                            row.get("page")
+                                .and_then(|value| value.as_u64())
+                                .unwrap_or(1)
+                        }) as usize,
+                    sentence: row
+                        .get("sentence")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    tier: row
+                        .get("tier")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("Hypothetical")
+                        .to_string(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let build = rheo_build::project_branch(rheo_build::BranchProjection {
+        query,
+        assumption: assumption.clone(),
+        before,
+        after,
+        changed,
+        witnesses,
+        destination: out.clone(),
+    })?;
+    let rendered = rheo_build::render(&build.artifact)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "artifact": rendered,
+                "assumption": assumption,
+                "destination": out.as_ref().map(|path| path.display().to_string()),
+            })
+        );
+    } else {
+        println!("{rendered}");
+    }
+    if let Some(path) = &out {
+        if path.is_absolute()
+            || path
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+        {
+            return Err("the report path must stay inside the current directory".to_string());
+        }
+        if yes {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("{}: {error}", parent.display()))?;
+            }
+            fs::write(path, &rendered).map_err(|error| format!("{}: {error}", path.display()))?;
+            if !json {
+                println!("wrote {} (constructed, not observed)", path.display());
+            }
+        } else if !json {
+            println!("add --yes to write this report");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `check-scope <cert> [--scope <dir>]`: verify a multi-document certificate

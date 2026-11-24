@@ -207,6 +207,79 @@ pub struct Build {
     pub destination: Option<PathBuf>,
     pub source: Option<String>,
     pub basis: SourceBasis,
+    /// The branch assumption, when the artifact is a counterfactual projection.
+    pub assumption: Option<String>,
+}
+
+/// A typed branch result, independent of the reasoner that produced it.
+/// `project_branch` turns it into a constructed report; the assumption is
+/// carried into `Build` so the plan can name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchProjection {
+    pub query: String,
+    pub assumption: String,
+    pub before: String,
+    pub after: String,
+    pub changed: bool,
+    pub witnesses: Vec<BranchWitness>,
+    pub destination: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchWitness {
+    pub document: String,
+    pub page: usize,
+    pub range_end: usize,
+    pub sentence: String,
+    pub tier: String,
+}
+
+/// Render a branch result as a Markdown report. The artifact is `constructed`:
+/// it projects a hypothetical branch, never an observed fact. If a destination
+/// is set, the plan writes it; the report names the assumption.
+pub fn project_branch(projection: BranchProjection) -> Result<Build, String> {
+    let assumption = projection.assumption.trim();
+    let query = projection.query.trim();
+    if assumption.is_empty() {
+        return Err("a branch projection needs an assumption".to_string());
+    }
+    if query.is_empty() {
+        return Err("a branch projection needs a query".to_string());
+    }
+    let mut out = String::from("# Branch report\n\n");
+    out.push_str(&format!("- assumption: `{assumption}`\n"));
+    out.push_str(&format!("- query: `{query}`\n"));
+    out.push_str(&format!("- before: {}\n", projection.before));
+    out.push_str(&format!("- after: {}\n", projection.after));
+    out.push_str(&format!("- changed: {}\n\n", projection.changed));
+    if projection.witnesses.is_empty() {
+        out.push_str("No witnesses in this branch.\n");
+    } else {
+        out.push_str("| document | pages | sentence | tier |\n");
+        out.push_str("| --- | --- | --- | --- |\n");
+        for witness in &projection.witnesses {
+            let pages = if witness.page == witness.range_end {
+                format!("p{}", witness.page)
+            } else {
+                format!("p{}–p{}", witness.page, witness.range_end)
+            };
+            out.push_str(&format!(
+                "| {} | {} | {} | {} |\n",
+                profile::markdown_escape(&witness.document),
+                pages,
+                profile::markdown_escape(&witness.sentence),
+                profile::markdown_escape(&witness.tier),
+            ));
+        }
+    }
+    out.push_str("\nconstructed, not observed.\n");
+    Ok(Build {
+        artifact: Artifact::Text(out),
+        destination: projection.destination,
+        source: None,
+        basis: SourceBasis::None,
+        assumption: Some(assumption.to_string()),
+    })
 }
 
 pub fn recognizes(prompt: &str) -> bool {
@@ -239,6 +312,7 @@ pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
         destination: request.destination,
         source: None,
         basis: SourceBasis::None,
+        assumption: None,
     }))
 }
 
@@ -484,6 +558,7 @@ pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, Str
         destination: request.destination,
         source: document,
         basis,
+        assumption: None,
     })
 }
 
@@ -1106,6 +1181,48 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(render(&build.artifact).unwrap(), "### Trailer");
+    }
+
+    #[test]
+    fn a_branch_projection_names_the_assumption_and_stays_constructed() {
+        let build = project_branch(BranchProjection {
+            query: "event_role(e1, patient, agarves)".to_string(),
+            assumption: "event_role(e1, patient, agarves)".to_string(),
+            before: "proven:Observed".to_string(),
+            after: "unknown".to_string(),
+            changed: true,
+            witnesses: Vec::new(),
+            destination: Some(PathBuf::from("branch.md")),
+        })
+        .expect("projection");
+        assert_eq!(
+            build.assumption.as_deref(),
+            Some("event_role(e1, patient, agarves)")
+        );
+        let rendered = render(&build.artifact).expect("render");
+        assert!(
+            rendered.contains("assumption: `event_role(e1, patient, agarves)`"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("before: proven:Observed"), "{rendered}");
+        assert!(rendered.contains("after: unknown"), "{rendered}");
+        assert!(
+            rendered.contains("constructed, not observed."),
+            "{rendered}"
+        );
+        assert_eq!(build.destination, Some(PathBuf::from("branch.md")));
+
+        let error = project_branch(BranchProjection {
+            query: "event(e1)".to_string(),
+            assumption: " ".to_string(),
+            before: String::new(),
+            after: String::new(),
+            changed: false,
+            witnesses: Vec::new(),
+            destination: None,
+        })
+        .expect_err("empty assumption");
+        assert!(error.contains("assumption"), "{error}");
     }
 
     #[test]

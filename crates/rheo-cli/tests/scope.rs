@@ -253,3 +253,76 @@ fn scope_certificate_checks_and_rejects_a_tampered_witness() {
     assert!(stderr.contains("state hash mismatch"), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn branch_report_names_the_assumption_and_writes_as_constructed() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dir = fixture("branch-report");
+    let run = |retract: &str, out: &str, yes: bool| {
+        let mut command = Command::new(binary());
+        command
+            .arg("branch-report")
+            .arg(dir.join("kill.txt"))
+            .args(["--retract"])
+            .arg(retract)
+            .args(["--query-atom"])
+            .arg("event_role(e_kill_0f52fb9814ed8ffe, patient, agarves)")
+            .args(["--roster"])
+            .arg(dir.join("roster.tsv"))
+            .args(["--out", out])
+            .current_dir(&dir);
+        if yes {
+            command.arg("--yes");
+        }
+        command.output().expect("branch report")
+    };
+
+    let changed = run(
+        "event_role(e_kill_0f52fb9814ed8ffe, patient, agarves)",
+        "changed.md",
+        true,
+    );
+    let stdout = String::from_utf8_lossy(&changed.stdout);
+    let stderr = String::from_utf8_lossy(&changed.stderr);
+    assert_eq!(changed.status.code(), Some(0), "{stdout}{stderr}");
+    let report = fs::read_to_string(dir.join("changed.md")).expect("changed report");
+    assert!(
+        report.contains("assumption: `event_role(e_kill_0f52fb9814ed8ffe, patient, agarves)`"),
+        "{report}"
+    );
+    assert!(report.contains("before: proven:Observed"), "{report}");
+    assert!(report.contains("after: unknown"), "{report}");
+    assert!(report.contains("changed: true"), "{report}");
+    assert!(report.contains("constructed, not observed."), "{report}");
+
+    let unchanged = run("event(e_kill_0f52fb9814ed8ffe)", "unchanged.md", true);
+    let stdout = String::from_utf8_lossy(&unchanged.stdout);
+    let stderr = String::from_utf8_lossy(&unchanged.stderr);
+    assert_eq!(unchanged.status.code(), Some(0), "{stdout}{stderr}");
+    let report = fs::read_to_string(dir.join("unchanged.md")).expect("unchanged report");
+    assert!(
+        report.contains("assumption: `event(e_kill_0f52fb9814ed8ffe)`"),
+        "{report}"
+    );
+    assert!(report.contains("after: proven:Observed"), "{report}");
+    assert!(report.contains("changed: false"), "{report}");
+
+    let preview = run("event(e_kill_0f52fb9814ed8ffe)", "preview.md", false);
+    let stdout = String::from_utf8_lossy(&preview.stdout);
+    assert_eq!(preview.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("add --yes to write this report"),
+        "{stdout}"
+    );
+    assert!(!dir.join("preview.md").exists());
+
+    let escape = run("event(e_kill_0f52fb9814ed8ffe)", "../escape.md", true);
+    let stderr = String::from_utf8_lossy(&escape.stderr);
+    assert_ne!(escape.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("inside the current directory"), "{stderr}");
+    assert!(!dir.parent().expect("parent").join("escape.md").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
