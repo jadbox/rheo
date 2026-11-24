@@ -1,0 +1,4 @@
+<select>
+  <option>A</option>
+  <option>B</option>
+</select>

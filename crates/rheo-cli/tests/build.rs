@@ -123,5 +123,76 @@ fn builds_lists_and_nested_rust_artifacts() {
     assert!(outline.contains("Chapter 1 First"), "{outline}");
     assert!(outline.contains("<li>Chapter 2 Second</li>"), "{outline}");
 
+    let outside = dir
+        .parent()
+        .expect("tmpagent")
+        .join(format!("outside-{}.txt", std::process::id()));
+    let _ = fs::remove_file(&outside);
+    let escape = Command::new(binary())
+        .args([
+            "-p",
+            "make an html list with items cat in ../escape.html",
+            "--root",
+        ])
+        .arg(&dir)
+        .args(["--yes", "--no-verify"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("escape build");
+    assert!(!escape.status.success(), "path traversal was accepted");
+    assert!(!dir.parent().expect("tmpagent").join("escape.html").exists());
+
+    let outside_target = dir
+        .parent()
+        .expect("tmpagent")
+        .join(format!("outside-target-{}.txt", std::process::id()));
+    fs::write(&outside_target, "outside").expect("outside");
+    let link = dir.join("linked.html");
+    std::os::unix::fs::symlink(&outside_target, &link).expect("symlink");
+    let symlink_build = Command::new(binary())
+        .args([
+            "-p",
+            "make an html list with items cat in linked.html",
+            "--root",
+        ])
+        .arg(&dir)
+        .args(["--yes", "--no-verify"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("symlink build");
+    assert!(
+        !symlink_build.status.success(),
+        "symlink write was accepted"
+    );
+    assert_eq!(
+        fs::read_to_string(&outside_target).expect("outside"),
+        "outside"
+    );
+
+    let cargo_root = dir.join("cargo");
+    fs::create_dir_all(cargo_root.join("src")).expect("cargo src");
+    fs::write(
+        cargo_root.join("Cargo.toml"),
+        "[package]\nname = \"generated\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    let cargo_build = Command::new(binary())
+        .args([
+            "-p",
+            "make a rust function named list_html that returns a string that contains an html list with items cat in src/lib.rs",
+            "--root",
+        ])
+        .arg(&cargo_root)
+        .arg("--yes")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("cargo build");
+    assert!(
+        cargo_build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cargo_build.stderr)
+    );
+
+    let _ = fs::remove_file(&outside_target);
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1,0 +1,3 @@
+fn list_html() -> String {
+    String::from("<ul>\n  <li>cat</li>\n  <li>dog</li>\n</ul>")
+}

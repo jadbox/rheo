@@ -1,0 +1,24 @@
+list_bare	make an html list with items cat, dog, fish	list.txt	-	
+list_quoted	create an html list with items 'About', 'Portfolio', 'Contact'	quoted.txt	-	
+list_bullets	develop an html list with bullet point 1 is About and bullet point 2 is Portfolio	bullets.txt	-	
+list_ordered	produce an html numbered list with items One, Two	ordered.txt	-	
+verb_return	return an html list with items a, b	ab.txt	-	
+verb_build	build an html list with items a, b	ab.txt	-	
+verb_generate	generate an html list with items a, b	ab.txt	-	
+element_ul	make an html ul with children A, B, C	ul.txt	-	
+element_select	make an html select with children A, B	select.txt	-	
+rust_function	make a rust function named list_html that returns a string that contains an html list with items cat, dog	rust.txt	-	
+quoted_and	make an html list with items 'rock and roll', 'jazz'	and.txt	-	
+escape	make an html list with items '<cat>', 'dog & fish'	escape.txt	-	
+destination	make an html list with items cat, dog, fish in list.html	list.txt	-	list.html
+source_pages	produce a markdown file from pages 1-2 of source.txt in notes.md	pages.txt	source.txt	notes.md
+source_page_one	create a markdown file from pages 1 of source.txt	page1.txt	source.txt	
+source_range_en	make a markdown file from pages 2–3 of source.txt	pages23.txt	source.txt	
+source_sections	develop an html list from the section titles of source.txt in outline.html	sections.txt	source.txt	outline.html
+refuse_unknown	make an html frobnicate with children A, B	!refuse:not a valid html tag	-	
+refuse_void	make an html img with children A	!refuse:void element	-	
+refuse_empty	make an html list with items	!refuse:item list is empty	-	
+refuse_range	make a markdown file from pages 4-9 of source.txt	!refuse:no pages	source.txt	
+refuse_sections	make an html list from the section titles of plain.txt	!refuse:no detected sections	plain.txt	
+refuse_name	make a rust function named 1bad that returns a string that contains an html list with items a	!refuse:not a valid Rust function name	-	
+element_section	make an html section with children A, B	section.txt	-	

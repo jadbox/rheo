@@ -329,6 +329,11 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
             if !valid_tag(&tag) {
                 return Err(format!("`{tag}` is not a valid html tag"));
             }
+            if is_void_tag(&tag) && !children.is_empty() {
+                return Err(format!(
+                    "`{tag}` is a void element and cannot have children"
+                ));
+            }
             Ok(Artifact::Html(Html::Element { tag, children }))
         }
         Goal::Text => Ok(Artifact::Text(String::new())),
@@ -371,8 +376,14 @@ fn render_html(html: &Html) -> Result<String, String> {
         }
         Html::Element { tag, children } => {
             let mut out = format!("<{tag}>\n");
+            let child_tag = child_tag(tag);
             for child in children {
-                out.push_str(&format!("  {}\n", escape(child)));
+                match child_tag {
+                    Some(child_tag) => {
+                        out.push_str(&format!("  <{child_tag}>{}</{child_tag}>\n", escape(child)));
+                    }
+                    None => out.push_str(&format!("  {}\n", escape(child))),
+                }
             }
             out.push_str(&format!("</{tag}>"));
             Ok(out)
@@ -513,6 +524,18 @@ fn parse_name(text: &str) -> (String, &str) {
 }
 
 fn items_after(text: &str) -> Result<Vec<String>, String> {
+    let text = text.trim();
+    for cue in [
+        "with items ",
+        "with children ",
+        "with child ",
+        "with ",
+        "containing ",
+    ] {
+        if let Some(raw) = text.strip_prefix(cue) {
+            return parse_items(raw.trim());
+        }
+    }
     let lower = text.to_ascii_lowercase();
     let index = [
         " with items ",
@@ -531,6 +554,9 @@ fn items_after(text: &str) -> Result<Vec<String>, String> {
         .strip_prefix("items ")
         .or_else(|| raw.strip_prefix("children "))
         .or_else(|| raw.strip_prefix("child "))
+        .or_else(|| raw.strip_prefix("items"))
+        .or_else(|| raw.strip_prefix("children"))
+        .or_else(|| raw.strip_prefix("child"))
         .or_else(|| raw.strip_prefix("li "))
         .unwrap_or(raw);
     parse_items(raw)
@@ -548,11 +574,10 @@ fn parse_items(raw: &str) -> Result<Vec<String>, String> {
         }
         return Ok(items);
     }
-    let mut items = Vec::new();
+    let mut parts = Vec::new();
     let mut current = String::new();
-    let mut chars = raw.chars().peekable();
     let mut quote = None;
-    while let Some(ch) = chars.next() {
+    for ch in raw.chars() {
         if let Some(q) = quote {
             current.push(ch);
             if ch == q {
@@ -563,25 +588,26 @@ fn parse_items(raw: &str) -> Result<Vec<String>, String> {
         match ch {
             '\'' | '"' => {
                 quote = Some(ch);
+                current.push(ch);
             }
             ',' => {
-                push_item(&mut items, &mut current);
-            }
-            ' ' if chars.peek().is_some_and(|next| *next == 'a') => {
-                // Leave `and` handling to the word scan below.
-                current.push(ch);
+                if !current.trim().is_empty() {
+                    parts.push(current.trim().to_string());
+                }
+                current.clear();
             }
             _ => current.push(ch),
         }
     }
-    push_item(&mut items, &mut current);
-    // Split unquoted ` and ` remnants, but never inside quoted text.
+    if !current.trim().is_empty() {
+        parts.push(current.trim().to_string());
+    }
     let mut out = Vec::new();
-    for item in items {
-        for part in item.split(" and ") {
-            let part = unquote(part.trim());
-            if !part.is_empty() {
-                out.push(part);
+    for part in parts {
+        for piece in split_unquoted_and(&part) {
+            let value = unquote(piece.trim());
+            if !value.is_empty() {
+                out.push(value);
             }
         }
     }
@@ -591,12 +617,46 @@ fn parse_items(raw: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn push_item(items: &mut Vec<String>, current: &mut String) {
-    let value = unquote(current.trim());
-    if !value.is_empty() {
-        items.push(value);
+fn split_unquoted_and(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote = None;
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let ch = chars[index];
+        if let Some(q) = quote {
+            current.push(ch);
+            if ch == q {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if matches!(ch, '\'' | '"') {
+            quote = Some(ch);
+            current.push(ch);
+            index += 1;
+            continue;
+        }
+        if ch == ' '
+            && chars
+                .get(index + 1..index + 4)
+                .is_some_and(|word| word.iter().collect::<String>().eq_ignore_ascii_case("and"))
+            && chars.get(index + 4).is_none_or(|next| next.is_whitespace())
+        {
+            out.push(current.trim().to_string());
+            current.clear();
+            index += 4;
+            continue;
+        }
+        current.push(ch);
+        index += 1;
     }
-    current.clear();
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
 }
 
 fn split_destination(text: &str) -> (String, Option<PathBuf>) {
@@ -645,17 +705,38 @@ fn unquote(text: &str) -> String {
 fn valid_tag(tag: &str) -> bool {
     const TAGS: &[&str] = &[
         "a",
+        "abbr",
+        "address",
+        "area",
         "article",
         "aside",
+        "audio",
         "b",
+        "base",
+        "bdi",
+        "bdo",
+        "blockquote",
         "body",
+        "br",
         "button",
+        "canvas",
         "caption",
+        "cite",
+        "code",
+        "col",
+        "colgroup",
+        "data",
+        "datalist",
         "dd",
+        "del",
+        "details",
+        "dfn",
+        "dialog",
         "div",
         "dl",
         "dt",
         "em",
+        "embed",
         "fieldset",
         "figcaption",
         "figure",
@@ -669,34 +750,108 @@ fn valid_tag(tag: &str) -> bool {
         "h6",
         "head",
         "header",
+        "hgroup",
+        "hr",
         "html",
         "i",
+        "iframe",
+        "img",
         "input",
+        "ins",
+        "kbd",
         "label",
         "legend",
         "li",
+        "link",
         "main",
+        "map",
+        "mark",
         "menu",
+        "meta",
+        "meter",
         "nav",
+        "noscript",
+        "object",
         "ol",
+        "optgroup",
         "option",
+        "output",
         "p",
+        "param",
+        "picture",
+        "pre",
+        "progress",
+        "q",
+        "rp",
+        "rt",
+        "ruby",
+        "s",
+        "samp",
+        "script",
+        "search",
         "section",
         "select",
+        "slot",
+        "small",
+        "source",
         "span",
         "strong",
+        "style",
+        "sub",
+        "summary",
+        "sup",
+        "svg",
         "table",
         "tbody",
         "td",
+        "template",
         "textarea",
         "tfoot",
         "th",
         "thead",
+        "time",
+        "title",
         "tr",
+        "track",
         "u",
         "ul",
+        "var",
+        "video",
+        "wbr",
     ];
     TAGS.contains(&tag)
+}
+
+fn child_tag(tag: &str) -> Option<&'static str> {
+    match tag {
+        "ul" | "ol" | "menu" => Some("li"),
+        "select" | "datalist" | "optgroup" => Some("option"),
+        "dl" => Some("dt"),
+        "table" => Some("tr"),
+        "tr" => Some("td"),
+        "figure" => Some("figcaption"),
+        _ => None,
+    }
+}
+
+fn is_void_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
 }
 
 fn valid_ident(name: &str) -> bool {

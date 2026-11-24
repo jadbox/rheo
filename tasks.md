@@ -57,7 +57,9 @@ its authenticity is closed (`0084`): every answer row has a proof;
 - [x] `rheo_build` service tool returns the artifact without host writes.
 - [x] Source requests: pages and section titles; `make/create/develop/return/
       produce/build/generate` verbs.
-- [x] 129 workspace suites; strict gate; clippy clean.
+- [x] Construction gold: 24 exact cases in `crates/rheo-build/tests/gold.rs`;
+      quoted `and`, escaping, void children, child tags, boundary prompts.
+- [x] 130 workspace suites; strict gate; clippy clean.
 
 **Falsifier:** a construct falls through to shell `printf`; a write escapes the
 root; an unknown tag renders; the service writes to its host.
