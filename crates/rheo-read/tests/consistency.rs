@@ -17,9 +17,9 @@ const DOUBLE_MARRIAGE: &str =
 const NO_RULE_TIMELINE: &str = "=== page 1 ===\nThe server started in 2020.\n\x0C=== page 2 ===\nThe server stopped in 2019.\n";
 const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\n\x0C=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n";
 const BOB_STATUS: &str = "=== page 1 ===\nBob never had a job.\nBob worked at the coal mine.\n";
-const KILL_AGENT: &str = "=== page 1 ===\nBob killed Mary in 1995.\n\x0C=== page 2 ===\nBob was married in 1999.\n";
-const KILL_PATIENT: &str =
-    "=== page 1 ===\nMary was killed by Bob in 1995.\n\x0C=== page 2 ===\nMary was married in 1999.\n";
+const KILL_AGENT: &str =
+    "=== page 1 ===\nBob killed Mary in 1995.\n\x0C=== page 2 ===\nBob was married in 1999.\n";
+const KILL_PATIENT: &str = "=== page 1 ===\nMary was killed by Bob in 1995.\n\x0C=== page 2 ===\nMary was married in 1999.\n";
 
 fn wordnet_dir() -> Option<PathBuf> {
     let path =

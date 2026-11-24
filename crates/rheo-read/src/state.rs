@@ -105,21 +105,9 @@ mod tests {
 
     #[test]
     fn a_death_verb_projects_to_the_subject_but_kill_to_the_object() {
-        assert_eq!(
-            suppletive("die").map(|(s, r)| (s, r)),
-            Some(("dead", Role::Subject))
-        );
-        assert_eq!(
-            suppletive("perish").map(|(s, r)| (s, r)),
-            Some(("dead", Role::Subject))
-        );
-        assert_eq!(
-            suppletive("work").map(|(s, r)| (s, r)),
-            Some(("employed", Role::Subject))
-        );
-        assert_eq!(
-            suppletive("kill").map(|(s, r)| (s, r)),
-            Some(("dead", Role::Object))
-        );
+        assert_eq!(suppletive("die"), Some(("dead", Role::Subject)));
+        assert_eq!(suppletive("perish"), Some(("dead", Role::Subject)));
+        assert_eq!(suppletive("work"), Some(("employed", Role::Subject)));
+        assert_eq!(suppletive("kill"), Some(("dead", Role::Object)));
     }
 }

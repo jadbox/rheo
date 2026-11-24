@@ -255,9 +255,7 @@ pub fn select<'a>(
 pub fn aliases(index: &IndexReport) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
     for entity in index.admitted() {
-        let mut surfaces: BTreeSet<String> = entity.aliases.clone();
-        surfaces.insert(entity.display.clone());
-        surfaces.insert(entity.id.clone());
+        let surfaces: BTreeSet<String> = entity_surfaces(entity).map(str::to_string).collect();
         for surface in surfaces {
             let tokens = tokenize(&surface);
             if !tokens.is_empty() {
@@ -272,6 +270,27 @@ pub fn aliases(index: &IndexReport) -> Vec<(String, Vec<String>)> {
     out
 }
 
+/// Lowercased, with a trailing `'s`/`’s` possessive stripped: the comparison
+/// stem for a name.
+fn possessive_stem(word: &str) -> String {
+    let lower = word.to_lowercase();
+    lower
+        .strip_suffix("'s")
+        .or_else(|| lower.strip_suffix("’s"))
+        .unwrap_or(&lower)
+        .to_string()
+}
+
+/// Every surface of an entity — aliases, display, id — as borrowed strings.
+fn entity_surfaces(entity: &crate::index::Entity) -> impl Iterator<Item = &str> {
+    entity
+        .aliases
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once(entity.display.as_str()))
+        .chain(std::iter::once(entity.id.as_str()))
+}
+
 /// A unique name token maps to one admitted entity. A title, a stopword, a
 /// direct alias, or a tie is not a short name. The ledger is unchanged; this
 /// is a query-time resolution and a role-alias bridge.
@@ -279,9 +298,7 @@ pub fn short_name_map(index: &IndexReport) -> BTreeMap<String, String> {
     let mut direct: BTreeSet<String> = BTreeSet::new();
     let mut token_entities: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for entity in index.admitted() {
-        let mut surfaces: BTreeSet<String> = entity.aliases.clone();
-        surfaces.insert(entity.display.clone());
-        surfaces.insert(entity.id.clone());
+        let surfaces: BTreeSet<String> = entity_surfaces(entity).map(str::to_string).collect();
         for surface in surfaces {
             let tokens = tokenize(&surface);
             if tokens.is_empty() {
@@ -353,27 +370,15 @@ pub fn candidate_entity<'a>(
     index: &'a IndexReport,
     word: &str,
 ) -> Option<&'a crate::index::Entity> {
-    let lower = word.to_lowercase();
-    let lower = lower
-        .strip_suffix("'s")
-        .or_else(|| lower.strip_suffix("’s"))
-        .unwrap_or(&lower);
+    let stem = possessive_stem(word);
     let mut found = Vec::new();
     for entity in &index.entities {
         if entity.status == "admitted" {
             continue;
         }
-        let surfaces = entity
-            .aliases
-            .iter()
-            .map(String::as_str)
-            .chain(std::iter::once(entity.display.as_str()))
-            .chain(std::iter::once(entity.id.as_str()));
-        if surfaces.into_iter().any(|surface| {
-            tokenize(surface)
-                .iter()
-                .any(|token| token.as_str() == lower)
-        }) {
+        if entity_surfaces(entity)
+            .any(|surface| tokenize(surface).iter().any(|token| token.as_str() == stem))
+        {
             found.push(entity);
         }
     }
@@ -389,23 +394,13 @@ pub fn given_name_candidates<'a>(
     index: &'a IndexReport,
     name: &str,
 ) -> Vec<&'a crate::index::Entity> {
-    let name = name.to_lowercase();
-    let name = name
-        .strip_suffix("'s")
-        .or_else(|| name.strip_suffix("’s"))
-        .unwrap_or(&name);
+    let stem = possessive_stem(name);
     index
         .admitted()
         .filter(|entity| {
-            let mut surfaces = entity
-                .aliases
-                .iter()
-                .map(String::as_str)
-                .chain(std::iter::once(entity.display.as_str()))
-                .chain(std::iter::once(entity.id.as_str()));
-            surfaces.any(|surface| {
+            entity_surfaces(entity).any(|surface| {
                 let tokens = tokenize(surface);
-                tokens.len() == 2 && tokens.first().is_some_and(|token| token == name)
+                tokens.len() == 2 && tokens.first().is_some_and(|token| token.as_str() == stem)
             })
         })
         .collect()
@@ -949,14 +944,10 @@ pub fn unknown_entity(
 /// `Bohr` inside `Bohr Atomic Physics`. A suggestion is worth making; a
 /// foreign name is not.
 pub fn alias_token(index: &IndexReport, word: &str) -> bool {
-    let lower = word.to_lowercase();
-    let lower = lower
-        .strip_suffix("'s")
-        .or_else(|| lower.strip_suffix("’s"))
-        .unwrap_or(&lower);
+    let stem = possessive_stem(word);
     aliases(index)
         .iter()
-        .any(|(_, alias)| alias.iter().any(|token| token.as_str() == lower))
+        .any(|(_, alias)| alias.iter().any(|token| token.as_str() == stem))
 }
 
 /// A pronoun is never an entity, capitalised or not.
