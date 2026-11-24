@@ -2690,7 +2690,13 @@ salience method, scope table, and labels. The CLI does not hard-code "main",
 Options:
       --profile DIR      Profile directory (default: auto-detect by title)
       --against FILE     Validate the answer against a narrative .rhl
-      --cert FILE        Write a source-attested reader certificate
+      --cert FILE        Reader certificate; branch `.rheom`; scope JSON
+      --any              Fold the question over a document scope: any witness
+      --all              Fold the question over a document scope: every document
+      --scope-tag NAME   Use a library entry as the scope (with --any/--all)
+      --roster FILE      Entity roster for discovery or branch mode
+      --retract ATOM     Branch: retract a ground atom (with --query-atom)
+      --query-atom ATOM  Branch: answer this ground atom on the branch
       --limit N          Entity proxy size (default: profile limit)
       --top N            Library candidates to show (default: 5; winner loads)
       --through-page N   Scope events through this page
@@ -2729,6 +2735,16 @@ Profiles:
 The answer is a cited table plus caveats. Entity rankings use the profile's
 declared salience proxy. Relation rows are admitted only by source
 attestation and carry their role bindings; absence is not evidence of absence.
+
+A scope query folds one question over a folder, path glob, or library entry:
+  rheo-llm ask books/ "who was possessed?" --any
+  rheo-llm ask "*.txt" "what is a shell?" --all
+  rheo-llm ask "what is a shell?" --any --scope-tag books
+
+A branch query retracts one ground atom in a `.rheom` branch:
+  rheo-llm ask doc.txt --retract "<atom>" --query-atom "<atom>" --cert branch.rheom
+  rheo-llm branch-report doc.txt --retract "<atom>" --query-atom "<atom>" --out report.md --yes
+  rheo-llm check-scope <scope.json> [--scope <dir|glob>]
 
 With --json, evidence is a field, not prose: `rows` carries page, quote, id, and
 proof, and is empty unless `status` is `answer`; `reason` explains `unknown` or

@@ -35,7 +35,7 @@ classified as `NoWitness` in the fold.
 | `rheo-read/tests/scope.rs` | `any` with a witness; `all` with a counterexample; empty and unindexed scopes `Unknown`; a clean negative over every member is `no`, not `Unknown` |
 | `rheo-cli/tests/scope.rs` | `ask <folder> --any/--all`; empty folder; library entry (`--scope-tag`); path glob |
 | diagnostic | `any` over two documents: 1 witness, coverage 2/2; `all`: 1 counterexample with a `p1–pN` coverage span |
-| workspace | 130 suites, strict gate, clippy clean |
+| workspace | 134 suites, strict gate, clippy clean |
 
 ## Boundaries
 

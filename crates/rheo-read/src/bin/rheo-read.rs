@@ -1527,6 +1527,17 @@ fn print_help() {
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
          [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>] \
          [--json] [--explain]\n\
+         or:    rheo-read --ask --scope <dir|glob> --any|--all \
+         --question \"<q>\" --wordnet <dir> [--scope-text <file> ...] \
+         [--cache <dir>] [--cert <scope.json>] [--json]\n\
+         or:    rheo-read --branch --text <file.txt> --retract <atom> \
+         --query-atom <atom> --wordnet <dir> [--roster <characters.tsv>] \
+         [--cert <branch.rheom>] [--json]\n\
+         or:    rheo-read --branch --scope <dir|glob> --any|--all \
+         --retract <atom> --query-atom <atom> --wordnet <dir> \
+         [--cert <scope.json>] [--json]\n\
+         or:    rheo-read --check-scope <scope.json> [--scope <dir|glob>] \
+         [--json]\n\
          or:    rheo-read --overview --text <file.txt> [--roster <characters.tsv>] \
          --wordnet <dir>\n\
          or:    rheo-read --patterns --text <file.txt> [--out <patterns.tsv>] \
