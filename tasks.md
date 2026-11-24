@@ -359,6 +359,29 @@ source. "One law, many projections."
 **Falsifier:** a model writes the improvement; the answer cites no rule; a rule
 is applied that the book does not attest; code and prose fork into two laws.
 
+## G. Provide a form from a source (proposed)
+
+**Question:** `provide a Rumi poem` should return a poem from the book, the way
+`make a web server` returns a program — but it currently fails as a *query*:
+`no attested event kind for provide`. The word `provide` is a request verb, not a
+content verb.
+
+**Law:** retrieval and construction are two projections of the same source.
+`provide / give me / write a <form>` names a *form* (poem, story, fable, quote);
+rheo resolves the source, finds an attested instance of the form, and returns it
+`Observed` (quoted, cited). A form the source does not attest is `Unknown`, never
+invented. This is retrieval — the book already holds the poems/stories — and is
+the honest floor before any generation.
+
+- The Rumi library book is *105 stories and fables*, so a "poem" may not be the
+  form it attests; rheo says so and offers a story/fable instead, or `Unknown`.
+- The form oracle is the open question: how rheo recognizes a *poem* vs a *story*
+  in the source — title case, line length, verse breaks — the prose analogue of
+  `is_markup` / the LSP. Start with one form, one book, measured.
+
+**Falsifier:** a model writes the poem; the answer has no citation; a form is
+returned that the book does not attest; `provide` is treated as an event kind.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency
