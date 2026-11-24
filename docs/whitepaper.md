@@ -1,46 +1,54 @@
 # Rheo-Reason Whitepaper: One Complex, Two Projections, One Ledger
 
-**Status:** 2026-11-23. The engine, reader, CLI/agent, proof certificates, and
-plugin foundation are implemented. The workspace passes **129 test suites**, the
-strict input gate, and `cargo clippy --workspace`. This document is the
-authoritative statement of the broad architecture and its laws. Measured corpus
-results, open work, and per-slice evidence live in [`tasks.md`](../tasks.md) and
-[`docs/decisions/`](./decisions/).
-
 > **One complex, two projections, one order, one ledger.**
 > A fact is a distinction; a rule is its flux; a query is an observer
 > idempotent; a proof is the shadow it casts.
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
 > abstains.
 
-**Status at a glance.**
-
-| Area | Current state |
-|---|---|
-| Engine | Function-free Datalog closure, stratified negation, intervals, retraction, branches, proof DAG, `.rheom` v3 |
-| Query path | Materialized table; 10k facts at 47–48 MB, selective p95 below 1.2 µs; lazy and BM25/BFS are not defaults |
-| Translator | Closed lexicon, candidates, source-attested gate, admission; no similarity fallback |
-| Reader | Profiles and no-profile discovery, claims, roles/scopes, calculation/LP, reader certificates |
-| CLI / agent | One `rheo-llm` surface; capability plugins; approval, sandbox, compiler verification, LSP edits |
-| Composition | `rheo-reason` is plugin-free; `rheo-cli` is the composition root; `rheo-read` is a separate process |
-| Verification | 129 workspace suites, strict input gate, clippy clean |
-
-## 1. Purpose and boundary
-
-`rheo-reason` is an exact, provenance-native engine over discourse. It turns a
+`rheo-reason` is an exact, provenance-native engine over discourse. It reads a
 source into one canonical complex of typed facts, rules, intervals, and proofs,
 answers queries against that complex, and returns `Unknown` when the premises
 are missing.
 
-It is not a neural language model, a chatbot, a Prolog runtime, a second
-geometric algebra, or a renderer. A separate translator may map surface text
-into the `.rhl` fragment; the translator is measured independently. A model may
-**propose** a clause; the source/lexicon gate **admits** it; only the proof
-speaks.
+The stance is **form over magnitude**. Repetition is not truth: a claim attested
+five hundred times is one atom with five hundred spans. Identity is provenance,
+not type: the engine branches on schema, relation, interval, and tier, never on
+an entity's name or a document's genre. Observation never upgrades; an inference
+is labelled; a missing link abstains rather than guesses.
 
-The engine is CPU-only and executes no process. The CLI is the impure boundary:
-it reads documents, approves plans, runs commands in a sandbox, and observes
-effects.
+This is not a neural language model, a chatbot, a Prolog runtime, or a renderer.
+A translator may **propose** a clause; a source/lexicon gate **admits** it; only
+the proof speaks. The engine is CPU-only and executes no process — the CLI is the
+impure boundary that reads documents, approves plans, runs commands in a sandbox,
+and observes effects.
+
+## Unique capabilities
+
+| Capability | What it means |
+|---|---|
+| **Exact finite closure** | A function-free Datalog fragment with a least fixpoint: decidable, reproducible, independent of insertion order. |
+| **Provenance per derivation** | Every answer points at a rule, premise, and span. A fact is an oriented distinction, not a token prediction. |
+| **A checked certificate** | `.rheom` carries the closure and its hashes; `check` verifies every step, tier, interval, and root without re-running it. |
+| **State as an interval** | Change is not contradiction: `--as-of` decides the state; a later death does not contradict an earlier life. |
+| **Unknown abstains** | A well-formed question the ledger cannot settle is `Unknown`, with a hint at what it does hold — never a guess, never a zero. |
+| **One law, many projections** | The engine is the symbolic stratum (`Q = 0`); the geometric reading (`Q = g`) is justified and measured, not on the default path. |
+| **Corpus-driven code** | A construction request resolves its book from the library and replays the book's own code and commands; rheo names no language. |
+
+## 1. Purpose and boundary
+
+The engine is the one place truth is decided: a source becomes one canonical
+complex, a query is answered over that complex, and a missing premise yields
+`Unknown`. Everything else is a **proposer** or an **adapter**:
+
+- the translator maps surface text to `.rhl` through an explicit lexicon, and is
+  measured separately;
+- the reader projects document evidence into facts and event rows;
+- the CLI and the service are impure boundaries that read documents, approve
+  plans, run commands in a sandbox, and observe effects.
+
+A model may propose; the gate admits; the proof decides. The engine itself is
+CPU-only and executes no process.
 
 ## 2. One complex
 
@@ -343,7 +351,7 @@ leaves no fact.
 The closed 300-record HTML5 lexicon scores P = R = F1 = **1.0000**, with every
 clause span-attested. The held-out 287-record split, the definitional gate, and
 the local-model proposer are measured separately; the proposer is never the
-authority. Details and current counts are in
+authority. Details are in
 [`decisions/0005`](./decisions/0005-translator-gold.md),
 [`0009`](./decisions/0009-heldout-translator.md),
 [`0012`](./decisions/0012-definitional-gate.md), and
@@ -378,10 +386,8 @@ unattested guess.
 
 ## 10. Agent and plugin capabilities
 
-The CLI is one surface: `rheo` / `rheo-llm`. The historical `rheo-agent` binary
-and its `run`/`learn` tools are removed; the `agent` plugin is the action
-surface. The `plan` command remains an engine catalog planner, not the CLI
-agent.
+The CLI is one surface: `rheo` / `rheo-llm`. The `agent` plugin is the action
+surface; the `plan` command is an engine catalog planner, not the CLI agent.
 
 A plugin declares `Plugin` (identity) plus whichever capabilities it has:
 
@@ -426,6 +432,17 @@ a unified diff, so removed lines are visible. No destination
 produces a `ReportStep` labelled `constructed, not observed`. The service
 returns the artifact without writing to its host. This is not a general English
 parser; unknown tags, identifiers, and sources refuse.
+
+**Corpus-driven code.** A construction request that a book attests is planned
+from the book, not from a language table. `make a hello world program in Bun`
+(or `... in Go`) resolves the basis book from the global library, finds the
+book's own listing, and replays its code and run commands; the file to write is
+the file the book's command runs. rheo names no language: there is no command
+allow-list, no print-function list, and no extension list. A capitalized short
+token (`Go`, `Bun`) resolves the right book; a listing label may be `Filename:`,
+a path token, a comment, or a prose cue; a failed request is a refusal, not an
+`unsupported action step`. The same rule set serves the CLI and the service
+(`Host::plan`), so a chat prompt and a shell prompt plan the same way.
 
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
@@ -477,10 +494,16 @@ prompt order.
 Text construction and code transformation are two projections of one contract:
 a typed clause, exact refusal, a previewed plan, and verification. Text projects
 to bytes; code projects to edits. The representation is not unified; only the
-contract is shared. A `LanguageProfile` supplies the server binary,
-override variable, language id, extension, index label, symbol query prefix, and
-probe buffer. The Rust clause grammar is still Rust-flavored; a second language
-needs planner vocabulary as well as a profile.
+contract is shared.
+
+A `LanguageProfile` supplies the server binary and its args, the override
+variable, the language id, the file extension, the index label, the symbol
+query prefix, and the readiness signal. Profiles are detected from the
+workspace's own files (`go.mod`/`.go`, `bun.lockb`/`.ts`, else `.rs`). The
+editing clauses — list, where, find, rename, move, format, replace, remove —
+are language-neutral and work for every profile. A construction or import idiom
+that is Rust-modeled (the `fn` template, `use` imports, `Result` error policy)
+refuses for another language rather than guessing its syntax.
 
 When verification is enabled, the first `Verifier` that detects the root runs after
 an edit. `CargoVerifier` runs `cargo check --message-format=json`, turns rustc
@@ -653,7 +676,12 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0119`](./decisions/0119-plan-and-services.md) | open steps, one composer, verifier, profiles |
 | [`0120`](./decisions/0120-composition-root-and-sandbox.md) | `rheo-cli` root; explicit sandbox |
 | [`0121`](./decisions/0121-local-service.md) | local OpenAI/MCP service; exact requests or refusal |
+| [`0129`](./decisions/0129-document-consistency.md) | document consistency; state change is not contradiction |
+| [`0130`](./decisions/0130-given-name-identity.md) | a bare given name resolves to its full name, labelled |
+| [`0132`](./decisions/0132-corpus-driven-code-development.md) | the book is the code lexicon |
+| [`0133`](./decisions/0133-language-neutral-lsp.md) | language-neutral LSP profiles |
+| [`0134`](./decisions/0134-serve-prose-reader.md) | the service's prose reader |
 
-The current corpus, gate, and open-work ledger is [`tasks.md`](../tasks.md). The
-testing method is [`testing.md`](./testing.md). The inherited ontology is
-[`philosophy.md`](./philosophy.md).
+The testing method is [`testing.md`](./testing.md). The inherited ontology is
+[`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work
+live in [`tasks.md`](../tasks.md).
