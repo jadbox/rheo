@@ -404,6 +404,36 @@ fn first_quoted(text: &str) -> Option<String> {
     None
 }
 
+/// The output format a request names ("html page", "json"). None otherwise.
+fn output_format(prompt: &str) -> Option<&'static str> {
+    let lower = prompt.to_ascii_lowercase();
+    if lower.contains("html page")
+        || lower.contains("html document")
+        || lower.contains(" as html")
+        || lower.contains(" html page")
+    {
+        Some("html")
+    } else if lower.contains(" as json") || lower.contains(" json response") {
+        Some("json")
+    } else {
+        None
+    }
+}
+
+/// The canonical minimal HTML document displaying `text`: one line, so it fits
+/// inside a string literal without language-specific newline escapes. This is
+/// form, not a language hack — the skeleton every HTML reference teaches; a
+/// later step reads the page structure from the HTML book itself.
+fn html_document(text: &str) -> String {
+    let escaped = text
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{escaped}</title></head><body><p>{escaped}</p></body></html>"
+    )
+}
+
 fn is_print_line(line: &str) -> bool {
     // A print statement is a call taking a string literal. rheo names no print
     // function; the shape (`(` … quoted … `)`) is the only signal.
@@ -471,6 +501,13 @@ fn substitute_output(code: &[String], output: Option<&str>) -> Vec<String> {
 /// executable on `PATH`.
 fn find_code_example(prompt: &str, pages: &[Page]) -> Option<CodeExample> {
     let (program, output) = split_output_clause(prompt);
+    // A requested format composes the output: "... returns 'hello cats!' in an
+    // html page" wraps the text in a page, so the example emits HTML, not bare
+    // text.
+    let output = output.map(|text| match output_format(prompt) {
+        Some("html") => html_document(&text),
+        _ => text,
+    });
     // The request may carry a modifier ("hello world output program") and a
     // head construction ("makes a web server"). The head is the last `make a X`
     // phrase; target it, so `hello world` does not outvote `web server`.
@@ -2160,6 +2197,19 @@ mod tests {
     }
 
     #[test]
+    fn an_html_format_wraps_the_output_in_a_page() {
+        assert_eq!(
+            output_format("returns 'hello' in an html page"),
+            Some("html")
+        );
+        assert_eq!(output_format("returns 'hello'"), None);
+        let html = html_document("hello cats!");
+        assert!(html.starts_with("<!DOCTYPE html><html"), "{html}");
+        assert!(html.contains("<p>hello cats!</p>"), "{html}");
+        assert!(!html.contains('\n'), "single line fits a string literal");
+    }
+
+    #[test]
     fn a_compound_request_finds_the_web_server_and_keeps_the_endpoint() {
         let pages = vec![
             Page {
@@ -2195,6 +2245,8 @@ mod tests {
         .expect("compound");
         let command = &steps[0].command;
         assert!(command.contains("127.0.0.1:7878"), "{command}");
-        assert!(command.contains("println!(\"hello cats!\")"), "{command}");
+        // The output composes the requested format: an HTML page, not bare text.
+        assert!(command.contains("<!DOCTYPE html>"), "{command}");
+        assert!(command.contains("<p>hello cats!</p>"), "{command}");
     }
 }
