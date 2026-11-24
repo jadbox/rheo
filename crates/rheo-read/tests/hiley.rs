@@ -78,7 +78,7 @@ fn hiley_heldout_candidates_are_recalled_and_admitted() {
     };
     let text = std::fs::read_to_string(&text_path).expect("hiley text");
     let gold = load_gold(&root.join("tests/gold/hiley-heldout.tsv")).expect("hiley gold");
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let verbnet = VerbNet::load(&verbnet_dir).expect("verbnet");
     assert!(wordnet.noun_synsets > 0, "no noun synsets");
     assert!(wordnet.verb_synsets > 0, "no verb synsets");

@@ -26,3 +26,7 @@ rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = fals
 # be meaningful without a release build.
 [profile.test]
 opt-level = 2
+# Full debug info made the 136 test binaries 8.5 GB and dominated cold build
+# time. Line tables keep `file:line` backtraces at a fraction of the cost;
+# the tests are run, not debugged.
+debug = "line-tables-only"

@@ -22,7 +22,7 @@ fn graph_binds_roles_and_keeps_speculation_out() {
     fs::write(dir.join("characters.tsv"), ROSTER).expect("roster");
     let roster = Roster::load(&dir.join("characters.tsv")).expect("roster");
     let index = index::build(TEXT, Some(&roster));
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let report = graph::build(TEXT, &index, &wordnet);
     let kill = report
         .events
@@ -91,7 +91,7 @@ fn dune_graph_finds_possession_and_kill() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let roster = Roster::load(&root.join("corpora/profiles/dune/characters.tsv")).expect("roster");
     let index = index::build(&text, Some(&roster));
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let report = graph::build(&text, &index, &wordnet);
     let possess = report
         .events

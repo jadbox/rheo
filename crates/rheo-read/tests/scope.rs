@@ -46,7 +46,7 @@ fn any_and_all_fold_per_document() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let roster = roster();
     let built = vec![
         build("kill.txt", KILL, &roster, &wordnet),
@@ -96,7 +96,7 @@ fn empty_and_unindexed_scopes_are_unknown() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let roster = roster();
 
     let empty = ask_scope(
@@ -137,7 +137,7 @@ fn a_clean_negative_over_every_member_is_not_unknown() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let roster = roster();
     let built = vec![
         build("a.txt", POSSESS, &roster, &wordnet),
@@ -172,7 +172,7 @@ fn a_branch_folds_hypothetically_and_names_the_assumption() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let roster = roster();
     let built = vec![
         build("kill.txt", KILL, &roster, &wordnet),
@@ -229,7 +229,7 @@ fn a_scope_certificate_checks_structure_and_sources() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let roster = roster();
     let built = vec![
         build("kill.txt", KILL, &roster, &wordnet),

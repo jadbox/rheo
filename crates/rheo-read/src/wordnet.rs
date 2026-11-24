@@ -2,7 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// The default lexicon cache directory shared by test suites: temp-based, so a
+/// fresh boot re-parses once. Override with `RHEO_LEXICON_CACHE`.
+pub fn shared_cache_dir() -> PathBuf {
+    std::env::var_os("RHEO_LEXICON_CACHE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-lexicon"))
+}
 
 pub struct WordNet {
     /// Sorted lemma membership. Always present; the ask path needs only this.
@@ -121,6 +129,49 @@ fn hash(text: &Path) -> u64 {
     value
 }
 
+/// Whether a cache artifact is newer than every WordNet data file it derives
+/// from.
+fn fresh(path: &Path, dir: &Path) -> bool {
+    let Ok(artifact) = fs::metadata(path) else {
+        return false;
+    };
+    let Ok(written) = artifact.modified() else {
+        return false;
+    };
+    for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
+        if let Ok(metadata) = fs::metadata(dir.join(file))
+            && let Ok(modified) = metadata.modified()
+            && modified > written
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Write a cache artifact atomically (unique temp + rename) so a concurrent
+/// reader never sees a half-written file.
+fn write_atomic(path: &Path, body: &str) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp = path.with_file_name(format!(
+        ".{}.{}.{}.tmp",
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        std::process::id(),
+        sequence
+    ));
+    if fs::write(&temp, body).is_ok() {
+        if fs::rename(&temp, path).is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+    } else {
+        let _ = fs::remove_file(&temp);
+    }
+}
+
 impl WordNet {
     pub fn load(dir: &Path) -> Result<Self, String> {
         check_dir(dir)?;
@@ -226,6 +277,25 @@ impl WordNet {
         self.lemmas
             .binary_search_by(|probe| probe.as_str().cmp(word))
             .is_ok()
+    }
+
+    /// Load the full lexicon, caching the parsed maps in `cache` so separate
+    /// suites share one artifact. The lexicon directory is never written.
+    pub fn load_cached(dir: &Path, cache: Option<&Path>) -> Result<Self, String> {
+        let artifact = cache.map(|cache| cache.join(format!("wordnet-full-{:016x}.lex", hash(dir))));
+        if let Some(path) = &artifact
+            && let Some(wordnet) = Self::read_full(path, dir)
+        {
+            return Ok(wordnet);
+        }
+        let wordnet = Self::load(dir)?;
+        if let Some(path) = &artifact {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            write_atomic(path, &wordnet.write_full());
+        }
+        Ok(wordnet)
     }
 
     /// Load only what a query needs: lemma membership, exceptions, verb sets.
@@ -454,6 +524,64 @@ impl WordNet {
         out
     }
 
+    /// The full artifact: the ask sections plus synonyms and synsets.
+    /// Versioned separately so an old `wn-ask` file is never misread.
+    fn write_full(&self) -> String {
+        let mut out = format!(
+            "wn-full 1\n{}\t{}\t{}\nL\n",
+            self.noun_synsets, self.verb_synsets, self.lemma_count
+        );
+        for lemma in &self.lemmas {
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("E\n");
+        for (inflected, lemma) in &self.exceptions {
+            out.push_str(inflected);
+            out.push('\t');
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("V\n");
+        for lemma in &self.verb_lemmas {
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("F\n");
+        for form in &self.verb_forms {
+            out.push_str(form);
+            out.push('\n');
+        }
+        out.push_str("A\n");
+        for (lemma, antonyms) in &self.antonyms {
+            out.push_str(lemma);
+            for antonym in antonyms {
+                out.push('\t');
+                out.push_str(antonym);
+            }
+            out.push('\n');
+        }
+        out.push_str("S\n");
+        for (word, synonyms) in &self.synonyms {
+            out.push_str(word);
+            for synonym in synonyms {
+                out.push('\t');
+                out.push_str(synonym);
+            }
+            out.push('\n');
+        }
+        out.push_str("Y\n");
+        for (offset, words) in &self.synsets {
+            out.push_str(offset);
+            for word in words {
+                out.push('\t');
+                out.push_str(word);
+            }
+            out.push('\n');
+        }
+        out
+    }
+
     /// `None` when the artifact is stale or unreadable; the caller re-parses.
     fn read_ask(path: &Path, dir: &Path) -> Option<Self> {
         let artifact = fs::metadata(path).ok()?;
@@ -526,6 +654,102 @@ impl WordNet {
             lemmas,
             synonyms: BTreeMap::new(),
             synsets: BTreeMap::new(),
+            exceptions,
+            verb_lemmas,
+            verb_forms,
+            antonyms,
+            noun_synsets,
+            verb_synsets,
+        })
+    }
+
+    /// `None` when the full artifact is stale or unreadable; re-parse.
+    fn read_full(path: &Path, dir: &Path) -> Option<Self> {
+        if !fresh(path, dir) {
+            return None;
+        }
+        let input = fs::read_to_string(path).ok()?;
+        let mut lines = input.lines();
+        if lines.next()? != "wn-full 1" {
+            return None;
+        }
+        let counts: Vec<&str> = lines.next()?.split('\t').collect();
+        if counts.len() != 3 {
+            return None;
+        }
+        let noun_synsets = counts[0].parse().ok()?;
+        let verb_synsets = counts[1].parse().ok()?;
+        let lemma_count = counts[2].parse().ok()?;
+        if lines.next()? != "L" {
+            return None;
+        }
+        let mut lemmas = Vec::with_capacity(lemma_count);
+        for line in lines.by_ref() {
+            if line == "E" {
+                break;
+            }
+            lemmas.push(line.to_string());
+        }
+        let mut exceptions = BTreeMap::new();
+        for line in lines.by_ref() {
+            if line == "V" {
+                break;
+            }
+            let (inflected, lemma) = line.split_once('\t')?;
+            exceptions.insert(inflected.to_string(), lemma.to_string());
+        }
+        let mut verb_lemmas = BTreeSet::new();
+        for line in lines.by_ref() {
+            if line == "F" {
+                break;
+            }
+            verb_lemmas.insert(line.to_string());
+        }
+        let mut verb_forms = BTreeSet::new();
+        for line in lines.by_ref() {
+            if line == "A" {
+                break;
+            }
+            verb_forms.insert(line.to_string());
+        }
+        let mut antonyms = BTreeMap::new();
+        for line in lines.by_ref() {
+            if line == "S" {
+                break;
+            }
+            let mut fields = line.split('\t');
+            let lemma = fields.next()?;
+            antonyms
+                .entry(lemma.to_string())
+                .or_insert_with(BTreeSet::new)
+                .extend(fields.map(str::to_string));
+        }
+        let mut synonyms = BTreeMap::new();
+        for line in lines.by_ref() {
+            if line == "Y" {
+                break;
+            }
+            let mut fields = line.split('\t');
+            let word = fields.next()?;
+            synonyms
+                .entry(word.to_string())
+                .or_insert_with(BTreeSet::new)
+                .extend(fields.map(str::to_string));
+        }
+        let mut synsets = BTreeMap::new();
+        for line in lines {
+            let mut fields = line.split('\t');
+            let offset = fields.next()?;
+            synsets
+                .entry(offset.to_string())
+                .or_insert_with(BTreeSet::new)
+                .extend(fields.map(str::to_string));
+        }
+        Some(Self {
+            lemma_count: lemmas.len(),
+            lemmas,
+            synonyms,
+            synsets,
             exceptions,
             verb_lemmas,
             verb_forms,

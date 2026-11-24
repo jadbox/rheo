@@ -32,7 +32,7 @@ fn dune_role_gold_measures_binding() {
     let gold_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gold/dune-role-gold.tsv");
     let gold = load_gold(&gold_path).expect("role gold");
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let index = index::build_filtered(&text, None, Some(&wordnet));
     let graph = graph::build(&text, &index, &wordnet);
     let events: Vec<&EventRow> = graph.admitted().collect();

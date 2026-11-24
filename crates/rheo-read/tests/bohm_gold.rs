@@ -110,7 +110,7 @@ fn bohm_questions_are_exact_and_sound() {
     }
     let text = fs::read_to_string(&text_path).expect("bohm text");
     let flat_text = flat(&text);
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let roster_dir = std::env::temp_dir().join(format!("rheo-bohm-roster-{}", std::process::id()));
     let _ = fs::remove_dir_all(&roster_dir);
     fs::create_dir_all(&roster_dir).expect("roster dir");

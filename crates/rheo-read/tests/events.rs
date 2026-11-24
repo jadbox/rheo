@@ -48,7 +48,7 @@ fn event_gold_is_exact() {
             .join("\n")
     );
     let index = index::build_filtered(&text, Some(&roster), None);
-    let wordnet = WordNet::load(&wordnet_dir).expect("wordnet");
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet");
     let report = graph::build(&text, &index, &wordnet);
     let mut by_sentence: BTreeMap<&str, Vec<&graph::EventRow>> = BTreeMap::new();
     for event in &report.events {
