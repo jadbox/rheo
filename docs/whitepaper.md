@@ -412,10 +412,12 @@ a shell step refuses because the shell could change the file.
 
 Typed construction is a separate action capability: a small sentence grammar
 becomes `Goal`, a recursive solver becomes `Artifact`, and an HTML or Rust
-profile renders it. `in <file>` produces a previewed `WriteStep`; no
-destination produces a `ReportStep` labelled `constructed, not observed`. The
-service returns the artifact without writing to its host. This is not a general
-English parser; unknown tags and identifiers refuse.
+profile renders it. Sources may be literals, page ranges, or detected section
+titles; `make/create/develop/return/produce/build/generate` are one verb set.
+`in <file>` produces a previewed `WriteStep`; no destination produces a
+`ReportStep` labelled `constructed, not observed`. The service returns the
+artifact without writing to its host. This is not a general English parser;
+unknown tags, identifiers, and sources refuse.
 
 The LSP plugin provides symbols, signatures, docs, literal function location,
 rename/format, staged edits, API discovery through a scratch completion buffer,

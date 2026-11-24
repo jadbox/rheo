@@ -55,6 +55,8 @@ its authenticity is closed (`0084`): every answer row has a proof;
 - [x] `plugin-build` action before shell; `in <file>` writes, no destination
       reports `constructed, not observed`.
 - [x] `rheo_build` service tool returns the artifact without host writes.
+- [x] Source requests: pages and section titles; `make/create/develop/return/
+      produce/build/generate` verbs.
 - [x] 129 workspace suites; strict gate; clippy clean.
 
 **Falsifier:** a construct falls through to shell `printf`; a write escapes the

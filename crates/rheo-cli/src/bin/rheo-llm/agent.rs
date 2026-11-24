@@ -65,9 +65,22 @@ pub(crate) fn maybe_run_with_root(
         .canonicalize()
         .map_err(|error| format!("{}: {error}", root.display()))?;
 
-    let doc_text = match &request.document {
+    if request.document.is_none()
+        && let Some(path) = rheo_build::source_path(&request.prompt)
+    {
+        request.document = Some(path);
+    }
+    let document_path = request.document.as_deref().map(|path| {
+        let path = Path::new(path);
+        if path.is_absolute() || path.exists() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        }
+    });
+    let doc_text = match &document_path {
         Some(path) => Some(ask::load_document(
-            path,
+            &path.to_string_lossy(),
             request.cache_dir.as_deref(),
             request.refresh,
         )?),

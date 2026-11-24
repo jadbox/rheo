@@ -426,6 +426,36 @@ fn build_tool_returns_a_composed_artifact() {
 }
 
 #[test]
+fn build_tool_can_read_a_document_source() {
+    let service = Service::start("build-source");
+    wait_for_health(&service);
+    let root = service.state.parent().expect("root");
+    fs::write(
+        root.join("doc.txt"),
+        "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n",
+    )
+    .expect("doc");
+    let (status, build) = service.request(
+        "POST",
+        "/mcp",
+        Some(json!({
+            "jsonrpc":"2.0","id":41,"method":"tools/call",
+            "params":{"name":"rheo_build","arguments":{
+                "prompt":"produce a markdown file from pages 1-2 of doc.txt in notes.md"
+            }}
+        })),
+    );
+    assert_eq!(status, 200);
+    let text = build["result"]["content"][0]["text"].as_str().unwrap();
+    let text: Value = serde_json::from_str(text).unwrap();
+    let artifact = text["artifact"].as_str().unwrap();
+    assert!(artifact.contains("Alpha text"), "{artifact}");
+    assert!(artifact.contains("Beta text"), "{artifact}");
+    assert!(!artifact.contains("Gamma"), "{artifact}");
+    assert_eq!(text["destination"], "notes.md");
+}
+
+#[test]
 fn command_help_is_available_as_a_tool() {
     let service = Service::start("help");
     wait_for_health(&service);

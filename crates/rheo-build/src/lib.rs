@@ -12,12 +12,74 @@ pub enum Goal {
     HtmlList { ordered: bool, items: Vec<String> },
     HtmlElement { tag: String, children: Vec<String> },
     RustFunction { name: String, body: Box<Goal> },
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceSpec {
+    Literal,
+    Pages {
+        path: String,
+        first: usize,
+        last: usize,
+    },
+    Sections {
+        path: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    pub source: SourceSpec,
+    pub goal: Goal,
+    pub destination: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourcePage {
+    pub number: usize,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceSection {
+    pub title: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceData {
+    pub pages: Vec<SourcePage>,
+    pub sections: Vec<SourceSection>,
+}
+
+impl SourceData {
+    pub fn from_text(text: &str) -> Self {
+        let pages = rheo_read::reader::pages(text)
+            .into_iter()
+            .map(|page| SourcePage {
+                number: page.number,
+                text: page.text,
+            })
+            .collect();
+        let sections = rheo_read::structure::detect(text)
+            .into_iter()
+            .map(|scope| SourceSection {
+                title: scope.title,
+                start: scope.start,
+                end: scope.end,
+            })
+            .collect();
+        Self { pages, sections }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Artifact {
     Html(Html),
     Rust(Rust),
+    Text(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,43 +100,226 @@ pub struct Build {
     pub destination: Option<PathBuf>,
 }
 
+const VERBS: &[&str] = &[
+    "make", "create", "develop", "return", "produce", "build", "generate",
+];
+
 pub fn recognizes(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    lower.starts_with("make an html ")
-        || lower.starts_with("make a html ")
-        || lower.starts_with("create an html ")
-        || lower.starts_with("create a html ")
-        || lower.starts_with("return an html ")
-        || lower.starts_with("return a html ")
-        || lower.starts_with("build an html ")
-        || lower.starts_with("build a html ")
-        || lower.starts_with("make a rust function")
-        || lower.starts_with("create a rust function")
-        || lower.starts_with("build a rust function")
-        || lower.starts_with("return a rust function")
+    let artifact = VERBS.iter().any(|verb| {
+        lower.starts_with(&format!("{verb} an html "))
+            || lower.starts_with(&format!("{verb} a html "))
+            || lower.starts_with(&format!("{verb} a rust function"))
+    });
+    let source = VERBS
+        .iter()
+        .any(|verb| lower.starts_with(&format!("{verb} ")))
+        && (lower.contains(" from pages ")
+            || lower.contains(" from page ")
+            || lower.contains(" from the section titles ")
+            || lower.contains(" from section titles "));
+    artifact || source
 }
 
 pub fn parse(prompt: &str) -> Result<Option<Build>, String> {
+    let Some(request) = parse_request(prompt)? else {
+        return Ok(None);
+    };
+    if request.source != SourceSpec::Literal {
+        return Err("source construction requires a document loader".to_string());
+    }
+    let artifact = solve(request.goal)?;
+    Ok(Some(Build {
+        artifact,
+        destination: request.destination,
+    }))
+}
+
+pub fn parse_request(prompt: &str) -> Result<Option<Request>, String> {
     let text = prompt.trim().trim_end_matches(['.', '?']);
     if !recognizes(text) {
         return Ok(None);
     }
     let (body, destination) = split_destination(text);
-    let lower = body.to_ascii_lowercase();
-    let goal = if lower.starts_with("make a rust function")
-        || lower.starts_with("create a rust function")
-        || lower.starts_with("build a rust function")
-        || lower.starts_with("return a rust function")
-    {
-        parse_rust_function(&body)?
-    } else {
-        parse_html(&body)?
-    };
-    let artifact = solve(goal)?;
-    Ok(Some(Build {
-        artifact,
+    if let Some((source, prefix)) = parse_source(&body)? {
+        let goal = source_goal(prefix, &source)?;
+        return Ok(Some(Request {
+            source,
+            goal,
+            destination,
+        }));
+    }
+    Ok(Some(Request {
+        source: SourceSpec::Literal,
+        goal: parse_goal(&body)?,
         destination,
     }))
+}
+
+pub fn source_path(prompt: &str) -> Option<String> {
+    match parse_request(prompt).ok().flatten()?.source {
+        SourceSpec::Pages { path, .. } | SourceSpec::Sections { path } => Some(path),
+        SourceSpec::Literal => None,
+    }
+}
+
+fn parse_goal(body: &str) -> Result<Goal, String> {
+    let lower = body.to_ascii_lowercase();
+    if VERBS
+        .iter()
+        .any(|verb| lower.starts_with(&format!("{verb} a rust function")))
+    {
+        parse_rust_function(body)
+    } else {
+        parse_html(body)
+    }
+}
+
+fn parse_source(body: &str) -> Result<Option<(SourceSpec, &str)>, String> {
+    let lower = body.to_ascii_lowercase();
+    let Some(index) = lower.find(" from ") else {
+        return Ok(None);
+    };
+    let prefix = body[..index].trim();
+    let source = body[index + " from ".len()..].trim();
+    let source_lower = source.to_ascii_lowercase();
+    let source = source_lower
+        .strip_prefix("the ")
+        .map(|_| &source["the ".len()..])
+        .unwrap_or(source);
+    let source = source.trim();
+
+    if let Some(rest) = strip_prefixes(source, &["pages ", "page "]) {
+        let (range, path) = rest
+            .split_once(" of ")
+            .ok_or_else(|| "expected `pages A-B of <document>`".to_string())?;
+        let (first, last) = parse_range(range)?;
+        let path = path.trim().trim_matches('"');
+        if path.is_empty() {
+            return Err("the page source needs a document path".to_string());
+        }
+        return Ok(Some((
+            SourceSpec::Pages {
+                path: path.to_string(),
+                first,
+                last,
+            },
+            prefix,
+        )));
+    }
+    for cue in ["section titles of ", "sections of "] {
+        if let Some(path) = source.strip_prefix(cue) {
+            let path = path.trim().trim_matches('"');
+            if path.is_empty() {
+                return Err("the section source needs a document path".to_string());
+            }
+            return Ok(Some((
+                SourceSpec::Sections {
+                    path: path.to_string(),
+                },
+                prefix,
+            )));
+        }
+    }
+    Ok(None)
+}
+
+fn parse_range(range: &str) -> Result<(usize, usize), String> {
+    let range = range.replace(['–', '—'], "-");
+    let normalized = range.to_ascii_lowercase().replace(" to ", "-");
+    let (first, last) = if let Some((first, last)) = normalized.split_once('-') {
+        (first.trim(), last.trim())
+    } else if let Some((first, last)) = normalized.split_once("..") {
+        (first.trim(), last.trim())
+    } else {
+        (normalized.trim(), normalized.trim())
+    };
+    let first = first
+        .parse()
+        .map_err(|_| format!("`{range}` is not a page range"))?;
+    let last = last
+        .parse()
+        .map_err(|_| format!("`{range}` is not a page range"))?;
+    if first == 0 || last < first {
+        return Err(format!("`{range}` is not a page range"));
+    }
+    Ok((first, last))
+}
+
+fn source_goal(prefix: &str, source: &SourceSpec) -> Result<Goal, String> {
+    let lower = prefix.to_ascii_lowercase();
+    if lower.contains("html list") || lower.contains("bulleted list") {
+        return Ok(Goal::HtmlList {
+            ordered: false,
+            items: Vec::new(),
+        });
+    }
+    if lower.contains("markdown")
+        || lower.contains("text")
+        || lower.contains("file")
+        || matches!(source, SourceSpec::Pages { .. })
+    {
+        return Ok(Goal::Text);
+    }
+    Err("expected `make a markdown file` or `make an html list`".to_string())
+}
+
+pub fn solve_request(request: Request, source: &SourceData) -> Result<Build, String> {
+    let artifact = match &request.source {
+        SourceSpec::Literal => solve(request.goal)?,
+        SourceSpec::Pages { first, last, .. } => {
+            let pages: Vec<&SourcePage> = source
+                .pages
+                .iter()
+                .filter(|page| page.number >= *first && page.number <= *last)
+                .collect();
+            if pages.is_empty() {
+                return Err(format!("no pages {first}-{last} in the source"));
+            }
+            match request.goal {
+                Goal::Text => Artifact::Text(
+                    pages
+                        .iter()
+                        .map(|page| page.text.trim())
+                        .collect::<Vec<_>>()
+                        .join("\n\n"),
+                ),
+                Goal::HtmlList { ordered, .. } => Artifact::Html(Html::List {
+                    ordered,
+                    items: pages
+                        .iter()
+                        .map(|page| {
+                            page.text
+                                .lines()
+                                .map(str::trim)
+                                .find(|line| !line.is_empty())
+                                .unwrap_or("")
+                                .to_string()
+                        })
+                        .collect(),
+                }),
+                _ => return Err("a page source supports text or an html list".to_string()),
+            }
+        }
+        SourceSpec::Sections { .. } => {
+            let titles: Vec<String> = source.sections.iter().map(|s| s.title.clone()).collect();
+            if titles.is_empty() {
+                return Err("the document has no detected sections".to_string());
+            }
+            match request.goal {
+                Goal::Text => Artifact::Text(titles.join("\n")),
+                Goal::HtmlList { ordered, .. } => Artifact::Html(Html::List {
+                    ordered,
+                    items: titles,
+                }),
+                _ => return Err("a section source supports text or an html list".to_string()),
+            }
+        }
+    };
+    Ok(Build {
+        artifact,
+        destination: request.destination,
+    })
 }
 
 pub fn solve(goal: Goal) -> Result<Artifact, String> {
@@ -86,6 +331,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
             }
             Ok(Artifact::Html(Html::Element { tag, children }))
         }
+        Goal::Text => Ok(Artifact::Text(String::new())),
         Goal::RustFunction { name, body } => {
             if !valid_ident(&name) {
                 return Err(format!("`{name}` is not a valid Rust function name"));
@@ -94,6 +340,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
             let text = match &body {
                 Artifact::Html(html) => render_html(html)?,
                 Artifact::Rust(rust) => render_rust(rust)?,
+                Artifact::Text(text) => text.clone(),
             };
             Ok(Artifact::Rust(Rust::Function {
                 name,
@@ -107,6 +354,7 @@ pub fn render(artifact: &Artifact) -> Result<String, String> {
     match artifact {
         Artifact::Html(html) => render_html(html),
         Artifact::Rust(rust) => render_rust(rust),
+        Artifact::Text(text) => Ok(text.clone()),
     }
 }
 
@@ -152,10 +400,16 @@ fn parse_html(text: &str) -> Result<Goal, String> {
             "make a html ",
             "create an html ",
             "create a html ",
+            "develop an html ",
+            "develop a html ",
             "return an html ",
             "return a html ",
+            "produce an html ",
+            "produce a html ",
             "build an html ",
             "build a html ",
+            "generate an html ",
+            "generate a html ",
         ],
     )
     .ok_or_else(|| "expected `make an html ...`".to_string())?;
@@ -205,8 +459,11 @@ fn parse_rust_function(text: &str) -> Result<Goal, String> {
         &[
             "make a rust function",
             "create a rust function",
-            "build a rust function",
+            "develop a rust function",
             "return a rust function",
+            "produce a rust function",
+            "build a rust function",
+            "generate a rust function",
         ],
     )
     .ok_or_else(|| "expected `make a rust function`".to_string())?;
@@ -507,6 +764,67 @@ mod tests {
         assert!(rendered.contains("fn list_html() -> String"));
         assert!(rendered.contains("<ul>"));
         assert!(rendered.contains("<li>cat</li>"));
+    }
+
+    #[test]
+    fn parses_page_and_section_sources() {
+        let request =
+            parse_request("make a markdown file from pages 14–26 of book.pdf in notes.md")
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            request.source,
+            SourceSpec::Pages {
+                path: "book.pdf".to_string(),
+                first: 14,
+                last: 26
+            }
+        );
+        assert_eq!(request.goal, Goal::Text);
+        assert_eq!(request.destination, Some(PathBuf::from("notes.md")));
+
+        let request =
+            parse_request("make an html list from the section titles of book.pdf in outline.html")
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            request.source,
+            SourceSpec::Sections {
+                path: "book.pdf".to_string()
+            }
+        );
+        assert_eq!(
+            request.goal,
+            Goal::HtmlList {
+                ordered: false,
+                items: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn solves_source_requests() {
+        let data = SourceData::from_text(
+            "=== page 1 ===\nFirst page.\n\u{c}=== page 2 ===\nSecond page.\n",
+        );
+        let request = parse_request("make a markdown file from pages 1-2 of book.txt")
+            .unwrap()
+            .unwrap();
+        let build = solve_request(request, &data).unwrap();
+        let rendered = render(&build.artifact).unwrap();
+        assert!(rendered.contains("First page"), "{rendered}");
+        assert!(rendered.contains("Second page"), "{rendered}");
+    }
+
+    #[test]
+    fn accepts_the_common_verbs() {
+        for verb in [
+            "make", "create", "develop", "return", "produce", "build", "generate",
+        ] {
+            let prompt = format!("{verb} an html list with items a, b");
+            let build = parse(&prompt).unwrap().unwrap();
+            assert!(matches!(build.artifact, Artifact::Html(Html::List { .. })));
+        }
     }
 
     #[test]

@@ -1201,9 +1201,19 @@ impl Server {
                     .get("prompt")
                     .and_then(Value::as_str)
                     .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
-                let build = rheo_build::parse(prompt)
+                let request = rheo_build::parse_request(prompt)
                     .map_err(|error| (-32603, error))?
                     .ok_or_else(|| (-32602, "not a construction request".to_string()))?;
+                let data = match &request.source {
+                    rheo_build::SourceSpec::Literal => rheo_build::SourceData::default(),
+                    rheo_build::SourceSpec::Pages { path, .. }
+                    | rheo_build::SourceSpec::Sections { path } => {
+                        let document = self.host.document(path).map_err(|error| (-32603, error))?;
+                        rheo_build::SourceData::from_text(&document.text)
+                    }
+                };
+                let build =
+                    rheo_build::solve_request(request, &data).map_err(|error| (-32603, error))?;
                 let rendered =
                     rheo_build::render(&build.artifact).map_err(|error| (-32603, error))?;
                 Ok(json!({

@@ -7,3 +7,4 @@ license = "MIT OR Apache-2.0"
 description = "Typed construction pipeline for composed artifacts."
 
 [dependencies]
+rheo-read = { path = "../rheo-read" }

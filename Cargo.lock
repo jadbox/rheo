@@ -437,6 +437,9 @@ dependencies = [
 [[package]]
 name = "rheo-build"
 version = "0.1.0"
+dependencies = [
+ "rheo-read",
+]
 
 [[package]]
 name = "rheo-cli"

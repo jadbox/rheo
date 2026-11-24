@@ -80,5 +80,48 @@ fn builds_lists_and_nested_rust_artifacts() {
     assert!(source.contains("fn list_html() -> String"), "{source}");
     assert!(source.contains("<li>dog</li>"), "{source}");
 
+    let source = "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n\u{c}=== page 3 ===\nGamma text.\n";
+    fs::write(dir.join("doc.txt"), source).expect("doc");
+    let page_build = Command::new(binary())
+        .args([
+            "-p",
+            "produce a markdown file from pages 1-2 of doc.txt in notes.md",
+            "--root",
+        ])
+        .arg(&dir)
+        .args(["--yes", "--no-verify"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("page build");
+    assert!(
+        page_build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&page_build.stderr)
+    );
+    let notes = fs::read_to_string(dir.join("notes.md")).expect("notes");
+    assert!(notes.contains("Alpha text"), "{notes}");
+    assert!(notes.contains("Beta text"), "{notes}");
+    assert!(!notes.contains("Gamma text"), "{notes}");
+
+    let section_build = Command::new(binary())
+        .args([
+            "-p",
+            "develop an html list from the section titles of doc.txt in outline.html",
+            "--root",
+        ])
+        .arg(&dir)
+        .args(["--yes", "--no-verify"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("section build");
+    assert!(
+        section_build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&section_build.stderr)
+    );
+    let outline = fs::read_to_string(dir.join("outline.html")).expect("outline");
+    assert!(outline.contains("Chapter 1 First"), "{outline}");
+    assert!(outline.contains("<li>Chapter 2 Second</li>"), "{outline}");
+
     let _ = fs::remove_dir_all(&dir);
 }

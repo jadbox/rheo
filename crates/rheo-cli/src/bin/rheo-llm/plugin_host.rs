@@ -457,21 +457,43 @@ impl ActionPlugin for BuildPlugin {
         rheo_build::recognizes(prompt)
     }
 
-    fn planner<'a>(&'a self, _ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
-        Box::new(BuildPlanner)
+    fn planner<'a>(&'a self, ctx: &'a ActionContext<'a>) -> Box<dyn ClausePlanner + 'a> {
+        Box::new(BuildPlanner { ctx })
     }
 }
 
-struct BuildPlanner;
+struct BuildPlanner<'a> {
+    ctx: &'a ActionContext<'a>,
+}
 
-impl ClausePlanner for BuildPlanner {
+impl ClausePlanner for BuildPlanner<'_> {
     fn plan(&mut self, clause: &str) -> Claim {
         if !rheo_build::recognizes(clause) {
             return Claim::NotMine;
         }
-        let build = match rheo_build::parse(clause) {
-            Ok(Some(build)) => build,
+        let request = match rheo_build::parse_request(clause) {
+            Ok(Some(request)) => request,
             Ok(None) => return Claim::NotMine,
+            Err(error) => return Claim::Refuse(error),
+        };
+        let data = if request.source == rheo_build::SourceSpec::Literal {
+            rheo_build::SourceData::default()
+        } else {
+            if self.ctx.pages.is_empty() {
+                return Claim::Refuse(
+                    "the source document was not loaded; name it in the prompt".to_string(),
+                );
+            }
+            let text = self
+                .ctx
+                .pages
+                .iter()
+                .map(|page| format!("\u{c}=== page {} ===\n{}", page.number, page.text))
+                .collect::<String>();
+            rheo_build::SourceData::from_text(&text)
+        };
+        let build = match rheo_build::solve_request(request, &data) {
+            Ok(build) => build,
             Err(error) => return Claim::Refuse(error),
         };
         let rendered = match rheo_build::render(&build.artifact) {

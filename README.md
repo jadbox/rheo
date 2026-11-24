@@ -381,6 +381,8 @@ For several rows it summarises `answer: 6 explicit deaths` and up to six
 ./rheo -p "make an html list with items cat, dog, fish"
 ./rheo -p "make an html list with items cat, dog, fish in list.html" --yes
 ./rheo -p "make a rust function named list_html that returns a string that contains an html list with items cat, dog in src/lib.rs"
+./rheo -p "produce a markdown file from pages 14-26 of book.pdf in notes.md"
+./rheo -p "develop an html list from the section titles of book.pdf in outline.html"
 ```
 
 The service exposes OpenAI chat/tool calling and MCP `tools/list`,

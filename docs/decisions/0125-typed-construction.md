@@ -39,18 +39,23 @@ make an html ul with children A, B, C [in nav.html]
 make a rust function named list_html that returns a string that contains
   an html list with items cat, dog [in src/lib.rs]
 return an html list with items cat, dog, fish
+
+make a markdown file from pages 14–26 of book.pdf in notes.md
+make an html list from the section titles of book.pdf in outline.html
 ```
 
-The grammar is a construction grammar, not general English. Unknown shape or
-tag refuses.
+The same artifact grammar accepts `make`, `create`, `develop`, `return`,
+`produce`, `build`, and `generate`. Source requests use `from pages A–B of
+<document>` or `from the section titles of <document>`. The grammar is a
+construction grammar, not general English. Unknown shape or tag refuses.
 
 ## Measurement
 
 | check | result |
 |---|---|
-| `rheo_build` unit tests | list, bullet points, nested Rust function, unknown tag |
+| `rheo_build` unit tests | list, bullet points, nested Rust function, source pages/sections, verbs, unknown tag |
 | `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write |
-| `rheo-serve` `rheo_build` tool | composed artifact, no write |
+| `rheo-serve` `rheo_build` tool | composed artifact, source pages, no write |
 | `cargo test --workspace` | 129 suites, 0 failures |
 | strict gate | exit 0 |
 | clippy | clean |
