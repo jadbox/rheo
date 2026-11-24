@@ -196,3 +196,36 @@ fn builds_lists_and_nested_rust_artifacts() {
     let _ = fs::remove_file(&outside_target);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn overwrite_preview_shows_removed_lines() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("build-overwrite-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("overwrite root");
+    fs::write(dir.join("page.html"), "<p>old</p>\n").expect("old page");
+
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "make an html list with items cat in page.html",
+            "--yes",
+            "--no-verify",
+            "--root",
+        ])
+        .arg(&dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("overwrite build");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("--- a/page.html"), "{stdout}");
+    assert!(stdout.contains("- <p>old</p>"), "{stdout}");
+    assert!(stdout.contains("+ <ul>"), "{stdout}");
+    let page = fs::read_to_string(dir.join("page.html")).expect("page");
+    assert!(page.contains("<ul>"), "{page}");
+    assert!(!page.contains("<p>old</p>"), "{page}");
+    let _ = fs::remove_dir_all(&dir);
+}

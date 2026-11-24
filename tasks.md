@@ -63,6 +63,9 @@ its authenticity is closed (`0084`): every answer row has a proof;
 - [x] Markdown target: list, table, heading; source section titles compose.
 - [x] LSP move: `move the function <name> from <file> to <file>`; remove+create
       coalesce into one verified batch.
+- [x] Overwrite preview is a unified diff; >1 MiB is named, not loaded.
+- [x] Rust wrapper nests any target; source cues include chapter/headings.
+- [x] Phrasing diagnostic: 15/30; next widening is a lexicon, not a parser.
 - [x] 130 workspace suites; strict gate; clippy clean.
 
 **Falsifier:** a construct falls through to shell `printf`; a write escapes the

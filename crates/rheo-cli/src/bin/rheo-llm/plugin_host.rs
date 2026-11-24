@@ -503,6 +503,7 @@ impl ClausePlanner for BuildPlanner<'_> {
         let step: Box<dyn StepKind> = match build.destination {
             Some(path) => {
                 let title = format!("build {}", path.display());
+                let previous = previous_content(self.ctx.root, &path);
                 Box::new(plugin_api::WriteStep {
                     title,
                     needs_verification: matches!(build.artifact, rheo_build::Artifact::Rust(_)),
@@ -512,6 +513,7 @@ impl ClausePlanner for BuildPlanner<'_> {
                     } else {
                         format!("{rendered}\n")
                     },
+                    previous,
                 })
             }
             None => {
@@ -593,6 +595,33 @@ impl ClausePlanner for LspPlanner<'_> {
             session.shutdown();
         }
     }
+}
+
+const MAX_PREVIOUS: u64 = 1 << 20;
+
+/// Read the destination for an overwrite preview. A path outside the root is
+/// not read: the write step will refuse it anyway, and the preview must not
+/// leak content.
+fn previous_content(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Option<plugin_api::Previous> {
+    let candidate = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    };
+    let canonical = candidate.canonicalize().ok()?;
+    if !canonical.starts_with(root) {
+        return None;
+    }
+    let metadata = std::fs::metadata(&canonical).ok()?;
+    if metadata.len() > MAX_PREVIOUS {
+        return Some(plugin_api::Previous::TooLarge(metadata.len()));
+    }
+    std::fs::read_to_string(&canonical)
+        .ok()
+        .map(plugin_api::Previous::Text)
 }
 
 /// Strip a leading shell context and how-to framing so an imperative action can

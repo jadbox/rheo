@@ -240,7 +240,14 @@ fn parse_source(body: &str) -> Result<Option<(SourceSpec, &str)>, String> {
             prefix,
         )));
     }
-    for cue in ["section titles of ", "sections of "] {
+    for cue in [
+        "section titles of ",
+        "section headings of ",
+        "sections of ",
+        "chapter titles of ",
+        "chapter headings of ",
+        "headings of ",
+    ] {
         if let Some(path) = source.strip_prefix(cue) {
             let path = path.trim().trim_matches('"');
             if path.is_empty() {
@@ -680,14 +687,13 @@ fn parse_rust_function(body: &str) -> Result<Goal, String> {
         })
         .ok_or_else(|| "expected `that returns a string that contains ...`".to_string())?;
     let inner = inner.trim();
-    let inner = inner.strip_prefix("an ").unwrap_or(inner);
-    let inner = inner.strip_prefix("a ").unwrap_or(inner);
-    let body = if inner.to_ascii_lowercase().starts_with("html ") {
-        &inner["html ".len()..]
+    let lower = inner.to_ascii_lowercase();
+    let raw = if lower.starts_with("html ") || lower.starts_with("markdown ") {
+        format!("a {inner}")
     } else {
-        inner
+        inner.to_string()
     };
-    let goal = parse_html(body)?;
+    let goal = parse_goal(&format!("make {raw}"))?;
     Ok(Goal::RustFunction {
         name,
         body: Box::new(goal),

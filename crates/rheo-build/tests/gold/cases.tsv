@@ -30,3 +30,5 @@ md_pipe	make a markdown table with headers A, B and rows 'x|y', z	md_pipe.txt	-
 md_source_sections	make a markdown list from the section titles of source.txt	md_sections.txt	source.txt
 md_refuse_row	make a markdown table with headers A, B and rows x	!refuse:a table row has 1 cells; expected 2	-
 md_refuse_rows	make a markdown table with headers A, B	!refuse:expected `headers A, B and rows x, y | z, w`	-
+md_chapters	make a markdown list from the chapter titles of source.txt	md_sections.txt	source.txt
+rust_markdown	make a rust function named list_md that returns a string that contains a markdown list with items cat, dog	rust_md.txt	-

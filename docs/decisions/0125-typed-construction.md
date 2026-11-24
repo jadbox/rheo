@@ -26,7 +26,9 @@ validation.
    returns a `ReportStep`. A literal `create ... with the text ...` remains the
    shell escape hatch.
 5. **No silent file.** No destination means no write. A write is previewed and
-   approved; the path is confined to the workspace root.
+   approved; the path is confined to the workspace root. An overwrite preview is
+   a unified diff (`--- a/`, `+++ b/`, `@@`, `-`, `+`, context) so the removed
+   lines are visible; a file over 1 MiB is named by size instead of loaded.
 6. **Constructed is not observed.** A report says `constructed, not observed`.
    Generated markup is not a source fact; a model proposer is not involved.
 7. **The service returns artifacts, not host writes.** `rheo_build` returns the
@@ -46,6 +48,8 @@ return an html list with items cat, dog, fish
 make a markdown list with items cat, dog [in list.md]
 make a markdown table with headers Name, Age and rows Alice, 30 | Bob, 25
 make a markdown heading level 3 Trailer
+make a rust function named list_md that returns a string that contains
+  a markdown list with items cat, dog
 
 make a markdown file from pages 14–26 of book.pdf in notes.md
 make an html list from the section titles of book.pdf in outline.html
@@ -62,9 +66,9 @@ construction grammar, not general English. Unknown shape or tag refuses.
 | check | result |
 |---|---|
 | `rheo_build` unit tests | list, bullet points, Markdown list/table/heading, nested Rust function, source pages/sections, verbs, unknown tag |
-| `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write |
+| `rheo-cli/tests/build.rs` | report, HTML write, nested Rust write, overwrite diff preview |
 | `rheo-serve` `rheo_build` tool | composed artifact, source pages, no write |
-| construction gold | 32 exact cases: artifact bytes or refusal |
+| construction gold | 34 exact cases: artifact bytes or refusal |
 | `cargo test --workspace` | 130 suites, 0 failures |
 | strict gate | exit 0 |
 | clippy | clean |
@@ -72,6 +76,8 @@ construction grammar, not general English. Unknown shape or tag refuses.
 ## Boundaries
 
 - HTML, Markdown, and Rust profiles; JSON is next.
+- The phrasing diagnostic (`cargo run -p rheo-build --example phrasing`) is
+  15/30 on ordinary sentences; widening is a lexicon, not a parser.
 - The sentence grammar is deliberately small; a model proposer into the same
   `Goal` is the next step for broader phrasing, behind the same solver and
   validation.

@@ -1,0 +1,3 @@
+fn list_md() -> String {
+    String::from("- cat\n- dog")
+}
