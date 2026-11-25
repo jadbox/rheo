@@ -502,6 +502,64 @@ enum Shape {
     Intersection,
 }
 
+/// The subject a wh-question asks about, when the grammar names one.
+pub fn question_term(question: &str) -> Option<String> {
+    let lower = question
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .trim()
+        .to_ascii_lowercase();
+    if lower.starts_with("what is ") || lower.starts_with("what are ") {
+        let term = definition_term(&lower);
+        return (!term.is_empty()).then_some(term);
+    }
+    for prefix in [
+        "who is ",
+        "who was ",
+        "who are ",
+        "who were ",
+        "what about ",
+        "tell me about ",
+    ] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let term = rest
+                .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+                .trim();
+            let term = ["a ", "an ", "the "]
+                .iter()
+                .find_map(|article| term.strip_prefix(article))
+                .unwrap_or(term);
+            if !term.is_empty() {
+                return Some(term.to_string());
+            }
+        }
+    }
+    if let Some(index) = lower.find(" say about ") {
+        let term = lower[index + " say about ".len()..].trim();
+        if !term.is_empty() {
+            return Some(term.to_string());
+        }
+    }
+    None
+}
+
+/// Whether the question is a yes/no question. A scope must not prefix a
+/// definition, entity, or passage answer with `yes:`.
+pub fn is_yes_no_question(question: &str) -> bool {
+    let lower = question.trim().to_lowercase();
+    matches!(classify(&lower, &tokenize(&lower)), Shape::YesNo)
+}
+
+/// Whether the question asks for a term, description, or procedure rather than
+/// a truth value. These answers lead with the term and its first passage.
+pub fn is_term_question(question: &str) -> bool {
+    let lower = question.trim().to_lowercase();
+    matches!(
+        classify(&lower, &tokenize(&lower)),
+        Shape::Definition | Shape::About | Shape::HowTo
+    )
+}
+
 /// The last interrogative sentence of a multi-sentence prompt. A single
 /// sentence, or a prompt with no interrogative, keeps its whole text.
 fn last_interrogative(question: &str) -> Option<&str> {
@@ -2173,6 +2231,24 @@ fn definition_term(question: &str) -> String {
         .iter()
         .find_map(|article| term.strip_prefix(article))
         .unwrap_or(term);
+    // `what are the qualities of X?` asks about X, not about the phrase
+    // `qualities of X`. The cue is grammar, not a domain term.
+    const PROPERTY_CUES: &[&str] = &[
+        "qualities of ",
+        "properties of ",
+        "characteristics of ",
+        "features of ",
+        "attributes of ",
+        "traits of ",
+    ];
+    let term = PROPERTY_CUES
+        .iter()
+        .find_map(|cue| term.strip_prefix(cue))
+        .unwrap_or(term);
+    let term = ["a ", "an ", "the "]
+        .iter()
+        .find_map(|article| term.strip_prefix(article))
+        .unwrap_or(term);
     term.to_string()
 }
 
@@ -3360,6 +3436,22 @@ mod tests {
         assert_eq!(
             Reply::unknown("q", "no attested kill event").to_string(),
             "unknown: no attested kill event\n"
+        );
+    }
+
+    #[test]
+    fn a_property_question_names_its_subject_and_is_not_yes_no() {
+        assert!(!is_yes_no_question("What are the qualities of a mouse?"));
+        assert!(is_term_question("What are the qualities of a mouse?"));
+        assert!(!is_term_question("Who killed Agarves?"));
+        assert_eq!(
+            question_term("What are the qualities of a mouse?"),
+            Some("mouse".to_string())
+        );
+        assert!(is_yes_no_question("Did Stilgar kill Agarves?"));
+        assert_eq!(
+            question_term("Tell me about the Baron"),
+            Some("baron".to_string())
         );
     }
 

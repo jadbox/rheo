@@ -108,15 +108,12 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         edits: vec![edit],
         previews: Vec::new(),
     }];
-    if let Some(success) = try_candidate(
-        &root,
-        &request,
-        &session,
-        "attested repair",
-        "insert `_ = r.ParseForm()`",
-        &edits,
-        1,
-    )? {
+    let candidate = Candidate {
+        source: "attested repair",
+        title: "insert `_ = r.ParseForm()`".to_string(),
+        edits,
+    };
+    if let Some(success) = try_candidate(&root, &request, &session, &candidate, 1)? {
         return finish_repair(&request, &root, &session, &success, &first);
     }
 
@@ -485,15 +482,14 @@ fn try_lsp_repair(
             }
             for action in actions.into_iter().take(4) {
                 attempts += 1;
-                if let Some(mut success) = try_candidate(
-                    root,
-                    request,
-                    session,
-                    "LSP code action",
-                    &action.title,
-                    &action.edits,
-                    attempts,
-                )? {
+                let candidate = Candidate {
+                    source: "LSP code action",
+                    title: action.title,
+                    edits: action.edits,
+                };
+                if let Some(mut success) =
+                    try_candidate(root, request, session, &candidate, attempts)?
+                {
                     success.file = file.clone();
                     success.line = range.start.line as usize;
                     return Ok(Some(success));
@@ -501,15 +497,14 @@ fn try_lsp_repair(
             }
             for (title, edits) in auto_imports(&mut lsp, &file, diagnostic, range) {
                 attempts += 1;
-                if let Some(mut success) = try_candidate(
-                    root,
-                    request,
-                    session,
-                    "LSP auto-import",
-                    &title,
-                    &edits,
-                    attempts,
-                )? {
+                let candidate = Candidate {
+                    source: "LSP auto-import",
+                    title,
+                    edits,
+                };
+                if let Some(mut success) =
+                    try_candidate(root, request, session, &candidate, attempts)?
+                {
                     success.file = file.clone();
                     success.line = range.start.line as usize;
                     return Ok(Some(success));
@@ -615,19 +610,30 @@ fn missing_crate(output: &str) -> Option<String> {
     None
 }
 
+/// One candidate repair: a source, a title, and the exact edits. The source
+/// loop applies it, runs the reproduction, and keeps the ledger; no stage
+/// owns a private apply/verify path.
+struct Candidate {
+    source: &'static str,
+    title: String,
+    edits: Vec<plugin_api::FileEdit>,
+}
+
 fn try_candidate(
     root: &Path,
     request: &Request,
     session: &str,
-    source: &str,
-    title: &str,
-    edits: &[plugin_api::FileEdit],
+    candidate: &Candidate,
     attempts: usize,
 ) -> Result<Option<RepairSuccess>, String> {
-    if edits.is_empty() {
+    if candidate.edits.is_empty() {
         return Ok(None);
     }
-    let paths: BTreeSet<PathBuf> = edits.iter().map(|edit| edit.path.clone()).collect();
+    let paths: BTreeSet<PathBuf> = candidate
+        .edits
+        .iter()
+        .map(|edit| edit.path.clone())
+        .collect();
     let originals = read_originals(root, &paths);
     let plan_id = crate::undo::plan_id();
     let mut backup = crate::undo::Backup::capture(
@@ -637,10 +643,11 @@ fn try_candidate(
         &paths.iter().cloned().collect::<Vec<_>>(),
         false,
     )?;
-    let edit_digest = crate::repair_ledger::digest_edits(source, title, edits);
+    let edit_digest =
+        crate::repair_ledger::digest_edits(candidate.source, &candidate.title, &candidate.edits);
     let step = plugin_api::EditStep {
-        title: title.to_string(),
-        files: edits.to_vec(),
+        title: candidate.title.clone(),
+        files: candidate.edits.clone(),
         basis: None,
     };
     if plugin_api::apply(root, &step).is_err() {
@@ -656,11 +663,11 @@ fn try_candidate(
     }
     backup.finish(root)?;
     let green_digest = crate::repair_ledger::digest_output(&output);
-    let first = edits.first();
+    let first = candidate.edits.first();
     Ok(Some(RepairSuccess {
         plan_id,
-        source: source.to_string(),
-        action: title.to_string(),
+        source: candidate.source.to_string(),
+        action: candidate.title.clone(),
         attempts,
         file: first.map(|edit| edit.path.clone()).unwrap_or_default(),
         line: first
@@ -772,15 +779,12 @@ fn try_rust_suggestions(
             })
             .collect::<Vec<_>>();
         attempts += 1;
-        if let Some(success) = try_candidate(
-            root,
-            request,
-            session,
-            "compiler suggestion",
-            &title,
-            &edits,
-            attempts,
-        )? {
+        let candidate = Candidate {
+            source: "compiler suggestion",
+            title,
+            edits,
+        };
+        if let Some(success) = try_candidate(root, request, session, &candidate, attempts)? {
             return Ok(Some(success));
         }
     }
@@ -817,15 +821,12 @@ fn try_sarif(
 ) -> Result<Option<RepairSuccess>, String> {
     for (index, candidate) in crate::sarif::candidates(root, log).into_iter().enumerate() {
         let attempts = index + 1;
-        if let Some(success) = try_candidate(
-            root,
-            request,
-            session,
-            "SARIF fix",
-            &candidate.title,
-            &candidate.edits,
-            attempts,
-        )? {
+        let candidate = Candidate {
+            source: "SARIF fix",
+            title: candidate.title,
+            edits: candidate.edits,
+        };
+        if let Some(success) = try_candidate(root, request, session, &candidate, attempts)? {
             return Ok(Some(success));
         }
     }

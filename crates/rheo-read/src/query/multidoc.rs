@@ -126,6 +126,11 @@ pub struct ScopeReply {
     pub scope: String,
     pub members: Vec<ScopeMember>,
     pub verdict: ScopeVerdict,
+    /// The first positive answer's shape (`definition`, `passage`, `mention`,
+    /// `witness`), when there is one.
+    pub answer_kind: Option<&'static str>,
+    /// The first positive answer's term, when it names one.
+    pub answer_term: Option<String>,
     /// The branch assumption, when the fold is over a counterfactual.
     pub assumption: Option<String>,
 }
@@ -143,6 +148,11 @@ impl ScopeReply {
 
     pub fn status(&self) -> &'static str {
         match &self.verdict {
+            ScopeVerdict::Exists { witnesses }
+                if witnesses.is_empty() && super::is_term_question(&self.question) =>
+            {
+                "unknown"
+            }
             ScopeVerdict::Exists { .. } | ScopeVerdict::Forall { .. } => "answer",
             ScopeVerdict::Unknown { .. } => "unknown",
         }
@@ -478,6 +488,55 @@ impl fmt::Display for ScopeReply {
             writeln!(formatter, "hypothetical: {assumption}")?;
         }
         match &self.verdict {
+            ScopeVerdict::Exists { witnesses }
+                if super::is_term_question(&self.question) && witnesses.is_empty() =>
+            {
+                writeln!(
+                    formatter,
+                    "unknown: no cited passage in any of {total} documents (coverage {indexed}/{total})"
+                )
+            }
+            ScopeVerdict::Exists { witnesses } if super::is_term_question(&self.question) => {
+                let term = self
+                    .answer_term
+                    .clone()
+                    .or_else(|| super::question_term(&self.question));
+                let kind = self.answer_kind.unwrap_or("passage");
+                let first = witnesses.first().expect("non-empty witnesses");
+                match term {
+                    Some(term) => writeln!(
+                        formatter,
+                        "{term} — {kind}: {} — {} p{} [{}]",
+                        first.sentence,
+                        first.document,
+                        first.page,
+                        first.tier.label()
+                    )?,
+                    None => writeln!(
+                        formatter,
+                        "{kind}: {} — {} p{} [{}]",
+                        first.sentence,
+                        first.document,
+                        first.page,
+                        first.tier.label()
+                    )?,
+                }
+                for witness in witnesses.iter().skip(1) {
+                    writeln!(
+                        formatter,
+                        "  - {} p{} — {} [{}]",
+                        witness.document,
+                        witness.page,
+                        witness.sentence,
+                        witness.tier.label()
+                    )?;
+                }
+                writeln!(
+                    formatter,
+                    "  ({} cited, coverage {indexed}/{total})",
+                    witnesses.len()
+                )
+            }
             ScopeVerdict::Exists { witnesses } if witnesses.is_empty() => {
                 write!(
                     formatter,
@@ -552,6 +611,8 @@ pub fn ask_scope(
             verdict: ScopeVerdict::Unknown {
                 reason: format!("the scope `{scope}` is empty"),
             },
+            answer_kind: None,
+            answer_term: None,
             assumption: None,
         };
     }
@@ -559,6 +620,8 @@ pub fn ask_scope(
     let mut members = Vec::new();
     let mut positives = Vec::new();
     let mut unknown = None;
+    let mut answer_kind = None;
+    let mut answer_term = None;
 
     for document in documents {
         if !document.indexed {
@@ -625,6 +688,31 @@ pub fn ask_scope(
                             format!("`{}` has no per-document witness", document.id)
                         });
                     } else {
+                        if answer_kind.is_none() {
+                            answer_kind = match &reply.verdict {
+                                Verdict::Definition { .. } => Some("definition"),
+                                Verdict::Passages { .. } => Some("passage"),
+                                Verdict::Entities { .. } => Some("mention"),
+                                Verdict::Witness(_) | Verdict::Witnesses(_) => Some("witness"),
+                                Verdict::Known(_) => Some("mention"),
+                                Verdict::Measurement { .. } => Some("measurement"),
+                                Verdict::First { .. } => Some("first"),
+                                Verdict::Count { .. } => Some("count"),
+                                Verdict::Threshold { .. } => Some("threshold"),
+                                _ => None,
+                            };
+                        }
+                        if answer_term.is_none() {
+                            answer_term = match &reply.verdict {
+                                Verdict::Definition { term, .. }
+                                | Verdict::Passages { term, .. } => Some(term.clone()),
+                                Verdict::Entities { rows, .. } => {
+                                    rows.first().map(|row| row.label.clone())
+                                }
+                                Verdict::Known(view) => Some(view.label.clone()),
+                                _ => None,
+                            };
+                        }
                         positives.extend(witnesses.iter().cloned());
                         members.push(ScopeMember {
                             id: document.id.clone(),
@@ -682,6 +770,8 @@ pub fn ask_scope(
         scope: scope.to_string(),
         members,
         verdict,
+        answer_kind,
+        answer_term,
         assumption: None,
     }
 }
@@ -705,6 +795,8 @@ pub fn ask_scope_branch(
             verdict: ScopeVerdict::Unknown {
                 reason: format!("`{query}` is not a ground atom"),
             },
+            answer_kind: None,
+            answer_term: None,
             assumption: Some(retract.to_string()),
         };
     };
@@ -717,6 +809,8 @@ pub fn ask_scope_branch(
             verdict: ScopeVerdict::Unknown {
                 reason: format!("the scope `{scope}` is empty"),
             },
+            answer_kind: None,
+            answer_term: None,
             assumption: Some(retract.to_string()),
         };
     }
@@ -808,6 +902,8 @@ pub fn ask_scope_branch(
         scope: scope.to_string(),
         members,
         verdict,
+        answer_kind: None,
+        answer_term: None,
         assumption: Some(retract.to_string()),
     }
 }

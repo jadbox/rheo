@@ -46,9 +46,34 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Unknown/ambiguous prompts abstain. Code-intent and project guards stop a
       code request from falling through to a book answer.
 
+## 5. One front door: typed request, one router, typed outcomes
+
+- [x] First slice: the scope fold and the single-document reader build the same
+      filtered index (`build_filtered` with WordNet); scope caches bump to
+      reader v25. A scope answer can no longer come from a weaker index.
+- [x] First slice: a term question over a scope leads with the subject and its
+      first cited passage (`mouse — passage: ...`). Yes/no questions keep
+      `yes:`/`no:`; who/entity questions keep `yes:` witnesses.
+- [ ] One `Request` enum (`Question | Repair | Construct | Action`) and one
+      parser shared by `rheo ask`, `rheo -p`, and repair.
+- [ ] One `Outcome` (`Answered | Unknown | Refused`) with a reason code and a
+      documented exit code.
+- [ ] Golden route table (`prompt × flags → route/outcome`) through every
+      entry point; no code/action intent falls through to document retrieval.
+
+## 6. One repair candidate loop
+
+- [x] First slice: every single-step source constructs the same `Candidate`
+      (`source`, `title`, `edits`); `try_candidate` owns apply, reproduction,
+      ledger, and restore.
+- [ ] `RepairSource` iterator: LSP, compiler, completion, SARIF, dependency,
+      planner, and attested repair emit candidates in a declared order.
+- [ ] One table for precedence; adding or removing a source is one row.
+- [ ] Existing 14-case Rust matrix and Python/TypeScript/Go cases unchanged.
+
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 782 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 784 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

@@ -92,6 +92,42 @@ fn any_and_all_fold_per_document() {
 }
 
 #[test]
+fn a_non_yes_no_scope_answer_puts_the_subject_first() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let built = [build("kill.txt", KILL, &roster, &wordnet)];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "Tell me about Stilgar",
+        &docs,
+        Quantifier::Any,
+        "one book",
+        &wordnet,
+    );
+    let text = reply.to_string();
+    assert!(!text.starts_with("yes:"), "{text}");
+    assert!(text.to_ascii_lowercase().starts_with("stilgar —"), "{text}");
+    assert!(
+        text.contains("mention") || text.contains("passage"),
+        "{text}"
+    );
+}
+
+#[test]
 fn empty_and_unindexed_scopes_are_unknown() {
     let Some(wordnet_dir) = wordnet_dir() else {
         eprintln!("skip: WordNet not found");

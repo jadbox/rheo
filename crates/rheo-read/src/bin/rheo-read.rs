@@ -23,7 +23,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 24;
+const READER_VERSION: u32 = 25;
 
 fn main() -> ExitCode {
     match run() {
@@ -1326,7 +1326,7 @@ fn scope_ledger(
             (index, graph, true)
         }
         _ => {
-            let index = index::build(text, roster);
+            let index = index::build_filtered(text, roster, Some(wordnet));
             let graph = graph::build(text, &index, wordnet);
             let _ = index.write(&ledger_dir);
             let _ = graph.write(&ledger_dir);

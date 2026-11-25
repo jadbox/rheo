@@ -687,7 +687,9 @@ A scope answer can carry a `ScopeCertificate`: the selector, every member with
 its coverage and witnesses, the fold result, and a state hash. `check-scope`
 verifies the hash and structure; with the scope path it re-reads each document
 and checks every observed witness quote. A `no` requires full coverage; an
-unindexed member makes the fold `Unknown`. The hard bounds are 10,000 members
+unindexed member makes the fold `Unknown`. A term question (`what is`, `what
+are`, `tell me about`) leads with its subject and first cited passage; only a
+yes/no question gets a `yes`/`no` prefix. The hard bounds are 10,000 members
 and 512 MiB; above either the scope refuses rather than truncating. Measured at
 1,000 synthetic documents, warm p95 is 188 ms and peak RSS is 27.5 MB.
 
