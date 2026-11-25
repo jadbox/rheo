@@ -99,6 +99,17 @@ class Capabilities:
                     self.edges[synset].add(parent)
                     self.edges[parent].add(synset)
         self.purpose_cache = {}
+        self.synset_ids = {}
+        for entry in self.entries.values():
+            for pos in entry.values() if isinstance(entry, dict) else ():
+                for sense in pos.get("sense", []) if isinstance(pos, dict) else ():
+                    self.synset_ids.setdefault(sense["synset"], []).append(sense["id"])
+        self.children = {}
+        for synset, body in self.synsets.items():
+            if body.get("partOfSpeech") != "n":
+                continue
+            for parent in body.get("hypernym", []):
+                self.children.setdefault(parent, set()).add(synset)
 
     def is_artifact(self, synset):
         seen = set()
@@ -202,6 +213,13 @@ class Capabilities:
                 stack.extend(self.synsets.get(synset, {}).get("hypernym", []))
         return None
 
+    def vessel(self, lemma):
+        """A vessel is the dictionary class that holds liquids."""
+        return self.is_a(lemma, "vessel")
+
+    def liquid(self, lemma):
+        return self.is_a(lemma, "liquid")
+
     def verb_sense(self, lemma, needle):
         entry = self.entries.get(lemma) or self.entries.get(lemma.replace("_", " "))
         if not entry:
@@ -212,38 +230,55 @@ class Capabilities:
                 return f"oewn:2025:{sense['id']}"
         return None
 
-    def best(self, lemma, goal):
+    def best(self, lemma, goal, narrow=True):
         entry = self.entries.get(lemma) or self.entries.get(lemma.replace("_", " "))
         if not entry:
             return None
         best = None
+        artifact_senses = []
         for sense in entry.get("n", {}).get("sense", []):
             synset = sense["synset"]
             if not self.is_artifact(synset):
                 continue
-            gloss = self.synsets.get(synset, {}).get("definition", [""])[0]
-            for verb in self.sense_verbs(synset):
-                distance = self.distance(goal, verb)
-                if distance is None:
-                    continue
-                if distance > 0 and not self.grounded(synset, goal):
-                    continue
-                candidate = {
-                    "sense": f"oewn:2025:{sense['id']}",
-                    "verb": verb,
-                    "distance": distance,
-                    "gloss": gloss,
-                }
-                if best is None or (
-                    candidate["distance"],
-                    candidate["sense"],
-                    candidate["verb"],
-                ) < (
-                    best["distance"],
-                    best["sense"],
-                    best["verb"],
-                ):
-                    best = candidate
+            artifact_senses.append(synset)
+            best = self._better(best, synset, goal, via=None)
+        if best is None and narrow:
+            for parent in artifact_senses:
+                for child in self.children.get(parent, ()):
+                    if child not in self.synsets:
+                        continue
+                    members = self.synsets[child].get("members", [])
+                    via = members[0] if members else None
+                    best = self._better(best, child, goal, via=via)
+        return best
+
+    def _better(self, best, synset, goal, via):
+        gloss = self.synsets.get(synset, {}).get("definition", [""])[0]
+        for verb in self.sense_verbs(synset):
+            distance = self.distance(goal, verb)
+            if distance is None:
+                continue
+            if distance > 0 and not self.grounded(synset, goal):
+                continue
+            ids = self.synset_ids.get(synset, [synset])
+            candidate = {
+                "sense": f"oewn:2025:{ids[0]}",
+                "verb": verb,
+                "distance": distance,
+                "gloss": gloss,
+            }
+            if via:
+                candidate["via"] = via
+            if best is None or (
+                candidate["distance"],
+                candidate["sense"],
+                candidate["verb"],
+            ) < (
+                best["distance"],
+                best["sense"],
+                best["verb"],
+            ):
+                best = candidate
         return best
 
 

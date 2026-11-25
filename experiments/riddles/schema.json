@@ -2,9 +2,12 @@
   "schemas": {
     "take": {
       "params": ["agent", "tool", "place"],
-      "requires": ["at({agent},{place})", "at({tool},{place})"],
-      "creates": ["holding({agent},{tool})"],
-      "deletes": [],
+      "frame": {
+        "class": "get-13.5.1",
+        "primary": "NP V NP",
+        "roles": {"Agent": "agent", "Theme": "tool", "Goal": "agent"}
+      },
+      "extra_requires": ["at({agent},{place})", "at({tool},{place})"],
       "command": "take the {tool}"
     },
     "use": {
@@ -16,29 +19,21 @@
     },
     "walk": {
       "params": ["agent", "from", "to"],
-      "requires": ["at({agent},{from})"],
-      "creates": ["at({agent},{to})"],
-      "deletes": ["at({agent},{from})"],
+      "frame": {
+        "class": "run-51.3.2",
+        "primary": "NP V PP.location",
+        "roles": {"Theme": "agent"}
+      },
       "command": "walk to the {to}"
     },
     "drive": {
       "params": ["agent", "vehicle", "cargo", "from", "to"],
-      "requires": [
-        "at({agent},{from})",
-        "at({vehicle},{from})",
-        "at({cargo},{from})",
-        "vehicle({vehicle})"
-      ],
-      "creates": [
-        "at({agent},{to})",
-        "at({vehicle},{to})",
-        "at({cargo},{to})"
-      ],
-      "deletes": [
-        "at({agent},{from})",
-        "at({vehicle},{from})",
-        "at({cargo},{from})"
-      ],
+      "frame": {
+        "class": "drive-11.5",
+        "primary": "NP V NP PP.destination",
+        "roles": {"Agent": "agent", "Theme": "cargo"}
+      },
+      "extra_requires": ["vehicle({vehicle})"],
       "command": "drive the {vehicle} to the {to}"
     },
     "wash": {

@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Run the structured riddle corpus through the shared schema pack.
+"""Run the riddle corpus through the schema pack and planner.
 
-The corpus binds entities, a goal verb, and two options. `schema.json` supplies
-the action preconditions and effects. Tool knowledge is not in this file: it is
-read from OEWN by `capabilities.py` (purpose clauses, hypernyms, verb
-relations). The harness instantiates the schemas, runs `rheo-llm plan`, and
-reads action names from the plan spans.
+Two inputs:
 
-The surface text is checked for option names but is not parsed. This measures
-the proof layer: schema coverage, dictionary coverage, and planner soundness.
-Text-to-binding is a separate stage.
+- `corpus.jsonl`: the dev set, with annotated bindings (proof-layer baseline).
+- `holdout.jsonl`: the frozen set, text + answer only. `bind.py` must recover
+  the goal, options, cargo, destination, and spans.
+
+Tool knowledge comes from OEWN (`capabilities.py`). Motion and possession
+effects come from VerbNet frames (`verbnet.py`). Text is not parsed except in
+the frozen holdout, through the controlled grammar in `bind.py`.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -20,12 +21,16 @@ import sys
 import tempfile
 from pathlib import Path
 
+from bind import bind, report as binding_report
 from capabilities import Capabilities
+from verbnet import VerbNet
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DEFAULT_BINARY = ROOT / "target/debug/rheo-llm"
 DEFAULT_CORPUS = HERE / "corpus.jsonl"
+DEFAULT_HOLDOUT = HERE / "holdout.jsonl"
+DEFAULT_HASH = HERE / "holdout.sha256"
 DEFAULT_SCHEMA = HERE / "schema.json"
 
 MOTION_SENSES = {
@@ -69,9 +74,25 @@ def dedupe(values):
 
 
 def choose_tool(item, caps, enabled):
-    """The option with the smallest dictionary verb distance, or a reason."""
     if not enabled:
         return None, "capabilities disabled"
+    if item.get("liquid"):
+        vessels = {}
+        for option in item["options"]:
+            sense = caps.vessel(option)
+            if sense:
+                vessels[option] = {
+                    "verb": "contain",
+                    "distance": 0,
+                    "sense": sense,
+                    "gloss": "vessel (holds liquids)",
+                }
+        if not vessels:
+            return None, f"`{item['kind']}` of a liquid requires a vessel"
+        if len(vessels) != 1:
+            return None, f"ambiguous vessel for a liquid: {', '.join(vessels)}"
+        option, capability = next(iter(vessels.items()))
+        return option, capability
     distances = {}
     for option in item["options"]:
         capability = caps.best(option, item["kind"])
@@ -88,7 +109,28 @@ def choose_tool(item, caps, enabled):
     return winners[0], distances[winners[0]]
 
 
-def render(item, schemas, caps, purpose=True, vehicle_type=True):
+def effects(schema_name, schema, vn):
+    if "frame" in schema:
+        frame = schema["frame"]
+        vn.verify_member(frame["class"], schema_name)
+        generated = vn.effects(frame["class"], frame["primary"], frame["roles"])
+        requires = generated["requires"] + schema.get("extra_requires", [])
+        source = f"verbnet:{frame['class']}#{VerbNet.slug(frame['primary'])}"
+        return (
+            dedupe(requires),
+            generated["creates"],
+            generated["deletes"],
+            source,
+        )
+    return (
+        schema.get("requires", []),
+        schema.get("creates", []),
+        schema.get("deletes", []),
+        None,
+    )
+
+
+def render(item, schemas, caps, vn, purpose=True, vehicle_type=True):
     lines = [
         f"% riddle: {item['id']}",
         f"% text: {item['text']}",
@@ -180,22 +222,38 @@ def render(item, schemas, caps, purpose=True, vehicle_type=True):
     for schema_name, binding in bindings:
         schema = schemas[schema_name]
         name = action_name(schema_name, schema, binding)
+        requires, creates, deletes, frame_source = effects(schema_name, schema, vn)
         if schema_name == "use" and binding["tool"] == selected and capability:
             source = f"schema:use/{capability['sense']}"
-        elif schema_name in MOTION_SENSES:
-            source = caps.verb_sense(schema_name, MOTION_SENSES[schema_name]) or (
-                f"schema:{schema_name}"
-            )
+        elif frame_source:
+            source = frame_source
+        elif schema_name == "wash":
+            source = caps.verb_sense("wash", MOTION_SENSES["wash"]) or "schema:wash"
         else:
             source = f"schema:{schema_name}"
-        source = f"{source}/riddle:{item['id']}/{name}"
+        suffix = ""
+        spans = item.get("spans")
+        if spans:
+            if schema_name in ("take", "use"):
+                span = spans["options"].get(binding["tool"])
+            elif schema_name == "drive" or schema_name == "wash":
+                span = spans.get("cargo")
+            else:
+                span = None
+            if span:
+                suffix = f"#text:{span[0]}-{span[1]}"
+        source = f"{source}/riddle:{item['id']}/{name}{suffix}"
         lines.append(f'fact @src("{source}") action({name}).')
         command = schema["command"].format(
             **{key: display(value) for key, value in binding.items()}
         )
         lines.append(f'fact @src("{source}") command({name}, "{command}").')
-        for key in ("requires", "creates", "deletes"):
-            for template in dedupe(schema[key]):
+        for key, templates in (
+            ("requires", requires),
+            ("creates", creates),
+            ("deletes", deletes),
+        ):
+            for template in dedupe(templates):
                 atom = encode(template.format(**binding))
                 lines.append(f'fact @src("{source}") {key}({name}, {atom}).')
         lines.append("")
@@ -203,9 +261,50 @@ def render(item, schemas, caps, purpose=True, vehicle_type=True):
     for fact, source in dedupe(facts):
         lines.append(f'fact @src("{source}") initial({encode(fact)}).')
     lines.append("")
-    lines.append(f'fact @src("riddle:{item["id"]}") goal(target, {goal}).')
+    goal_source = f"riddle:{item['id']}"
+    spans = item.get("spans")
+    if spans:
+        span = spans.get("cargo") or spans.get("kind")
+        if span:
+            goal_source += f"#text:{span[0]}-{span[1]}"
+    lines.append(f'fact @src("{goal_source}") goal(target, {goal}).')
     lines.append("")
     return "\n".join(lines), info
+
+
+def from_binding(base, binding):
+    spans = {
+        "kind": binding["kind"]["span"],
+        "options": {option["value"]: option["span"] for option in binding["options"]},
+    }
+    if binding["family"] == "tool":
+        return {
+            "id": base["id"],
+            "family": "tool",
+            "spans": spans,
+            "kind": binding["kind"]["value"],
+            "task": binding["kind"]["value"],
+            "options": [option["value"] for option in binding["options"]],
+            "place": "here",
+            "liquid": binding.get("liquid", {}).get("value", False),
+            "answer": base["answer"],
+            "text": base["text"],
+        }
+    spans["cargo"] = binding["cargo"]["span"]
+    spans["to"] = binding["to"]["span"]
+    return {
+        "id": base["id"],
+        "family": "motion",
+        "spans": spans,
+        "from": binding["from"]["value"],
+        "to": binding["to"]["value"],
+        "vehicle": binding["vehicle"]["value"],
+        "cargo": binding["cargo"]["value"],
+        "goal": binding["goal"],
+        "options": [option["value"] for option in binding["options"]],
+        "answer": base["answer"],
+        "text": base["text"],
+    }
 
 
 def plan_actions(output):
@@ -230,9 +329,19 @@ def option_hits(action, options):
     ]
 
 
+def verify_frozen(path, hash_path):
+    expected = hash_path.read_text(encoding="utf-8").split()[0]
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != expected:
+        raise SystemExit(
+            f"holdout is frozen: {path.name} hash {actual} != {expected}"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
+    parser.add_argument("--holdout", action="store_true", help="use the frozen text-only set")
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA)
     parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
     parser.add_argument("--keep", type=Path, help="write catalogs here")
@@ -246,32 +355,53 @@ def main():
         raise SystemExit(f"missing {args.binary}; run cargo build -p rheo-cli")
 
     pack = json.loads(args.schema.read_text(encoding="utf-8"))
-    items = [
-        json.loads(line)
-        for line in args.corpus.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
     caps = Capabilities()
+    vn = VerbNet()
     work = args.keep or Path(tempfile.mkdtemp(prefix="riddles-", dir="/tmp/opencode"))
     work.mkdir(parents=True, exist_ok=True)
+
+    if args.holdout:
+        verify_frozen(DEFAULT_HOLDOUT, DEFAULT_HASH)
+        raw = [
+            json.loads(line)
+            for line in DEFAULT_HOLDOUT.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    else:
+        raw = [
+            json.loads(line)
+            for line in args.corpus.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
 
     correct = 0
     wrong = 0
     unknown = 0
-    for item in items:
-        text = item["text"].lower()
-        for option in item["options"]:
-            if display(option) not in text:
-                raise SystemExit(
-                    f"{item['id']}: option `{display(option)}` absent from text"
-                )
-        if item["answer"] not in item["options"]:
-            raise SystemExit(f"{item['id']}: answer is not an option")
+    for base in raw:
+        if args.holdout:
+            binding, reason = bind(base["text"], caps)
+            if binding is None:
+                unknown += 1
+                print(f"{base['id']:18} unknown (bind: {reason})")
+                continue
+            print(f"{base['id']:18} bind {binding_report(binding)}")
+            item = from_binding(base, binding)
+        else:
+            item = base
+            text = item["text"].lower()
+            for option in item["options"]:
+                if display(option) not in text:
+                    raise SystemExit(
+                        f"{item['id']}: option `{display(option)}` absent from text"
+                    )
+            if item["answer"] not in item["options"]:
+                raise SystemExit(f"{item['id']}: answer is not an option")
 
         catalog, info = render(
             item,
             pack["schemas"],
             caps,
+            vn,
             purpose=not args.no_purpose,
             vehicle_type=not args.no_vehicle_type,
         )
@@ -292,15 +422,15 @@ def main():
             print(f"{item['id']:18} unknown ({reason})")
             continue
         actions = plan_actions(result.stdout)
-        used = sorted(
-            {hit for action in actions for hit in option_hits(action, item["options"])}
-        )
+        used = sorted({hit for action in actions for hit in option_hits(action, item["options"])})
         if used == [item["answer"]]:
             correct += 1
             detail = ""
             if "capability" in info:
                 capability = info["capability"]
                 detail = f" [{capability['sense']} {capability['verb']}]"
+                if capability.get("via"):
+                    detail += f" via={capability['via']}"
             if "vehicle" in info and info["vehicle"]:
                 detail += f" [vehicle {info['vehicle']}]"
             print(f"{item['id']:18} {used[0]}{detail}")
@@ -314,7 +444,7 @@ def main():
             wrong += 1
             print(f"{item['id']:18} {'+'.join(used)} (expected {item['answer']})")
 
-    total = len(items)
+    total = len(raw)
     answered = correct + wrong
     precision = correct / answered if answered else 1.0
     coverage = answered / total if total else 0.0

@@ -816,25 +816,30 @@ the action model. This experiment asks whether dictionary glosses can supply it.
 
 ## V. Riddle proof harness — experiment
 
-- [x] 30 annotated items: 2 transport, 28 tool. The corpus binds entities, a
-      goal verb, options, and answer; `schema.json` holds action
-      preconditions/effects. Surface text is not parsed.
+- [x] 30 annotated dev items: 2 transport, 28 tool. The corpus binds entities,
+      a goal verb, options, and answer; `schema.json` holds action schemas.
 - [x] `capabilities.py` derives tool purpose from OEWN: artifact senses,
       purpose clauses, `-ing` normalization, verb distance at most one
-      hypernym/hyponym step. Own purpose overrides the class; class purpose is
-      only a fallback. A non-synonym relation must state the goal in the gloss;
-      a distant graph hop is refused.
-- [x] `car` is a `vehicle` by OEWN hypernym; motion action spans cite the OEWN
-      verb senses. The hand tool-to-task table is deleted.
-- [x] Result: 28 answered / 28 correct, 2 unknown, precision 1.000, coverage
-      0.933. The abstentions are `brush` and `flashlight`, whose glosses state
-      no purpose.
-- [x] Ablations: `--no-purpose` leaves 2/30; `--no-vehicle-type` leaves 26/30.
-      Neither produces a wrong answer.
-- [ ] The 30 items are a dev set, not independent: goal verbs were chosen to
-      match dictionary-stated purposes. Do not report 0.933 as wild coverage.
-- [ ] **Next:** freeze an independent set, add text-to-binding with spans, then
-      container/quantity types.
+      hypernym/hyponym step. Own purpose overrides the class; a non-synonym
+      relation must state the goal in the gloss. A liquid task requires a
+      `vessel` (water is a liquid, bucket is a vessel, basket is not).
+- [x] Sense narrowing: if the base noun states no purpose, a direct hyponym
+      whose gloss states the goal is used (`brush` → `paintbrush`), recorded as
+      `via`.
+- [x] `verbnet.py` generates `walk` (`run-51.3.2`), `drive` (`drive-11.5`), and
+      `take` (`get-13.5.1`) effects from the published frame; the member and
+      frame are verified and cited. `wash`/`use` remain lexical OEWN effects.
+- [x] Frozen holdout: 30 text-only items, sha256 enforced. `bind.py` recovers
+      goal, options, cargo, destination, and character spans; all 30 bind.
+- [x] Results: dev 29/30, precision 1.000, coverage 0.967; holdout 26/30,
+      precision 1.000, coverage 0.867. No wrong answers.
+      Holdout gaps: `open bottle`, `cool room`, `warm soup`, `see dark`.
+- [x] Ablations: dev `--no-purpose` leaves 2/30; `--no-vehicle-type` leaves
+      27/30. Neither produces a wrong answer.
+- [ ] The dev items are not independent; the holdout is the honest measure.
+      Do not report 0.867 as wild coverage.
+- [ ] **Next:** general sources for the four holdout gaps (derivational
+      purpose, effect axioms, light frame), then container/quantity types.
 
 ## Guardrails
 
