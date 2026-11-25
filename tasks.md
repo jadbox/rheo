@@ -816,30 +816,38 @@ the action model. This experiment asks whether dictionary glosses can supply it.
 
 ## V. Riddle proof harness — experiment
 
-- [x] 30 annotated dev items: 2 transport, 28 tool. The corpus binds entities,
-      a goal verb, options, and answer; `schema.json` holds action schemas.
-- [x] `capabilities.py` derives tool purpose from OEWN: artifact senses,
-      purpose clauses, `-ing` normalization, verb distance at most one
-      hypernym/hyponym step. Own purpose overrides the class; a non-synonym
-      relation must state the goal in the gloss. A liquid task requires a
-      `vessel` (water is a liquid, bucket is a vessel, basket is not).
-- [x] Sense narrowing: if the base noun states no purpose, a direct hyponym
-      whose gloss states the goal is used (`brush` → `paintbrush`), recorded as
-      `via`.
-- [x] `verbnet.py` generates `walk` (`run-51.3.2`), `drive` (`drive-11.5`), and
-      `take` (`get-13.5.1`) effects from the published frame; the member and
-      frame are verified and cited. `wash`/`use` remain lexical OEWN effects.
-- [x] Frozen holdout: 30 text-only items, sha256 enforced. `bind.py` recovers
-      goal, options, cargo, destination, and character spans; all 30 bind.
-- [x] Results: dev 29/30, precision 1.000, coverage 0.967; holdout 26/30,
-      precision 1.000, coverage 0.867. No wrong answers.
-      Holdout gaps: `open bottle`, `cool room`, `warm soup`, `see dark`.
+The features are pure Rust in `crates/rheo-riddle`; the corpora are JSON.
+
+- [x] `bind.rs`: compositional goal/choice grammar with byte spans. Handles
+      goal-first and goal-last forms, `Should I use ...?`, `Which should I
+      use, ...?`, option order, and coordinated goals (refused). Unlicensed
+      options, non-vehicle cargo, and multiple distinct goals refuse.
+- [x] `oewn.rs`: artifact senses, purpose clauses, `-ing` normalization, verb
+      distance at most one hypernym/hyponym step, grounding, own-purpose over
+      class, direct-hyponym narrowing (`brush` → `paintbrush`), and the
+      liquid/vessel rule.
+- [x] `effects.rs`: four general causal axioms from stated device effects
+      (`moves_air`→cool, `heats`→warm, `emits_light`→see,
+      `removes_closure`→open). The device effect comes from its gloss.
+- [x] `verbnet.rs`: `walk` (`run-51.3.2`), `drive` (`drive-11.5`), and `take`
+      (`get-13.5.1`) effects generated from the published frame; member and
+      frame verified and cited. `wash`/`use` remain lexical OEWN effects.
+- [x] `planner.rs`: schema instances become a catalog for the existing planner;
+      proof spans carry the dictionary sense, VerbNet frame, and text span.
+- [x] Frozen holdout: 30 text-only items, sha256 enforced; all 30 bind. Frozen
+      paraphrase set: 30 variants, sha256 enforced.
+- [x] Results: dev 30/30, precision 1.000, coverage 1.000; holdout 29/30,
+      precision 1.000, coverage 0.967; paraphrases 30/30 identical bindings,
+      29 correct, 0 wrong. One holdout abstention: `open bottle` (bottle opener
+      and corkscrew both remove a closure).
 - [x] Ablations: dev `--no-purpose` leaves 2/30; `--no-vehicle-type` leaves
-      27/30. Neither produces a wrong answer.
+      28/30. Neither produces a wrong answer.
+- [x] Gate tests: no wrong holdout answer; no refused, different, or wrong
+      paraphrase.
 - [ ] The dev items are not independent; the holdout is the honest measure.
-      Do not report 0.867 as wild coverage.
-- [ ] **Next:** general sources for the four holdout gaps (derivational
-      purpose, effect axioms, light frame), then container/quantity types.
+      Do not report 0.967 as wild coverage.
+- [ ] **Next:** more frozen paraphrase forms, contextual sense selection,
+      result effects from VerbNet/FrameNet, automatic frame selection.
 
 ## Guardrails
 

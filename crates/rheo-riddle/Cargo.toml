@@ -1,0 +1,17 @@
+[package]
+name = "rheo-riddle"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Riddle binder, OEWN capabilities, effect axioms, VerbNet frames, planner proof."
+
+[[bin]]
+name = "rheo-riddle"
+path = "src/main.rs"
+
+[dependencies]
+rheo-reason = { path = "../.." }
+serde_json = "1"
+regex = "1"
+roxmltree = "0.20"
+sha2 = "0.10"
