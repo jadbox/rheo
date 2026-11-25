@@ -2,7 +2,7 @@
 
 The prior ledger is archived at
 [`docs/tasks-archive/2026-11-25-tasks.md`](./docs/tasks-archive/2026-11-25-tasks.md).
-This file tracks the six review items.
+This file tracks the completed review items and the next design slices.
 
 ## 1. Contextual sense selection
 
@@ -47,6 +47,46 @@ This file tracks the six review items.
 - [x] Search every `"runs"` occurrence, not only the first.
 - [x] Add a test with an earlier decoy `"runs"` string.
 - [x] No change to the CLI fix tests.
+
+## 7. Shared evidence ledger — first slice
+
+A certificate is **not** tagged `Riddle | Repair`. The core must not learn
+application names. A certificate is a claim plus a proof graph plus external
+observations; rule names are data and unknown rules fail closed.
+
+- [ ] Define `Warrant` as a typed source descriptor (OEWN sense, VerbNet frame,
+      LSP action, SARIF rule, compiler diagnostic, attested repair), with span
+      and optional digest. No stringly provenance.
+- [ ] Define `Certificate` as:
+      `claim` (root predicate), `initial`/`final` digests, `steps` (proof
+      nodes), `observations`, `warrants`, `checks`.
+      Example claims: `reaches(goal, state)`, `green(repro, patch, suite)`.
+- [ ] Add a rule registry: `plan_step`, `apply_edit`, `observe`, `hash`,
+      `suite`. Unknown rule = error, never trust.
+- [ ] `fix` emits a certificate: red digest, candidate warrant, edit spans,
+      green digest, suite result, undo digest.
+- [ ] The riddle plan emits the same schema with OEWN/VerbNet warrants and a
+      `reaches` claim.
+- [ ] One `check` verifies either certificate from the graph/observations
+      without rerunning.
+- [ ] Tests: a riddle plan and a repair certificate share the schema; a
+      tampered step, warrant, or digest fails; an unknown rule fails.
+
+## 8. Oracle-backed repair planner — next slice
+
+Static catalog planning is exact; code repair is observed. Keep
+`Catalog::plan` pure and prototype a stateful repair search separately.
+
+- [ ] Define `RepairAction`: observed precondition (diagnostic/condition),
+      edits, predicted effect (optional), warrants, span.
+- [ ] Search: observe -> action whose observed precondition matches -> apply ->
+      re-observe -> continue while the reproduction is red. Verify the final
+      red/green and suite.
+- [ ] Reuse the certificate/proof shape from §7, not `Catalog::plan`.
+- [ ] Freeze a bug set with multi-step cases (import + qualify, rename + call
+      sites) and a greedy first-green baseline.
+- [ ] Promote only with a measured multi-step win, zero wrong patches, and no
+      material runtime regression. Equal to greedy = delete it.
 
 ## Gate
 
