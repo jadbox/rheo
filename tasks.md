@@ -186,13 +186,14 @@ cost, certificate.**
       evidence. `experiments/optimization`.
 - [ ] Rust optimization suite: the remaining seven cases with tests and
       Criterion; report Pareto and false optimizations.
-- [ ] Shared derivation certificate: one schema for parse, repair, and
-      optimization; `check` replays steps and oracle digests without rerunning
-      the search.
+- [x] Shared derivation schema: `Ledger`/`RulePack` verifies a language step
+      and an optimization benchmark step under one checker; repair already
+      uses the same schema. A slower candidate fails the oracle. The reader
+      certificate remains a separate projection.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 795 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 796 tests / 146
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

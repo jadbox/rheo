@@ -613,7 +613,7 @@ The first optimization oracle is
 [`experiments/optimization/README.md`](./experiments/optimization/README.md):
 exact equivalence, then allocations and wall time.
 
-Every gate is measured. The suite is **795 tests across 146 test binaries**, all
+Every gate is measured. The suite is **796 tests across 146 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

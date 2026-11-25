@@ -227,6 +227,74 @@ pub(crate) mod tests {
         pack.verify(&ledger()).expect("ledger");
     }
 
+    struct FasterRule;
+
+    impl RuleVerifier for FasterRule {
+        fn rule(&self) -> &str {
+            "faster"
+        }
+
+        fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+            observation(ledger, &step.observations[0])?;
+            let payload = step.payload.as_deref().unwrap_or_default();
+            let pair = |key: &str| {
+                payload
+                    .split(',')
+                    .find_map(|part| part.strip_prefix(key))
+                    .and_then(|value| value.parse::<u64>().ok())
+            };
+            let candidate = pair("candidate=").ok_or("missing candidate")?;
+            let baseline = pair("baseline=").ok_or("missing baseline")?;
+            if candidate < baseline {
+                Ok(())
+            } else {
+                Err("candidate is not faster".to_string())
+            }
+        }
+    }
+
+    #[test]
+    fn one_schema_checks_language_and_optimization() {
+        let mut language = RulePack::new("test/v1");
+        language.allow_scheme("test");
+        language.add(FactRule).expect("language rule");
+        let language_ledger = ledger();
+        language.verify(&language_ledger).expect("language ledger");
+
+        let bench = Observation {
+            id: "bench".to_string(),
+            scheme: "bench".to_string(),
+            subject: "candidate".to_string(),
+            span: Some(Span::new("bench:1")),
+            digest: Some("def".to_string()),
+            tier: Tier::Observed,
+            payload: None,
+        };
+        let step = Step {
+            rule: "faster".to_string(),
+            premises: Vec::new(),
+            conclusion: GroundAtom::new("faster", vec!["candidate".to_string()]),
+            observations: vec!["bench".to_string()],
+            payload: Some("candidate=90,baseline=100".to_string()),
+            tier: Tier::Observed,
+        };
+        let optimization = Ledger {
+            semantics: "optimization/v1".to_string(),
+            claim: step.conclusion.clone(),
+            root: 0,
+            steps: vec![step],
+            observations: vec![bench],
+        };
+        let mut pack = RulePack::new("optimization/v1");
+        pack.allow_scheme("bench");
+        pack.add(FasterRule).expect("optimization rule");
+        pack.verify(&optimization).expect("optimization ledger");
+
+        let mut slower = optimization.clone();
+        slower.steps[0].payload = Some("candidate=110,baseline=100".to_string());
+        assert!(pack.verify(&slower).is_err());
+    }
+
     #[test]
     fn a_tampered_claim_fails() {
         let mut pack = RulePack::new("test/v1");
