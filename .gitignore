@@ -84,3 +84,4 @@ colmap/
 # Agent test/workspace root (never commit)
 /tmpagent/
 /experiments/optimization/target/
+/experiments/self-improve/language-timings.json

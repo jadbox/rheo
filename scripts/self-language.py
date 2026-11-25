@@ -17,6 +17,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "experiments/self-improve/language-cases.jsonl"
 BASELINE = ROOT / "experiments/self-improve/language-baseline.json"
+TIMINGS = ROOT / "experiments/self-improve/language-timings.json"
 SOURCES = {
     "contract": ROOT / "experiments/self-improve/self-knowledge.jsonl",
     "full-docs": ROOT / "experiments/self-improve/self-knowledge-full.jsonl",
@@ -45,7 +46,7 @@ def definition_rows() -> list[dict]:
                     "outcome": item["outcome"],
                     "clean": item["clean"],
                     "fully_supported": item["supported"],
-                    "seconds": item["seconds"],
+                    "_seconds": item["seconds"],
                 }
             )
     return rows
@@ -96,7 +97,7 @@ def scope_rows() -> list[dict]:
                 "outcome": "pass" if run.returncode == 0 else "fail",
                 "clean": True,
                 "fully_supported": run.returncode == 0,
-                "seconds": round(time.time() - started, 2),
+                "_seconds": round(time.time() - started, 2),
             }
         )
     return rows
@@ -112,6 +113,15 @@ def summarize(rows: list[dict]) -> dict[str, dict[str, int]]:
     return summary
 
 
+def split_timings(rows: list[dict]) -> dict[str, float]:
+    timings = {}
+    for row in rows:
+        seconds = row.pop("_seconds", None)
+        if seconds is not None:
+            timings[row["case"]] = seconds
+    return timings
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -121,10 +131,14 @@ def main() -> int:
     )
     args = parser.parse_args()
     rows = definition_rows() + scope_rows()
+    timings = split_timings(rows)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(
         "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
         encoding="utf-8",
+    )
+    TIMINGS.write_text(
+        json.dumps(timings, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(f"wrote {OUT.relative_to(ROOT)} ({len(rows)} cases)")
     summary = summarize(rows)

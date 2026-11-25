@@ -8,6 +8,7 @@ import json
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+TIMINGS = ROOT / "experiments/self-improve/language-timings.json"
 CASES = [
     ROOT / "experiments/self-improve/self-repair.jsonl",
     ROOT / "experiments/self-improve/self-repair-structural.jsonl",
@@ -32,6 +33,9 @@ def main() -> int:
                 for line in path.read_text().splitlines()
                 if line.strip()
             )
+    timings = {}
+    if TIMINGS.is_file():
+        timings = json.loads(TIMINGS.read_text(encoding="utf-8"))
     matches = [
         row
         for row in rows
@@ -46,16 +50,17 @@ def main() -> int:
         print("no retained case")
         return 1
     for row in matches:
+        seconds = timings.get(row["case"], row.get("seconds"))
         if "fixed" in row:
             print(
                 f"{row.get('diagnostic','') or row['case']} | {row['case']} | "
-                f"fixed={row['fixed']} | {row['seconds']}s | {row.get('action','')}"
+                f"fixed={row['fixed']} | {seconds}s | {row.get('action','')}"
             )
         else:
             print(
                 f"{row.get('rule','')}/{row.get('relation','')}/{row.get('schema','')} | "
                 f"{row['case']} | {row['outcome']} | clean={row['clean']} | "
-                f"supported={row['fully_supported']} | {row['seconds']}s"
+                f"supported={row['fully_supported']} | {seconds}s"
             )
     return 0
 

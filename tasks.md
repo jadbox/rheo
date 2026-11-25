@@ -56,7 +56,8 @@ false answers, a faster gate, or lower review cost.
       each family with `language-baseline.json` (contract 10/10 clean and
       supported; full docs 10 clean / 5 supported; scope 7/7) and exits 1 on a
       drop. Falsifier: a baseline of 9 supported for full docs exits 1 with
-      `supported 5 < 9`.
+      `supported 5 < 9`. Timings live in git-ignored `language-timings.json`, so
+      a rerun does not dirty the bank.
 - [ ] Retain both fixes and refusals; a refusal with a reason is training data
       for the next retrieval, not a rule.
 - [ ] Induce a rule only with a proof obligation and a held-out gate. No model
