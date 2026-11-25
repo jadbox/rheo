@@ -160,6 +160,7 @@ impl Reply {
     /// A label with no supported row keeps its rows, so the gate still sees it.
     pub fn retry_support(&mut self) {
         let profile = self.support_profile.clone();
+        let mut empty_passage = None;
         match &mut self.verdict {
             Verdict::Entities { rows, .. } => {
                 let support: Vec<(String, Support)> = rows
@@ -210,7 +211,21 @@ impl Reply {
             Verdict::First { rows, .. } => {
                 retry_labels(rows, profile.as_ref(), &mut self.retries);
             }
+            Verdict::Passages { term, rows } => {
+                if let Some(profile) = &profile {
+                    rows.retain(|row| {
+                        Support::check_mention(&row.sentence, term, profile).status
+                            == SupportStatus::Supported
+                    });
+                    if rows.is_empty() {
+                        empty_passage = Some(term.clone());
+                    }
+                }
+            }
             _ => {}
+        }
+        if let Some(term) = empty_passage {
+            self.verdict = Verdict::Unknown(format!("no supported passage for `{term}`"));
         }
     }
 
@@ -1132,6 +1147,25 @@ mod tests {
             proof: id.to_string(),
             voice: "active".to_string(),
         }
+    }
+
+    #[test]
+    fn a_passage_without_supported_evidence_abstains() {
+        let mut reply = Reply::new(
+            "what is observation",
+            Verdict::Passages {
+                term: "observation".to_string(),
+                rows: vec![Row {
+                    label: "observation".to_string(),
+                    page: 1,
+                    sentence: "Observation never upgrades.".to_string(),
+                    proof: None,
+                }],
+            },
+        );
+        reply.support_profile = Some(SupportProfile::english());
+        reply.retry_support();
+        assert!(matches!(reply.verdict, Verdict::Unknown(_)));
     }
 
     #[test]

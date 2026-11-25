@@ -57,9 +57,15 @@ The bank now has ten import cases (`HashMap`, `BTreeMap`, `VecDeque`,
 `HashSet`, `BTreeSet`, `LinkedList`, `BinaryHeap`, `Arc`, `Mutex`, `Path`) and
 one refused missing-function case. All ten imports are fixed in 0.18–0.71 s on a
 warm target; the missing function returns
-`unknown: no attested repair for this failure` in 0.15 s. This is a self-repair
-**measurement**, not a claim that Rheo can redesign itself. Structural edits
-still need a human.
+`unknown: no attested repair for this failure` in 0.15 s.
+
+A structural missing-`pub` mutant is also recorded in
+`self-repair-structural.jsonl`: the cross-crate definition hint was not offered
+in the worktree run and Rheo refused in 0.41 s. The direct cross-file visibility
+test still passes, so this is a narrower provider gap, not a regression.
+
+This is a self-repair **measurement**, not a claim that Rheo can redesign
+itself. Structural edits still need a human.
 
 ## Case bank and self-learning
 
@@ -97,6 +103,13 @@ First run: 10 answered, **one unsupported** (`Unknown means no ...` read as a
 negated claim). `Support::check_mention`/`check` now ignores negation inside a
 definitional cue (`means`, `refers to`, `defined as`), with a regression test.
 Second run: **10/10 answered, 10/10 supported**, 0.02–0.06 s.
+
+The full README/whitepaper/task ledger was then projected to prose and indexed.
+First result: 10 answered, 2 fully supported. The unsupported passages were
+filtered and an empty passage set became `Unknown`; the rerun is **9 answered,
+1 unknown, 6/10 clean, 4/10 fully supported**. `oracle`, `certificate`,
+`unknown`, and `refused` remain weak definition targets; this is a recorded gap,
+not a false answer.
 
 ## Next measurements
 

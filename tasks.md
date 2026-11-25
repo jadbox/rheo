@@ -27,7 +27,10 @@ false answers, a faster gate, or lower review cost.
 - [x] Ten import cases (collections, sync, path): 10/10 fixed in 0.18–0.71 s.
 - [x] One refusal case: missing function with no suggestion; Rheo returns
       `unknown: no attested repair`, recorded as a case.
-- [ ] A structural mutant (wrong type or missing `pub`) beyond an import.
+- [x] Structural missing-`pub` mutant: recorded as refused. The cross-crate
+      definition hint was not offered in the worktree run; case retained.
+- [ ] Investigate the structural provider path; the direct cross-file
+      visibility test still passes, so the worktree case is a narrower gap.
 
 ## 3. Self-learning
 
@@ -49,7 +52,12 @@ false answers, a faster gate, or lower review cost.
       as a negated claim. `Support::check_mention`/`check` now treat negation
       inside a definitional cue (`means`, `refers to`, `defined as`) as part of
       the definition. A regression test covers it.
-- [ ] Index the full `README.md`, whitepaper, and task ledger, not the excerpt.
+- [x] Index the full `README.md`, whitepaper, and task ledger with a prose
+      projection. Result: 9 answered, 1 unknown; 6/10 clean, 4/10 fully
+      supported. Unsupported passages are now dropped and an empty passage set
+      becomes `Unknown`; a regression test covers it.
+- [ ] Improve full-document definition selection for `oracle`, `certificate`,
+      `unknown`, and `refused`; the current answers are clean but weak.
 
 ## 5. Guardrails
 
@@ -65,8 +73,10 @@ false answers, a faster gate, or lower review cost.
 
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
 - [ ] Fix rate on structural mutants.
-- [x] Self-knowledge: 10/10 answered and supported; the one unsupported row
-      found by the first run is fixed.
+- [x] Contract self-knowledge: 10/10 answered and supported.
+- [x] Full-document self-knowledge: 9/10 answered, 6/10 clean, 4/10 fully
+      supported after filtering unsupported passages. The remaining weak terms
+      are recorded as work, not false answers.
 - [ ] Gate wall time and flake rate.
 - [ ] Review cost: files, lines, and test additions per accepted fix.
 - [ ] Unknown rate by question shape (definition, property, relation, code).
@@ -80,7 +90,7 @@ false answers, a faster gate, or lower review cost.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 799 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 800 tests / 146
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations; 3/3 self-repair mutants;

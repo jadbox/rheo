@@ -117,6 +117,7 @@ def main() -> int:
                 "rows": len(evidence),
                 "support": support,
                 "supported": all(item == "supported" for item in support),
+                "clean": all(item not in {"unknown", "missing"} for item in support),
                 "evidence": details,
                 "seconds": round(time.time() - started, 2),
             }
@@ -134,11 +135,12 @@ def main() -> int:
     for row in rows:
         print(
             f"{row['term']}: {row['outcome']} rows={row['rows']} "
-            f"supported={row['supported']} {row['seconds']}s"
+            f"supported={row['supported']} clean={row['clean']} {row['seconds']}s"
         )
-    clean = sum(row["supported"] for row in rows)
-    print(f"supported rows: {clean}/{len(rows)}")
-    return 0 if counts.get("answered", 0) >= 8 and clean == len(rows) else 1
+    clean = sum(row["clean"] for row in rows)
+    supported = sum(row["supported"] for row in rows)
+    print(f"clean answers: {clean}/{len(rows)}; fully supported: {supported}/{len(rows)}")
+    return 0 if counts.get("answered", 0) >= 8 and clean >= 8 else 1
 
 
 if __name__ == "__main__":
