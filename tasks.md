@@ -32,13 +32,21 @@ false answers, a faster gate, or lower review cost.
       (`cargo test -p plugin-calc`), recorded as `gate: true`.
 - [x] Second structural kind, a wrong type (E0308, owned `String` where `&str`
       is expected): fixed in 7.84 s, gate green.
+- [x] Third structural kind in another crate: an extra argument in
+      `rheo-read` (E0061) is fixed in 9.23 s by rustc's "remove the extra
+      argument" (inserted 0, attempt 1), the diff is empty, and
+      `cargo test -p rheo-read` passes. The worktree gate links the local
+      `corpora/` and `training/` entries; without them the held-out prompt test
+      fails below its 0.60 floor, so a gate in a bare worktree is not
+      representative.
 - [x] Smallest green candidate first: rustc's machine-applicable suggestion is
       merged with the LSP actions and ordered by inserted text, so a deletion
       outranks an insertion. The widened `pub` variant is a fallback and queues
       behind `pub(crate)`, which keeps the single-crate test green while the
       cross-crate case still widens. The E0308 case now chooses "try removing
-      the method call" and the final diff is empty; minimality **2/2**. Before
-      the ranking it chose `&question.to_string()` (green, gated, not minimal). The harness `PATH`
+      the method call" and the final diff is empty. Before the ranking it chose
+      `&question.to_string()` (green, gated, not minimal). The ranking holds for
+      all three structural cases. The harness `PATH`
       omitted rust-analyzer; with the host `PATH`, the hint is found. The
       provider also escalates rust-analyzer's `pub(crate)` candidate to `pub`
       when the red/green oracle demands it.
@@ -54,18 +62,18 @@ false answers, a faster gate, or lower review cost.
 
 ## 3. Self-learning
 
-- [x] Case bank: ten import repairs, one refusal, and two structural repairs
-      (visibility, wrong type) across `self-repair.jsonl` and
-      `self-repair-structural.jsonl`.
+- [x] Case bank: ten import repairs, one refusal, and three structural
+      repairs (visibility, wrong type, extra argument) across
+      `self-repair.jsonl` and `self-repair-structural.jsonl`.
 - [x] Structural retrieval: `scripts/self-retrieve.py` filters all retained
       cases by diagnostic, language, and oracle; E0603 now returns the
       visibility case, E0425 the import cases. No string similarity.
-- [x] Retrieval also keys on rule, relation, and schema. The bank is 40 cases:
+- [x] Retrieval also keys on rule, relation, and schema. The bank is 41 cases:
       20 definition rows (`definition_selection/property/term-definition`),
-      7 scope-fold rows (`scope_quantifier/coverage/scoped-property`), and 13
-      repair rows (11 import/refusal, 2 structural).
-- [x] The bank is 40 cases: 20 definition rows, 7 scope rows, 11 import or
-      refusal rows, and 2 structural rows.
+      7 scope-fold rows (`scope_quantifier/coverage/scoped-property`), and 14
+      repair rows (11 import/refusal, 3 structural).
+- [x] The bank is 41 cases: 20 definition rows, 7 scope rows, 11 import or
+      refusal rows, and 3 structural rows.
 - [x] Second retained family, from real runs: `scripts/self-language.py`
       replays the two self-knowledge runs and re-runs the seven scope tests,
       timing each. Scope result: 7/7 pass, 0.02–0.24 s. The answer gap
@@ -78,7 +86,7 @@ false answers, a faster gate, or lower review cost.
       `supported 10 < 11`. Timings live in git-ignored `language-timings.json`, so
       a rerun does not dirty the bank.
 - [x] Retrieval now runs in the engine: `scripts/self-cases-rhl.py` projects
-      the 40-case bank to `experiments/self-improve/cases.rhl`. The reasoner
+      the 41-case bank to `experiments/self-improve/cases.rhl`. The reasoner
       agrees with the bank on every atom. A hit carries an inferred proof over
       `@src`-tagged observations, e.g.
       `retrievable(plugin_calc_private_parse,e0603) [inferred by rule ...]`.
@@ -87,8 +95,8 @@ false answers, a faster gate, or lower review cost.
       runs the gate; `unattested` is `Unknown` for every repair.
 - [x] One cross-key view: `retained(case, key, value)` projects case,
       diagnostic, language, rule, relation, schema, and the derived flags into
-      a single predicate. One scan returns **269 matches in 5.0–7.8 ms**; the
-      six targeted scans return **84 matches in 4.6–4.7 ms**. The single scan is
+      a single predicate. One scan returns **275 matches in 5.0–7.8 ms**; the
+      six targeted scans return **86 matches in 4.6–4.8 ms**. The single scan is
       correct (269/269, 0 disagreements) but costs more because it returns every
       attribute. Targeted scans stay the retrieval path; the view is the
       exhaustive projection of one case. The same falsifier now fails in all
@@ -168,7 +176,8 @@ false answers, a faster gate, or lower review cost.
 ## 6. Metrics
 
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
-- [x] Fix rate on structural mutants: 2/2 (15.75 s, 7.84 s); minimality 2/2.
+- [x] Fix rate on structural mutants: 3/3 (15.87 s, 7.78 s, 9.23 s);
+      minimality 3/3, each with an empty diff.
 - [x] Contract self-knowledge: 10/10 answered and supported.
 - [x] Full-document self-knowledge: 10/10 answered, clean, and fully
       supported after definition selection, passage support filtering, the
@@ -195,5 +204,5 @@ false answers, a faster gate, or lower review cost.
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
-      10/10 import repairs and 2/2 structural, both minimal; retrieval in the
-      engine as six open scans over 84 matches (2.7–12 ms).
+      10/10 import repairs and 3/3 structural, all minimal; retrieval in the
+      engine as six open scans over 86 matches (2.7–12 ms).

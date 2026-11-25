@@ -75,6 +75,10 @@ fact @src("plugin-calc-borrowed-question") case_diagnostic(plugin_calc_borrowed_
 fact @src("plugin-calc-borrowed-question") case_language(plugin_calc_borrowed_question, rust).
 fact @src("plugin-calc-borrowed-question") repaired(plugin_calc_borrowed_question).
 fact @src("plugin-calc-borrowed-question") gate_passed(plugin_calc_borrowed_question).
+fact @src("rheo-read-extra-argument") case_diagnostic(rheo_read_extra_argument, e0061).
+fact @src("rheo-read-extra-argument") case_language(rheo_read_extra_argument, rust).
+fact @src("rheo-read-extra-argument") repaired(rheo_read_extra_argument).
+fact @src("rheo-read-extra-argument") gate_passed(rheo_read_extra_argument).
 fact @src("contract-distinction") answered(contract_distinction).
 fact @src("contract-distinction") clean(contract_distinction).
 fact @src("contract-distinction") fully_supported(contract_distinction).

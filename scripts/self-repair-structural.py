@@ -40,6 +40,15 @@ CASES = [
         "before": "parse_conversion(question)?",
         "after": "parse_conversion(question.to_string())?",
     },
+    {
+        "case": "rheo-read-extra-argument",
+        "diagnostic": "E0061",
+        "context": "extra argument in a call",
+        "file": "crates/rheo-read/src/query/mod.rs",
+        "before": "passages(document, &term)",
+        "after": "passages(document, &term, 1)",
+        "gate": "cargo test -p rheo-read",
+    },
 ]
 
 
@@ -62,6 +71,21 @@ def repair(case: dict, env: dict[str, str]) -> dict:
         added = run(["git", "worktree", "add", "--detach", str(worktree), "HEAD"], ROOT)
         if added.returncode != 0:
             raise SystemExit(added.stderr)
+        # Local corpora and lexicons are git-ignored; link them so the gate runs
+        # as it does in the checkout instead of skipping or failing on a
+        # smaller held-out sample.
+        # `corpora/` and `training/` also hold tracked files, so link the
+        # missing entries instead of replacing the directory.
+        for relative in ("corpora", "training/lexicons", "training/books"):
+            source = ROOT / relative
+            target = worktree / relative
+            if not source.is_dir():
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            for entry in source.iterdir():
+                link = target / entry.name
+                if not link.exists():
+                    link.symlink_to(entry)
         source = worktree / case["file"]
         text = source.read_text()
         if case["before"] not in text:
@@ -99,9 +123,13 @@ def repair(case: dict, env: dict[str, str]) -> dict:
         row["verified"] = run(
             ["cargo", "check", "-p", "rheo-cli"], worktree, env
         ).returncode == 0
-        row["gate"] = row["verified"] and run(
-            ["cargo", "test", "-p", "plugin-calc"], worktree, env
-        ).returncode == 0
+        command = case.get("gate", "cargo test -p plugin-calc")
+        gate = run(command.split(), worktree, env) if row["verified"] else None
+        row["gate_command"] = command
+        row["gate"] = bool(gate and gate.returncode == 0)
+        row["gate_tail"] = (
+            (gate.stdout + gate.stderr)[-1500:].strip() if gate else ""
+        )
         row["fixed"] = row["gate"]
         row["exit"] = fixed.returncode
         row["action"] = next(
