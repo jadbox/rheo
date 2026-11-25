@@ -82,6 +82,8 @@ pub(crate) struct Common {
     pub sarif: Option<String>,
     /// Wall-clock budget for one reproduction or dependency command.
     pub timeout: Option<u64>,
+    /// Refuse before a repair if the volume has less free space than this.
+    pub min_free_mb: Option<u64>,
     /// Handler-specific flags and their values, in order.
     pub rest: Vec<String>,
 }
@@ -100,6 +102,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     let mut lsp = None;
     let mut sarif = None;
     let mut timeout = None;
+    let mut min_free_mb = None;
     let mut rest = Vec::new();
     let mut index = 0usize;
     while index < args.len() {
@@ -176,6 +179,19 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                 timeout = Some(parsed);
                 index += 2;
             }
+            "--min-free-mb" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--min-free-mb` requires megabytes".to_string())?;
+                let parsed: u64 = value
+                    .parse()
+                    .map_err(|_| "`--min-free-mb` requires positive megabytes".to_string())?;
+                if parsed == 0 {
+                    return Err("`--min-free-mb` requires positive megabytes".to_string());
+                }
+                min_free_mb = Some(parsed);
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
@@ -221,6 +237,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
         lsp,
         sarif,
         timeout,
+        min_free_mb,
         rest,
     }))
 }

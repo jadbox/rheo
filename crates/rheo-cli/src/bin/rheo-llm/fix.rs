@@ -26,6 +26,7 @@ struct Request {
     lsp: Option<String>,
     sarif: Option<String>,
     timeout: Option<u64>,
+    min_free_mb: Option<u64>,
 }
 
 struct Patch {
@@ -41,6 +42,14 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         .canonicalize()
         .map_err(|error| format!("{}: {error}", request.root.display()))?;
     let session = crate::undo::session_id(request.session.as_deref());
+    if let Some(budget) = request.min_free_mb {
+        let free = free_mb(&root)?;
+        if free < budget {
+            return Err(format!(
+                "refused: disk budget: {free} MB free is below the {budget} MB floor"
+            ));
+        }
+    }
 
     let first = run(&root, &request)?;
     if first.status.success() {
@@ -1216,7 +1225,28 @@ fn parse(args: &[String]) -> Result<Request, String> {
         lsp: common.lsp,
         sarif: common.sarif,
         timeout: common.timeout,
+        min_free_mb: common.min_free_mb,
     })
+}
+
+fn free_mb(path: &Path) -> Result<u64, String> {
+    let output = std::process::Command::new("df")
+        .args(["-Pk"])
+        .arg(path)
+        .output()
+        .map_err(|error| format!("df: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text
+        .lines()
+        .nth(1)
+        .ok_or_else(|| "df: no data row".to_string())?;
+    let available = line
+        .split_whitespace()
+        .nth(3)
+        .ok_or_else(|| "df: no available column".to_string())?
+        .parse::<u64>()
+        .map_err(|_| "df: available column is not a number".to_string())?;
+    Ok(available / 1024)
 }
 
 fn timed_script(script: &str, seconds: u64) -> String {

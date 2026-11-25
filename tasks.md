@@ -129,8 +129,10 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
       names the limit. Tests cover red timeout and green-timeout restore.
 - [x] The bubblewrap sandbox denies network by default; a live test attempts a
       socket and asserts failure.
-- [ ] Disk budget: measure the dependency build footprint and refuse before a
-      named limit.
+- [x] Disk floor: `--min-free-mb N` refuses a repair before it starts when the
+      volume has less free space than the named floor.
+- [ ] Dependency growth budget: measure the build footprint and refuse before
+      it exceeds a named limit (the floor prevents exhaustion, not growth).
 
 ## 8. One derivation law: language and optimization
 
@@ -195,7 +197,7 @@ cost, certificate.**
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 797 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 798 tests / 146
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

@@ -4197,6 +4197,8 @@ Options:
       --json             Machine-readable answer: status, reason, rows
       --explain          Show profile, method, gate counts, refused candidates
       --why              Show why the first witness won (discovery/scope)
+      --timeout SECS     Wall-clock budget for a repair
+      --min-free-mb N     Refuse a repair below this free-space floor
       --discover         Delegate to no-profile document discovery (rheo-read)
       --overview         Show what the document holds and what can be asked
       --chapter N        Ask only within detected chapter N (discovery)

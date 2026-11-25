@@ -2676,3 +2676,31 @@ fn fix_restores_the_tree_when_the_green_repro_exceeds_its_budget() {
     assert!(!source.contains("let x = 1;"), "{source}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fix_refuses_below_the_disk_floor() {
+    let dir = temp("disk-floor");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("disk root");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "true",
+            "--min-free-mb",
+            "999999999",
+            "--allow-unsandboxed",
+            "Fix the failing code",
+        ])
+        .output()
+        .expect("disk floor");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = format!("{stdout}{stderr}");
+    assert_ne!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("disk budget"), "{text}");
+    assert!(text.contains("MB floor"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
