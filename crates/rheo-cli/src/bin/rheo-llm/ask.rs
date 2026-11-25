@@ -1160,6 +1160,9 @@ fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
 
 fn repair_prompt(args: &[String]) -> Option<String> {
     let common = crate::route::parse_common(args).ok().flatten()?;
+    if !common.rest.is_empty() {
+        return None;
+    }
     (!common.prompt.trim().is_empty()).then_some(common.prompt)
 }
 

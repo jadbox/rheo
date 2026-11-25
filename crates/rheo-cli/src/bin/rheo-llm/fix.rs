@@ -81,6 +81,8 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
             "{}",
             Json::object(vec![
                 ("status", Json::string("unknown")),
+                ("outcome", Json::string("unknown")),
+                ("reason_code", Json::string("no_attested_answer")),
                 (
                     "reason",
                     Json::string("no attested repair for this failure")
@@ -322,6 +324,8 @@ fn print_repair_success(
             "{}",
             Json::object(vec![
                 ("status", Json::string("answer")),
+                ("outcome", Json::string("answered")),
+                ("reason_code", Json::string("answered")),
                 ("plan_id", Json::string(&success.plan_id)),
                 ("session", Json::string(session)),
                 ("repro", Json::string(&request.repro)),
@@ -1149,6 +1153,9 @@ fn parse(args: &[String]) -> Result<Request, String> {
     let Some(common) = crate::route::parse_common(args)? else {
         return Err("unknown fix argument".to_string());
     };
+    if let Some(flag) = common.rest.first() {
+        return Err(format!("unknown fix argument `{flag}`"));
+    }
     let mut positionals = common.positionals;
     let root = if let Some(root) = common.root {
         Some(root)

@@ -164,29 +164,23 @@ pub(crate) fn maybe_run_with_root(
 }
 
 fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
-    let mut root: Option<PathBuf> = None;
-    let mut document: Option<String> = None;
-    let mut prompts: Vec<String> = Vec::new();
-    let mut words: Vec<String> = Vec::new();
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Ok(None);
+    };
+    let root = common.root;
+    let mut document = None;
     let mut yes = false;
-    let mut json = false;
-    let mut cache_dir: Option<String> = None;
+    let mut cache_dir = None;
     let mut refresh = false;
     let mut top = 5usize;
     let mut verify = true;
-    let mut test: Option<String> = None;
-    let mut session: Option<String> = None;
-    let mut sandbox = SandboxPolicy::Bwrap;
+    let mut test = None;
 
     let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
+    while index < common.rest.len() {
+        match common.rest[index].as_str() {
             "--yes" | "-y" => {
                 yes = true;
-                index += 1;
-            }
-            "--json" => {
-                json = true;
                 index += 1;
             }
             "--refresh" => {
@@ -197,28 +191,29 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 verify = false;
                 index += 1;
             }
-            "--test" => {
-                test = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--test` requires a command".to_string())?
+            "--document" => {
+                document = Some(
+                    common
+                        .rest
+                        .get(index + 1)
+                        .ok_or_else(|| "`--document` requires a file".to_string())?
                         .clone(),
                 );
                 index += 2;
             }
-            "--session" => {
-                session = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--session` requires an id".to_string())?
+            "--cache-dir" => {
+                cache_dir = Some(
+                    common
+                        .rest
+                        .get(index + 1)
+                        .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
                         .clone(),
                 );
                 index += 2;
-            }
-            "--allow-unsandboxed" => {
-                sandbox = SandboxPolicy::None;
-                index += 1;
             }
             "--top" => {
-                let value = args
+                let value = common
+                    .rest
                     .get(index + 1)
                     .ok_or_else(|| "`--top` requires a number".to_string())?;
                 top = value
@@ -229,44 +224,14 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 }
                 index += 2;
             }
-            "--root" => {
-                root =
-                    Some(PathBuf::from(args.get(index + 1).ok_or_else(|| {
-                        "`--root` requires a directory".to_string()
-                    })?));
-                index += 2;
-            }
-            "--cache-dir" => {
-                cache_dir = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
+            "--test" => {
+                test = Some(
+                    common
+                        .rest
+                        .get(index + 1)
+                        .ok_or_else(|| "`--test` requires a command".to_string())?
                         .clone(),
                 );
-                index += 2;
-            }
-            "--document" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--document` requires a file".to_string())?;
-                document = Some(value.clone());
-                index += 2;
-            }
-            "-p" | "--question" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`-p` requires a prompt".to_string())?;
-                // A recognized action's file names are operands, not basis
-                // documents: `append "x" to notes.txt` must not treat an
-                // existing notes.txt as the document to read.
-                let cleaned = crate::plugin_host::clean_action_prompt(value);
-                if plugin_bash::recognizes(&cleaned) || plugin_lsp::detects(&cleaned) {
-                    prompts.push(value.clone());
-                } else if let Some((path, cleaned)) = ask::document_in_question(value) {
-                    document.get_or_insert_with(|| path.display().to_string());
-                    prompts.push(cleaned);
-                } else {
-                    prompts.push(value.clone());
-                }
                 index += 2;
             }
             "--agent" => {
@@ -274,26 +239,41 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                      automatically (see `rheo ask --help`)"
                     .to_string());
             }
-            // Any other flag belongs to the normal ask surface; do not hijack.
-            value if value.starts_with('-') => return Ok(None),
-            value => {
-                if document.is_none() && ask::is_document_file(Path::new(value)) {
-                    document = Some(value.to_string());
-                } else if document.is_none()
-                    && let Some((path, cleaned)) = ask::document_in_question(value)
-                {
-                    document = Some(path.display().to_string());
-                    if !cleaned.is_empty() {
-                        prompts.push(cleaned);
-                    }
-                } else {
-                    words.push(value.to_string());
-                }
-                index += 1;
-            }
+            // Every other flag belongs to the normal ask surface. Defer rather
+            // than rejecting it here.
+            _ => return Ok(None),
         }
     }
 
+    let mut prompts = Vec::new();
+    for prompt in common.prompts {
+        let cleaned = crate::plugin_host::clean_action_prompt(&prompt);
+        if plugin_bash::recognizes(&cleaned) || plugin_lsp::detects(&cleaned) {
+            prompts.push(prompt);
+        } else if let Some((path, cleaned)) = ask::document_in_question(&prompt) {
+            document.get_or_insert_with(|| path.display().to_string());
+            if !cleaned.is_empty() {
+                prompts.push(cleaned);
+            }
+        } else {
+            prompts.push(prompt);
+        }
+    }
+    let mut words = Vec::new();
+    for value in common.positionals {
+        if document.is_none() && ask::is_document_file(Path::new(&value)) {
+            document = Some(value);
+        } else if document.is_none()
+            && let Some((path, cleaned)) = ask::document_in_question(&value)
+        {
+            document = Some(path.display().to_string());
+            if !cleaned.is_empty() {
+                words.push(cleaned);
+            }
+        } else {
+            words.push(value);
+        }
+    }
     if !words.is_empty() {
         prompts.insert(0, words.join(" "));
     }
@@ -311,14 +291,14 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
         root,
         document,
         yes,
-        json,
+        json: common.json,
         cache_dir,
         refresh,
         top,
         verify,
         test,
-        session,
-        sandbox,
+        session: common.session,
+        sandbox: common.sandbox,
     }))
 }
 

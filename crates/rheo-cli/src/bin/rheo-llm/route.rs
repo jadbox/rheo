@@ -39,6 +39,31 @@ impl Request {
     }
 }
 
+/// Flags whose value is the next argument. The shared parser preserves them
+/// in `rest` for the handler that owns them.
+const VALUE_FLAGS: &[&str] = &[
+    "--profile",
+    "--limit",
+    "--against",
+    "--through-page",
+    "--through-scope",
+    "--as-of",
+    "--chapter",
+    "--section",
+    "--pages",
+    "--scope-tag",
+    "--retract",
+    "--query-atom",
+    "--answer-cert",
+    "--cert",
+    "--lexicon",
+    "--top",
+    "--cache-dir",
+    "--document",
+    "--test",
+    "--roster",
+];
+
 /// The common repair/front-door flags. A handler that needs its own flags
 /// keeps them; it no longer copies these.
 #[derive(Debug, Clone)]
@@ -54,6 +79,8 @@ pub(crate) struct Common {
     pub sandbox: SandboxPolicy,
     pub lsp: Option<String>,
     pub sarif: Option<String>,
+    /// Handler-specific flags and their values, in order.
+    pub rest: Vec<String>,
 }
 
 /// Parse the flags shared by `ask` repair and `-p`/`ask` prompts. Unknown flags
@@ -69,6 +96,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut lsp = None;
     let mut sarif = None;
+    let mut rest = Vec::new();
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -139,7 +167,19 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                 sandbox = SandboxPolicy::None;
                 index += 1;
             }
-            value if value.starts_with('-') => return Ok(None),
+            value if value.starts_with('-') => {
+                if VALUE_FLAGS.contains(&value) {
+                    let next = args
+                        .get(index + 1)
+                        .ok_or_else(|| format!("`{value}` requires a value"))?;
+                    rest.push(value.to_string());
+                    rest.push(next.clone());
+                    index += 2;
+                } else {
+                    rest.push(value.to_string());
+                    index += 1;
+                }
+            }
             value => {
                 positionals.push(value.to_string());
                 index += 1;
@@ -163,6 +203,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
         sandbox,
         lsp,
         sarif,
+        rest,
     }))
 }
 
@@ -255,7 +296,9 @@ mod tests {
             .into_iter()
             .map(str::to_string)
             .collect();
-        assert!(super::parse_common(&ask).expect("parse").is_none());
+        let ask = super::parse_common(&ask).expect("parse").expect("common");
+        assert_eq!(ask.prompt, "What is a crate?");
+        assert_eq!(ask.rest, vec!["--profile".to_string(), "x".to_string()]);
     }
 
     #[test]

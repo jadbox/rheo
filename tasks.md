@@ -58,14 +58,16 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
       `ask` repair intent and `agent` action/construct routing use it.
 - [x] Shared repair flag parser (`route::parse_common`) feeds `ask` repair
       and `fix`; the repair prompt no longer re-scans flags by hand.
-- [ ] Extend the common parser to `agent`/`-p` and the ask question flags; those
-      handlers still own their own option tables.
+- [x] The common parser feeds `agent`/`-p` as well; agent-specific flags are
+      parsed from `rest`.
+- [ ] The ask question flags still live in their own table; migrate them to
+      `rest` without changing the profile option surface.
 - [x] `Outcome` (`Answered | Unknown | Refused`) with a stable reason code,
       JSON fields, and the reader/scope exit contract: answer 0, unknown 1.
 - [x] Profile `ask` emits `outcome`/`reason_code` in JSON and uses
       `refused: support failed` for a failed support gate.
-- [ ] Apply the outcome contract to repair; it still has its own status and
-      refusal path.
+- [x] Repair JSON carries `outcome`/`reason_code` for answered and unknown.
+- [ ] Unify the repair text/refusal surface and exit codes with the reader.
 - [x] Flag-aware golden table for repair: root, repro, lsp, prompt, and the
       unknown-ask-flag deferral.
 - [ ] Golden table for the ask/`-p` flags and every entry point; no code/action
