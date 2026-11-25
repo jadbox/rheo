@@ -257,6 +257,25 @@ impl Answer<'_> {
             _ => None,
         }
     }
+
+    fn outcome(&self) -> &'static str {
+        if !self.proof.ok() {
+            return "refused";
+        }
+        match self.support_gate() {
+            Some("support failed") => "refused",
+            Some(_) => "unknown",
+            None => "answered",
+        }
+    }
+
+    fn reason_code(&self) -> &'static str {
+        match self.outcome() {
+            "answered" => "answered",
+            "unknown" => "no_attested_answer",
+            _ => "unsupported_request",
+        }
+    }
 }
 
 /// The answer's provenance check. A row that cites a page or a quote the source
@@ -6333,7 +6352,34 @@ fn parse_support_status(label: &str) -> Option<SupportStatus> {
     }
 }
 
+fn print_why(answer: &Answer<'_>) {
+    if !answer.options.why {
+        return;
+    }
+    let outcome = if !answer.proof.ok() {
+        "refused"
+    } else if let Some(reason) = answer.support_gate() {
+        if reason == "support failed" {
+            "refused"
+        } else {
+            "unknown"
+        }
+    } else {
+        "answered"
+    };
+    eprintln!(
+        "why: outcome={outcome}; support={}; scope=p{}–p{}; rows=entities:{} events:{}; queries:{}",
+        answer.support_summary.status.label(),
+        answer.scope.start_page,
+        answer.scope.end_page,
+        answer.entity_rows.len(),
+        answer.event_rows.len(),
+        answer.queries.len()
+    );
+}
+
 fn print_text(answer: &Answer<'_>) {
+    print_why(answer);
     if !answer.proof.ok() {
         answer.proof.print();
         return;
@@ -6341,7 +6387,7 @@ fn print_text(answer: &Answer<'_>) {
     if let Some(reason) = answer.support_gate() {
         answer.support_summary.print();
         if reason == "support failed" {
-            println!("answer refused");
+            println!("refused: {reason}");
         } else {
             println!("unknown: {reason}");
         }
@@ -6761,6 +6807,7 @@ fn refuse(options: &Options, message: &str) -> u8 {
 }
 
 fn print_json(answer: &Answer<'_>) {
+    print_why(answer);
     if !answer.proof.ok() {
         println!(
             "{}",
@@ -6768,6 +6815,8 @@ fn print_json(answer: &Answer<'_>) {
                 ("document", Json::string(&answer.options.document)),
                 ("question", Json::string(answer.options.question())),
                 ("status", Json::string("refused")),
+                ("outcome", Json::string("refused")),
+                ("reason_code", Json::string("unsupported_request")),
                 ("reason", Json::string("proof failed")),
                 ("hint", Json::Null),
                 ("count", Json::Null),
@@ -6791,6 +6840,15 @@ fn print_json(answer: &Answer<'_>) {
                 ("document", Json::string(&answer.options.document)),
                 ("question", Json::string(answer.options.question())),
                 ("status", Json::string(status)),
+                ("outcome", Json::string(status)),
+                (
+                    "reason_code",
+                    Json::string(if status == "refused" {
+                        "unsupported_request"
+                    } else {
+                        "no_attested_answer"
+                    })
+                ),
                 ("reason", Json::string(reason)),
                 ("hint", Json::Null),
                 ("count", Json::Null),
@@ -7057,6 +7115,8 @@ fn answer_json(answer: &Answer<'_>) -> Json {
         ("question", Json::string(options.question())),
         ("as_of", options.as_of.map_or(Json::Null, Json::number)),
         ("status", Json::string("answer")),
+        ("outcome", Json::string(answer.outcome())),
+        ("reason_code", Json::string(answer.reason_code())),
         ("reason", Json::Null),
         ("hint", Json::Null),
         (

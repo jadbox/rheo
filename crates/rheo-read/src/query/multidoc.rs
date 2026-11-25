@@ -159,6 +159,12 @@ impl ScopeReply {
             {
                 "unknown"
             }
+            ScopeVerdict::Exists { .. }
+                if super::is_property_question(&self.question)
+                    && self.answer_kind != Some("definition") =>
+            {
+                "unknown"
+            }
             ScopeVerdict::Exists { .. } | ScopeVerdict::Forall { .. } => "answer",
             ScopeVerdict::Unknown { .. } => "unknown",
         }
@@ -521,7 +527,11 @@ impl fmt::Display for ScopeReply {
                     .answer_term
                     .clone()
                     .or_else(|| super::question_term(&self.question));
-                let kind = self.answer_kind.unwrap_or("passage");
+                let kind = match self.answer_kind.unwrap_or("passage") {
+                    "passage" => "passages",
+                    "mention" => "mentions",
+                    other => other,
+                };
                 match term {
                     Some(term) => writeln!(
                         formatter,

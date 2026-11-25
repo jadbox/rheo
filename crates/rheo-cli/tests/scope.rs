@@ -352,3 +352,33 @@ fn ask_why_explains_the_first_witness_and_outcome() {
     assert!(stderr.contains("kind="), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_property_question_with_a_clean_definition_answers_definition() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("rheo-scope-definition-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scope dir");
+    fs::write(
+        dir.join("mouse.txt"),
+        "=== page 1 ===\nA mouse is a small rodent with a pointed snout.\n",
+    )
+    .expect("mouse text");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&dir)
+        .args(["--any", "What are the qualities of a mouse?", "--why"])
+        .output()
+        .expect("property scope");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.starts_with("mouse — definition"), "{stdout}");
+    assert!(stdout.contains("A mouse is a small rodent"), "{stdout}");
+    assert!(stderr.contains("outcome=answered"), "{stderr}");
+    assert!(stderr.contains("kind=definition"), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}

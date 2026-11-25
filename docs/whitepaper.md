@@ -689,7 +689,9 @@ verifies the hash and structure; with the scope path it re-reads each document
 and checks every observed witness quote. A `no` requires full coverage; an
 unindexed member makes the fold `Unknown`. A term question (`what is`, `what
 are`, `tell me about`) leads with its subject and first cited passage; only a
-yes/no question gets a `yes`/`no` prefix. The reader and scope expose one
+yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
+`properties of`) needs a definition; passages and mentions are evidence and
+make the outcome `unknown`, never a definition. The reader and scope expose one
 outcome (`answered`, `unknown`, `refused`) with a stable reason code; the CLI
 exits 0 for an answer and 1 for unknown or refused. `--why` names the winning
 kind, first witness, and coverage without changing the answer or certificate.

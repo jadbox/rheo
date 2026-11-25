@@ -1588,3 +1588,15 @@ fn a_discovery_answer_certificate_checks() {
     );
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
+
+#[test]
+fn profile_why_explains_outcome_and_support() {
+    let (output, dir) = ask("why-profile", "who is Alia?", &["--why"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stderr.contains("why: outcome=answered"), "{stderr}");
+    assert!(stderr.contains("support="), "{stderr}");
+    assert!(stderr.contains("scope="), "{stderr}");
+    let _ = fs::remove_dir_all(dir);
+}

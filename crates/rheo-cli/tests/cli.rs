@@ -2491,6 +2491,8 @@ fn ask_fix_changes_a_private_item_across_files_when_rust_analyzer_is_available()
             &session,
             "Fix the failing code",
         ])
+        .env("CARGO_HOME", dir.join("cargo-home"))
+        .env("CARGO_TARGET_DIR", dir.join("target"))
         .output()
         .expect("ask fix");
     let stdout = String::from_utf8_lossy(&output.stdout);

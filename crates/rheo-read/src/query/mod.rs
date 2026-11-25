@@ -560,6 +560,22 @@ pub fn is_term_question(question: &str) -> bool {
     )
 }
 
+/// Property questions ask for what a thing is like, not merely whether the
+/// term occurs. A passage is evidence for such a question, never a definition.
+pub fn is_property_question(question: &str) -> bool {
+    let lower = question.trim().to_ascii_lowercase();
+    PROPERTY_CUES.iter().any(|cue| lower.contains(cue))
+}
+
+const PROPERTY_CUES: &[&str] = &[
+    "qualities of ",
+    "properties of ",
+    "characteristics of ",
+    "features of ",
+    "attributes of ",
+    "traits of ",
+];
+
 /// The last interrogative sentence of a multi-sentence prompt. A single
 /// sentence, or a prompt with no interrogative, keeps its whole text.
 fn last_interrogative(question: &str) -> Option<&str> {
@@ -2233,14 +2249,6 @@ fn definition_term(question: &str) -> String {
         .unwrap_or(term);
     // `what are the qualities of X?` asks about X, not about the phrase
     // `qualities of X`. The cue is grammar, not a domain term.
-    const PROPERTY_CUES: &[&str] = &[
-        "qualities of ",
-        "properties of ",
-        "characteristics of ",
-        "features of ",
-        "attributes of ",
-        "traits of ",
-    ];
     let term = PROPERTY_CUES
         .iter()
         .find_map(|cue| term.strip_prefix(cue))
@@ -3443,6 +3451,8 @@ mod tests {
     fn a_property_question_names_its_subject_and_is_not_yes_no() {
         assert!(!is_yes_no_question("What are the qualities of a mouse?"));
         assert!(is_term_question("What are the qualities of a mouse?"));
+        assert!(is_property_question("What are the qualities of a mouse?"));
+        assert!(!is_property_question("Who killed Agarves?"));
         assert!(!is_term_question("Who killed Agarves?"));
         assert_eq!(
             question_term("What are the qualities of a mouse?"),

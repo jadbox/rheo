@@ -58,8 +58,10 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
       parser shared by `rheo ask`, `rheo -p`, and repair.
 - [x] `Outcome` (`Answered | Unknown | Refused`) with a stable reason code,
       JSON fields, and the reader/scope exit contract: answer 0, unknown 1.
-- [ ] Apply the outcome contract to profile `ask` and repair; they still have
-      their own status/refusal paths.
+- [x] Profile `ask` emits `outcome`/`reason_code` in JSON and uses
+      `refused: support failed` for a failed support gate.
+- [ ] Apply the outcome contract to repair; it still has its own status and
+      refusal path.
 - [ ] Golden route table (`prompt × flags → route/outcome`) through every
       entry point; no code/action intent falls through to document retrieval.
 
@@ -86,8 +88,11 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Definition label guard: only a `Definition` verdict emits `definition`;
       OCR and dictionary fragments stay `passage` or `mention`, rank below
       definitions, and keep the exact quote.
-- [ ] Corpus quality measurement: run a clean-subset property gold and measure
-      false-definition and false-answer rates.
+- [x] Clean property case: a clean definition (`A mouse is a small rodent...`)
+      answers `mouse — definition` and exits 0; the noisy library case exits 1
+      with `mouse — passages`.
+- [ ] Full clean-subset property gold: 30 questions and false-definition /
+      false-answer rates.
 - [x] Reader and scope emit `outcome` and `reason_code` in JSON; scope exits 1
       for `unknown`. The profile and repair surfaces still need the same
       mapping.
@@ -96,19 +101,74 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] `ask --why` for discovery/scope: prints outcome, kind, first witness,
       ranking order, and coverage on stderr without changing the answer or
       certificate.
-- [ ] `ask --why` for profile answers; print row support and the winning
-      candidate.
-- [x] Library code requests now return `refused: no attested source ...`;
-      scope and reader already use `unknown:`/`refused:`.
-- [ ] Unify the remaining refusal messages in profile `ask` and repair.
+- [x] `ask --why` for profile answers: prints outcome, support, scope, and
+      row counts on stderr.
+- [x] Library code requests use `refused: no attested source ...`; profile
+      support failure uses `refused: support failed`; reader/scope use
+      `unknown:`/`refused:`.
+- [ ] Unify the remaining repair refusal messages and reason codes.
 - [x] Code-editor boundary in the README: construction needs an attested
       source; repair needs a reproduction; no framework or asset templates.
 - [ ] Build timeout, network, and disk budget for `cargo add` and long
       reproductions; refuse with the elapsed limit named.
 
+## 8. One derivation law: language and optimization
+
+**Language is proof search over spans. Code optimization is proof search over
+rewrites. Both use one derivation: goal, attested steps, hard oracles, soft
+cost, certificate.**
+
+### Language
+
+- [x] Property questions (`qualities of`, `properties of`, ...) require a
+      `definition` kind. Passages and mentions are evidence: they render as
+      `passages`/`mentions`, set `outcome = unknown`, and exit 1.
+- [ ] Frame-first translator: every clause instantiates a frame (predicate,
+      roles, tense, polarity, modality); an unmapped slot refuses.
+- [ ] Ambiguity is a set of derivations, not an early choice. Answer only when
+      one survives support; otherwise ask a constrained clarification.
+- [ ] Discourse as intervals: anaphora, negation, reported speech,
+      conditionals, and scope share the ledger; no separate coreference pass.
+- [ ] Failure becomes a case with a span and a held-out paraphrase gate; no
+      unproved lexicon entry.
+- [ ] Structure-based retrieval by frame/role/schema; no BM25 or vector
+      fallback in the default answer path.
+
+### Code optimization
+
+- [ ] Optimization catalog: each transformation has pre/post conditions and a
+      source span (`with_capacity`, `entry`, clone removal, allocation
+      hoisting, iterator fusion, borrowing, formatting fast path).
+- [ ] Hard equivalence first: tests, property tests, MIRI for unsafe; a faster
+      wrong program is rejected.
+- [ ] Benchmark oracle: accept only a measured win on a named metric (p50/p95,
+      CPU, allocations, instructions, binary size, compile time) with
+      environment and variance. A static cost model only ranks.
+- [ ] Profile-to-span loop: `perf`/flamegraph hot functions map to source
+      spans; propose local rewrites; keep Pareto improvements; restore on
+      failure.
+- [ ] LP for numbers, not syntax: capacities, workers, chunk sizes, retries,
+      features under budgets; compiler and benchmark verify.
+- [ ] Pareto frontier across time, memory, size, and compile time; no scalar
+      score hides a p95 regression.
+- [ ] Certificate: baseline hash, candidate diff, equivalence, benchmark
+      statistics, environment, cost model, rejected candidates.
+
+### First experiments
+
+- [x] First clean property case: definition is answered, noisy passages are
+      unknown.
+- [ ] Language shape gold: a clean three-book subset, 30 definition/property
+      questions, answered/unknown/false-definition/span-validity.
+- [ ] Rust optimization suite: ten cases with tests and Criterion; report
+      Pareto and false optimizations.
+- [ ] Shared derivation certificate: one schema for parse, repair, and
+      optimization; `check` replays steps and oracle digests without rerunning
+      the search.
+
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 786 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 788 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.
