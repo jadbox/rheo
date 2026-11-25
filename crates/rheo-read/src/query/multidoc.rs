@@ -31,6 +31,8 @@ impl Quantifier {
 /// truncating; the caller checks before building any ledger.
 pub const MAX_SCOPE_MEMBERS: usize = 10_000;
 pub const MAX_SCOPE_BYTES: u64 = 512 * 1024 * 1024;
+/// Display cap; the certificate and JSON keep every witness.
+const MAX_DISPLAY_WITNESSES: usize = 5;
 
 pub fn check_scope_bounds(members: usize, bytes: u64) -> Result<(), String> {
     if members > MAX_SCOPE_MEMBERS {
@@ -85,6 +87,9 @@ pub struct ScopeWitness {
     pub sentence: String,
     pub proof: Option<String>,
     pub tier: Tier,
+    /// `definition`, `passage`, `mention`, `measurement`, `witness`, or
+    /// `coverage`. The fold ranks by this before document order.
+    pub kind: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +200,7 @@ impl ScopeReply {
                     "sentence": witness.sentence,
                     "proof": witness.proof,
                     "tier": witness.tier.label(),
+                    "kind": witness.kind,
                     "support": {
                         "status": "provenance",
                         "detail": "scope witness; no role frame",
@@ -502,40 +508,36 @@ impl fmt::Display for ScopeReply {
                     .clone()
                     .or_else(|| super::question_term(&self.question));
                 let kind = self.answer_kind.unwrap_or("passage");
-                let first = witnesses.first().expect("non-empty witnesses");
                 match term {
                     Some(term) => writeln!(
                         formatter,
-                        "{term} — {kind}: {} — {} p{} [{}]",
-                        first.sentence,
-                        first.document,
-                        first.page,
-                        first.tier.label()
+                        "{term} — {kind} ({} cited, coverage {indexed}/{total}):",
+                        witnesses.len()
                     )?,
                     None => writeln!(
                         formatter,
-                        "{kind}: {} — {} p{} [{}]",
-                        first.sentence,
-                        first.document,
-                        first.page,
-                        first.tier.label()
+                        "{kind} ({} cited, coverage {indexed}/{total}):",
+                        witnesses.len()
                     )?,
                 }
-                for witness in witnesses.iter().skip(1) {
+                for witness in witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
                     writeln!(
                         formatter,
-                        "  - {} p{} — {} [{}]",
+                        "  - {} — {} p{} [{}]",
+                        witness.sentence,
                         witness.document,
                         witness.page,
-                        witness.sentence,
                         witness.tier.label()
                     )?;
                 }
-                writeln!(
-                    formatter,
-                    "  ({} cited, coverage {indexed}/{total})",
-                    witnesses.len()
-                )
+                if witnesses.len() > MAX_DISPLAY_WITNESSES {
+                    writeln!(
+                        formatter,
+                        "  ... {} more cited",
+                        witnesses.len() - MAX_DISPLAY_WITNESSES
+                    )?;
+                }
+                Ok(())
             }
             ScopeVerdict::Exists { witnesses } if witnesses.is_empty() => {
                 write!(
@@ -549,7 +551,7 @@ impl fmt::Display for ScopeReply {
                     "yes: {} witness(es) (coverage {indexed}/{total})",
                     witnesses.len()
                 )?;
-                for witness in witnesses {
+                for witness in witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
                     writeln!(
                         formatter,
                         "  - {} p{} — {} [{}]",
@@ -557,6 +559,13 @@ impl fmt::Display for ScopeReply {
                         witness.page,
                         witness.sentence,
                         witness.tier.label()
+                    )?;
+                }
+                if witnesses.len() > MAX_DISPLAY_WITNESSES {
+                    writeln!(
+                        formatter,
+                        "  ... {} more cited",
+                        witnesses.len() - MAX_DISPLAY_WITNESSES
                     )?;
                 }
                 Ok(())
@@ -573,7 +582,7 @@ impl fmt::Display for ScopeReply {
                     "no: {} counterexample(s) (coverage {indexed}/{total})",
                     counterexamples.len()
                 )?;
-                for witness in counterexamples {
+                for witness in counterexamples.iter().take(MAX_DISPLAY_WITNESSES) {
                     writeln!(
                         formatter,
                         "  - {} p{}–p{} — {} [{}]",
@@ -582,6 +591,13 @@ impl fmt::Display for ScopeReply {
                         witness.range_end,
                         witness.sentence,
                         witness.tier.label()
+                    )?;
+                }
+                if counterexamples.len() > MAX_DISPLAY_WITNESSES {
+                    writeln!(
+                        formatter,
+                        "  ... {} more counterexamples",
+                        counterexamples.len() - MAX_DISPLAY_WITNESSES
                     )?;
                 }
                 Ok(())
@@ -746,6 +762,15 @@ pub fn ask_scope(
         }
     }
 
+    positives.sort_by(|left, right| {
+        kind_rank(left.kind)
+            .cmp(&kind_rank(right.kind))
+            .then_with(|| left.document.cmp(&right.document))
+            .then_with(|| left.page.cmp(&right.page))
+    });
+    if let Some(first) = positives.first() {
+        answer_kind = Some(first.kind);
+    }
     let verdict = if let Some(reason) = unknown {
         ScopeVerdict::Unknown { reason }
     } else {
@@ -921,6 +946,7 @@ fn atom_witness(document: &ScopedDocument<'_>, atom: &rheo_reason::GroundAtom) -
             sentence: event.sentence.clone(),
             proof: Some(atom.key()),
             tier: Tier::Hypothetical,
+            kind: "witness",
         };
     }
     ScopeWitness {
@@ -930,6 +956,7 @@ fn atom_witness(document: &ScopedDocument<'_>, atom: &rheo_reason::GroundAtom) -
         sentence: atom.key(),
         proof: Some(atom.key()),
         tier: Tier::Hypothetical,
+        kind: "witness",
     }
 }
 
@@ -947,51 +974,74 @@ fn ground_atom(text: &str) -> Result<rheo_reason::GroundAtom, String> {
     })
 }
 
+fn kind_rank(kind: &str) -> u8 {
+    match kind {
+        "definition" => 0,
+        "passage" => 1,
+        "mention" => 2,
+        "measurement" => 3,
+        "witness" => 4,
+        _ => 5,
+    }
+}
+
 fn reply_witnesses(document: &str, verdict: &Verdict) -> Vec<ScopeWitness> {
-    let witness = |page: usize, sentence: &str, proof: Option<String>| ScopeWitness {
-        document: document.to_string(),
-        page,
-        range_end: page,
-        sentence: sentence.to_string(),
-        proof,
-        tier: Tier::Observed,
-    };
+    let witness =
+        |page: usize, sentence: &str, proof: Option<String>, kind: &'static str| ScopeWitness {
+            document: document.to_string(),
+            page,
+            range_end: page,
+            sentence: sentence.to_string(),
+            proof,
+            tier: Tier::Observed,
+            kind,
+        };
     match verdict {
-        Verdict::Witness(w) => vec![witness(w.page, &w.sentence, Some(w.proof.clone()))],
+        Verdict::Witness(w) => vec![witness(
+            w.page,
+            &w.sentence,
+            Some(w.proof.clone()),
+            "witness",
+        )],
         Verdict::Witnesses(ws) => ws
             .iter()
-            .map(|w| witness(w.page, &w.sentence, Some(w.proof.clone())))
+            .map(|w| witness(w.page, &w.sentence, Some(w.proof.clone()), "witness"))
             .collect(),
         Verdict::Definition {
             claims, evidence, ..
         } => {
             let mut out: Vec<ScopeWitness> = claims
                 .iter()
-                .map(|claim| witness(claim.page, &claim.sentence, None))
+                .map(|claim| witness(claim.page, &claim.sentence, None, "definition"))
                 .collect();
             out.extend(
                 evidence
                     .iter()
-                    .map(|r| witness(r.page, &r.sentence, r.proof.clone())),
+                    .map(|r| witness(r.page, &r.sentence, r.proof.clone(), "passage")),
             );
             out
         }
-        Verdict::Passages { rows, .. }
-        | Verdict::First { rows, .. }
+        Verdict::Passages { rows, .. } => rows
+            .iter()
+            .map(|r| witness(r.page, &r.sentence, r.proof.clone(), "passage"))
+            .collect(),
+        Verdict::First { rows, .. }
         | Verdict::Count { rows, .. }
         | Verdict::Threshold { rows, .. } => rows
             .iter()
-            .map(|r| witness(r.page, &r.sentence, r.proof.clone()))
+            .map(|r| witness(r.page, &r.sentence, r.proof.clone(), "passage"))
             .collect(),
         Verdict::Entities { rows, .. } => rows
             .iter()
-            .map(|r| witness(r.page, &r.sentence, Some(r.proof.clone())))
+            .map(|r| witness(r.page, &r.sentence, Some(r.proof.clone()), "mention"))
             .collect(),
-        Verdict::Measurement { page, sentence, .. } => vec![witness(*page, sentence, None)],
+        Verdict::Measurement { page, sentence, .. } => {
+            vec![witness(*page, sentence, None, "measurement")]
+        }
         Verdict::Known(view) => view
             .mentions
             .iter()
-            .map(|(page, sentence)| witness(*page, sentence, None))
+            .map(|(page, sentence)| witness(*page, sentence, None, "mention"))
             .collect(),
         _ => Vec::new(),
     }
@@ -1014,5 +1064,19 @@ fn coverage_witness(document: &str, pages: usize) -> ScopeWitness {
         sentence: format!("no witness in p1–p{pages}"),
         proof: None,
         tier: Tier::Coverage,
+        kind: "coverage",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kind_rank;
+
+    #[test]
+    fn witness_kinds_rank_definition_before_evidence() {
+        assert!(kind_rank("definition") < kind_rank("passage"));
+        assert!(kind_rank("passage") < kind_rank("mention"));
+        assert!(kind_rank("mention") < kind_rank("witness"));
+        assert!(kind_rank("witness") < kind_rank("coverage"));
     }
 }

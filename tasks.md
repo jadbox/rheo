@@ -71,9 +71,31 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [ ] One table for precedence; adding or removing a source is one row.
 - [ ] Existing 14-case Rust matrix and Python/TypeScript/Go cases unchanged.
 
+## 7. Answer-surface polish
+
+- [x] Scope answers lead with the subject, the answer kind (`definition`,
+      `passage`, `mention`), and the cited rows. A display cap shows five rows
+      and counts the rest; JSON and the certificate keep every witness.
+- [x] Scope witnesses rank by kind before document order (`definition` before
+      `passage`, `mention`, `measurement`, `witness`).
+- [ ] Corpus quality guard: OCR and dictionary fragments must never be labelled
+      `definition`; downrank them and keep the exact quote. Measure against a
+      clean subset, not the whole noisy cache.
+- [ ] One answer contract across reader, scope, and CLI: `Answered`, `Unknown`,
+      `Refused`; one reason code; one documented exit code. This is the same
+      contract §5 needs at the front door.
+- [ ] `ask --why`: print why the first witness won (kind, support, page,
+      coverage) without changing the answer or certificate.
+- [ ] One refusal format: `refused: <reason>` plus one hint, never a raw
+      fallback message from a library or profile layer.
+- [ ] Code-editor boundary in the README: construction needs an attested
+      source; repair needs a reproduction; no framework or asset templates.
+- [ ] Build timeout, network, and disk budget for `cargo add` and long
+      reproductions; refuse with the elapsed limit named.
+
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 784 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 785 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.
