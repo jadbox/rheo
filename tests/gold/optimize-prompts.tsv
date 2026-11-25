@@ -28,3 +28,6 @@ answer	16	t	16	false	Maximize t subject to t <= 16, t >= 15
 # A named resource and a physical unit are not interchangeable: apples are not hours.
 refused	-	-	-	false	I have 3 apples. Each task takes 2 hours. How many tasks can I finish?
 refused	-	-	-	false	I have 3 days. Each task takes 2 apples. How many tasks can I finish?
+# A right-hand side may be a sum: 5 + 6 + 4 weeks against a 12-week deadline.
+refused	-	-	-	false	Minimize t subject to t = 5 + 6 + 4, t <= 12
+answer	15	t	15	false	Maximize t subject to t = 5 + 6 + 4, t <= 16

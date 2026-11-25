@@ -264,9 +264,9 @@ fn try_algebraic(prompt: &str) -> Option<Outcome> {
             Ok(_) => return Some(Outcome::Refused(format!("empty constraint `{clause}`"))),
             Err(err) => return Some(Outcome::Refused(err)),
         };
-        let rhs = match parse_exact(rhs_str.trim()) {
+        let rhs = match parse_sum(rhs_str) {
             Ok(v) => v,
-            Err(e) => return Some(Outcome::Refused(format!("invalid rhs `{rhs_str}`: {e}"))),
+            Err(e) => return Some(Outcome::Refused(e)),
         };
         for name in lhs.keys() {
             var_names.insert(name.clone());
@@ -325,6 +325,21 @@ fn try_algebraic(prompt: &str) -> Option<Outcome> {
 }
 
 /// Parse a linear expression like `3x + 2y - z` or `0.4 * a - 0.6 * b`.
+/// A right-hand side is a sum of exact terms: `5 + 6 + 4`. Splitting on `+`
+/// is safe because no number form contains one.
+fn parse_sum(text: &str) -> Result<Exact, String> {
+    let mut total = Exact::from_integer(0.into());
+    for part in text.split('+') {
+        let piece = part.trim();
+        if piece.is_empty() {
+            return Err(format!("invalid rhs `{}`", text.trim()));
+        }
+        total += parse_exact(piece)
+            .map_err(|error| format!("invalid rhs `{}`: {error}", text.trim()))?;
+    }
+    Ok(total)
+}
+
 fn parse_linear_expr(input: &str) -> Result<BTreeMap<String, Exact>, String> {
     let mut terms: BTreeMap<String, Exact> = BTreeMap::new();
     let cleaned = input.replace('-', " + -").replace('*', " ");

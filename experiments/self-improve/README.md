@@ -289,7 +289,6 @@ review-cost claim is made.
    their fixture fail elsewhere. `docs/brainstorming/2026-11-25-fold-finding.md`
    explains why: the operator only weakens, and weakening cannot compress a
    monotone fragment.
-5. The numeric-consistency case in `tasks.md` §8: a phase sum past a deadline
-   must answer `infeasible` and name the conflicting sentences. The solver half
-   works; sentence extraction, `+` in a right-hand side, and printing the
-   conflict set do not.
+5. The numeric-consistency case in `tasks.md` §8 is wired: `rheo-llm numbers`
+   reads accruals and deadlines, converts units, prints the conflicting
+   sentences, and offers a cut. Non-numeric contradictions remain out of scope.

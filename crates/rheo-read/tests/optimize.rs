@@ -80,7 +80,7 @@ fn optimization_prompt_gold_is_exact_and_sound() {
         checked += 1;
     }
     println!("optimize prompt gold: rows={checked} exact={checked} false={false_answers}");
-    assert_eq!(checked, 24);
+    assert_eq!(checked, 26);
     assert_eq!(false_answers, 0);
 }
 

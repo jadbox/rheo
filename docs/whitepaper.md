@@ -680,6 +680,22 @@ shortfall plus whether one more unit would be enough.
 The LP is the oracle, and every number is traceable to the prompt; an
 unrecognized sentence falls through.
 
+**Numeric consistency over prose.** The same LP decides whether a document's
+numbers can all hold. A sentence that states a quantity with a dimension and an
+accrual verb ("phase two takes 6 weeks") is a part; a sentence with a deadline
+verb and a bound ("the project ships in 12 weeks") is the limit. A quantity's
+role comes from the nearest verb before it, so one sentence may state a cost
+and a budget at once. Parts in one dimension are converted to the limit's unit
+and summed. If the sum exceeds the limit the document contradicts itself, and
+the conflict is the sentences that carry the numbers; a cut is offered only
+when removing one sentence alone restores feasibility. When the bound and the
+quantity share a sentence the answer says to revise a quantity instead. A
+number with no known dimension is not a quantity, and a sentence with neither
+verb is ignored, so the audit states how many quantities it read. The route is
+numeric only and says so: non-numeric contradictions are out of scope.
+`rheo-llm numbers <document>` and a contradiction question over a document both
+reach it, and a contradiction exits 2 like every other refused answer.
+
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
 residuals are supported: a roster admits `Bell` and the lowercase term

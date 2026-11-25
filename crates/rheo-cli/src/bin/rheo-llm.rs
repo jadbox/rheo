@@ -13,6 +13,7 @@
 //!   rheo-llm check-reader <reader.cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
 //!   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
 //!   rheo-llm fold <file.rhl> [--predicate <pred>]
+//!   rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
@@ -122,6 +123,7 @@ fn run() -> Result<ExitCode, String> {
         Some("check-ledger") => return check_ledger::command(&raw[1..]),
         Some("branch-report") => return ask::branch_report_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
+        Some("numbers") => return numbers_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         Some("plan") => return plan_command(&raw[1..]),
         _ => {}
@@ -708,6 +710,160 @@ fn branch_command(args: &[String]) -> Result<ExitCode, String> {
     println!("branch: assume {} @src(\"{}\")", atom.key(), span_label);
     let code = print_answer(&knowledge, &query, usize::MAX);
     Ok(ExitCode::from(code))
+}
+
+/// Numeric consistency over a document: parts accrue, deadlines bound them.
+fn numbers_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut json = false;
+    let mut path: Option<String> = None;
+    for value in args {
+        match value.as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm numbers <document> [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--json" => json = true,
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`numbers` accepts one document".to_string());
+                }
+                path = Some(value.to_string());
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`numbers` requires a document".to_string())?;
+    let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let (out, exit) = numeric_report(&text, json);
+    print!("{out}");
+    Ok(ExitCode::from(exit))
+}
+
+/// Render an audit as text or JSON. Exit 1 when a contradiction exists, so a
+/// caller can gate on the question rather than parse prose.
+pub(crate) fn numeric_report(text: &str, json: bool) -> (String, u8) {
+    let audit = plugin_lp::prose::audit(text);
+    render_audit(&audit, json)
+}
+
+fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
+    let exit = if audit.overruns.is_empty() { 0 } else { 2 };
+    if !json {
+        return (audit.render(), exit);
+    }
+    let claims: Vec<Json> = audit
+        .claims
+        .iter()
+        .map(|claim| {
+            Json::object(vec![
+                ("section", Json::string(&claim.section)),
+                ("sentence", Json::string(&claim.sentence)),
+                ("unit", Json::string(&claim.unit)),
+                ("value", Json::string(claim.value_text())),
+                (
+                    "role",
+                    Json::string(match claim.role {
+                        plugin_lp::prose::Role::Part => "part",
+                        plugin_lp::prose::Role::Deadline => "deadline",
+                    }),
+                ),
+            ])
+        })
+        .collect();
+    let overruns: Vec<Json> = audit
+        .overruns
+        .iter()
+        .map(|overrun| {
+            Json::object(vec![
+                ("unit", Json::string(&overrun.unit)),
+                ("total", Json::string(overrun.total_text())),
+                ("limit", Json::string(overrun.limit_text())),
+                (
+                    "conflict",
+                    Json::array(
+                        overrun
+                            .parts
+                            .iter()
+                            .chain(std::iter::once(&overrun.deadline))
+                            .map(|index| {
+                                let claim = &audit.claims[*index];
+                                Json::object(vec![
+                                    ("section", Json::string(&claim.section)),
+                                    ("sentence", Json::string(&claim.sentence)),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
+                (
+                    "cuts",
+                    Json::array(
+                        overrun
+                            .cuts
+                            .iter()
+                            .map(|cut| {
+                                Json::object(vec![
+                                    ("section", Json::string(&cut.section)),
+                                    ("sentence", Json::string(&cut.sentence)),
+                                    ("remaining", Json::string(cut.remaining_text())),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
+            ])
+        })
+        .collect();
+    let status = if audit.overruns.is_empty() {
+        "consistent"
+    } else {
+        "inconsistent"
+    };
+    let out = Json::object(vec![
+        ("status", Json::string(status)),
+        ("sections", Json::number(audit.sections as f64)),
+        ("claims", Json::array(claims)),
+        ("overruns", Json::array(overruns)),
+    ])
+    .render();
+    (format!("{out}\n"), exit)
+}
+
+/// A question about contradictions with a real document is answered from the
+/// numeric audit, and says so: non-numeric claims are out of scope.
+pub(crate) fn numeric_questions(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let asks = args.iter().any(|arg| {
+        let lower = arg.to_lowercase();
+        !arg.starts_with('-') && (lower.contains("inconsisten") || lower.contains("contradict"))
+    });
+    if !asks {
+        return Ok(None);
+    }
+    let Some(path) = args.iter().find(|arg| {
+        !arg.starts_with('-')
+            && std::path::Path::new(arg).is_file()
+            && !arg.ends_with(".rhl")
+    }) else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let audit = plugin_lp::prose::audit(&text);
+    // A logical inconsistency question belongs to the reader unless the numbers
+    // themselves conflict; otherwise `ask` keeps its existing answer.
+    if audit.overruns.is_empty() {
+        return Ok(None);
+    }
+    let json = args.iter().any(|arg| arg == "--json");
+    let (out, exit) = render_audit(&audit, json);
+    print!("{out}");
+    if !json {
+        println!(
+            "scope: numeric claims only; non-numeric contradictions are not checked"
+        );
+    }
+    Ok(Some(ExitCode::from(exit)))
 }
 
 fn audit_command(args: &[String]) -> Result<ExitCode, String> {
@@ -1714,6 +1870,7 @@ Usage:
   rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
+  rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
   rheo-llm serve <start|stop|status|run> [--bind ADDR] [--root DIR]
   rheo-llm help [command]
   rheo-llm --version
@@ -1733,6 +1890,7 @@ Commands:
   check       verify a .rheom certificate independently
   plan        plan actions from a catalog
   fold        render the fold view
+  numbers     numeric contradictions in a document, and the sections that carry them
   serve       OpenAI-compatible chat + MCP tools/resources on a local port
 
 Plugins:

@@ -6,6 +6,7 @@
 
 pub mod notebook;
 pub mod optimize;
+pub mod prose;
 
 pub use notebook::NotebookAnswer;
 pub use optimize::{

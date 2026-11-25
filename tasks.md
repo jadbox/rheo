@@ -278,20 +278,26 @@ translator.
 - [x] Gold rows for the refusals and the control: `tests/gold/optimize-prompts.tsv`
       now carries the infeasible aggregate, the 15/16 control, and both
       mismatch refusals (24 rows, was 20).
-- [ ] Feature: the sentences themselves. The two-sentence case must answer
-      `infeasible` and name the sentences that conflict.
-- [ ] Gap: arithmetic inside a right-hand side is refused. `t = 5 + 6 + 4`
-      returns `invalid number or expression`, so the sum is precomputed by
-      hand today. Either fold `+` in the parser or sum during extraction.
-- [ ] Gap: `NotebookReport.conflict` already holds the minimal infeasible
-      subset, and the CLI prints only `refused: infeasible`. A contradiction
-      the user cannot locate is not actionable.
-- [ ] Gap: sentence to constraint is not wired. It needs number and unit
-      extraction with a span per quantity, not clause translation, so it can
-      land before the reader is finished.
-- [ ] Test: mixed units that convert exactly (`5 weeks + 2 days`) at the
-      prompt level; unit conversion inside the prose path is only exercised by
-      feet and inches today.
+- [x] Feature: the sentences themselves. "Phase one takes 5 weeks, phase two
+      takes 6 weeks, and phase three takes 4 weeks" against "the project ships
+      in 12 weeks" reports `15 weeks exceeds 12 weeks`, names `§Proposal` as
+      the cut, and exits 2. The consistent control (16 weeks) is quiet.
+- [x] A right-hand side is a sum: `t = 5 + 6 + 4` parses, so the phase total
+      needs no manual precompute.
+- [x] The conflict is printed: `crates/plugin-lp/src/prose.rs` names the
+      sentences that carry the numbers, and offers a cut only when removing one
+      sentence alone restores feasibility.
+- [x] Sentence to constraint is wired for two shapes: an accrual
+      ("phase two takes 6 weeks") and a deadline ("ships in 12 weeks"). A
+      quantity's role comes from the nearest preceding verb, so a sentence can
+      state a cost and a budget at once. `rheo-llm numbers <document>` and a
+      contradiction question over a document both reach it; a contradiction
+      exits 2.
+- [x] Tests: `crates/rheo-cli/tests/numbers.rs` covers the contradiction, the
+      consistent control, the question route, and JSON. Prose units convert:
+      10 days + 3 weeks against a 4-week deadline totals 31/7 weeks.
+- [ ] Open: dimensions other than time and currency, a section whose removal
+      is needed rather than a sentence, and any non-numeric contradiction.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 
