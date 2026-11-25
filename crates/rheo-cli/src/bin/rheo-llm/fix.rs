@@ -1,12 +1,12 @@
 //! Reproduction-first repair.
 //!
 //! The loop requires a failing reproduction. Candidates come from LSP
-//! diagnostics with `textDocument/codeAction`, then from Rust compiler
-//! suggestions (`cargo check --message-format=json`), then from SARIF 2.1.0
-//! fixes, then from one attested Go repair (a handler reads `r.Form` without
-//! `ParseForm`). Each candidate is
-//! applied, the same reproduction must pass, and the original file is restored
-//! on failure. A plan ID and an undo backup are created.
+//! diagnostics with `textDocument/codeAction`; when rust-analyzer is
+//! unavailable, Rust compiler suggestions (`cargo check --message-format=json`)
+//! are used instead. Then SARIF 2.1.0 fixes, then one attested Go repair (a
+//! handler reads `r.Form` without `ParseForm`). Each candidate is applied, the
+//! same reproduction must pass, and the original file is restored on failure.
+//! A plan ID and an undo backup are created.
 
 use plugin_api::SandboxPolicy;
 use plugin_lsp::{Position, Range, Session};
@@ -56,8 +56,8 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
 
     let red_stdout = String::from_utf8_lossy(&first.stdout);
     let red_stderr = String::from_utf8_lossy(&first.stderr);
-    if let Some(text) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
-        && let Some(success) = try_sarif(&root, &request, &session, &text)?
+    if let Some(log) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
+        && let Some(success) = try_sarif(&root, &request, &session, &log)?
     {
         print_repair_success(&request, &root, &session, &success);
         return Ok(ExitCode::SUCCESS);
@@ -493,20 +493,16 @@ fn sarif_text(
     request: &Request,
     red_stdout: &str,
     red_stderr: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<serde_json::Value>, String> {
     match request.sarif.as_deref() {
-        Some("-") => Ok(Some(format!("{red_stdout}\n{red_stderr}"))),
+        Some("-") => Ok(crate::sarif::log(&format!("{red_stdout}\n{red_stderr}"))),
         Some(path) => {
             let file = root.join(path);
-            fs::read_to_string(&file)
-                .map(Some)
-                .map_err(|error| format!("{}: {error}", file.display()))
+            let text = fs::read_to_string(&file)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            Ok(crate::sarif::log(&text))
         }
-        None => {
-            let printed = crate::sarif::looks_like_log(red_stdout)
-                || crate::sarif::looks_like_log(red_stderr);
-            Ok(printed.then(|| format!("{red_stdout}\n{red_stderr}")))
-        }
+        None => Ok(crate::sarif::log(red_stdout).or_else(|| crate::sarif::log(red_stderr))),
     }
 }
 
@@ -514,9 +510,9 @@ fn try_sarif(
     root: &Path,
     request: &Request,
     session: &str,
-    text: &str,
+    log: &serde_json::Value,
 ) -> Result<Option<RepairSuccess>, String> {
-    for (index, candidate) in crate::sarif::candidates(root, text).into_iter().enumerate() {
+    for (index, candidate) in crate::sarif::candidates(root, log).into_iter().enumerate() {
         let attempts = index + 1;
         if let Some(success) = try_candidate(
             root,

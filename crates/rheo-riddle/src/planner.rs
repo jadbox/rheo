@@ -464,9 +464,9 @@ impl Schema {
     fn effects(self, vn: &VerbNet) -> Result<Generated, String> {
         match self {
             Self::Take => {
-                vn.verify_member("get-13.5.1", "take")?;
                 let effects = vn.effects(
                     "get-13.5.1",
+                    "take",
                     "NP V NP",
                     &[("Agent", "agent"), ("Theme", "tool"), ("Goal", "agent")],
                 )?;
@@ -481,9 +481,12 @@ impl Schema {
                 })
             }
             Self::Walk => {
-                vn.verify_member("run-51.3.2", "walk")?;
-                let effects =
-                    vn.effects("run-51.3.2", "NP V PP.location", &[("Theme", "agent")])?;
+                let effects = vn.effects(
+                    "run-51.3.2",
+                    "walk",
+                    "NP V PP.location",
+                    &[("Theme", "agent")],
+                )?;
                 Ok(Generated {
                     requires: effects.requires,
                     creates: effects.creates,
@@ -492,9 +495,9 @@ impl Schema {
                 })
             }
             Self::Drive => {
-                vn.verify_member("drive-11.5", "drive")?;
                 let effects = vn.effects(
                     "drive-11.5",
+                    "drive",
                     "NP V NP PP.destination",
                     &[("Agent", "agent"), ("Theme", "cargo")],
                 )?;

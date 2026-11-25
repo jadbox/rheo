@@ -42,20 +42,6 @@ impl VerbNet {
         Ok((path, strip_doctype(&text)))
     }
 
-    pub fn verify_member(&self, class_id: &str, verb: &str) -> Result<(), String> {
-        let (path, text) = self.document(class_id)?;
-        let document =
-            Document::parse(&text).map_err(|error| format!("{}: {error}", path.display()))?;
-        if document
-            .descendants()
-            .any(|node| node.has_tag_name("MEMBER") && node.attribute("name") == Some(verb))
-        {
-            Ok(())
-        } else {
-            Err(format!("verbnet: `{verb}` is not a member of {class_id}"))
-        }
-    }
-
     fn frame<'a>(&self, document: &'a Document, primary: &str) -> Result<Node<'a, 'a>, String> {
         document
             .descendants()
@@ -96,12 +82,19 @@ impl VerbNet {
     pub fn effects(
         &self,
         class_id: &str,
+        verb: &str,
         primary: &str,
         roles: &[(&str, &str)],
     ) -> Result<Effects, String> {
         let (path, text) = self.document(class_id)?;
         let document =
             Document::parse(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+        if !document
+            .descendants()
+            .any(|node| node.has_tag_name("MEMBER") && node.attribute("name") == Some(verb))
+        {
+            return Err(format!("verbnet: `{verb}` is not a member of {class_id}"));
+        }
         let frame = self.frame(&document, primary)?;
         let predicates = Self::predicates(frame);
         let role = |name: &str| {
@@ -215,12 +208,10 @@ mod tests {
     #[test]
     fn drive_moves_agent_and_theme() {
         let Some(verbnet) = verbnet() else { return };
-        verbnet
-            .verify_member("drive-11.5", "drive")
-            .expect("member");
         let effects = verbnet
             .effects(
                 "drive-11.5",
+                "drive",
                 "NP V NP PP.destination",
                 &[("Agent", "agent"), ("Theme", "cargo")],
             )
@@ -235,6 +226,7 @@ mod tests {
         let effects = verbnet
             .effects(
                 "get-13.5.1",
+                "take",
                 "NP V NP",
                 &[("Agent", "agent"), ("Theme", "tool"), ("Goal", "agent")],
             )

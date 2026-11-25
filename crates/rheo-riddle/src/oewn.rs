@@ -8,6 +8,7 @@
 use crate::effects::Effect;
 use regex::Regex;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -111,6 +112,9 @@ pub struct Oewn {
     edges: HashMap<String, HashSet<String>>,
     children: HashMap<String, HashSet<String>>,
     synset_ids: HashMap<String, Vec<String>>,
+    artifact_cache: RefCell<HashMap<String, bool>>,
+    verbs_cache: RefCell<HashMap<String, HashSet<String>>>,
+    effects_cache: RefCell<HashMap<String, Vec<Effect>>>,
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {
@@ -295,20 +299,29 @@ impl Oewn {
     }
 
     fn is_artifact(&self, synset: &str) -> bool {
+        if let Some(cached) = self.artifact_cache.borrow().get(synset) {
+            return *cached;
+        }
         let mut seen = HashSet::new();
         let mut stack = vec![synset.to_string()];
-        while let Some(current) = stack.pop() {
+        let result = loop {
+            let Some(current) = stack.pop() else {
+                break false;
+            };
             if !seen.insert(current.clone()) {
                 continue;
             }
             if ARTIFACT_ROOTS.contains(&current.as_str()) {
-                return true;
+                break true;
             }
             if let Some(body) = self.synsets.get(&current) {
                 stack.extend(body.hypernyms.iter().cloned());
             }
-        }
-        false
+        };
+        self.artifact_cache
+            .borrow_mut()
+            .insert(synset.to_string(), result);
+        result
     }
 
     pub fn lemma_of(&self, word: &str) -> Option<String> {
@@ -353,6 +366,9 @@ impl Oewn {
     }
 
     fn sense_verbs(&self, synset: &str) -> HashSet<String> {
+        if let Some(cached) = self.verbs_cache.borrow().get(synset) {
+            return cached.clone();
+        }
         let Some(body) = self.synsets.get(synset) else {
             return HashSet::new();
         };
@@ -370,14 +386,14 @@ impl Oewn {
                 }
             }
         }
+        self.verbs_cache
+            .borrow_mut()
+            .insert(synset.to_string(), verbs.clone());
         verbs
     }
 
     fn grounded(&self, synset: &str, goal: &str) -> bool {
         let Some(body) = self.synsets.get(synset) else {
-            return false;
-        };
-        let Ok(pattern) = Regex::new(&format!(r"\b{}", regex::escape(goal))) else {
             return false;
         };
         let mut glosses = body.definition.clone();
@@ -386,9 +402,12 @@ impl Oewn {
                 glosses.extend(parent.definition.clone());
             }
         }
-        glosses
-            .iter()
-            .any(|gloss| pattern.is_match(&gloss.to_lowercase()))
+        glosses.iter().any(|gloss| {
+            gloss
+                .to_lowercase()
+                .split(|character: char| !character.is_alphanumeric())
+                .any(|word| word.starts_with(goal))
+        })
     }
 
     fn distance(&self, goal: &str, verb: &str) -> Option<u8> {
@@ -421,6 +440,9 @@ impl Oewn {
     }
 
     fn sense_effects(&self, synset: &str) -> Vec<Effect> {
+        if let Some(cached) = self.effects_cache.borrow().get(synset) {
+            return cached.clone();
+        }
         let Some(body) = self.synsets.get(synset) else {
             return Vec::new();
         };
@@ -438,6 +460,9 @@ impl Oewn {
                 }
             }
         }
+        self.effects_cache
+            .borrow_mut()
+            .insert(synset.to_string(), effects.clone());
         effects
     }
 

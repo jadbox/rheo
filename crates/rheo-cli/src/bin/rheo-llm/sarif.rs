@@ -15,14 +15,9 @@ pub(crate) struct Candidate {
     pub edits: Vec<FileEdit>,
 }
 
-/// True when `text` contains a SARIF log, alone or after log lines.
-pub(crate) fn looks_like_log(text: &str) -> bool {
-    extract(text).is_some()
-}
-
 /// The first JSON value in `text` that has a `runs` array. Analyzers often
 /// print a summary before the log, so a whole-document parse is not enough.
-fn extract(text: &str) -> Option<serde_json::Value> {
+pub(crate) fn log(text: &str) -> Option<serde_json::Value> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(text)
         && is_log(&value)
     {
@@ -49,12 +44,9 @@ fn is_log(value: &serde_json::Value) -> bool {
 
 /// Deterministic candidates in document order. A result without a fix, or a
 /// fix whose file or range is unusable, is skipped: none is invented.
-pub(crate) fn candidates(root: &Path, text: &str) -> Vec<Candidate> {
-    let Some(log) = extract(text) else {
-        return Vec::new();
-    };
+pub(crate) fn candidates(root: &Path, log: &serde_json::Value) -> Vec<Candidate> {
     let mut candidates = Vec::new();
-    for run in array(&log, "runs") {
+    for run in array(log, "runs") {
         for result in array(run, "results") {
             let fallback = message(result.get("message"));
             let rule = result

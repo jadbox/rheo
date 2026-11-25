@@ -78,7 +78,11 @@ fn main() -> ExitCode {
     let verbnet = VerbNet::new(verbnet);
     let result = if paraphrases {
         match run_paraphrases(&caps, &verbnet, purpose, vehicle, keep.as_deref()) {
-            Ok(metrics) => {
+            Ok(report) => {
+                for line in &report.lines {
+                    println!("{line}");
+                }
+                let metrics = &report.metrics;
                 println!();
                 println!(
                     "items {}  same {}  refused {}  different {}  correct {}  wrong {}  unknown {}",
@@ -96,10 +100,13 @@ fn main() -> ExitCode {
         }
     } else if holdout {
         match run_holdout(&caps, &verbnet, purpose, vehicle, keep.as_deref()) {
-            Ok(metrics) => {
+            Ok(report) => {
+                for line in &report.lines {
+                    println!("{line}");
+                }
                 println!();
-                println!("{}", metrics.report());
-                Ok(metrics.wrong == 0)
+                println!("{}", report.metrics.report());
+                Ok(report.metrics.wrong == 0)
             }
             Err(error) => Err(error),
         }
@@ -112,10 +119,13 @@ fn main() -> ExitCode {
             vehicle,
             keep.as_deref(),
         ) {
-            Ok(metrics) => {
+            Ok(report) => {
+                for line in &report.lines {
+                    println!("{line}");
+                }
                 println!();
-                println!("{}", metrics.report());
-                Ok(metrics.wrong == 0)
+                println!("{}", report.metrics.report());
+                Ok(report.metrics.wrong == 0)
             }
             Err(error) => Err(error),
         }

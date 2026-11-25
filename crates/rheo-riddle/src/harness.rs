@@ -64,6 +64,18 @@ impl Metrics {
     }
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct RunReport {
+    pub metrics: Metrics,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ParaphraseReport {
+    pub metrics: ParaphraseMetrics,
+    pub lines: Vec<String>,
+}
+
 enum Outcome {
     Correct(String, crate::planner::Info),
     Wrong(String),
@@ -297,14 +309,14 @@ pub fn run_items(
     purpose: bool,
     vehicle: bool,
     keep: Option<&Path>,
-) -> Metrics {
-    let mut metrics = Metrics::default();
+) -> RunReport {
+    let mut report = RunReport::default();
     for item in items {
         let outcome = score(item, caps, vn, purpose, vehicle, keep);
-        println!("{}", describe(item, &outcome));
-        metrics.add(&outcome);
+        report.lines.push(describe(item, &outcome));
+        report.metrics.add(&outcome);
     }
-    metrics
+    report
 }
 
 pub fn run_dev(
@@ -314,7 +326,7 @@ pub fn run_dev(
     purpose: bool,
     vehicle: bool,
     keep: Option<&Path>,
-) -> Result<Metrics, String> {
+) -> Result<RunReport, String> {
     let items = load_corpus(path)?;
     Ok(run_items(&items, caps, vn, purpose, vehicle, keep))
 }
@@ -325,11 +337,12 @@ pub fn run_holdout(
     purpose: bool,
     vehicle: bool,
     keep: Option<&Path>,
-) -> Result<Metrics, String> {
+) -> Result<RunReport, String> {
     let path = default_holdout();
     verify_frozen(&path, &default_holdout_hash())?;
     let text = fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let mut items = Vec::new();
+    let mut lines = Vec::new();
     let mut refused = 0usize;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let value: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
@@ -338,19 +351,21 @@ pub fn run_holdout(
         let answer = string(&value, "answer")?;
         match bind(&riddle, caps) {
             Ok(binding) => {
-                println!("{:<18} bind {}", id, binding_report(&binding));
+                lines.push(format!("{:<18} bind {}", id, binding_report(&binding)));
                 items.push(Item::from_binding(&id, &riddle, &answer, &binding));
             }
             Err(reason) => {
                 refused += 1;
-                println!("{:<18} unknown (bind: {reason})", id);
+                lines.push(format!("{:<18} unknown (bind: {reason})", id));
             }
         }
     }
-    let mut metrics = run_items(&items, caps, vn, purpose, vehicle, keep);
-    metrics.total += refused;
-    metrics.unknown += refused;
-    Ok(metrics)
+    let mut report = run_items(&items, caps, vn, purpose, vehicle, keep);
+    report.metrics.total += refused;
+    report.metrics.unknown += refused;
+    lines.extend(report.lines);
+    report.lines = lines;
+    Ok(report)
 }
 
 #[derive(Debug, Default, Clone)]
@@ -370,7 +385,7 @@ pub fn run_paraphrases(
     purpose: bool,
     vehicle: bool,
     keep: Option<&Path>,
-) -> Result<ParaphraseMetrics, String> {
+) -> Result<ParaphraseReport, String> {
     let holdout_path = default_holdout();
     let paraphrase_path = default_paraphrases();
     verify_frozen(&holdout_path, &default_holdout_hash())?;
@@ -386,6 +401,7 @@ pub fn run_paraphrases(
         paraphrases.insert(string(&value, "id")?, string(&value, "text")?);
     }
     let mut metrics = ParaphraseMetrics::default();
+    let mut lines = Vec::new();
     for line in fs::read_to_string(&holdout_path)
         .map_err(|error| error.to_string())?
         .lines()
@@ -405,13 +421,13 @@ pub fn run_paraphrases(
             (Ok(original), Ok(variant)) => (original, variant),
             (Err(reason), _) | (_, Err(reason)) => {
                 metrics.refused += 1;
-                println!("{:<18} refused ({reason})", id);
+                lines.push(format!("{:<18} refused ({reason})", id));
                 continue;
             }
         };
         if !same_binding(&original, &variant) {
             metrics.different += 1;
-            println!("{:<18} different binding", id);
+            lines.push(format!("{:<18} different binding", id));
             continue;
         }
         metrics.same += 1;
@@ -419,21 +435,21 @@ pub fn run_paraphrases(
         match score(&item, caps, vn, purpose, vehicle, keep) {
             Outcome::Correct(choice, info) => {
                 metrics.correct += 1;
-                println!(
+                lines.push(format!(
                     "{:<18} same {choice} [{}]",
                     id,
                     info.capability.map(|cap| cap.sense).unwrap_or_default()
-                );
+                ));
             }
             Outcome::Wrong(reason) => {
                 metrics.wrong += 1;
-                println!("{:<18} same {reason}", id);
+                lines.push(format!("{:<18} same {reason}", id));
             }
             Outcome::Unknown(reason) => {
                 metrics.unknown += 1;
-                println!("{:<18} same unknown ({reason})", id);
+                lines.push(format!("{:<18} same unknown ({reason})", id));
             }
         }
     }
-    Ok(metrics)
+    Ok(ParaphraseReport { metrics, lines })
 }

@@ -27,15 +27,15 @@ fn frozen_holdout_has_no_wrong_answers() {
     let Some((caps, verbnet)) = resources() else {
         return;
     };
-    let metrics = run_holdout(&caps, &verbnet, true, true, None).expect("holdout");
+    let report = run_holdout(&caps, &verbnet, true, true, None).expect("holdout");
     assert_eq!(
-        metrics.wrong, 0,
+        report.metrics.wrong, 0,
         "a wrong holdout answer is a release blocker"
     );
     assert!(
-        metrics.correct >= 28,
+        report.metrics.correct >= 28,
         "coverage regressed: {} correct",
-        metrics.correct
+        report.metrics.correct
     );
 }
 
@@ -44,8 +44,11 @@ fn paraphrases_bind_identically_and_do_not_answer_wrong() {
     let Some((caps, verbnet)) = resources() else {
         return;
     };
-    let metrics = run_paraphrases(&caps, &verbnet, true, true, None).expect("paraphrases");
-    assert_eq!(metrics.different, 0, "a paraphrase changed the binding");
-    assert_eq!(metrics.refused, 0, "a paraphrase was refused");
-    assert_eq!(metrics.wrong, 0, "a paraphrase got a wrong answer");
+    let report = run_paraphrases(&caps, &verbnet, true, true, None).expect("paraphrases");
+    assert_eq!(
+        report.metrics.different, 0,
+        "a paraphrase changed the binding"
+    );
+    assert_eq!(report.metrics.refused, 0, "a paraphrase was refused");
+    assert_eq!(report.metrics.wrong, 0, "a paraphrase got a wrong answer");
 }
