@@ -770,13 +770,17 @@ green existing suite. No red, no fix.
 - [x] Rust compiler fallback: `cargo check --message-format=json` suggestions
       are candidate edits when the LSP has no usable diagnostic/action. The
       same red/green/rollback gate applies.
+- [x] SARIF 2.1.0 adapter: `runs[].results[].fixes[]` replacements become
+      candidates. The log is read from the red reproduction's stdout or stderr
+      after any summary lines; `--sarif FILE|-` names a log explicitly. A
+      result without a fix abstains; none is invented.
 - [x] Fallback vertical: a Go handler reads `r.Form` / `r.PostForm` without
       `ParseForm`; insert `_ = r.ParseForm()` at the use site.
 - [x] The fix is a plan with a plan ID and an undo backup; `undo` restores it.
 - [x] Test: a Go `httptest` form reproduction is red, the patch turns it green,
       and undo restores the original.
-- [ ] **Next:** generic compiler-diagnostic adapters (SARIF/JSON) beyond Cargo;
-      then more attestations behind the same red/green gate.
+- [ ] **Next:** non-SARIF JSON diagnostics (eslint, golangci-lint) as a last
+      adapter; then more attestations behind the same red/green gate.
 
 **Falsifier:** a fix is proposed without a failing reproduction; a failed patch
 stays applied; a fix passes only by changing the reproduction; the patch is not

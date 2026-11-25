@@ -2,8 +2,9 @@
 //!
 //! The loop requires a failing reproduction. Candidates come from LSP
 //! diagnostics with `textDocument/codeAction`, then from Rust compiler
-//! suggestions (`cargo check --message-format=json`), then from one attested
-//! Go repair (a handler reads `r.Form` without `ParseForm`). Each candidate is
+//! suggestions (`cargo check --message-format=json`), then from SARIF 2.1.0
+//! fixes, then from one attested Go repair (a handler reads `r.Form` without
+//! `ParseForm`). Each candidate is
 //! applied, the same reproduction must pass, and the original file is restored
 //! on failure. A plan ID and an undo backup are created.
 
@@ -23,6 +24,7 @@ struct Request {
     json: bool,
     sandbox: SandboxPolicy,
     lsp: Option<String>,
+    sarif: Option<String>,
 }
 
 struct Patch {
@@ -48,6 +50,15 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     let first_output = output_text(&first);
 
     if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
+        print_lsp_success(&request, &root, &session, &success);
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let red_stdout = String::from_utf8_lossy(&first.stdout);
+    let red_stderr = String::from_utf8_lossy(&first.stderr);
+    if let Some(text) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
+        && let Some(success) = try_sarif(&root, &request, &session, &text)?
+    {
         print_lsp_success(&request, &root, &session, &success);
         return Ok(ExitCode::SUCCESS);
     }
@@ -473,6 +484,55 @@ fn try_rust_suggestions(
     Ok(None)
 }
 
+/// `--sarif FILE` reads a log. `--sarif -` or no flag reads the red
+/// reproduction's output, stdout and stderr, because a failing analyzer may
+/// print its log after a summary. A log on disk must be named: no file is
+/// guessed.
+fn sarif_text(
+    root: &Path,
+    request: &Request,
+    red_stdout: &str,
+    red_stderr: &str,
+) -> Result<Option<String>, String> {
+    match request.sarif.as_deref() {
+        Some("-") => Ok(Some(format!("{red_stdout}\n{red_stderr}"))),
+        Some(path) => {
+            let file = root.join(path);
+            fs::read_to_string(&file)
+                .map(Some)
+                .map_err(|error| format!("{}: {error}", file.display()))
+        }
+        None => {
+            let printed = crate::sarif::looks_like_log(red_stdout)
+                || crate::sarif::looks_like_log(red_stderr);
+            Ok(printed.then(|| format!("{red_stdout}\n{red_stderr}")))
+        }
+    }
+}
+
+fn try_sarif(
+    root: &Path,
+    request: &Request,
+    session: &str,
+    text: &str,
+) -> Result<Option<LspSuccess>, String> {
+    for (index, candidate) in crate::sarif::candidates(root, text).into_iter().enumerate() {
+        let attempts = index + 1;
+        if let Some(success) = try_candidate(
+            root,
+            request,
+            session,
+            "SARIF fix",
+            &candidate.title,
+            &candidate.edits,
+            attempts,
+        )? {
+            return Ok(Some(success));
+        }
+    }
+    Ok(None)
+}
+
 fn diagnostic_range(diagnostic: &plugin_lsp::json::Value) -> Range {
     let start = diagnostic.get("range").and_then(|range| range.get("start"));
     let position = |value: Option<&plugin_lsp::json::Value>| Position {
@@ -524,6 +584,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
     let mut json = false;
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut lsp = None;
+    let mut sarif = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -574,6 +635,14 @@ fn parse(args: &[String]) -> Result<Request, String> {
                 );
                 index += 2;
             }
+            "--sarif" => {
+                sarif = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--sarif` requires a file or -".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             value => return Err(format!("unknown fix argument `{value}`")),
         }
     }
@@ -588,6 +657,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         json,
         sandbox,
         lsp,
+        sarif,
     })
 }
 

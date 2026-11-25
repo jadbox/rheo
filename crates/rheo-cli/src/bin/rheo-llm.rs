@@ -32,6 +32,9 @@ mod plugin_host;
 mod plugins;
 #[path = "rheo-llm/repair.rs"]
 mod repair;
+
+#[path = "rheo-llm/sarif.rs"]
+mod sarif;
 #[path = "rheo-llm/undo.rs"]
 mod undo;
 
@@ -1578,7 +1581,7 @@ Usage:
   rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
   rheo-llm check-answer <answer.json> --source <document> --profile DIR [--cache-dir DIR] [--json]
   rheo-llm undo [--root DIR] [--session ID] [--json]
-  rheo-llm fix --root DIR --repro "<cmd>" [--lsp auto|rust|go|typescript|none] [--symptom TEXT] [--session ID]
+  rheo-llm fix --root DIR --repro "<cmd>" [--lsp auto|rust|go|typescript|none] [--sarif FILE|-] [--symptom TEXT] [--session ID]
   rheo-llm check-scope <cert> [--scope <dir|glob>] [--json]
   rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]

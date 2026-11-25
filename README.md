@@ -325,7 +325,7 @@ rheo-llm -p "show the function that prints 'hello'"  function file, lines, docs,
 rheo-llm -p "add a function square to src/lib.rs"    insert, replace, or remove a function
 rheo-llm -p "make a web server" --test "cargo test"  behavior test; failure = counterexample
 rheo-llm undo [--session ID]            restore the latest plan in the session
-rheo-llm fix --root DIR --repro "<cmd>" [--lsp auto|rust|go|typescript|none]  red -> LSP action -> green
+rheo-llm fix --root DIR --repro "<cmd>" [--lsp auto|rust|go|typescript|none] [--sarif FILE|-]  red -> action -> green
 rheo-llm -p "find an API to write a file"           discover an API and its import
 rheo-llm -p "make save_report write the report to \"out.txt\" in src/lib.rs"
 ```
@@ -568,7 +568,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **729 tests across 137 test binaries**, all
+Every gate is measured. The suite is **732 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

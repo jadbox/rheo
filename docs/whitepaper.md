@@ -626,7 +626,10 @@ the reproduction is red. It first asks the language server for diagnostics and
 `textDocument/codeAction`, applies one action, and reruns the same reproduction.
 Go and Rust missing-import builds turn green; undo restores. Rust also falls
 back to `cargo check --message-format=json` suggestions when the LSP offers no
-usable diagnostic/action. A Go fallback inserts `_ = r.ParseForm()` when a
+usable diagnostic/action. A SARIF 2.1.0 log is the next source: its
+`artifactChanges` replacements become candidates, read from the red
+reproduction's stdout or stderr (a log after a summary is accepted) or from a
+file named by `--sarif`. A Go fallback inserts `_ = r.ParseForm()` when a
 handler reads `r.Form` without it. Only a green reproduction is kept.
 Failure restores the file. The fix is a plan with an ID and an undo backup.
 This is not prose diagnosis: the red reproduction is the oracle, and no patch is

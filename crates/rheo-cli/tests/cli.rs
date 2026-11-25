@@ -1934,3 +1934,209 @@ fn fix_falls_back_to_rust_compiler_suggestions() {
     assert_eq!(undo.status.code(), Some(0));
     let _ = fs::remove_dir_all(&dir);
 }
+
+const SARIF_MISSING_IMPORT: &str = r#"{
+  "version": "2.1.0",
+  "runs": [{
+    "results": [{
+      "ruleId": "missing-import",
+      "level": "error",
+      "message": {"text": "Path is not in scope"},
+      "fixes": [{
+        "description": {"text": "Import std::path::Path"},
+        "artifactChanges": [{
+          "artifactLocation": {"uri": "src/main.rs"},
+          "replacements": [{
+            "deletedRegion": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 1},
+            "insertedContent": {"text": "use std::path::Path;\n\n"}
+          }]
+        }]
+      }]
+    }]
+  }]
+}"#;
+
+#[test]
+fn fix_applies_a_sarif_fix_and_undo_restores_it() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-sarif-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fix root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"sariffix\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let _ = Path::new(\"x\");\n}\n",
+    )
+    .expect("main.rs");
+    fs::write(dir.join("sarif.json"), SARIF_MISSING_IMPORT).expect("sarif");
+    let session = format!("fix-sarif-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "cargo check",
+            "--allow-unsandboxed",
+            "--lsp",
+            "none",
+            "--sarif",
+            "sarif.json",
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("source: SARIF fix"), "{stdout}");
+    assert!(
+        fs::read_to_string(dir.join("src/main.rs"))
+            .expect("main.rs")
+            .contains("std::path::Path")
+    );
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    assert!(
+        !fs::read_to_string(dir.join("src/main.rs"))
+            .expect("main.rs")
+            .contains("std::path::Path")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fix_reads_a_sarif_log_printed_by_the_red_reproduction() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-sarif-auto-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(dir.join("note.txt"), "broken\n").expect("note");
+    fs::write(
+        dir.join("sarif.json"),
+        r#"{
+  "version": "2.1.0",
+  "runs": [{
+    "results": [{
+      "ruleId": "note",
+      "level": "error",
+      "message": {"text": "note says broken"},
+      "fixes": [{
+        "description": {"text": "Write fixed"},
+        "artifactChanges": [{
+          "artifactLocation": {"uri": "note.txt"},
+          "replacements": [{
+            "deletedRegion": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 7},
+            "insertedContent": {"text": "fixed"}
+          }]
+        }]
+      }]
+    }]
+  }]
+}"#,
+    )
+    .expect("sarif");
+    let session = format!("fix-sarif-auto-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "sh -c \"grep -q fixed note.txt || { echo 'analyzer: 1 issue'; cat sarif.json >&2; exit 1; }\"",
+            "--allow-unsandboxed",
+            "--lsp",
+            "none",
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("source: SARIF fix"), "{stdout}");
+    assert_eq!(
+        fs::read_to_string(dir.join("note.txt")).expect("note"),
+        "fixed\n"
+    );
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    assert_eq!(
+        fs::read_to_string(dir.join("note.txt")).expect("note"),
+        "broken\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fix_returns_unknown_for_sarif_without_fixes() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-sarif-empty-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(dir.join("note.txt"), "broken\n").expect("note");
+    fs::write(
+        dir.join("sarif.json"),
+        r#"{
+  "version": "2.1.0",
+  "runs": [{
+    "results": [{
+      "ruleId": "note",
+      "level": "error",
+      "message": {"text": "note says broken"}
+    }]
+  }]
+}"#,
+    )
+    .expect("sarif");
+    let output = Command::new(binary())
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "sh -c \"grep -q fixed note.txt\"",
+            "--allow-unsandboxed",
+            "--lsp",
+            "none",
+            "--sarif",
+            "sarif.json",
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("unknown"), "{stdout}");
+    assert_eq!(
+        fs::read_to_string(dir.join("note.txt")).expect("note"),
+        "broken\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
