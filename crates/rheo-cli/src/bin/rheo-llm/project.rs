@@ -30,6 +30,14 @@ pub(crate) const PROFILES: &[ProjectProfile] = &[
         test_script: false,
     },
     ProjectProfile {
+        name: "python",
+        manifest: "pyproject.toml",
+        repro: "pytest",
+        check: None,
+        diagnostics: None,
+        test_script: false,
+    },
+    ProjectProfile {
         name: "node",
         manifest: "package.json",
         repro: "npm test",
@@ -88,6 +96,14 @@ mod tests {
         fs::write(go.join("go.mod"), "module x\n").expect("manifest");
         assert_eq!(discover(&go).map(|profile| profile.name), Some("go"));
         let _ = fs::remove_dir_all(&go);
+
+        let python = root("python");
+        fs::write(python.join("pyproject.toml"), "[project]\n").expect("manifest");
+        assert_eq!(
+            discover(&python).map(|profile| profile.name),
+            Some("python")
+        );
+        let _ = fs::remove_dir_all(&python);
 
         let make = root("make");
         fs::write(make.join("Makefile"), "test:\n").expect("manifest");

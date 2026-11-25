@@ -109,9 +109,14 @@ Static catalog planning is exact; code repair is observed. Keep
       directly.
 - [x] Compiler and LSP adapters. A Go project with two missing imports is
       composed through gopls; suite/repro green, undo restores.
-- [ ] SARIF/attested provider adapters. Their evidence is static, so single-step
-      still owns them; the planner has no stateful re-query for those sources.
-- [x] Project profiles: one Cargo/Go/Node/Make table supplies repro, check,
+- [x] SARIF/attested remain single-step by design. Their evidence is a
+      snapshot; replaying stale ranges in a stateful search would be unsound.
+      They already share the candidate, backup, red/green, and certificate
+      path. No planner adapter is added.
+- [x] Python LSP profile (`pyright-langserver`) and Python project discovery
+      (`pyproject.toml` -> `pytest`). Live tests skip when the server is
+      absent, matching Rust/Go/TypeScript.
+- [x] Project profiles: one Cargo/Go/Python/Node/Make table supplies repro, check,
       and diagnostics; `ask` and the planner fallback use it.
 - [x] Tests: question vs imperative, undo after a multi-step plan, tampered
       claim, unknown rule/scheme, and semantics-version mismatch.
@@ -124,7 +129,7 @@ Static catalog planning is exact; code repair is observed. Keep
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 772 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 773 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

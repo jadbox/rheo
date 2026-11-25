@@ -66,6 +66,21 @@ pub const GO: LanguageProfile = LanguageProfile {
     probe_close: "}",
 };
 
+pub const PYTHON: LanguageProfile = LanguageProfile {
+    name: "python",
+    server: "pyright-langserver",
+    server_args: &["--stdio"],
+    server_env: "RHEO_PYRIGHT",
+    language_id: "python",
+    extension: ".py",
+    index_label: "pyright",
+    symbol_prefix: "",
+    ready_token: None,
+    probe_open: "def __rheo_api_probe():",
+    probe_indent: "    ",
+    probe_close: "    pass",
+};
+
 pub const TYPESCRIPT: LanguageProfile = LanguageProfile {
     name: "typescript",
     server: "typescript-language-server",
@@ -92,6 +107,12 @@ pub fn detect(root: &Path) -> LanguageProfile {
         || has_extension(root, ".ts")
     {
         return TYPESCRIPT;
+    }
+    if root.join("pyproject.toml").is_file()
+        || root.join("requirements.txt").is_file()
+        || has_extension(root, ".py")
+    {
+        return PYTHON;
     }
     RUST
 }
@@ -130,4 +151,23 @@ fn has_extension(root: &Path, extension: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect;
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn detects_python_from_a_manifest() {
+        let root = PathBuf::from("/tmp/opencode")
+            .join("rheo-python-profile")
+            .join(std::process::id().to_string());
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        fs::write(root.join("requirements.txt"), "requests\n").expect("manifest");
+        assert_eq!(detect(&root).name, "python");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

@@ -786,7 +786,9 @@ fn parse(args: &[String]) -> Result<Request, String> {
             "--lsp" => {
                 lsp = Some(
                     args.get(index + 1)
-                        .ok_or_else(|| "`--lsp` requires auto|rust|go|typescript|none".to_string())?
+                        .ok_or_else(|| {
+                            "`--lsp` requires auto|rust|go|python|typescript|none".to_string()
+                        })?
                         .clone(),
                 );
                 index += 2;
