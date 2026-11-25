@@ -50,7 +50,8 @@ impl Host {
         let source = self.basis_source(&cleaned);
         let pages = source.as_ref().map(|source| source.pages()).unwrap_or(&[]);
         let root = self.root().to_path_buf();
-        let steps = plugin_bash::plan_with(
+        let mut derivation = Vec::new();
+        let steps = plugin_bash::plan_with_derivation(
             &cleaned,
             self.root(),
             pages,
@@ -65,6 +66,7 @@ impl Host {
                     plugin_lsp::bind_symbol(&root, file, source, tokens, name).ok()
                 },
             },
+            &mut derivation,
         )?;
         let steps: Vec<PlanStep> = steps
             .into_iter()
@@ -75,8 +77,12 @@ impl Host {
             .collect();
         let certificate = source
             .as_ref()
-            .map(|source| PlanCertificate::new(source, &steps));
-        Ok(PlanReport { steps, certificate })
+            .map(|source| PlanCertificate::new(source, &steps, &derivation));
+        Ok(PlanReport {
+            steps,
+            derivation,
+            certificate,
+        })
     }
 }
 
@@ -156,6 +162,81 @@ mod tests {
     use crate::HostOptions;
 
     #[test]
+    fn a_plan_carries_a_checkable_derivation() {
+        let root =
+            std::env::temp_dir().join(format!("rheo-plan-derivation-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let host = Host::new(HostOptions {
+            root: root.clone(),
+            cache_dir: crate::default_cache_dir(),
+            pdf_script: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/pdf-to-text.sh"),
+            library: true,
+        });
+        let prompt =
+            "make a web server in Rust that serves a page saying 'hello cats' in an html page";
+        let report = match host.plan(prompt) {
+            Ok(report) => report,
+            Err(error) if error.contains("no source document") => {
+                eprintln!("skip: Rust book not resolvable");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        assert!(
+            report.derivation.iter().any(|step| step.rule == "retrieve"),
+            "{:?}",
+            report.derivation
+        );
+        assert!(
+            report.derivation.iter().any(|step| step.rule == "cast"),
+            "{:?}",
+            report.derivation
+        );
+        let certificate = report.certificate.expect("certificate");
+        let source = host.basis_source(prompt).expect("source");
+        certificate.check(&source).expect("derivation checks");
+
+        let mut tampered = certificate.clone();
+        tampered.derivation[0].quote = "not in the source".to_string();
+        assert!(tampered.check(&source).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_bound_part_derivation_names_the_lsp() {
+        let root =
+            std::env::temp_dir().join(format!("rheo-plan-bind-derivation-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let host = Host::new(HostOptions {
+            root: root.clone(),
+            cache_dir: crate::default_cache_dir(),
+            pdf_script: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/pdf-to-text.sh"),
+            library: true,
+        });
+        let prompt = "make a function called bob() that returns 'hello cats!' in Rust";
+        let report = match host.plan(prompt) {
+            Ok(report) => report,
+            Err(error) if error.contains("no source document") => return,
+            Err(error) => panic!("{error}"),
+        };
+        let bind = report
+            .derivation
+            .iter()
+            .find(|step| step.rule == "bind")
+            .expect("bind step");
+        assert_eq!(bind.oracle.as_deref(), Some("lsp"));
+        let source = host.basis_source(prompt).expect("source");
+        report
+            .certificate
+            .expect("certificate")
+            .check(&source)
+            .expect("checks");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_real_plan_certificate_checks_against_its_source() {
         let root = std::env::temp_dir().join(format!("rheo-plan-cert-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&root);
@@ -191,7 +272,7 @@ mod tests {
             command: "cat > main.rs <<'EOF'\nfn main() {}\nEOF".to_string(),
             basis: Some(("p1".to_string(), "Filename: main.rs".to_string())),
         }];
-        let certificate = PlanCertificate::new(&source, &steps);
+        let certificate = PlanCertificate::new(&source, &steps, &[]);
         assert!(certificate.check(&source).is_ok());
 
         let mut bad_quote = certificate.clone();

@@ -55,6 +55,18 @@ pub type BindFn<'a> = dyn Fn(&str, &str, &[String], &str) -> Option<String> + 'a
 /// The structure oracles the host injects (the language server). `merge` folds
 /// a patch listing over its base; `bind` renames a part's function to the name
 /// the request gives it.
+/// One attested step of a construction: the rule, the source it cites, and the
+/// postcondition it establishes. The program is the realization of the steps.
+#[derive(Debug, Clone)]
+pub struct DerivationStep {
+    pub rule: String,
+    pub source: String,
+    pub quote: String,
+    pub detail: String,
+    pub postcondition: String,
+    pub oracle: Option<String>,
+}
+
 pub struct Oracles<'a> {
     pub merge: &'a MergeFn<'a>,
     pub bind: &'a BindFn<'a>,
@@ -88,10 +100,25 @@ pub fn plan_with(
     help: &HelpLookup<'_>,
     oracles: &Oracles<'_>,
 ) -> Result<Vec<Step>, String> {
+    plan_with_derivation(prompt, root, pages, help, oracles, &mut Vec::new())
+}
+
+/// Like `plan_with`, and also records the attested construction steps (rule,
+/// source, quote, postcondition, oracle) for the plan certificate.
+pub fn plan_with_derivation(
+    prompt: &str,
+    root: &Path,
+    pages: &[Page],
+    help: &HelpLookup<'_>,
+    oracles: &Oracles<'_>,
+    derivation: &mut Vec<DerivationStep>,
+) -> Result<Vec<Step>, String> {
     let mut planner = Planner::new(root);
     let mut steps = Vec::new();
     for clause in split_clauses(prompt) {
-        steps.extend(planner.clause_with(&clause, root, pages, help, oracles)?);
+        steps.extend(
+            planner.clause_with_derivation(&clause, root, pages, help, oracles, derivation)?,
+        );
     }
     Ok(steps)
 }
@@ -140,6 +167,18 @@ impl Planner {
         help: &HelpLookup<'_>,
         oracles: &Oracles<'_>,
     ) -> Result<Vec<Step>, String> {
+        self.clause_with_derivation(clause, root, pages, help, oracles, &mut Vec::new())
+    }
+
+    pub fn clause_with_derivation(
+        &mut self,
+        clause: &str,
+        root: &Path,
+        pages: &[Page],
+        help: &HelpLookup<'_>,
+        oracles: &Oracles<'_>,
+        derivation: &mut Vec<DerivationStep>,
+    ) -> Result<Vec<Step>, String> {
         compile_clause(
             clause,
             root,
@@ -149,6 +188,7 @@ impl Planner {
             pages,
             help,
             oracles,
+            derivation,
         )
     }
 }
@@ -628,6 +668,8 @@ struct Construction {
     /// standalone literal call (`fmt.Println("…")`), so `fmt.Println(s)` can
     /// receive the requested content without a hard-coded print table.
     print_names: std::collections::BTreeSet<String>,
+    /// The attested construction steps, in order.
+    derivation: Vec<DerivationStep>,
     /// The name the request gives the deliverable itself (not a nested part).
     name: Option<String>,
     /// The earlier listings of the program's incremental build (same file and
@@ -752,6 +794,75 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
     let parts = resolve_parts(prompt, &corpus);
     let dependencies = resolve_dependencies(&program_listing, &corpus);
     let print_names = learn_print_names(&corpus);
+    let mut derivation = Vec::new();
+    derivation.push(DerivationStep {
+        rule: "retrieve".to_string(),
+        source: format!("p{}", program_listing.page),
+        quote: program_listing.quote.clone(),
+        detail: program_listing.file.clone(),
+        postcondition: format!("program `{}` attested", program_listing.file),
+        oracle: None,
+    });
+    for listing in &base {
+        derivation.push(DerivationStep {
+            rule: "fold-base".to_string(),
+            source: format!("p{}", listing.page),
+            quote: listing.quote.clone(),
+            detail: listing.file.clone(),
+            postcondition: format!("earlier `{}` folded into the program", listing.file),
+            oracle: Some("lsp".to_string()),
+        });
+    }
+    for part in &parts {
+        derivation.push(DerivationStep {
+            rule: "bind".to_string(),
+            source: format!("p{}", part.listing.page),
+            quote: part.listing.quote.clone(),
+            detail: part.name.clone(),
+            postcondition: format!("symbol `{}` bound from the source", part.name),
+            oracle: Some("lsp".to_string()),
+        });
+    }
+    if let Some(name) = &name {
+        derivation.push(DerivationStep {
+            rule: "bind".to_string(),
+            source: format!("p{}", program_listing.page),
+            quote: program_listing.quote.clone(),
+            detail: name.clone(),
+            postcondition: format!("symbol `{name}` bound from the source"),
+            oracle: Some("lsp".to_string()),
+        });
+    }
+    if let Some(content) = &content {
+        derivation.push(DerivationStep {
+            rule: "substitute".to_string(),
+            source: format!("p{}", program_listing.page),
+            quote: program_listing.quote.clone(),
+            detail: content.clone(),
+            postcondition: "content placed in the attested output slot".to_string(),
+            oracle: None,
+        });
+    }
+    if let Some(format) = &format_listing {
+        derivation.push(DerivationStep {
+            rule: "cast".to_string(),
+            source: format!("p{}", format.page),
+            quote: format.quote.clone(),
+            detail: format.file.clone(),
+            postcondition: format!("template `{}` resolved", format.file),
+            oracle: None,
+        });
+    }
+    for dependency in &dependencies {
+        derivation.push(DerivationStep {
+            rule: "import".to_string(),
+            source: format!("p{}", dependency.page),
+            quote: dependency.quote.clone(),
+            detail: dependency.file.clone(),
+            postcondition: format!("dependency `{}` declared", dependency.file),
+            oracle: None,
+        });
+    }
     Some(Construction {
         program: program_listing,
         format: format_listing,
@@ -762,6 +873,7 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
         base,
         parts,
         dependencies,
+        derivation,
     })
 }
 
@@ -2081,6 +2193,7 @@ fn file_from_command(command: &str) -> Option<String> {
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn plan_code_example(
     prompt: &str,
     root: &Path,
@@ -2089,8 +2202,10 @@ fn plan_code_example(
     last_cwd: &mut Option<PathBuf>,
     pages: &[Page],
     oracles: &Oracles<'_>,
+    derivation: &mut Vec<DerivationStep>,
 ) -> Option<Result<Vec<Step>, String>> {
     let construction = find_code_examples(prompt, pages)?;
+    derivation.extend(construction.derivation.clone());
     let content = construction.content;
     // Fold a patch over its incremental base, then bind each part (a function
     // the request names) into the program, then flow the content to the
@@ -2240,6 +2355,7 @@ fn compile_clause(
     pages: &[Page],
     help: &HelpLookup<'_>,
     oracles: &Oracles<'_>,
+    derivation: &mut Vec<DerivationStep>,
 ) -> Result<Vec<Step>, String> {
     let lower = clause
         .trim()
@@ -2399,6 +2515,7 @@ fn compile_clause(
             last_cwd,
             pages,
             oracles,
+            derivation,
         ) {
             return result;
         }

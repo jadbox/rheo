@@ -605,7 +605,9 @@ adds a source, not a signal. The two are never confused.
 
 A document is parsed once into `Source`: its pages and a stable FNV hash. The
 code finder and the form oracle read the same pages; a plan report carries a
-`certificate` with the source hash and the page/quote each step cites. `check`
+`certificate` with the source hash, the page/quote each step cites, and a
+**derivation** (`retrieve`, `fold-base`, `bind`, `substitute`, `cast`,
+`import`) with each step's postcondition and oracle. `check`
 verifies the hash and every quote, so a plan names the exact source state it
 used. This is provenance, not proof of optimality; the `.rheom` discipline is
 the stronger form.

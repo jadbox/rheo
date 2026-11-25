@@ -48,6 +48,9 @@ pub struct PlanStep {
 #[derive(Debug, Clone)]
 pub struct PlanReport {
     pub steps: Vec<PlanStep>,
+    /// The attested construction steps: rule, source, quote, postcondition,
+    /// and the oracle that discharged it.
+    pub derivation: Vec<plugin_bash::DerivationStep>,
     /// The source provenance of the plan: the document hash and the page/quote
     /// each step cites. `check` verifies the hash and every quote.
     pub certificate: Option<PlanCertificate>,
@@ -58,6 +61,7 @@ pub struct PlanCertificate {
     pub source: String,
     pub hash: String,
     pub steps: Vec<CertificateStep>,
+    pub derivation: Vec<plugin_bash::DerivationStep>,
 }
 
 #[derive(Debug, Clone)]
@@ -68,7 +72,11 @@ pub struct CertificateStep {
 }
 
 impl PlanCertificate {
-    pub fn new(source: &plugin_bash::Source, steps: &[PlanStep]) -> Self {
+    pub fn new(
+        source: &plugin_bash::Source,
+        steps: &[PlanStep],
+        derivation: &[plugin_bash::DerivationStep],
+    ) -> Self {
         Self {
             source: source.name().to_string(),
             hash: source.hash_hex(),
@@ -86,6 +94,7 @@ impl PlanCertificate {
                     }
                 })
                 .collect(),
+            derivation: derivation.to_vec(),
         }
     }
 
@@ -110,6 +119,17 @@ impl PlanCertificate {
             {
                 return Err(format!(
                     "step {index}: quote `{quote}` is not on page {page}"
+                ));
+            }
+        }
+        for (index, step) in self.derivation.iter().enumerate() {
+            let page = page_number(&step.source);
+            if let Some(page) = page
+                && !source.page_has(page, &step.quote)
+            {
+                return Err(format!(
+                    "derivation {index}: quote `{}` is not on page {page}",
+                    step.quote
                 ));
             }
         }

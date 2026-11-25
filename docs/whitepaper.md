@@ -563,8 +563,11 @@ workspace (decision `0136`).
 (`plugin-api`): page-split text and a stable hash. The code finder and the form
 oracle read the same pages. A plan report carries a certificate: the source hash
 and, for each step, the cited page and quote. `check` recomputes the hash and
-verifies every quote on its page. The certificate is provenance, not proof of
-optimality; a changed command with a still-valid quote is not detected. The
+verifies every quote on its page. The certificate also carries the construction **derivation** — `retrieve`,
+`fold-base`, `bind`, `substitute`, `cast`, `import` — with each step's source
+page/quote, postcondition, and oracle (`lsp` for fold/bind). The certificate is
+provenance, not proof of optimality; a changed command with a still-valid quote
+is not detected. The
 held-out prompt set is the admission gate for a new signal: the main bank must
 stay green, and the held-out row must move without a source-specific patch.
 

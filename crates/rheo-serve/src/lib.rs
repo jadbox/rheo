@@ -1161,9 +1161,24 @@ impl Server {
                 })).collect::<Vec<_>>(),
             })
         });
+        let derivation: Vec<Value> = plan
+            .derivation
+            .iter()
+            .map(|step| {
+                json!({
+                    "rule": step.rule,
+                    "source": step.source,
+                    "quote": step.quote,
+                    "detail": step.detail,
+                    "postcondition": step.postcondition,
+                    "oracle": step.oracle,
+                })
+            })
+            .collect();
         Ok(json!({
             "plan_only": true,
             "note": "execute these commands in the client; the service has not changed any files",
+            "derivation": derivation,
             "steps": plan.steps.into_iter().map(|step| json!({
                 "command": step.command,
                 "basis": step.basis,

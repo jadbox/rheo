@@ -481,6 +481,11 @@ the exact source it used?
       each step's page/quote. `check` recomputes the hash and verifies every
       quote on its page. A tampered quote or hash fails. The service's
       structured plan includes the certificate.
+- [x] A **derivation**: `retrieve`, `fold-base`, `bind`, `substitute`, `cast`,
+      `import` steps with source page/quote, postcondition, and the oracle
+      (`lsp` for fold/bind). The certificate checks every derivation quote; a
+      tampered step fails. Tests cover a composed server+template plan and a
+      bound `bob` part.
 - [x] Held-out transfer set: `docs/prompt-bank-heldout.tsv`, 12 unseen prompts,
       **7 pass / 5 gap**. The gaps are the learning queue (thread verb, enum and
       trait part kinds, TypeScript file region, HTML table region). A new signal
