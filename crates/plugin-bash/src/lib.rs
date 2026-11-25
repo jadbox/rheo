@@ -3367,6 +3367,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bwrap_denies_network_by_default() {
+        if !std::path::Path::new("/usr/bin/bwrap").is_file() {
+            eprintln!("skip: bwrap not installed");
+            return;
+        }
+        let root = std::path::PathBuf::from("/tmp/opencode")
+            .join(format!("rheo-bwrap-network-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        let script = "python3 -c 'import socket; socket.create_connection((\"1.1.1.1\", 80), 1)'";
+        let output = match run_sandboxed(&root, &root, script, SandboxPolicy::Bwrap) {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("skip: bwrap unavailable: {error}");
+                return;
+            }
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            !output.status.success(),
+            "sandboxed network succeeded: {text}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn plans_multi_step_folder_and_file_safely() {
         let root = PathBuf::from("/tmp/rheo-action-plan-test");
         let steps = plan(

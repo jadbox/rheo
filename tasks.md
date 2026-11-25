@@ -127,8 +127,10 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Wall-clock reproduction budget: `--timeout SECS` wraps the reproduction
       and dependency command; a green timeout restores the tree; the refusal
       names the limit. Tests cover red timeout and green-timeout restore.
-- [ ] Network and disk budget; confirm the sandbox denies network by default
-      and measure the dependency build footprint.
+- [x] The bubblewrap sandbox denies network by default; a live test attempts a
+      socket and asserts failure.
+- [ ] Disk budget: measure the dependency build footprint and refuse before a
+      named limit.
 
 ## 8. One derivation law: language and optimization
 
@@ -193,7 +195,7 @@ cost, certificate.**
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 796 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 797 tests / 146
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.
