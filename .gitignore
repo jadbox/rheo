@@ -87,3 +87,4 @@ colmap/
 /experiments/self-improve/language-timings.json
 /experiments/self-improve/review-open.json
 /.self-simplify.rhl
+/.self-unify*.rhl

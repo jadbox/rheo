@@ -112,3 +112,46 @@ ranked, and reversible.
    provenance section — counting sentences outside the support closure of its
    declared conclusions. This one is blocked on translator coverage per
    sentence, not on the engine.
+
+## Measured: anti-unification over the corpus
+
+`scripts/self-unify.py` computes the least general generalization of every
+rule pair sharing a head predicate, then asks the engine two questions: does
+adding the parent derive anything new, and does replacing both originals with
+it leave the model identical?
+
+```text
+33 programs, 88 pairs with a shared body atom
+78 refused: the parent derives atoms the originals do not
+ 7 variants: one rule already subsumes the other (canonicalization's job)
+ 3 compressed on their own fixture
+ 0 entailed but not replaceable
+```
+
+The three compressions do not survive scrutiny:
+
+- `html5-paraphrase.rhl` — a literal-order variant, which compaction already
+  merges. No new law.
+- `rust-ownership.rhl` and `rust-ownership-boundary.rhl` — the parent
+  `rejected(?s, aliasing) :- mutable_borrow(?s,?a,?b), overlap(?s,?c,?d)`
+  reproduces the fixture and fails on a snippet with one mutable borrow and one
+  overlap, where both originals answer `unknown` and the parent answers
+  `proven`. `--selftest` reproduces that refusal.
+
+So the useful yield is **zero** on this corpus, and the reason is structural,
+not accidental. Anti-unification only ever weakens a clause: it drops body
+atoms and replaces differing constants with variables. In a monotone fragment,
+weakening a body adds bindings and weakening a head adds instances, so the
+parent's closure is always a superset. Equality requires that nothing was
+actually weakened — which means the two rules were variants, the case
+canonicalization already collapses.
+
+Anti-unification cannot compress without widening. That is the law.
+
+Two honest limits on that conclusion. The corpus is hand-minimized, which is
+the worst possible input for a redundancy finder; a translator-generated ledger
+from prose would carry accidental variants and could behave differently, and
+that is the measurement worth running next. And the yield being zero says
+nothing about the parent's *explanatory* value: naming the shared skeleton of
+two rules that do not unify is a refutation a knowledge-base author can act on,
+and this corpus produced 78 of them.

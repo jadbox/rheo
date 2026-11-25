@@ -244,8 +244,14 @@ Goal: a smaller form that covers the same function, with a check that can fail.
       a trap: the least general generalization of the two `e_aliasing_mut`
       rules over-derives `rejected(s6, aliasing)` where both originals return
       `unknown`. A proposal is admissible only if the closure does not grow.
-- [ ] Anti-unification over rule pairs across the 33 fixtures: how many
-      proposals survive the closure check, and how many rules they remove.
+- [x] Anti-unification over rule pairs, 33 fixtures, 88 pairs with a shared
+      body atom: **78 refused as over-general, 7 were variants, 3 compressed on
+      their own fixture, 0 survive generally**. The two `e_aliasing_mut`
+      compressions fail on a snippet with one mutable borrow; `--selftest`
+      keeps that refusal. Yield is zero because the operator only weakens, and
+      a monotone fragment cannot compress by weakening.
+- [ ] The same measurement on a translator-generated ledger from prose, where
+      accidental variants are common and the hand-minimized corpus is not.
 - [ ] Prose core: support closure of a document's stated conclusions, cutting
       sentences outside it and flagging `φ` with `¬φ` in one interval. The
       closure is ready (`cut_by_query`); the blocker is translator coverage,

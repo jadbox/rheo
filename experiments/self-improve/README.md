@@ -284,7 +284,8 @@ review-cost claim is made.
    shows up as data rather than a test diff.
 3. A repair case where the patch applies and the gate fails, so `unattested`
    gains a witness and the bank can express the dangerous state.
-4. Anti-unification over rule pairs, keeping only proposals that do not grow
-   the closure. `docs/brainstorming/2026-11-25-fold-finding.md` records the
-   trap: the least general generalization of the two `e_aliasing_mut` rules
-   derives a rejection the originals refuse.
+4. Anti-unification over a translator-generated ledger. On the 33 hand-written
+   fixtures it yields nothing: 78 of 88 parents over-derive, and the 3 that fit
+   their fixture fail elsewhere. `docs/brainstorming/2026-11-25-fold-finding.md`
+   explains why: the operator only weakens, and weakening cannot compress a
+   monotone fragment.
