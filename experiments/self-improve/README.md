@@ -1,0 +1,99 @@
+# Self-improvement lab
+
+Rheo is a work tool, not a self-modifying oracle. The loop is:
+
+```text
+observe -> diagnose -> propose -> verify -> retain -> retrieve
+```
+
+Every accepted change needs a reproduction, an oracle, a certificate, and a
+measured before/after. Main is never edited by an automated run.
+
+## Observation
+
+`scripts/self-audit.py` writes `experiments/self-improve/audit.jsonl`:
+
+- TODO/FIXME, `todo!`/`unimplemented!`, `dbg!`, `#[allow(dead_code)]`, with
+  file and line;
+- the twenty largest Rust files;
+- optional clippy warnings (`--clippy`).
+
+Baseline on this tree: **22 observations** — 20 large-file rows and two
+`#[allow(dead_code)]` rows. The first pass found three false positives (a grep
+example and a generated probe string); the scanner now requires `TODO:` /
+`FIXME:` and ignores `todo!` inside a quoted line. That is how a work ledger
+should improve: a false observation is a case, not noise to hide.
+
+Largest files:
+
+```text
+7571 crates/rheo-cli/src/bin/rheo-llm/ask.rs
+4136 crates/plugin-bash/src/lib.rs
+3503 crates/rheo-read/src/query/mod.rs
+2706 crates/rheo-cli/tests/cli.rs
+2545 crates/rheo-serve/src/lib.rs
+```
+
+The size list is context, not a score. A large file is a candidate for a
+structural cut, not an automatic failure.
+
+## Self-repair
+
+`scripts/self-repair.py` creates a detached sibling worktree, appends one
+missing-type probe to `crates/plugin-calc/src/calculation.rs`, runs:
+
+```bash
+rheo-llm ask --root WORKTREE --repro "cargo check -p plugin-calc" \
+  --lsp none --allow-unsandboxed "Fix the failing code"
+```
+
+and records the result in `self-repair.jsonl`. Main is untouched.
+
+Measured:
+
+| Case | Fixed | Seconds | Action |
+|---|---|---:|---|
+| missing `HashMap` import | yes | 0.68 | compiler suggestion |
+| missing `BTreeMap` import | yes | 0.40 | compiler suggestion |
+| missing `VecDeque` import | yes | 0.29 | compiler suggestion |
+
+3/3, warm target. This is a self-repair **measurement**, not a claim that Rheo
+can redesign itself. The repair is a local compiler fix; structural edits still
+need a human.
+
+## Case bank and self-learning
+
+`self-repair.jsonl` is the first case bank. A case keeps:
+
+```text
+problem, context, diagnostic/action, oracle (cargo check -p ...),
+outcome, duration, diff, source spans
+```
+
+Retrieval uses structural keys: diagnostic code, file kind, language, and
+oracle. It must not use string similarity or embeddings.
+
+```bash
+python3 scripts/self-retrieve.py --diagnostic E0425
+```
+
+returns the three retained import repairs, their timings, and actions. A
+refusal with a reason is a case too; it is not a rule. A repeated derivation
+may become a lemma only with a held-out gate.
+
+## Guardrails
+
+- Worktree or branch; no automated main edits.
+- Human approval before commit.
+- A regression test lands with every accepted fix.
+- The gate, checker, and rule-pack semantics are not self-edited without
+  external review.
+- Every accepted change has a before/after measurement.
+
+## Next measurements
+
+1. A fourth mutant in another crate to test the worktree, not just compiler
+   imports.
+2. A self-knowledge set: index `README.md`, `docs/whitepaper.md`, and
+   `tasks.md`; ask ten contract questions; measure answered/unknown/false.
+3. A ten-case bank from repair and scope tests, with durations and review cost.
