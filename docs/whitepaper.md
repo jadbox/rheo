@@ -580,9 +580,21 @@ the loaded source. A missing page, an empty quote, or a quote not on its page is
 a counterexample: the answer is refused with exit 1, never downgraded.
 `--test proof` makes that check visible; `--test FILE.json` compares the answer
 against a golden JSON subset, with arrays matched in full so an extra row fails.
-The gate is provenance, not semantic support: a quote proves it was said, not
-that it answers the question. Discovery answers (the no-profile reader) do not
-yet carry this gate; only the profile ledger does.
+The proof gate is provenance: a quote proves it was said, not that it says the
+row. A second obligation checks **support** on every profile row: each role entity
+is named in the quote; a cue-initial fragment may take its role from the
+sentence, and a description or pronoun may take it from the immediately
+preceding same-paragraph context; the cue is not negated; the event is asserted rather than reported,
+conditional, future, or modal. The markers (`negation`, `reported`, `modal`, `pronoun`)
+are profile data, so another language changes the profile, not the engine. A
+pronoun with no explicit antecedent is `Unknown`. An `Unsupported` row refuses
+the answer; an `Unknown` row is fatal to a count, threshold, state question, or
+`first`, and a list shows it with its status. Absence carries the checked admitted
+rows and each rejected candidate's reason; a count never turns an unresolved row
+into zero. This is a checked support obligation, not semantic understanding: a
+quote can be supported and still fail to answer the question. Discovery answers
+(the no-profile reader) do not yet carry role-bearing evidence, so they are not
+projected through this obligation. Decision `0137`.
 
 **A constraint notebook.** A feasibility question is an LP with labeled
 requirements: each task is an equality, the limit is an inequality. The notebook
@@ -840,6 +852,7 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0134`](./decisions/0134-serve-prose-reader.md) | the service's prose reader |
 | [`0135`](./decisions/0135-composed-construction.md) | a construction is a composition of artifacts |
 | [`0136`](./decisions/0136-form-oracle-offline.md) | the form oracle is offline, not a service |
+| [`0137`](./decisions/0137-support-obligation.md) | support is a checked obligation, not a score |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work

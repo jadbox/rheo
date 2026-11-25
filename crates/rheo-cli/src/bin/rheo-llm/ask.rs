@@ -61,8 +61,8 @@ struct Options {
     scope_tag: Option<String>,
     retract: Option<String>,
     query_atom: Option<String>,
-    /// `--test proof` asserts the answer's provenance; a path names a golden
-    /// answer to compare against. Proof itself always runs.
+    /// `--test proof` asserts provenance, `--test support` asserts row support;
+    /// a path names a golden answer. Both gates always run.
     test: Option<String>,
 }
 
@@ -169,6 +169,12 @@ struct Profile {
     entity_label: String,
     intersection_label: String,
     salience_phrases: Vec<String>,
+    /// Profile-declared support markers. Empty means that obligation is not
+    /// checked; the profile, not the CLI, owns the language.
+    negation_cues: BTreeSet<String>,
+    reported_cues: BTreeSet<String>,
+    modal_cues: BTreeSet<String>,
+    pronouns: BTreeSet<String>,
     relations: Vec<Relation>,
 }
 
@@ -177,6 +183,11 @@ struct ContextBlock {
     lines: Vec<String>,
     /// The first non-participant known entity in the earliest line.
     origin: Option<(String, String)>,
+}
+
+struct RejectedCandidate {
+    candidate: Candidate,
+    reason: String,
 }
 
 struct Answer<'a> {
@@ -189,7 +200,7 @@ struct Answer<'a> {
     /// Every admitted relation event in scope, not only the asked ones. Used
     /// for later activity; rendering still filters by the query's relation.
     later_rows: &'a [EventRow],
-    candidates: &'a [Candidate],
+    candidates: &'a [RejectedCandidate],
     scope: &'a Scope,
     validation: Option<&'a str>,
     /// Preceding manner/cause sentences for the event rows of a `How did ...?`
@@ -197,6 +208,30 @@ struct Answer<'a> {
     context: &'a BTreeMap<String, ContextBlock>,
     /// Every printed page/quote, checked against the source before rendering.
     proof: ProofReport,
+    /// Per-row support: role binding, polarity, attribution, modality.
+    support: &'a BTreeMap<String, RowSupport>,
+    /// The selected rows' support, collapsed into one gate status.
+    support_summary: &'a SupportSummary,
+    /// `Unknown` support is fatal for counts, thresholds, state, and first.
+    support_fatal: bool,
+}
+
+impl Answer<'_> {
+    fn support_of(&self, key: &str) -> Option<&RowSupport> {
+        self.support.get(key)
+    }
+
+    fn support_json(&self, key: &str) -> Json {
+        self.support_of(key).map_or(Json::Null, RowSupport::json)
+    }
+
+    fn support_gate(&self) -> Option<&'static str> {
+        match self.support_summary.status {
+            SupportStatus::Unsupported => Some("support failed"),
+            SupportStatus::Unknown if self.support_fatal => Some("support unresolved"),
+            _ => None,
+        }
+    }
 }
 
 /// The answer's provenance check. A row that cites a page or a quote the source
@@ -321,6 +356,431 @@ impl ProofReport {
         }
         println!("answer refused");
     }
+}
+
+/// The support obligation: the source sentence must bind the row's roles,
+/// assert the cue rather than negate/report/condition it. This is a checked
+/// obligation, not semantic understanding; an unresolved pronoun is `Unknown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SupportStatus {
+    Supported,
+    Unknown,
+    Unsupported,
+}
+
+#[derive(Debug, Clone)]
+struct SupportFailure {
+    obligation: &'static str,
+    detail: String,
+}
+
+#[derive(Debug, Clone)]
+struct RowSupport {
+    status: SupportStatus,
+    failures: Vec<SupportFailure>,
+}
+
+impl RowSupport {
+    fn supported() -> Self {
+        Self {
+            status: SupportStatus::Supported,
+            failures: Vec::new(),
+        }
+    }
+
+    fn fail(&mut self, obligation: &'static str, detail: impl Into<String>) {
+        self.status = SupportStatus::Unsupported;
+        self.failures.push(SupportFailure {
+            obligation,
+            detail: detail.into(),
+        });
+    }
+
+    fn unknown(&mut self, obligation: &'static str, detail: impl Into<String>) {
+        self.status = self.status.max(SupportStatus::Unknown);
+        self.failures.push(SupportFailure {
+            obligation,
+            detail: detail.into(),
+        });
+    }
+
+    fn json(&self) -> Json {
+        Json::object(vec![
+            ("status", Json::string(self.status.label())),
+            (
+                "failures",
+                Json::Array(
+                    self.failures
+                        .iter()
+                        .map(|failure| {
+                            Json::object(vec![
+                                ("obligation", Json::string(failure.obligation)),
+                                ("detail", Json::string(&failure.detail)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ])
+    }
+}
+
+impl SupportStatus {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Supported => "supported",
+            Self::Unknown => "unknown",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SupportSummary {
+    status: SupportStatus,
+    checked: usize,
+    failures: Vec<(String, SupportFailure)>,
+}
+
+impl SupportSummary {
+    fn new(
+        support: &BTreeMap<String, RowSupport>,
+        entity_rows: &[EntityRow],
+        events: &[&EventRow],
+    ) -> Self {
+        let mut summary = Self {
+            status: SupportStatus::Supported,
+            checked: 0,
+            failures: Vec::new(),
+        };
+        for row in entity_rows {
+            summary.add(
+                format!("entity:{}", row.id),
+                support.get(&format!("entity:{}", row.id)),
+            );
+        }
+        for row in events {
+            summary.add(
+                format!("event:{}", row.id),
+                support.get(&format!("event:{}", row.id)),
+            );
+        }
+        summary
+    }
+
+    fn add(&mut self, key: String, support: Option<&RowSupport>) {
+        let Some(support) = support else {
+            self.status = SupportStatus::Unsupported;
+            self.failures.push((
+                key,
+                SupportFailure {
+                    obligation: "support",
+                    detail: "row has no support check".to_string(),
+                },
+            ));
+            return;
+        };
+        self.checked += 1;
+        self.status = self.status.max(support.status);
+        for failure in &support.failures {
+            self.failures.push((key.clone(), failure.clone()));
+        }
+    }
+
+    fn json(&self) -> Json {
+        Json::object(vec![
+            ("status", Json::string(self.status.label())),
+            ("checked", Json::number(self.checked)),
+            (
+                "failures",
+                Json::Array(
+                    self.failures
+                        .iter()
+                        .map(|(row, failure)| {
+                            Json::object(vec![
+                                ("row", Json::string(row)),
+                                ("obligation", Json::string(failure.obligation)),
+                                ("detail", Json::string(&failure.detail)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ])
+    }
+
+    fn print(&self) {
+        if self.status == SupportStatus::Supported {
+            println!("support: ok ({} rows)", self.checked);
+            return;
+        }
+        println!(
+            "support: {} ({} rows checked)",
+            self.status.label(),
+            self.checked
+        );
+        for (row, failure) in self.failures.iter().take(8) {
+            println!("  {row} — {}: {}", failure.obligation, failure.detail);
+        }
+    }
+}
+
+fn support_report(
+    pages: &[Page],
+    entity_rows: &[EntityRow],
+    event_rows: &[EventRow],
+    later_rows: &[EventRow],
+    profile: &Profile,
+    entities: &BTreeMap<String, &Entity>,
+) -> BTreeMap<String, RowSupport> {
+    let mut support = BTreeMap::new();
+    for row in entity_rows {
+        support.insert(format!("entity:{}", row.id), support_entity(row, entities));
+    }
+    for row in event_rows.iter().chain(later_rows) {
+        let relation = profile
+            .relations
+            .iter()
+            .find(|relation| relation.id == row.event);
+        let Some(relation) = relation else {
+            let mut check = RowSupport::supported();
+            check.fail("relation", format!("undeclared relation `{}`", row.event));
+            support.insert(format!("event:{}", row.id), check);
+            continue;
+        };
+        let check = support_event(pages, row, relation, profile, entities);
+        support.entry(format!("event:{}", row.id)).or_insert(check);
+    }
+    support
+}
+
+fn support_entity(row: &EntityRow, entities: &BTreeMap<String, &Entity>) -> RowSupport {
+    let mut check = RowSupport::supported();
+    let Some(entity) = entities.get(&row.id) else {
+        check.fail("entity", format!("unknown entity `{}`", row.id));
+        return check;
+    };
+    if !mentions_entity(&row.quote, entity) {
+        check.fail(
+            "mention",
+            format!("entity `{}` is not named in the quote", entity.display),
+        );
+    }
+    check
+}
+
+fn support_event(
+    pages: &[Page],
+    row: &EventRow,
+    relation: &Relation,
+    profile: &Profile,
+    entities: &BTreeMap<String, &Entity>,
+) -> RowSupport {
+    let mut check = RowSupport::supported();
+    let sentence = &row.sentence;
+    let named = mentioned_entities(sentence, entities);
+    let participants = participant_surfaces(entities);
+    for (role, id) in &row.roles {
+        let Some(entity) = entities.get(id) else {
+            check.fail("role", format!("unknown entity `{id}` for `{role}`"));
+            continue;
+        };
+        if !mentions_entity(&row.quote, entity) {
+            let quote_named = mentioned_entities(&row.quote, entities);
+            if !quote_named.is_empty() && !starts_with_cue(&row.quote, relation) {
+                let named = quote_named
+                    .iter()
+                    .map(|entity| entity.display.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                check.fail(
+                    "role",
+                    format!(
+                        "`{role}` entity `{}` is not named; the quote names {named}",
+                        entity.display
+                    ),
+                );
+                continue;
+            }
+        }
+        if mentions_entity(sentence, entity) {
+            continue;
+        }
+        let context = pages
+            .iter()
+            .find(|page| page.number == row.page)
+            .map(|page| rheo_reason::context::cause_context(&page.text, sentence, &participants, 2))
+            .unwrap_or_default();
+        if context.iter().any(|line| mentions_entity(line, entity)) {
+            continue;
+        }
+        if !named.is_empty() && !has_pronoun(sentence, &profile.pronouns) {
+            let named = named
+                .iter()
+                .map(|entity| entity.display.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            check.fail(
+                "role",
+                format!(
+                    "`{role}` entity `{}` is not named; the sentence names {named}",
+                    entity.display
+                ),
+            );
+        } else if has_pronoun(sentence, &profile.pronouns) {
+            check.unknown(
+                "role",
+                format!(
+                    "`{role}` entity `{}` is bound by an unresolved pronoun",
+                    entity.display
+                ),
+            );
+        } else {
+            check.unknown(
+                "role",
+                format!(
+                    "`{role}` entity `{}` is not named; no explicit antecedent",
+                    entity.display
+                ),
+            );
+        }
+    }
+    if let Some((cue, marker)) = marker_near(sentence, relation, &profile.negation_cues, 4, 0) {
+        check.fail("polarity", format!("cue `{cue}` is negated by `{marker}`"));
+    }
+    if let Some((_, marker)) = marker_near(sentence, relation, &profile.reported_cues, 8, 3) {
+        check.fail(
+            "attribution",
+            format!("event is reported, not asserted (`{marker}`)"),
+        );
+    }
+    if let Some((_, marker)) = marker_near(sentence, relation, &profile.modal_cues, 12, 0) {
+        check.fail(
+            "modality",
+            format!("event is conditional or future (`{marker}`)"),
+        );
+    }
+    check
+}
+
+fn starts_with_cue(quote: &str, relation: &Relation) -> bool {
+    let quote = normalize(quote);
+    let tokens: Vec<&str> = quote.split_whitespace().collect();
+    relation.cues.iter().any(|cue| {
+        let cue = normalize(cue);
+        let parts: Vec<&str> = cue.split_whitespace().collect();
+        !parts.is_empty() && tokens.get(..parts.len()) == Some(parts.as_slice())
+    })
+}
+
+fn mentions_entity(text: &str, entity: &Entity) -> bool {
+    let text = normalize(text);
+    std::iter::once(normalize(&entity.display))
+        .chain(entity.aliases.iter().map(|alias| alias.join(" ")))
+        .any(|surface| contains_phrase(&text, &surface))
+}
+
+fn contains_phrase(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut start = 0usize;
+    while let Some(at) = haystack[start..].find(needle) {
+        let at = start + at;
+        let end = at + needle.len();
+        let left = haystack[..at].chars().next_back();
+        let right = haystack[end..].chars().next();
+        if left.is_none_or(|ch| !ch.is_alphanumeric())
+            && right.is_none_or(|ch| !ch.is_alphanumeric())
+        {
+            return true;
+        }
+        start = at + needle.len();
+    }
+    false
+}
+
+fn mentioned_entities<'a>(text: &str, entities: &'a BTreeMap<String, &Entity>) -> Vec<&'a Entity> {
+    let text = normalize(text);
+    entities
+        .values()
+        .filter(|entity| mentions_entity(&text, entity))
+        .copied()
+        .collect()
+}
+
+fn participant_surfaces(entities: &BTreeMap<String, &Entity>) -> Vec<String> {
+    entities
+        .values()
+        .flat_map(|entity| {
+            std::iter::once(entity.display.clone())
+                .chain(entity.aliases.iter().map(|alias| alias.join(" ")))
+                .filter(|alias| !alias.trim().is_empty())
+        })
+        .collect()
+}
+
+fn has_pronoun(sentence: &str, pronouns: &BTreeSet<String>) -> bool {
+    normalize(sentence)
+        .split_whitespace()
+        .any(|token| pronouns.contains(token))
+}
+
+fn marker_near(
+    sentence: &str,
+    relation: &Relation,
+    markers: &BTreeSet<String>,
+    before: usize,
+    after: usize,
+) -> Option<(String, String)> {
+    if markers.is_empty() {
+        return None;
+    }
+    let normalized = normalize(sentence);
+    let tokens: Vec<&str> = normalized.split_whitespace().collect();
+    let (start, cue_len, cue) = cue_position(&tokens, relation)?;
+    let end = start + cue_len;
+    for marker in markers {
+        if relation.cues.contains(marker) {
+            continue;
+        }
+        let marker_norm = normalize(marker);
+        let parts: Vec<&str> = marker_norm.split_whitespace().collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let low = start.saturating_sub(before);
+        for at in low..start {
+            if tokens.get(at..at + parts.len()) == Some(parts.as_slice()) {
+                return Some((cue.to_string(), marker.clone()));
+            }
+            if marker == "n't" && tokens[at].ends_with("n't") {
+                return Some((cue.to_string(), marker.clone()));
+            }
+        }
+        for at in end..tokens.len().min(end + after) {
+            if tokens.get(at..at + parts.len()) == Some(parts.as_slice()) {
+                return Some((cue.to_string(), marker.clone()));
+            }
+        }
+    }
+    None
+}
+
+fn cue_position<'a>(tokens: &[&str], relation: &'a Relation) -> Option<(usize, usize, &'a str)> {
+    for cue in &relation.cues {
+        let cue_norm = normalize(cue);
+        let parts: Vec<&str> = cue_norm.split_whitespace().collect();
+        if parts.is_empty() {
+            continue;
+        }
+        for at in 0..=tokens.len().saturating_sub(parts.len()) {
+            if tokens.get(at..at + parts.len()) == Some(parts.as_slice()) {
+                return Some((at, parts.len(), cue.as_str()));
+            }
+        }
+    }
+    None
 }
 
 fn quote_reason(pages: &[Page], number: usize, quote: &str) -> Option<&'static str> {
@@ -582,7 +1042,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
 
     let mut event_rows = Vec::new();
     let mut later_rows = Vec::new();
-    let mut refused = Vec::new();
+    let mut refused: Vec<RejectedCandidate> = Vec::new();
     let mut out_of_scope = 0usize;
     if !event_types.is_empty() {
         let events_path = profile
@@ -794,6 +1254,52 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         BTreeMap::new()
     };
     let proof = ProofReport::check(&pages, entity_rows, &event_rows, &later_rows, &context);
+    let support = support_report(
+        &pages,
+        entity_rows,
+        &event_rows,
+        &later_rows,
+        &profile,
+        &entity_map,
+    );
+    let state_set: BTreeSet<String> = profile
+        .relations
+        .iter()
+        .filter(|relation| relation.state)
+        .map(|relation| relation.id.clone())
+        .collect();
+    let first = asks_first(options.question());
+    let relation_queries: Vec<&RelationQuery> = queries
+        .iter()
+        .filter_map(|query| match query {
+            Query::Relation(query) => Some(query),
+            Query::Entities => None,
+        })
+        .collect();
+    let has_entities = queries.iter().any(|query| matches!(query, Query::Entities));
+    let counted = options.question().to_lowercase().contains("how many")
+        && relation_queries.len() == 1
+        && !has_entities;
+    let threshold = threshold_cue(options.question());
+    let selected_events: Vec<&EventRow> = relation_queries
+        .iter()
+        .flat_map(|query| {
+            narrow_first(
+                selected_query(
+                    &event_rows,
+                    &later_rows,
+                    query,
+                    &scope,
+                    options.as_of,
+                    &state_set,
+                ),
+                first,
+            )
+            .0
+        })
+        .collect();
+    let support_summary = SupportSummary::new(&support, entity_rows, &selected_events);
+    let support_fatal = counted || threshold.is_some() || options.as_of.is_some() || first;
     let answer = Answer {
         options,
         queries: &queries,
@@ -807,23 +1313,27 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         validation: validation.as_deref(),
         context: &context,
         proof,
+        support: &support,
+        support_summary: &support_summary,
+        support_fatal,
     };
     // The proof gate runs on every answer: no row leaves without its source.
-    let test = if answer.proof.ok() {
-        answer_test(&answer)
-    } else {
+    let gate_failed = !answer.proof.ok() || answer.support_gate().is_some();
+    let test = if gate_failed {
         Ok(())
+    } else {
+        answer_test(&answer)
     };
     if options.json {
         print_json(&answer);
     } else {
         print_text(&answer);
     }
-    if !answer.proof.ok() {
+    if gate_failed {
         return Ok(1);
     }
     let spec = options.test.as_deref().unwrap_or_default();
-    if !spec.is_empty() && spec != "proof" {
+    if !spec.is_empty() && spec != "proof" && spec != "support" {
         match test {
             Ok(()) => eprintln!("test: ok ({spec})"),
             Err(error) => {
@@ -1382,6 +1892,12 @@ fn strip_scope_phrase<'a>(rest: &'a str, scope: Option<&str>) -> Option<&'a str>
 }
 
 fn ask_scope_tag(options: &Options) -> Result<u8, String> {
+    if options.test.is_some() {
+        return Err(
+            "`--test` applies to profile-ledger answers; scope answers do not carry it yet"
+                .to_string(),
+        );
+    }
     if options.any && options.all {
         return Err("a scope query cannot be both `--any` and `--all`".to_string());
     }
@@ -1789,6 +2305,10 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
     let mut entity_label = "entities".to_string();
     let mut intersection_label = "in both".to_string();
     let mut salience_phrases = Vec::new();
+    let mut negation_cues = BTreeSet::new();
+    let mut reported_cues = BTreeSet::new();
+    let mut modal_cues = BTreeSet::new();
+    let mut pronouns = BTreeSet::new();
     let mut relations = Vec::new();
     let mut relation_cues = BTreeMap::<String, String>::new();
     for (index, raw) in input.lines().enumerate() {
@@ -1833,6 +2353,18 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
                     .map(|phrase| phrase.trim().to_lowercase())
                     .filter(|phrase| !phrase.is_empty())
                     .collect();
+            }
+            Some("negation") if fields.len() == 2 => {
+                negation_cues = support_cues(fields[1]);
+            }
+            Some("reported") if fields.len() == 2 => {
+                reported_cues = support_cues(fields[1]);
+            }
+            Some("modal") if fields.len() == 2 => {
+                modal_cues = support_cues(fields[1]);
+            }
+            Some("pronoun") if fields.len() == 2 => {
+                pronouns = support_cues(fields[1]);
             }
             Some(key)
                 if (key == "relation" || key == "state")
@@ -1988,8 +2520,20 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
         entity_label,
         intersection_label,
         salience_phrases,
+        negation_cues,
+        reported_cues,
+        modal_cues,
+        pronouns,
         relations,
     })
+}
+
+fn support_cues(field: &str) -> BTreeSet<String> {
+    field
+        .split('|')
+        .map(|cue| cue.trim().to_lowercase())
+        .filter(|cue| !cue.is_empty())
+        .collect()
 }
 
 fn resolve_path(dir: &Path, value: &str) -> PathBuf {
@@ -2212,6 +2756,10 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--retract".to_string());
         args.push(retract.clone());
     }
+    if let Some(test) = &options.test {
+        args.push("--test".to_string());
+        args.push(test.clone());
+    }
     if let Some(query_atom) = &options.query_atom {
         args.push("--query-atom".to_string());
         args.push(query_atom.clone());
@@ -2290,6 +2838,12 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
 }
 
 fn ask_discover(args: &[String]) -> Result<u8, String> {
+    if let Some(at) = args.iter().position(|arg| arg == "--test") {
+        let spec = args.get(at + 1).map(String::as_str).unwrap_or_default();
+        return Err(format!(
+            "`--test {spec}` applies to profile-ledger answers; discovery answers do not yet carry role support"
+        ));
+    }
     let overview = args.iter().any(|arg| arg == "--overview");
     let suggest = args.iter().any(|arg| arg == "--suggest");
     let (positionals, mut rest) = split_discover(args);
@@ -2991,6 +3545,7 @@ Options:
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --root DIR         Action plan sandbox root (default: .)
       --test proof       Assert the profile answer's source proof (always runs)
+      --test support     Assert the profile answer's row support (always runs)
       --test FILE.json   Compare the answer against a golden JSON subset
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --yes              Run an action plan without the [y/N] prompt
@@ -3055,6 +3610,12 @@ enum ClaimsIntent {
 }
 
 fn ask_claims(options: &Options) -> Result<u8, String> {
+    if options.test.is_some() {
+        return Err(
+            "`--test` applies to profile-ledger answers; claims answers do not carry it yet"
+                .to_string(),
+        );
+    }
     let lexicon_path = options
         .lexicon
         .as_ref()
@@ -4181,7 +4742,7 @@ fn gate_events(
     scenes: Option<&[Scene]>,
     end_page: usize,
     event_types: &[String],
-) -> (Vec<EventRow>, Vec<Candidate>, usize) {
+) -> (Vec<EventRow>, Vec<RejectedCandidate>, usize) {
     let mut admitted: BTreeMap<(String, String, usize, String), EventRow> = BTreeMap::new();
     let mut refused = Vec::new();
     let mut out_of_scope = 0usize;
@@ -4220,24 +4781,25 @@ fn gate_events(
                         roles: attestation.roles.clone(),
                     });
             }
-            GateDecision::Refused { .. } => {
+            GateDecision::Refused { reason } => {
                 if candidate.source != CandidateSource::Attestation {
-                    refused.push(candidate);
+                    refused.push(RejectedCandidate { candidate, reason });
                 }
             }
             GateDecision::OutOfScope { .. } => out_of_scope += 1,
         }
     }
     refused.sort_by(|left, right| {
-        left.page
-            .cmp(&right.page)
-            .then_with(|| left.display.cmp(&right.display))
+        left.candidate
+            .page
+            .cmp(&right.candidate.page)
+            .then_with(|| left.candidate.display.cmp(&right.candidate.display))
     });
     refused.dedup_by(|left, right| {
-        left.id == right.id
-            && left.event == right.event
-            && left.page == right.page
-            && left.sentence == right.sentence
+        left.candidate.id == right.candidate.id
+            && left.candidate.event == right.candidate.event
+            && left.candidate.page == right.candidate.page
+            && left.candidate.sentence == right.candidate.sentence
     });
     refused.truncate(40);
     let mut rows: Vec<EventRow> = admitted.into_values().collect();
@@ -4252,14 +4814,9 @@ fn gate_events(
 /// The first page and sentence that names the entity. Mention counts are
 /// whole-document; the row still needs one citable page.
 fn first_mention(pages: &[Page], entity: &Entity) -> Option<(usize, String)> {
-    let aliases: Vec<String> = std::iter::once(&entity.display)
-        .chain(entity.aliases.iter().flatten())
-        .map(|alias| alias.to_lowercase())
-        .collect();
     for page in pages {
         for sentence in sentences(&page.text) {
-            let lower = sentence.to_lowercase();
-            if aliases.iter().any(|alias| lower.contains(alias)) {
+            if mentions_entity(&sentence, entity) {
                 return Some((page.number, sentence));
             }
         }
@@ -4334,9 +4891,9 @@ fn foreign_name(
 fn transposed_entity(name: &str, entities: &[Entity]) -> Option<String> {
     let mut found: Vec<String> = Vec::new();
     for entity in entities {
-        let near = std::iter::once(&entity.display)
-            .chain(entity.aliases.iter().flatten())
-            .any(|surface| rheo_reason::typo::adjacent_transposition(name, surface));
+        let near = std::iter::once(entity.display.clone())
+            .chain(entity.aliases.iter().map(|alias| alias.join(" ")))
+            .any(|surface| rheo_reason::typo::adjacent_transposition(name, &surface));
         if near && !found.contains(&entity.display) {
             found.push(entity.display.clone());
         }
@@ -4598,13 +5155,13 @@ fn answer_test(answer: &Answer<'_>) -> Result<(), String> {
     let Some(spec) = answer.options.test.as_deref() else {
         return Ok(());
     };
-    if spec == "proof" {
+    if spec == "proof" || spec == "support" {
         return Ok(());
     }
     let path = Path::new(spec);
     if !path.is_file() {
         return Err(format!(
-            "`{spec}` is neither `proof` nor an existing JSON file"
+            "`{spec}` is neither `proof`, `support`, nor an existing JSON file"
         ));
     }
     let expected_text =
@@ -4665,6 +5222,15 @@ fn join(path: &str, key: &str) -> String {
 fn print_text(answer: &Answer<'_>) {
     if !answer.proof.ok() {
         answer.proof.print();
+        return;
+    }
+    if let Some(reason) = answer.support_gate() {
+        answer.support_summary.print();
+        if reason == "support failed" {
+            println!("answer refused");
+        } else {
+            println!("unknown: {reason}");
+        }
         return;
     }
     let options = answer.options;
@@ -4805,10 +5371,11 @@ fn print_text(answer: &Answer<'_>) {
         println!("\n{} ({} proxy):", profile.entity_label, profile.salience);
         for (index, row) in entity_rows.iter().enumerate() {
             println!(
-                "  {}. {} — {} mentions",
+                "  {}. {} — {} mentions{}",
                 index + 1,
                 row.display,
-                row.mentions
+                row.mentions,
+                support_note(answer.support_of(&format!("entity:{}", row.id)))
             );
         }
     }
@@ -4849,6 +5416,17 @@ fn print_text(answer: &Answer<'_>) {
         );
         if selected.is_empty() {
             println!("  (no attestations)");
+            if options.explain {
+                let rows = event_rows
+                    .iter()
+                    .filter(|row| row.event == query.relation)
+                    .count();
+                let rejected = candidates
+                    .iter()
+                    .filter(|row| row.candidate.event == query.relation)
+                    .count();
+                println!("  absence: checked {rows} admitted rows; rejected {rejected} candidates");
+            }
         }
         for row in &selected {
             let Some(entity) = row.roles.get(&query.role) else {
@@ -4871,12 +5449,13 @@ fn print_text(answer: &Answer<'_>) {
                 String::new()
             };
             println!(
-                "  - {} — p{}{} — \"{}\"{}",
+                "  - {} — p{}{} — \"{}\"{}{}",
                 entity_display(entities, entity),
                 row.page,
                 scene,
                 row.quote,
-                roles
+                roles,
+                support_note(answer.support_of(&format!("event:{}", row.id)))
             );
             if let Some(block) = context.get(&row.id) {
                 if !block.lines.is_empty() {
@@ -4941,11 +5520,12 @@ fn print_text(answer: &Answer<'_>) {
         println!("\nrefused candidates: {}", candidates.len());
         for candidate in candidates.iter().take(5) {
             println!(
-                "  - {} — p{} — {} — \"{}\"",
-                candidate.display,
-                candidate.page,
-                candidate.source.label(),
-                truncate(&candidate.sentence, 140)
+                "  - {} — p{} — {} — {} — \"{}\"",
+                candidate.candidate.display,
+                candidate.candidate.page,
+                candidate.candidate.source.label(),
+                candidate.reason,
+                truncate(&candidate.candidate.sentence, 140)
             );
         }
     }
@@ -4982,6 +5562,27 @@ fn print_text(answer: &Answer<'_>) {
     if options.explain || options.test.as_deref() == Some("proof") {
         answer.proof.print();
     }
+    if options.explain
+        || options.test.as_deref() == Some("support")
+        || answer.support_summary.status != SupportStatus::Supported
+    {
+        answer.support_summary.print();
+    }
+}
+
+fn support_note(support: Option<&RowSupport>) -> String {
+    let Some(support) = support else {
+        return " [support: unchecked]".to_string();
+    };
+    if support.status == SupportStatus::Supported {
+        return String::new();
+    }
+    let detail = support
+        .failures
+        .first()
+        .map(|failure| failure.detail.as_str())
+        .unwrap_or("no detail");
+    format!(" [support: {} — {detail}]", support.status.label())
 }
 
 /// A refusal is a field, not a sentence: an agent must not parse text to learn
@@ -5047,6 +5648,30 @@ fn print_json(answer: &Answer<'_>) {
         );
         return;
     }
+    if let Some(reason) = answer.support_gate() {
+        let status = if reason == "support failed" {
+            "refused"
+        } else {
+            "unknown"
+        };
+        println!(
+            "{}",
+            Json::object(vec![
+                ("document", Json::string(&answer.options.document)),
+                ("question", Json::string(answer.options.question())),
+                ("status", Json::string(status)),
+                ("reason", Json::string(reason)),
+                ("hint", Json::Null),
+                ("count", Json::Null),
+                ("scope", Json::Null),
+                ("rows", Json::Array(Vec::new())),
+                ("proof", answer.proof.json()),
+                ("support", answer.support_summary.json()),
+            ])
+            .render()
+        );
+        return;
+    }
     println!("{}", answer_json(answer).render());
 }
 
@@ -5075,6 +5700,12 @@ fn answer_json(answer: &Answer<'_>) -> Json {
             Json::object(vec![
                 ("entity", Json::string(&row.display)),
                 ("mentions", Json::number(row.mentions)),
+                ("page", Json::number(row.page)),
+                ("quote", Json::string(&row.quote)),
+                (
+                    "support",
+                    answer.support_json(&format!("entity:{}", row.id)),
+                ),
             ])
         })
         .collect();
@@ -5108,6 +5739,7 @@ fn answer_json(answer: &Answer<'_>) -> Json {
                         ("quote", Json::string(&row.quote)),
                         ("sentence", Json::string(&row.sentence)),
                         ("status", Json::string("admitted")),
+                        ("support", answer.support_json(&format!("event:{}", row.id))),
                         ("roles", Json::object(roles)),
                         (
                             "context",
@@ -5200,13 +5832,53 @@ fn answer_json(answer: &Answer<'_>) -> Json {
         .iter()
         .map(|row| {
             Json::object(vec![
-                ("entity", Json::string(&row.display)),
-                ("event", Json::string(&row.event)),
-                ("page", Json::number(row.page)),
-                ("sentence", Json::string(&row.sentence)),
-                ("source", Json::string(row.source.label())),
+                ("entity", Json::string(&row.candidate.display)),
+                ("event", Json::string(&row.candidate.event)),
+                ("page", Json::number(row.candidate.page)),
+                ("sentence", Json::string(&row.candidate.sentence)),
+                ("source", Json::string(row.candidate.source.label())),
+                ("reason", Json::string(&row.reason)),
                 ("status", Json::string("refused")),
             ])
+        })
+        .collect();
+    let absence: Vec<Json> = queries
+        .iter()
+        .filter_map(|query| match query {
+            Query::Entities => None,
+            Query::Relation(query) => {
+                let selected = narrow_first(
+                    selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+                    first,
+                )
+                .0;
+                if !selected.is_empty() {
+                    return None;
+                }
+                let rows = event_rows
+                    .iter()
+                    .filter(|row| row.event == query.relation)
+                    .count();
+                let rejected: Vec<Json> = candidates
+                    .iter()
+                    .filter(|row| row.candidate.event == query.relation)
+                    .take(10)
+                    .map(|row| {
+                        Json::object(vec![
+                            ("page", Json::number(row.candidate.page)),
+                            ("source", Json::string(row.candidate.source.label())),
+                            ("reason", Json::string(&row.reason)),
+                            ("sentence", Json::string(&row.candidate.sentence)),
+                        ])
+                    })
+                    .collect();
+                Some(Json::object(vec![
+                    ("relation", Json::string(&query.relation)),
+                    ("status", Json::string("checked")),
+                    ("rows", Json::number(rows)),
+                    ("rejected", Json::Array(rejected)),
+                ]))
+            }
         })
         .collect();
     let plan = queries
@@ -5235,11 +5907,17 @@ fn answer_json(answer: &Answer<'_>) -> Json {
         })
         .filter(|(_, _, id)| seen.insert(id.clone()))
         .map(|(page, quote, id)| {
+            let support_key = if id.starts_with("entity:") {
+                id.clone()
+            } else {
+                format!("event:{id}")
+            };
             Json::object(vec![
                 ("page", Json::number(page)),
                 ("quote", Json::string(quote)),
                 ("id", Json::string(&id)),
-                ("proof", Json::string(id)),
+                ("proof", Json::string(&id)),
+                ("support", answer.support_json(&support_key)),
             ])
         })
         .collect();
@@ -5348,6 +6026,7 @@ fn answer_json(answer: &Answer<'_>) -> Json {
         ("relations", Json::Array(relations)),
         ("intersection", Json::Array(intersection)),
         ("candidates", Json::Array(candidates_json)),
+        ("absence", Json::Array(absence)),
         (
             "scope",
             Json::object(vec![
@@ -5404,6 +6083,7 @@ fn answer_json(answer: &Answer<'_>) -> Json {
             Json::Array(caveats)
         }),
         ("proof", answer.proof.json()),
+        ("support", answer.support_summary.json()),
     ])
 }
 
@@ -5618,6 +6298,21 @@ mod tests {
             return;
         };
         assert!(wordnet.join("data.noun").is_file(), "{}", wordnet.display());
+    }
+
+    #[test]
+    fn an_alias_is_a_phrase_not_a_token() {
+        let paul = Entity {
+            id: "paul".to_string(),
+            display: "Paul Atreides".to_string(),
+            aliases: vec![vec!["the".to_string(), "preacher".to_string()]],
+        };
+        assert!(!mentions_entity(
+            "The Fremen emitted one outraged squeal.",
+            &paul
+        ));
+        assert!(mentions_entity("The Preacher spoke.", &paul));
+        assert!(mentions_entity("Paul Atreides spoke.", &paul));
     }
 
     #[test]

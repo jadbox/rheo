@@ -1,0 +1,64 @@
+# 0137 — Support is a checked obligation, not a score
+
+**Status:** accepted (2026-11-24)
+
+## Context
+
+The provenance gate proves that a row's page and quote exist in the source. It
+does not prove the quote says the row. A role swap passes:
+
+```text
+row:    death, patient=paul
+quote:  "Namri died."
+```
+
+Paul is a known entity, the death cue is present, and the quote is on the page.
+The same hole admits `Namri was not dead` and `Halleck said Namri died` as
+observed deaths.
+
+## Decision
+
+Every profile row carries a **support obligation**:
+
+- the quote is on its page — the existing proof;
+- each role entity is named in the quote; a cue-initial quote fragment may take
+  its role from the sentence, and a description or pronoun may take it from the
+  immediately preceding same-paragraph context;
+- the relation cue is not negated;
+- the event is asserted, not reported, conditional, future, or modal.
+
+A row is `Supported`, `Unknown`, or `Unsupported`. A pronoun with no explicit
+antecedent is `Unknown`, never guessed. An `Unsupported` row refuses the answer.
+An `Unknown` row is fatal to counts, thresholds, state questions, and `first`;
+a list may show it with its support status.
+
+The support **markers are profile data** (`negation`, `reported`, `modal`,
+`pronoun`), not a CLI language table. A profile without markers checks role binding only; a
+profile that declares markers checks them. The same code serves another
+language by changing the profile, not the engine.
+
+Absence is checked too. A query with no selected rows carries the admitted row
+count and the rejected candidates with their gate reason. A count includes only
+selected rows; an unresolved row makes the count `Unknown`. One refusal is never
+turned into a zero.
+
+## Why not a parser or an embedding
+
+A dependency parser would improve role binding and coreference. It is a new
+oracle with a new failure mode, and the current role/context rule already closes
+the role-swap, negation, attribution, and modality holes on the Dune gold. The
+obligation is deliberately smaller than semantic understanding: a quote can be
+supported for attribution and still be irrelevant to the question.
+
+## Falsifier
+
+A role-swapped row passes; `did not die` counts as a death; a reported event is
+`Observed`; a count includes an `Unknown` row; `none` is returned from lexical
+absence alone.
+
+## Limit
+
+This applies to profile-ledger rows. Discovery rows in `rheo-read` do not yet
+carry role-bearing evidence, so they are not projected through this obligation.
+Faking it with a second string check would be worse than waiting for the row
+model.

@@ -603,6 +603,30 @@ generated program?
 0; a golden mismatch passes; the expected gate compares a rendered string
 instead of structured fields.
 
+## M. Support obligation and checked negatives
+
+**Question:** does the quote say the row, not only exist on the page?
+
+- [x] Profile-declared `negation`, `reported`, `modal`, and `pronoun` markers. A profile
+      without markers checks role binding only; the CLI owns no language list.
+- [x] Every profile row carries `support`: `supported`, `unknown`, or
+      `unsupported`. Roles must be named in the quote (a cue-initial fragment
+      may use the sentence; a description or pronoun may use the preceding
+      same-paragraph context); a pronoun with no antecedent is `unknown`. Negation, reporting, and modality are counterexamples.
+- [x] An `unsupported` row refuses the answer. An `unknown` row is fatal to
+      counts, thresholds, state questions, and `first`; a list shows its status.
+- [x] Absence carries the admitted row count and rejected candidates with
+      reasons. A count includes only selected rows.
+- [x] `--test support` asserts the support gate visibly; JSON carries per-row
+      and top-level `support`, plus `absence`.
+- [x] Tests: alias phrases (not tokens), role swap, negation, reported speech,
+      modality, unknown count vs list, and checked absence.
+- [ ] **Next:** project the same obligation onto discovery rows once
+      `rheo-read` carries role-bearing evidence.
+
+**Falsifier:** a role-swapped row passes; `did not die` counts; reported speech
+is `Observed`; a count includes `unknown`; `none` comes from lexical absence.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency
