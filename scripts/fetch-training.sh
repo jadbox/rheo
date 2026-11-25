@@ -22,7 +22,7 @@ done
 
 command -v curl >/dev/null || { echo "missing curl" >&2; exit 1; }
 command -v tar >/dev/null || { echo "missing tar" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "missing python3" >&2; exit 1; }
+command -v unzip >/dev/null || { echo "missing unzip" >&2; exit 1; }
 
 if (( DRY == 1 )); then
     echo "would create: $LEX"
@@ -74,7 +74,7 @@ else
         -o "$LEX/oewn-2025-json.zip" \
         "https://en-word.net/static/english-wordnet-2025-json.zip"
     mkdir -p "$LEX/oewn-2025"
-    python3 -m zipfile -e "$LEX/oewn-2025-json.zip" "$LEX/oewn-2025"
+    unzip -q -o "$LEX/oewn-2025-json.zip" -d "$LEX/oewn-2025"
     echo "oewn-json: extracted"
 fi
 
