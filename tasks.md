@@ -43,7 +43,20 @@ false answers, a faster gate, or lower review cost.
 - [x] Structural retrieval: `scripts/self-retrieve.py` filters all retained
       cases by diagnostic, language, and oracle; E0603 now returns the
       visibility case, E0425 the import cases. No string similarity.
-- [ ] Extend retrieval to rule, relation, and schema keys.
+- [x] Retrieval also keys on rule, relation, and schema. The bank is 39 cases:
+      20 definition rows (`definition_selection/property/term-definition`),
+      7 scope-fold rows (`scope_quantifier/coverage/scoped-property`), and 12
+      repair rows.
+- [x] Second retained family, from real runs: `scripts/self-language.py`
+      replays the two self-knowledge runs and re-runs the seven scope tests,
+      timing each. Scope result: 7/7 pass, 0.02–0.24 s. The answer gap
+      (`empty_and_unindexed_scopes_are_unknown`) is now retrievable by
+      `--schema scoped-property`.
+- [x] The bank is a gate, not an archive: `self-language.py --check` compares
+      each family with `language-baseline.json` (contract 10/10 clean and
+      supported; full docs 10 clean / 5 supported; scope 7/7) and exits 1 on a
+      drop. Falsifier: a baseline of 9 supported for full docs exits 1 with
+      `supported 5 < 9`.
 - [ ] Retain both fixes and refusals; a refusal with a reason is training data
       for the next retrieval, not a rule.
 - [ ] Induce a rule only with a proof obligation and a held-out gate. No model
@@ -58,7 +71,7 @@ false answers, a faster gate, or lower review cost.
       inside a definitional cue (`means`, `refers to`, `defined as`) as part of
       the definition. A regression test covers it.
 - [x] Index the full `README.md`, whitepaper, and task ledger with a prose
-      projection. Result: 9 answered, 1 unknown; 6/10 clean, 4/10 fully
+      projection. Result: 9 answered, 1 unknown; 10/10 clean, 5/10 fully
       supported. Unsupported passages are now dropped and an empty passage set
       becomes `Unknown`; a regression test covers it.
 - [x] Definition selection prefers a definitional sentence, and strong

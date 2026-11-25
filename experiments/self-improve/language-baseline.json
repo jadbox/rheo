@@ -1,0 +1,17 @@
+{
+  "definition-contract": {
+    "cases": 10,
+    "clean": 10,
+    "supported": 10
+  },
+  "definition-full-docs": {
+    "cases": 10,
+    "clean": 10,
+    "supported": 5
+  },
+  "scope-fold": {
+    "cases": 7,
+    "clean": 7,
+    "supported": 7
+  }
+}
