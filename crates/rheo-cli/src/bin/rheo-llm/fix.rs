@@ -62,7 +62,17 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     let mut attempts = 0usize;
     for &source in SOURCE_ORDER {
         let candidates = match source {
-            Source::Lsp => lsp_candidates(&root, &request, &first_output)?,
+            Source::Lsp => {
+                let mut candidates = lsp_candidates(&root, &request, &first_output)?;
+                // Compiler suggestions are machine-applicable and often smaller
+                // than the LSP action (a deletion beats an insertion). Merge
+                // them and let the smallest edit reach the oracle first.
+                if request.lsp.as_deref() != Some("none") {
+                    candidates.extend(compiler_candidates(&root, &request).unwrap_or_default());
+                    candidates.sort_by_key(edit_cost);
+                }
+                candidates
+            }
             Source::Sarif => match sarif_text(&root, &request, &red_stdout, &red_stderr)? {
                 Some(log) => sarif_candidates(&root, &log),
                 None => Vec::new(),
@@ -621,6 +631,21 @@ enum CandidateAction {
 /// One candidate repair: a source, a title, and the action. The source loop
 /// applies it, runs the reproduction, and keeps the ledger; no stage owns a
 /// private apply/verify path.
+/// The text a candidate inserts: a deletion costs nothing and wins the tie.
+/// The widened `pub` visibility is a fallback for the cross-crate case, so it
+/// queues behind the server's own `pub(crate)` candidate.
+fn edit_cost(candidate: &Candidate) -> (usize, usize, usize) {
+    let files = candidate.edits();
+    let inserted = files
+        .iter()
+        .flat_map(|file| &file.edits)
+        .map(|edit| edit.new_text.chars().count())
+        .sum();
+    let count = files.iter().map(|file| file.edits.len()).sum();
+    let fallback = usize::from(candidate.source == "LSP public visibility");
+    (fallback, inserted, count)
+}
+
 struct Candidate {
     source: &'static str,
     title: String,
@@ -1452,6 +1477,44 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{missing_crate, parse_error_line};
+
+    fn edit_candidate(source: &'static str, text: &str) -> super::Candidate {
+        super::Candidate::from_edits(
+            source,
+            "edit",
+            vec![plugin_api::FileEdit {
+                path: std::path::PathBuf::from("src/lib.rs"),
+                edits: vec![plugin_api::TextEdit {
+                    range: plugin_api::Range {
+                        start: plugin_api::Position {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: plugin_api::Position {
+                            line: 0,
+                            character: 0,
+                        },
+                    },
+                    new_text: text.to_string(),
+                }],
+                previews: Vec::new(),
+            }],
+        )
+    }
+
+    #[test]
+    fn a_deletion_outranks_an_insertion() {
+        let deletion = edit_candidate("compiler suggestion", "");
+        let insertion = edit_candidate("LSP code action", "&");
+        assert!(super::edit_cost(&deletion) < super::edit_cost(&insertion));
+    }
+
+    #[test]
+    fn a_visibility_escalation_is_a_fallback() {
+        let narrowed = edit_candidate("LSP code action", "pub(crate)");
+        let widened = edit_candidate("LSP public visibility", "pub");
+        assert!(super::edit_cost(&narrowed) < super::edit_cost(&widened));
+    }
 
     #[test]
     fn reads_a_missing_crate_from_compiler_errors() {

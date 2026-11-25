@@ -58,6 +58,12 @@ runs the named gate; the probe ran `cargo test -p plugin-calc` (5/5) in 0.95 s.
 It never commits. The probe records a diffstat and duration:
 1 file, 2 lines, 5 tests, 1.37 s.
 
+A patch that adds no test is refused unless `--no-test-reason` explains why;
+rows record `has_test` and the reason. The probes: a comment-only patch is
+refused (exit 1), the same patch with a reason is accepted with
+`has_test: false`, and a patch adding `crates/plugin-calc/tests/accept_probe.rs`
+is accepted with `has_test: true`, its test running and passing.
+
 and records the result in `self-repair.jsonl`. Main is untouched.
 
 Measured:
@@ -76,11 +82,15 @@ a detached worktree with the oracle and `cargo test -p plugin-calc`:
 | case | kind | fixed | minimal | time |
 | --- | --- | --- | --- | --- |
 | `plugin-calc-private-parse` | missing `pub` (E0603) | yes | yes | 15.74 s |
-| `plugin-calc-borrowed-question` | owned `String` for `&str` (E0308) | yes | **no** | 7.8 s |
+| `plugin-calc-borrowed-question` | owned `String` for `&str` (E0308) | yes | yes | 7.84 s |
 
-The second fix is `&question.to_string()`: green, gated, but not the original
-`question`. The oracle buys correctness, not minimality, and each row now
-records `minimal`. The first mutant's earlier refusal was a harness `PATH` that
+At first the second fix was `&question.to_string()`: green and gated, but not
+the original. rustc's own suggestion ("try removing the method call") is now
+merged with the LSP actions and both are ordered by inserted text, so the
+deletion wins and the final diff is empty. The widened `pub` variant is a
+fallback, so it queues behind `pub(crate)`; the cross-crate case still widens
+because the narrower candidate fails the reproduction. Each row records
+`verified`, `minimal`, and `gate` separately. The first mutant's earlier refusal was a harness `PATH` that
 omitted rust-analyzer; manifest-first LSP detection also keeps helper Python
 scripts from stealing a Cargo workspace. This is a self-repair **measurement**,
 not a claim that Rheo can redesign itself. Structural edits still need a human.
@@ -171,7 +181,5 @@ writes nothing, so a falsifier cannot overwrite the retained rows.
 
 ## Next measurements
 
-1. Minimal patches: the E0308 fix is green but not the revert; rank candidates
-   by edit size before the oracle picks one.
-2. Human review minutes and a regression test per accepted patch.
+1. Human review minutes and a regression test per accepted patch.
 3. A broader scan over case, diagnostic, rule, and schema in one atom.

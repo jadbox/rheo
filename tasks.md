@@ -31,9 +31,14 @@ false answers, a faster gate, or lower review cost.
 - [x] Structural missing-`pub` mutant: fixed in 15.74 s with the gate
       (`cargo test -p plugin-calc`), recorded as `gate: true`.
 - [x] Second structural kind, a wrong type (E0308, owned `String` where `&str`
-      is expected): fixed in 7.8 s, gate green. The chosen patch is
-      `&question.to_string()`, so it is **not minimal** (`minimal: false`). The
-      oracle accepts any green patch; minimality is now recorded per case. The harness `PATH`
+      is expected): fixed in 7.84 s, gate green.
+- [x] Smallest green candidate first: rustc's machine-applicable suggestion is
+      merged with the LSP actions and ordered by inserted text, so a deletion
+      outranks an insertion. The widened `pub` variant is a fallback and queues
+      behind `pub(crate)`, which keeps the single-crate test green while the
+      cross-crate case still widens. The E0308 case now chooses "try removing
+      the method call" and the final diff is empty; minimality **2/2**. Before
+      the ranking it chose `&question.to_string()` (green, gated, not minimal). The harness `PATH`
       omitted rust-analyzer; with the host `PATH`, the hint is found. The
       provider also escalates rust-analyzer's `pub(crate)` candidate to `pub`
       when the red/green oracle demands it.
@@ -53,7 +58,7 @@ false answers, a faster gate, or lower review cost.
       7 scope-fold rows (`scope_quantifier/coverage/scoped-property`), and 13
       repair rows (11 import/refusal, 2 structural).
 - [x] The bank is 40 cases: 20 definition rows, 7 scope rows, 11 import or
-      refusal rows, and 2 structural rows (one non-minimal).
+      refusal rows, and 2 structural rows.
 - [x] Second retained family, from real runs: `scripts/self-language.py`
       replays the two self-knowledge runs and re-runs the seven scope tests,
       timing each. Scope result: 7/7 pass, 0.02–0.24 s. The answer gap
@@ -123,8 +128,12 @@ false answers, a faster gate, or lower review cost.
 - [x] One-patch approval gate: `scripts/self-accept.py` refuses without
       `--approve`, applies the reviewed patch in a detached worktree, runs the
       named gate (`cargo test -p plugin-calc`, 5/5), and never commits.
-- [ ] A new regression test specific to each accepted patch remains a process
-      step.
+- [x] Regression-test gate: `self-accept.py` refuses a patch that adds no test
+      unless `--no-test-reason` is given; the row records `has_test` and the
+      reason. Probes: a comment-only patch was refused (exit 1); the same patch
+      with a reason was accepted (`has_test: false`, gate green); a patch adding
+      `crates/plugin-calc/tests/accept_probe.rs` was accepted (`has_test: true`)
+      and its new test ran and passed.
 - [ ] The gate, checker, and rule-pack semantics are not self-edited without
       external review.
 - [ ] Every accepted change carries a reproduction, a certificate, and a
@@ -133,7 +142,7 @@ false answers, a faster gate, or lower review cost.
 ## 6. Metrics
 
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
-- [x] Fix rate on structural mutants: 2/2 (15.74 s, 7.8 s); minimality 1/2.
+- [x] Fix rate on structural mutants: 2/2 (15.75 s, 7.84 s); minimality 2/2.
 - [x] Contract self-knowledge: 10/10 answered and supported.
 - [x] Full-document self-knowledge: 9/10 answered, 9/10 clean, 9/10 fully
       supported after definition selection, passage support filtering, the
@@ -154,9 +163,9 @@ false answers, a faster gate, or lower review cost.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 804 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 806 tests / 146
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
-      10/10 import repairs and 2/2 structural (one non-minimal); retrieval in
-      the engine as six open scans over 81 matches (2.7–12 ms).
+      10/10 import repairs and 2/2 structural, both minimal; retrieval in the
+      engine as six open scans over 81 matches (2.7–12 ms).

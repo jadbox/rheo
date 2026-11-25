@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Apply one reviewed patch in a detached worktree and run a named gate.
 
-Without `--approve` it refuses. It never commits, pushes, or edits main.
+Without `--approve` it refuses. A patch that adds no test needs an explicit
+`--no-test-reason`. It never commits, pushes, or edits main.
 """
 
 from __future__ import annotations
@@ -24,12 +25,31 @@ def run(args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None):
     )
 
 
+def adds_a_test(patch: pathlib.Path) -> bool:
+    """A test path, a `#[test]`, or a `#[cfg(test)]` in an added line."""
+    for line in patch.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith(("+++", "---")):
+            if "/tests/" in line or line.endswith("_test.rs"):
+                return True
+            continue
+        if line.startswith("+") and any(
+            marker in line for marker in ("#[test]", "#[cfg(test)]")
+        ):
+            return True
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--patch", required=True)
     parser.add_argument("--command", default="cargo test")
     parser.add_argument("--approve", action="store_true")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument(
+        "--no-test-reason",
+        default="",
+        help="why this accepted patch needs no new test",
+    )
     args = parser.parse_args()
     if not args.approve:
         print("refused: human approval required; pass --approve", file=sys.stderr)
@@ -38,6 +58,13 @@ def main() -> int:
     if not patch.is_file():
         print(f"missing patch: {patch}", file=sys.stderr)
         return 2
+    has_test = adds_a_test(patch)
+    if not has_test and not args.no_test_reason:
+        print(
+            "refused: patch adds no test; pass --no-test-reason <why>",
+            file=sys.stderr,
+        )
+        return 1
     digest = hashlib.sha256(patch.read_bytes()).hexdigest()[:16]
     worktree = ROOT.parent / f"rheo-accept-{digest}-{int(time.time())}"
     env = {"PATH": "/usr/bin:/bin", "CARGO_TARGET_DIR": "/tmp/opencode/rheo-self-target"}
@@ -53,7 +80,8 @@ def main() -> int:
             print(applied.stderr, file=sys.stderr)
             return 1
         gate = run(args.command.split(), worktree, env)
-        diffstat = run(["git", "diff", "--stat"], worktree).stdout.strip()
+        run(["git", "add", "-A"], worktree)
+        diffstat = run(["git", "diff", "--cached", "--stat"], worktree).stdout.strip()
         row = {
             "patch": str(patch),
             "digest": digest,
@@ -61,6 +89,8 @@ def main() -> int:
             "gate": gate.returncode == 0,
             "seconds": round(time.time() - started, 2),
             "approved": True,
+            "has_test": has_test,
+            "no_test_reason": args.no_test_reason,
             "kept": keep,
             "diffstat": diffstat,
             "tail": (gate.stdout + gate.stderr)[-2000:],
