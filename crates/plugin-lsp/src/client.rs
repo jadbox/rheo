@@ -667,7 +667,6 @@ impl Session {
     pub fn diagnostics(&mut self, path: &Path) -> Result<Vec<Value>, String> {
         self.open_document(path)?;
         let uri = file_uri(path)?;
-        self.pump(Duration::from_millis(700));
         if let Ok(result) = self.request(
             "textDocument/diagnostic",
             Value::object(vec![(
@@ -680,6 +679,7 @@ impl Session {
                 return Ok(items.to_vec());
             }
         }
+        self.pump(Duration::from_millis(500));
         Ok(self
             .diagnostics_by_uri
             .get(&uri)

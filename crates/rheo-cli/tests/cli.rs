@@ -1804,3 +1804,133 @@ fn fix_uses_an_lsp_code_action_and_undo_restores_it() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fix_repairs_a_rust_missing_import_and_undo_restores_it() {
+    let Ok(server) = Command::new("rust-analyzer").arg("--version").output() else {
+        eprintln!("skip: rust-analyzer not installed");
+        return;
+    };
+    if !server.status.success() {
+        eprintln!("skip: rust-analyzer not usable");
+        return;
+    }
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-rust-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fix root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"lspfix\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let _ = Path::new(\"x\");\n}\n",
+    )
+    .expect("main.rs");
+    let session = format!("fix-rust-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "cargo check",
+            "--allow-unsandboxed",
+            "--lsp",
+            "rust",
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("LSP code action") || stdout.contains("source:"),
+        "{stdout}"
+    );
+    assert!(
+        fs::read_to_string(dir.join("src/main.rs"))
+            .expect("main.rs")
+            .contains("std::path::Path"),
+        "{stdout}"
+    );
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    assert!(
+        !fs::read_to_string(dir.join("src/main.rs"))
+            .expect("main.rs")
+            .contains("std::path::Path")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fix_falls_back_to_rust_compiler_suggestions() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-rust-compiler-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fix root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"lspfix\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let _ = Path::new(\"x\");\n}\n",
+    )
+    .expect("main.rs");
+    let session = format!("fix-rust-compiler-{}", std::process::id());
+    let output = Command::new(binary())
+        .env("RHEO_RUST_ANALYZER", "/nonexistent")
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "cargo check",
+            "--allow-unsandboxed",
+            "--lsp",
+            "rust",
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("compiler suggestion"), "{stdout}");
+    assert!(
+        fs::read_to_string(dir.join("src/main.rs"))
+            .expect("main.rs")
+            .contains("std::path::Path")
+    );
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    let _ = fs::remove_dir_all(&dir);
+}

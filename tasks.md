@@ -765,15 +765,18 @@ green existing suite. No red, no fix.
 - [x] First vertical: LSP diagnostics -> `textDocument/codeAction` -> edit ->
       rerun the same reproduction. Pull diagnostics and pushed
       `publishDiagnostics` are both read. `--lsp auto|rust|go|typescript|none`.
-      A Go missing-import reproduction turns green through gopls; undo restores.
+      Go missing-import and Rust missing-import reproductions turn green; undo
+      restores.
+- [x] Rust compiler fallback: `cargo check --message-format=json` suggestions
+      are candidate edits when the LSP has no usable diagnostic/action. The
+      same red/green/rollback gate applies.
 - [x] Fallback vertical: a Go handler reads `r.Form` / `r.PostForm` without
       `ParseForm`; insert `_ = r.ParseForm()` at the use site.
 - [x] The fix is a plan with a plan ID and an undo backup; `undo` restores it.
 - [x] Test: a Go `httptest` form reproduction is red, the patch turns it green,
       and undo restores the original.
-- [ ] **Next:** compiler-diagnostic fallback for servers that do not expose
-      diagnostics through LSP pull or publish; then more attestations behind the
-      same red/green gate.
+- [ ] **Next:** generic compiler-diagnostic adapters (SARIF/JSON) beyond Cargo;
+      then more attestations behind the same red/green gate.
 
 **Falsifier:** a fix is proposed without a failing reproduction; a failed patch
 stays applied; a fix passes only by changing the reproduction; the patch is not

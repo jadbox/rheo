@@ -624,9 +624,10 @@ service session is the message history the client sends.
 **Reproduction-first repair.** `rheo-llm fix --repro "<cmd>"` refuses unless
 the reproduction is red. It first asks the language server for diagnostics and
 `textDocument/codeAction`, applies one action, and reruns the same reproduction.
-A Go missing-import build turns green through gopls; undo restores. A fallback
-vertical inserts `_ = r.ParseForm()` when a handler reads `r.Form` without it.
-Only a green reproduction is kept.
+Go and Rust missing-import builds turn green; undo restores. Rust also falls
+back to `cargo check --message-format=json` suggestions when the LSP offers no
+usable diagnostic/action. A Go fallback inserts `_ = r.ParseForm()` when a
+handler reads `r.Form` without it. Only a green reproduction is kept.
 Failure restores the file. The fix is a plan with an ID and an undo backup.
 This is not prose diagnosis: the red reproduction is the oracle, and no patch is
 accepted without it. A browser oracle for click/submit is a later vertical.

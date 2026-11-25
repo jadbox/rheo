@@ -1,14 +1,16 @@
-//! Reproduction-first repair, first vertical.
+//! Reproduction-first repair.
 //!
-//! The loop requires a failing reproduction. It currently has one attested
-//! repair: a Go handler reads `r.Form` / `r.PostForm` without `ParseForm`.
-//! The patch is applied, the same reproduction must pass, and the original
-//! file is restored on failure. A plan ID and an undo backup are created.
+//! The loop requires a failing reproduction. Candidates come from LSP
+//! diagnostics with `textDocument/codeAction`, then from Rust compiler
+//! suggestions (`cargo check --message-format=json`), then from one attested
+//! Go repair (a handler reads `r.Form` without `ParseForm`). Each candidate is
+//! applied, the same reproduction must pass, and the original file is restored
+//! on failure. A plan ID and an undo backup are created.
 
 use plugin_api::SandboxPolicy;
 use plugin_lsp::{Position, Range, Session};
 use rheo_reason::json::Json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -45,7 +47,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let first_output = output_text(&first);
 
-    if let Some(success) = try_lsp_repair(&root, &request, &session)? {
+    if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
         print_lsp_success(&request, &root, &session, &success);
         return Ok(ExitCode::SUCCESS);
     }
@@ -167,6 +169,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
 
 struct LspSuccess {
     plan_id: String,
+    source: String,
     action: String,
     attempts: usize,
     file: PathBuf,
@@ -182,7 +185,7 @@ fn print_lsp_success(request: &Request, root: &Path, session: &str, success: &Ls
                 ("plan_id", Json::string(&success.plan_id)),
                 ("session", Json::string(session)),
                 ("repro", Json::string(&request.repro)),
-                ("source", Json::string("lsp-code-action")),
+                ("source", Json::string(&success.source)),
                 ("action", Json::string(&success.action)),
                 ("file", Json::string(success.file.display().to_string())),
                 ("line", Json::number(success.line + 1)),
@@ -193,7 +196,7 @@ fn print_lsp_success(request: &Request, root: &Path, session: &str, success: &Ls
         );
     } else {
         println!("repro: {} (failed before)", request.repro);
-        println!("source: LSP code action");
+        println!("source: {}", success.source);
         println!("action: {}", success.action);
         println!("patch: {}:{}", success.file.display(), success.line + 1);
         println!("plan: {} (session {session})", success.plan_id);
@@ -212,6 +215,7 @@ fn try_lsp_repair(
     root: &Path,
     request: &Request,
     session: &str,
+    red_output: &str,
 ) -> Result<Option<LspSuccess>, String> {
     let mode = request.lsp.as_deref().unwrap_or("auto");
     if mode == "none" {
@@ -228,6 +232,9 @@ fn try_lsp_repair(
         Ok(session) => session,
         Err(error) => {
             eprintln!("fix: LSP unavailable: {error}");
+            if profile.name == "rust" {
+                return try_rust_suggestions(root, request, session, 0);
+            }
             return Ok(None);
         }
     };
@@ -238,6 +245,22 @@ fn try_lsp_repair(
             .is_some_and(|ext| ext == &profile.extension[1..])
     });
     files.sort();
+    let mentioned: Vec<PathBuf> = files
+        .iter()
+        .filter(|path| {
+            red_output.contains(&path.display().to_string())
+                || path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| red_output.contains(name))
+        })
+        .cloned()
+        .collect();
+    if !mentioned.is_empty() {
+        files = mentioned;
+    } else {
+        files.truncate(32);
+    }
     let mut attempts = 0usize;
     for file in files {
         let diagnostics = match lsp.diagnostics(&file) {
@@ -258,42 +281,193 @@ fn try_lsp_repair(
             };
             for action in actions.into_iter().take(4) {
                 attempts += 1;
-                let paths: BTreeSet<PathBuf> =
-                    action.edits.iter().map(|edit| edit.path.clone()).collect();
-                let originals = read_originals(root, &paths);
-                let plan_id = crate::undo::plan_id();
-                let mut backup = crate::undo::Backup::capture(
+                if let Some(mut success) = try_candidate(
                     root,
+                    request,
                     session,
-                    &plan_id,
-                    &paths.iter().cloned().collect::<Vec<_>>(),
-                    false,
-                )?;
-                let step = plugin_api::EditStep {
-                    title: action.title.clone(),
-                    files: action.edits.clone(),
-                    basis: None,
-                };
-                let applied = plugin_api::apply(root, &step);
-                if applied.is_err() {
-                    restore_originals(root, &originals);
-                    backup.discard();
-                    continue;
+                    "LSP code action",
+                    &action.title,
+                    &action.edits,
+                    attempts,
+                )? {
+                    success.file = file.clone();
+                    success.line = range.start.line as usize;
+                    return Ok(Some(success));
                 }
-                let output = run(root, request)?;
-                if output.status.success() {
-                    backup.finish(root)?;
-                    return Ok(Some(LspSuccess {
-                        plan_id,
-                        action: action.title,
-                        attempts,
-                        file: file.clone(),
-                        line: range.start.line as usize,
-                    }));
-                }
-                restore_originals(root, &originals);
-                backup.discard();
             }
+        }
+    }
+    if profile.name == "rust"
+        && let Some(success) = try_rust_suggestions(root, request, session, attempts)?
+    {
+        return Ok(Some(success));
+    }
+    Ok(None)
+}
+
+fn try_candidate(
+    root: &Path,
+    request: &Request,
+    session: &str,
+    source: &str,
+    title: &str,
+    edits: &[plugin_api::FileEdit],
+    attempts: usize,
+) -> Result<Option<LspSuccess>, String> {
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    let paths: BTreeSet<PathBuf> = edits.iter().map(|edit| edit.path.clone()).collect();
+    let originals = read_originals(root, &paths);
+    let plan_id = crate::undo::plan_id();
+    let mut backup = crate::undo::Backup::capture(
+        root,
+        session,
+        &plan_id,
+        &paths.iter().cloned().collect::<Vec<_>>(),
+        false,
+    )?;
+    let step = plugin_api::EditStep {
+        title: title.to_string(),
+        files: edits.to_vec(),
+        basis: None,
+    };
+    if plugin_api::apply(root, &step).is_err() {
+        restore_originals(root, &originals);
+        backup.discard();
+        return Ok(None);
+    }
+    let output = run(root, request)?;
+    if !output.status.success() {
+        restore_originals(root, &originals);
+        backup.discard();
+        return Ok(None);
+    }
+    backup.finish(root)?;
+    let first = edits.first();
+    Ok(Some(LspSuccess {
+        plan_id,
+        source: source.to_string(),
+        action: title.to_string(),
+        attempts,
+        file: first.map(|edit| edit.path.clone()).unwrap_or_default(),
+        line: first
+            .and_then(|edit| edit.edits.first())
+            .map(|edit| edit.range.start.line as usize)
+            .unwrap_or(0),
+    }))
+}
+
+fn try_rust_suggestions(
+    root: &Path,
+    request: &Request,
+    session: &str,
+    mut attempts: usize,
+) -> Result<Option<LspSuccess>, String> {
+    let output = plugin_bash::run_sandboxed(
+        root,
+        root,
+        "cargo check --message-format=json",
+        request.sandbox,
+    )
+    .map_err(|error| format!("cargo diagnostics: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if value.get("reason").and_then(|reason| reason.as_str()) != Some("compiler-message") {
+            continue;
+        }
+        let Some(message) = value.get("message") else {
+            continue;
+        };
+        if message.get("level").and_then(|level| level.as_str()) != Some("error") {
+            continue;
+        }
+        let title = message
+            .get("message")
+            .and_then(|message| message.as_str())
+            .unwrap_or("compiler suggestion")
+            .to_string();
+        let mut files: BTreeMap<PathBuf, Vec<plugin_api::TextEdit>> = BTreeMap::new();
+        for child in message
+            .get("children")
+            .and_then(|children| children.as_array())
+            .into_iter()
+            .flatten()
+        {
+            for span in child
+                .get("spans")
+                .and_then(|spans| spans.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let Some(replacement) = span
+                    .get("suggested_replacement")
+                    .and_then(|value| value.as_str())
+                else {
+                    continue;
+                };
+                let Some(file) = span.get("file_name").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                let line_start = span
+                    .get("line_start")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(1) as u32;
+                let column_start = span
+                    .get("column_start")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(1) as u32;
+                let line_end = span
+                    .get("line_end")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(line_start as u64) as u32;
+                let column_end = span
+                    .get("column_end")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(column_start as u64) as u32;
+                files
+                    .entry(PathBuf::from(file))
+                    .or_default()
+                    .push(plugin_api::TextEdit {
+                        range: Range {
+                            start: Position {
+                                line: line_start.saturating_sub(1),
+                                character: column_start.saturating_sub(1),
+                            },
+                            end: Position {
+                                line: line_end.saturating_sub(1),
+                                character: column_end.saturating_sub(1),
+                            },
+                        },
+                        new_text: replacement.to_string(),
+                    });
+            }
+        }
+        if files.is_empty() {
+            continue;
+        }
+        let edits = files
+            .into_iter()
+            .map(|(path, edits)| plugin_api::FileEdit {
+                path,
+                edits,
+                previews: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        attempts += 1;
+        if let Some(success) = try_candidate(
+            root,
+            request,
+            session,
+            "compiler suggestion",
+            &title,
+            &edits,
+            attempts,
+        )? {
+            return Ok(Some(success));
         }
     }
     Ok(None)
