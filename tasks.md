@@ -103,7 +103,7 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Clean property case: a clean definition (`A mouse is a small rodent...`)
       answers `mouse — definition` and exits 0; the noisy library case exits 1
       with `mouse — passages`.
-- [x] First clean property gold: four definitions answer `term — definition`
+- [x] First clean property gold: ten definitions answer `term — definition`
       with outcome answered; a noisy passage answers `term — passages` with
       outcome unknown and exit 1.
 - [ ] Full clean-subset property gold: 30 questions and false-definition /
@@ -180,7 +180,7 @@ cost, certificate.**
 
 - [x] First clean property case: definition is answered, noisy passages are
       unknown.
-- [x] First language shape gold: four clean definitions plus a noisy control.
+- [x] First language shape gold: ten clean definitions plus a noisy control.
 - [ ] Full language shape gold: a clean three-book subset, 30
       definition/property questions, answered/unknown/false-definition/span
       validity.

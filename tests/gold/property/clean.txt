@@ -3,3 +3,9 @@ A mouse is a small rodent with a pointed snout.
 A hare is a fast mammal with long ears.
 An otter is a river mammal with webbed feet.
 A badger is a burrowing mammal with a broad head.
+A fox is a wild canine with a bushy tail.
+A beaver is a large rodent with a flat tail.
+A deer is a hoofed mammal with antlers.
+A raven is a black bird with a curved beak.
+A salmon is a migratory fish with silver scales.
+A turtle is a slow reptile with a shell.
