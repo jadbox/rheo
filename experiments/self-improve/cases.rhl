@@ -2,27 +2,25 @@
 % Do not edit by hand: `python3 scripts/self-cases-rhl.py` rewrites it.
 
 sort case.
-sort diagnostic.
-sort language.
-sort rule.
-sort relation.
-sort schema.
+sort key.
+sort value.
 
-pred case_diagnostic(case, diagnostic).
-pred case_language(case, language).
+pred case_diagnostic(case, value).
+pred case_language(case, value).
 pred repaired(case).
 pred gate_passed(case).
 pred refused(case).
 pred answered(case).
 pred clean(case).
 pred fully_supported(case).
-pred defined(case, rule, relation, schema).
-pred retrievable(case, diagnostic).
+pred defined(case, value, value, value).
+pred retrievable(case, value).
 pred actionable(case).
 pred answered_clean(case).
 pred attested(case).
-pred self_knowledge(case, rule, relation, schema).
+pred self_knowledge(case, value, value, value).
 pred unattested(case).
+pred retained(case, key, value).
 
 closed gate_passed/1.
 
@@ -185,3 +183,18 @@ rule @src("bank") answered_clean(?c) :- answered(?c), clean(?c).
 rule @src("bank") attested(?c) :- answered(?c), clean(?c), fully_supported(?c).
 rule @src("bank") self_knowledge(?c, ?r, ?rel, ?s) :- defined(?c, ?r, ?rel, ?s), answered(?c), clean(?c).
 rule @src("bank") unattested(?c) :- repaired(?c), !gate_passed(?c).
+rule @src("bank") retained(?c, diagnostic, ?d) :- case_diagnostic(?c, ?d).
+rule @src("bank") retained(?c, language, ?l) :- case_language(?c, ?l).
+rule @src("bank") retained(?c, repaired, yes) :- repaired(?c).
+rule @src("bank") retained(?c, gate, yes) :- gate_passed(?c).
+rule @src("bank") retained(?c, answered, yes) :- answered(?c).
+rule @src("bank") retained(?c, clean, yes) :- clean(?c).
+rule @src("bank") retained(?c, supported, yes) :- fully_supported(?c).
+rule @src("bank") retained(?c, rule, ?r) :- defined(?c, ?r, ?rel, ?s).
+rule @src("bank") retained(?c, relation, ?rel) :- defined(?c, ?r, ?rel, ?s).
+rule @src("bank") retained(?c, schema, ?s) :- defined(?c, ?r, ?rel, ?s).
+rule @src("bank") retained(?c, retrievable, ?d) :- retrievable(?c, ?d).
+rule @src("bank") retained(?c, actionable, yes) :- actionable(?c).
+rule @src("bank") retained(?c, unattested, yes) :- unattested(?c).
+rule @src("bank") retained(?c, answered_clean, yes) :- answered_clean(?c).
+rule @src("bank") retained(?c, attested, yes) :- attested(?c).

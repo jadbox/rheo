@@ -78,6 +78,14 @@ false answers, a faster gate, or lower review cost.
 - [x] The engine exposed a real gap: the structural fix was `repaired` but had
       no `gate_passed`, so `unattested` proved it. The structural script now
       runs the gate; `unattested` is `Unknown` for every repair.
+- [x] One cross-key view: `retained(case, key, value)` projects case,
+      diagnostic, language, rule, relation, schema, and the derived flags into
+      a single predicate. One scan returns **269 matches in 5.0–7.8 ms**; the
+      six targeted scans return **84 matches in 4.6–4.7 ms**. The single scan is
+      correct (269/269, 0 disagreements) but costs more because it returns every
+      attribute. Targeted scans stay the retrieval path; the view is the
+      exhaustive projection of one case. The same falsifier now fails in all
+      three views.
 - [x] Falsifier: deleting one `gate_passed` fact makes
       `self-cases-rhl.py --check` exit 1 with
       `actionable(...) expected proven, got unknown`.
@@ -141,6 +149,8 @@ false answers, a faster gate, or lower review cost.
       and its new test ran and passed.
 - [ ] The gate, checker, and rule-pack semantics are not self-edited without
       external review.
+- [ ] `compiler_candidates` runs `cargo check` on non-Rust workspaces; it should
+      follow the detected profile.
 - [ ] Every accepted change carries a reproduction, a certificate, and a
       measured before/after.
 
@@ -174,4 +184,4 @@ false answers, a faster gate, or lower review cost.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
       10/10 import repairs and 2/2 structural, both minimal; retrieval in the
-      engine as six open scans over 81 matches (2.7–12 ms).
+      engine as six open scans over 84 matches (2.7–12 ms).

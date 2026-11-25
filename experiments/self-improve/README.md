@@ -139,9 +139,15 @@ rheo-llm experiments/self-improve/cases.rhl \
   -p "retrievable(plugin_calc_private_parse, e0603)" --proof
 ```
 
-Result: **6 scans, 81 matches, 2.7–12 ms, 0 disagreements**. The same atoms as
+Result: **6 scans, 84 matches, 2.7–12 ms, 0 disagreements**. The same atoms as
 117 ground queries cost **1,008.8 ms** in one process. A hit is `inferred`
-with a proof over `@src`-tagged observations; the scan reports each binding. Legal rules enforce the guardrails:
+with a proof over `@src`-tagged observations; the scan reports each binding.
+
+A single cross-key view also exists: `retained(case, key, value)` covers case,
+diagnostic, language, rule, relation, schema, and the derived flags. One scan
+returns **269 matches in 5.0–7.8 ms**, against **84 matches in 4.6–4.7 ms** for
+the six targeted scans. It is correct but not cheaper: it returns every
+attribute. Use targeted scans for retrieval, the view for a full case dump. Legal rules enforce the guardrails:
 `actionable` needs a passed gate, `attested` needs an answered, clean, fully
 supported row, and `unattested` names any repair without a gate.
 
@@ -187,5 +193,6 @@ stands in the whitepaper's provenance section, and the rerun cites it.
 
 ## Next measurements
 
-1. Human review minutes and a regression test per accepted patch.
-3. A broader scan over case, diagnostic, rule, and schema in one atom.
+1. Human review minutes per accepted patch.
+2. `compiler_candidates` runs `cargo check` on non-Rust workspaces; it should
+   follow the detected profile.
