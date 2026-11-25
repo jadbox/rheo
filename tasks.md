@@ -102,6 +102,8 @@ false answers, a faster gate, or lower review cost.
 - [x] Scoring fix: a missing or garbled reader run used to score 10/10 clean
       and supported. It is now `missing`, unclean, and the script exits 1;
       `--reader /bin/false` gives 0/10 and exit 1, an absent binary exits 2.
+      The falsifier overwrote the retained contract rows once; a non-default
+      `--reader` is now a dry run that writes nothing.
 
 ## 5. Guardrails
 

@@ -160,7 +160,8 @@ rows; unsupported definition candidates are dropped when a supported one
 exists. Final: **9 answered, 1 unknown, 9/10 clean, 9/10 fully supported**
 (from 5/10). The blind definition holdout still passes. Scoring also changed: a
 missing or garbled run used to count as 10/10; it is now `missing` and exits 1
-(`--reader /bin/false` gives 0/10).
+(`--reader /bin/false` gives 0/10). A non-default `--reader` is a dry run and
+writes nothing, so a falsifier cannot overwrite the retained rows.
 
 ## Next measurements
 
