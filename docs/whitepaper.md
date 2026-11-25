@@ -832,7 +832,8 @@ Five labels:
 Tier = Observed | Inferred | Predicted | Hypothesized | Hypothetical
 ```
 
-`Observed` is stated in the source with a span. `Inferred` is a rule
+An observation is one source fact with its span; it is the unit `Observed`
+labels. `Observed` is stated in the source with a span. `Inferred` is a rule
 consequence. `Predicted` is a forecast about the actual world. `Hypothesized` is
 a branch assumption. `Hypothetical` is a consequence under a hypothesis. The
 join order is `Hypothesized < Hypothetical < Predicted < Inferred < Observed`;

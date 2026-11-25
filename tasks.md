@@ -66,9 +66,9 @@ false answers, a faster gate, or lower review cost.
       `--schema scoped-property`.
 - [x] The bank is a gate, not an archive: `self-language.py --check` compares
       each family with `language-baseline.json` (contract 10/10 clean and
-      supported; full docs 9 clean / 9 supported; scope 7/7) and exits 1 on a
-      drop. Falsifier: a baseline of 10 supported for full docs exits 1 with
-      `supported 9 < 10`. Timings live in git-ignored `language-timings.json`, so
+      supported; full docs 10 clean / 10 supported; scope 7/7) and exits 1 on a
+      drop. Falsifier: a baseline of 11 supported for full docs exits 1 with
+      `supported 10 < 11`. Timings live in git-ignored `language-timings.json`, so
       a rerun does not dirty the bank.
 - [x] Retrieval now runs in the engine: `scripts/self-cases-rhl.py` projects
       the 40-case bank to `experiments/self-improve/cases.rhl`. The reasoner
@@ -101,17 +101,22 @@ false answers, a faster gate, or lower review cost.
       inside a definitional cue (`means`, `refers to`, `defined as`) as part of
       the definition. A regression test covers it.
 - [x] Index the full `README.md`, whitepaper, and task ledger with a prose
-      projection. Result: 9 answered, 1 unknown; 9/10 clean, 9/10 fully
-      supported. Unsupported passages are now dropped and an empty passage set
+      projection. Result: 10 answered; 10/10 clean, 10/10 fully supported. Unsupported passages are now dropped and an empty passage set
       becomes `Unknown`; a regression test covers it.
 - [x] Definition selection prefers a definitional sentence, and strong
       definitions ignore reported/modal markers inside the definition.
 - [x] A definition answer cites the supported definition and drops its mention
       rows; unsupported definition candidates are dropped when a supported one
-      exists. Full docs: 9 answered, 9/10 clean, 9/10 fully supported, 1
-      unknown (from 5/10). The blind definition holdout still passes. Two unit
+      exists. Full docs: 10 answered, 10/10 clean, 10/10 fully supported (from
+      5/10). The blind definition holdout still passes. Two unit
       tests: a supported definition replaces its mentions; an unsupported one
       keeps them.
+- [x] The last `Unknown` (`observation`) was a corpus gap, not a reader fault.
+      The full docs mentioned the term three times and never defined it; the
+      reader answered `no supported passage for observation` and abstained. The
+      contract already had `An observation is a source fact with a span.` The
+      whitepaper now states that sentence in §Provenance; the rerun answers with
+      one supported row, and the full docs reach 10/10.
 - [x] Scoring fix: a missing or garbled reader run used to score 10/10 clean
       and supported. It is now `missing`, unclean, and the script exits 1;
       `--reader /bin/false` gives 0/10 and exit 1, an absent binary exits 2.
@@ -144,10 +149,11 @@ false answers, a faster gate, or lower review cost.
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
 - [x] Fix rate on structural mutants: 2/2 (15.75 s, 7.84 s); minimality 2/2.
 - [x] Contract self-knowledge: 10/10 answered and supported.
-- [x] Full-document self-knowledge: 9/10 answered, 9/10 clean, 9/10 fully
+- [x] Full-document self-knowledge: 10/10 answered, clean, and fully
       supported after definition selection, passage support filtering, the
-      strong-definition marker rule, and dropping mention rows beside a
-      supported definition. One question is `unknown`; no false answer remains.
+      strong-definition marker rule, dropping mention rows beside a supported
+      definition, and defining `observation` in the whitepaper. No unknown and
+      no false answer remains.
 - [ ] Gate wall time and flake rate.
 - [x] First review-cost record: the approval probe added 1 file / 2 lines,
       ran 5 tests, and took 1.37 s. Human review minutes are still unmeasured.

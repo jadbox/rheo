@@ -124,7 +124,7 @@ Per-case timings go to `language-timings.json`, not the case rows, so a rerun
 does not dirty the bank with jitter. `python3 scripts/self-language.py --check`
 holds the bank to
 `language-baseline.json` and fails on a drop (contract 10/10 clean and
-supported; full docs 9 clean / 9 supported; scope 7/7). A
+supported; full docs 10 clean / 10 supported; scope 7/7). A
 refusal with a reason is a case too; it is not a rule. A repeated derivation
 may become a lemma only with a held-out gate.
 
@@ -173,11 +173,17 @@ filtered; an empty passage set became `Unknown`. Definition selection then
 prefers a sentence that starts with the term and carries a definitional cue.
 A definition answer now cites the supported definition and drops its mention
 rows; unsupported definition candidates are dropped when a supported one
-exists. Final: **9 answered, 1 unknown, 9/10 clean, 9/10 fully supported**
-(from 5/10). The blind definition holdout still passes. Scoring also changed: a
+exists. Final: **10/10 answered, clean, and fully supported** (from 5/10). The
+blind definition holdout still passes. Scoring also changed: a
 missing or garbled run used to count as 10/10; it is now `missing` and exits 1
 (`--reader /bin/false` gives 0/10). A non-default `--reader` is a dry run and
 writes nothing, so a falsifier cannot overwrite the retained rows.
+
+The last `Unknown` was a corpus gap, not a reader fault. The full docs
+mentioned `observation` three times and never defined it, so the reader
+returned `no supported passage for observation` and abstained. The contract
+already had `An observation is a source fact with a span.` That sentence now
+stands in the whitepaper's provenance section, and the rerun cites it.
 
 ## Next measurements
 

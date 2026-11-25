@@ -133,6 +133,9 @@ fact @src("full-docs-rule") answered(full_docs_rule).
 fact @src("full-docs-rule") clean(full_docs_rule).
 fact @src("full-docs-rule") fully_supported(full_docs_rule).
 fact @src("full-docs-rule") defined(full_docs_rule, definition_selection, property, term_definition).
+fact @src("full-docs-observation") answered(full_docs_observation).
+fact @src("full-docs-observation") clean(full_docs_observation).
+fact @src("full-docs-observation") fully_supported(full_docs_observation).
 fact @src("full-docs-observation") defined(full_docs_observation, definition_selection, property, term_definition).
 fact @src("full-docs-oracle") answered(full_docs_oracle).
 fact @src("full-docs-oracle") clean(full_docs_oracle).
