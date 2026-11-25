@@ -61,10 +61,12 @@ def full_corpus() -> pathlib.Path:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true", help="use the full docs ledger")
+    parser.add_argument("--reader", default=str(READER), help="reader binary to measure")
     args = parser.parse_args()
     corpus = full_corpus() if args.full else DEFAULT_CORPUS
-    if not READER.is_file():
-        print("missing rheo-read; build the workspace", file=sys.stderr)
+    reader = pathlib.Path(args.reader)
+    if not reader.is_file():
+        print(f"missing reader: {reader}", file=sys.stderr)
         return 2
     rows = []
     for line in QUESTIONS.read_text().splitlines():
@@ -74,7 +76,7 @@ def main() -> int:
         started = time.time()
         output = subprocess.run(
             [
-                str(READER),
+                str(reader),
                 "--ask",
                 "--text",
                 str(corpus),
@@ -98,6 +100,8 @@ def main() -> int:
                 continue
         evidence = value.get("rows") or []
         support = [row.get("support", {}).get("status", "missing") for row in evidence]
+        failed = not value or value.get("status", "missing") == "missing"
+        outcome = "missing" if failed else value.get("outcome", "missing")
         details = [
             {
                 "quote": row.get("quote", "")[:160],
@@ -110,14 +114,17 @@ def main() -> int:
             {
                 "term": term,
                 "question": question,
-                "status": value.get("status", "missing"),
-                "outcome": value.get("outcome", "missing"),
+                "status": "missing" if failed else value.get("status", "missing"),
+                "outcome": outcome,
                 "reason_code": value.get("reason_code", "missing"),
                 "reason": value.get("reason"),
                 "rows": len(evidence),
                 "support": support,
-                "supported": all(item == "supported" for item in support),
-                "clean": all(item not in {"unknown", "missing"} for item in support),
+                "supported": outcome == "answered"
+                and bool(support)
+                and all(item == "supported" for item in support),
+                "clean": outcome == "answered"
+                and all(item not in {"unknown", "missing"} for item in support),
                 "evidence": details,
                 "seconds": round(time.time() - started, 2),
             }
@@ -137,10 +144,15 @@ def main() -> int:
             f"{row['term']}: {row['outcome']} rows={row['rows']} "
             f"supported={row['supported']} clean={row['clean']} {row['seconds']}s"
         )
+    answered = sum(row["outcome"] == "answered" for row in rows)
+    missing = sum(row["outcome"] == "missing" for row in rows)
     clean = sum(row["clean"] for row in rows)
     supported = sum(row["supported"] for row in rows)
-    print(f"clean answers: {clean}/{len(rows)}; fully supported: {supported}/{len(rows)}")
-    return 0 if counts.get("answered", 0) >= 8 and clean >= 8 else 1
+    print(
+        f"clean answers: {clean}/{len(rows)}; fully supported: {supported}/{len(rows)}; "
+        f"answered: {answered}; missing: {missing}"
+    )
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":

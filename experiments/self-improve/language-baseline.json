@@ -6,8 +6,8 @@
   },
   "definition-full-docs": {
     "cases": 10,
-    "clean": 10,
-    "supported": 5
+    "clean": 9,
+    "supported": 9
   },
   "scope-fold": {
     "cases": 7,

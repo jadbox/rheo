@@ -119,6 +119,7 @@ fact @src("full-docs-distinction") fully_supported(full_docs_distinction).
 fact @src("full-docs-distinction") defined(full_docs_distinction, definition_selection, property, term_definition).
 fact @src("full-docs-ledger") answered(full_docs_ledger).
 fact @src("full-docs-ledger") clean(full_docs_ledger).
+fact @src("full-docs-ledger") fully_supported(full_docs_ledger).
 fact @src("full-docs-ledger") defined(full_docs_ledger, definition_selection, property, term_definition).
 fact @src("full-docs-proof") answered(full_docs_proof).
 fact @src("full-docs-proof") clean(full_docs_proof).
@@ -126,18 +127,20 @@ fact @src("full-docs-proof") fully_supported(full_docs_proof).
 fact @src("full-docs-proof") defined(full_docs_proof, definition_selection, property, term_definition).
 fact @src("full-docs-rule") answered(full_docs_rule).
 fact @src("full-docs-rule") clean(full_docs_rule).
+fact @src("full-docs-rule") fully_supported(full_docs_rule).
 fact @src("full-docs-rule") defined(full_docs_rule, definition_selection, property, term_definition).
-fact @src("full-docs-observation") clean(full_docs_observation).
-fact @src("full-docs-observation") fully_supported(full_docs_observation).
 fact @src("full-docs-observation") defined(full_docs_observation, definition_selection, property, term_definition).
 fact @src("full-docs-oracle") answered(full_docs_oracle).
 fact @src("full-docs-oracle") clean(full_docs_oracle).
+fact @src("full-docs-oracle") fully_supported(full_docs_oracle).
 fact @src("full-docs-oracle") defined(full_docs_oracle, definition_selection, property, term_definition).
 fact @src("full-docs-certificate") answered(full_docs_certificate).
 fact @src("full-docs-certificate") clean(full_docs_certificate).
+fact @src("full-docs-certificate") fully_supported(full_docs_certificate).
 fact @src("full-docs-certificate") defined(full_docs_certificate, definition_selection, property, term_definition).
 fact @src("full-docs-unknown") answered(full_docs_unknown).
 fact @src("full-docs-unknown") clean(full_docs_unknown).
+fact @src("full-docs-unknown") fully_supported(full_docs_unknown).
 fact @src("full-docs-unknown") defined(full_docs_unknown, definition_selection, property, term_definition).
 fact @src("full-docs-refused") answered(full_docs_refused).
 fact @src("full-docs-refused") clean(full_docs_refused).

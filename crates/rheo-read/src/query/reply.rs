@@ -211,6 +211,42 @@ impl Reply {
             Verdict::First { rows, .. } => {
                 retry_labels(rows, profile.as_ref(), &mut self.retries);
             }
+            Verdict::Definition {
+                term,
+                claims,
+                evidence,
+            } => {
+                if let Some(profile) = &profile {
+                    let support: Vec<bool> = claims
+                        .iter()
+                        .map(|claim| {
+                            Support::check(
+                                &claim.sentence,
+                                &[
+                                    ("subject".to_string(), claim.subject.clone()),
+                                    ("object".to_string(), claim.object.clone()),
+                                ],
+                                "",
+                                profile,
+                            )
+                            .status
+                                == SupportStatus::Supported
+                        })
+                        .collect();
+                    if support.iter().any(|supported| *supported) {
+                        let mut at = 0usize;
+                        claims.retain(|_| {
+                            let keep = support.get(at).copied().unwrap_or(false);
+                            at += 1;
+                            keep
+                        });
+                        evidence.clear();
+                        self.retries.push(format!(
+                            "{term}: kept the supported definition over its mentions"
+                        ));
+                    }
+                }
+            }
             Verdict::Passages { term, rows } => {
                 if let Some(profile) = &profile {
                     rows.retain(|row| {
@@ -537,8 +573,9 @@ pub enum Verdict {
     Definition {
         term: String,
         claims: Vec<Definition>,
-        /// The mention/passage rows the answer would have had before the
-        /// definition claim. A claim is added, never substituted.
+        /// The mention/passage rows the answer had before the definition
+        /// claim. A supported claim replaces them; with no supported claim
+        /// the mentions stay, so the gate still sees them.
         evidence: Vec<Row>,
     },
     /// Sentences that mention a term the document does not admit as an entity.
@@ -1166,6 +1203,78 @@ mod tests {
         reply.support_profile = Some(SupportProfile::english());
         reply.retry_support();
         assert!(matches!(reply.verdict, Verdict::Unknown(_)));
+    }
+
+    fn definition(page: usize, sentence: &str) -> Definition {
+        Definition {
+            page,
+            sentence: sentence.to_string(),
+            subject: "refused".to_string(),
+            object: "the question".to_string(),
+        }
+    }
+
+    fn mention(page: usize, sentence: &str) -> Row {
+        Row {
+            label: "refused".to_string(),
+            page,
+            sentence: sentence.to_string(),
+            proof: None,
+        }
+    }
+
+    #[test]
+    fn a_supported_definition_replaces_its_mentions() {
+        let mut reply = Reply::new(
+            "what is refused",
+            Verdict::Definition {
+                term: "refused".to_string(),
+                claims: vec![
+                    definition(
+                        7,
+                        "refused means the question is outside the fragment and says why.",
+                    ),
+                    definition(8, "A clause without one is refused."),
+                ],
+                evidence: vec![
+                    mention(7, "A clause without one is refused."),
+                    mention(9, "Retain both fixes and refusals."),
+                ],
+            },
+        );
+        reply.support_profile = Some(SupportProfile::english());
+        reply.retry_support();
+        let Verdict::Definition {
+            claims, evidence, ..
+        } = &reply.verdict
+        else {
+            panic!("definition");
+        };
+        assert_eq!(claims.len(), 1);
+        assert!(claims[0].sentence.starts_with("refused means"));
+        assert!(evidence.is_empty());
+    }
+
+    #[test]
+    fn an_unsupported_definition_keeps_its_mentions() {
+        let mut reply = Reply::new(
+            "what is refused",
+            Verdict::Definition {
+                term: "refused".to_string(),
+                claims: vec![definition(8, "A clause without one is refused.")],
+                evidence: vec![mention(8, "A clause without one is refused.")],
+            },
+        );
+        reply.support_profile = Some(SupportProfile::english());
+        reply.retry_support();
+        let Verdict::Definition {
+            claims, evidence, ..
+        } = &reply.verdict
+        else {
+            panic!("definition");
+        };
+        assert_eq!(claims.len(), 1);
+        assert_eq!(evidence.len(), 1);
     }
 
     #[test]

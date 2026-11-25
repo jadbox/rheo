@@ -108,7 +108,7 @@ Per-case timings go to `language-timings.json`, not the case rows, so a rerun
 does not dirty the bank with jitter. `python3 scripts/self-language.py --check`
 holds the bank to
 `language-baseline.json` and fails on a drop (contract 10/10 clean and
-supported; full docs 10 clean / 5 supported; scope 7/7). A
+supported; full docs 9 clean / 9 supported; scope 7/7). A
 refusal with a reason is a case too; it is not a rule. A repeated derivation
 may become a lemma only with a held-out gate.
 
@@ -123,7 +123,7 @@ rheo-llm experiments/self-improve/cases.rhl \
   -p "retrievable(plugin_calc_private_parse, e0603)" --proof
 ```
 
-Result: **74 proven, 43 unknown, 0 disagreements** over 117 queries. A hit is
+Result: **79 proven, 38 unknown, 0 disagreements** over 117 queries. A hit is
 `inferred` with a proof over `@src`-tagged observations. Python enumerates the
 atoms; the engine decides membership. Legal rules enforce the guardrails:
 `actionable` needs a passed gate, `attested` needs an answered, clean, fully
@@ -155,12 +155,15 @@ The full README/whitepaper/task ledger was then projected to prose and indexed.
 First result: 10 answered, 2 fully supported. Unsupported passages were
 filtered; an empty passage set became `Unknown`. Definition selection then
 prefers a sentence that starts with the term and carries a definitional cue.
-Final: **9 answered, 1 unknown, 10/10 clean, 5/10 fully supported**. Strong
-definitions ignore reported/modal markers inside the definition, which fixes
-the `refused` row. No false answer remains.
+A definition answer now cites the supported definition and drops its mention
+rows; unsupported definition candidates are dropped when a supported one
+exists. Final: **9 answered, 1 unknown, 9/10 clean, 9/10 fully supported**
+(from 5/10). The blind definition holdout still passes. Scoring also changed: a
+missing or garbled run used to count as 10/10; it is now `missing` and exits 1
+(`--reader /bin/false` gives 0/10).
 
 ## Next measurements
 
-1. A structural mutant in another crate (wrong type or missing `pub`).
-2. The full `README.md`/whitepaper/task ledger as the self-knowledge corpus.
-3. Review cost per accepted self-repair and a human approval gate.
+1. A second structural mutant in another crate (wrong type, not visibility).
+2. Human review minutes and a regression test per accepted patch.
+3. Open-atom binding, so retrieval is one engine scan, not 117 ground queries.
