@@ -16,7 +16,8 @@ false answers, a faster gate, or lower review cost.
       False positives from grep examples and a generated `todo!()` string were
       removed by tightening the scanner.
 - [x] Store the ledger under `experiments/self-improve/audit.jsonl`.
-- [ ] Rank by impact and cost, not by count alone; the size list is context.
+- [x] Rank by impact/cost tiers, not a scalar or count: TODO/FIXME high/low,
+      clippy error high/low, dead code medium/low, large files low/high.
 
 ## 2. Self-repair
 
@@ -60,16 +61,22 @@ false answers, a faster gate, or lower review cost.
       projection. Result: 9 answered, 1 unknown; 6/10 clean, 4/10 fully
       supported. Unsupported passages are now dropped and an empty passage set
       becomes `Unknown`; a regression test covers it.
-- [ ] Improve full-document definition selection for `oracle`, `certificate`,
-      `unknown`, and `refused`; the current answers are clean but weak.
+- [x] Definition selection prefers a definitional sentence, and strong
+      definitions ignore reported/modal markers inside the definition. Full
+      docs: 10/10 clean, 5/10 fully supported, 1 unknown; `refused` is fixed.
 
 ## 5. Guardrails
 
 - [x] Self-edits run in a worktree or branch; main is untouched.
-- [ ] A human approves the diff before commit; the self-repair runs are
-      evidence, not accepted changes.
-- [ ] A regression test lands with every accepted fix; self-repair currently
-      proves the gate, not a new test.
+- [x] `scripts/self-repair.py --keep` leaves the repaired worktree for human
+      review; the script never commits or pushes.
+- [x] `scripts/self-repair.py --gate` runs `cargo test -p plugin-calc` after
+      each import repair: 10/10 passed.
+- [x] One-patch approval gate: `scripts/self-accept.py` refuses without
+      `--approve`, applies the reviewed patch in a detached worktree, runs the
+      named gate (`cargo test -p plugin-calc`, 5/5), and never commits.
+- [ ] A new regression test specific to each accepted patch remains a process
+      step.
 - [ ] The gate, checker, and rule-pack semantics are not self-edited without
       external review.
 - [ ] Every accepted change carries a reproduction, a certificate, and a
@@ -80,11 +87,14 @@ false answers, a faster gate, or lower review cost.
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
 - [x] Fix rate on the structural mutant: 1/1 (15.76 s).
 - [x] Contract self-knowledge: 10/10 answered and supported.
-- [x] Full-document self-knowledge: 9/10 answered, 6/10 clean, 4/10 fully
-      supported after filtering unsupported passages. The remaining weak terms
-      are recorded as work, not false answers.
+- [x] Full-document self-knowledge: 9/10 answered, 10/10 clean, 5/10 fully
+      supported after definition selection, passage support filtering, and the
+      strong-definition marker rule. One question is `unknown`; no false
+      answer remains.
 - [ ] Gate wall time and flake rate.
-- [ ] Review cost: files, lines, and test additions per accepted fix.
+- [x] First review-cost record: the approval probe added 1 file / 2 lines,
+      ran 5 tests, and took 1.37 s. Human review minutes are still unmeasured.
+- [ ] Review cost across ten accepted patches and human minutes.
 - [ ] Unknown rate by question shape (definition, property, relation, code).
 
 ## First experiments

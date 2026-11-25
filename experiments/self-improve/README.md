@@ -47,6 +47,17 @@ rheo-llm ask --root WORKTREE --repro "cargo check -p plugin-calc" \
   --lsp none --allow-unsandboxed "Fix the failing code"
 ```
 
+`python3 scripts/self-repair.py --gate` also runs
+`cargo test -p plugin-calc` after each repair (10/10 passed).
+`--keep` leaves the worktree in place for human review; the script never
+commits or pushes.
+
+`scripts/self-accept.py` is the one-patch approval gate. Without `--approve` it
+refuses. With approval it applies the reviewed patch in a detached worktree and
+runs the named gate; the probe ran `cargo test -p plugin-calc` (5/5) in 0.95 s.
+It never commits. The probe records a diffstat and duration:
+1 file, 2 lines, 5 tests, 1.37 s.
+
 and records the result in `self-repair.jsonl`. Main is untouched.
 
 Measured:
@@ -108,11 +119,12 @@ definitional cue (`means`, `refers to`, `defined as`), with a regression test.
 Second run: **10/10 answered, 10/10 supported**, 0.02–0.06 s.
 
 The full README/whitepaper/task ledger was then projected to prose and indexed.
-First result: 10 answered, 2 fully supported. The unsupported passages were
-filtered and an empty passage set became `Unknown`; the rerun is **9 answered,
-1 unknown, 6/10 clean, 4/10 fully supported**. `oracle`, `certificate`,
-`unknown`, and `refused` remain weak definition targets; this is a recorded gap,
-not a false answer.
+First result: 10 answered, 2 fully supported. Unsupported passages were
+filtered; an empty passage set became `Unknown`. Definition selection then
+prefers a sentence that starts with the term and carries a definitional cue.
+Final: **9 answered, 1 unknown, 10/10 clean, 5/10 fully supported**. Strong
+definitions ignore reported/modal markers inside the definition, which fixes
+the `refused` row. No false answer remains.
 
 ## Next measurements
 

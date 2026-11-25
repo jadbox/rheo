@@ -2273,6 +2273,14 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
     if rows.is_empty() {
         return None;
     }
+    // A definition question should prefer a definitional sentence over an
+    // arbitrary mention of the term.
+    if rows
+        .iter()
+        .any(|row| definitional_sentence(&row.sentence, &term))
+    {
+        rows.retain(|row| definitional_sentence(&row.sentence, &term));
+    }
     let mut reply = Reply::new(question, Verdict::Passages { term, rows });
     reply.notes.push("passages, not a definition".to_string());
     if windowed {
@@ -2281,6 +2289,19 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
             .push("matched within a 12-token window, not a contiguous phrase".to_string());
     }
     Some(reply)
+}
+
+fn definitional_sentence(sentence: &str, term: &str) -> bool {
+    let lower = sentence.to_lowercase();
+    let term = term.to_lowercase();
+    let starts = lower.starts_with(&term)
+        || lower.starts_with(&format!("the {term}"))
+        || lower.starts_with(&format!("a {term}"))
+        || lower.starts_with(&format!("an {term}"));
+    starts
+        && [" is ", " means ", " refers to ", ": "]
+            .iter()
+            .any(|cue| lower.contains(cue))
 }
 
 /// The search terms for a definition: the full term first, then the head of a

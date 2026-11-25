@@ -7,6 +7,7 @@ Rheo fixes it with the workspace gate as the oracle. Main is never touched.
 
 from __future__ import annotations
 
+import argparse
 import json
 import pathlib
 import re
@@ -38,6 +39,10 @@ def run(args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None):
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--gate", action="store_true", help="run cargo test -p plugin-calc after each fix")
+    parser.add_argument("--keep", action="store_true", help="keep the worktree for human review")
+    args = parser.parse_args()
     if not BINARY.is_file():
         print(f"missing {BINARY}; build the workspace first", file=sys.stderr)
         return 2
@@ -46,6 +51,7 @@ def main() -> int:
     env = {"PATH": str(pathlib.Path.home() / ".cargo/bin") + ":/usr/bin:/bin"}
     env["CARGO_TARGET_DIR"] = str(target)
     rows = []
+    keep = args.keep
     try:
         added = run(["git", "worktree", "add", "--detach", str(worktree), "HEAD"], ROOT)
         if added.returncode != 0:
@@ -107,6 +113,11 @@ def main() -> int:
                 ),
                 "diff": diff,
             }
+            if args.gate and restored:
+                gate = run(["cargo", "test", "-p", "plugin-calc"], worktree, env)
+                row["gate"] = gate.returncode == 0
+                if not row["gate"]:
+                    row["fixed"] = False
             rows.append(row)
             print(json.dumps(row, indent=2))
             run(["git", "checkout", "--", MUTATION], worktree)
@@ -168,7 +179,10 @@ def main() -> int:
                 handle.write(json.dumps(row, sort_keys=True) + "\n")
         return 0 if all(row["fixed"] for row in rows[:-1]) and not rows[-1]["fixed"] else 1
     finally:
-        run(["git", "worktree", "remove", "--force", str(worktree)], ROOT)
+        if keep:
+            print(f"review worktree: {worktree}")
+        else:
+            run(["git", "worktree", "remove", "--force", str(worktree)], ROOT)
 
 
 if __name__ == "__main__":

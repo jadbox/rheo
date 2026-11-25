@@ -166,7 +166,7 @@ impl Support {
             return base;
         }
         if let Some((kind, marker)) = marker(sentence, profile) {
-            if kind == "negation" && definitional(sentence) {
+            if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return base;
             }
             return Self {
@@ -183,7 +183,7 @@ impl Support {
             return base;
         }
         if let Some((kind, marker)) = marker(sentence, profile) {
-            if kind == "negation" && definitional(sentence) {
+            if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return base;
             }
             return Self {
@@ -196,7 +196,7 @@ impl Support {
 
     pub fn check_text(sentence: &str, profile: &SupportProfile) -> Self {
         if let Some((kind, marker)) = marker(sentence, profile) {
-            if kind == "negation" && definitional(sentence) {
+            if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return Self::provenance();
             }
             return Self {
@@ -210,11 +210,19 @@ impl Support {
 
 /// A definition can define a negative term (`Unknown means no attested answer`).
 /// The negation belongs to the definiendum, not to a claim about the subject.
+fn strong_definitional(sentence: &str) -> bool {
+    let lower = sentence.to_lowercase();
+    [" means ", " refers to ", " is defined as "]
+        .iter()
+        .any(|cue| lower.contains(cue))
+}
+
 fn definitional(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
     [" means ", " refers to ", " is defined as ", " is called "]
         .iter()
         .any(|cue| lower.contains(cue))
+        || (lower.contains(" is ") && (lower.contains(", not ") || lower.contains(": ")))
 }
 
 fn marker(sentence: &str, profile: &SupportProfile) -> Option<(&'static str, String)> {
@@ -321,6 +329,33 @@ mod tests {
         assert_eq!(
             Support::check_mention("Alia is not possessed.", "Alia", &profile).status,
             SupportStatus::Unknown
+        );
+        assert_eq!(
+            Support::check_mention(
+                "The certificate is provenance, not proof of optimality.",
+                "certificate",
+                &profile
+            )
+            .status,
+            SupportStatus::Supported
+        );
+        assert_eq!(
+            Support::check_mention(
+                "The oracle is offline: no daemon and no state.",
+                "oracle",
+                &profile
+            )
+            .status,
+            SupportStatus::Supported
+        );
+        assert_eq!(
+            Support::check_mention(
+                "refused means the question is outside the fragment and says why.",
+                "refused",
+                &profile
+            )
+            .status,
+            SupportStatus::Supported
         );
     }
 

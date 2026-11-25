@@ -35,6 +35,18 @@ def rust_files() -> list[pathlib.Path]:
     return files
 
 
+def rank(kind: str, severity: str | None = None) -> tuple[str, str]:
+    if kind in {"todo", "todo_macro", "dbg"}:
+        return ("high", "low")
+    if kind == "clippy":
+        return ("high" if severity == "error" else "medium", "low")
+    if kind == "allow_dead_code":
+        return ("medium", "low")
+    if kind == "large_file":
+        return ("low", "high")
+    return ("low", "medium")
+
+
 def observations() -> list[dict]:
     rows = []
     sizes = []
@@ -51,16 +63,29 @@ def observations() -> list[dict]:
                 if kind == "todo_macro" and '"' in line:
                     continue
                 if pattern.search(line):
+                    impact, cost = rank(kind)
                     rows.append(
                         {
                             "kind": kind,
+                            "impact": impact,
+                            "cost": cost,
                             "file": rel,
                             "line": number,
                             "text": line.strip()[:200],
                         }
                     )
     for lines, rel in sorted(sizes, reverse=True)[:20]:
-        rows.append({"kind": "large_file", "file": rel, "line": 0, "lines": lines})
+        impact, cost = rank("large_file")
+        rows.append(
+            {
+                "kind": "large_file",
+                "impact": impact,
+                "cost": cost,
+                "file": rel,
+                "line": 0,
+                "lines": lines,
+            }
+        )
     return rows
 
 
@@ -90,9 +115,12 @@ def clippy_observations() -> list[dict]:
         if message.get("level") not in {"warning", "error"}:
             continue
         span = next(iter(message.get("spans") or []), {})
+        impact, cost = rank("clippy", message.get("level"))
         rows.append(
             {
                 "kind": "clippy",
+                "impact": impact,
+                "cost": cost,
                 "severity": message.get("level"),
                 "file": span.get("file_name", ""),
                 "line": span.get("line_start", 0),
@@ -123,6 +151,17 @@ def main() -> int:
     for row in rows:
         if row["kind"] in {"todo", "todo_macro", "dbg", "allow_dead_code"}:
             print(f"{row['kind']}: {row['file']}:{row['line']} {row['text']}")
+    order = {"high": 0, "medium": 1, "low": 2}
+    work = sorted(
+        (row for row in rows if row["kind"] not in {"large_file"}),
+        key=lambda row: (order[row["impact"]], order[row["cost"]]),
+    )
+    print("top work (impact then cost):")
+    for row in work[:10]:
+        print(
+            f"  {row['impact']}/{row['cost']} {row['kind']} "
+            f"{row['file']}:{row['line']} {row['text']}"
+        )
     print("largest files:")
     for lines, rel in sorted(
         ((row["lines"], row["file"]) for row in rows if row["kind"] == "large_file"),
