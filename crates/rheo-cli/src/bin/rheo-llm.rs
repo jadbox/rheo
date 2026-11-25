@@ -40,6 +40,8 @@ mod project;
 mod repair;
 #[path = "rheo-llm/repair_ledger.rs"]
 mod repair_ledger;
+#[path = "rheo-llm/route.rs"]
+mod route;
 
 #[path = "rheo-llm/sarif.rs"]
 mod sarif;

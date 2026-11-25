@@ -6,7 +6,8 @@
 //! approval, execution, and reporting surface.
 
 use crate::ask;
-use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext, code_intent};
+use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
+use crate::route::{self, Intent};
 use plugin_api::{
     CommandOutput, Json as StepJson, Plan, PlanFailure, SandboxPolicy, StepHost, StepKind, Verifier,
 };
@@ -58,14 +59,15 @@ pub(crate) fn maybe_run_with_root(
         request.root = Some(root.to_path_buf());
     }
     let registry = CliRegistry::load();
-    if !registry.detects_action(&request.prompt) {
-        if code_intent(&request.prompt) {
+    match route::classify(&request.prompt).intent() {
+        Intent::Question | Intent::Repair => return Ok(None),
+        Intent::Unsupported => {
             return Err(format!(
                 "refused: no attested code plan for `{}`; name a file and an attested source",
                 request.prompt
             ));
         }
-        return Ok(None);
+        Intent::Action | Intent::Construct => {}
     }
 
     let root = request.root.clone().unwrap_or_else(|| PathBuf::from("."));
@@ -131,13 +133,10 @@ pub(crate) fn maybe_run_with_root(
     };
     let plan = match registry.plan_action(&ctx) {
         None => {
-            if code_intent(&request.prompt) {
-                return Err(format!(
-                    "refused: no attested code plan for `{}`; name a file and an attested source",
-                    request.prompt
-                ));
-            }
-            return Ok(None);
+            return Err(format!(
+                "refused: no attested plan for `{}`; name a file and an attested source",
+                request.prompt
+            ));
         }
         Some(Ok(plan)) => plan,
         Some(Err(PlanFailure::Help(error))) => {

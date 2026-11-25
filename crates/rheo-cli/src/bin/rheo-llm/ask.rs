@@ -1149,7 +1149,10 @@ fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
     let Some(prompt) = repair_prompt(args) else {
         return Ok(None);
     };
-    if !fix_intent(&prompt) {
+    if !matches!(
+        crate::route::classify(&prompt),
+        crate::route::Request::Repair { .. }
+    ) {
         return Ok(None);
     }
     Ok(Some(crate::fix::fix_command(args)?))
@@ -1179,41 +1182,6 @@ fn repair_prompt(args: &[String]) -> Option<String> {
         words.remove(0);
     }
     (!words.is_empty()).then(|| words.join(" "))
-}
-
-fn fix_intent(prompt: &str) -> bool {
-    let prompt = prompt.trim();
-    if prompt.is_empty() || prompt.ends_with('?') {
-        return false;
-    }
-    let lower = prompt.to_lowercase();
-    let first = lower.split_whitespace().next().unwrap_or("");
-    if matches!(
-        first,
-        "how"
-            | "why"
-            | "what"
-            | "where"
-            | "when"
-            | "who"
-            | "which"
-            | "should"
-            | "can"
-            | "could"
-            | "would"
-            | "is"
-            | "are"
-            | "do"
-            | "does"
-    ) {
-        return false;
-    }
-    lower.split_whitespace().take(5).any(|word| {
-        matches!(
-            word,
-            "fix" | "repair" | "broken" | "panic" | "fail" | "fails" | "failing"
-        )
-    })
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
@@ -7319,13 +7287,15 @@ mod tests {
 
     #[test]
     fn repair_intent_is_imperative() {
-        assert!(fix_intent("Fix the failing request"));
-        assert!(fix_intent("Please repair the broken import"));
-        assert!(fix_intent("The build is broken"));
-        assert!(!fix_intent("How do I fix the failing request?"));
-        assert!(!fix_intent("Why does it fail"));
-        assert!(!fix_intent("What is broken?"));
-        assert!(!fix_intent("Can you fix this?"));
+        assert!(crate::route::is_repair("Fix the failing request"));
+        assert!(crate::route::is_repair("Please repair the broken import"));
+        assert!(crate::route::is_repair("The build is broken"));
+        assert!(!crate::route::is_repair(
+            "How do I fix the failing request?"
+        ));
+        assert!(!crate::route::is_repair("Why does it fail"));
+        assert!(!crate::route::is_repair("What is broken?"));
+        assert!(!crate::route::is_repair("Can you fix this?"));
     }
 
     #[test]

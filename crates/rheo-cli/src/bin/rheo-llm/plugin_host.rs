@@ -159,12 +159,6 @@ impl CliRegistry {
             .find_map(|plugin| plugin.lookup_command_flags(cmd, modifier))
     }
 
-    pub(crate) fn detects_action(&self, prompt: &str) -> bool {
-        self.actions
-            .iter()
-            .any(|plugin| plugin.detects_action(prompt))
-    }
-
     /// Split the prompt once, then ask each action plugin, in registration
     /// order, to plan each clause. The first claim wins; state (the shell
     /// cwd, one LSP session) spans clauses in prompt order.
