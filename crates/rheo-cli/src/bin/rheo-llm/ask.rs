@@ -1758,13 +1758,16 @@ fn asks_manner(question: &str) -> bool {
 }
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Err("`ask` requires a document; see --help".to_string());
+    };
     let mut document: Option<String> = None;
     let mut prompt_document: Option<PathBuf> = None;
     let mut words: Vec<String> = Vec::new();
     let mut questions: Vec<String> = Vec::new();
     let mut profile: Option<String> = None;
     let mut limit: Option<usize> = None;
-    let mut json = false;
+    let mut json = common.json;
     let mut explain = false;
     let mut why = false;
     let mut refresh = false;
@@ -1789,19 +1792,20 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut test: Option<String> = None;
     let mut answer_cert: Option<String> = None;
     let mut top: Option<usize> = None;
+    let rest = &common.rest;
     let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
+    while index < rest.len() {
+        match rest[index].as_str() {
             "--profile" => {
                 profile = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--profile` requires a directory".to_string())?
                         .clone(),
                 );
                 index += 2;
             }
             "--limit" => {
-                let value = args
+                let value = rest
                     .get(index + 1)
                     .ok_or_else(|| "`--limit` requires a number".to_string())?;
                 let parsed: usize = value
@@ -1815,7 +1819,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--cache-dir" => {
                 cache_dir = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
                         .clone(),
                 );
@@ -1823,14 +1827,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--lexicon" => {
                 lexicon = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--lexicon` requires a path".to_string())?
                         .clone(),
                 );
                 index += 2;
             }
             "--through-page" => {
-                let value = args
+                let value = rest
                     .get(index + 1)
                     .ok_or_else(|| "`--through-page` requires a page number".to_string())?;
                 let parsed: usize = value
@@ -1843,7 +1847,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 2;
             }
             "--as-of" => {
-                let value = args
+                let value = rest
                     .get(index + 1)
                     .ok_or_else(|| "`--as-of` requires a page number".to_string())?;
                 let parsed: usize = value
@@ -1856,7 +1860,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 2;
             }
             "--chapter" => {
-                let value = args
+                let value = rest
                     .get(index + 1)
                     .ok_or_else(|| "`--chapter` requires a number".to_string())?;
                 chapter = Some(
@@ -1868,7 +1872,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--section" => {
                 section = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--section` requires a number".to_string())?
                         .clone(),
                 );
@@ -1876,7 +1880,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--pages" => {
                 pages = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--pages` requires A-B".to_string())?
                         .clone(),
                 );
@@ -1884,7 +1888,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--through-scope" => {
                 through_scope = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--through-scope` requires a scope id".to_string())?
                         .clone(),
                 );
@@ -1892,7 +1896,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--against" => {
                 against = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--against` requires a narrative .rhl".to_string())?
                         .clone(),
                 );
@@ -1900,7 +1904,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--cert" => {
                 cert = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--cert` requires a path".to_string())?
                         .clone(),
                 );
@@ -1908,7 +1912,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--test" => {
                 test = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--test` requires `proof` or a JSON file".to_string())?
                         .clone(),
                 );
@@ -1916,7 +1920,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--answer-cert" => {
                 answer_cert = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--answer-cert` requires a path".to_string())?
                         .clone(),
                 );
@@ -1924,14 +1928,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--what-if" => {
                 what_if = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--what-if` requires `<id>=false` or `auto`".to_string())?
                         .clone(),
                 );
                 index += 2;
             }
             "--top" => {
-                let value = args
+                let value = rest
                     .get(index + 1)
                     .ok_or_else(|| "`--top` requires a number".to_string())?;
                 let parsed: usize = value
@@ -1965,7 +1969,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--retract" => {
                 retract = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--retract` requires a ground atom".to_string())?
                         .clone(),
                 );
@@ -1973,7 +1977,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--query-atom" => {
                 query_atom = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--query-atom` requires a ground atom".to_string())?
                         .clone(),
                 );
@@ -1981,7 +1985,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--scope-tag" => {
                 scope_tag = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--scope-tag` requires a library entry name".to_string())?
                         .clone(),
                 );
@@ -1989,7 +1993,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--roster" => {
                 roster = Some(
-                    args.get(index + 1)
+                    rest.get(index + 1)
                         .ok_or_else(|| "`--roster` requires a TSV".to_string())?
                         .clone(),
                 );
@@ -2004,7 +2008,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 1;
             }
             "-p" | "--question" => {
-                let question = args
+                let question = rest
                     .get(index + 1)
                     .ok_or_else(|| "`-p` requires a question".to_string())?
                     .clone();
@@ -2017,7 +2021,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 index += 2;
             }
             "--" => {
-                for value in args.iter().skip(index + 1) {
+                for value in rest.iter().skip(index + 1) {
                     if document.is_none()
                         && let Some((path, cleaned)) = document_in_question(value)
                         && !cleaned.is_empty()
@@ -2045,6 +2049,25 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 }
                 index += 1;
             }
+        }
+    }
+    for question in common.prompts {
+        if let Some((path, cleaned)) = document_in_question(&question) {
+            prompt_document.get_or_insert(path);
+            questions.push(cleaned);
+        } else {
+            questions.push(question);
+        }
+    }
+    for value in &common.positionals {
+        if document.is_none()
+            && let Some((path, cleaned)) = document_in_question(value)
+            && !cleaned.is_empty()
+        {
+            prompt_document.get_or_insert(path);
+            questions.push(cleaned);
+        } else {
+            push_positional(&mut document, &mut words, value)?;
         }
     }
     if through_page.is_some() && through_scope.is_some() {
