@@ -347,7 +347,7 @@ rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
 rheo-llm check-reader <cert> --text    verify a reader certificate
 rheo-llm check-answer <answer.json> --source <doc> --profile DIR  verify an answer certificate
 rheo-llm pdf <document>                page-marked text (poppler, Tesseract)
-rheo-llm <file.rhl> -p "<query>"       ground query with a proof
+rheo-llm <file.rhl> -p "<query>"       query with a proof; `?var` binds
 rheo-llm rheom / check                 write and verify a certificate
 rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
 rheo-llm plan / fold                   action planning, fold view
@@ -613,7 +613,7 @@ The first optimization oracle is
 [`experiments/optimization/README.md`](./experiments/optimization/README.md):
 exact equivalence, then allocations and wall time.
 
-Every gate is measured. The suite is **803 tests across 146 test binaries**, all
+Every gate is measured. The suite is **804 tests across 146 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

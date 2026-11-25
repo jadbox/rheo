@@ -60,20 +60,22 @@ false answers, a faster gate, or lower review cost.
       `supported 9 < 10`. Timings live in git-ignored `language-timings.json`, so
       a rerun does not dirty the bank.
 - [x] Retrieval now runs in the engine: `scripts/self-cases-rhl.py` projects
-      the 39-case bank to `experiments/self-improve/cases.rhl` (117 ground
-      queries). The reasoner proves 79 and returns `Unknown` for 38; it agrees
-      with the bank on all 117. A hit carries an inferred proof over
+      the 39-case bank to `experiments/self-improve/cases.rhl`. The reasoner
+      agrees with the bank on every atom. A hit carries an inferred proof over
       `@src`-tagged observations, e.g.
       `retrievable(plugin_calc_private_parse,e0603) [inferred by rule ...]`.
-      Python only enumerates atoms; the engine decides.
 - [x] The engine exposed a real gap: the structural fix was `repaired` but had
       no `gate_passed`, so `unattested` proved it. The structural script now
       runs the gate; `unattested` is `Unknown` for every repair.
 - [x] Falsifier: deleting one `gate_passed` fact makes
       `self-cases-rhl.py --check` exit 1 with
       `actionable(...) expected proven, got unknown`.
-- [ ] Open-atom binding is not exposed by the CLI, so enumeration stays in
-      Python; a `-p "retrievable(?c, ?d)"` scan is the next engine step.
+- [x] Open-atom binding is exposed by the CLI: `-p "retrievable(?c, e0603)"`
+      scans and prints each match with its binding and tier. The bank is now
+      **6 scans / 79 matches / 7–12 ms**; the same atoms as 117 ground queries
+      cost **1,008.8 ms** (3-run best, one process each). Measured on
+      `cases.rhl` at commit HEAD; `self-cases-rhl.py --check` compares scan sets
+      with the bank and still fails on a tampered fact.
 - [ ] Retain both fixes and refusals; a refusal with a reason is training data
       for the next retrieval, not a rule.
 - [ ] Induce a rule only with a proof obligation and a held-out gate. No model
@@ -146,9 +148,9 @@ false answers, a faster gate, or lower review cost.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 803 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 804 tests / 146
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
-      10/10 import repairs and 1/1 structural; retrieval in the engine over 117
-      ground queries.
+      10/10 import repairs and 1/1 structural; retrieval in the engine as six
+      open scans over 79 matches (7–12 ms).

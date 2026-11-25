@@ -238,7 +238,11 @@ nodes **19,283 → 2,119 (9.10×)** with equal pointwise and state hashes. The
 reference path `Propagation::Off` remains for the gate.
 
 **Query.** The materialized closure is the table. A ground query is a lookup; an
-open atom is an indexed scan with variable binding. A negative query asks for
+open atom is an indexed scan with variable binding. The CLI exposes both: `-p`
+with a constant is a lookup, `-p` with `?var` prints every match with its
+binding and tier. On the 117-atom case bank (`cases.rhl`, best of three wall
+times, one process each): six open scans return 79 matches in 7–12 ms; the same
+atoms as 117 ground queries cost 1,009 ms. A negative query asks for
 explicit negative evidence; it does not prove the positive atom.
 
 **Retraction.** Remove observed support, compute affected predicates by forward

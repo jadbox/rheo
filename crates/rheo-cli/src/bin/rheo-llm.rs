@@ -55,7 +55,8 @@ use rheo_reason::realize::realize_answer;
 use rheo_reason::rheom::{parse_rheom, write_rheom};
 use rheo_reason::translator::Lexicon;
 use rheo_reason::{
-    Answer, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom, parse_program,
+    Answer, Atom, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom,
+    parse_program,
 };
 use std::collections::BTreeMap;
 /// The checkout root. The CLI lives in `crates/rheo-cli`; corpora, examples,
@@ -258,22 +259,15 @@ fn run() -> Result<ExitCode, String> {
         usize::MAX
     };
 
-    let queries: Vec<GroundAtom> = if !query_args.is_empty() {
+    // `-p` may be an open atom: one indexed scan with variable binding.
+    // `query` lines inside a program stay ground in v0.1.
+    let queries: Vec<Atom> = if !query_args.is_empty() {
         query_args
             .iter()
-            .map(|query| ground_query(query))
+            .map(|query| parse_atom(query).map_err(|error| error.to_string()))
             .collect::<Result<Vec<_>, _>>()?
     } else {
-        let mut out = Vec::with_capacity(session.queries().len());
-        for atom in session.queries() {
-            if atom.args.iter().any(Term::is_var) {
-                return Err("`query` lines must be ground in v0.1".to_string());
-            }
-            let grounded = ground(atom, &BTreeMap::new())
-                .ok_or_else(|| "`query` lines must be ground in v0.1".to_string())?;
-            out.push(grounded);
-        }
-        out
+        session.queries().to_vec()
     };
 
     if json {
@@ -287,8 +281,13 @@ fn run() -> Result<ExitCode, String> {
         let mut exit = 0u8;
         let mut results = Vec::new();
         for query in &queries {
-            let answer = session.answer(query, Some(as_of), proof);
-            let (value, code) = (answer.json, answer.exit);
+            let (value, code) = match ground(query, &BTreeMap::new()) {
+                Some(grounded) => {
+                    let answer = session.answer(&grounded, Some(as_of), proof);
+                    (answer.json, answer.exit)
+                }
+                None => open_answer_json(session.knowledge(), query, as_of, proof),
+            };
             results.push(value);
             exit = exit.max(code);
         }
@@ -318,10 +317,19 @@ fn run() -> Result<ExitCode, String> {
 
     let mut exit = 0u8;
     for query in &queries {
+        let Some(grounded) = ground(query, &BTreeMap::new()) else {
+            exit = exit.max(print_open(session.knowledge(), query, as_of, proof));
+            continue;
+        };
         if let Some(lexicon) = &lexicon {
-            exit = exit.max(print_sentence(lexicon, session.knowledge(), query, as_of)?);
+            exit = exit.max(print_sentence(
+                lexicon,
+                session.knowledge(),
+                &grounded,
+                as_of,
+            )?);
         } else {
-            exit = exit.max(print_answer(session.knowledge(), query, as_of));
+            exit = exit.max(print_answer(session.knowledge(), &grounded, as_of));
         }
     }
     Ok(ExitCode::from(exit))
@@ -419,6 +427,115 @@ fn print_sentence(
         },
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// The query as written, with variables preserved.
+fn open_key(atom: &Atom) -> String {
+    let args = atom
+        .args
+        .iter()
+        .map(|term| match term {
+            Term::Var(name) => format!("?{name}"),
+            Term::Const(value) => value.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("{}({args})", atom.pred)
+}
+
+fn print_open(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bool) -> u8 {
+    let key = open_key(query);
+    let matches = match knowledge.query_at(query, as_of) {
+        Ok(matches) => matches,
+        Err(error) => {
+            println!("{key}  [refused]");
+            println!("  {error}");
+            return 2;
+        }
+    };
+    if matches.is_empty() {
+        println!("{key}  [no match]");
+        return 1;
+    }
+    println!("{key}  [{} matches]", matches.len());
+    for found in &matches {
+        let binding = found
+            .binding
+            .iter()
+            .map(|(name, value)| format!("?{name}={value}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        println!(
+            "  {}  [{}]  {binding}",
+            found.atom.key(),
+            found.tier.label()
+        );
+        if proof {
+            print!("{}", knowledge.proofs.render(found.root));
+        }
+    }
+    0
+}
+
+fn open_answer_json(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bool) -> (Json, u8) {
+    let key = open_key(query);
+    let matches = match knowledge.query_at(query, as_of) {
+        Ok(matches) => matches,
+        Err(error) => {
+            return (
+                Json::object(vec![
+                    ("query", Json::string(&key)),
+                    ("status", Json::string("refused")),
+                    ("reason", Json::string(error.to_string())),
+                ]),
+                2,
+            );
+        }
+    };
+    if matches.is_empty() {
+        return (
+            Json::object(vec![
+                ("query", Json::string(&key)),
+                ("status", Json::string("unknown")),
+                ("missing", Json::string(&key)),
+            ]),
+            1,
+        );
+    }
+    let rows = matches
+        .iter()
+        .map(|found| {
+            let mut fields = vec![
+                ("atom", Json::string(found.atom.key())),
+                ("tier", Json::string(found.tier.label())),
+                ("root", Json::number(found.root)),
+            ];
+            if !found.binding.is_empty() {
+                fields.push((
+                    "binding",
+                    Json::object(
+                        found
+                            .binding
+                            .iter()
+                            .map(|(name, value)| (name.as_str(), Json::string(value)))
+                            .collect(),
+                    ),
+                ));
+            }
+            if proof {
+                fields.push(("proof", Json::string(knowledge.proofs.render(found.root))));
+            }
+            Json::object(fields)
+        })
+        .collect();
+    (
+        Json::object(vec![
+            ("query", Json::string(&key)),
+            ("status", Json::string("proven")),
+            ("matches", Json::Array(rows)),
+        ]),
+        0,
+    )
 }
 
 fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize) -> u8 {
@@ -1571,7 +1688,7 @@ fn print_help() {
     print!(
         r#"
 Usage:
-  rheo-llm <file.rhl> -p "<ground query>" [-p "<query>" ...] [--json] [--proof]
+  rheo-llm <file.rhl> -p "<query>" [-p "<query>" ...] [--json] [--proof]
   rheo-llm <file.rhl> --stats [--json]
   rheo-llm <file.rhl>
   rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
@@ -1602,7 +1719,7 @@ Usage:
   rheo-llm --version
 
 Commands:
-  (default)   answer ground queries from a .rhl program
+  (default)   answer queries from a .rhl program; variables bind in one scan
   ask         cited questions over a document: rows and proof, or unknown
   add         add a file or link a folder into the global library
   ls          list the global library; --index rebuilds the BM25 ledger
@@ -1625,7 +1742,7 @@ Plugins:
   agent       action plans (approve sequential bash) + bash --help/man lookup
 
 Options:
-  -p <query>     answer a ground query; repeatable
+  -p <query>     answer a query; `?var` binds in one indexed scan; repeatable
   --document <file>  the one document in scope for an unnamed construction source
   --as-of <span> answer at a discourse span
   --stats        print fact, rule, timing, and hash counts

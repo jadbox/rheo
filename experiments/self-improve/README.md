@@ -123,9 +123,9 @@ rheo-llm experiments/self-improve/cases.rhl \
   -p "retrievable(plugin_calc_private_parse, e0603)" --proof
 ```
 
-Result: **79 proven, 38 unknown, 0 disagreements** over 117 queries. A hit is
-`inferred` with a proof over `@src`-tagged observations. Python enumerates the
-atoms; the engine decides membership. Legal rules enforce the guardrails:
+Result: **6 scans, 79 matches, 7–12 ms, 0 disagreements**. The same atoms as
+117 ground queries cost **1,008.8 ms** in one process. A hit is `inferred`
+with a proof over `@src`-tagged observations; the scan reports each binding. Legal rules enforce the guardrails:
 `actionable` needs a passed gate, `attested` needs an answered, clean, fully
 supported row, and `unattested` names any repair without a gate.
 
@@ -167,4 +167,4 @@ writes nothing, so a falsifier cannot overwrite the retained rows.
 
 1. A second structural mutant in another crate (wrong type, not visibility).
 2. Human review minutes and a regression test per accepted patch.
-3. Open-atom binding, so retrieval is one engine scan, not 117 ground queries.
+3. A broader scan over case, diagnostic, rule, and schema in one atom.

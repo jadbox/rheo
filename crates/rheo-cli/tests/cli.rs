@@ -2704,3 +2704,47 @@ fn fix_refuses_below_the_disk_floor() {
     assert!(text.contains("MB floor"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_open_query_binds_variables_in_one_scan() {
+    let dir = temp("open-query");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("open query temp");
+    let program = dir.join("bank.rhl");
+    fs::write(
+        &program,
+        "sort case.\nsort diagnostic.\npred has(case, diagnostic).\n\
+         fact @src(\"t\") has(c_alpha, e_one).\n\
+         fact @src(\"t\") has(c_beta, e_one).\n",
+    )
+    .expect("program");
+    let output = Command::new(binary())
+        .arg(&program)
+        .arg("--json")
+        .arg("-p")
+        .arg("has(?c, e_one)")
+        .output()
+        .expect("open query");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"status\":\"proven\""), "{stdout}");
+    assert!(
+        stdout.contains("\"binding\":{\"c\":\"c_alpha\"}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("\"binding\":{\"c\":\"c_beta\"}"),
+        "{stdout}"
+    );
+
+    let empty = Command::new(binary())
+        .arg(&program)
+        .arg("-p")
+        .arg("has(?c, e_two)")
+        .output()
+        .expect("empty scan");
+    let stdout = String::from_utf8_lossy(&empty.stdout);
+    assert_eq!(empty.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("[no match]"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
