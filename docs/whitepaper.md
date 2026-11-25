@@ -685,16 +685,22 @@ numbers can all hold. A sentence that states a quantity with a dimension and an
 accrual verb ("phase two takes 6 weeks") is a part; a sentence with a deadline
 verb and a bound ("the project ships in 12 weeks") is the limit. A quantity's
 role comes from the nearest verb before it, so one sentence may state a cost
-and a budget at once. Parts in one dimension are converted to the limit's unit
-and summed. If the sum exceeds the limit the document contradicts itself, and
-the conflict is the sentences that carry the numbers; a cut is offered only
-when removing one sentence alone restores feasibility. When the bound and the
-quantity share a sentence the answer says to revise a quantity instead. A
-number with no known dimension is not a quantity, and a sentence with neither
-verb is ignored, so the audit states how many quantities it read. The route is
-numeric only and says so: non-numeric contradictions are out of scope.
-`rheo-llm numbers <document>` and a contradiction question over a document both
-reach it, and a contradiction exits 2 like every other refused answer.
+and a budget at once. Reading is one forward pass: a verb opens a clause, a run
+of numbers joined by commas or `and` shares one unit and sums, and any other
+word closes the run, so `phase one takes five weeks` is one quantity and
+`three phases` is none. Number words are quantities. Parts in one dimension are
+converted to the bound's unit and summed. If the sum exceeds the bound the
+document contradicts itself, and the conflict is the sentences that carry the
+numbers; a cut is offered only when removing one sentence alone restores
+feasibility. Three refusals keep it sound: a floor (`at least 12 weeks`) cannot
+be overrun and is not a bound; a hedged part (`about 5 weeks`) has no exact
+value and is not summed; two upper bounds in one dimension leave the parts
+unattributable, and the audit says so rather than assigning them to both. A
+number with no known dimension is not a quantity, and the audit states how many
+quantities it read and how many it skipped. The route is numeric only and says
+so: non-numeric contradictions are out of scope. `rheo-llm numbers <document>`
+and a contradiction question over a document both reach it, and a contradiction
+exits 2 like every other refused answer.
 
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former

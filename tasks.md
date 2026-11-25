@@ -296,8 +296,17 @@ translator.
 - [x] Tests: `crates/rheo-cli/tests/numbers.rs` covers the contradiction, the
       consistent control, the question route, and JSON. Prose units convert:
       10 days + 3 weeks against a 4-week deadline totals 31/7 weeks.
-- [ ] Open: dimensions other than time and currency, a section whose removal
-      is needed rather than a sentence, and any non-numeric contradiction.
+- [x] Robustness pass: number words (`twelve weeks`), `a week`, abbreviation
+      aware sentence splitting, and one forward pass where a verb opens a
+      clause and any other word closes the run, so `three phases` is not a
+      quantity. Hedged parts are skipped, floors are refused as bounds, and two
+      upper bounds in one dimension produce `cannot attribute` instead of a
+      false contradiction. The audit prints how many quantities it read and how
+      many it skipped, so silence is distinguishable from blindness.
+- [ ] Open: dimensions other than time and currency, attributing parts to one
+      of several bounds (`phase A ships in 4 weeks; the project ships in 12`),
+      a section whose removal is needed rather than a sentence, and any
+      non-numeric contradiction.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 

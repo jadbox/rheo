@@ -749,10 +749,11 @@ pub(crate) fn numeric_report(text: &str, json: bool) -> (String, u8) {
 }
 
 fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
-    let exit = if audit.overruns.is_empty() { 0 } else { 2 };
+    let exit = if audit.clean() { 0 } else { 2 };
     if !json {
         return (audit.render(), exit);
     }
+    use plugin_lp::prose::Finding;
     let claims: Vec<Json> = audit
         .claims
         .iter()
@@ -766,17 +767,18 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
                     "role",
                     Json::string(match claim.role {
                         plugin_lp::prose::Role::Part => "part",
-                        plugin_lp::prose::Role::Deadline => "deadline",
+                        plugin_lp::prose::Role::Bound => "bound",
                     }),
                 ),
             ])
         })
         .collect();
-    let overruns: Vec<Json> = audit
-        .overruns
+    let findings: Vec<Json> = audit
+        .findings
         .iter()
-        .map(|overrun| {
-            Json::object(vec![
+        .map(|finding| match finding {
+            Finding::Overrun(overrun) => Json::object(vec![
+                ("kind", Json::string("overrun")),
                 ("unit", Json::string(&overrun.unit)),
                 ("total", Json::string(overrun.total_text())),
                 ("limit", Json::string(overrun.limit_text())),
@@ -784,11 +786,9 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
                     "conflict",
                     Json::array(
                         overrun
-                            .parts
-                            .iter()
-                            .chain(std::iter::once(&overrun.deadline))
-                            .map(|index| {
-                                let claim = &audit.claims[*index];
+                            .conflict(&audit.claims)
+                            .into_iter()
+                            .map(|claim| {
                                 Json::object(vec![
                                     ("section", Json::string(&claim.section)),
                                     ("sentence", Json::string(&claim.sentence)),
@@ -813,10 +813,23 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
                             .collect(),
                     ),
                 ),
-            ])
+            ]),
+            Finding::Unattributed { unit, bounds } => Json::object(vec![
+                ("kind", Json::string("unattributed")),
+                ("unit", Json::string(unit)),
+                (
+                    "sections",
+                    Json::array(
+                        bounds
+                            .iter()
+                            .map(|index| Json::string(&audit.claims[*index].section))
+                            .collect(),
+                    ),
+                ),
+            ]),
         })
         .collect();
-    let status = if audit.overruns.is_empty() {
+    let status = if audit.clean() {
         "consistent"
     } else {
         "inconsistent"
@@ -824,8 +837,9 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
     let out = Json::object(vec![
         ("status", Json::string(status)),
         ("sections", Json::number(audit.sections as f64)),
+        ("skipped", Json::number(audit.skipped as f64)),
         ("claims", Json::array(claims)),
-        ("overruns", Json::array(overruns)),
+        ("findings", Json::array(findings)),
     ])
     .render();
     (format!("{out}\n"), exit)
@@ -852,7 +866,7 @@ pub(crate) fn numeric_questions(args: &[String]) -> Result<Option<ExitCode>, Str
     let audit = plugin_lp::prose::audit(&text);
     // A logical inconsistency question belongs to the reader unless the numbers
     // themselves conflict; otherwise `ask` keeps its existing answer.
-    if audit.overruns.is_empty() {
+    if audit.clean() {
         return Ok(None);
     }
     let json = args.iter().any(|arg| arg == "--json");
