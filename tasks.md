@@ -54,13 +54,15 @@ A certificate is **not** tagged `Riddle | Repair`. The core must not learn
 application names. A certificate is a claim plus a proof graph plus external
 observations; rule names are data and unknown rules fail closed.
 
-- [ ] Define `Warrant` as a typed source descriptor (OEWN sense, VerbNet frame,
-      LSP action, SARIF rule, compiler diagnostic, attested repair), with span
-      and optional digest. No stringly provenance.
+- [ ] Define `Warrant` as an **open** source descriptor:
+      `scheme` (URI/string), `subject`, `span`, optional `digest`, optional
+      payload. No closed enum and no application names in the core; known
+      schemes have a registered resolver, unknown scheme = error.
 - [ ] Define `Certificate` as:
-      `claim` (root predicate), `initial`/`final` digests, `steps` (proof
-      nodes), `observations`, `warrants`, `checks`.
-      Example claims: `reaches(goal, state)`, `green(repro, patch, suite)`.
+      `claim` (root predicate), `initial`/`final` digests, `steps` (reuse
+      `rheo-reason::proof` nodes where possible), `observations`, `warrants`,
+      `checks`. Example claims: `reaches(goal, state)`,
+      `green(repro, patch, suite)`. No top-level application kind.
 - [ ] Add a rule registry: `plan_step`, `apply_edit`, `observe`, `hash`,
       `suite`. Unknown rule = error, never trust.
 - [ ] `fix` emits a certificate: red digest, candidate warrant, edit spans,
