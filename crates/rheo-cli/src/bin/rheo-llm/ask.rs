@@ -179,6 +179,9 @@ struct Profile {
     reported_cues: BTreeSet<String>,
     modal_cues: BTreeSet<String>,
     pronouns: BTreeSet<String>,
+    /// Clause boundaries the profile declares (`;`, `,`, `as`, `while`, ...).
+    /// Role binding is checked inside the clause that carries the cue.
+    clause_markers: BTreeSet<String>,
     relations: Vec<Relation>,
 }
 
@@ -582,6 +585,10 @@ fn support_event(
 ) -> RowSupport {
     let mut check = RowSupport::supported();
     let sentence = &row.sentence;
+    let clause = clause_containing(sentence, relation, &profile.clause_markers);
+    let clause_named = mentioned_entities(&clause, entities);
+    let quote_named = mentioned_entities(&row.quote, entities);
+    let fragment = starts_with_cue(&row.quote, relation);
     let named = mentioned_entities(sentence, entities);
     let participants = participant_surfaces(entities);
     for (role, id) in &row.roles {
@@ -589,23 +596,29 @@ fn support_event(
             check.fail("role", format!("unknown entity `{id}` for `{role}`"));
             continue;
         };
-        if !mentions_entity(&row.quote, entity) {
-            let quote_named = mentioned_entities(&row.quote, entities);
-            if !quote_named.is_empty() && !starts_with_cue(&row.quote, relation) {
-                let named = quote_named
-                    .iter()
-                    .map(|entity| entity.display.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                check.fail(
-                    "role",
-                    format!(
-                        "`{role}` entity `{}` is not named; the quote names {named}",
-                        entity.display
-                    ),
-                );
-                continue;
-            }
+        if mentions_entity(&clause, entity) {
+            continue;
+        }
+        if fragment && mentions_entity(sentence, entity) {
+            continue;
+        }
+        if !clause_named.is_empty() || (!quote_named.is_empty() && !fragment) {
+            let named = clause_named
+                .iter()
+                .chain(quote_named.iter())
+                .map(|entity| entity.display.as_str())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(", ");
+            check.fail(
+                "role",
+                format!(
+                    "`{role}` entity `{}` is outside the event clause; it names {named}",
+                    entity.display
+                ),
+            );
+            continue;
         }
         if mentions_entity(sentence, entity) {
             continue;
@@ -665,6 +678,32 @@ fn support_event(
         );
     }
     check
+}
+
+fn clause_containing(sentence: &str, relation: &Relation, markers: &BTreeSet<String>) -> String {
+    let mut clauses: Vec<Vec<String>> = vec![Vec::new()];
+    for raw in sentence.split_whitespace() {
+        let word = normalize(raw);
+        if !word.is_empty()
+            && markers.contains(&word)
+            && clauses.last().is_some_and(|clause| !clause.is_empty())
+        {
+            clauses.push(Vec::new());
+        }
+        if !word.is_empty()
+            && let Some(clause) = clauses.last_mut()
+        {
+            clause.push(word);
+        }
+    }
+    for clause in &clauses {
+        let text = clause.join(" ");
+        let tokens: Vec<&str> = text.split_whitespace().collect();
+        if cue_position(&tokens, relation).is_some() {
+            return text;
+        }
+    }
+    normalize(sentence)
 }
 
 fn starts_with_cue(quote: &str, relation: &Relation) -> bool {
@@ -2326,6 +2365,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
     let mut reported_cues = BTreeSet::new();
     let mut modal_cues = BTreeSet::new();
     let mut pronouns = BTreeSet::new();
+    let mut clause_markers = BTreeSet::new();
     let mut relations = Vec::new();
     let mut relation_cues = BTreeMap::<String, String>::new();
     for (index, raw) in input.lines().enumerate() {
@@ -2382,6 +2422,9 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
             }
             Some("pronoun") if fields.len() == 2 => {
                 pronouns = support_cues(fields[1]);
+            }
+            Some("clause") if fields.len() == 2 => {
+                clause_markers = support_cues(fields[1]);
             }
             Some(key)
                 if (key == "relation" || key == "state")
@@ -2542,6 +2585,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
         reported_cues,
         modal_cues,
         pronouns,
+        clause_markers,
         relations,
     })
 }

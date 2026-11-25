@@ -585,9 +585,11 @@ a counterexample: the answer is refused with exit 1, never downgraded.
 against a golden JSON subset, with arrays matched in full so an extra row fails.
 The proof gate is provenance: a quote proves it was said, not that it says the
 row. A second obligation checks **support** on every profile row: each role entity
-is named in the quote; a cue-initial fragment may take its role from the
-sentence, and a description or pronoun may take it from the immediately
-preceding same-paragraph context; the cue is not negated; the event is asserted rather than reported,
+is named in the **cue clause**; clause boundaries are profile data, so a role
+mentioned in a subordinate clause does not satisfy the row. A cue-initial
+fragment may take its role from the sentence, and a description or pronoun may
+take it from the immediately preceding same-paragraph context; the cue is not
+negated; the event is asserted rather than reported,
 conditional, future, or modal. The markers (`negation`, `reported`, `modal`, `pronoun`)
 are profile data, so another language changes the profile, not the engine. A
 pronoun with no explicit antecedent is `Unknown`. An `Unsupported` row refuses

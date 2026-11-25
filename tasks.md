@@ -607,20 +607,22 @@ instead of structured fields.
 
 **Question:** does the quote say the row, not only exist on the page?
 
-- [x] Profile-declared `negation`, `reported`, `modal`, and `pronoun` markers. A profile
+- [x] Profile-declared `negation`, `reported`, `modal`, `pronoun`, and `clause` markers. A profile
       without markers checks role binding only; the CLI owns no language list.
 - [x] Every profile row carries `support`: `supported`, `unknown`, or
-      `unsupported`. Roles must be named in the quote (a cue-initial fragment
-      may use the sentence; a description or pronoun may use the preceding
-      same-paragraph context); a pronoun with no antecedent is `unknown`. Negation, reporting, and modality are counterexamples.
+      `unsupported`. Roles must be named in the cue clause (clause boundaries
+      are profile data; a cue-initial fragment may use the sentence; a
+      description or pronoun may use the preceding same-paragraph context); a
+      pronoun with no antecedent is `unknown`. Negation, reporting, and modality are counterexamples.
 - [x] An `unsupported` row refuses the answer. An `unknown` row is fatal to
       counts, thresholds, state questions, and `first`; a list shows its status.
 - [x] Absence carries the admitted row count and rejected candidates with
       reasons. A count includes only selected rows.
 - [x] `--test support` asserts the support gate visibly; JSON carries per-row
       and top-level `support`, plus `absence`.
-- [x] Tests: alias phrases (not tokens), role swap, negation, reported speech,
-      modality, unknown count vs list, and checked absence.
+- [x] Tests: alias phrases (not tokens), role swap, a role named in another
+      clause, negation, reported speech, modality, unknown count vs list, and
+      checked absence.
 - [x] Discovery rows carry a lower-tier support: role-bearing rows check each
       role, mention rows check the label, and rows with no role frame are
       `provenance`. `--test support` forces JSON and fails on `unknown`.

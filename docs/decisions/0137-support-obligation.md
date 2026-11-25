@@ -21,9 +21,10 @@ observed deaths.
 Every profile row carries a **support obligation**:
 
 - the quote is on its page — the existing proof;
-- each role entity is named in the quote; a cue-initial quote fragment may take
-  its role from the sentence, and a description or pronoun may take it from the
-  immediately preceding same-paragraph context;
+- each role entity is named in the **cue clause**; clause boundaries are
+  profile data (`clause`), not a CLI language table. A cue-initial quote
+  fragment may take its role from the sentence, and a description or pronoun
+  may take it from the immediately preceding same-paragraph context;
 - the relation cue is not negated;
 - the event is asserted, not reported, conditional, future, or modal.
 
@@ -33,7 +34,7 @@ An `Unknown` row is fatal to counts, thresholds, state questions, and `first`;
 a list may show it with its support status.
 
 The support **markers are profile data** (`negation`, `reported`, `modal`,
-`pronoun`), not a CLI language table. A profile without markers checks role binding only; a
+`pronoun`, `clause`), not a CLI language table. A profile without markers checks role binding only; a
 profile that declares markers checks them. The same code serves another
 language by changing the profile, not the engine.
 
