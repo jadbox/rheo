@@ -1,0 +1,48 @@
+# Optimization lab: benchmark oracle first
+
+This is the first experiment for the code side of the derivation law:
+
+> Code optimization is proof search over rewrites. A rewrite is admissible only
+> when equivalence holds and a named metric improves.
+
+The first case is deliberately small. It validates the oracle, not a general
+optimizer. The hard metric is allocation count: `Vec::new` plus push allocates
+20 times for 2M items; `with_capacity` allocates once. Wall time is printed and
+tracked, but it is soft because a single machine's p50 is noisy.
+
+## Run
+
+```bash
+cd experiments/optimization
+cargo test                 # exact output equivalence
+cargo run --release -- --enforce  # benchmark gate
+```
+
+The report is one JSON line:
+
+```text
+{"case":"vec-capacity","items":2000000,...,"ratio":0.7,"equivalent":true}
+```
+
+`ratio = candidate_p50 / baseline_p50`. `--enforce` exits 1 when the candidate
+does not reduce allocations. Wall time is reported as a soft ratio; a p95
+regression is recorded for review but cannot be hidden by a better mean. The
+test is separate: a fast wrong program is rejected before the benchmark.
+
+## Case table
+
+The ten cases are in [`cases.jsonl`](./cases.jsonl). Only `vec-capacity` is
+implemented. The rest are planned and must each supply:
+
+- a rewrite with pre/post conditions and a source span;
+- an equivalence oracle (`cargo test`, property test, MIRI for unsafe);
+- a named metric and a measurement protocol;
+- a certificate with baseline hash, candidate diff, samples, environment, and
+  the rejected candidates.
+
+## What this does not claim
+
+A p50 win on one machine is not a proof of universal improvement. The lab
+records the environment and variance; it never turns a static cost score into
+an accepted optimization. A p95 regression is a failure even when the mean
+improves.

@@ -83,3 +83,4 @@ colmap/
 
 # Agent test/workspace root (never commit)
 /tmpagent/
+/experiments/optimization/target/

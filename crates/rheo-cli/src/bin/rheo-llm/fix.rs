@@ -49,85 +49,29 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
 
     let red_stdout = String::from_utf8_lossy(&first.stdout);
     let red_stderr = String::from_utf8_lossy(&first.stderr);
+    let mut attempts = 0usize;
     for &source in SOURCE_ORDER {
-        match source {
-            Source::Lsp => {
-                if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
-                    return finish_repair(&request, &root, &session, &success, &first);
-                }
-            }
-            Source::Sarif => {
-                if let Some(log) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
-                    && let Some(success) = try_sarif(&root, &request, &session, &log)?
-                {
-                    return finish_repair(&request, &root, &session, &success, &first);
-                }
-            }
-            Source::Dependency => {
-                if let Some(success) = try_dependency(&root, &request, &session, &first_output)? {
-                    return finish_repair(&request, &root, &session, &success, &first);
-                }
-            }
+        let candidates = match source {
+            Source::Lsp => lsp_candidates(&root, &request, &first_output)?,
+            Source::Sarif => match sarif_text(&root, &request, &red_stdout, &red_stderr)? {
+                Some(log) => sarif_candidates(&root, &log),
+                None => Vec::new(),
+            },
+            Source::Dependency => dependency_candidate(&root, &first_output)?
+                .into_iter()
+                .collect(),
             Source::Planner => {
                 if let Some(code) = try_planner(&root, &request, &session)? {
                     return Ok(code);
                 }
+                Vec::new()
             }
-            Source::Attested => {
-                let Some(patch) = find_parse_form(&root)? else {
-                    continue;
-                };
-                let edit = plugin_api::TextEdit {
-                    range: plugin_api::Range {
-                        start: plugin_api::Position {
-                            line: patch.line as u32,
-                            character: 0,
-                        },
-                        end: plugin_api::Position {
-                            line: patch.line as u32,
-                            character: 0,
-                        },
-                    },
-                    new_text: patch.insertion.clone(),
-                };
-                let edits = vec![plugin_api::FileEdit {
-                    path: root.join(&patch.path),
-                    edits: vec![edit],
-                    previews: Vec::new(),
-                }];
-                let candidate = Candidate {
-                    source: "attested repair",
-                    title: "insert `_ = r.ParseForm()`".to_string(),
-                    edits,
-                };
-                if let Some(success) = try_candidate(&root, &request, &session, &candidate, 1)? {
-                    return finish_repair(&request, &root, &session, &success, &first);
-                }
-                if request.json {
-                    println!(
-                        "{}",
-                        Json::object(vec![
-                            ("status", Json::string("unknown")),
-                            (
-                                "reason",
-                                Json::string("candidate repair did not pass the reproduction")
-                            ),
-                            ("repro", Json::string(&request.repro)),
-                            ("patch", Json::string(patch.path.display().to_string())),
-                            ("output", Json::string(&first_output)),
-                            ("restored", Json::bool(true)),
-                        ])
-                        .render()
-                    );
-                } else {
-                    println!("repro: {} (still failed)", request.repro);
-                    println!("{first_output}");
-                    println!(
-                        "unknown: candidate repair at {} did not pass; file restored",
-                        patch.path.display()
-                    );
-                }
-                return Ok(ExitCode::from(1));
+            Source::Attested => attested_candidates(&root)?,
+        };
+        for candidate in candidates {
+            attempts += 1;
+            if let Some(success) = try_candidate(&root, &request, &session, &candidate, attempts)? {
+                return finish_repair(&request, &root, &session, &success, &first);
             }
         }
     }
@@ -152,6 +96,35 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         println!("unknown: no attested repair for this failure");
     }
     Ok(ExitCode::from(1))
+}
+
+fn attested_candidates(root: &Path) -> Result<Vec<Candidate>, String> {
+    let Some(patch) = find_parse_form(root)? else {
+        return Ok(Vec::new());
+    };
+    let edit = plugin_api::TextEdit {
+        range: plugin_api::Range {
+            start: plugin_api::Position {
+                line: patch.line as u32,
+                character: 0,
+            },
+            end: plugin_api::Position {
+                line: patch.line as u32,
+                character: 0,
+            },
+        },
+        new_text: patch.insertion.clone(),
+    };
+    let edits = vec![plugin_api::FileEdit {
+        path: root.join(&patch.path),
+        edits: vec![edit],
+        previews: Vec::new(),
+    }];
+    Ok(vec![Candidate::from_edits(
+        "attested repair",
+        "insert `_ = r.ParseForm()`",
+        edits,
+    )])
 }
 
 fn finish_repair(
@@ -388,18 +361,17 @@ fn print_repair_success(
     }
 }
 
-fn try_lsp_repair(
+fn lsp_candidates(
     root: &Path,
     request: &Request,
-    session: &str,
     red_output: &str,
-) -> Result<Option<RepairSuccess>, String> {
+) -> Result<Vec<Candidate>, String> {
     let mode = request.lsp.as_deref().unwrap_or("auto");
     if mode == "none" {
         return if root.join("Cargo.toml").is_file() {
-            try_rust_suggestions(root, request, session, 0)
+            compiler_candidates(root, request)
         } else {
-            Ok(None)
+            Ok(Vec::new())
         };
     }
     let profile = match mode {
@@ -415,9 +387,9 @@ fn try_lsp_repair(
         Err(error) => {
             eprintln!("fix: LSP unavailable: {error}");
             if profile.name == "rust" {
-                return try_rust_suggestions(root, request, session, 0);
+                return compiler_candidates(root, request);
             }
-            return Ok(None);
+            return Ok(Vec::new());
         }
     };
     let mut files = Vec::new();
@@ -444,7 +416,7 @@ fn try_lsp_repair(
         files.truncate(32);
     }
     let reported = output_diagnostics(root, red_output, &profile.extension[1..]);
-    let mut attempts = 0usize;
+    let mut candidates = Vec::new();
     for file in files {
         let diagnostics = match lsp.diagnostics(&file) {
             Ok(diagnostics) => diagnostics,
@@ -491,55 +463,30 @@ fn try_lsp_repair(
                     .collect();
             }
             for action in actions.into_iter().take(4) {
-                attempts += 1;
-                let candidate = Candidate {
-                    source: "LSP code action",
-                    title: action.title,
-                    edits: action.edits,
-                };
-                if let Some(mut success) =
-                    try_candidate(root, request, session, &candidate, attempts)?
-                {
-                    success.file = file.clone();
-                    success.line = range.start.line as usize;
-                    return Ok(Some(success));
-                }
+                candidates.push(
+                    Candidate::from_edits("LSP code action", action.title, action.edits)
+                        .at(file.clone(), range.start.line as usize),
+                );
             }
             for (title, edits) in auto_imports(&mut lsp, &file, diagnostic, range) {
-                attempts += 1;
-                let candidate = Candidate {
-                    source: "LSP auto-import",
-                    title,
-                    edits,
-                };
-                if let Some(mut success) =
-                    try_candidate(root, request, session, &candidate, attempts)?
-                {
-                    success.file = file.clone();
-                    success.line = range.start.line as usize;
-                    return Ok(Some(success));
-                }
+                candidates.push(
+                    Candidate::from_edits("LSP auto-import", title, edits)
+                        .at(file.clone(), range.start.line as usize),
+                );
             }
         }
     }
-    if profile.name == "rust"
-        && let Some(success) = try_rust_suggestions(root, request, session, attempts)?
-    {
-        return Ok(Some(success));
+    if profile.name == "rust" {
+        candidates.extend(compiler_candidates(root, request)?);
     }
-    Ok(None)
+    Ok(candidates)
 }
 
 /// A compiler error that names an unresolved crate is a dependency request.
 /// `cargo add` resolves the version; the reproduction decides whether the
 /// manifest change is a repair. The tree backup restores source and manifest on
 /// refusal.
-fn try_dependency(
-    root: &Path,
-    request: &Request,
-    session: &str,
-    red_output: &str,
-) -> Result<Option<RepairSuccess>, String> {
+fn dependency_candidate(root: &Path, red_output: &str) -> Result<Option<Candidate>, String> {
     if !root.join("Cargo.toml").is_file() {
         return Ok(None);
     }
@@ -549,40 +496,14 @@ fn try_dependency(
     if local_module(root, &krate) {
         return Ok(None);
     }
-    let plan_id = crate::undo::plan_id();
-    let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
-    let before = fs::read(root.join("Cargo.toml")).unwrap_or_default();
-    match plugin_bash::run_sandboxed(root, root, &format!("cargo add {krate}"), request.sandbox) {
-        Ok(output) if output.status.success() => {}
-        _ => {
-            backup.restore(root)?;
-            backup.discard();
-            return Ok(None);
-        }
-    }
-    let green = match run(root, request) {
-        Ok(output) if output.status.success() => output,
-        _ => {
-            backup.restore(root)?;
-            backup.discard();
-            return Ok(None);
-        }
-    };
-    backup.finish(root)?;
-    let after = fs::read(root.join("Cargo.toml")).unwrap_or_default();
-    let mut edit_bytes = before;
-    edit_bytes.push(0);
-    edit_bytes.extend_from_slice(&after);
-    Ok(Some(RepairSuccess {
-        plan_id,
-        source: "cargo dependency".to_string(),
-        action: format!("cargo add {krate}"),
-        attempts: 1,
-        file: PathBuf::from("Cargo.toml"),
-        line: 0,
-        green_digest: crate::repair_ledger::digest_output(&green),
-        edit_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(&edit_bytes)),
-    }))
+    let command = format!("cargo add {krate}");
+    Ok(Some(Candidate::command(
+        "cargo dependency",
+        command.clone(),
+        command,
+        PathBuf::from("Cargo.toml"),
+        0,
+    )))
 }
 
 fn local_module(root: &Path, name: &str) -> bool {
@@ -639,13 +560,76 @@ const SOURCE_ORDER: &[Source] = &[
     Source::Attested,
 ];
 
-/// One candidate repair: a source, a title, and the exact edits. The source
-/// loop applies it, runs the reproduction, and keeps the ledger; no stage
-/// owns a private apply/verify path.
+/// What a candidate does. Edit candidates enter the text gate; command
+/// candidates (a dependency install) enter the same reproduction gate with a
+/// tree backup.
+enum CandidateAction {
+    Edits(Vec<plugin_api::FileEdit>),
+    Command {
+        command: String,
+        file: PathBuf,
+        line: usize,
+    },
+}
+
+/// One candidate repair: a source, a title, and the action. The source loop
+/// applies it, runs the reproduction, and keeps the ledger; no stage owns a
+/// private apply/verify path.
 struct Candidate {
     source: &'static str,
     title: String,
-    edits: Vec<plugin_api::FileEdit>,
+    action: CandidateAction,
+    report_file: Option<PathBuf>,
+    report_line: Option<usize>,
+}
+
+impl Candidate {
+    fn from_edits(
+        source: &'static str,
+        title: impl Into<String>,
+        edits: Vec<plugin_api::FileEdit>,
+    ) -> Self {
+        Self {
+            source,
+            title: title.into(),
+            action: CandidateAction::Edits(edits),
+            report_file: None,
+            report_line: None,
+        }
+    }
+
+    fn command(
+        source: &'static str,
+        title: impl Into<String>,
+        command: String,
+        file: PathBuf,
+        line: usize,
+    ) -> Self {
+        Self {
+            source,
+            title: title.into(),
+            action: CandidateAction::Command {
+                command,
+                file,
+                line,
+            },
+            report_file: None,
+            report_line: None,
+        }
+    }
+
+    fn at(mut self, file: PathBuf, line: usize) -> Self {
+        self.report_file = Some(file);
+        self.report_line = Some(line);
+        self
+    }
+
+    fn edits(&self) -> &[plugin_api::FileEdit] {
+        match &self.action {
+            CandidateAction::Edits(edits) => edits,
+            CandidateAction::Command { .. } => &[],
+        }
+    }
 }
 
 fn try_candidate(
@@ -655,14 +639,24 @@ fn try_candidate(
     candidate: &Candidate,
     attempts: usize,
 ) -> Result<Option<RepairSuccess>, String> {
-    if candidate.edits.is_empty() {
-        return Ok(None);
+    match &candidate.action {
+        CandidateAction::Edits(edits) if !edits.is_empty() => {
+            try_edits(root, request, session, candidate, attempts)
+        }
+        CandidateAction::Command { .. } => try_command(root, request, session, candidate, attempts),
+        _ => Ok(None),
     }
-    let paths: BTreeSet<PathBuf> = candidate
-        .edits
-        .iter()
-        .map(|edit| edit.path.clone())
-        .collect();
+}
+
+fn try_edits(
+    root: &Path,
+    request: &Request,
+    session: &str,
+    candidate: &Candidate,
+    attempts: usize,
+) -> Result<Option<RepairSuccess>, String> {
+    let edits = candidate.edits();
+    let paths: BTreeSet<PathBuf> = edits.iter().map(|edit| edit.path.clone()).collect();
     let originals = read_originals(root, &paths);
     let plan_id = crate::undo::plan_id();
     let mut backup = crate::undo::Backup::capture(
@@ -672,11 +666,10 @@ fn try_candidate(
         &paths.iter().cloned().collect::<Vec<_>>(),
         false,
     )?;
-    let edit_digest =
-        crate::repair_ledger::digest_edits(candidate.source, &candidate.title, &candidate.edits);
+    let edit_digest = crate::repair_ledger::digest_edits(candidate.source, &candidate.title, edits);
     let step = plugin_api::EditStep {
         title: candidate.title.clone(),
-        files: candidate.edits.clone(),
+        files: edits.to_vec(),
         basis: None,
     };
     if plugin_api::apply(root, &step).is_err() {
@@ -692,28 +685,81 @@ fn try_candidate(
     }
     backup.finish(root)?;
     let green_digest = crate::repair_ledger::digest_output(&output);
-    let first = candidate.edits.first();
+    let first = edits.first();
     Ok(Some(RepairSuccess {
         plan_id,
         source: candidate.source.to_string(),
         action: candidate.title.clone(),
         attempts,
-        file: first.map(|edit| edit.path.clone()).unwrap_or_default(),
-        line: first
-            .and_then(|edit| edit.edits.first())
-            .map(|edit| edit.range.start.line as usize)
-            .unwrap_or(0),
+        file: candidate
+            .report_file
+            .clone()
+            .or_else(|| first.map(|edit| edit.path.clone()))
+            .unwrap_or_default(),
+        line: candidate.report_line.unwrap_or_else(|| {
+            first
+                .and_then(|edit| edit.edits.first())
+                .map(|edit| edit.range.start.line as usize)
+                .unwrap_or(0)
+        }),
         green_digest,
         edit_digest,
     }))
 }
 
-fn try_rust_suggestions(
+fn try_command(
     root: &Path,
     request: &Request,
     session: &str,
-    mut attempts: usize,
+    candidate: &Candidate,
+    attempts: usize,
 ) -> Result<Option<RepairSuccess>, String> {
+    let CandidateAction::Command {
+        command,
+        file,
+        line,
+    } = &candidate.action
+    else {
+        return Ok(None);
+    };
+    let plan_id = crate::undo::plan_id();
+    let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
+    let before = fs::read(root.join("Cargo.toml")).unwrap_or_default();
+    match plugin_bash::run_sandboxed(root, root, command, request.sandbox) {
+        Ok(output) if output.status.success() => {}
+        _ => {
+            backup.restore(root)?;
+            backup.discard();
+            return Ok(None);
+        }
+    }
+    let green = match run(root, request) {
+        Ok(output) if output.status.success() => output,
+        _ => {
+            backup.restore(root)?;
+            backup.discard();
+            return Ok(None);
+        }
+    };
+    backup.finish(root)?;
+    let after = fs::read(root.join("Cargo.toml")).unwrap_or_default();
+    let mut edit_bytes = before;
+    edit_bytes.push(0);
+    edit_bytes.extend_from_slice(&after);
+    Ok(Some(RepairSuccess {
+        plan_id,
+        source: candidate.source.to_string(),
+        action: candidate.title.clone(),
+        attempts,
+        file: file.clone(),
+        line: *line,
+        green_digest: crate::repair_ledger::digest_output(&green),
+        edit_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(&edit_bytes)),
+    }))
+}
+
+fn compiler_candidates(root: &Path, request: &Request) -> Result<Vec<Candidate>, String> {
+    let mut candidates = Vec::new();
     let output = plugin_bash::run_sandboxed(
         root,
         root,
@@ -807,17 +853,9 @@ fn try_rust_suggestions(
                 previews: Vec::new(),
             })
             .collect::<Vec<_>>();
-        attempts += 1;
-        let candidate = Candidate {
-            source: "compiler suggestion",
-            title,
-            edits,
-        };
-        if let Some(success) = try_candidate(root, request, session, &candidate, attempts)? {
-            return Ok(Some(success));
-        }
+        candidates.push(Candidate::from_edits("compiler suggestion", title, edits));
     }
-    Ok(None)
+    Ok(candidates)
 }
 
 /// `--sarif FILE` reads a log. `--sarif -` or no flag reads the red
@@ -842,24 +880,11 @@ fn sarif_text(
     }
 }
 
-fn try_sarif(
-    root: &Path,
-    request: &Request,
-    session: &str,
-    log: &serde_json::Value,
-) -> Result<Option<RepairSuccess>, String> {
-    for (index, candidate) in crate::sarif::candidates(root, log).into_iter().enumerate() {
-        let attempts = index + 1;
-        let candidate = Candidate {
-            source: "SARIF fix",
-            title: candidate.title,
-            edits: candidate.edits,
-        };
-        if let Some(success) = try_candidate(root, request, session, &candidate, attempts)? {
-            return Ok(Some(success));
-        }
-    }
-    Ok(None)
+fn sarif_candidates(root: &Path, log: &serde_json::Value) -> Vec<Candidate> {
+    crate::sarif::candidates(root, log)
+        .into_iter()
+        .map(|candidate| Candidate::from_edits("SARIF fix", candidate.title, candidate.edits))
+        .collect()
 }
 
 /// A server may not offer an unresolved name as a code action, but its
@@ -1280,6 +1305,29 @@ mod tests {
             missing_crate("error[E0433]: cannot find module or crate `HashMap` in this scope"),
             None
         );
+    }
+
+    #[test]
+    fn a_missing_crate_becomes_a_command_candidate() {
+        let root = std::path::PathBuf::from("/tmp/opencode")
+            .join("rheo-cli")
+            .join(format!("dependency-candidate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").expect("manifest");
+        let candidate = super::dependency_candidate(
+            &root,
+            "error[E0433]: cannot find module or crate `serde_json` in this scope",
+        )
+        .expect("candidate")
+        .expect("some");
+        match &candidate.action {
+            super::CandidateAction::Command { command, .. } => {
+                assert_eq!(command, "cargo add serde_json");
+            }
+            _ => panic!("expected a command candidate"),
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

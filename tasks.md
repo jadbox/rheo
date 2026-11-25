@@ -73,16 +73,16 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 
 ## 6. One repair candidate loop
 
-- [x] First slice: every single-step source constructs the same `Candidate`
-      (`source`, `title`, `edits`); `try_candidate` owns apply, reproduction,
-      ledger, and restore.
-- [ ] `RepairSource` iterator: LSP, compiler, completion, SARIF, dependency,
-      planner, and attested repair emit candidates in a declared order.
+- [x] One `Candidate` action (`Edits` or `Command`) and one `try_candidate`
+      gate for apply, reproduction, ledger, and restore.
+- [x] One candidate loop: `SOURCE_ORDER` asks each source for candidates;
+      LSP, compiler, completion, SARIF, dependency, and attested repair feed
+      the same loop. The planner is a terminal source in the same order.
 - [x] Top-level precedence table (`SOURCE_ORDER`); adding or removing a
       top-level source is one row plus one match arm.
-- [ ] Move compiler, completion, and planner into the same table; they still
-      have inner order inside the LSP and planner stages.
-- [ ] Existing 14-case Rust matrix and Python/TypeScript/Go cases unchanged.
+- [x] Compiler and completion candidates are collected inside the LSP source;
+      the planner runs at its table position.
+- [x] Existing Rust/Python/TypeScript/Go matrix unchanged under the loop.
 
 ## 7. Answer-surface polish
 
@@ -166,15 +166,18 @@ cost, certificate.**
       unknown.
 - [ ] Language shape gold: a clean three-book subset, 30 definition/property
       questions, answered/unknown/false-definition/span-validity.
-- [ ] Rust optimization suite: ten cases with tests and Criterion; report
-      Pareto and false optimizations.
+- [x] First optimization case: `Vec::new` + push vs `Vec::with_capacity`;
+      exact output equality, allocation count as the hard oracle (20 → 1),
+      p50/p95 wall time as soft evidence. `experiments/optimization`.
+- [ ] Rust optimization suite: the remaining nine cases with tests and
+      Criterion; report Pareto and false optimizations.
 - [ ] Shared derivation certificate: one schema for parse, repair, and
       optimization; `check` replays steps and oracle digests without rerunning
       the search.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 790 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 791 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.
