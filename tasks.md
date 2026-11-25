@@ -106,19 +106,20 @@ Static catalog planning is exact; code repair is observed. Keep
       flag parser in `maybe_fix`.
 - [ ] Provider interface: LSP/SARIF/compiler/attested return `RepairAction`;
       the planner consumes any provider after single-step failure.
-- [ ] Project profiles: data-driven repro/suite/diagnostics discovery instead of
-      hard-coded manifest branches.
+- [x] Project profiles: one Cargo/Go/Node/Make table supplies repro, check,
+      and diagnostics; `ask` and the planner fallback use it.
 - [x] Tests: question vs imperative, undo after a multi-step plan, tampered
       claim, unknown rule/scheme, and semantics-version mismatch.
 - [x] Tests: no-root refusal and Cargo repro discovery through `ask`.
 - [x] Planner ordering: insertion actions before replacements; ten-case warm
       runtime 8.5 s -> 6.4 s. Tests unchanged.
 - [x] Single-step ledger certificate also checked by `check-ledger`.
-- [ ] Tests remaining: Go/Node/Make discovery profiles.
+- [x] Tests: Cargo/Go/Node/Make profile selection, including the Node test
+      script requirement.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 769 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 771 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

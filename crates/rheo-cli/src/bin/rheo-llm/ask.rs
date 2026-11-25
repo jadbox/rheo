@@ -1210,7 +1210,9 @@ fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
              rheo-llm ask --root DIR \"Fix the failing request\""
             .to_string());
     };
-    let Some(repro) = repro.or_else(|| discover_repro(&root)) else {
+    let Some(repro) =
+        repro.or_else(|| crate::project::discover(&root).map(|profile| profile.repro.to_string()))
+    else {
         return Err("no reproduction discovered; pass `--repro \"<command>\"`".to_string());
     };
     let mut fix_args = vec![
@@ -1275,25 +1277,6 @@ fn fix_intent(prompt: &str) -> bool {
             "fix" | "repair" | "broken" | "panic" | "fail" | "fails" | "failing"
         )
     })
-}
-
-fn discover_repro(root: &Path) -> Option<String> {
-    if root.join("Cargo.toml").exists() {
-        return Some("cargo test".to_string());
-    }
-    if root.join("go.mod").exists() {
-        return Some("go test ./...".to_string());
-    }
-    if root.join("package.json").exists() {
-        let text = fs::read_to_string(root.join("package.json")).ok()?;
-        if text.contains("\"test\"") {
-            return Some("npm test".to_string());
-        }
-    }
-    if root.join("Makefile").exists() {
-        return Some("make test".to_string());
-    }
-    None
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {

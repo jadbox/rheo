@@ -34,6 +34,8 @@ mod library;
 mod plugin_host;
 #[path = "../../plugins.rs"]
 mod plugins;
+#[path = "rheo-llm/project.rs"]
+mod project;
 #[path = "rheo-llm/repair.rs"]
 mod repair;
 #[path = "rheo-llm/repair_ledger.rs"]

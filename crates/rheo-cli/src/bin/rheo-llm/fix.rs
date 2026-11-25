@@ -169,7 +169,13 @@ fn finish_repair(
 }
 
 fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<ExitCode>, String> {
-    if !root.join("Cargo.toml").exists() {
+    let Some(profile) = crate::project::discover(root) else {
+        return Ok(None);
+    };
+    let (Some(check), Some(diagnostics)) = (profile.check, profile.diagnostics) else {
+        return Ok(None);
+    };
+    if profile.name != "cargo" {
         return Ok(None);
     }
     if request
@@ -184,16 +190,16 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
     }
     let plan_id = crate::undo::plan_id();
     let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
-    let suite = if request.repro.trim() == "cargo check" {
+    let suite = if request.repro.trim() == check {
         None
     } else {
         Some(request.repro.as_str())
     };
     let planner_request = rheo_repair::planner::Request {
         root,
-        repro: "cargo check",
+        repro: check,
         suite,
-        diagnostics: "cargo check --message-format=json",
+        diagnostics,
         sandbox: request.sandbox,
         max_depth: 6,
     };
