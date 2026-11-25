@@ -814,6 +814,28 @@ the action model. This experiment asks whether dictionary glosses can supply it.
 - [ ] **Next only if pursued:** a gloss parser with sense ids as spans, a
       spatial-action ontology, and a measured riddle set. Otherwise abstain.
 
+## V. Riddle proof harness — experiment
+
+- [x] 30 annotated items: 2 transport, 28 tool. The corpus binds entities, a
+      goal verb, options, and answer; `schema.json` holds action
+      preconditions/effects. Surface text is not parsed.
+- [x] `capabilities.py` derives tool purpose from OEWN: artifact senses,
+      purpose clauses, `-ing` normalization, verb distance at most one
+      hypernym/hyponym step. Own purpose overrides the class; class purpose is
+      only a fallback. A non-synonym relation must state the goal in the gloss;
+      a distant graph hop is refused.
+- [x] `car` is a `vehicle` by OEWN hypernym; motion action spans cite the OEWN
+      verb senses. The hand tool-to-task table is deleted.
+- [x] Result: 28 answered / 28 correct, 2 unknown, precision 1.000, coverage
+      0.933. The abstentions are `brush` and `flashlight`, whose glosses state
+      no purpose.
+- [x] Ablations: `--no-purpose` leaves 2/30; `--no-vehicle-type` leaves 26/30.
+      Neither produces a wrong answer.
+- [ ] The 30 items are a dev set, not independent: goal verbs were chosen to
+      match dictionary-stated purposes. Do not report 0.933 as wild coverage.
+- [ ] **Next:** freeze an independent set, add text-to-binding with spans, then
+      container/quantity types.
+
 ## Guardrails
 
 - No model in the default path; no summary, no “sounds logical”.

@@ -1,0 +1,52 @@
+{
+  "schemas": {
+    "take": {
+      "params": ["agent", "tool", "place"],
+      "requires": ["at({agent},{place})", "at({tool},{place})"],
+      "creates": ["holding({agent},{tool})"],
+      "deletes": [],
+      "command": "take the {tool}"
+    },
+    "use": {
+      "params": ["agent", "tool", "kind", "task"],
+      "requires": ["holding({agent},{tool})", "affords({tool},{kind})"],
+      "creates": ["done({task})"],
+      "deletes": [],
+      "command": "use the {tool} to {kind}"
+    },
+    "walk": {
+      "params": ["agent", "from", "to"],
+      "requires": ["at({agent},{from})"],
+      "creates": ["at({agent},{to})"],
+      "deletes": ["at({agent},{from})"],
+      "command": "walk to the {to}"
+    },
+    "drive": {
+      "params": ["agent", "vehicle", "cargo", "from", "to"],
+      "requires": [
+        "at({agent},{from})",
+        "at({vehicle},{from})",
+        "at({cargo},{from})",
+        "vehicle({vehicle})"
+      ],
+      "creates": [
+        "at({agent},{to})",
+        "at({vehicle},{to})",
+        "at({cargo},{to})"
+      ],
+      "deletes": [
+        "at({agent},{from})",
+        "at({vehicle},{from})",
+        "at({cargo},{from})"
+      ],
+      "command": "drive the {vehicle} to the {to}"
+    },
+    "wash": {
+      "params": ["agent", "patient", "place"],
+      "requires": ["at({patient},{place})"],
+      "creates": ["washed({patient})"],
+      "deletes": [],
+      "command": "wash the {patient}"
+    }
+  }
+}
