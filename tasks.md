@@ -28,8 +28,12 @@ false answers, a faster gate, or lower review cost.
 - [x] Ten import cases (collections, sync, path): 10/10 fixed in 0.18–0.71 s.
 - [x] One refusal case: missing function with no suggestion; Rheo returns
       `unknown: no attested repair`, recorded as a case.
-- [x] Structural missing-`pub` mutant: fixed in 15.97 s with the gate
-      (`cargo test -p plugin-calc`), recorded as `gate: true`. The harness `PATH`
+- [x] Structural missing-`pub` mutant: fixed in 15.74 s with the gate
+      (`cargo test -p plugin-calc`), recorded as `gate: true`.
+- [x] Second structural kind, a wrong type (E0308, owned `String` where `&str`
+      is expected): fixed in 7.8 s, gate green. The chosen patch is
+      `&question.to_string()`, so it is **not minimal** (`minimal: false`). The
+      oracle accepts any green patch; minimality is now recorded per case. The harness `PATH`
       omitted rust-analyzer; with the host `PATH`, the hint is found. The
       provider also escalates rust-analyzer's `pub(crate)` candidate to `pub`
       when the red/green oracle demands it.
@@ -38,16 +42,18 @@ false answers, a faster gate, or lower review cost.
 
 ## 3. Self-learning
 
-- [x] Case bank: ten import repairs, one refusal, and one structural
-      visibility repair across `self-repair.jsonl` and
+- [x] Case bank: ten import repairs, one refusal, and two structural repairs
+      (visibility, wrong type) across `self-repair.jsonl` and
       `self-repair-structural.jsonl`.
 - [x] Structural retrieval: `scripts/self-retrieve.py` filters all retained
       cases by diagnostic, language, and oracle; E0603 now returns the
       visibility case, E0425 the import cases. No string similarity.
-- [x] Retrieval also keys on rule, relation, and schema. The bank is 39 cases:
+- [x] Retrieval also keys on rule, relation, and schema. The bank is 40 cases:
       20 definition rows (`definition_selection/property/term-definition`),
-      7 scope-fold rows (`scope_quantifier/coverage/scoped-property`), and 12
-      repair rows.
+      7 scope-fold rows (`scope_quantifier/coverage/scoped-property`), and 13
+      repair rows (11 import/refusal, 2 structural).
+- [x] The bank is 40 cases: 20 definition rows, 7 scope rows, 11 import or
+      refusal rows, and 2 structural rows (one non-minimal).
 - [x] Second retained family, from real runs: `scripts/self-language.py`
       replays the two self-knowledge runs and re-runs the seven scope tests,
       timing each. Scope result: 7/7 pass, 0.02–0.24 s. The answer gap
@@ -60,7 +66,7 @@ false answers, a faster gate, or lower review cost.
       `supported 9 < 10`. Timings live in git-ignored `language-timings.json`, so
       a rerun does not dirty the bank.
 - [x] Retrieval now runs in the engine: `scripts/self-cases-rhl.py` projects
-      the 39-case bank to `experiments/self-improve/cases.rhl`. The reasoner
+      the 40-case bank to `experiments/self-improve/cases.rhl`. The reasoner
       agrees with the bank on every atom. A hit carries an inferred proof over
       `@src`-tagged observations, e.g.
       `retrievable(plugin_calc_private_parse,e0603) [inferred by rule ...]`.
@@ -127,7 +133,7 @@ false answers, a faster gate, or lower review cost.
 ## 6. Metrics
 
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
-- [x] Fix rate on the structural mutant: 1/1 (15.76 s).
+- [x] Fix rate on structural mutants: 2/2 (15.74 s, 7.8 s); minimality 1/2.
 - [x] Contract self-knowledge: 10/10 answered and supported.
 - [x] Full-document self-knowledge: 9/10 answered, 9/10 clean, 9/10 fully
       supported after definition selection, passage support filtering, the
@@ -152,5 +158,5 @@ false answers, a faster gate, or lower review cost.
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
-      10/10 import repairs and 1/1 structural; retrieval in the engine as six
-      open scans over 79 matches (7–12 ms).
+      10/10 import repairs and 2/2 structural (one non-minimal); retrieval in
+      the engine as six open scans over 81 matches (2.7–12 ms).

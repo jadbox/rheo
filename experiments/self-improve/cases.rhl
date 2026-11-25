@@ -73,6 +73,10 @@ fact @src("plugin-calc-private-parse") case_diagnostic(plugin_calc_private_parse
 fact @src("plugin-calc-private-parse") case_language(plugin_calc_private_parse, rust).
 fact @src("plugin-calc-private-parse") repaired(plugin_calc_private_parse).
 fact @src("plugin-calc-private-parse") gate_passed(plugin_calc_private_parse).
+fact @src("plugin-calc-borrowed-question") case_diagnostic(plugin_calc_borrowed_question, e0308).
+fact @src("plugin-calc-borrowed-question") case_language(plugin_calc_borrowed_question, rust).
+fact @src("plugin-calc-borrowed-question") repaired(plugin_calc_borrowed_question).
+fact @src("plugin-calc-borrowed-question") gate_passed(plugin_calc_borrowed_question).
 fact @src("contract-distinction") answered(contract_distinction).
 fact @src("contract-distinction") clean(contract_distinction).
 fact @src("contract-distinction") fully_supported(contract_distinction).

@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""One structural self-repair: remove `pub` from a library function.
+"""Structural self-repairs of two kinds, each in a detached worktree.
 
-The error appears in another crate. Rust-analyzer's definition-side hint is the
-candidate; the reproduction is `cargo check -p rheo-cli`.
+Case 1: a missing `pub` reported in another file (E0603).
+Case 2: an owned `String` where `&str` is expected (E0308).
+
+Each case mutates, proves the reproduction red, lets Rheo repair, then proves
+the reproduction green and runs the package gate. A patch that compiles but is
+not the exact revert is recorded as `restored: false`, so minimality is visible.
 """
 
 from __future__ import annotations
@@ -16,9 +20,27 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BINARY = ROOT / "target/debug/rheo-llm"
-MUTATION = "crates/plugin-calc/src/calculation.rs"
-BEFORE = "pub fn parse(question: &str)"
-AFTER = "fn parse(question: &str)"
+OUT = ROOT / "experiments/self-improve/self-repair-structural.jsonl"
+ORACLE = "cargo check -p rheo-cli"
+
+CASES = [
+    {
+        "case": "plugin-calc-private-parse",
+        "diagnostic": "E0603",
+        "context": "missing pub on a cross-crate function",
+        "file": "crates/plugin-calc/src/calculation.rs",
+        "before": "pub fn parse(question: &str)",
+        "after": "fn parse(question: &str)",
+    },
+    {
+        "case": "plugin-calc-borrowed-question",
+        "diagnostic": "E0308",
+        "context": "owned String where &str is expected",
+        "file": "crates/plugin-calc/src/calculation.rs",
+        "before": "parse_conversion(question)?",
+        "after": "parse_conversion(question.to_string())?",
+    },
+]
 
 
 def run(args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None):
@@ -27,28 +49,21 @@ def run(args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None):
     )
 
 
-def main() -> int:
-    if not BINARY.is_file():
-        print(f"missing {BINARY}; build the workspace first", file=sys.stderr)
-        return 2
-    worktree = ROOT.parent / f"rheo-self-structural-{int(time.time())}"
-    env = os.environ.copy()
-    env["CARGO_TARGET_DIR"] = "/tmp/opencode/rheo-self-target"
+def repair(case: dict, env: dict[str, str]) -> dict:
+    worktree = ROOT.parent / f"rheo-self-{case['case']}-{int(time.time())}"
+    row = dict(case)
     try:
         added = run(["git", "worktree", "add", "--detach", str(worktree), "HEAD"], ROOT)
         if added.returncode != 0:
-            print(added.stderr, file=sys.stderr)
-            return 1
-        source = worktree / MUTATION
+            raise SystemExit(added.stderr)
+        source = worktree / case["file"]
         text = source.read_text()
-        if BEFORE not in text:
-            print(f"missing anchor in {MUTATION}", file=sys.stderr)
-            return 1
-        source.write_text(text.replace(BEFORE, AFTER, 1))
+        if case["before"] not in text:
+            raise SystemExit(f"missing anchor in {case['file']}")
+        source.write_text(text.replace(case["before"], case["after"], 1))
         check = run(["cargo", "check", "-p", "rheo-cli"], worktree, env)
         if check.returncode == 0:
-            print("mutation did not break the build", file=sys.stderr)
-            return 1
+            raise SystemExit(f"{case['case']}: mutation did not break the build")
         started = time.time()
         fixed = run(
             [
@@ -57,53 +72,63 @@ def main() -> int:
                 "--root",
                 str(worktree),
                 "--repro",
-                "cargo check -p rheo-cli",
+                ORACLE,
                 "--lsp",
                 "auto",
                 "--allow-unsandboxed",
                 "--session",
-                f"self-structural-{int(started)}",
+                f"self-{case['case']}-{int(started)}",
                 "Fix the failing code",
             ],
             worktree,
             env,
         )
-        elapsed = round(time.time() - started, 2)
-        fixed_source = source.read_text()
-        restored = "pub fn parse(question: &str)" in fixed_source
-        gate = restored and run(
+        row["seconds"] = round(time.time() - started, 2)
+        repaired = source.read_text()
+        row["restored"] = case["before"] in repaired
+        row["minimal"] = row["restored"]
+        row["verified"] = run(
+            ["cargo", "check", "-p", "rheo-cli"], worktree, env
+        ).returncode == 0
+        row["gate"] = row["verified"] and run(
             ["cargo", "test", "-p", "plugin-calc"], worktree, env
         ).returncode == 0
-        diff = run(["git", "diff", "--", MUTATION], worktree).stdout.strip()
-        row = {
-            "case": "plugin-calc-private-parse",
-            "fixed": restored and gate,
-            "gate": gate,
-            "exit": fixed.returncode,
-            "seconds": elapsed,
-            "diagnostic": "E0603",
-            "language": "rust",
-            "file": MUTATION,
-            "oracle": "cargo check -p rheo-cli",
-            "context": "missing pub on a cross-crate function",
-            "action": next(
-                (line.strip() for line in fixed.stdout.splitlines() if line.startswith("action:")),
-                "",
-            ),
-            "unknown": next(
-                (line.strip() for line in fixed.stdout.splitlines() if line.startswith("unknown:")),
-                "",
-            ),
-            "diff": diff,
-        }
-        out = ROOT / "experiments/self-improve/self-repair-structural.jsonl"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("w", encoding="utf-8") as handle:
-            handle.write(json.dumps(row, sort_keys=True) + "\n")
-        print(json.dumps(row, indent=2))
-        return 0
+        row["fixed"] = row["gate"]
+        row["exit"] = fixed.returncode
+        row["action"] = next(
+            (line.strip() for line in fixed.stdout.splitlines() if line.startswith("action:")),
+            "",
+        )
+        row["unknown"] = next(
+            (line.strip() for line in fixed.stdout.splitlines() if line.startswith("unknown:")),
+            "",
+        )
+        row["oracle"] = ORACLE
+        row["language"] = "rust"
+        row["diff"] = run(["git", "diff", "--", case["file"]], worktree).stdout.strip()
+        return row
     finally:
         run(["git", "worktree", "remove", "--force", str(worktree)], ROOT)
+
+
+def main() -> int:
+    if not BINARY.is_file():
+        print(f"missing {BINARY}; build the workspace first", file=sys.stderr)
+        return 2
+    env = os.environ.copy()
+    env["CARGO_TARGET_DIR"] = "/tmp/opencode/rheo-self-target"
+    rows = [repair(case, env) for case in CASES]
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with OUT.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    for row in rows:
+        print(
+            f"{row['case']}: fixed={row['fixed']} verified={row['verified']} "
+            f"minimal={row['minimal']} gate={row['gate']} {row['seconds']}s "
+            f"{row['action']}"
+        )
+    return 0 if all(row["fixed"] for row in rows) else 1
 
 
 if __name__ == "__main__":
