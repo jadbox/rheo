@@ -1,0 +1,16 @@
+[package]
+name = "rheo-repair"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Oracle-backed multi-step repair planner over compiler suggestions."
+
+[[bin]]
+name = "rheo-repair"
+path = "src/main.rs"
+
+[dependencies]
+rheo-reason = { path = "../.." }
+plugin-api = { path = "../plugin-api" }
+plugin-bash = { path = "../plugin-bash" }
+serde_json = "1"

@@ -1,0 +1,286 @@
+//! Stateful repair search: observe, apply, re-observe. No static catalog.
+
+use crate::action::RepairAction;
+use crate::cargo;
+use plugin_api::{apply, EditStep, SandboxPolicy};
+use rheo_reason::canonical::{fnv1a64, GroundAtom};
+use rheo_reason::complex::Tier;
+use rheo_reason::evidence::{observation, Ledger, Observation, RulePack, RuleVerifier, Step};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct Plan {
+    pub steps: Vec<RepairAction>,
+    pub ledger: Ledger,
+}
+
+pub struct Request<'a> {
+    pub root: &'a Path,
+    pub repro: &'a str,
+    pub diagnostics: &'a str,
+    pub sandbox: SandboxPolicy,
+    pub max_depth: usize,
+}
+
+pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
+    let red = run(request)?;
+    if red.status.success() {
+        return Err("reproduction is already green".to_string());
+    }
+    let mut steps = Vec::new();
+    let mut seen = HashSet::new();
+    let Some(green) = visit(request, 0, &mut steps, &mut seen)? else {
+        return Ok(None);
+    };
+    let ledger = ledger(request, &red, &green, &steps)?;
+    Ok(Some(Plan { steps, ledger }))
+}
+
+/// One action only: this is the measured baseline.
+pub fn greedy(request: &Request<'_>) -> Result<bool, String> {
+    let actions = cargo::suggestions(request.root, request.diagnostics, request.sandbox)?;
+    for action in actions {
+        let originals = read_originals(request.root, &action);
+        if apply(request.root, &step(&action)).is_err() {
+            restore(request.root, &originals);
+            continue;
+        }
+        let output = run(request)?;
+        if output.status.success() {
+            return Ok(true);
+        }
+        restore(request.root, &originals);
+    }
+    Ok(false)
+}
+
+fn visit(
+    request: &Request<'_>,
+    depth: usize,
+    steps: &mut Vec<RepairAction>,
+    seen: &mut HashSet<String>,
+) -> Result<Option<std::process::Output>, String> {
+    let actions = cargo::suggestions(request.root, request.diagnostics, request.sandbox)?;
+    for action in actions {
+        if !seen.insert(action.id.clone()) {
+            continue;
+        }
+        let originals = read_originals(request.root, &action);
+        if apply(request.root, &step(&action)).is_err() {
+            restore(request.root, &originals);
+            continue;
+        }
+        let output = run(request)?;
+        if output.status.success() {
+            steps.push(action);
+            return Ok(Some(output));
+        }
+        if depth + 1 < request.max_depth {
+            steps.push(action.clone());
+            if let Some(green) = visit(request, depth + 1, steps, seen)? {
+                return Ok(Some(green));
+            }
+            steps.pop();
+        }
+        restore(request.root, &originals);
+    }
+    Ok(None)
+}
+
+fn step(action: &RepairAction) -> EditStep {
+    EditStep {
+        title: action.diagnostic.clone(),
+        files: action.edits.clone(),
+        basis: None,
+    }
+}
+
+fn run(request: &Request<'_>) -> Result<std::process::Output, String> {
+    plugin_bash::run_sandboxed(request.root, request.root, request.repro, request.sandbox)
+        .map_err(|error| format!("repro: {error}"))
+}
+
+fn read_originals(root: &Path, action: &RepairAction) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    action
+        .edits
+        .iter()
+        .map(|edit| {
+            let path = if edit.path.is_absolute() {
+                edit.path.clone()
+            } else {
+                root.join(&edit.path)
+            };
+            (path.clone(), fs::read(path).ok())
+        })
+        .collect()
+}
+
+fn restore(_root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) {
+    for (path, bytes) in originals {
+        match bytes {
+            Some(bytes) => {
+                if let Some(parent) = path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(path, bytes);
+            }
+            None => {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+
+fn digest_output(output: &std::process::Output) -> String {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&output.status.code().unwrap_or(-1).to_le_bytes());
+    bytes.extend_from_slice(&output.stdout);
+    bytes.push(0);
+    bytes.extend_from_slice(&output.stderr);
+    format!("{:016x}", fnv1a64(&bytes))
+}
+
+fn ledger(
+    request: &Request<'_>,
+    red: &std::process::Output,
+    green: &std::process::Output,
+    steps: &[RepairAction],
+) -> Result<Ledger, String> {
+    let mut observations = vec![
+        Observation {
+            id: "red".to_string(),
+            scheme: "process".to_string(),
+            subject: request.repro.to_string(),
+            span: None,
+            digest: Some(digest_output(red)),
+            tier: Tier::Observed,
+            payload: Some("failed".to_string()),
+        },
+        Observation {
+            id: "green".to_string(),
+            scheme: "process".to_string(),
+            subject: request.repro.to_string(),
+            span: None,
+            digest: Some(digest_output(green)),
+            tier: Tier::Observed,
+            payload: Some("passed".to_string()),
+        },
+    ];
+    let mut proof = vec![Step {
+        rule: "red_failed".to_string(),
+        premises: Vec::new(),
+        conclusion: GroundAtom::new("failed", vec![request.repro.to_string()]),
+        observations: vec!["red".to_string()],
+        payload: None,
+        tier: Tier::Observed,
+    }];
+    for (index, action) in steps.iter().enumerate() {
+        let id = format!("action-{index}");
+        observations.push(Observation {
+            id: id.clone(),
+            scheme: "compiler".to_string(),
+            subject: action.diagnostic.clone(),
+            span: Some(action.span()),
+            digest: Some(action.id.clone()),
+            tier: Tier::Observed,
+            payload: Some(action.source.clone()),
+        });
+        proof.push(Step {
+            rule: "repair_step".to_string(),
+            premises: vec![proof.len() - 1],
+            conclusion: GroundAtom::new("applied", vec![action.id.clone()]),
+            observations: vec![id],
+            payload: None,
+            tier: Tier::Inferred,
+        });
+    }
+    proof.push(Step {
+        rule: "green_passed".to_string(),
+        premises: vec![proof.len() - 1],
+        conclusion: GroundAtom::new("green", vec![request.repro.to_string()]),
+        observations: vec!["green".to_string()],
+        payload: None,
+        tier: Tier::Observed,
+    });
+    let claim = proof.last().expect("green step").conclusion.clone();
+    let ledger = Ledger {
+        claim,
+        root: proof.len() - 1,
+        steps: proof,
+        observations,
+    };
+    pack()?.verify(&ledger)?;
+    Ok(ledger)
+}
+
+fn pack() -> Result<RulePack, String> {
+    let mut pack = RulePack::new();
+    pack.allow_scheme("process");
+    pack.allow_scheme("compiler");
+    pack.add(Red)?;
+    pack.add(RepairStep)?;
+    pack.add(Green)?;
+    Ok(pack)
+}
+
+struct Red;
+
+impl RuleVerifier for Red {
+    fn rule(&self) -> &str {
+        "red_failed"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        let observation = observation(ledger, &step.observations[0])?;
+        if step.conclusion.pred != "failed"
+            || observation.payload.as_deref() != Some("failed")
+            || observation.digest.as_deref().unwrap_or("").is_empty()
+        {
+            return Err("red_failed needs a failed process with a digest".to_string());
+        }
+        Ok(())
+    }
+}
+
+struct RepairStep;
+
+impl RuleVerifier for RepairStep {
+    fn rule(&self) -> &str {
+        "repair_step"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "applied" {
+            return Err("repair_step needs applied(action)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        if observation.scheme != "compiler"
+            || observation.subject.is_empty()
+            || observation.digest.as_deref() != Some(step.conclusion.args[0].as_str())
+        {
+            return Err("repair_step needs a compiler observation matching the action".to_string());
+        }
+        Ok(())
+    }
+}
+
+struct Green;
+
+impl RuleVerifier for Green {
+    fn rule(&self) -> &str {
+        "green_passed"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        let observation = observation(ledger, &step.observations[0])?;
+        if step.conclusion.pred != "green"
+            || observation.payload.as_deref() != Some("passed")
+            || observation.digest.as_deref().unwrap_or("").is_empty()
+        {
+            return Err("green_passed needs a passed process with a digest".to_string());
+        }
+        Ok(())
+    }
+}

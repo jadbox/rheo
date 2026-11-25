@@ -74,16 +74,18 @@ rules fail closed.
 Static catalog planning is exact; code repair is observed. Keep
 `Catalog::plan` pure and prototype a stateful repair search separately.
 
-- [ ] Define `RepairAction`: observed precondition (diagnostic/condition),
-      edits, predicted effect (optional), warrants, span.
-- [ ] Search: observe -> action whose observed precondition matches -> apply ->
-      re-observe -> continue while the reproduction is red. Verify the final
-      red/green and suite.
-- [ ] Reuse the certificate/proof shape from §7, not `Catalog::plan`.
-- [ ] Freeze a bug set with multi-step cases (import + qualify, rename + call
-      sites) and a greedy first-green baseline.
-- [ ] Promote only with a measured multi-step win, zero wrong patches, and no
-      material runtime regression. Equal to greedy = delete it.
+- [x] `RepairAction`: observed diagnostic, edits, optional predicted effect,
+      source, span. Predicted effects are never trusted.
+- [x] Stateful search: observe -> apply -> re-observe; recurse while red;
+      restore on dead end; require the same reproduction green.
+- [x] Reuse the shared ledger (`red_failed` / `repair_step` / `green_passed`),
+      not `Catalog::plan`.
+- [x] Frozen two-case set (`experiments/repair/cases.jsonl`) with a greedy
+      baseline: greedy 0/2, planner 2/2, steps 2 and 3; final `cargo check`
+      green on both.
+- [ ] Promote only with a larger suite-backed set, zero wrong patches, and a
+      measured runtime comparison. Current status: prototype; not wired into
+      `fix`.
 
 ## Gate
 

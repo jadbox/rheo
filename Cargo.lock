@@ -600,6 +600,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-repair"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
+ "plugin-bash",
+ "rheo-reason",
+ "serde_json",
+]
+
+[[package]]
 name = "rheo-riddle"
 version = "0.1.0"
 dependencies = [

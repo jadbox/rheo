@@ -1,0 +1,2 @@
+{"id": "rust-two-imports", "files": {"Cargo.toml": "[package]\nname = \"repair_two\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n", "src/main.rs": "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n}\n"}}
+{"id": "rust-three-imports", "files": {"Cargo.toml": "[package]\nname = \"repair_three\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n", "src/main.rs": "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n    let _: HashSet<String> = HashSet::new();\n}\n"}}
