@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
 """Report a Rust file as shared skeletons plus residual.
 
-A function body, with comments and literals removed and identifiers and numbers
-replaced by placeholders, is a *shape*. Two functions with the same shape are
-instances of one skeleton: they differ only in names, types, and constants, so a
-parameterized merge is mechanical. A function whose shape appears once is
-residual: it cannot be folded without widening the contract.
+A function body is read as a token stream. Normalized (identifiers to `_id`,
+numbers to `_num`, string and char literals to `_str`), it is a *shape*. Two
+functions with one shape are instances of one skeleton; a shape that occurs once
+is residual, which cannot fold without widening the contract.
 
-This is an analysis, not a transform. It proposes; the merge still needs a
-canary and a human gate. It reads tokens, not meaning, so it is a laboratory
-tool, not the reasoner.
+The report also groups trait impls and says *what* differs, because that decides
+the transform:
+
+- identical bodies        -> parameterize or a blanket impl
+- differ only in names    -> the types differ, so a blanket impl or a parameter
+- differ only in literals -> the literal is the contract; keep it explicit, or
+                             table it, but do not "merge" it away
+- differ in structure     -> the scaffolding repeats, the bodies do not; a macro
+                             can remove the repeat, nothing else
+
+This is an analysis, not a transform. It reads tokens, not meaning, so it is a
+laboratory tool, not the reasoner.
 """
 
 from __future__ import annotations
@@ -27,165 +35,242 @@ KEYWORDS = {
     "trait", "true", "type", "unsafe", "use", "where", "while",
 }
 
-BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
-LINE_COMMENT = re.compile(r"//[^\n]*")
-RAW_STRING = re.compile(r'r#*"(\\.|[^"\\])*"#*', re.S)
-STRING = re.compile(r'"(\\.|[^"\\])*"', re.S)
-CHAR = re.compile(r"'(\\.|[^'\\])'", re.S)
-FN = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)")
-IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-NUMBER = re.compile(r"[0-9][0-9A-Za-z_.]*")
-SPACE = re.compile(r"\s+")
+Token = tuple[str, str]  # (kind, text): id, num, str, punct
 
 
-def strip_text(text: str) -> str:
-    """Remove comments and literal contents, keeping structure."""
-    text = BLOCK_COMMENT.sub(" ", text)
-    text = LINE_COMMENT.sub(" ", text)
-    text = RAW_STRING.sub("_str", text)
-    text = STRING.sub("_str", text)
-    text = CHAR.sub("_str", text)
-    return text
-
-
-def body(text: str, open_at: int) -> int | None:
-    """Index just past the brace matching the `{` at `open_at`."""
-    depth = 0
-    for index in range(open_at, len(text)):
-        if text[index] == "{":
-            depth += 1
-        elif text[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return index + 1
-    return None
-
-
-def functions(text: str) -> list[tuple[str, str]]:
-    """(name, body) for every `fn` whose braces balance."""
-    text = strip_text(text)
-    found = []
-    for match in FN.finditer(text):
-        opening = text.find("{", match.end())
-        if opening < 0:
-            continue
-        end = body(text, opening)
-        if end is None:
-            continue
-        found.append((match.group(1), text[opening + 1 : end - 1]))
-    return found
-
-
-def shape(body_text: str) -> str:
-    tokens = []
-    for raw in IDENT.findall(body_text):
-        tokens.append(raw if raw in KEYWORDS else "_id")
-    # Replace identifiers in place so operators and punctuation keep their order.
-    normalized = IDENT.sub(lambda m: m.group(0) if m.group(0) in KEYWORDS else "_id", body_text)
-    normalized = NUMBER.sub("_num", normalized)
-    normalized = SPACE.sub(" ", normalized).strip()
-    # A quick sanity check that normalization did not invent structure.
-    assert len(tokens) <= len(normalized), "normalization lost identifiers"
-    return normalized
-
-
-def literals(body_text: str) -> list[str]:
-    """The concrete tokens a skeleton would have to parameterize."""
-    return [token for token in IDENT.findall(body_text) if token not in KEYWORDS] + NUMBER.findall(
-        body_text
-    )
-
-
-IMPL = re.compile(r"\bimpl\b")
-
-
-def impls(text: str) -> list[tuple[str | None, str, str]]:
-    """`(trait, type, body)` for every impl block. Inherent impls have no trait."""
-    stripped = strip_text(text)
-    out = []
-    for match in IMPL.finditer(stripped):
-        opening = stripped.find("{", match.end())
-        if opening < 0:
-            continue
-        header = stripped[match.end() : opening].strip()
-        closing = body(stripped, opening)
-        if closing is None:
-            continue
-        trait, type_name = None, header
-        if " for " in header:
-            left, right = header.split(" for ", 1)
-            trait = re.sub(r"^<[^>]*>\s*", "", left).strip() or None
-            type_name = right.split(" where ")[0].strip()
-        out.append((trait, type_name, stripped[opening + 1 : closing - 1]))
+def tokens(text: str) -> list[Token]:
+    """A Rust-ish token stream: comments dropped, literals kept whole."""
+    out: list[Token] = []
+    index = 0
+    size = len(text)
+    while index < size:
+        char = text[index]
+        if char.isspace():
+            index += 1
+        elif text.startswith("//", index):
+            end = text.find("\n", index)
+            index = size if end < 0 else end
+        elif text.startswith("/*", index):
+            depth = 1
+            end = index + 2
+            while end < size and depth:
+                if text.startswith("/*", end):
+                    depth += 1
+                    end += 2
+                elif text.startswith("*/", end):
+                    depth -= 1
+                    end += 2
+                else:
+                    end += 1
+            index = end
+        elif char == '"':
+            end = index + 1
+            while end < size:
+                if text[end] == "\\":
+                    end += 2
+                elif text[end] == '"':
+                    end += 1
+                    break
+                else:
+                    end += 1
+            out.append(("str", text[index:end]))
+            index = end
+        elif char == "r" and index + 1 < size and text[index + 1] in '#"':
+            end = index + 1
+            hashes = 0
+            while end < size and text[end] == "#":
+                hashes += 1
+                end += 1
+            if end < size and text[end] == '"':
+                close = '"' + "#" * hashes
+                found = text.find(close, end + 1)
+                end = size if found < 0 else found + len(close)
+                out.append(("str", text[index:end]))
+                index = end
+            else:
+                out.append(("id", "r"))
+                index += 1
+        elif char == "'":
+            # A char literal closes within four characters; otherwise a lifetime.
+            if index + 2 < size and text[index + 1] != "\\" and text[index + 2] == "'":
+                out.append(("str", text[index : index + 3]))
+                index += 3
+            elif index + 3 < size and text[index + 1] == "\\" and text[index + 3] == "'":
+                out.append(("str", text[index : index + 4]))
+                index += 4
+            else:
+                end = index + 1
+                while end < size and (text[end].isalnum() or text[end] == "_"):
+                    end += 1
+                out.append(("id", text[index:end]))
+                index = end
+        elif char.isalpha() or char == "_":
+            end = index + 1
+            while end < size and (text[end].isalnum() or text[end] == "_"):
+                end += 1
+            out.append(("id", text[index:end]))
+            index = end
+        elif char.isdigit():
+            end = index + 1
+            while end < size and (text[end].isalnum() or text[end] in "._"):
+                end += 1
+            out.append(("num", text[index:end]))
+            index = end
+        else:
+            out.append(("punct", char))
+            index += 1
     return out
 
 
-def impl_groups(text: str) -> list[tuple[str, list[tuple[str, dict[str, str]]]]]:
-    """Trait -> [(type, {method: shape})] for traits implemented twice or more."""
-    grouped: dict[str, list[tuple[str, dict[str, str]]]] = collections.defaultdict(list)
-    for trait, type_name, body_text in impls(text):
+def body(toks: list[Token], open_at: int) -> int | None:
+    depth = 0
+    for index in range(open_at, len(toks)):
+        if toks[index] == ("punct", "{"):
+            depth += 1
+        elif toks[index] == ("punct", "}"):
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def functions(toks: list[Token]) -> list[tuple[str, list[Token]]]:
+    found = []
+    index = 0
+    while index + 1 < len(toks):
+        if toks[index] == ("id", "fn") and toks[index + 1][0] == "id":
+            opening = index + 2
+            while opening < len(toks) and toks[opening] not in (
+                ("punct", "{"),
+                ("punct", ";"),
+            ):
+                opening += 1
+            if opening >= len(toks):
+                break
+            if toks[opening] == ("punct", ";"):
+                # A trait declaration has no body; do not borrow the next block.
+                index = opening + 1
+                continue
+            closing = body(toks, opening)
+            if closing is None:
+                break
+            found.append((toks[index + 1][1], toks[opening + 1 : closing]))
+            index = closing + 1
+        else:
+            index += 1
+    return found
+
+
+def shape(toks: list[Token]) -> str:
+    return " ".join(
+        "_id"
+        if kind == "id" and value not in KEYWORDS
+        else "_num"
+        if kind == "num"
+        else "_str"
+        if kind == "str"
+        else value
+        for kind, value in toks
+    )
+
+
+def identifiers(toks: list[Token]) -> list[str]:
+    return [value for kind, value in toks if kind == "id" and value not in KEYWORDS]
+
+
+def literals(toks: list[Token]) -> list[str]:
+    return [value for kind, value in toks if kind in ("num", "str")]
+
+
+def impls(toks: list[Token]) -> list[tuple[str | None, str, list[Token]]]:
+    """`(trait, type, body)` for every impl block. Inherent impls have no trait."""
+    out = []
+    index = 0
+    while index < len(toks):
+        if toks[index] != ("id", "impl"):
+            index += 1
+            continue
+        opening = index + 1
+        while opening < len(toks) and toks[opening] != ("punct", "{"):
+            opening += 1
+        closing = body(toks, opening) if opening < len(toks) else None
+        if closing is None:
+            break
+        header = [value for _, value in toks[index + 1 : opening]]
+        trait, type_name = None, " ".join(header)
+        if "for" in header:
+            at = header.index("for")
+            trait = " ".join(header[:at]).strip() or None
+            type_name = " ".join(header[at + 1 :]).split(" where ")[0].strip()
+        out.append((trait, type_name, toks[opening + 1 : closing]))
+        index = closing + 1
+    return out
+
+
+def impl_groups(toks: list[Token]) -> list[tuple[str, list[tuple[str, dict[str, list[Token]]]]]]:
+    grouped: dict[str, list[tuple[str, dict[str, list[Token]]]]] = collections.defaultdict(list)
+    for trait, type_name, block in impls(toks):
         if trait is None:
             continue
-        grouped[trait].append((type_name, dict(functions(body_text))))
+        grouped[trait].append((type_name, dict(functions(block))))
     return sorted(
         ((trait, items) for trait, items in grouped.items() if len(items) >= 2),
         key=lambda item: -len(item[1]),
     )
 
 
-def verdict(items: list[tuple[str, dict[str, str]]]) -> str:
+def verdict(items: list[tuple[str, dict[str, list[Token]]]]) -> str:
     sets = [frozenset(methods) for _, methods in items]
     shared = sets[0].intersection(*sets[1:]) if sets else frozenset()
-    same_set = all(item == sets[0] for item in sets)
-    if not same_set:
+    if any(item != sets[0] for item in sets):
         names = ", ".join(sorted(shared)) or "none"
         return f"partial overlap: {names}"
-    identical = all(
-        shape(items[0][1][name]) == shape(methods[name])
-        for _, methods in items[1:]
-        for name in shared
-    )
-    if identical:
-        return "same scaffolding and bodies: parameterize or a blanket impl"
-    return "shared scaffolding, bodies differ: a macro can remove the repetition"
-
-
-IDENTICAL = """trait Shape { fn area(&self) -> f64; }
-struct A(f64);
-impl Shape for A { fn area(&self) -> f64 { self.0 * self.0 } }
-struct B(f64);
-impl Shape for B { fn area(&self) -> f64 { self.0 * self.0 } }
-"""
-
-DIFFERENT = """trait Named { fn name(&self) -> &'static str; fn size(&self) -> usize; }
-struct A;
-impl Named for A { fn name(&self) -> &'static str { "a" } fn size(&self) -> usize { 1 } }
-struct B(usize);
-impl Named for B { fn name(&self) -> &'static str { "b" } fn size(&self) -> usize { self.0 } }
-"""
-
-UNIQUE = """pub fn a(x: i32) -> i32 { x * 2 }
-pub fn b(x: i32) -> i32 { x + 3 }
-pub fn c() -> i32 { 7 }
-"""
+    structure = names = literals_changed = False
+    base = items[0][1]
+    for _, methods in items[1:]:
+        for name in shared:
+            here, there = base[name], methods[name]
+            if shape(here) != shape(there):
+                structure = True
+                continue
+            if identifiers(here) != identifiers(there):
+                names = True
+            if literals(here) != literals(there):
+                literals_changed = True
+    if structure:
+        return "shared scaffolding, bodies differ: a macro can remove the repetition"
+    if names and literals_changed:
+        return "differs in names and literals: parameterize only if the types unify"
+    if names:
+        return "differs only in names: a blanket impl or a parameter"
+    if literals_changed:
+        return "differs only in literals: the literal is the contract; keep it explicit or table it"
+    return "identical bodies: parameterize or a blanket impl"
 
 
 def selftest() -> int:
-    """The three verdicts must be distinguishable on known input."""
-    def verdicts(text: str) -> list[str]:
-        return [verdict(items) for _, items in impl_groups(text)]
-
-    found = []
-    found.extend(verdicts(IDENTICAL))
-    found.extend(verdicts(DIFFERENT))
-    shapes = collections.Counter(shape(body_text) for _, body_text in functions(strip_text(UNIQUE)))
-    residual = sum(1 for count in shapes.values() if count == 1)
-    print("impl verdicts:", found)
+    cases = {
+        "identical": "trait T { fn area(&self) -> f64; }\nstruct A(f64);\nimpl T for A { fn area(&self) -> f64 { self.0 * self.0 } }\nstruct B(f64);\nimpl T for B { fn area(&self) -> f64 { self.0 * self.0 } }\n",
+        "literal": 'trait N { fn name(&self) -> &\'static str; }\nstruct A;\nimpl N for A { fn name(&self) -> &\'static str { "a" } }\nstruct B;\nimpl N for B { fn name(&self) -> &\'static str { "b" } }\n',
+        "structure": "trait S { fn size(&self) -> usize; }\nstruct A;\nimpl S for A { fn size(&self) -> usize { 1 } }\nstruct B(usize);\nimpl S for B { fn size(&self) -> usize { self.0 } }\n",
+    }
+    found = {}
+    for name, text in cases.items():
+        groups = impl_groups(tokens(text))
+        found[name] = verdict(groups[0][1]) if groups else "none"
+    residual = sum(
+        1
+        for count in collections.Counter(
+            shape(body_tokens) for _, body_tokens in functions(tokens("fn a(x: i32) -> i32 { x * 2 }\nfn b(x: i32) -> i32 { x + 3 }\nfn c() -> i32 { 7 }\n"))
+        ).values()
+        if count == 1
+    )
+    print("verdicts:", found)
     print("residual functions:", residual)
     ok = (
-        len(found) == 2
-        and "parameterize" in found[0]
-        and "macro" in found[1]
+        "identical bodies" in found["identical"]
+        and "differs only in literals" in found["literal"]
+        and "macro can remove" in found["structure"]
         and residual == 3
     )
     return 0 if ok else 1
@@ -202,31 +287,28 @@ def main() -> int:
     if not args.files:
         parser.error("no files given")
     total = 0
-    groups: dict[str, list[tuple[str, pathlib.Path, str]]] = collections.defaultdict(list)
+    groups: dict[str, list[tuple[str, pathlib.Path]]] = collections.defaultdict(list)
     residual: list[tuple[str, pathlib.Path]] = []
     for path in args.files:
         text = path.read_text(encoding="utf-8", errors="replace")
-        for name, body_text in functions(text):
+        for name, body_tokens in functions(tokens(text)):
             total += 1
-            key = shape(body_text)
-            groups[key].append((name, path, body_text))
+            groups[shape(body_tokens)].append((name, path))
     skeletons = {key: items for key, items in groups.items() if len(items) >= args.min}
     for key, items in groups.items():
         if len(items) < args.min:
-            residual.extend((name, path) for name, path, _ in items)
+            residual.extend(items)
     print(f"{total} functions: {len(skeletons)} skeletons, {len(residual)} residual")
     for key, items in sorted(skeletons.items(), key=lambda kv: -len(kv[1])):
-        names = ", ".join(f"{path.name}:{name}" for name, path, _ in items)
+        names = ", ".join(f"{path.name}:{name}" for name, path in items)
         print(f"\n  skeleton x{len(items)}: {names}")
         print(f"    shape: {key[:120]}")
-        for name, path, body_text in items:
-            print(f"    {path.name}:{name} differs in: {', '.join(literals(body_text)[:6])}")
     if residual:
         print("\n  residual:", ", ".join(f"{path.name}:{name}" for name, path in residual[:20]))
     reported = 0
     for path in args.files:
         text = path.read_text(encoding="utf-8", errors="replace")
-        for trait, items in impl_groups(text):
+        for trait, items in impl_groups(tokens(text)):
             reported += 1
             types = ", ".join(type_name for type_name, _ in items)
             methods = ", ".join(sorted(items[0][1]))

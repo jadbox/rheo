@@ -410,14 +410,20 @@ order, each with a falsifier and a stop condition.
       groups by shape. Measured on real code: `consistency.rs` 0 skeletons / 23,
       `rheo-llm.rs` 0 / 33, `plugin-lsp/lib.rs` 3 groups / 65 — and all three are
       trait-impl boilerplate or one-line accessors.
-- [x] Boilerplate report: `code-shape.py` also groups trait impls (`impl Trait
-      for Type`) and classifies each group. Whole workspace: **2522 functions,
-      114 skeletons, 2118 residual**; 18 trait groups, **14 macro candidates**
-      (shared scaffolding, bodies differ) and **2 parameterize candidates**
-      (identical bodies: `Display` for `SoftAssertion`/`SoftFact`, `Plugin::name`
-      for `MathLpPlugin`/`TestNormPlugin`). The repetition is scaffolding, not
-      logic: `Plugin x6`, `RuleVerifier x5`, `StepKind x2`. `--selftest` covers
-      all three verdicts.
+- [x] Boilerplate report: `code-shape.py` reads a token stream (comments
+      dropped, literals kept whole), groups trait impls, and says *what* differs:
+      identical, names only, literals only, or structure. Whole workspace:
+      **2849 functions, 135 skeletons, 2403 residual**; 16 macro candidates,
+      1 literal-only, 1 names-and-literals, 2 partial overlaps.
+- [x] The two former "parameterize" candidates are refused by inspection:
+      `Display` for `SoftAssertion`/`SoftFact` differ in field names
+      (`subject/predicate` vs `term/expansion`, no common trait), and
+      `Plugin::name` differs in its identity literal. Neither merges; the earlier
+      "parameterize" verdict was the shape normalizer erasing meaning. The
+      report now says so.
+- [x] No refactor is warranted: the 16 macro candidates share only a literal
+      accessor (`rule()`/`name()`), where a macro trades explicit impls for
+      indirection at this scale. The report's value is the verdict, not a patch.
 - [ ] Merge transform: the measurement confirms it would fire on trait-impl
       scaffolding, where a bare parameterized merge is wrong; a macro or blanket
       impl is the correct shape. Not built.
