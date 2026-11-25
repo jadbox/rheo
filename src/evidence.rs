@@ -1,0 +1,211 @@
+//! One evidence ledger and one proof checker.
+//!
+//! A ledger is a claim, a topological list of rule steps, and the observations
+//! those steps cite. There is no application kind: the claim predicate and the
+//! rule names say what the proof means. Observations are open source
+//! descriptors; a rule pack supplies the semantics and fails closed on an
+//! unknown rule.
+
+use crate::canonical::GroundAtom;
+use crate::complex::Tier;
+use crate::syntax::Span;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// An external fact cited by a proof: a gloss, frame, code action, diagnostic,
+/// process result, or anything else a rule pack knows how to resolve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observation {
+    pub id: String,
+    /// Open source scheme, e.g. `process`, `oewn`, `verbnet`, `lsp`.
+    pub scheme: String,
+    pub subject: String,
+    pub span: Option<Span>,
+    pub digest: Option<String>,
+    pub tier: Tier,
+    /// Opaque to the core; the source scheme decides the encoding.
+    pub payload: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub rule: String,
+    pub premises: Vec<usize>,
+    pub conclusion: GroundAtom,
+    pub observations: Vec<String>,
+    pub payload: Option<String>,
+    pub tier: Tier,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ledger {
+    pub claim: GroundAtom,
+    pub root: usize,
+    pub steps: Vec<Step>,
+    pub observations: Vec<Observation>,
+}
+
+/// A rule verifier supplied by a domain pack. The core never branches on the
+/// application; it dispatches on the rule name and fails closed if absent.
+pub trait RuleVerifier: Send + Sync {
+    fn rule(&self) -> &str;
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String>;
+}
+
+#[derive(Default)]
+pub struct RulePack {
+    rules: BTreeMap<String, Box<dyn RuleVerifier>>,
+}
+
+impl RulePack {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add(&mut self, verifier: impl RuleVerifier + 'static) -> Result<(), String> {
+        let rule = verifier.rule().to_string();
+        if self
+            .rules
+            .insert(rule.clone(), Box::new(verifier))
+            .is_some()
+        {
+            return Err(format!("duplicate rule `{rule}`"));
+        }
+        Ok(())
+    }
+
+    pub fn verify(&self, ledger: &Ledger) -> Result<(), String> {
+        if ledger.steps.is_empty() {
+            return Err("empty ledger".to_string());
+        }
+        if ledger.root >= ledger.steps.len() {
+            return Err(format!("root {} is out of range", ledger.root));
+        }
+        if ledger.steps[ledger.root].conclusion != ledger.claim {
+            return Err(format!(
+                "root conclusion `{}` does not match claim `{}`",
+                ledger.steps[ledger.root].conclusion.key(),
+                ledger.claim.key()
+            ));
+        }
+
+        let mut observations = BTreeSet::new();
+        for observation in &ledger.observations {
+            if !observations.insert(observation.id.as_str()) {
+                return Err(format!("duplicate observation `{}`", observation.id));
+            }
+        }
+
+        for (index, step) in ledger.steps.iter().enumerate() {
+            for premise in &step.premises {
+                if *premise >= index {
+                    return Err(format!(
+                        "step {index} `{}` has a non-earlier premise {premise}",
+                        step.rule
+                    ));
+                }
+            }
+            for observation in &step.observations {
+                if !observations.contains(observation.as_str()) {
+                    return Err(format!(
+                        "step {index} cites missing observation `{observation}`"
+                    ));
+                }
+            }
+            let Some(verifier) = self.rules.get(&step.rule) else {
+                return Err(format!("unknown rule `{}`", step.rule));
+            };
+            verifier
+                .verify(step, ledger)
+                .map_err(|error| format!("step {index} `{}`: {error}", step.rule))?;
+        }
+        Ok(())
+    }
+}
+
+/// A small helper used by rule packs.
+pub fn observation<'a>(ledger: &'a Ledger, id: &str) -> Result<&'a Observation, String> {
+    ledger
+        .observations
+        .iter()
+        .find(|observation| observation.id == id)
+        .ok_or_else(|| format!("missing observation `{id}`"))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    struct FactRule;
+
+    impl RuleVerifier for FactRule {
+        fn rule(&self) -> &str {
+            "fact"
+        }
+
+        fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+            if step.conclusion.pred != "fact" {
+                return Err("fact rule needs a fact conclusion".to_string());
+            }
+            observation(ledger, &step.observations[0])?;
+            Ok(())
+        }
+    }
+
+    fn ledger() -> Ledger {
+        let observation = Observation {
+            id: "o1".to_string(),
+            scheme: "test".to_string(),
+            subject: "source".to_string(),
+            span: Some(Span::new("test:1")),
+            digest: Some("abc".to_string()),
+            tier: Tier::Observed,
+            payload: None,
+        };
+        let step = Step {
+            rule: "fact".to_string(),
+            premises: Vec::new(),
+            conclusion: GroundAtom::new("fact", vec!["a".to_string()]),
+            observations: vec!["o1".to_string()],
+            payload: None,
+            tier: Tier::Inferred,
+        };
+        Ledger {
+            claim: step.conclusion.clone(),
+            root: 0,
+            steps: vec![step],
+            observations: vec![observation],
+        }
+    }
+
+    #[test]
+    fn a_valid_ledger_passes() {
+        let mut pack = RulePack::new();
+        pack.add(FactRule).expect("rule");
+        pack.verify(&ledger()).expect("ledger");
+    }
+
+    #[test]
+    fn a_tampered_claim_fails() {
+        let mut pack = RulePack::new();
+        pack.add(FactRule).expect("rule");
+        let mut ledger = ledger();
+        ledger.claim = GroundAtom::new("fact", vec!["b".to_string()]);
+        assert!(pack.verify(&ledger).is_err());
+    }
+
+    #[test]
+    fn an_unknown_rule_fails() {
+        let mut ledger = ledger();
+        ledger.steps[0].rule = "other".to_string();
+        assert!(RulePack::new().verify(&ledger).is_err());
+    }
+
+    #[test]
+    fn a_missing_observation_fails() {
+        let mut pack = RulePack::new();
+        pack.add(FactRule).expect("rule");
+        let mut ledger = ledger();
+        ledger.observations.clear();
+        assert!(pack.verify(&ledger).is_err());
+    }
+}

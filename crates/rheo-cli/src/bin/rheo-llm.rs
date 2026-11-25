@@ -32,6 +32,8 @@ mod plugin_host;
 mod plugins;
 #[path = "rheo-llm/repair.rs"]
 mod repair;
+#[path = "rheo-llm/repair_ledger.rs"]
+mod repair_ledger;
 
 #[path = "rheo-llm/sarif.rs"]
 mod sarif;

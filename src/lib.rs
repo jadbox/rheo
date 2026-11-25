@@ -19,6 +19,7 @@ pub mod compaction;
 pub mod complex;
 pub mod context;
 pub mod error;
+pub mod evidence;
 pub mod fold;
 mod join;
 pub mod json;
@@ -45,6 +46,7 @@ pub use canonical::{GroundAtom, fnv1a64, ground};
 pub use compaction::CanonicalRule;
 pub use complex::{Complex, Contradiction, FactSupport, Tier};
 pub use error::EngineError;
+pub use evidence::{Ledger, Observation, RulePack, RuleVerifier, Step};
 pub use proof::{NodeId, ProofGraph, ProofNode, Support};
 pub use reason::{
     Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,

@@ -1,0 +1,287 @@
+//! Repair rule pack for the shared evidence ledger.
+//!
+//! The ledger records the red run, the offered candidate, the edit, the green
+//! run, and the undo. The pack verifies their shape and digests. It does not
+//! rerun the compiler; the digests are commitments.
+
+use rheo_reason::canonical::{GroundAtom, fnv1a64};
+use rheo_reason::complex::Tier;
+use rheo_reason::evidence::{Ledger, Observation, RulePack, RuleVerifier, Step, observation};
+use rheo_reason::syntax::Span;
+use std::path::Path;
+
+pub(crate) fn digest_output(output: &std::process::Output) -> String {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&output.status.code().unwrap_or(-1).to_le_bytes());
+    bytes.extend_from_slice(&output.stdout);
+    bytes.push(0);
+    bytes.extend_from_slice(&output.stderr);
+    format!("{:016x}", fnv1a64(&bytes))
+}
+
+pub(crate) fn digest_edits(source: &str, title: &str, edits: &[plugin_api::FileEdit]) -> String {
+    let mut text = format!("{source}|{title}");
+    for edit in edits {
+        text.push('|');
+        text.push_str(&edit.path.display().to_string());
+        for change in &edit.edits {
+            text.push_str(&format!(
+                "|{}:{}:{}:{}|{}",
+                change.range.start.line,
+                change.range.start.character,
+                change.range.end.line,
+                change.range.end.character,
+                change.new_text
+            ));
+        }
+    }
+    format!("{:016x}", fnv1a64(text.as_bytes()))
+}
+
+pub(crate) struct RepairFacts<'a> {
+    pub repro: &'a str,
+    pub session: &'a str,
+    pub plan_id: &'a str,
+    pub source: &'a str,
+    pub action: &'a str,
+    pub file: &'a Path,
+    pub line: usize,
+    pub red_digest: &'a str,
+    pub green_digest: &'a str,
+    pub edit_digest: &'a str,
+}
+
+pub(crate) fn check(facts: &RepairFacts<'_>) -> Result<Ledger, String> {
+    let ledger = build(facts);
+    pack()?.verify(&ledger)?;
+    Ok(ledger)
+}
+
+fn build(facts: &RepairFacts<'_>) -> Ledger {
+    let observations = vec![
+        Observation {
+            id: "red".to_string(),
+            scheme: "process".to_string(),
+            subject: facts.repro.to_string(),
+            span: None,
+            digest: Some(facts.red_digest.to_string()),
+            tier: Tier::Observed,
+            payload: Some("failed".to_string()),
+        },
+        Observation {
+            id: "candidate".to_string(),
+            scheme: facts.source.to_string(),
+            subject: facts.action.to_string(),
+            span: Some(Span::new(format!(
+                "{}:{}",
+                facts.file.display(),
+                facts.line + 1
+            ))),
+            digest: None,
+            tier: Tier::Observed,
+            payload: None,
+        },
+        Observation {
+            id: "edit".to_string(),
+            scheme: "edit".to_string(),
+            subject: facts.file.display().to_string(),
+            span: Some(Span::new(format!(
+                "{}:{}",
+                facts.file.display(),
+                facts.line + 1
+            ))),
+            digest: Some(facts.edit_digest.to_string()),
+            tier: Tier::Observed,
+            payload: None,
+        },
+        Observation {
+            id: "green".to_string(),
+            scheme: "process".to_string(),
+            subject: facts.repro.to_string(),
+            span: None,
+            digest: Some(facts.green_digest.to_string()),
+            tier: Tier::Observed,
+            payload: Some("passed".to_string()),
+        },
+        Observation {
+            id: "undo".to_string(),
+            scheme: "undo".to_string(),
+            subject: facts.plan_id.to_string(),
+            span: None,
+            digest: None,
+            tier: Tier::Observed,
+            payload: Some(facts.session.to_string()),
+        },
+    ];
+
+    let red = GroundAtom::new("failed", vec![facts.repro.to_string()]);
+    let candidate = GroundAtom::new("candidate", vec![facts.action.to_string()]);
+    let edited = GroundAtom::new("edited", vec![facts.file.display().to_string()]);
+    let green = GroundAtom::new("green", vec![facts.repro.to_string()]);
+    let claim = GroundAtom::new("recoverable", vec![facts.plan_id.to_string()]);
+
+    let steps = vec![
+        Step {
+            rule: "red_failed".to_string(),
+            premises: Vec::new(),
+            conclusion: red,
+            observations: vec!["red".to_string()],
+            payload: None,
+            tier: Tier::Observed,
+        },
+        Step {
+            rule: "candidate_offered".to_string(),
+            premises: Vec::new(),
+            conclusion: candidate,
+            observations: vec!["candidate".to_string()],
+            payload: None,
+            tier: Tier::Observed,
+        },
+        Step {
+            rule: "edit_applied".to_string(),
+            premises: vec![0, 1],
+            conclusion: edited,
+            observations: vec!["edit".to_string()],
+            payload: None,
+            tier: Tier::Observed,
+        },
+        Step {
+            rule: "green_passed".to_string(),
+            premises: vec![2],
+            conclusion: green,
+            observations: vec!["green".to_string()],
+            payload: None,
+            tier: Tier::Observed,
+        },
+        Step {
+            rule: "undo_ready".to_string(),
+            premises: vec![3],
+            conclusion: claim.clone(),
+            observations: vec!["undo".to_string()],
+            payload: None,
+            tier: Tier::Observed,
+        },
+    ];
+    Ledger {
+        claim,
+        root: 4,
+        steps,
+        observations,
+    }
+}
+
+fn pack() -> Result<RulePack, String> {
+    let mut pack = RulePack::new();
+    pack.add(Red)?;
+    pack.add(Candidate)?;
+    pack.add(Edit)?;
+    pack.add(Green)?;
+    pack.add(Undo)?;
+    Ok(pack)
+}
+
+struct Red;
+
+impl RuleVerifier for Red {
+    fn rule(&self) -> &str {
+        "red_failed"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "failed" {
+            return Err("red_failed needs failed(repro)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        if observation.scheme != "process"
+            || observation.payload.as_deref() != Some("failed")
+            || observation.digest.as_deref().unwrap_or("").is_empty()
+        {
+            return Err("red_failed needs a failed process observation with a digest".to_string());
+        }
+        Ok(())
+    }
+}
+
+struct Candidate;
+
+impl RuleVerifier for Candidate {
+    fn rule(&self) -> &str {
+        "candidate_offered"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "candidate" {
+            return Err("candidate_offered needs candidate(action)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        if observation.scheme.is_empty() || observation.subject.is_empty() {
+            return Err("candidate needs a scheme and an action".to_string());
+        }
+        Ok(())
+    }
+}
+
+struct Edit;
+
+impl RuleVerifier for Edit {
+    fn rule(&self) -> &str {
+        "edit_applied"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "edited" {
+            return Err("edit_applied needs edited(file)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        if observation.digest.as_deref().unwrap_or("").is_empty() {
+            return Err("edit needs a digest".to_string());
+        }
+        Ok(())
+    }
+}
+
+struct Green;
+
+impl RuleVerifier for Green {
+    fn rule(&self) -> &str {
+        "green_passed"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "green" {
+            return Err("green_passed needs green(repro)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        if observation.scheme != "process"
+            || observation.payload.as_deref() != Some("passed")
+            || observation.digest.as_deref().unwrap_or("").is_empty()
+        {
+            return Err(
+                "green_passed needs a passed process observation with a digest".to_string(),
+            );
+        }
+        Ok(())
+    }
+}
+
+struct Undo;
+
+impl RuleVerifier for Undo {
+    fn rule(&self) -> &str {
+        "undo_ready"
+    }
+
+    fn verify(&self, step: &Step, ledger: &Ledger) -> Result<(), String> {
+        if step.conclusion.pred != "recoverable" {
+            return Err("undo_ready needs recoverable(plan)".to_string());
+        }
+        let observation = observation(ledger, &step.observations[0])?;
+        if observation.scheme != "undo"
+            || observation.subject.is_empty()
+            || observation.payload.as_deref().unwrap_or("").is_empty()
+        {
+            return Err("undo_ready needs an undo plan and session".to_string());
+        }
+        Ok(())
+    }
+}

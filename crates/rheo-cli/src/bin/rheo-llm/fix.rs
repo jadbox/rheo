@@ -48,8 +48,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     let first_output = output_text(&first);
 
     if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
-        print_repair_success(&request, &root, &session, &success);
-        return Ok(ExitCode::SUCCESS);
+        return finish_repair(&request, &root, &session, &success, &first);
     }
 
     let red_stdout = String::from_utf8_lossy(&first.stdout);
@@ -57,8 +56,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(log) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
         && let Some(success) = try_sarif(&root, &request, &session, &log)?
     {
-        print_repair_success(&request, &root, &session, &success);
-        return Ok(ExitCode::SUCCESS);
+        return finish_repair(&request, &root, &session, &success, &first);
     }
 
     let Some(patch) = find_parse_form(&root)? else {
@@ -111,8 +109,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         &edits,
         1,
     )? {
-        print_repair_success(&request, &root, &session, &success);
-        return Ok(ExitCode::SUCCESS);
+        return finish_repair(&request, &root, &session, &success, &first);
     }
 
     if request.json {
@@ -142,6 +139,30 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::from(1))
 }
 
+fn finish_repair(
+    request: &Request,
+    root: &Path,
+    session: &str,
+    success: &RepairSuccess,
+    red: &std::process::Output,
+) -> Result<ExitCode, String> {
+    let red_digest = crate::repair_ledger::digest_output(red);
+    crate::repair_ledger::check(&crate::repair_ledger::RepairFacts {
+        repro: &request.repro,
+        session,
+        plan_id: &success.plan_id,
+        source: &success.source,
+        action: &success.action,
+        file: &success.file,
+        line: success.line,
+        red_digest: &red_digest,
+        green_digest: &success.green_digest,
+        edit_digest: &success.edit_digest,
+    })?;
+    print_repair_success(request, root, session, success);
+    Ok(ExitCode::SUCCESS)
+}
+
 struct RepairSuccess {
     plan_id: String,
     source: String,
@@ -149,6 +170,8 @@ struct RepairSuccess {
     attempts: usize,
     file: PathBuf,
     line: usize,
+    green_digest: String,
+    edit_digest: String,
 }
 
 fn print_repair_success(request: &Request, root: &Path, session: &str, success: &RepairSuccess) {
@@ -166,6 +189,10 @@ fn print_repair_success(request: &Request, root: &Path, session: &str, success: 
                 ("line", Json::number(success.line + 1)),
                 ("attempts", Json::number(success.attempts)),
                 ("verified", Json::bool(true)),
+                (
+                    "ledger",
+                    Json::string(format!("recoverable({})", success.plan_id))
+                ),
             ])
             .render()
         );
@@ -175,6 +202,7 @@ fn print_repair_success(request: &Request, root: &Path, session: &str, success: 
         println!("action: {}", success.action);
         println!("patch: {}:{}", success.file.display(), success.line + 1);
         println!("plan: {} (session {session})", success.plan_id);
+        println!("ledger: recoverable({})", success.plan_id);
         println!("repro: {} (passes after)", request.repro);
         println!(
             "undo: rheo-llm undo --session {session} --root {}",
@@ -302,6 +330,7 @@ fn try_candidate(
         &paths.iter().cloned().collect::<Vec<_>>(),
         false,
     )?;
+    let edit_digest = crate::repair_ledger::digest_edits(source, title, edits);
     let step = plugin_api::EditStep {
         title: title.to_string(),
         files: edits.to_vec(),
@@ -319,6 +348,7 @@ fn try_candidate(
         return Ok(None);
     }
     backup.finish(root)?;
+    let green_digest = crate::repair_ledger::digest_output(&output);
     let first = edits.first();
     Ok(Some(RepairSuccess {
         plan_id,
@@ -330,6 +360,8 @@ fn try_candidate(
             .and_then(|edit| edit.edits.first())
             .map(|edit| edit.range.start.line as usize)
             .unwrap_or(0),
+        green_digest,
+        edit_digest,
     }))
 }
 

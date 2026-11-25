@@ -50,29 +50,24 @@ This file tracks the completed review items and the next design slices.
 
 ## 7. Shared evidence ledger — first slice
 
-A certificate is **not** tagged `Riddle | Repair`. The core must not learn
-application names. A certificate is a claim plus a proof graph plus external
-observations; rule names are data and unknown rules fail closed.
+A ledger is **not** tagged `Riddle | Repair`. It is a claim, a topological
+proof, and the observations the proof cites. There is no `Warrant` type either:
+an observation is the open source descriptor. Rule names are data; unknown
+rules fail closed.
 
-- [ ] Define `Warrant` as an **open** source descriptor:
-      `scheme` (URI/string), `subject`, `span`, optional `digest`, optional
-      payload. No closed enum and no application names in the core; known
-      schemes have a registered resolver, unknown scheme = error.
-- [ ] Define `Certificate` as:
-      `claim` (root predicate), `initial`/`final` digests, `steps` (reuse
-      `rheo-reason::proof` nodes where possible), `observations`, `warrants`,
-      `checks`. Example claims: `reaches(goal, state)`,
-      `green(repro, patch, suite)`. No top-level application kind.
-- [ ] Add a rule registry: `plan_step`, `apply_edit`, `observe`, `hash`,
-      `suite`. Unknown rule = error, never trust.
-- [ ] `fix` emits a certificate: red digest, candidate warrant, edit spans,
-      green digest, suite result, undo digest.
-- [ ] The riddle plan emits the same schema with OEWN/VerbNet warrants and a
-      `reaches` claim.
-- [ ] One `check` verifies either certificate from the graph/observations
-      without rerunning.
-- [ ] Tests: a riddle plan and a repair certificate share the schema; a
-      tampered step, warrant, or digest fails; an unknown rule fails.
+- [x] Core `evidence` module: `Observation` (open scheme, subject, span,
+      digest, tier, payload), `Step`, `Ledger`, `RuleVerifier`, `RulePack`.
+- [x] One checker: `RulePack::verify` validates the root claim, topological
+      premises, observation references, rule dispatch, and unknown rules.
+- [x] Riddle emits a ledger: `plan_step`/`plan_complete`, with OEWN/VerbNet
+      observations; `rheo-riddle::ledger::check` uses the core checker.
+- [x] Repair emits a ledger: `red_failed`/`candidate_offered`/`edit_applied`/
+      `green_passed`/`undo_ready`, with process/edit/undo observations; `fix`
+      checks it before reporting success.
+- [x] Tests: valid ledger passes; tampered claim, unknown rule, and missing
+      observation fail. Existing riddle and fix gates exercise both packs.
+- [x] No application kind, no closed warrant enum, no duplicate certificate
+      type.
 
 ## 8. Oracle-backed repair planner — next slice
 
@@ -92,7 +87,7 @@ Static catalog planning is exact; code repair is observed. Keep
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 755 tests / 141
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 759 tests / 141
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

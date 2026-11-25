@@ -258,6 +258,9 @@ fn score(
         Ok(plan) => plan,
         Err(reason) => return Outcome::Unknown(reason),
     };
+    if let Err(error) = crate::ledger::check(item, &rendered, &plan) {
+        return Outcome::Unknown(format!("ledger: {error}"));
+    }
     let mut used: Vec<String> = plan
         .steps
         .iter()

@@ -75,6 +75,7 @@ enum Schema {
 pub struct Rendered {
     pub catalog: String,
     pub info: Info,
+    pub goal: String,
 }
 
 impl Item {
@@ -335,6 +336,7 @@ pub fn render(
     Ok(Rendered {
         catalog: lines.join("\n"),
         info,
+        goal,
     })
 }
 

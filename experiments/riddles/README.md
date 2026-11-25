@@ -87,6 +87,14 @@ axiom. This is not a tool table.
 The member and frame are verified; the proof cites
 `verbnet:<class>#<frame>`. `wash`/`use` remain lexical OEWN effects.
 
+### Shared evidence ledger
+
+Every plan is checked by the core `RulePack` with `plan_step` and
+`plan_complete`; observations carry the OEWN/VerbNet sources. The same core
+checks repair ledgers (`red_failed`, `candidate_offered`, `edit_applied`,
+`green_passed`, `undo_ready`). There is no `Riddle | Repair` kind: the claim
+predicate and rule names define the proof.
+
 ## Results
 
 ```text
