@@ -69,7 +69,8 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Repair JSON carries `outcome`/`reason_code` for answered and unknown.
 - [x] Timeout refuses with `refused: reproduction exceeded Ns`; unknown and
       answered JSON carry outcome/reason_code.
-- [ ] Unify the remaining repair text status and exit codes with the reader.
+- [x] Repair text now opens with `outcome: answered`; unknown is `unknown:`
+      and timeout is `refused:`, matching the reader's 0/1 contract.
 - [x] Flag-aware golden table for repair: root, repro, lsp, prompt, and the
       unknown-ask-flag deferral.
 - [x] Golden entry-point table: unsupported code, shell action, attested

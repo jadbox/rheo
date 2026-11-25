@@ -350,6 +350,7 @@ fn print_repair_success(
         );
     } else {
         println!("repro: {} (failed before)", request.repro);
+        println!("outcome: answered");
         println!("source: {}", success.source);
         println!("action: {}", success.action);
         println!("patch: {}:{}", success.file.display(), success.line + 1);
