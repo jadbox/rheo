@@ -73,8 +73,11 @@ are `provenance`, not `supported`.
 
 ## Limit
 
-Discovery does not have the profile's polarity, attribution, or modality
-markers, so its support is a mention/role tier, not the full profile obligation.
+Discovery uses a `SupportProfile` data pack for the same markers. English ships
+as `corpora/support/english.tsv`; `rheo-read --support-profile FILE|none`
+overrides or disables it. Definition evidence stays provenance; the claim is
+checked. A failed profile candidate is retried for the same relation and answer
+slot; the retry is recorded, never hidden.
 The answer certificate is profile-only; a discovery certificate must not pretend
 to the profile tier. `check-answer` verifies the certificate hash, source and
 profile hashes, each quote as the attested sentence or first mention, each row's

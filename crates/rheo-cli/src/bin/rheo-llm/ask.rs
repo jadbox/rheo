@@ -95,6 +95,7 @@ struct EntityRow {
     quote: String,
 }
 
+#[derive(Clone)]
 struct EventRow {
     id: String,
     event: String,
@@ -203,6 +204,14 @@ struct RejectedCandidate {
     reason: String,
 }
 
+#[derive(Debug, Clone)]
+struct Retry {
+    from: String,
+    to: String,
+    slot: String,
+    reason: String,
+}
+
 struct Answer<'a> {
     options: &'a Options,
     queries: &'a [Query],
@@ -227,6 +236,8 @@ struct Answer<'a> {
     support_summary: &'a SupportSummary,
     /// `Unknown` support is fatal for counts, thresholds, state, and first.
     support_fatal: bool,
+    /// Unsupported candidates replaced by supported rows for the same slot.
+    retries: &'a [Retry],
 }
 
 impl Answer<'_> {
@@ -536,6 +547,86 @@ impl SupportSummary {
             println!("  {row} — {}: {}", failure.obligation, failure.detail);
         }
     }
+}
+
+fn retry_rows(
+    queries: &[Query],
+    rows: &mut Vec<EventRow>,
+    support: &BTreeMap<String, RowSupport>,
+) -> Vec<Retry> {
+    let mut retries = Vec::new();
+    for query in queries {
+        let Query::Relation(query) = query else {
+            continue;
+        };
+        let mut used = BTreeSet::new();
+        let mut targets: Vec<(usize, EventRow, String)> = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let status = support
+                .get(&format!("event:{}", row.id))
+                .map(|support| support.status);
+            if status == Some(SupportStatus::Supported) {
+                continue;
+            }
+            let Some(slot) = row.roles.get(&query.role) else {
+                continue;
+            };
+            let alternatives: Vec<&EventRow> = rows
+                .iter()
+                .filter(|alternative| {
+                    alternative.id != row.id
+                        && alternative.event == row.event
+                        && alternative.roles.get(&query.role) == Some(slot)
+                        && !used.contains(&alternative.id)
+                        && support
+                            .get(&format!("event:{}", alternative.id))
+                            .is_some_and(|support| support.status == SupportStatus::Supported)
+                })
+                .collect();
+            let alternative = alternatives
+                .iter()
+                .copied()
+                .find(|alternative| alternative.page == row.page)
+                .or_else(|| alternatives.first().copied());
+            if let Some(alternative) = alternative {
+                used.insert(alternative.id.clone());
+                let reason = support
+                    .get(&format!("event:{}", row.id))
+                    .and_then(|support| support.failures.first())
+                    .map(|failure| failure.detail.clone())
+                    .unwrap_or_default();
+                targets.push((index, alternative.clone(), reason));
+            }
+        }
+        let target_indices: BTreeSet<usize> = targets.iter().map(|(index, _, _)| *index).collect();
+        let mut sources = BTreeSet::new();
+        for (_, alternative, _) in &targets {
+            if let Some(index) = rows.iter().position(|row| row.id == alternative.id) {
+                sources.insert(index);
+            }
+        }
+        for (index, alternative, reason) in targets {
+            let from = rows[index].id.clone();
+            let slot = alternative
+                .roles
+                .get(&query.role)
+                .cloned()
+                .unwrap_or_default();
+            rows[index] = alternative.clone();
+            retries.push(Retry {
+                from,
+                to: alternative.id,
+                slot,
+                reason,
+            });
+        }
+        for index in sources.into_iter().rev() {
+            if !target_indices.contains(&index) {
+                rows.remove(index);
+            }
+        }
+    }
+    retries
 }
 
 fn support_report(
@@ -1373,7 +1464,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         BTreeMap::new()
     };
     let proof = ProofReport::check(&pages, entity_rows, &event_rows, &later_rows, &context);
-    let support = support_report(
+    let mut support = support_report(
         &pages,
         entity_rows,
         &event_rows,
@@ -1381,6 +1472,22 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         &profile,
         &entity_map,
     );
+    let retries = retry_rows(&queries, &mut event_rows, &support);
+    if !retries.is_empty() {
+        support = support_report(
+            &pages,
+            entity_rows,
+            &event_rows,
+            &later_rows,
+            &profile,
+            &entity_map,
+        );
+    }
+    later_rows.retain(|row| {
+        support
+            .get(&format!("event:{}", row.id))
+            .is_some_and(|support| support.status == SupportStatus::Supported)
+    });
     let state_set: BTreeSet<String> = profile
         .relations
         .iter()
@@ -1435,6 +1542,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         support: &support,
         support_summary: &support_summary,
         support_fatal,
+        retries: &retries,
     };
     if let Some(path) = &options.answer_cert {
         write_answer_cert(&answer, &text, Path::new(path))?;
@@ -6159,6 +6267,23 @@ fn print_text(answer: &Answer<'_>) {
         }
     }
 
+    if options.explain && !answer.retries.is_empty() {
+        println!("\nretries: {}", answer.retries.len());
+        for retry in answer.retries.iter().take(5) {
+            println!(
+                "  - {} -> {} ({}){}",
+                retry.from,
+                retry.to,
+                retry.slot,
+                if retry.reason.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", retry.reason)
+                }
+            );
+        }
+    }
+
     if options.explain && !candidates.is_empty() {
         println!("\nrefused candidates: {}", candidates.len());
         for candidate in candidates.iter().take(5) {
@@ -6669,6 +6794,23 @@ fn answer_json(answer: &Answer<'_>) -> Json {
         ("relations", Json::Array(relations)),
         ("intersection", Json::Array(intersection)),
         ("candidates", Json::Array(candidates_json)),
+        (
+            "retries",
+            Json::Array(
+                answer
+                    .retries
+                    .iter()
+                    .map(|retry| {
+                        Json::object(vec![
+                            ("from", Json::string(&retry.from)),
+                            ("to", Json::string(&retry.to)),
+                            ("slot", Json::string(&retry.slot)),
+                            ("reason", Json::string(&retry.reason)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
         ("absence", Json::Array(absence)),
         (
             "scope",

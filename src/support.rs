@@ -24,6 +24,54 @@ impl SupportStatus {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SupportProfile {
+    pub negation: std::collections::BTreeSet<String>,
+    pub reported: std::collections::BTreeSet<String>,
+    pub modal: std::collections::BTreeSet<String>,
+    pub future: std::collections::BTreeSet<String>,
+    pub conditional: std::collections::BTreeSet<String>,
+    pub pronouns: std::collections::BTreeSet<String>,
+    pub clause: std::collections::BTreeSet<String>,
+    pub passive: std::collections::BTreeSet<String>,
+}
+
+impl SupportProfile {
+    pub fn parse(input: &str) -> Self {
+        let mut profile = Self::default();
+        for line in input.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('\t') else {
+                continue;
+            };
+            let set = value
+                .split('|')
+                .map(|cue| cue.trim().to_lowercase())
+                .filter(|cue| !cue.is_empty())
+                .collect::<std::collections::BTreeSet<_>>();
+            match key.trim() {
+                "negation" => profile.negation = set,
+                "reported" => profile.reported = set,
+                "modal" => profile.modal = set,
+                "future" => profile.future = set,
+                "conditional" => profile.conditional = set,
+                "pronoun" => profile.pronouns = set,
+                "clause" => profile.clause = set,
+                "passive" => profile.passive = set,
+                _ => {}
+            }
+        }
+        profile
+    }
+
+    pub fn english() -> Self {
+        Self::parse(include_str!("../corpora/support/english.tsv"))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Support {
     pub status: SupportStatus,
@@ -107,6 +155,66 @@ impl Support {
         }
         base
     }
+    pub fn check(
+        sentence: &str,
+        roles: &[(String, String)],
+        voice: &str,
+        profile: &SupportProfile,
+    ) -> Self {
+        let base = Self::roles_voice(sentence, roles, voice);
+        if base.status != SupportStatus::Supported {
+            return base;
+        }
+        if let Some((kind, marker)) = marker(sentence, profile) {
+            return Self {
+                status: SupportStatus::Unknown,
+                detail: format!("{kind} marker `{marker}`"),
+            };
+        }
+        base
+    }
+
+    pub fn check_mention(sentence: &str, label: &str, profile: &SupportProfile) -> Self {
+        let base = Self::mention(sentence, label);
+        if base.status != SupportStatus::Supported {
+            return base;
+        }
+        if let Some((kind, marker)) = marker(sentence, profile) {
+            return Self {
+                status: SupportStatus::Unknown,
+                detail: format!("{kind} marker `{marker}`"),
+            };
+        }
+        base
+    }
+
+    pub fn check_text(sentence: &str, profile: &SupportProfile) -> Self {
+        if let Some((kind, marker)) = marker(sentence, profile) {
+            return Self {
+                status: SupportStatus::Unknown,
+                detail: format!("{kind} marker `{marker}`"),
+            };
+        }
+        Self::provenance()
+    }
+}
+
+fn marker(sentence: &str, profile: &SupportProfile) -> Option<(&'static str, String)> {
+    let sets: [(&'static str, &std::collections::BTreeSet<String>); 5] = [
+        ("negation", &profile.negation),
+        ("reported", &profile.reported),
+        ("modal", &profile.modal),
+        ("future", &profile.future),
+        ("conditional", &profile.conditional),
+    ];
+    for (kind, markers) in sets {
+        for marker in markers {
+            if mentions(sentence, marker) {
+                return Some((kind, marker.clone()));
+            }
+        }
+    }
+    None
 }
 
 fn position(sentence: &str, label: &str) -> Option<usize> {

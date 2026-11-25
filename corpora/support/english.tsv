@@ -1,0 +1,9 @@
+# English support markers. Data, not a CLI language table.
+negation	not|never|no|nor|n't|cannot
+reported	said|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly
+modal	can|cannot|must|need|ought|may|might|could|would|should
+future	will|shall|tomorrow|next|going
+conditional	if|unless|suppose|supposing
+pronoun	he|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which
+clause	as|while|because|though|although|but|if|unless|when|after|before
+passive	was|were|is|are|been|being|be|by

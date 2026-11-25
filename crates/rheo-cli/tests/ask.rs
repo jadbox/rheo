@@ -1076,10 +1076,10 @@ fn support_case_roles(
 fn support_honors_active_and_passive_direction() {
     let passive = support_case_roles(
         "support-passive",
-        "Namri was killed by Paul.",
-        "Namri was killed by Paul.",
+        "Ghanima was killed by Paul.",
+        "Ghanima was killed by Paul.",
         "e_passive",
-        &[("patient", "namri"), ("agent", "paul")],
+        &[("patient", "ghanima"), ("agent", "paul")],
     );
     let stdout = String::from_utf8_lossy(&passive.stdout);
     assert_eq!(passive.status.code(), Some(0), "{stdout}");
@@ -1087,10 +1087,10 @@ fn support_honors_active_and_passive_direction() {
 
     let active_swap = support_case_roles(
         "support-active-swap",
-        "Namri killed Paul.",
-        "Namri killed Paul.",
+        "Ghanima killed Paul.",
+        "Ghanima killed Paul.",
         "e_active_swap",
-        &[("patient", "namri"), ("agent", "paul")],
+        &[("patient", "ghanima"), ("agent", "paul")],
     );
     let stdout = String::from_utf8_lossy(&active_swap.stdout);
     assert_eq!(active_swap.status.code(), Some(1), "{stdout}");
@@ -1098,10 +1098,10 @@ fn support_honors_active_and_passive_direction() {
 
     let passive_swap = support_case_roles(
         "support-passive-swap",
-        "Paul was killed by Namri.",
-        "Paul was killed by Namri.",
+        "Paul was killed by Ghanima.",
+        "Paul was killed by Ghanima.",
         "e_passive_swap",
-        &[("patient", "namri"), ("agent", "paul")],
+        &[("patient", "ghanima"), ("agent", "paul")],
     );
     let stdout = String::from_utf8_lossy(&passive_swap.stdout);
     assert_eq!(passive_swap.status.code(), Some(1), "{stdout}");
@@ -1115,7 +1115,7 @@ fn support_rejects_a_role_swap() {
         "Namri died.",
         "Namri died.",
         "e_swap",
-        "paul",
+        "ghanima",
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1129,7 +1129,7 @@ fn support_rejects_a_role_swap() {
         "{stdout}{stderr}"
     );
     assert!(
-        stdout.contains("`Paul` is outside the event clause"),
+        stdout.contains("`Ghanima` is outside the event clause"),
         "{stdout}{stderr}"
     );
 }
@@ -1138,10 +1138,10 @@ fn support_rejects_a_role_swap() {
 fn support_rejects_a_role_swap_in_a_subordinate_clause() {
     let output = support_case(
         "support-swap-clause",
-        "Paul watched as Namri died.",
+        "Ghanima watched as Namri died.",
         "Namri died",
         "e_swap_clause",
-        "paul",
+        "ghanima",
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1157,10 +1157,10 @@ fn support_rejects_a_role_swap_in_a_subordinate_clause() {
 fn support_rejects_a_role_named_in_another_clause() {
     let output = support_case(
         "support-swap-clause-whole",
-        "Paul watched as Namri died.",
-        "Paul watched as Namri died.",
+        "Ghanima watched as Namri died.",
+        "Ghanima watched as Namri died.",
         "e_swap_clause_whole",
-        "paul",
+        "ghanima",
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1169,7 +1169,7 @@ fn support_rejects_a_role_named_in_another_clause() {
         stdout.contains("outside the event clause"),
         "{stdout}{stderr}"
     );
-    assert!(stdout.contains("it names Namri"), "{stdout}{stderr}");
+    assert!(stdout.contains("it names Ghanima"), "{stdout}{stderr}");
 }
 
 #[test]
@@ -1203,7 +1203,7 @@ fn support_rejects_negation_reporting_and_modality() {
             "modality",
         ),
     ] {
-        let output = support_case(name, sentence, sentence, "e_support", "namri");
+        let output = support_case(name, sentence, sentence, "e_support", "ghanima");
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
@@ -1244,7 +1244,7 @@ fn unknown_support_is_fatal_to_a_count_but_not_a_list() {
     fs::write(&events, rows).expect("support events");
     let roles = profile.join("roles.tsv");
     let mut role_rows = fs::read_to_string(&roles).expect("roles");
-    role_rows.push_str("e_unknown\tpatient\tpaul\n");
+    role_rows.push_str("e_unknown\tpatient\tghanima\n");
     fs::write(&roles, role_rows).expect("support roles");
 
     let count = Command::new(binary())
@@ -1442,5 +1442,52 @@ fn an_answer_certificate_checks_absence() {
     let stderr = String::from_utf8_lossy(&check.stderr);
     assert_ne!(check.status.code(), Some(0), "resealed absence passed");
     assert!(stderr.contains("absence 0"), "{stderr}");
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn a_supported_candidate_replaces_an_unsupported_one() {
+    let (text, profile) = setup("support-retry");
+    let profile_path = profile.join("profile.tsv");
+    let profile_text = fs::read_to_string(&profile_path).expect("profile");
+    fs::write(
+        &profile_path,
+        profile_text.replace("narrative\tnarrative.rhl\n", ""),
+    )
+    .expect("profile without narrative");
+    let scenes = profile.join("scenes.tsv");
+    let mut scene_rows = fs::read_to_string(&scenes).expect("scenes");
+    scene_rows.push_str("d\t4\t4\t4\n");
+    fs::write(&scenes, scene_rows).expect("scenes");
+    let input = fs::read_to_string(&text).expect("text");
+    fs::write(
+        &text,
+        format!("{input}\u{c}=== page 4 ===\nNamri did not die.\nNamri died.\n"),
+    )
+    .expect("text");
+    let events = profile.join("events.tsv");
+    let mut rows = fs::read_to_string(&events).expect("events");
+    rows.push_str("e_neg\tdeath\t4\tNamri did not die.\ne_pos\tdeath\t4\tNamri died.\n");
+    fs::write(&events, rows).expect("events");
+    let roles = profile.join("roles.tsv");
+    let mut role_rows = fs::read_to_string(&roles).expect("roles");
+    role_rows.push_str("e_neg\tpatient\tnamri\ne_pos\tpatient\tnamri\n");
+    fs::write(&roles, role_rows).expect("roles");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--json")
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"retries\":[{"), "{stdout}");
+    assert!(stdout.contains("\"from\":\"e_neg\""), "{stdout}");
+    assert!(stdout.contains("\"to\":\"e_pos\""), "{stdout}");
+    assert!(!stdout.contains("\"id\":\"e_neg\""), "{stdout}");
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }

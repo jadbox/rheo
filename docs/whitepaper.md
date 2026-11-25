@@ -603,8 +603,10 @@ into zero. This is a checked support obligation, not semantic understanding: a
 quote can be supported and still fail to answer the question. Discovery rows carry the same status vocabulary at a lower tier: a row with
 roles checks each role and, when the graph has voice, agent/patient order;
 a mention row checks its label, and a row with no role frame is `provenance`. `--test support` on discovery forces JSON and fails on
-`unknown`; it reports provenance-only rows explicitly. Discovery has no profile
-polarity/attribution/modality markers, so this is not the full obligation.
+`unknown`; it reports provenance-only rows explicitly. Discovery uses a `SupportProfile` data pack for the same markers; English ships
+as `corpora/support/english.tsv`, and `rheo-read --support-profile FILE|none`
+overrides it. A failed profile row is retried for the same relation and answer
+slot; the retry and its failed obligation are fields, never a hidden drop.
 Decision `0137`.
 
 **An answer certificate.** `ask --answer-cert FILE` writes the answer's source

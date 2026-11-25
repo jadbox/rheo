@@ -659,6 +659,30 @@ clause-bound and mention-checked?
 as past; a discovery row claims profile support; `check-answer` accepts a
 resealed absence count.
 
+## O. Discovery full support and candidate retry
+
+**Question:** can the general reader use the full support markers, and can a
+failed candidate be replaced without weakening the gate?
+
+- [x] `SupportProfile` is data: `negation`, `reported`, `modal`, `future`,
+      `conditional`, `pronoun`, `clause`, `passive`. English ships as
+      `corpora/support/english.tsv`; `rheo-read --support-profile FILE|none`
+      overrides it.
+- [x] `rheo-read` applies the profile to row support. Definition evidence stays
+      provenance; the claim carries the marker check.
+- [x] Candidate retry: an unsupported profile row is replaced by a supported
+      row for the same relation and answer slot, preferring the same page. The
+      retry is carried in `retries` with the failed obligation; no gate is
+      relaxed.
+- [x] Tests: full discovery support, role direction, a supported candidate
+      replacing an unsupported one, and no-alternative refusal.
+- [ ] **Next:** the same retry inside `rheo-read` candidate selection, where the
+      alternatives are graph candidates rather than profile rows.
+
+**Falsifier:** discovery treats a negated/reported quote as supported; retry
+changes the slot or hides the failed candidate; a retry is accepted by lowering
+an obligation.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

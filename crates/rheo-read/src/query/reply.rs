@@ -6,7 +6,7 @@
 
 use crate::query::numeric::{Compare, Fraction};
 use rheo_reason::reader_cert::source_proof;
-use rheo_reason::support::Support;
+use rheo_reason::support::{Support, SupportProfile};
 use std::fmt;
 
 // ---------------------------------------------------------------- reply type
@@ -19,6 +19,9 @@ pub struct Reply {
     pub hint: Option<String>,
     /// The page range the question was asked in, when it was scoped.
     pub scope: Option<Scope>,
+    /// The support markers used to refine row support. `None` keeps the
+    /// role/mention tier.
+    pub support_profile: Option<SupportProfile>,
 }
 
 /// A page range the question was restricted to, with the name it was asked by.
@@ -37,6 +40,7 @@ impl Reply {
             notes: Vec::new(),
             hint: None,
             scope: None,
+            support_profile: None,
         }
     }
 
@@ -56,6 +60,32 @@ impl Reply {
     pub fn at(mut self, scope: Scope) -> Self {
         self.scope = Some(scope);
         self
+    }
+
+    pub fn with_support_profile(mut self, profile: SupportProfile) -> Self {
+        self.support_profile = Some(profile);
+        self
+    }
+
+    fn support_frame(&self, sentence: &str, roles: &[(String, String)], voice: &str) -> Support {
+        match &self.support_profile {
+            Some(profile) => Support::check(sentence, roles, voice, profile),
+            None => Support::roles_voice(sentence, roles, voice),
+        }
+    }
+
+    fn support_mention(&self, sentence: &str, label: &str) -> Support {
+        match &self.support_profile {
+            Some(profile) => Support::check_mention(sentence, label, profile),
+            None => Support::mention(sentence, label),
+        }
+    }
+
+    fn support_text(&self, sentence: &str) -> Support {
+        match &self.support_profile {
+            Some(profile) => Support::check_text(sentence, profile),
+            None => Support::provenance(),
+        }
     }
 
     /// The solved optimization plan, when the question is an optimization.
@@ -85,7 +115,7 @@ impl Reply {
     pub fn rows(&self) -> Vec<Evidence> {
         match &self.verdict {
             Verdict::Witness(witness) => vec![Evidence {
-                support: Support::roles_voice(&witness.sentence, &witness.roles, &witness.voice),
+                support: self.support_frame(&witness.sentence, &witness.roles, &witness.voice),
                 page: witness.page,
                 quote: witness.sentence.clone(),
                 id: Some(witness.proof.clone()),
@@ -94,11 +124,7 @@ impl Reply {
             Verdict::Witnesses(witnesses) => witnesses
                 .iter()
                 .map(|witness| Evidence {
-                    support: Support::roles_voice(
-                        &witness.sentence,
-                        &witness.roles,
-                        &witness.voice,
-                    ),
+                    support: self.support_frame(&witness.sentence, &witness.roles, &witness.voice),
                     page: witness.page,
                     quote: witness.sentence.clone(),
                     id: Some(witness.proof.clone()),
@@ -110,12 +136,13 @@ impl Reply {
             } => claims
                 .iter()
                 .map(|claim| Evidence {
-                    support: Support::roles(
+                    support: self.support_frame(
                         &claim.sentence,
                         &[
                             ("subject".to_string(), claim.subject.clone()),
                             ("object".to_string(), claim.object.clone()),
                         ],
+                        "",
                     ),
                     page: claim.page,
                     quote: claim.sentence.clone(),
@@ -139,7 +166,7 @@ impl Reply {
             Verdict::Passages { term, rows } => rows
                 .iter()
                 .map(|row| Evidence {
-                    support: Support::mention(&row.sentence, term),
+                    support: self.support_mention(&row.sentence, term),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(source_proof(row.page, &row.sentence)),
@@ -149,7 +176,7 @@ impl Reply {
             Verdict::First { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
-                    support: Support::mention(&row.sentence, &row.label),
+                    support: self.support_mention(&row.sentence, &row.label),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.label.clone()),
@@ -159,7 +186,7 @@ impl Reply {
             Verdict::Entities { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
-                    support: Support::roles_voice(&row.sentence, &row.roles, &row.voice),
+                    support: self.support_frame(&row.sentence, &row.roles, &row.voice),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.id.clone()),
@@ -169,7 +196,7 @@ impl Reply {
             Verdict::Count { rows, .. } | Verdict::Threshold { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
-                    support: Support::mention(&row.sentence, &row.label),
+                    support: self.support_mention(&row.sentence, &row.label),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.label.clone()),
@@ -180,12 +207,20 @@ impl Reply {
                 left_only,
                 right_only,
                 ..
-            } => left_only.iter().chain(right_only.iter()).cloned().collect(),
+            } => left_only
+                .iter()
+                .chain(right_only.iter())
+                .cloned()
+                .map(|mut row| {
+                    row.support = self.support_text(&row.quote);
+                    row
+                })
+                .collect(),
             Verdict::Known(view) => view
                 .mentions
                 .iter()
                 .map(|(page, sentence)| Evidence {
-                    support: Support::mention(sentence, &view.label),
+                    support: self.support_mention(sentence, &view.label),
                     page: *page,
                     quote: sentence.clone(),
                     id: Some(source_proof(*page, sentence)),
@@ -206,7 +241,7 @@ impl Reply {
                         .clone()
                         .unwrap_or_else(|| source_proof(row.page, &row.sentence));
                     Evidence {
-                        support: Support::provenance(),
+                        support: self.support_text(&row.sentence),
                         page: row.page,
                         quote: row.sentence.clone(),
                         id: Some(proof.clone()),
@@ -220,7 +255,7 @@ impl Reply {
                 sentence,
                 ..
             } => vec![Evidence {
-                support: Support::mention(sentence, subject),
+                support: self.support_mention(sentence, subject),
                 page: *page,
                 quote: sentence.clone(),
                 id: Some(source_proof(*page, sentence)),

@@ -17,6 +17,7 @@ use rheo_read::review;
 use rheo_read::scope;
 use rheo_read::verbnet::VerbNet;
 use rheo_read::wordnet::WordNet;
+use rheo_reason::support::SupportProfile;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -67,6 +68,7 @@ fn run() -> Result<ExitCode, String> {
     let mut question = None;
     let mut what_if: Option<String> = None;
     let mut cache = None;
+    let mut support_profile = Some(SupportProfile::english());
     let mut patterns_mode = false;
     let mut review_mode = false;
     let mut roster = None;
@@ -280,6 +282,19 @@ fn run() -> Result<ExitCode, String> {
                         .ok_or_else(|| "`--cache` requires a directory".to_string())?
                         .clone(),
                 );
+                index += 2;
+            }
+            "--support-profile" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--support-profile` requires a file or `none`".to_string())?;
+                support_profile = if value == "none" {
+                    None
+                } else {
+                    let input = std::fs::read_to_string(value)
+                        .map_err(|error| format!("{value}: {error}"))?;
+                    Some(SupportProfile::parse(&input))
+                };
                 index += 2;
             }
             "--cert" => {
@@ -825,7 +840,7 @@ fn run() -> Result<ExitCode, String> {
             }
         }
         let registry = rheo_read::plugin::Registry::with_defaults();
-        let reply = match query::reply_with_plugins(
+        let mut reply = match query::reply_with_plugins(
             &question,
             &report,
             &graph,
@@ -837,6 +852,9 @@ fn run() -> Result<ExitCode, String> {
             Ok(reply) => reply,
             Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
         };
+        if let Some(profile) = support_profile.clone() {
+            reply = reply.with_support_profile(profile);
+        }
         let answer = reply.to_string();
         // Only answers are cached: a refusal is cheap to recompute and would
         // go stale the moment the grammar or the hint changes.
@@ -1590,7 +1608,7 @@ fn print_help() {
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
          [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>] \
-         [--json] [--explain]\n\
+         [--support-profile <file|none>] [--json] [--explain]\n\
          or:    rheo-read --ask --scope <dir|glob> --any|--all \
          --question \"<q>\" --wordnet <dir> [--scope-text <file> ...] \
          [--cache <dir>] [--cert <scope.json>] [--json]\n\
