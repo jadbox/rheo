@@ -907,6 +907,7 @@ fn yes_no(
             .iter()
             .map(|(role, entity)| (role.clone(), display(index, entity)))
             .collect(),
+        voice: event.voice.clone(),
     };
     // Coordinated subjects: every entity must be witnessed. The role table is
     // single-valued, so one event cannot carry two agents; distributing is the
@@ -3239,6 +3240,7 @@ fn intersection(
                 .collect(),
             id: event.id.clone(),
             proof: event.id.clone(),
+            voice: event.voice.clone(),
         });
     }
     let mut reply = Reply::new(
@@ -3343,6 +3345,7 @@ mod tests {
                 sentence: "Stilgar had killed Agarves.".to_string(),
                 proof: "e_kill_1".to_string(),
                 roles: vec![("agent".to_string(), "Stilgar".to_string())],
+                voice: "active".to_string(),
             }),
         );
         assert_eq!(

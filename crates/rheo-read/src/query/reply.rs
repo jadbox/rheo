@@ -85,7 +85,7 @@ impl Reply {
     pub fn rows(&self) -> Vec<Evidence> {
         match &self.verdict {
             Verdict::Witness(witness) => vec![Evidence {
-                support: Support::roles(&witness.sentence, &witness.roles),
+                support: Support::roles_voice(&witness.sentence, &witness.roles, &witness.voice),
                 page: witness.page,
                 quote: witness.sentence.clone(),
                 id: Some(witness.proof.clone()),
@@ -94,7 +94,11 @@ impl Reply {
             Verdict::Witnesses(witnesses) => witnesses
                 .iter()
                 .map(|witness| Evidence {
-                    support: Support::roles(&witness.sentence, &witness.roles),
+                    support: Support::roles_voice(
+                        &witness.sentence,
+                        &witness.roles,
+                        &witness.voice,
+                    ),
                     page: witness.page,
                     quote: witness.sentence.clone(),
                     id: Some(witness.proof.clone()),
@@ -155,7 +159,7 @@ impl Reply {
             Verdict::Entities { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
-                    support: Support::roles(&row.sentence, &row.roles),
+                    support: Support::roles_voice(&row.sentence, &row.roles, &row.voice),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.id.clone()),
@@ -502,6 +506,7 @@ pub struct Witness {
     pub sentence: String,
     pub proof: String,
     pub roles: Vec<(String, String)>,
+    pub voice: String,
 }
 
 pub struct Definition {
@@ -532,6 +537,7 @@ pub struct EntityRow {
     /// The event this row projects; `proof` is its rendered atom list.
     pub id: String,
     pub proof: String,
+    pub voice: String,
 }
 
 pub struct EntityView {

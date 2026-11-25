@@ -179,9 +179,15 @@ struct Profile {
     reported_cues: BTreeSet<String>,
     modal_cues: BTreeSet<String>,
     pronouns: BTreeSet<String>,
-    /// Clause boundaries the profile declares (`;`, `,`, `as`, `while`, ...).
+    /// Clause boundaries the profile declares (`as`, `while`, ...).
     /// Role binding is checked inside the clause that carries the cue.
     clause_markers: BTreeSet<String>,
+    /// Passive voice markers (`was`, `were`, `been`, ...).
+    passive_cues: BTreeSet<String>,
+    /// Future markers; a future event is not an observed past event.
+    future_cues: BTreeSet<String>,
+    /// Conditional markers; a conditional event is not observed.
+    conditional_cues: BTreeSet<String>,
     relations: Vec<Relation>,
 }
 
@@ -597,6 +603,9 @@ fn support_event(
             continue;
         };
         if mentions_entity(&clause, entity) {
+            if let Some(failure) = direction_failure(&clause, relation, profile, role, entity) {
+                check.fail("direction", failure);
+            }
             continue;
         }
         if fragment && mentions_entity(sentence, entity) {
@@ -677,7 +686,74 @@ fn support_event(
             format!("event is conditional or future (`{marker}`)"),
         );
     }
+    if let Some((_, marker)) = marker_near(sentence, relation, &profile.future_cues, 12, 0) {
+        check.fail("modality", format!("event is future (`{marker}`)"));
+    }
+    if let Some((_, marker)) = marker_near(sentence, relation, &profile.conditional_cues, 12, 0) {
+        check.fail("modality", format!("event is conditional (`{marker}`)"));
+    }
     check
+}
+
+fn direction_failure(
+    clause: &str,
+    relation: &Relation,
+    profile: &Profile,
+    role: &str,
+    entity: &Entity,
+) -> Option<String> {
+    if role != "patient" && role != "agent" {
+        return None;
+    }
+    let normalized = normalize(clause);
+    let tokens: Vec<&str> = normalized.split_whitespace().collect();
+    let (cue_at, cue_len, cue) = cue_position(&tokens, relation)?;
+    let position = entity_position(&tokens, entity)?;
+    let passive = tokens[..cue_at]
+        .iter()
+        .any(|token| profile.passive_cues.contains(*token));
+    let agent_cue = relation.agent_cues.contains(cue);
+    match role {
+        "agent" if passive => (position < cue_at + cue_len)
+            .then(|| "passive agent appears before the cue".to_string()),
+        "agent" if agent_cue => {
+            (position > cue_at).then(|| "active agent appears after the cue".to_string())
+        }
+        "patient" if passive => {
+            (position > cue_at).then(|| "passive patient appears after the cue".to_string())
+        }
+        "patient" if agent_cue => {
+            if position > cue_at
+                || tokens[..cue_at]
+                    .iter()
+                    .any(|token| profile.pronouns.contains(*token))
+            {
+                None
+            } else {
+                Some("active patient appears before the cue".to_string())
+            }
+        }
+        // An undeclared cue has no direction frame; mention support remains.
+        _ => None,
+    }
+}
+
+fn entity_position(tokens: &[&str], entity: &Entity) -> Option<usize> {
+    let mut positions = Vec::new();
+    let surfaces = std::iter::once(normalize(&entity.display))
+        .chain(entity.aliases.iter().map(|alias| alias.join(" ")));
+    for surface in surfaces {
+        let parts: Vec<&str> = surface.split_whitespace().collect();
+        if parts.is_empty() {
+            continue;
+        }
+        for at in 0..=tokens.len().saturating_sub(parts.len()) {
+            if tokens.get(at..at + parts.len()) == Some(parts.as_slice()) {
+                positions.push(at);
+            }
+        }
+    }
+    positions.into_iter().min()
 }
 
 fn clause_containing(sentence: &str, relation: &Relation, markers: &BTreeSet<String>) -> String {
@@ -2366,6 +2442,9 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
     let mut modal_cues = BTreeSet::new();
     let mut pronouns = BTreeSet::new();
     let mut clause_markers = BTreeSet::new();
+    let mut passive_cues = BTreeSet::new();
+    let mut future_cues = BTreeSet::new();
+    let mut conditional_cues = BTreeSet::new();
     let mut relations = Vec::new();
     let mut relation_cues = BTreeMap::<String, String>::new();
     for (index, raw) in input.lines().enumerate() {
@@ -2425,6 +2504,15 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
             }
             Some("clause") if fields.len() == 2 => {
                 clause_markers = support_cues(fields[1]);
+            }
+            Some("passive") if fields.len() == 2 => {
+                passive_cues = support_cues(fields[1]);
+            }
+            Some("future") if fields.len() == 2 => {
+                future_cues = support_cues(fields[1]);
+            }
+            Some("conditional") if fields.len() == 2 => {
+                conditional_cues = support_cues(fields[1]);
             }
             Some(key)
                 if (key == "relation" || key == "state")
@@ -2586,6 +2674,9 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
         modal_cues,
         pronouns,
         clause_markers,
+        passive_cues,
+        future_cues,
+        conditional_cues,
         relations,
     })
 }
@@ -5672,6 +5763,78 @@ pub(crate) fn check_answer_command(args: &[String]) -> Result<ExitCode, String> 
     let claimed_status = value.get("status").and_then(|status| status.as_str());
     if claimed_status == Some("answer") && worst == SupportStatus::Unsupported {
         return Err("certificate status is `answer` with an unsupported row".to_string());
+    }
+    let start = value
+        .get("scope")
+        .and_then(|scope| scope.get("start"))
+        .and_then(|start| start.as_u64())
+        .unwrap_or(1) as usize;
+    let end = value
+        .get("scope")
+        .and_then(|scope| scope.get("end"))
+        .and_then(|end| end.as_u64())
+        .unwrap_or(usize::MAX as u64) as usize;
+    if let Some(absence) = value.get("absence").and_then(|absence| absence.as_array()) {
+        for (index, entry) in absence.iter().enumerate() {
+            let relation = entry
+                .get("relation")
+                .and_then(|relation| relation.as_str())
+                .ok_or_else(|| format!("absence {index}: relation"))?;
+            let declared = profile
+                .relations
+                .iter()
+                .find(|declared| declared.id == relation)
+                .ok_or_else(|| format!("absence {index}: undeclared relation `{relation}`"))?;
+            let status = entry
+                .get("status")
+                .and_then(|status| status.as_str())
+                .unwrap_or_default();
+            if status != "checked" {
+                return Err(format!("absence {index}: status `{status}` is not checked"));
+            }
+            let rows = entry
+                .get("rows")
+                .and_then(|rows| rows.as_u64())
+                .ok_or_else(|| format!("absence {index}: rows"))? as usize;
+            let actual = attestations
+                .iter()
+                .filter(|attestation| {
+                    attestation.event == declared.id
+                        && attestation.page >= start
+                        && attestation.page <= end
+                })
+                .count();
+            if rows != actual {
+                return Err(format!(
+                    "absence {index}: certificate says {rows} rows, source has {actual}"
+                ));
+            }
+            if let Some(rejected) = entry.get("rejected").and_then(|rows| rows.as_array()) {
+                for (at, row) in rejected.iter().enumerate() {
+                    let page = row
+                        .get("page")
+                        .and_then(|page| page.as_u64())
+                        .ok_or_else(|| format!("absence {index} rejected {at}: page"))?
+                        as usize;
+                    let sentence = row
+                        .get("sentence")
+                        .and_then(|sentence| sentence.as_str())
+                        .ok_or_else(|| format!("absence {index} rejected {at}: sentence"))?;
+                    if let Some(reason) = quote_reason(&pages, page, sentence) {
+                        return Err(format!(
+                            "absence {index} rejected {at}: {reason}: {sentence}"
+                        ));
+                    }
+                    if row
+                        .get("reason")
+                        .and_then(|reason| reason.as_str())
+                        .is_none_or(str::is_empty)
+                    {
+                        return Err(format!("absence {index} rejected {at}: empty reason"));
+                    }
+                }
+            }
+        }
     }
     if json {
         println!(

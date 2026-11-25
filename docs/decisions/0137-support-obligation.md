@@ -26,6 +26,11 @@ Every profile row carries a **support obligation**:
   fragment may take its role from the sentence, and a description or pronoun
   may take it from the immediately preceding same-paragraph context;
 - the relation cue is not negated;
+- active/passive direction is checked when the profile declares `passive`
+  markers and the relation declares agent cues: a passive patient precedes the
+  cue and its agent follows; an active agent precedes and its patient follows;
+- future and conditional markers are separate from possibility; all are a
+  `modality` failure;
 - the event is asserted, not reported, conditional, future, or modal.
 
 A row is `Supported`, `Unknown`, or `Unsupported`. A pronoun with no explicit
@@ -34,7 +39,8 @@ An `Unknown` row is fatal to counts, thresholds, state questions, and `first`;
 a list may show it with its support status.
 
 The support **markers are profile data** (`negation`, `reported`, `modal`,
-`pronoun`, `clause`), not a CLI language table. A profile without markers checks role binding only; a
+`pronoun`, `clause`, `passive`, `future`, `conditional`), not a CLI language
+table. A profile without markers checks role binding only; a
 profile that declares markers checks them. The same code serves another
 language by changing the profile, not the engine.
 
@@ -71,5 +77,6 @@ Discovery does not have the profile's polarity, attribution, or modality
 markers, so its support is a mention/role tier, not the full profile obligation.
 The answer certificate is profile-only; a discovery certificate must not pretend
 to the profile tier. `check-answer` verifies the certificate hash, source and
-profile hashes, each quote as the attested sentence or first mention, and each
-row's support status without rerunning the reader.
+profile hashes, each quote as the attested sentence or first mention, each row's
+support status, and absence: the admitted row count in the certificate scope and
+every rejected candidate's page/quote and reason. It does not rerun the reader.

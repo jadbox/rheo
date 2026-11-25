@@ -12,7 +12,7 @@ const SCENES: &str = "a\t1\t1\t1\nb\t2\t2\t2\nc\t3\t3\t3\n";
 const CUE_LEXICON: &str = "possession\ttaken over\tseed\ndeath\tdie\tseed\n";
 const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsort count.\nsort value.\nsort role.\npred entity(entity).\npred display(entity, value).\npred mention(entity, count).\npred scene(scene).\npred scene_order(scene, count).\npred scene_pages(scene, count, count).\npred event(event).\npred event_kind(event, kind).\npred event_page(event, count).\npred event_scene(event, scene).\npred event_order(event, count).\npred event_quote(event, value).\npred event_role(event, role, entity).\npred coverage(kind, count).\nfact @src(\"test:profile\") entity(leto).\nfact @src(\"test:profile\") display(leto, \"Leto\").\nfact @src(\"test:mentions\") mention(leto, \"1\").\nfact @src(\"test:profile\") entity(ghanima).\nfact @src(\"test:profile\") display(ghanima, \"Ghanima\").\nfact @src(\"test:mentions\") mention(ghanima, \"1\").\nfact @src(\"test:profile\") entity(alia).\nfact @src(\"test:profile\") display(alia, \"Alia\").\nfact @src(\"test:mentions\") mention(alia, \"3\").\nfact @src(\"test:profile\") entity(paul).\nfact @src(\"test:profile\") display(paul, \"Paul\").\nfact @src(\"test:mentions\") mention(paul, \"3\").\nfact @src(\"test:profile\") entity(namri).\nfact @src(\"test:profile\") display(namri, \"Namri\").\nfact @src(\"test:mentions\") mention(namri, \"1\").\nfact @src(\"test:profile\") entity(duncan).\nfact @src(\"test:profile\") display(duncan, \"Duncan Idaho\").\nfact @src(\"test:mentions\") mention(duncan, \"1\").\nfact @src(\"test:profile\") scene(a).\nfact @src(\"test:profile\") scene_order(a, \"1\").\nfact @src(\"test:profile\") scene_pages(a, \"1\", \"1\").\nfact @src(\"test:profile\") scene(b).\nfact @src(\"test:profile\") scene_order(b, \"2\").\nfact @src(\"test:profile\") scene_pages(b, \"2\", \"2\").\nfact @src(\"test:profile\") scene(c).\nfact @src(\"test:profile\") scene_order(c, \"3\").\nfact @src(\"test:profile\") scene_pages(c, \"3\", \"3\").\nfact @src(\"test:p1\") event(e_paul).\nfact @src(\"test:p1\") event_kind(e_paul, death).\nfact @src(\"test:p1\") event_page(e_paul, \"1\").\nfact @src(\"test:p1\") event_scene(e_paul, a).\nfact @src(\"test:p1\") event_order(e_paul, \"1\").\nfact @src(\"test:p1\") event_quote(e_paul, \"Paul is dead\").\nfact @src(\"test:p1\") event_role(e_paul, patient, paul).\nfact @src(\"test:p2\") event(e_namri).\nfact @src(\"test:p2\") event_kind(e_namri, death).\nfact @src(\"test:p2\") event_page(e_namri, \"2\").\nfact @src(\"test:p2\") event_scene(e_namri, b).\nfact @src(\"test:p2\") event_order(e_namri, \"2\").\nfact @src(\"test:p2\") event_quote(e_namri, \"Namri's body hit him\").\nfact @src(\"test:p2\") event_role(e_namri, patient, namri).\nfact @src(\"test:p2\") event(e_duncan).\nfact @src(\"test:p2\") event_kind(e_duncan, death).\nfact @src(\"test:p2\") event_page(e_duncan, \"2\").\nfact @src(\"test:p2\") event_scene(e_duncan, b).\nfact @src(\"test:p2\") event_order(e_duncan, \"2\").\nfact @src(\"test:p2\") event_quote(e_duncan, \"Idaho sagged onto the blade\").\nfact @src(\"test:p2\") event_role(e_duncan, patient, duncan).\nfact @src(\"test:p3\") event(e_alia).\nfact @src(\"test:p3\") event_kind(e_alia, death).\nfact @src(\"test:p3\") event_page(e_alia, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia, c).\nfact @src(\"test:p3\") event_order(e_alia, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia, \"Alia struck the steps far below\").\nfact @src(\"test:p3\") event_role(e_alia, patient, alia).\nfact @src(\"test:p3\") event(e_alia_possession).\nfact @src(\"test:p3\") event_kind(e_alia_possession, possession).\nfact @src(\"test:p3\") event_page(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_scene(e_alia_possession, c).\nfact @src(\"test:p3\") event_order(e_alia_possession, \"3\").\nfact @src(\"test:p3\") event_quote(e_alia_possession, \"Alia was possessed by Paul\").\nfact @src(\"test:p3\") event_role(e_alia_possession, patient, alia).\nfact @src(\"test:p3\") event_role(e_alia_possession, agent, paul).\nfact @src(\"test:profile\") coverage(entity, \"6\").\nfact @src(\"test:profile\") coverage(scene, \"3\").\nfact @src(\"test:profile\") coverage(event, \"5\").\n";
 
-const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\ncue_lexicon\tcues.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nnegation\tnot|never|no|nor|without|n't|cannot\nreported\tsaid|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly\nmodal\tif|unless|suppose|supposing|would|could|might|may|will|shall|should\npronoun\the|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which\nclause\tas|while|because|though|although|but|if|unless|when|after|before\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|kill|body|struck|blade|sagged\tpatient\tagent=killed|kill\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\n";
+const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\ncue_lexicon\tcues.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nnegation\tnot|never|no|nor|without|n't|cannot\nreported\tsaid|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly\nmodal\tif|unless|suppose|supposing|would|could|might|may|will|shall|should\npronoun\the|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which\nclause\tas|while|because|though|although|but|if|unless|when|after|before\npassive\twas|were|is|are|been|being|be|by\nfuture\twill|shall|tomorrow|next|going\nconditional\tif|unless|suppose|supposing|would|could|might|may|should\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|kill|body|struck|blade|sagged\tpatient\tagent=killed|kill\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\tagent=possessed|possess|possesses\n";
 
 fn binary() -> &'static str {
     env!("CARGO_BIN_EXE_rheo-llm")
@@ -182,7 +182,7 @@ const RETURN_CHARS: &str = "alice\tAlice\tAlice\n";
 const RETURN_EVENTS: &str = "e_alive_1\talive\t1\tAlice was alive\ne_dead\tdead\t2\tAlice died\ne_alive_2\talive\t3\tAlice returned and was alive\n";
 const RETURN_ROLES: &str =
     "e_alive_1\tpatient\talice\ne_dead\tpatient\talice\ne_alive_2\tpatient\talice\n";
-const RETURN_PROFILE: &str = "title\tReturn\nmatch\talice was alive\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\nsalience\tmentions\nentity_label\tmain characters\nnegation\tnot|never|no|nor|without|n't|cannot\nreported\tsaid|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly\nmodal\tif|unless|suppose|supposing|would|could|might|may|will|shall|should\npronoun\the|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which\nclause\tas|while|because|though|although|but|if|unless|when|after|before\nstate\talive\talive states\talive|living|returned\tpatient\nstate\tdead\tdead states\tdead|died\tpatient\n";
+const RETURN_PROFILE: &str = "title\tReturn\nmatch\talice was alive\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\nsalience\tmentions\nentity_label\tmain characters\nnegation\tnot|never|no|nor|without|n't|cannot\nreported\tsaid|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly\nmodal\tif|unless|suppose|supposing|would|could|might|may|will|shall|should\npronoun\the|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which\nclause\tas|while|because|though|although|but|if|unless|when|after|before\npassive\twas|were|is|are|been|being|be|by\nfuture\twill|shall|tomorrow|next|going\nconditional\tif|unless|suppose|supposing|would|could|might|may|should\nstate\talive\talive states\talive|living|returned\tpatient\nstate\tdead\tdead states\tdead|died\tpatient\n";
 
 fn ask_return(name: &str, question: &str, extra: &[&str]) -> (std::process::Output, PathBuf) {
     let dir = temp(name);
@@ -1028,6 +1028,86 @@ fn support_case(
     output
 }
 
+fn support_case_roles(
+    name: &str,
+    sentence: &str,
+    quote: &str,
+    event_id: &str,
+    roles: &[(&str, &str)],
+) -> std::process::Output {
+    let (text, profile) = setup(name);
+    let profile_path = profile.join("profile.tsv");
+    let profile_text = fs::read_to_string(&profile_path).expect("profile");
+    fs::write(
+        &profile_path,
+        profile_text.replace("narrative\tnarrative.rhl\n", ""),
+    )
+    .expect("profile without narrative");
+    let scenes = profile.join("scenes.tsv");
+    let mut scene_rows = fs::read_to_string(&scenes).expect("scenes");
+    scene_rows.push_str("d\t4\t4\t4\n");
+    fs::write(&scenes, scene_rows).expect("support scenes");
+    let input = fs::read_to_string(&text).expect("text");
+    fs::write(&text, format!("{input}\u{c}=== page 4 ===\n{sentence}\n")).expect("support text");
+    let events = profile.join("events.tsv");
+    let mut rows = fs::read_to_string(&events).expect("events");
+    rows.push_str(&format!("{event_id}\tdeath\t4\t{quote}\n"));
+    fs::write(&events, rows).expect("support events");
+    let role_path = profile.join("roles.tsv");
+    let mut role_rows = fs::read_to_string(&role_path).expect("roles");
+    for (role, entity) in roles {
+        role_rows.push_str(&format!("{event_id}\t{role}\t{entity}\n"));
+    }
+    fs::write(&role_path, role_rows).expect("support roles");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--json")
+        .output()
+        .expect("ask");
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+    output
+}
+
+#[test]
+fn support_honors_active_and_passive_direction() {
+    let passive = support_case_roles(
+        "support-passive",
+        "Namri was killed by Paul.",
+        "Namri was killed by Paul.",
+        "e_passive",
+        &[("patient", "namri"), ("agent", "paul")],
+    );
+    let stdout = String::from_utf8_lossy(&passive.stdout);
+    assert_eq!(passive.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+
+    let active_swap = support_case_roles(
+        "support-active-swap",
+        "Namri killed Paul.",
+        "Namri killed Paul.",
+        "e_active_swap",
+        &[("patient", "namri"), ("agent", "paul")],
+    );
+    let stdout = String::from_utf8_lossy(&active_swap.stdout);
+    assert_eq!(active_swap.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("\"obligation\":\"direction\""), "{stdout}");
+
+    let passive_swap = support_case_roles(
+        "support-passive-swap",
+        "Paul was killed by Namri.",
+        "Paul was killed by Namri.",
+        "e_passive_swap",
+        &[("patient", "namri"), ("agent", "paul")],
+    );
+    let stdout = String::from_utf8_lossy(&passive_swap.stdout);
+    assert_eq!(passive_swap.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("\"obligation\":\"direction\""), "{stdout}");
+}
+
 #[test]
 fn support_rejects_a_role_swap() {
     let output = support_case(
@@ -1301,5 +1381,66 @@ fn an_answer_certificate_checks_and_rejects_tampering() {
     let stderr = String::from_utf8_lossy(&check.stderr);
     assert_ne!(check.status.code(), Some(0), "resealed support passed");
     assert!(stderr.contains("support is"), "{stderr}");
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn an_answer_certificate_checks_absence() {
+    let (text, profile) = setup("absence-cert");
+    let cert = text.parent().expect("parent").join("absence.json");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who was possessed?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--through-page")
+        .arg("1")
+        .arg("--answer-cert")
+        .arg(&cert)
+        .output()
+        .expect("ask");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("check-answer");
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cert).expect("cert")).expect("json");
+    value["absence"][0]["rows"] = serde_json::json!(1);
+    value.as_object_mut().expect("object").remove("hash");
+    let hash =
+        rheo_reason::canonical::fnv1a64(serde_json::to_string(&value).expect("reseal").as_bytes());
+    value["hash"] = serde_json::json!(format!("{hash:016x}"));
+    fs::write(&cert, serde_json::to_string(&value).expect("json")).expect("tamper");
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("check-answer");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert_ne!(check.status.code(), Some(0), "resealed absence passed");
+    assert!(stderr.contains("absence 0"), "{stderr}");
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }

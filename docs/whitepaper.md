@@ -589,17 +589,20 @@ is named in the **cue clause**; clause boundaries are profile data, so a role
 mentioned in a subordinate clause does not satisfy the row. A cue-initial
 fragment may take its role from the sentence, and a description or pronoun may
 take it from the immediately preceding same-paragraph context; the cue is not
-negated; the event is asserted rather than reported,
-conditional, future, or modal. The markers (`negation`, `reported`, `modal`, `pronoun`)
-are profile data, so another language changes the profile, not the engine. A
+negated; active/passive direction is checked when the profile declares
+`passive` markers and the relation declares agent cues; future and conditional
+markers are separate from possibility; the event is asserted rather than
+reported, conditional, future, or modal. The markers (`negation`, `reported`,
+`modal`, `pronoun`, `clause`, `passive`, `future`, `conditional`) are profile
+data, so another language changes the profile, not the engine. A
 pronoun with no explicit antecedent is `Unknown`. An `Unsupported` row refuses
 the answer; an `Unknown` row is fatal to a count, threshold, state question, or
 `first`, and a list shows it with its status. Absence carries the checked admitted
 rows and each rejected candidate's reason; a count never turns an unresolved row
 into zero. This is a checked support obligation, not semantic understanding: a
 quote can be supported and still fail to answer the question. Discovery rows carry the same status vocabulary at a lower tier: a row with
-roles checks each role, a mention row checks its label, and a row with no role
-frame is `provenance`. `--test support` on discovery forces JSON and fails on
+roles checks each role and, when the graph has voice, agent/patient order;
+a mention row checks its label, and a row with no role frame is `provenance`. `--test support` on discovery forces JSON and fails on
 `unknown`; it reports provenance-only rows explicitly. Discovery has no profile
 polarity/attribution/modality markers, so this is not the full obligation.
 Decision `0137`.
@@ -607,8 +610,10 @@ Decision `0137`.
 **An answer certificate.** `ask --answer-cert FILE` writes the answer's source
 hash, profile hash, rows, support statuses, absence, and a body hash.
 `check-answer FILE --source DOC --profile DIR` verifies the hashes, each quote as
-the attested sentence or first mention, and each row's support against the
-source and profile, without rerunning the reader. A resealed support swap fails.
+the attested sentence or first mention, each row's support against the source
+and profile, and absence: the admitted row count in the certificate scope plus
+every rejected candidate's page/quote and reason, without rerunning the reader.
+A resealed support swap fails.
 The certificate is profile-only; discovery rows carry the lower support tier
 above, and a discovery certificate must not pretend to the profile tier.
 

@@ -76,6 +76,53 @@ impl Support {
             }
         }
     }
+
+    /// Role direction when the reader graph has a voice. Passive: patient
+    /// before agent. Active: agent before patient. Other roles use the mention
+    /// check; a row with no agent/patient pair stays at the mention tier.
+    pub fn roles_voice(sentence: &str, roles: &[(String, String)], voice: &str) -> Self {
+        let base = Self::roles(sentence, roles);
+        if base.status != SupportStatus::Supported {
+            return base;
+        }
+        let position = |role: &str| {
+            roles
+                .iter()
+                .find(|(name, _)| name == role)
+                .and_then(|(_, label)| position(sentence, label))
+        };
+        let (agent, patient) = (position("agent"), position("patient"));
+        if let (Some(agent), Some(patient)) = (agent, patient) {
+            let ordered = match voice {
+                "passive" => patient < agent,
+                "active" => agent < patient,
+                _ => true,
+            };
+            if !ordered {
+                return Self {
+                    status: SupportStatus::Unknown,
+                    detail: format!("{voice} role order is reversed"),
+                };
+            }
+        }
+        base
+    }
+}
+
+fn position(sentence: &str, label: &str) -> Option<usize> {
+    let haystack = normalize(sentence);
+    let tokens: Vec<&str> = haystack.split_whitespace().collect();
+    let needle = normalize(label);
+    let parts: Vec<&str> = needle.split_whitespace().collect();
+    if parts.is_empty() {
+        return None;
+    }
+    for at in 0..=tokens.len().saturating_sub(parts.len()) {
+        if tokens.get(at..at + parts.len()) == Some(parts.as_slice()) {
+            return Some(at);
+        }
+    }
+    None
 }
 
 fn mentions(sentence: &str, label: &str) -> bool {
@@ -98,4 +145,47 @@ fn mentions(sentence: &str, label: &str) -> bool {
         start = at + needle.len();
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn roles(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(role, label)| (role.to_string(), label.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn voice_checks_patient_agent_order() {
+        let passive = roles(&[("patient", "Namri"), ("agent", "Paul")]);
+        assert_eq!(
+            Support::roles_voice("Namri was killed by Paul.", &passive, "passive").status,
+            SupportStatus::Supported
+        );
+        assert_eq!(
+            Support::roles_voice("Paul was killed by Namri.", &passive, "passive").status,
+            SupportStatus::Unknown
+        );
+        let active = roles(&[("agent", "Paul"), ("patient", "Namri")]);
+        assert_eq!(
+            Support::roles_voice("Paul killed Namri.", &active, "active").status,
+            SupportStatus::Supported
+        );
+        assert_eq!(
+            Support::roles_voice("Namri killed Paul.", &active, "active").status,
+            SupportStatus::Unknown
+        );
+    }
+
+    #[test]
+    fn a_missing_role_stays_unknown() {
+        let rows = roles(&[("patient", "Namri")]);
+        assert_eq!(
+            Support::roles_voice("Paul died.", &rows, "active").status,
+            SupportStatus::Unknown
+        );
+    }
 }

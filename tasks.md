@@ -635,6 +635,30 @@ instead of structured fields.
 **Falsifier:** a role-swapped row passes; `did not die` counts; reported speech
 is `Observed`; a count includes `unknown`; `none` comes from lexical absence.
 
+## N. Full support layers
+
+**Question:** what remains before a profile row is fully supported, not merely
+clause-bound and mention-checked?
+
+- [x] **Role direction.** Active/passive voice, agent/patient order, profile
+      `passive` markers, and the same direction check for discovery rows that
+      carry `voice`. An undeclared cue has no direction frame; mention support
+      remains.
+- [x] **Temporal support.** Separate future and conditional markers from
+      possibility; a future or conditional event is not an observed past event.
+      The obligation remains one `modality` gate.
+- [x] **Discovery tier.** `rheo-read` rows carry role direction where the graph
+      has voice; rows without a frame stay `provenance`. No provider markers are
+      invented; a row that cannot be checked abstains.
+- [x] **Certificate absence.** `check-answer` re-derives absence from the
+      source/profile scope, verifies the admitted row count, and verifies every
+      rejected candidate's page/quote and reason. A resealed absence tamper
+      fails.
+
+**Falsifier:** a passive patient accepted before the cue; a future event counted
+as past; a discovery row claims profile support; `check-answer` accepts a
+resealed absence count.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency
