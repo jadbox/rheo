@@ -2,7 +2,7 @@
 
 use crate::bind::{bind, report as binding_report, same_binding, Family};
 use crate::oewn::Oewn;
-use crate::planner::{plan, render, Item, Wash};
+use crate::planner::{plan, render, Item, Scenario, Wash};
 use crate::verbnet::VerbNet;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -182,26 +182,32 @@ fn item_from_value(value: &Value) -> Result<Item, String> {
         Some(wash) => Some(wash?),
         None => None,
     };
+    let scenario = match family {
+        Family::Tool => Scenario::Tool {
+            kind: string(value, "kind").unwrap_or_default(),
+            task: string(value, "task").unwrap_or_default(),
+            place: string(value, "place").unwrap_or_else(|_| "here".to_string()),
+            liquid: false,
+        },
+        Family::Motion => Scenario::Motion {
+            from: string(value, "from").unwrap_or_else(|_| "here".to_string()),
+            to: string(value, "to").unwrap_or_default(),
+            vehicle: string(value, "vehicle").unwrap_or_default(),
+            cargo: string(value, "cargo").unwrap_or_default(),
+            goal: value
+                .get("goal")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            wash,
+        },
+    };
     Ok(Item {
         id: string(value, "id")?,
         text: string(value, "text")?,
-        family,
-        kind: string(value, "kind").unwrap_or_default(),
-        task: string(value, "task").unwrap_or_default(),
+        scenario,
         options: strings(value, "options"),
-        place: string(value, "place").unwrap_or_else(|_| "here".to_string()),
-        from: string(value, "from").unwrap_or_else(|_| "here".to_string()),
-        to: string(value, "to").unwrap_or_default(),
-        vehicle: string(value, "vehicle").unwrap_or_default(),
-        cargo: string(value, "cargo").unwrap_or_default(),
-        goal: value
-            .get("goal")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        wash,
         answer: string(value, "answer")?,
         spans: None,
-        liquid: false,
     })
 }
 
@@ -430,8 +436,4 @@ pub fn run_paraphrases(
         }
     }
     Ok(metrics)
-}
-
-pub fn outcome_ok(metrics: &Metrics) -> bool {
-    metrics.wrong == 0
 }

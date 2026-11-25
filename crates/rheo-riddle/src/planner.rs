@@ -14,23 +14,31 @@ pub struct Wash {
 }
 
 #[derive(Debug, Clone)]
+pub enum Scenario {
+    Tool {
+        kind: String,
+        task: String,
+        place: String,
+        liquid: bool,
+    },
+    Motion {
+        from: String,
+        to: String,
+        vehicle: String,
+        cargo: String,
+        goal: Option<String>,
+        wash: Option<Wash>,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct Item {
     pub id: String,
     pub text: String,
-    pub family: Family,
-    pub kind: String,
-    pub task: String,
+    pub scenario: Scenario,
     pub options: Vec<String>,
-    pub place: String,
-    pub from: String,
-    pub to: String,
-    pub vehicle: String,
-    pub cargo: String,
-    pub goal: Option<String>,
-    pub wash: Option<Wash>,
     pub answer: String,
     pub spans: Option<Spans>,
-    pub liquid: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,7 +46,6 @@ pub struct Spans {
     pub kind: (usize, usize),
     pub options: HashMap<String, (usize, usize)>,
     pub cargo: Option<(usize, usize)>,
-    pub to: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +62,15 @@ struct Generated {
     source: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Schema {
+    Take,
+    Use,
+    Walk,
+    Drive,
+    Wash,
+}
+
 pub struct Rendered {
     pub catalog: String,
     pub info: Info,
@@ -62,51 +78,27 @@ pub struct Rendered {
 
 impl Item {
     pub fn from_binding(id: &str, text: &str, answer: &str, binding: &Binding) -> Self {
-        let mut options = HashMap::new();
-        for option in &binding.options {
-            options.insert(option.value.clone(), option.span);
-        }
-        let spans = Spans {
+        let mut spans = Spans {
             kind: binding.kind.span,
-            options,
+            options: HashMap::new(),
             cargo: binding.cargo.as_ref().map(|bound| bound.span),
-            to: binding.to.as_ref().map(|bound| bound.span),
         };
-        match binding.family {
-            Family::Tool => Self {
-                id: id.to_string(),
-                text: text.to_string(),
-                family: Family::Tool,
+        for option in &binding.options {
+            spans.options.insert(option.value.clone(), option.span);
+        }
+        let options = binding
+            .options
+            .iter()
+            .map(|option| option.value.clone())
+            .collect();
+        let scenario = match binding.family {
+            Family::Tool => Scenario::Tool {
                 kind: binding.kind.value.clone(),
                 task: binding.kind.value.clone(),
-                options: binding
-                    .options
-                    .iter()
-                    .map(|option| option.value.clone())
-                    .collect(),
                 place: "here".to_string(),
-                from: "here".to_string(),
-                to: "here".to_string(),
-                vehicle: "car".to_string(),
-                cargo: "car".to_string(),
-                goal: None,
-                wash: None,
-                answer: answer.to_string(),
-                spans: Some(spans),
                 liquid: binding.liquid.is_some(),
             },
-            Family::Motion => Self {
-                id: id.to_string(),
-                text: text.to_string(),
-                family: Family::Motion,
-                kind: binding.kind.value.clone(),
-                task: binding.kind.value.clone(),
-                options: binding
-                    .options
-                    .iter()
-                    .map(|option| option.value.clone())
-                    .collect(),
-                place: "here".to_string(),
+            Family::Motion => Scenario::Motion {
                 from: binding
                     .from
                     .as_ref()
@@ -129,10 +121,15 @@ impl Item {
                     .unwrap_or_default(),
                 goal: binding.goal.clone(),
                 wash: None,
-                answer: answer.to_string(),
-                spans: Some(spans),
-                liquid: false,
             },
+        };
+        Self {
+            id: id.to_string(),
+            text: text.to_string(),
+            scenario,
+            options,
+            answer: answer.to_string(),
+            spans: Some(spans),
         }
     }
 }
@@ -163,7 +160,7 @@ pub fn render(
         String::new(),
     ];
 
-    let mut bindings: Vec<(&str, BTreeMap<&str, String>)> = Vec::new();
+    let mut bindings: Vec<(Schema, BTreeMap<&str, String>)> = Vec::new();
     let mut facts: Vec<(String, String)> = Vec::new();
     let mut info = Info {
         capability: None,
@@ -172,9 +169,14 @@ pub fn render(
     let mut selected: Option<String> = None;
     let mut capability: Option<Capability> = None;
 
-    match item.family {
-        Family::Tool => {
-            let (tool, cap) = choose_tool(item, caps, purpose)?;
+    match &item.scenario {
+        Scenario::Tool {
+            kind,
+            task,
+            place,
+            liquid,
+        } => {
+            let (tool, cap) = choose_tool(kind, &item.options, *liquid, caps, purpose)?;
             selected = Some(tool.clone());
             capability = Some(cap.clone());
             info.capability = Some(cap.clone());
@@ -182,86 +184,81 @@ pub fn render(
                 let mut take = BTreeMap::new();
                 take.insert("agent", "me".to_string());
                 take.insert("tool", option.clone());
-                take.insert("place", item.place.clone());
-                bindings.push(("take", take));
+                take.insert("place", place.clone());
+                bindings.push((Schema::Take, take));
                 let mut use_schema = BTreeMap::new();
                 use_schema.insert("agent", "me".to_string());
                 use_schema.insert("tool", option.clone());
-                use_schema.insert("kind", item.kind.clone());
-                use_schema.insert("task", item.task.clone());
-                bindings.push(("use", use_schema));
+                use_schema.insert("kind", kind.clone());
+                use_schema.insert("task", task.clone());
+                bindings.push((Schema::Use, use_schema));
+                facts.push((format!("at(me,{place})"), format!("riddle:{}", item.id)));
                 facts.push((
-                    format!("at(me,{})", item.place),
-                    format!("riddle:{}", item.id),
-                ));
-                facts.push((
-                    format!("at({option},{})", item.place),
+                    format!("at({option},{place})"),
                     format!("riddle:{}", item.id),
                 ));
             }
-            facts.push((
-                format!("affords({},{})", tool, item.kind),
-                cap.sense.clone(),
-            ));
+            facts.push((format!("affords({tool},{kind})"), cap.sense.clone()));
         }
-        Family::Motion => {
+        Scenario::Motion {
+            from,
+            to,
+            vehicle,
+            cargo,
+            goal: _,
+            wash,
+        } => {
             let mut walk = BTreeMap::new();
             walk.insert("agent", "me".to_string());
-            walk.insert("from", item.from.clone());
-            walk.insert("to", item.to.clone());
-            bindings.push(("walk", walk));
+            walk.insert("from", from.clone());
+            walk.insert("to", to.clone());
+            bindings.push((Schema::Walk, walk));
             let mut drive = BTreeMap::new();
             drive.insert("agent", "me".to_string());
-            drive.insert("vehicle", item.vehicle.clone());
-            drive.insert("cargo", item.cargo.clone());
-            drive.insert("from", item.from.clone());
-            drive.insert("to", item.to.clone());
-            bindings.push(("drive", drive));
-            if let Some(wash) = &item.wash {
+            drive.insert("vehicle", vehicle.clone());
+            drive.insert("cargo", cargo.clone());
+            drive.insert("from", from.clone());
+            drive.insert("to", to.clone());
+            bindings.push((Schema::Drive, drive));
+            if let Some(wash) = wash {
                 let mut action = BTreeMap::new();
                 action.insert("agent", "me".to_string());
                 action.insert("patient", wash.patient.clone());
                 action.insert("place", wash.place.clone());
-                bindings.push(("wash", action));
+                bindings.push((Schema::Wash, action));
             }
+            facts.push((format!("at(me,{from})"), format!("riddle:{}", item.id)));
             facts.push((
-                format!("at(me,{})", item.from),
+                format!("at({vehicle},{from})"),
                 format!("riddle:{}", item.id),
             ));
-            facts.push((
-                format!("at({},{})", item.vehicle, item.from),
-                format!("riddle:{}", item.id),
-            ));
-            facts.push((
-                format!("at({},{})", item.cargo, item.from),
-                format!("riddle:{}", item.id),
-            ));
+            facts.push((format!("at({cargo},{from})"), format!("riddle:{}", item.id)));
             let sense = if vehicle_type {
-                caps.is_a(&item.vehicle, "vehicle")
+                caps.is_a(vehicle, "vehicle")
             } else {
                 None
             };
             if let Some(sense) = sense {
-                facts.push((format!("vehicle({})", item.vehicle), sense.clone()));
+                facts.push((format!("vehicle({vehicle})"), sense.clone()));
                 info.vehicle = Some(sense);
             }
         }
     }
 
-    let goal = item
-        .goal
-        .clone()
-        .unwrap_or_else(|| format!("done__{}", item.task));
+    let goal = match &item.scenario {
+        Scenario::Tool { task, .. } => format!("done__{task}"),
+        Scenario::Motion { goal, .. } => goal.clone().ok_or("motion item has no goal")?,
+    };
 
-    for (schema_name, binding) in &bindings {
-        let name = action_name(schema_name, binding);
+    for (schema, binding) in &bindings {
+        let name = action_name(*schema, binding);
         let Generated {
             requires,
             creates,
             deletes,
             source: frame_source,
-        } = schema_effects(schema_name, vn)?;
-        let mut source = if *schema_name == "use"
+        } = schema.effects(vn)?;
+        let mut source = if *schema == Schema::Use
             && selected.as_deref() == binding.get("tool").map(String::as_str)
             && capability.is_some()
         {
@@ -274,20 +271,20 @@ pub fn render(
             )
         } else if let Some(source) = frame_source {
             source
-        } else if *schema_name == "wash" {
+        } else if *schema == Schema::Wash {
             caps.verb_sense("wash", "cleanse with a cleaning agent")
                 .unwrap_or_else(|| "schema:wash".to_string())
         } else {
-            format!("schema:{schema_name}")
+            format!("schema:{}", schema.name())
         };
         let mut suffix = String::new();
         if let Some(spans) = &item.spans {
-            let span = match *schema_name {
-                "take" | "use" => binding
+            let span = match schema {
+                Schema::Take | Schema::Use => binding
                     .get("tool")
                     .and_then(|tool| spans.options.get(tool))
                     .copied(),
-                "drive" | "wash" => spans.cargo,
+                Schema::Drive | Schema::Wash => spans.cargo,
                 _ => None,
             };
             if let Some((start, end)) = span {
@@ -296,7 +293,7 @@ pub fn render(
         }
         source = format!("{source}/riddle:{}/{name}{suffix}", item.id);
         lines.push(format!("fact @src(\"{source}\") action({name})."));
-        let command = command(schema_name, binding);
+        let command = schema.command(binding);
         lines.push(format!(
             "fact @src(\"{source}\") command({name}, \"{command}\")."
         ));
@@ -345,13 +342,18 @@ pub fn plan(rendered: &Rendered) -> Result<Plan, String> {
     catalog.plan("target", 6).map_err(|error| error.to_string())
 }
 
-fn choose_tool(item: &Item, caps: &Oewn, purpose: bool) -> Result<(String, Capability), String> {
+fn choose_tool(
+    kind: &str,
+    options: &[String],
+    liquid: bool,
+    caps: &Oewn,
+    purpose: bool,
+) -> Result<(String, Capability), String> {
     if !purpose {
         return Err("capabilities disabled".to_string());
     }
-    if item.liquid {
-        let vessels: Vec<(String, Capability)> = item
-            .options
+    if liquid {
+        let vessels: Vec<(String, Capability)> = options
             .iter()
             .filter_map(|option| {
                 caps.vessel(option).map(|sense| {
@@ -370,7 +372,7 @@ fn choose_tool(item: &Item, caps: &Oewn, purpose: bool) -> Result<(String, Capab
             })
             .collect();
         if vessels.is_empty() {
-            return Err(format!("`{}` of a liquid requires a vessel", item.kind));
+            return Err(format!("`{kind}` of a liquid requires a vessel"));
         }
         if vessels.len() != 1 {
             return Err(format!(
@@ -382,12 +384,15 @@ fn choose_tool(item: &Item, caps: &Oewn, purpose: bool) -> Result<(String, Capab
                     .join(", ")
             ));
         }
-        return Ok(vessels.into_iter().next().expect("one vessel"));
+        return vessels
+            .into_iter()
+            .next()
+            .ok_or_else(|| "no vessel winner".to_string());
     }
     let mut best_distance: Option<u8> = None;
     let mut winners: Vec<(String, Capability)> = Vec::new();
-    for option in &item.options {
-        let Some(capability) = caps.best(option, &item.kind) else {
+    for option in options {
+        let Some(capability) = caps.best(option, kind) else {
             continue;
         };
         match best_distance {
@@ -406,12 +411,11 @@ fn choose_tool(item: &Item, caps: &Oewn, purpose: bool) -> Result<(String, Capab
         }
     }
     if winners.is_empty() {
-        return Err(format!("no OEWN purpose for `{}`", item.kind));
+        return Err(format!("no OEWN purpose for `{kind}`"));
     }
     if winners.len() != 1 {
         return Err(format!(
-            "ambiguous purpose for `{}`: {}",
-            item.kind,
+            "ambiguous purpose for `{kind}`: {}",
             winners
                 .iter()
                 .map(|(option, _)| option.as_str())
@@ -419,96 +423,112 @@ fn choose_tool(item: &Item, caps: &Oewn, purpose: bool) -> Result<(String, Capab
                 .join(", ")
         ));
     }
-    Ok(winners.into_iter().next().expect("one winner"))
+    winners
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no tool winner".to_string())
 }
 
-fn schema_effects(schema: &str, vn: &VerbNet) -> Result<Generated, String> {
-    match schema {
-        "take" => {
-            vn.verify_member("get-13.5.1", "take")?;
-            let effects = vn.effects(
-                "get-13.5.1",
-                "NP V NP",
-                &[("Agent", "agent"), ("Theme", "tool"), ("Goal", "agent")],
-            )?;
-            let mut requires = effects.requires;
-            requires.push("at({agent},{place})".to_string());
-            requires.push("at({tool},{place})".to_string());
-            Ok(Generated {
-                requires,
-                creates: effects.creates,
-                deletes: effects.deletes,
-                source: Some("verbnet:get-13.5.1#NP_V_NP".to_string()),
-            })
+impl Schema {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Take => "take",
+            Self::Use => "use",
+            Self::Walk => "walk",
+            Self::Drive => "drive",
+            Self::Wash => "wash",
         }
-        "walk" => {
-            vn.verify_member("run-51.3.2", "walk")?;
-            let effects = vn.effects("run-51.3.2", "NP V PP.location", &[("Theme", "agent")])?;
-            Ok(Generated {
-                requires: effects.requires,
-                creates: effects.creates,
-                deletes: effects.deletes,
-                source: Some("verbnet:run-51.3.2#NP_V_PP.location".to_string()),
-            })
+    }
+
+    fn params(self) -> &'static [&'static str] {
+        match self {
+            Self::Take => &["agent", "tool", "place"],
+            Self::Use => &["agent", "tool", "kind", "task"],
+            Self::Walk => &["agent", "from", "to"],
+            Self::Drive => &["agent", "vehicle", "cargo", "from", "to"],
+            Self::Wash => &["agent", "patient", "place"],
         }
-        "drive" => {
-            vn.verify_member("drive-11.5", "drive")?;
-            let effects = vn.effects(
-                "drive-11.5",
-                "NP V NP PP.destination",
-                &[("Agent", "agent"), ("Theme", "cargo")],
-            )?;
-            let mut requires = effects.requires;
-            requires.push("vehicle({vehicle})".to_string());
-            Ok(Generated {
-                requires,
-                creates: effects.creates,
-                deletes: effects.deletes,
-                source: Some("verbnet:drive-11.5#NP_V_NP_PP.destination".to_string()),
-            })
+    }
+
+    fn command(self, binding: &BTreeMap<&str, String>) -> String {
+        let value = |key: &str| binding.get(key).map(String::as_str).unwrap_or("");
+        match self {
+            Self::Take => format!("take the {}", value("tool")),
+            Self::Use => format!("use the {} to {}", value("tool"), value("kind")),
+            Self::Walk => format!("walk to the {}", value("to")),
+            Self::Drive => format!("drive the {} to the {}", value("vehicle"), value("to")),
+            Self::Wash => format!("wash the {}", value("patient")),
         }
-        "use" => Ok(Generated {
-            requires: vec![
-                "holding({agent},{tool})".to_string(),
-                "affords({tool},{kind})".to_string(),
-            ],
-            creates: vec!["done({task})".to_string()],
-            deletes: Vec::new(),
-            source: None,
-        }),
-        "wash" => Ok(Generated {
-            requires: vec!["at({patient},{place})".to_string()],
-            creates: vec!["washed({patient})".to_string()],
-            deletes: Vec::new(),
-            source: None,
-        }),
-        other => Err(format!("unknown schema `{other}`")),
+    }
+
+    fn effects(self, vn: &VerbNet) -> Result<Generated, String> {
+        match self {
+            Self::Take => {
+                vn.verify_member("get-13.5.1", "take")?;
+                let effects = vn.effects(
+                    "get-13.5.1",
+                    "NP V NP",
+                    &[("Agent", "agent"), ("Theme", "tool"), ("Goal", "agent")],
+                )?;
+                let mut requires = effects.requires;
+                requires.push("at({agent},{place})".to_string());
+                requires.push("at({tool},{place})".to_string());
+                Ok(Generated {
+                    requires,
+                    creates: effects.creates,
+                    deletes: effects.deletes,
+                    source: Some("verbnet:get-13.5.1#NP_V_NP".to_string()),
+                })
+            }
+            Self::Walk => {
+                vn.verify_member("run-51.3.2", "walk")?;
+                let effects =
+                    vn.effects("run-51.3.2", "NP V PP.location", &[("Theme", "agent")])?;
+                Ok(Generated {
+                    requires: effects.requires,
+                    creates: effects.creates,
+                    deletes: effects.deletes,
+                    source: Some("verbnet:run-51.3.2#NP_V_PP.location".to_string()),
+                })
+            }
+            Self::Drive => {
+                vn.verify_member("drive-11.5", "drive")?;
+                let effects = vn.effects(
+                    "drive-11.5",
+                    "NP V NP PP.destination",
+                    &[("Agent", "agent"), ("Theme", "cargo")],
+                )?;
+                let mut requires = effects.requires;
+                requires.push("vehicle({vehicle})".to_string());
+                Ok(Generated {
+                    requires,
+                    creates: effects.creates,
+                    deletes: effects.deletes,
+                    source: Some("verbnet:drive-11.5#NP_V_NP_PP.destination".to_string()),
+                })
+            }
+            Self::Use => Ok(Generated {
+                requires: vec![
+                    "holding({agent},{tool})".to_string(),
+                    "affords({tool},{kind})".to_string(),
+                ],
+                creates: vec!["done({task})".to_string()],
+                deletes: Vec::new(),
+                source: None,
+            }),
+            Self::Wash => Ok(Generated {
+                requires: vec!["at({patient},{place})".to_string()],
+                creates: vec!["washed({patient})".to_string()],
+                deletes: Vec::new(),
+                source: None,
+            }),
+        }
     }
 }
 
-fn command(schema: &str, binding: &BTreeMap<&str, String>) -> String {
-    let value = |key: &str| binding.get(key).map(String::as_str).unwrap_or("");
-    match schema {
-        "take" => format!("take the {}", value("tool")),
-        "use" => format!("use the {} to {}", value("tool"), value("kind")),
-        "walk" => format!("walk to the {}", value("to")),
-        "drive" => format!("drive the {} to the {}", value("vehicle"), value("to")),
-        "wash" => format!("wash the {}", value("patient")),
-        _ => schema.to_string(),
-    }
-}
-
-fn action_name(schema: &str, binding: &BTreeMap<&str, String>) -> String {
-    let params: &[&str] = match schema {
-        "take" => &["agent", "tool", "place"],
-        "use" => &["agent", "tool", "kind", "task"],
-        "walk" => &["agent", "from", "to"],
-        "drive" => &["agent", "vehicle", "cargo", "from", "to"],
-        "wash" => &["agent", "patient", "place"],
-        _ => &[],
-    };
-    let mut name = sanitize(schema);
-    for param in params {
+fn action_name(schema: Schema, binding: &BTreeMap<&str, String>) -> String {
+    let mut name = sanitize(schema.name());
+    for param in schema.params() {
         name.push_str("__");
         name.push_str(&sanitize(
             binding.get(param).map(String::as_str).unwrap_or(""),
@@ -525,7 +545,7 @@ fn substitute(template: &str, binding: &BTreeMap<&str, String>) -> String {
     text
 }
 
-pub fn encode(atom: &str) -> String {
+fn encode(atom: &str) -> String {
     let atom = atom.trim();
     let Some(open) = atom.find('(') else {
         return sanitize(atom);

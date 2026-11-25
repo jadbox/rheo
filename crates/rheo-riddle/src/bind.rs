@@ -236,16 +236,37 @@ fn add_goal(
     }
 }
 
+fn option_has_list(text: &str, start: usize, end: usize) -> bool {
+    let raw = text.get(start..end).unwrap_or("").to_lowercase();
+    let Some(index) = raw.find(',') else {
+        return false;
+    };
+    let rest = raw[index + 1..].trim_start();
+    !rest.is_empty() && !rest.starts_with("to ")
+}
+
 fn parse_choice(text: &str) -> Result<(Family, Vec<Bound>), String> {
     for (pattern, family) in [(choice_which(), Family::Tool), (choice_use(), Family::Tool)] {
         let Some(captures) = pattern.captures(text) else {
             continue;
         };
+        if text[captures.get(0).map(|m| m.start()).unwrap_or(0)
+            ..captures.get(0).map(|m| m.end()).unwrap_or(0)]
+            .to_lowercase()
+            .matches(" or ")
+            .count()
+            != 1
+        {
+            return Err("choice must offer exactly two options".to_string());
+        }
         let mut options = Vec::new();
         for group in 1..=2 {
             let Some(capture) = captures.get(group) else {
                 return Err("empty option".to_string());
             };
+            if option_has_list(text, capture.start(), capture.end()) {
+                return Err("choice must offer exactly two options".to_string());
+            }
             options.push(strip_option(text, capture.start(), capture.end()).ok_or("empty option")?);
         }
         return Ok((family, options));
@@ -253,11 +274,23 @@ fn parse_choice(text: &str) -> Result<(Family, Vec<Bound>), String> {
     let Some(captures) = choice_verb().captures(text) else {
         return Err("no choice form".to_string());
     };
+    if text[captures.get(0).map(|m| m.start()).unwrap_or(0)
+        ..captures.get(0).map(|m| m.end()).unwrap_or(0)]
+        .to_lowercase()
+        .matches(" or ")
+        .count()
+        != 1
+    {
+        return Err("choice must offer exactly two options".to_string());
+    }
     let mut options = Vec::new();
     for group in 1..=2 {
         let Some(capture) = captures.get(group) else {
             return Err("empty option".to_string());
         };
+        if option_has_list(text, capture.start(), capture.end()) {
+            return Err("choice must offer exactly two options".to_string());
+        }
         options.push(strip_option(text, capture.start(), capture.end()).ok_or("empty option")?);
     }
     Ok((Family::Motion, options))
@@ -420,6 +453,16 @@ mod tests {
         let Some(oewn) = oewn() else { return };
         assert!(bind(
             "I want to cut bread. Should I use a knife or quickly?",
+            &oewn
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_third_option_refuses() {
+        let Some(oewn) = oewn() else { return };
+        assert!(bind(
+            "I want to cut bread. Should I use a knife, a spoon, or a fork?",
             &oewn
         )
         .is_err());

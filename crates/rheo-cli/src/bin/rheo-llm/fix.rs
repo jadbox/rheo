@@ -50,7 +50,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     let first_output = output_text(&first);
 
     if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
-        print_lsp_success(&request, &root, &session, &success);
+        print_repair_success(&request, &root, &session, &success);
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -59,7 +59,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(text) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
         && let Some(success) = try_sarif(&root, &request, &session, &text)?
     {
-        print_lsp_success(&request, &root, &session, &success);
+        print_repair_success(&request, &root, &session, &success);
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -178,7 +178,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-struct LspSuccess {
+struct RepairSuccess {
     plan_id: String,
     source: String,
     action: String,
@@ -187,7 +187,7 @@ struct LspSuccess {
     line: usize,
 }
 
-fn print_lsp_success(request: &Request, root: &Path, session: &str, success: &LspSuccess) {
+fn print_repair_success(request: &Request, root: &Path, session: &str, success: &RepairSuccess) {
     if request.json {
         println!(
             "{}",
@@ -227,7 +227,7 @@ fn try_lsp_repair(
     request: &Request,
     session: &str,
     red_output: &str,
-) -> Result<Option<LspSuccess>, String> {
+) -> Result<Option<RepairSuccess>, String> {
     let mode = request.lsp.as_deref().unwrap_or("auto");
     if mode == "none" {
         return Ok(None);
@@ -324,7 +324,7 @@ fn try_candidate(
     title: &str,
     edits: &[plugin_api::FileEdit],
     attempts: usize,
-) -> Result<Option<LspSuccess>, String> {
+) -> Result<Option<RepairSuccess>, String> {
     if edits.is_empty() {
         return Ok(None);
     }
@@ -356,7 +356,7 @@ fn try_candidate(
     }
     backup.finish(root)?;
     let first = edits.first();
-    Ok(Some(LspSuccess {
+    Ok(Some(RepairSuccess {
         plan_id,
         source: source.to_string(),
         action: title.to_string(),
@@ -374,7 +374,7 @@ fn try_rust_suggestions(
     request: &Request,
     session: &str,
     mut attempts: usize,
-) -> Result<Option<LspSuccess>, String> {
+) -> Result<Option<RepairSuccess>, String> {
     let output = plugin_bash::run_sandboxed(
         root,
         root,
@@ -515,7 +515,7 @@ fn try_sarif(
     request: &Request,
     session: &str,
     text: &str,
-) -> Result<Option<LspSuccess>, String> {
+) -> Result<Option<RepairSuccess>, String> {
     for (index, candidate) in crate::sarif::candidates(root, text).into_iter().enumerate() {
         let attempts = index + 1;
         if let Some(success) = try_candidate(

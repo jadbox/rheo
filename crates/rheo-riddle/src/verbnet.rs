@@ -11,7 +11,7 @@
 
 use roxmltree::{Document, Node};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default)]
 pub struct Effects {
@@ -195,10 +195,6 @@ fn strip_doctype(text: &str) -> String {
         return text.to_string();
     };
     format!("{}{}", &text[..start], &text[start + end + 1..])
-}
-
-pub fn default_directory(root: &Path) -> PathBuf {
-    root.join("training/lexicons/verbnet-3.3/verbnet3.3")
 }
 
 #[cfg(test)]
