@@ -337,6 +337,16 @@ law; the closure is the certificate.
       positive/negative contradiction; the tool states it is not a proof of
       global consistency. Sentences-to-claims is the real compression, and it
       is the translator's job.
+- [x] The translator does not collapse paraphrase: Longchen's restatement-heavy
+      "two levels of truth" (53 sentences) yields 86 distinct claim-triples —
+      1.6 claims per sentence. Dedup is (subject, first-adjective, year), not
+      meaning, so the map multiplies prose. The "diamond" is this attribution
+      map; compression is not it.
+- [x] The weed is narrow: it catches explicit negation ("not pure") and
+      event-state transitions with years, but not "impure" or "pure"/"defiled".
+      Wiring WordNet antonymy over-fires ("open"/"closed" is a state change),
+      because `!` conflates complementary and contrary antonyms. The missing
+      law is essential versus contingent attribution — ontology, not arithmetic.
 - [ ] The one open question: does the translator collapse a paraphrase family
       into one atom, making prose unity visible? That is prose compression, and
       it is gated on the reader, not on the generator or on LP.

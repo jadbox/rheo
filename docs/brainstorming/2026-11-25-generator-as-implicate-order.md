@@ -158,3 +158,34 @@ translator's doing, not the generator's.
 LP stays where it belongs: the coefficient law for *generated* material
 (translator output, macro-expanded code). Prose is authored, so its unity is
 meaning-level, and the generator's residual on the surface is ~96%.
+
+## The diamond and the weed
+
+The "pure relationship map" the dream wants already exists inside the
+consistency reader: a `Fact` is `(subject, state, polarity, year, sentence)` —
+a hypergraph of attributions, and `Claim = (subject, first-adjective, year)`
+deduplicates. Three measurements say what it can and cannot do.
+
+**Paraphrase is not collapsed.** On the restatement-heaviest prose (Longchen's
+"two levels of truth" section, 53 sentences), the reader emits **86 distinct
+claim-triples** — 1.6 claims per sentence. "pure by nature", "pure in its very
+essence", and "unstained" stay distinct because the subject differs or only the
+first adjective becomes the state. The dedup is syntactic identity, not meaning,
+so the map *multiplies* prose rather than shrinking it.
+
+**The weed is narrow.** It catches a subject in a state and its explicit
+negation ("not pure"), and event-state transitions with years. It does not
+catch morphological negation ("impure") or lexical antonymy ("pure" vs
+"defiled"). On real prose, where contradiction is almost always lexical, the
+weed is nearly silent — by design, because it refuses to guess.
+
+**Antonymy over-fires, and that is the point.** Wiring WordNet's `!` relation
+into the contradiction check is the obvious next step, and it fails the very
+first rule: "The door is open. The door is closed." is a state change, not a
+contradiction, yet `open`/`closed` are antonyms and would be flagged. WordNet's
+`!` pointer conflates complementary antonyms (`alive`/`dead`, which cannot both
+hold) with contrary ones (`open`/`closed`, `hot`/`cold`, which can succeed each
+other). The missing law is that distinction — essential versus contingent
+attribution — and no token-level signal supplies it. So the dream's hard core is
+exactly here: to weed illogic from a book, Rheo needs to know which states a
+subject can hold at once, and that is ontology, not arithmetic.
