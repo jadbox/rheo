@@ -112,6 +112,28 @@ supported; full docs 10 clean / 5 supported; scope 7/7). A
 refusal with a reason is a case too; it is not a rule. A repeated derivation
 may become a lemma only with a held-out gate.
 
+## Retrieval in the engine
+
+`scripts/self-cases-rhl.py` projects the bank to `cases.rhl` and asks the
+reasoner one ground query per case:
+
+```bash
+python3 scripts/self-cases-rhl.py --check
+rheo-llm experiments/self-improve/cases.rhl \
+  -p "retrievable(plugin_calc_private_parse, e0603)" --proof
+```
+
+Result: **74 proven, 43 unknown, 0 disagreements** over 117 queries. A hit is
+`inferred` with a proof over `@src`-tagged observations. Python enumerates the
+atoms; the engine decides membership. Legal rules enforce the guardrails:
+`actionable` needs a passed gate, `attested` needs an answered, clean, fully
+supported row, and `unattested` names any repair without a gate.
+
+The first run proved `unattested` for the structural fix: it had no gate. The
+structural script now runs `cargo test -p plugin-calc` and records
+`gate: true` (15.97 s). Deleting one `gate_passed` fact makes the check exit 1,
+so the program is falsifiable.
+
 ## Guardrails
 
 - Worktree or branch; no automated main edits.

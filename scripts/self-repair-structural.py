@@ -71,10 +71,14 @@ def main() -> int:
         elapsed = round(time.time() - started, 2)
         fixed_source = source.read_text()
         restored = "pub fn parse(question: &str)" in fixed_source
+        gate = restored and run(
+            ["cargo", "test", "-p", "plugin-calc"], worktree, env
+        ).returncode == 0
         diff = run(["git", "diff", "--", MUTATION], worktree).stdout.strip()
         row = {
             "case": "plugin-calc-private-parse",
-            "fixed": restored,
+            "fixed": restored and gate,
+            "gate": gate,
             "exit": fixed.returncode,
             "seconds": elapsed,
             "diagnostic": "E0603",

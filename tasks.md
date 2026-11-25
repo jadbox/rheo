@@ -28,7 +28,8 @@ false answers, a faster gate, or lower review cost.
 - [x] Ten import cases (collections, sync, path): 10/10 fixed in 0.18–0.71 s.
 - [x] One refusal case: missing function with no suggestion; Rheo returns
       `unknown: no attested repair`, recorded as a case.
-- [x] Structural missing-`pub` mutant: fixed in 15.76 s. The harness `PATH`
+- [x] Structural missing-`pub` mutant: fixed in 15.97 s with the gate
+      (`cargo test -p plugin-calc`), recorded as `gate: true`. The harness `PATH`
       omitted rust-analyzer; with the host `PATH`, the hint is found. The
       provider also escalates rust-analyzer's `pub(crate)` candidate to `pub`
       when the red/green oracle demands it.
@@ -58,6 +59,21 @@ false answers, a faster gate, or lower review cost.
       drop. Falsifier: a baseline of 9 supported for full docs exits 1 with
       `supported 5 < 9`. Timings live in git-ignored `language-timings.json`, so
       a rerun does not dirty the bank.
+- [x] Retrieval now runs in the engine: `scripts/self-cases-rhl.py` projects
+      the 39-case bank to `experiments/self-improve/cases.rhl` (117 ground
+      queries). The reasoner proves 74 and returns `Unknown` for 43; it agrees
+      with the bank on all 117. A hit carries an inferred proof over
+      `@src`-tagged observations, e.g.
+      `retrievable(plugin_calc_private_parse,e0603) [inferred by rule ...]`.
+      Python only enumerates atoms; the engine decides.
+- [x] The engine exposed a real gap: the structural fix was `repaired` but had
+      no `gate_passed`, so `unattested` proved it. The structural script now
+      runs the gate; `unattested` is `Unknown` for every repair.
+- [x] Falsifier: deleting one `gate_passed` fact makes
+      `self-cases-rhl.py --check` exit 1 with
+      `actionable(...) expected proven, got unknown`.
+- [ ] Open-atom binding is not exposed by the CLI, so enumeration stays in
+      Python; a `-p "retrievable(?c, ?d)"` scan is the next engine step.
 - [ ] Retain both fixes and refusals; a refusal with a reason is training data
       for the next retrieval, not a rule.
 - [ ] Induce a rule only with a proof obligation and a held-out gate. No model
