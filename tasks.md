@@ -410,10 +410,17 @@ order, each with a falsifier and a stop condition.
       groups by shape. Measured on real code: `consistency.rs` 0 skeletons / 23,
       `rheo-llm.rs` 0 / 33, `plugin-lsp/lib.rs` 3 groups / 65 — and all three are
       trait-impl boilerplate or one-line accessors.
-- [ ] Merge transform: on real code the candidates are trait impls, so a
-      parameterized merge would be refused by a canary. The transform is not the
-      win; a report that names trait-impl repetition (suggesting a blanket impl
-      or a macro) is. Not built.
+- [x] Boilerplate report: `code-shape.py` also groups trait impls (`impl Trait
+      for Type`) and classifies each group. Whole workspace: **2522 functions,
+      114 skeletons, 2118 residual**; 18 trait groups, **14 macro candidates**
+      (shared scaffolding, bodies differ) and **2 parameterize candidates**
+      (identical bodies: `Display` for `SoftAssertion`/`SoftFact`, `Plugin::name`
+      for `MathLpPlugin`/`TestNormPlugin`). The repetition is scaffolding, not
+      logic: `Plugin x6`, `RuleVerifier x5`, `StepKind x2`. `--selftest` covers
+      all three verdicts.
+- [ ] Merge transform: the measurement confirms it would fire on trait-impl
+      scaffolding, where a bare parameterized merge is wrong; a macro or blanket
+      impl is the correct shape. Not built.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit

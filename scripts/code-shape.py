@@ -96,11 +96,111 @@ def literals(body_text: str) -> list[str]:
     )
 
 
+IMPL = re.compile(r"\bimpl\b")
+
+
+def impls(text: str) -> list[tuple[str | None, str, str]]:
+    """`(trait, type, body)` for every impl block. Inherent impls have no trait."""
+    stripped = strip_text(text)
+    out = []
+    for match in IMPL.finditer(stripped):
+        opening = stripped.find("{", match.end())
+        if opening < 0:
+            continue
+        header = stripped[match.end() : opening].strip()
+        closing = body(stripped, opening)
+        if closing is None:
+            continue
+        trait, type_name = None, header
+        if " for " in header:
+            left, right = header.split(" for ", 1)
+            trait = re.sub(r"^<[^>]*>\s*", "", left).strip() or None
+            type_name = right.split(" where ")[0].strip()
+        out.append((trait, type_name, stripped[opening + 1 : closing - 1]))
+    return out
+
+
+def impl_groups(text: str) -> list[tuple[str, list[tuple[str, dict[str, str]]]]]:
+    """Trait -> [(type, {method: shape})] for traits implemented twice or more."""
+    grouped: dict[str, list[tuple[str, dict[str, str]]]] = collections.defaultdict(list)
+    for trait, type_name, body_text in impls(text):
+        if trait is None:
+            continue
+        grouped[trait].append((type_name, dict(functions(body_text))))
+    return sorted(
+        ((trait, items) for trait, items in grouped.items() if len(items) >= 2),
+        key=lambda item: -len(item[1]),
+    )
+
+
+def verdict(items: list[tuple[str, dict[str, str]]]) -> str:
+    sets = [frozenset(methods) for _, methods in items]
+    shared = sets[0].intersection(*sets[1:]) if sets else frozenset()
+    same_set = all(item == sets[0] for item in sets)
+    if not same_set:
+        names = ", ".join(sorted(shared)) or "none"
+        return f"partial overlap: {names}"
+    identical = all(
+        shape(items[0][1][name]) == shape(methods[name])
+        for _, methods in items[1:]
+        for name in shared
+    )
+    if identical:
+        return "same scaffolding and bodies: parameterize or a blanket impl"
+    return "shared scaffolding, bodies differ: a macro can remove the repetition"
+
+
+IDENTICAL = """trait Shape { fn area(&self) -> f64; }
+struct A(f64);
+impl Shape for A { fn area(&self) -> f64 { self.0 * self.0 } }
+struct B(f64);
+impl Shape for B { fn area(&self) -> f64 { self.0 * self.0 } }
+"""
+
+DIFFERENT = """trait Named { fn name(&self) -> &'static str; fn size(&self) -> usize; }
+struct A;
+impl Named for A { fn name(&self) -> &'static str { "a" } fn size(&self) -> usize { 1 } }
+struct B(usize);
+impl Named for B { fn name(&self) -> &'static str { "b" } fn size(&self) -> usize { self.0 } }
+"""
+
+UNIQUE = """pub fn a(x: i32) -> i32 { x * 2 }
+pub fn b(x: i32) -> i32 { x + 3 }
+pub fn c() -> i32 { 7 }
+"""
+
+
+def selftest() -> int:
+    """The three verdicts must be distinguishable on known input."""
+    def verdicts(text: str) -> list[str]:
+        return [verdict(items) for _, items in impl_groups(text)]
+
+    found = []
+    found.extend(verdicts(IDENTICAL))
+    found.extend(verdicts(DIFFERENT))
+    shapes = collections.Counter(shape(body_text) for _, body_text in functions(strip_text(UNIQUE)))
+    residual = sum(1 for count in shapes.values() if count == 1)
+    print("impl verdicts:", found)
+    print("residual functions:", residual)
+    ok = (
+        len(found) == 2
+        and "parameterize" in found[0]
+        and "macro" in found[1]
+        and residual == 3
+    )
+    return 0 if ok else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("files", nargs="+", type=pathlib.Path)
+    parser.add_argument("files", nargs="*", type=pathlib.Path)
     parser.add_argument("--min", type=int, default=2, help="group size that counts as a skeleton")
+    parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+    if not args.files:
+        parser.error("no files given")
     total = 0
     groups: dict[str, list[tuple[str, pathlib.Path, str]]] = collections.defaultdict(list)
     residual: list[tuple[str, pathlib.Path]] = []
@@ -123,6 +223,18 @@ def main() -> int:
             print(f"    {path.name}:{name} differs in: {', '.join(literals(body_text)[:6])}")
     if residual:
         print("\n  residual:", ", ".join(f"{path.name}:{name}" for name, path in residual[:20]))
+    reported = 0
+    for path in args.files:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for trait, items in impl_groups(text):
+            reported += 1
+            types = ", ".join(type_name for type_name, _ in items)
+            methods = ", ".join(sorted(items[0][1]))
+            print(f"\n  impl {trait} x{len(items)}: {types}")
+            print(f"    methods: {methods}")
+            print(f"    {verdict(items)}")
+    if reported:
+        print(f"\n{reported} trait group(s) implemented twice or more")
     return 0
 
 
