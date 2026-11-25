@@ -103,6 +103,9 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Clean property case: a clean definition (`A mouse is a small rodent...`)
       answers `mouse — definition` and exits 0; the noisy library case exits 1
       with `mouse — passages`.
+- [x] First clean property gold: four definitions answer `term — definition`
+      with outcome answered; a noisy passage answers `term — passages` with
+      outcome unknown and exit 1.
 - [ ] Full clean-subset property gold: 30 questions and false-definition /
       false-answer rates.
 - [x] Reader and scope emit `outcome` and `reason_code` in JSON; scope exits 1
@@ -173,8 +176,10 @@ cost, certificate.**
 
 - [x] First clean property case: definition is answered, noisy passages are
       unknown.
-- [ ] Language shape gold: a clean three-book subset, 30 definition/property
-      questions, answered/unknown/false-definition/span-validity.
+- [x] First language shape gold: four clean definitions plus a noisy control.
+- [ ] Full language shape gold: a clean three-book subset, 30
+      definition/property questions, answered/unknown/false-definition/span
+      validity.
 - [x] Two optimization cases: `Vec::new` + push vs `with_capacity` (allocations
       20 → 1) and `contains_key` + insert vs `entry` (hash work 3.8M → 2.8M).
       Exact equality, deterministic hard metric, p50/p95 wall time as soft
@@ -187,7 +192,7 @@ cost, certificate.**
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 794 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 795 tests / 146
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

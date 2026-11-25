@@ -354,6 +354,57 @@ fn ask_why_explains_the_first_witness_and_outcome() {
 }
 
 #[test]
+fn the_clean_property_gold_answers_definitions_and_refuses_noise() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("rheo-scope-property-gold-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("gold dir");
+    let clean = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gold/property");
+    fs::copy(clean.join("clean.txt"), dir.join("clean.txt")).expect("clean");
+    let noisy_dir =
+        std::env::temp_dir().join(format!("rheo-scope-property-noisy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&noisy_dir);
+    fs::create_dir_all(&noisy_dir).expect("noisy dir");
+    fs::copy(clean.join("noisy.txt"), noisy_dir.join("noisy.txt")).expect("noisy");
+    let table = fs::read_to_string(clean.join("questions.tsv")).expect("questions");
+    for line in table.lines().filter(|line| !line.trim().is_empty()) {
+        let (term, question) = line.split_once('\t').expect("term and question");
+        let output = Command::new(binary())
+            .arg("ask")
+            .arg(&dir)
+            .args(["--any", question, "--why"])
+            .output()
+            .expect("property gold");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+        assert!(
+            stdout.starts_with(&format!("{term} — definition")),
+            "{stdout}"
+        );
+        assert!(stderr.contains("kind=definition"), "{stderr}");
+        assert!(stderr.contains("outcome=answered"), "{stderr}");
+    }
+    let noisy = Command::new(binary())
+        .arg("ask")
+        .arg(&noisy_dir)
+        .args(["--any", "What are the qualities of a mouse?", "--why"])
+        .output()
+        .expect("noisy property");
+    let stdout = String::from_utf8_lossy(&noisy.stdout);
+    let stderr = String::from_utf8_lossy(&noisy.stderr);
+    assert_eq!(noisy.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(!stdout.contains("mouse — definition"), "{stdout}");
+    assert!(stdout.contains("mouse — passages"), "{stdout}");
+    assert!(stderr.contains("outcome=unknown"), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&noisy_dir);
+}
+
+#[test]
 fn a_property_question_with_a_clean_definition_answers_definition() {
     if !wordnet_available() {
         eprintln!("skip: WordNet not found");
