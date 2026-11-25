@@ -154,7 +154,7 @@ pub fn detects(prompt: &str) -> bool {
 }
 
 pub fn detects_clause(clause: &str) -> bool {
-    parse_rename(clause).is_some()
+    parse_rename(clause).is_some() || parse_extract(clause).is_some()
         || parse_list(clause).is_some()
         || parse_where(clause).is_some()
         || parse_describe(clause).is_some()
@@ -269,6 +269,9 @@ pub fn plan_clause(
             return Some(error);
         }
         return Some(plan_import(import, root, profile));
+    }
+    if let Some(extract) = parse_extract(clause) {
+        return Some(plan_extract(session, extract, root));
     }
     if let Some(rename) = parse_rename(clause) {
         return Some(plan_rename(session, rename, root));
@@ -386,6 +389,42 @@ fn parse_rename(clause: &str) -> Option<RenameClause> {
         new,
         file,
         kind,
+    })
+}
+
+struct ExtractClause {
+    file: PathBuf,
+    /// 1-based, inclusive.
+    start: u32,
+    end: u32,
+}
+
+/// `extract lines 2-4 of src/lib.rs into a function`. The range is explicit
+/// because extraction is a selection, not a guess; naming the new function is
+/// a follow-up rename the same session can do.
+fn parse_extract(clause: &str) -> Option<ExtractClause> {
+    let text = trim_sentence(clause);
+    let rest = strip_prefix_ci(text, "extract lines ")?;
+    let (span, tail) = rest.split_once(" of ")?;
+    let (first, last) = span.split_once('-')?;
+    let start: u32 = first.trim().parse().ok()?;
+    let end: u32 = last.trim().parse().ok()?;
+    if start == 0 || end < start {
+        return None;
+    }
+    let tail = tail.trim();
+    let file = match tail.split_once(" into ") {
+        Some((file, _)) => file.trim(),
+        None => tail,
+    };
+    let file = unquote(file);
+    if file.is_empty() {
+        return None;
+    }
+    Some(ExtractClause {
+        file: PathBuf::from(file),
+        start,
+        end,
     })
 }
 
@@ -768,6 +807,48 @@ fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Resu
         ),
         files,
         basis: Some((session.profile().index_label.to_string(), quote)),
+    }))
+}
+
+/// Apply rust-analyzer's "Extract into function" to a line range. The action
+/// carries the full edit (signature, call site, and body), so it is applied as
+/// one step and gated like any other edit.
+fn plan_extract(session: &mut Session, clause: ExtractClause, root: &Path) -> Result<Plan, String> {
+    let path = resolve_file(root, &clause.file)?;
+    let range = Range {
+        start: Position {
+            line: clause.start - 1,
+            character: 0,
+        },
+        end: Position {
+            line: clause.end,
+            character: 0,
+        },
+    };
+    let relative = display_path(&path, root);
+    let actions = session.refactor_actions(&path, range)?;
+    let action = actions
+        .into_iter()
+        .find(|action| {
+            action.kind.as_deref() == Some("refactor.extract")
+                && action.title.eq_ignore_ascii_case("Extract into function")
+        })
+        .ok_or_else(|| {
+            format!(
+                "no extract-function action at {relative}:{}-{}; select the statements, not the whole body",
+                clause.start, clause.end
+            )
+        })?;
+    Ok(plugin_api::one(EditStep {
+        title: format!(
+            "extract {relative}:{}-{} into a function",
+            clause.start, clause.end
+        ),
+        files: action.edits,
+        basis: Some((
+            session.profile().index_label.to_string(),
+            format!("{relative}:{}-{}", clause.start, clause.end),
+        )),
     }))
 }
 

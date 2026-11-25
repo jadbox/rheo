@@ -398,13 +398,23 @@ order, each with a falsifier and a stop condition.
 - [x] Rename updates the definition and every reference. `plugin-lsp` plans
       through rust-analyzer; `crates/rheo-cli/tests/refactor.rs` renames
       `add`→`sum` in a scratch crate and asserts all three edits plus
-      `cargo check`. Measured: 3 edits, compiles, 3.6 s.
-- [ ] Split a large function. The LSP client has `code_actions`, and
-      rust-analyzer surfaces "Extract function" as one, so the path is
-      extension, not invention: plan the code action, apply its edit, gate with
-      `cargo check` and a test. Not built.
-- [ ] Rename a public symbol whose references span the workspace; the current
-      test stays inside one file.
+      `cargo check`. 3 edits, compiles, 3.6 s.
+- [x] Split: `extract lines A-B of FILE into a function` applies rust-analyzer's
+      Extract into function over an explicit range, rewrites the call site, and
+      gates with `cargo check`. Verified: `for item in items { sum += *item; }`
+      becomes `fun_name(items, &mut sum)` and the crate compiles. Tested.
+- [x] `Session::refactor_actions` requests the `refactor` kind with no
+      diagnostic, with a test that asserts Extract into function is offered.
+- [x] "Skeletons + residual" report: `scripts/code-shape.py` normalizes each
+      function body (identifiers → `_id`, numbers → `_num`, literals removed) and
+      groups by shape. Measured on real code: `consistency.rs` 0 skeletons / 23,
+      `rheo-llm.rs` 0 / 33, `plugin-lsp/lib.rs` 3 groups / 65 — and all three are
+      trait-impl boilerplate or one-line accessors.
+- [ ] Merge transform: on real code the candidates are trait impls, so a
+      parameterized merge would be refused by a canary. The transform is not the
+      win; a report that names trait-impl repetition (suggesting a blanket impl
+      or a macro) is. Not built.
+- [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
 

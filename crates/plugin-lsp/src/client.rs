@@ -127,6 +127,40 @@ enum Message {
     Closed,
 }
 
+fn parse_code_actions(result: &Value) -> Vec<CodeAction> {
+    let Some(actions) = result.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for action in actions {
+        let Some(title) = action.get("title").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(edit) = action.get("edit") else {
+            continue;
+        };
+        let Ok(files) = parse_workspace_edit(edit) else {
+            continue;
+        };
+        if files.is_empty() {
+            continue;
+        }
+        out.push(CodeAction {
+            title: title.to_string(),
+            kind: action
+                .get("kind")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            preferred: action
+                .get("isPreferred")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            edits: files,
+        });
+    }
+    out
+}
+
 #[derive(Debug, Clone)]
 pub struct CodeAction {
     pub title: String,
@@ -744,37 +778,35 @@ impl Session {
                 ("context", Value::object(context)),
             ]),
         )?;
-        let Some(actions) = result.as_array() else {
-            return Ok(Vec::new());
-        };
-        let mut out = Vec::new();
-        for action in actions {
-            let Some(title) = action.get("title").and_then(Value::as_str) else {
-                continue;
-            };
-            let Some(edit) = action.get("edit") else {
-                continue;
-            };
-            let Ok(files) = parse_workspace_edit(edit) else {
-                continue;
-            };
-            if files.is_empty() {
-                continue;
-            }
-            out.push(CodeAction {
-                title: title.to_string(),
-                kind: action
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                preferred: action
-                    .get("isPreferred")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                edits: files,
-            });
-        }
-        Ok(out)
+        Ok(parse_code_actions(&result))
+    }
+
+    /// Refactor actions at a range. There is no diagnostic, so the context
+    /// carries an empty list; `only` narrows to `refactor`.
+    pub fn refactor_actions(&mut self, path: &Path, range: Range) -> Result<Vec<CodeAction>, String> {
+        self.open_document(path)?;
+        let uri = file_uri(path)?;
+        let result = self.request(
+            "textDocument/codeAction",
+            Value::object(vec![
+                (
+                    "textDocument",
+                    Value::object(vec![("uri", Value::String(uri))]),
+                ),
+                ("range", range_value(range)),
+                (
+                    "context",
+                    Value::object(vec![
+                        ("diagnostics", Value::Array(Vec::new())),
+                        (
+                            "only",
+                            Value::Array(vec![Value::String("refactor".to_string())]),
+                        ),
+                    ]),
+                ),
+            ]),
+        )?;
+        Ok(parse_code_actions(&result))
     }
 
     /// Hover at a symbol position: signature and doc comment.
@@ -1611,6 +1643,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch");
         dir
+    }
+
+    #[test]
+    fn refactor_actions_offer_extract_function() {
+        if std::process::Command::new("rust-analyzer")
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| !status.success())
+            .unwrap_or(true)
+        {
+            eprintln!("skip: rust-analyzer not found");
+            return;
+        }
+        let root = scratch("extract-actions");
+        std::fs::create_dir_all(root.join("src")).expect("src");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        let file = root.join("src/lib.rs");
+        std::fs::write(
+            &file,
+            "pub fn total(items: &[i32]) -> i32 {\n    let mut sum = 0;\n    for item in items {\n        sum += *item;\n    }\n    sum\n}\n",
+        )
+        .expect("lib");
+        let mut session = Session::open(&root).expect("session");
+        let range = Range {
+            start: Position {
+                line: 1,
+                character: 4,
+            },
+            end: Position {
+                line: 4,
+                character: 5,
+            },
+        };
+        let actions = session.refactor_actions(&file, range).expect("actions");
+        assert!(
+            actions.iter().any(|action| {
+                action.kind.as_deref() == Some("refactor.extract")
+                    && action.title.eq_ignore_ascii_case("Extract into function")
+            }),
+            "expected extract-function among {:?}",
+            actions.iter().map(|action| &action.title).collect::<Vec<_>>()
+        );
     }
 
     #[test]
