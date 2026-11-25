@@ -3,6 +3,7 @@
 
 use plugin_api::SandboxPolicy;
 use rheo_repair::planner::{greedy, search, Request};
+use rheo_repair::provider::CompilerProvider;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,11 +41,15 @@ fn planner_composes_where_greedy_fails() {
         fs::create_dir_all(&root).expect("root");
         write_case(&root, &value);
 
+        let provider = CompilerProvider {
+            command: "cargo check --message-format=json".to_string(),
+            sandbox: SandboxPolicy::None,
+        };
         let request = Request {
             root: &root,
             repro: "cargo check",
             suite: Some("cargo test"),
-            diagnostics: "cargo check --message-format=json",
+            provider: &provider,
             sandbox: SandboxPolicy::None,
             max_depth: 6,
         };
@@ -90,11 +95,15 @@ fn a_failed_search_leaves_the_tree_byte_identical() {
     let root = temp_root("failed");
     let source = "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n}\n";
     fs::write(root.join("src/main.rs"), source).expect("main");
+    let provider = CompilerProvider {
+        command: "cargo check --message-format=json".to_string(),
+        sandbox: SandboxPolicy::None,
+    };
     let request = Request {
         root: &root,
         repro: "cargo check",
         suite: None,
-        diagnostics: "cargo check --message-format=json",
+        provider: &provider,
         sandbox: SandboxPolicy::None,
         max_depth: 1,
     };
@@ -111,11 +120,15 @@ fn a_suite_red_candidate_restores_the_tree() {
     let root = temp_root("suite-red");
     let source = "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n}\n\n#[test]\nfn fails() {\n    assert!(false);\n}\n";
     fs::write(root.join("src/main.rs"), source).expect("main");
+    let provider = CompilerProvider {
+        command: "cargo check --message-format=json".to_string(),
+        sandbox: SandboxPolicy::None,
+    };
     let request = Request {
         root: &root,
         repro: "cargo check",
         suite: Some("cargo test"),
-        diagnostics: "cargo check --message-format=json",
+        provider: &provider,
         sandbox: SandboxPolicy::None,
         max_depth: 4,
     };

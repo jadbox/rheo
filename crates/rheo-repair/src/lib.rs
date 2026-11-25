@@ -4,3 +4,4 @@
 pub mod action;
 pub mod cargo;
 pub mod planner;
+pub mod provider;

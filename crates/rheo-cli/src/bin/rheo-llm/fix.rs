@@ -195,11 +195,15 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
     } else {
         Some(request.repro.as_str())
     };
+    let provider = rheo_repair::provider::CompilerProvider {
+        command: diagnostics.to_string(),
+        sandbox: request.sandbox,
+    };
     let planner_request = rheo_repair::planner::Request {
         root,
         repro: check,
         suite,
-        diagnostics,
+        provider: &provider,
         sandbox: request.sandbox,
         max_depth: 6,
     };
@@ -702,7 +706,7 @@ fn restore_originals(root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) {
 }
 
 fn parse(args: &[String]) -> Result<Request, String> {
-    let mut root = PathBuf::from(".");
+    let mut root: Option<PathBuf> = None;
     let mut repro = None;
     let mut session = None;
     let mut symptom = None;
@@ -710,14 +714,15 @@ fn parse(args: &[String]) -> Result<Request, String> {
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut lsp = None;
     let mut sarif = None;
+    let mut prompt = Vec::new();
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "--root" => {
-                root = PathBuf::from(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--root` requires a directory".to_string())?,
-                );
+                root =
+                    Some(PathBuf::from(args.get(index + 1).ok_or_else(|| {
+                        "`--root` requires a directory".to_string()
+                    })?));
                 index += 2;
             }
             "--repro" => {
@@ -768,12 +773,39 @@ fn parse(args: &[String]) -> Result<Request, String> {
                 );
                 index += 2;
             }
-            value => return Err(format!("unknown fix argument `{value}`")),
+            value if value.starts_with('-') => {
+                return Err(format!("unknown fix argument `{value}`"));
+            }
+            value => {
+                prompt.push(value.to_string());
+                index += 1;
+            }
         }
     }
-    let repro = repro.ok_or_else(|| {
-        "`fix` requires `--repro \"<command>\"`; a green reproduction is not a fix".to_string()
+    if root.is_none()
+        && prompt
+            .first()
+            .is_some_and(|value| Path::new(value).is_dir())
+    {
+        root = Some(PathBuf::from(prompt.remove(0)));
+    }
+    let root = root.ok_or_else(|| {
+        "repair request needs `--root DIR` or a project directory: \
+         rheo-llm ask --root DIR \"Fix the failing request\""
+            .to_string()
     })?;
+    let repro = match repro
+        .or_else(|| crate::project::discover(&root).map(|profile| profile.repro.to_string()))
+    {
+        Some(repro) => repro,
+        None => {
+            return Err("no reproduction discovered; pass `--repro \"<command>\"`".to_string());
+        }
+    };
+    let symptom = symptom.or_else(|| (!prompt.is_empty()).then(|| prompt.join(" ")));
+    if symptom.as_deref().unwrap_or("").trim().is_empty() {
+        return Err("repair request needs a prompt".to_string());
+    }
     Ok(Request {
         root,
         repro,

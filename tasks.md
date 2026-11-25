@@ -102,10 +102,13 @@ Static catalog planning is exact; code repair is observed. Keep
       id/version; `RulePack` verifies it; repair/multi-step ledgers are written
       under `.rheo/ledger/<plan>.json`; `check-ledger` verifies a persisted
       ledger without rerunning.
-- [ ] One intent parser for `ask` document vs repair; remove the duplicate
-      flag parser in `maybe_fix`.
-- [ ] Provider interface: LSP/SARIF/compiler/attested return `RepairAction`;
-      the planner consumes any provider after single-step failure.
+- [x] One intent parser: `ask` only classifies; `fix` owns repair flags,
+      root/prompt extraction, and reproduction discovery. The duplicate flag
+      parser in `maybe_fix` is gone.
+- [x] Provider interface and compiler/static adapters; the planner consumes
+      `Provider`, not `cargo` directly.
+- [ ] LSP/SARIF/attested provider adapters; single-step still owns those
+      sources.
 - [x] Project profiles: one Cargo/Go/Node/Make table supplies repro, check,
       and diagnostics; `ask` and the planner fallback use it.
 - [x] Tests: question vs imperative, undo after a multi-step plan, tampered

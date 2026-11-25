@@ -1,7 +1,7 @@
 //! Stateful repair search: observe, apply, re-observe. No static catalog.
 
 use crate::action::RepairAction;
-use crate::cargo;
+use crate::provider::Provider;
 use plugin_api::{apply, EditStep, SandboxPolicy};
 use rheo_reason::canonical::{fnv1a64, GroundAtom};
 use rheo_reason::complex::Tier;
@@ -21,7 +21,7 @@ pub struct Request<'a> {
     pub repro: &'a str,
     /// Optional stronger oracle, run once on a candidate green state.
     pub suite: Option<&'a str>,
-    pub diagnostics: &'a str,
+    pub provider: &'a dyn Provider,
     pub sandbox: SandboxPolicy,
     pub max_depth: usize,
 }
@@ -71,7 +71,7 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
 
 /// One action only: this is the measured baseline.
 pub fn greedy(request: &Request<'_>) -> Result<bool, String> {
-    let actions = cargo::suggestions(request.root, request.diagnostics, request.sandbox)?;
+    let actions = request.provider.actions(request.root)?;
     for action in actions {
         let originals = read_originals(request.root, &action);
         if apply(request.root, &step(&action)).is_err() {
@@ -111,7 +111,7 @@ fn visit(
     seen: &mut HashSet<String>,
     initial: &mut BTreeMap<PathBuf, Option<Vec<u8>>>,
 ) -> Result<Option<std::process::Output>, String> {
-    let actions = cargo::suggestions(request.root, request.diagnostics, request.sandbox)?;
+    let actions = request.provider.actions(request.root)?;
     for action in actions {
         if !seen.insert(action.id.clone()) {
             continue;

@@ -2,6 +2,7 @@
 
 use plugin_api::SandboxPolicy;
 use rheo_repair::planner::{search, Request};
+use rheo_repair::provider::CompilerProvider;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -62,10 +63,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let provider = CompilerProvider {
+        command: diagnostics,
+        sandbox,
+    };
     let request = Request {
         root: &root,
         repro: &repro,
-        diagnostics: &diagnostics,
+        provider: &provider,
         suite: suite.as_deref(),
         sandbox,
         max_depth,
