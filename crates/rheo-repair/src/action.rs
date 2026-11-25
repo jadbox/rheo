@@ -11,6 +11,8 @@ pub struct RepairAction {
     pub diagnostic: String,
     pub file: PathBuf,
     pub line: usize,
+    /// All edits insert text; additions come before replacements in search.
+    pub insertion: bool,
     pub edits: Vec<FileEdit>,
     /// Optional predicted condition. The planner never trusts this; it
     /// re-observes after applying.

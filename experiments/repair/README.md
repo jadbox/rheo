@@ -40,7 +40,7 @@ greedy   0/10
 planner  10/10
 steps    2–5
 suite    cargo test green on all ten
-time     8.5 s for all ten
+time     6.4 s for all ten (insertions first)
 ```
 
 Cold-cache time is higher; the search only runs after single-step repair fails,

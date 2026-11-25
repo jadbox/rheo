@@ -110,12 +110,15 @@ Static catalog planning is exact; code repair is observed. Keep
       hard-coded manifest branches.
 - [x] Tests: question vs imperative, undo after a multi-step plan, tampered
       claim, unknown rule/scheme, and semantics-version mismatch.
-- [ ] Tests remaining: no-root refusal and repro discovery across project
-      profiles.
+- [x] Tests: no-root refusal and Cargo repro discovery through `ask`.
+- [x] Planner ordering: insertion actions before replacements; ten-case warm
+      runtime 8.5 s -> 6.4 s. Tests unchanged.
+- [x] Single-step ledger certificate also checked by `check-ledger`.
+- [ ] Tests remaining: Go/Node/Make discovery profiles.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 768 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 769 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

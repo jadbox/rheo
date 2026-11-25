@@ -1729,6 +1729,26 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
             .contains("r.ParseForm()")
     );
 
+    let certificate = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("certificate: "))
+        .expect("certificate path");
+    let plan = std::path::Path::new(certificate)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("plan id");
+    let checked = Command::new(binary())
+        .args([
+            "check-ledger",
+            "--root",
+            dir.to_str().expect("path"),
+            "--plan",
+            plan,
+        ])
+        .output()
+        .expect("check-ledger");
+    assert_eq!(checked.status.code(), Some(0), "{certificate}");
+
     let undo = Command::new(binary())
         .args([
             "undo",
@@ -2172,8 +2192,6 @@ fn ask_fix_uses_the_multi_step_planner_when_one_action_is_not_enough() {
             "ask",
             "--root",
             dir.to_str().expect("path"),
-            "--repro",
-            "cargo check",
             "--allow-unsandboxed",
             "--lsp",
             "rust",
@@ -2242,4 +2260,19 @@ fn ask_fix_uses_the_multi_step_planner_when_one_action_is_not_enough() {
     assert!(!source.contains("std::path::Path"), "{source}");
     assert!(!source.contains("std::collections::HashMap"), "{source}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ask_refuses_a_repair_request_without_a_project_root() {
+    let output = Command::new(binary())
+        .args(["ask", "Fix the failing imports"])
+        .output()
+        .expect("ask");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_ne!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("repair request needs") || stdout.contains("repair request needs"),
+        "{stdout}{stderr}"
+    );
 }

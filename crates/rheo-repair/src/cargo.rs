@@ -133,16 +133,29 @@ pub fn suggestions(
             if edits.is_empty() {
                 continue;
             }
+            let insertion = edits.iter().all(|edit| {
+                edit.edits
+                    .iter()
+                    .all(|change| change.range.start == change.range.end)
+            });
             actions.push(RepairAction {
                 id: format!("{:016x}", fnv1a64(key.as_bytes())),
                 source: "compiler".to_string(),
                 diagnostic,
                 file: edits[0].path.clone(),
                 line: first_line,
+                insertion,
                 edits,
                 predicted_effect: None,
             });
         }
     }
+    actions.sort_by(|left, right| {
+        right
+            .insertion
+            .cmp(&left.insertion)
+            .then_with(|| left.diagnostic.cmp(&right.diagnostic))
+            .then_with(|| left.id.cmp(&right.id))
+    });
     Ok(actions)
 }
