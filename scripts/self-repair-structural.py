@@ -49,6 +49,15 @@ CASES = [
         "after": "passages(document, &term, 1)",
         "gate": "cargo test -p rheo-read",
     },
+    {
+        "case": "rheo-serve-extra-argument",
+        "diagnostic": "E0061",
+        "context": "extra argument in a call in rheo-serve",
+        "file": "crates/rheo-serve/src/lib.rs",
+        "before": "Some(_) => pid_on_port(&options.bind),",
+        "after": "Some(_) => pid_on_port(&options.bind, 1),",
+        "gate": "cargo test -p rheo-serve",
+    },
 ]
 
 

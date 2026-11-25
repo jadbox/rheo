@@ -132,6 +132,14 @@ fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, attempts, n
 fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, refused, n0).
 fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, inserted, n0).
 fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, winner, compiler_suggestion).
+fact @src("rheo-serve-extra-argument") case_diagnostic(rheo_serve_extra_argument, e0061).
+fact @src("rheo-serve-extra-argument") case_language(rheo_serve_extra_argument, rust).
+fact @src("rheo-serve-extra-argument") repaired(rheo_serve_extra_argument).
+fact @src("rheo-serve-extra-argument") gate_passed(rheo_serve_extra_argument).
+fact @src("rheo-serve-extra-argument") cost(rheo_serve_extra_argument, attempts, n1).
+fact @src("rheo-serve-extra-argument") cost(rheo_serve_extra_argument, refused, n0).
+fact @src("rheo-serve-extra-argument") cost(rheo_serve_extra_argument, inserted, n0).
+fact @src("rheo-serve-extra-argument") cost(rheo_serve_extra_argument, winner, compiler_suggestion).
 fact @src("contract-distinction") answered(contract_distinction).
 fact @src("contract-distinction") clean(contract_distinction).
 fact @src("contract-distinction") fully_supported(contract_distinction).
