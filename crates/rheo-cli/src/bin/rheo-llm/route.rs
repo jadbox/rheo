@@ -80,6 +80,8 @@ pub(crate) struct Common {
     pub sandbox: SandboxPolicy,
     pub lsp: Option<String>,
     pub sarif: Option<String>,
+    /// Wall-clock budget for one reproduction or dependency command.
+    pub timeout: Option<u64>,
     /// Handler-specific flags and their values, in order.
     pub rest: Vec<String>,
 }
@@ -97,6 +99,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut lsp = None;
     let mut sarif = None;
+    let mut timeout = None;
     let mut rest = Vec::new();
     let mut index = 0usize;
     while index < args.len() {
@@ -160,6 +163,19 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                 );
                 index += 2;
             }
+            "--timeout" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--timeout` requires seconds".to_string())?;
+                let parsed: u64 = value
+                    .parse()
+                    .map_err(|_| "`--timeout` requires positive seconds".to_string())?;
+                if parsed == 0 {
+                    return Err("`--timeout` requires positive seconds".to_string());
+                }
+                timeout = Some(parsed);
+                index += 2;
+            }
             "--json" => {
                 json = true;
                 index += 1;
@@ -204,6 +220,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
         sandbox,
         lsp,
         sarif,
+        timeout,
         rest,
     }))
 }

@@ -67,7 +67,9 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Profile `ask` emits `outcome`/`reason_code` in JSON and uses
       `refused: support failed` for a failed support gate.
 - [x] Repair JSON carries `outcome`/`reason_code` for answered and unknown.
-- [ ] Unify the repair text/refusal surface and exit codes with the reader.
+- [x] Timeout refuses with `refused: reproduction exceeded Ns`; unknown and
+      answered JSON carry outcome/reason_code.
+- [ ] Unify the remaining repair text status and exit codes with the reader.
 - [x] Flag-aware golden table for repair: root, repro, lsp, prompt, and the
       unknown-ask-flag deferral.
 - [x] Golden entry-point table: unsupported code, shell action, attested
@@ -118,8 +120,11 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [ ] Unify the remaining repair refusal messages and reason codes.
 - [x] Code-editor boundary in the README: construction needs an attested
       source; repair needs a reproduction; no framework or asset templates.
-- [ ] Build timeout, network, and disk budget for `cargo add` and long
-      reproductions; refuse with the elapsed limit named.
+- [x] Wall-clock reproduction budget: `--timeout SECS` wraps the reproduction
+      and dependency command; a green timeout restores the tree; the refusal
+      names the limit. Tests cover red timeout and green-timeout restore.
+- [ ] Network and disk budget; confirm the sandbox denies network by default
+      and measure the dependency build footprint.
 
 ## 8. One derivation law: language and optimization
 
@@ -169,10 +174,11 @@ cost, certificate.**
       unknown.
 - [ ] Language shape gold: a clean three-book subset, 30 definition/property
       questions, answered/unknown/false-definition/span-validity.
-- [x] First optimization case: `Vec::new` + push vs `Vec::with_capacity`;
-      exact output equality, allocation count as the hard oracle (20 → 1),
-      p50/p95 wall time as soft evidence. `experiments/optimization`.
-- [ ] Rust optimization suite: the remaining nine cases with tests and
+- [x] Two optimization cases: `Vec::new` + push vs `with_capacity` (allocations
+      20 → 1) and `contains_key` + insert vs `entry` (hash work 3.8M → 2.8M).
+      Exact equality, deterministic hard metric, p50/p95 wall time as soft
+      evidence. `experiments/optimization`.
+- [ ] Rust optimization suite: the remaining eight cases with tests and
       Criterion; report Pareto and false optimizations.
 - [ ] Shared derivation certificate: one schema for parse, repair, and
       optimization; `check` replays steps and oracle digests without rerunning
@@ -180,7 +186,7 @@ cost, certificate.**
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 792 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 794 tests / 146
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

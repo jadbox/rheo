@@ -1,5 +1,5 @@
 {"id":"vec-capacity","before":"Vec::new plus push","after":"Vec::with_capacity","metric":"allocations (hard) and p50 wall time (soft)","equivalence":"exact output equality","status":"implemented"}
-{"id":"entry-api","before":"contains_key then insert","after":"entry().or_insert","metric":"p50 wall time","equivalence":"map equality","status":"planned"}
+{"id":"entry-api","before":"contains_key then insert","after":"entry().or_insert","metric":"hash work (hard) and p50 wall time (soft)","equivalence":"map equality","status":"implemented"}
 {"id":"clone-removal","before":"clone a borrowed value","after":"borrow or move","metric":"p50 wall time","equivalence":"tests","status":"planned"}
 {"id":"allocation-hoisting","before":"allocate inside a loop","after":"reuse one buffer","metric":"p50 wall time and allocations","equivalence":"tests","status":"planned"}
 {"id":"iterator-fusion","before":"collect then iterate","after":"single fused iterator","metric":"p50 wall time","equivalence":"exact output equality","status":"planned"}

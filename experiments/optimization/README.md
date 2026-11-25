@@ -5,17 +5,24 @@ This is the first experiment for the code side of the derivation law:
 > Code optimization is proof search over rewrites. A rewrite is admissible only
 > when equivalence holds and a named metric improves.
 
-The first case is deliberately small. It validates the oracle, not a general
-optimizer. The hard metric is allocation count: `Vec::new` plus push allocates
-20 times for 2M items; `with_capacity` allocates once. Wall time is printed and
-tracked, but it is soft because a single machine's p50 is noisy.
+The first two cases are deliberately small. They validate the oracle, not a
+general optimizer.
+
+- `vec-capacity`: `Vec::new` plus push allocates 20 times for 2M items;
+  `with_capacity` allocates once.
+- `entry-api`: `contains_key` then `insert` hashes twice per miss;
+  `entry().or_insert` hashes once. Measured 3.8M → 2.8M hash calls for 1M items.
+
+Wall time is printed and tracked, but it is soft because a single machine's p50
+is noisy.
 
 ## Run
 
 ```bash
 cd experiments/optimization
-cargo test                 # exact output equivalence
-cargo run --release -- --enforce  # benchmark gate
+cargo test                 # exact output equivalence, both cases
+cargo run --release -- --enforce            # vec-capacity
+cargo run --release --bin entry-api -- --enforce  # entry-api
 ```
 
 The report is one JSON line:
@@ -31,8 +38,8 @@ test is separate: a fast wrong program is rejected before the benchmark.
 
 ## Case table
 
-The ten cases are in [`cases.jsonl`](./cases.jsonl). Only `vec-capacity` is
-implemented. The rest are planned and must each supply:
+The ten cases are in [`cases.jsonl`](./cases.jsonl). `vec-capacity` and
+`entry-api` are implemented. The rest are planned and must each supply:
 
 - a rewrite with pre/post conditions and a source span;
 - an equivalence oracle (`cargo test`, property test, MIRI for unsafe);

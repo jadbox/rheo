@@ -4,3 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [workspace]
+
+[[bin]]
+name = "entry-api"
+path = "src/bin/entry_api.rs"

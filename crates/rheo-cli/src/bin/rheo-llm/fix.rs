@@ -25,6 +25,7 @@ struct Request {
     sandbox: SandboxPolicy,
     lsp: Option<String>,
     sarif: Option<String>,
+    timeout: Option<u64>,
 }
 
 struct Patch {
@@ -334,6 +335,7 @@ fn print_repair_success(
                 ("file", Json::string(success.file.display().to_string())),
                 ("line", Json::number(success.line + 1)),
                 ("attempts", Json::number(success.attempts)),
+                ("timeout", request.timeout.map_or(Json::Null, Json::number)),
                 ("verified", Json::bool(true)),
                 (
                     "ledger",
@@ -681,7 +683,14 @@ fn try_edits(
         backup.discard();
         return Ok(None);
     }
-    let output = run(root, request)?;
+    let output = match run(root, request) {
+        Ok(output) => output,
+        Err(error) => {
+            restore_originals(root, &originals);
+            backup.discard();
+            return Err(error);
+        }
+    };
     if !output.status.success() {
         restore_originals(root, &originals);
         backup.discard();
@@ -729,7 +738,11 @@ fn try_command(
     let plan_id = crate::undo::plan_id();
     let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
     let before = fs::read(root.join("Cargo.toml")).unwrap_or_default();
-    match plugin_bash::run_sandboxed(root, root, command, request.sandbox) {
+    let script = match request.timeout {
+        Some(seconds) => timed_script(command, seconds),
+        None => command.to_string(),
+    };
+    match plugin_bash::run_sandboxed(root, root, &script, request.sandbox) {
         Ok(output) if output.status.success() => {}
         _ => {
             backup.restore(root)?;
@@ -1201,12 +1214,30 @@ fn parse(args: &[String]) -> Result<Request, String> {
         sandbox: common.sandbox,
         lsp: common.lsp,
         sarif: common.sarif,
+        timeout: common.timeout,
     })
 }
 
+fn timed_script(script: &str, seconds: u64) -> String {
+    format!(
+        "timeout -k 5 {seconds} bash -c '{}'",
+        script.replace('\'', "'\\''")
+    )
+}
+
 fn run(root: &Path, request: &Request) -> Result<std::process::Output, String> {
-    plugin_bash::run_sandboxed(root, root, &request.repro, request.sandbox)
-        .map_err(|error| format!("repro: {error}"))
+    let script = match request.timeout {
+        Some(seconds) => timed_script(&request.repro, seconds),
+        None => request.repro.clone(),
+    };
+    let output = plugin_bash::run_sandboxed(root, root, &script, request.sandbox)
+        .map_err(|error| format!("repro: {error}"))?;
+    if let Some(seconds) = request.timeout
+        && output.status.code() == Some(124)
+    {
+        return Err(format!("refused: reproduction exceeded {seconds}s"));
+    }
+    Ok(output)
 }
 
 fn output_text(output: &std::process::Output) -> String {

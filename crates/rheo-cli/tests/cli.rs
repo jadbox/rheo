@@ -2599,3 +2599,80 @@ fn a_code_generation_prompt_without_a_source_refuses() {
     assert!(!text.contains("library:"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fix_refuses_a_repro_that_exceeds_its_budget() {
+    let dir = temp("timeout");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("timeout root");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "sleep 2",
+            "--timeout",
+            "1",
+            "--allow-unsandboxed",
+            "Fix the failing code",
+        ])
+        .output()
+        .expect("timeout fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = format!("{stdout}{stderr}");
+    assert_ne!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("exceeded 1s"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fix_restores_the_tree_when_the_green_repro_exceeds_its_budget() {
+    let dir = PathBuf::from("/tmp/opencode")
+        .join("rheo-cli")
+        .join(format!("agent-timeout-restore-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("timeout root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"timeout_restore\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let x = 1\n    println!(\"{}\", x);\n}\n",
+    )
+    .expect("main.rs");
+    fs::write(
+        dir.join("repro.sh"),
+        "#!/bin/sh\nif grep -q ';' src/main.rs; then sleep 2; exit 0; fi\nexit 1\n",
+    )
+    .expect("repro.sh");
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "sh repro.sh",
+            "--timeout",
+            "1",
+            "--lsp",
+            "none",
+            "--allow-unsandboxed",
+            "Fix the failing code",
+        ])
+        .env("CARGO_HOME", dir.join("cargo-home"))
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .output()
+        .expect("timeout restore fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = format!("{stdout}{stderr}");
+    assert_ne!(output.status.code(), Some(0), "{text}");
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("let x = 1\n"), "{source}");
+    assert!(!source.contains("let x = 1;"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+}
