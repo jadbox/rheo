@@ -738,6 +738,20 @@ questions use it without upgrading it to source truth?
 **Falsifier:** a question ending in `?` becomes a fact; a soft fact is persisted
 across requests without history; a soft fact is reported as `Observed`.
 
+## S. Selective, conflict-safe undo — tabled
+
+**Status:** design only; see [`docs/plan-undo.md`](./docs/plan-undo.md).
+
+- [ ] Every plan gets a session-scoped plan ID and an apply receipt.
+- [ ] `rheo_undo` resolves `last`, `plan <id>`, `file`, `function`, `all` against
+      the harness journal and preflights every change.
+- [ ] All-or-nothing undo; a newer edit is a conflict, never an overwrite.
+- [ ] OpenAI harness executes undo as a tool call and returns an undo receipt.
+
+**Why tabled:** most changes are in versioned git repos, and the immediate
+code-generation gap is diagnosis/reproduction, not rollback. Revisit when a
+user-facing undo request exists or when auto-apply becomes the default.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency
