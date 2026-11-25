@@ -350,6 +350,13 @@ law; the closure is the certificate.
 - [ ] The one open question: does the translator collapse a paraphrase family
       into one atom, making prose unity visible? That is prose compression, and
       it is gated on the reader, not on the generator or on LP.
+- [ ] Elegance candidate (`docs/brainstorming/2026-11-25-one-table-one-interval.md`):
+      both gates are one gap. The roster already collapses aliases by
+      declaration; the interval law already separates state change from
+      contradiction. One `states.tsv` (surface → canonical → antonym →
+      complementary|contrary) extends both to adjectives: collapse by canonical
+      term, weed by complementary antonym plus interval overlap. Next
+      measurement: seed the Dzogchen cluster and expect 86 triples to collapse.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 
