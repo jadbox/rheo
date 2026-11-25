@@ -72,6 +72,45 @@ fn retry_labels(rows: &mut Vec<Row>, profile: Option<&SupportProfile>, retries: 
     });
 }
 
+/// The answer contract shared by the reader, scope, and CLI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// At least one supported answer row.
+    Answered,
+    /// A well-formed question with no attested answer.
+    Unknown,
+    /// A request the engine cannot answer under its contract.
+    Refused,
+}
+
+impl Outcome {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::Unknown => "unknown",
+            Self::Refused => "refused",
+        }
+    }
+
+    /// The CLI contract: answer is success; unknown and refused are a
+    /// non-zero result. Usage errors remain 3 at the argument layer.
+    pub fn exit_code(self) -> u8 {
+        match self {
+            Self::Answered => 0,
+            Self::Unknown | Self::Refused => 1,
+        }
+    }
+
+    /// A stable reason code. The prose reason stays in `reason`.
+    pub fn reason_code(self) -> &'static str {
+        match self {
+            Self::Answered => "answered",
+            Self::Unknown => "no_attested_answer",
+            Self::Refused => "unsupported_request",
+        }
+    }
+}
+
 impl Reply {
     pub(super) fn new(question: &str, verdict: Verdict) -> Self {
         Self {
@@ -83,6 +122,14 @@ impl Reply {
             support_profile: None,
             retries: Vec::new(),
         }
+    }
+
+    pub fn outcome(&self) -> Outcome {
+        self.verdict.outcome()
+    }
+
+    pub fn reason_code(&self) -> &'static str {
+        self.outcome().reason_code()
     }
 
     pub fn unknown(question: &str, reason: impl Into<String>) -> Self {
@@ -575,6 +622,18 @@ impl Verdict {
 
     pub fn is_unknown(&self) -> bool {
         matches!(self, Verdict::Unknown(_))
+    }
+
+    pub fn outcome(&self) -> Outcome {
+        match self {
+            Verdict::Unknown(_) => Outcome::Unknown,
+            Verdict::Refused(_) => Outcome::Refused,
+            _ => Outcome::Answered,
+        }
+    }
+
+    pub fn reason_code(&self) -> &'static str {
+        self.outcome().reason_code()
     }
     /// The solved optimization plan, when the question is an optimization.
     pub fn optimized(&self) -> Option<&Optimization> {

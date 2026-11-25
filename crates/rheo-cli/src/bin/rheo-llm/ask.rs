@@ -43,6 +43,7 @@ struct Options {
     limit: Option<usize>,
     json: bool,
     explain: bool,
+    why: bool,
     refresh: bool,
     cache_dir: Option<String>,
     lexicon: Option<String>,
@@ -1796,6 +1797,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut limit: Option<usize> = None;
     let mut json = false;
     let mut explain = false;
+    let mut why = false;
     let mut refresh = false;
     let mut cache_dir: Option<String> = None;
     let mut lexicon: Option<String> = None;
@@ -1978,6 +1980,10 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
             }
             "--explain" => {
                 explain = true;
+                index += 1;
+            }
+            "--why" => {
+                why = true;
                 index += 1;
             }
             "--refresh" => {
@@ -2169,6 +2175,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         limit,
         json,
         explain,
+        why,
         refresh,
         cache_dir,
         lexicon,
@@ -2287,6 +2294,9 @@ fn ask_scope_tag(options: &Options) -> Result<u8, String> {
     }
     if options.explain {
         command.arg("--explain");
+    }
+    if options.why {
+        command.arg("--why");
     }
     if let Some(cache) = &options.cache_dir {
         command.arg("--cache").arg(cache);
@@ -3111,6 +3121,9 @@ fn discovery_args(options: &Options) -> Vec<String> {
     }
     if options.explain {
         args.push("--explain".to_string());
+    }
+    if options.why {
+        args.push("--why".to_string());
     }
     if let Some(chapter) = options.chapter {
         args.push("--chapter".to_string());
@@ -4191,6 +4204,7 @@ Options:
       --as-of N          Answer a state relation at page N (alive/dead)
       --json             Machine-readable answer: status, reason, rows
       --explain          Show profile, method, gate counts, refused candidates
+      --why              Show why the first witness won (discovery/scope)
       --discover         Delegate to no-profile document discovery (rheo-read)
       --overview         Show what the document holds and what can be asked
       --chapter N        Ask only within detected chapter N (discovery)

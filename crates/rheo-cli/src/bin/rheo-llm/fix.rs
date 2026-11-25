@@ -47,74 +47,89 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let first_output = output_text(&first);
 
-    if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
-        return finish_repair(&request, &root, &session, &success, &first);
-    }
-
     let red_stdout = String::from_utf8_lossy(&first.stdout);
     let red_stderr = String::from_utf8_lossy(&first.stderr);
-    if let Some(log) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
-        && let Some(success) = try_sarif(&root, &request, &session, &log)?
-    {
-        return finish_repair(&request, &root, &session, &success, &first);
-    }
-
-    if let Some(success) = try_dependency(&root, &request, &session, &first_output)? {
-        return finish_repair(&request, &root, &session, &success, &first);
-    }
-
-    if let Some(code) = try_planner(&root, &request, &session)? {
-        return Ok(code);
-    }
-
-    let Some(patch) = find_parse_form(&root)? else {
-        if request.json {
-            println!(
-                "{}",
-                Json::object(vec![
-                    ("status", Json::string("unknown")),
-                    (
-                        "reason",
-                        Json::string("no attested repair for this failure")
-                    ),
-                    ("repro", Json::string(&request.repro)),
-                    ("output", Json::string(&first_output)),
-                ])
-                .render()
-            );
-        } else {
-            println!("repro: {} (failed)", request.repro);
-            println!("{first_output}");
-            println!("unknown: no attested repair for this failure");
+    for &source in SOURCE_ORDER {
+        match source {
+            Source::Lsp => {
+                if let Some(success) = try_lsp_repair(&root, &request, &session, &first_output)? {
+                    return finish_repair(&request, &root, &session, &success, &first);
+                }
+            }
+            Source::Sarif => {
+                if let Some(log) = sarif_text(&root, &request, &red_stdout, &red_stderr)?
+                    && let Some(success) = try_sarif(&root, &request, &session, &log)?
+                {
+                    return finish_repair(&request, &root, &session, &success, &first);
+                }
+            }
+            Source::Dependency => {
+                if let Some(success) = try_dependency(&root, &request, &session, &first_output)? {
+                    return finish_repair(&request, &root, &session, &success, &first);
+                }
+            }
+            Source::Planner => {
+                if let Some(code) = try_planner(&root, &request, &session)? {
+                    return Ok(code);
+                }
+            }
+            Source::Attested => {
+                let Some(patch) = find_parse_form(&root)? else {
+                    continue;
+                };
+                let edit = plugin_api::TextEdit {
+                    range: plugin_api::Range {
+                        start: plugin_api::Position {
+                            line: patch.line as u32,
+                            character: 0,
+                        },
+                        end: plugin_api::Position {
+                            line: patch.line as u32,
+                            character: 0,
+                        },
+                    },
+                    new_text: patch.insertion.clone(),
+                };
+                let edits = vec![plugin_api::FileEdit {
+                    path: root.join(&patch.path),
+                    edits: vec![edit],
+                    previews: Vec::new(),
+                }];
+                let candidate = Candidate {
+                    source: "attested repair",
+                    title: "insert `_ = r.ParseForm()`".to_string(),
+                    edits,
+                };
+                if let Some(success) = try_candidate(&root, &request, &session, &candidate, 1)? {
+                    return finish_repair(&request, &root, &session, &success, &first);
+                }
+                if request.json {
+                    println!(
+                        "{}",
+                        Json::object(vec![
+                            ("status", Json::string("unknown")),
+                            (
+                                "reason",
+                                Json::string("candidate repair did not pass the reproduction")
+                            ),
+                            ("repro", Json::string(&request.repro)),
+                            ("patch", Json::string(patch.path.display().to_string())),
+                            ("output", Json::string(&first_output)),
+                            ("restored", Json::bool(true)),
+                        ])
+                        .render()
+                    );
+                } else {
+                    println!("repro: {} (still failed)", request.repro);
+                    println!("{first_output}");
+                    println!(
+                        "unknown: candidate repair at {} did not pass; file restored",
+                        patch.path.display()
+                    );
+                }
+                return Ok(ExitCode::from(1));
+            }
         }
-        return Ok(ExitCode::from(1));
-    };
-
-    let edit = plugin_api::TextEdit {
-        range: plugin_api::Range {
-            start: plugin_api::Position {
-                line: patch.line as u32,
-                character: 0,
-            },
-            end: plugin_api::Position {
-                line: patch.line as u32,
-                character: 0,
-            },
-        },
-        new_text: patch.insertion.clone(),
-    };
-    let edits = vec![plugin_api::FileEdit {
-        path: root.join(&patch.path),
-        edits: vec![edit],
-        previews: Vec::new(),
-    }];
-    let candidate = Candidate {
-        source: "attested repair",
-        title: "insert `_ = r.ParseForm()`".to_string(),
-        edits,
-    };
-    if let Some(success) = try_candidate(&root, &request, &session, &candidate, 1)? {
-        return finish_repair(&request, &root, &session, &success, &first);
     }
 
     if request.json {
@@ -124,22 +139,17 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
                 ("status", Json::string("unknown")),
                 (
                     "reason",
-                    Json::string("candidate repair did not pass the reproduction")
+                    Json::string("no attested repair for this failure")
                 ),
                 ("repro", Json::string(&request.repro)),
-                ("patch", Json::string(patch.path.display().to_string())),
                 ("output", Json::string(&first_output)),
-                ("restored", Json::bool(true)),
             ])
             .render()
         );
     } else {
-        println!("repro: {} (still failed)", request.repro);
+        println!("repro: {} (failed)", request.repro);
         println!("{first_output}");
-        println!(
-            "unknown: candidate repair at {} did not pass; file restored",
-            patch.path.display()
-        );
+        println!("unknown: no attested repair for this failure");
     }
     Ok(ExitCode::from(1))
 }
@@ -609,6 +619,25 @@ fn missing_crate(output: &str) -> Option<String> {
     }
     None
 }
+
+/// The precedence table. Adding or removing a source is one row plus one
+/// match arm; the order is not encoded in control flow.
+#[derive(Clone, Copy)]
+enum Source {
+    Lsp,
+    Sarif,
+    Dependency,
+    Planner,
+    Attested,
+}
+
+const SOURCE_ORDER: &[Source] = &[
+    Source::Lsp,
+    Source::Sarif,
+    Source::Dependency,
+    Source::Planner,
+    Source::Attested,
+];
 
 /// One candidate repair: a source, a title, and the exact edits. The source
 /// loop applies it, runs the reproduction, and keeps the ledger; no stage

@@ -86,7 +86,7 @@ fn ask_any_over_an_empty_folder_is_unknown() {
     let output = run(&dir, "--any");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("unknown:"), "{stdout}");
     assert!(stdout.contains("empty"), "{stdout}");
     assert!(stdout.contains("coverage 0/0"), "{stdout}");
@@ -325,5 +325,30 @@ fn branch_report_names_the_assumption_and_writes_as_constructed() {
     assert_ne!(escape.status.code(), Some(0), "{stderr}");
     assert!(stderr.contains("inside the current directory"), "{stderr}");
     assert!(!dir.parent().expect("parent").join("escape.md").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ask_why_explains_the_first_witness_and_outcome() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dir = fixture("why");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&dir)
+        .arg("who killed Agarves?")
+        .args(["--any", "--json", "--why", "--roster"])
+        .arg(dir.join("roster.tsv"))
+        .output()
+        .expect("scope why");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("\"outcome\": \"answered\""), "{stdout}");
+    assert!(stdout.contains("\"reason_code\": \"answered\""), "{stdout}");
+    assert!(stderr.contains("why: outcome=answered"), "{stderr}");
+    assert!(stderr.contains("kind="), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }

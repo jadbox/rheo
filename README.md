@@ -368,10 +368,12 @@ suggestions become a previewed repair plan (at most two rounds). A compiler
 error that names an unresolved crate adds it with `cargo add`; a cross-file
 visibility fix is tried when no quick fix exists. `--no-verify` skips the gate.
 Construction still needs an attested source: a prose request with no source
-refuses rather than answering from an unrelated book.
+refuses rather than answering from an unrelated book. The code-editor boundary
+is explicit: construction needs an attested source, repair needs a failing
+reproduction, and no framework or asset template is built in.
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
-`--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`,
+`--chapter N`, `--pages A-B`, `--explain`, `--why`, `--refresh`, `--cert`,
 `--test proof`, `--test support`, `--test FILE.json`, `--answer-cert FILE`,
 and `--discover`. A failed profile candidate is retried for the same answer slot;
 retries are carried in JSON.
@@ -608,7 +610,7 @@ The code-editor boundary is measured in
 [`experiments/codegen/README.md`](./experiments/codegen/README.md): which fixes
 are exact, which are refused, and what a Bevy-style construction still lacks.
 
-Every gate is measured. The suite is **785 tests across 145 test binaries**, all
+Every gate is measured. The suite is **786 tests across 145 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

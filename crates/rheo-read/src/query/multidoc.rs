@@ -5,6 +5,7 @@
 //! A negative is a fact about the searched scope, never about the world:
 //! an empty scope, an unindexed member, or a malformed question is `Unknown`.
 
+use super::Outcome;
 use super::reply::Verdict;
 use super::reply_with_text;
 use crate::graph::GraphReport;
@@ -163,6 +164,17 @@ impl ScopeReply {
         }
     }
 
+    pub fn outcome(&self) -> Outcome {
+        match self.status() {
+            "answer" => Outcome::Answered,
+            _ => Outcome::Unknown,
+        }
+    }
+
+    pub fn reason_code(&self) -> &'static str {
+        self.outcome().reason_code()
+    }
+
     pub fn witnesses(&self) -> &[ScopeWitness] {
         match &self.verdict {
             ScopeVerdict::Exists { witnesses } => witnesses,
@@ -224,6 +236,8 @@ impl ScopeReply {
         };
         serde_json::json!({
             "status": self.status(),
+            "outcome": self.outcome().label(),
+            "reason_code": self.reason_code(),
             "question": self.question,
             "quantifier": self.quantifier.label(),
             "scope": self.scope,

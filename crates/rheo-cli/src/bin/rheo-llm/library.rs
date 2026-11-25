@@ -560,7 +560,7 @@ pub(crate) fn resolve_for_basis(question: &str, top: usize) -> Result<String, St
     // language; refuse instead.
     if plugin_bash::is_code_request(&crate::plugin_host::clean_action_prompt(question)) {
         return Err(format!(
-            "no library book attests `{}`; add the book or name an attested source",
+            "refused: no attested source for `{}`; add the book or name a file",
             question.trim()
         ));
     }

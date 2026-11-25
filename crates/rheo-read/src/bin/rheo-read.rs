@@ -65,6 +65,7 @@ fn run() -> Result<ExitCode, String> {
     let mut pages: Option<(usize, usize)> = None;
     let mut json_mode = false;
     let mut explain_mode = false;
+    let mut why = false;
     let mut question = None;
     let mut what_if: Option<String> = None;
     let mut cache = None;
@@ -251,6 +252,10 @@ fn run() -> Result<ExitCode, String> {
                     .ok_or_else(|| "`--pages` requires A-B".to_string())?;
                 pages = Some(parse_pages_option(value)?);
                 index += 2;
+            }
+            "--why" => {
+                why = true;
+                index += 1;
             }
             "--json" => {
                 json_mode = true;
@@ -570,6 +575,7 @@ fn run() -> Result<ExitCode, String> {
                 cert.as_deref(),
                 cache.as_deref(),
                 json_mode,
+                why,
             );
         }
         let text = text.ok_or_else(|| "`--branch` requires `--text` or `--scope`".to_string())?;
@@ -638,6 +644,7 @@ fn run() -> Result<ExitCode, String> {
                 cert.as_deref(),
                 cache.as_deref(),
                 json_mode,
+                why,
             );
         }
         let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
@@ -856,6 +863,28 @@ fn run() -> Result<ExitCode, String> {
             reply = reply.with_support_profile(profile);
         }
         reply.retry_support();
+        if why {
+            let rows = reply.rows();
+            eprintln!(
+                "why: outcome={}; status={}; reason_code={}; rows={}; scope={}",
+                reply.outcome().label(),
+                reply.verdict.status(),
+                reply.reason_code(),
+                rows.len(),
+                reply
+                    .scope
+                    .as_ref()
+                    .map(|scope| scope.label.as_str())
+                    .unwrap_or("whole document")
+            );
+            if let Some(row) = rows.first() {
+                eprintln!(
+                    "why: first p{} support={}",
+                    row.page,
+                    row.support.status.label()
+                );
+            }
+        }
         let answer = reply.to_string();
         // Only answers are cached: a refusal is cheap to recompute and would
         // go stale the moment the grammar or the hint changes.
@@ -887,6 +916,8 @@ fn run() -> Result<ExitCode, String> {
             let mut fields = serde_json::json!({
                 "question": question,
                 "status": reply.verdict.status(),
+                "outcome": reply.outcome().label(),
+                "reason_code": reply.reason_code(),
                 "reason": reply.reason(),
                 "answer": answer,
                 "count": reply.verdict.count(),
@@ -990,10 +1021,7 @@ fn run() -> Result<ExitCode, String> {
                 }
             }
         }
-        if reply.verdict.is_failure() {
-            return Ok(ExitCode::from(1));
-        }
-        return Ok(ExitCode::SUCCESS);
+        return Ok(ExitCode::from(reply.outcome().exit_code()));
     }
     if review_mode {
         let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
@@ -1346,6 +1374,7 @@ fn run_scope(
     cert: Option<&str>,
     cache: Option<&str>,
     json_mode: bool,
+    why: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
     let roster_hash = roster.map(fnv).unwrap_or(0);
@@ -1386,6 +1415,23 @@ fn run_scope(
         .map_err(|error| format!("{path}: {error}"))?;
         eprintln!("scope certificate: {path}");
     }
+    if why {
+        let (indexed, total) = reply.coverage();
+        match reply.witnesses().first() {
+            Some(first) => eprintln!(
+                "why: outcome={}; kind={}; first={} p{} [{}]; order=definition>passage>mention>measurement>witness; coverage {indexed}/{total}",
+                reply.outcome().label(),
+                first.kind,
+                first.document,
+                first.page,
+                first.tier.label()
+            ),
+            None => eprintln!(
+                "why: outcome={}; no witness; coverage {indexed}/{total}",
+                reply.outcome().label()
+            ),
+        }
+    }
     if json_mode {
         println!(
             "{}",
@@ -1394,7 +1440,7 @@ fn run_scope(
     } else {
         println!("{reply}");
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(reply.outcome().exit_code()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1409,6 +1455,7 @@ fn run_scope_branch(
     cert: Option<&str>,
     cache: Option<&str>,
     json_mode: bool,
+    why: bool,
 ) -> Result<ExitCode, String> {
     let wordnet = WordNet::load_ask(Path::new(wordnet), None)?;
     let roster_hash = roster.map(fnv).unwrap_or(0);
@@ -1449,6 +1496,19 @@ fn run_scope_branch(
         .map_err(|error| format!("{path}: {error}"))?;
         eprintln!("scope certificate: {path}");
     }
+    if why {
+        eprintln!(
+            "why: hypothetical={}; after={}; outcome={}; coverage {}/{}",
+            retract,
+            match &reply.verdict {
+                query::multidoc::ScopeVerdict::Unknown { .. } => "unknown",
+                _ => "answer",
+            },
+            reply.outcome().label(),
+            reply.coverage().0,
+            reply.coverage().1
+        );
+    }
     if json_mode {
         println!(
             "{}",
@@ -1457,6 +1517,8 @@ fn run_scope_branch(
     } else {
         println!("{reply}");
     }
+    // A branch that computes `after: unknown` is a successful answer about
+    // the branch; only a malformed branch or I/O error is a failure.
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1610,10 +1672,10 @@ fn print_help() {
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
          [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>] \
-         [--support-profile <file|none>] [--json] [--explain]\n\
+         [--support-profile <file|none>] [--json] [--explain] [--why]\n\
          or:    rheo-read --ask --scope <dir|glob> --any|--all \
          --question \"<q>\" --wordnet <dir> [--scope-text <file> ...] \
-         [--cache <dir>] [--cert <scope.json>] [--json]\n\
+         [--cache <dir>] [--cert <scope.json>] [--json] [--why]\n\
          or:    rheo-read --region --layout <layout.txt> --question \"<q>\" \
          [--source <name>]\n\
          or:    rheo-read --term --layout <layout.txt> --question \"<q>\" \

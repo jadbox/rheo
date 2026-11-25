@@ -15,7 +15,7 @@ pub mod whatif;
 
 pub use reply::{
     ConsistencyKind, Contrast, Definition, EntityRow, EntityView, Evidence, Group, Inconsistency,
-    Optimization, Reply, Row, Scope, TemporalConflict, Value, Verdict, Witness,
+    Optimization, Outcome, Reply, Row, Scope, TemporalConflict, Value, Verdict, Witness,
 };
 pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
