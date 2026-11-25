@@ -641,9 +641,19 @@ fn compile_prose(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
                             });
                             continue;
                         }
-                        // Also check dimensional mismatch on same substance or single-resource prompt!
+                        // Single resource: a differently named flow is an
+                        // ellipsis only when it carries no unit of its own.
+                        // `12 feet of lumber` consuming `30 inches` agrees;
+                        // `3 apples` consuming `2 hours` does not.
                         if list.is_empty() && activities.len() == 1 && globals.len() == 1 {
-                            list = activity.consumes.iter().collect();
+                            list = agreed(&activity.consumes, global);
+                            if list.is_empty() && !activity.consumes.is_empty() {
+                                return Outcome::Refused(format!(
+                                    "dimension mismatch: `{}` is not `{}`",
+                                    global.quantity.resource,
+                                    activity.consumes[0].resource
+                                ));
+                            }
                         }
                         list
                     }
@@ -654,7 +664,14 @@ fn compile_prose(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
                             .filter(|q| q.resource == global.quantity.resource)
                             .collect();
                         if list.is_empty() && activities.len() == 1 && globals.len() == 1 {
-                            list = activity.produces.iter().collect();
+                            list = agreed(&activity.produces, global);
+                            if list.is_empty() && !activity.produces.is_empty() {
+                                return Outcome::Refused(format!(
+                                    "dimension mismatch: `{}` is not `{}`",
+                                    global.quantity.resource,
+                                    activity.produces[0].resource
+                                ));
+                            }
                         }
                         list
                     }
@@ -1467,6 +1484,20 @@ fn reconcile_substances(
         }
     }
     Ok(())
+}
+
+/// A bare number inherits the global's dimension; a named unit or a named
+/// resource must match it. `12 feet of lumber` consuming `30 inches` agrees,
+/// `3 apples` consuming `2 hours` does not, and `100 hours` consuming a bare
+/// `2` is an ellipsis.
+fn agreed<'a>(flows: &'a [ParsedQuantity], global: &GlobalConstraint) -> Vec<&'a ParsedQuantity> {
+    flows
+        .iter()
+        .filter(|flow| {
+            flow.dimension == global.quantity.dimension
+                || (flow.dimension.is_none() && !flow.has_substance)
+        })
+        .collect()
 }
 
 /// Ground a missing activity requirement through the caller's measurer.

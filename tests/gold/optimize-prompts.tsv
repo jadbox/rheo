@@ -22,3 +22,9 @@ refused	-	-	-	false	I have 12 feet of lumber. Each shelf needs 5 pounds. How man
 refused	-	-	-	false	Maximize 3x + 2y subject to x >= 5, x <= 2
 refused	-	-	-	false	I have $50. Each book costs €12. How many books can I buy?
 passthrough	-	-	-	false	Who is possessed most?
+# Numeric consistency: a sum past a deadline refuses, and its control answers.
+refused	-	-	-	false	Minimize t subject to t >= 15, t <= 12
+answer	16	t	16	false	Maximize t subject to t <= 16, t >= 15
+# A named resource and a physical unit are not interchangeable: apples are not hours.
+refused	-	-	-	false	I have 3 apples. Each task takes 2 hours. How many tasks can I finish?
+refused	-	-	-	false	I have 3 days. Each task takes 2 apples. How many tasks can I finish?

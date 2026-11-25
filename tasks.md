@@ -257,6 +257,44 @@ Goal: a smaller form that covers the same function, with a check that can fail.
       closure is ready (`cut_by_query`); the blocker is translator coverage,
       and without spans this becomes string matching.
 
+## 8. Numeric consistency
+
+A paper's arithmetic can be checked exactly without the reader: quantities and
+units become linear constraints, and the LP plugin already decides
+infeasibility. This is the one prose check that does not wait on the
+translator.
+
+- [x] Solver half of the worked case. "Three phases take 5, 6 and 4 weeks" and
+      "the project ships in 12 weeks" encodes as `t >= 15, t <= 12` and answers
+      `refused: infeasible`; the consistent control `t <= 16, t >= 15` answers
+      `optimal 16`.
+- [x] Fixed while testing this case: a named resource and a physical unit were
+      interchangeable in the single-resource fallback, so `3 apples, each task
+      takes 2 hours` answered `optimal 1`, and `3 days, 2 apples` answered the
+      same. A flow now agrees only when its dimension matches, or when it is a
+      bare number (an ellipsis). Both prompts refuse with
+      `dimension mismatch: apple is not time`; `12 feet of lumber / 30 inches`
+      still answers 4 and `$50 / $12` still answers 4.
+- [x] Gold rows for the refusals and the control: `tests/gold/optimize-prompts.tsv`
+      now carries the infeasible aggregate, the 15/16 control, and both
+      mismatch refusals (24 rows, was 20).
+- [ ] Feature: the sentences themselves. The two-sentence case must answer
+      `infeasible` and name the sentences that conflict.
+- [ ] Gap: arithmetic inside a right-hand side is refused. `t = 5 + 6 + 4`
+      returns `invalid number or expression`, so the sum is precomputed by
+      hand today. Either fold `+` in the parser or sum during extraction.
+- [ ] Gap: `NotebookReport.conflict` already holds the minimal infeasible
+      subset, and the CLI prints only `refused: infeasible`. A contradiction
+      the user cannot locate is not actionable.
+- [ ] Gap: sentence to constraint is not wired. It needs number and unit
+      extraction with a span per quantity, not clause translation, so it can
+      land before the reader is finished.
+- [ ] Test: mixed units that convert exactly (`5 weeks + 2 days`) at the
+      prompt level; unit conversion inside the prose path is only exercised by
+      feet and inches today.
+- [ ] Falsifier: a consistent document must never answer `infeasible`. The
+      15/16 control guards against a solver that refuses everything.
+
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
