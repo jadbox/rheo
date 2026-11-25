@@ -621,6 +621,21 @@ contradict the same assertion. Soft facts are not persisted and never become
 `Observed`; they are a user-asserted rewrite or answer, not source evidence. The
 service session is the message history the client sends.
 
+**Reproduction-first repair.** `rheo-llm fix --repro "<cmd>"` refuses unless
+the reproduction is red. It localizes a first vertical (a Go handler reads
+`r.Form`/`r.PostForm` without `ParseForm`), inserts the attested parse call,
+runs the same reproduction, and keeps the patch only when it turns green.
+Failure restores the file. The fix is a plan with an ID and an undo backup.
+This is not prose diagnosis: the red reproduction is the oracle, and no patch is
+accepted without it. A browser oracle for click/submit is a later vertical.
+
+**Working-copy undo.** A plan with file edits records those files; a plan with
+shell steps takes a tree snapshot (excluding VCS/build caches). `rheo-llm undo
+--session ID` restores the latest plan only when every file still matches the
+recorded post-plan hash. A newer edit is a conflict, never an overwrite. The
+plan ID is printed in text and JSON. Selective multi-plan/file/function undo is
+designed in `docs/plan-undo.md` and remains tabled.
+
 **Question autocorrect.** Before a question is planned, a lowercase word of at
 least five letters that is absent from the source vocabulary is replaced only
 when exactly one same-initial one-edit source word exists. Capitalized words are

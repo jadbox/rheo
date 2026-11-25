@@ -1,6 +1,9 @@
 # Plan undo — selective, conflict-safe rollback
 
-**Status:** tabled (2026-11-25). Design only; not implemented.
+**Status:** first slice implemented (2026-11-25): CLI `undo` with a
+session-scoped plan ID, file/tree backup, post-plan hash check, and conflict
+refusal. Selective multi-plan/file/function undo and the OpenAI `rheo_undo` tool
+call remain tabled.
 
 Most code changes happen in git repositories, so git already provides a safety
 net. That does not make selective undo free: a plan may touch untracked files,

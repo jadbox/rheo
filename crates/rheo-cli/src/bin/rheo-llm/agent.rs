@@ -11,6 +11,7 @@ use plugin_api::{
     CommandOutput, Json as StepJson, Plan, PlanFailure, SandboxPolicy, StepHost, StepKind, Verifier,
 };
 use rheo_reason::json::Json;
+use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,6 +27,7 @@ struct Request {
     top: usize,
     verify: bool,
     test: Option<String>,
+    session: Option<String>,
     sandbox: SandboxPolicy,
 }
 
@@ -160,6 +162,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     let mut top = 5usize;
     let mut verify = true;
     let mut test: Option<String> = None;
+    let mut session: Option<String> = None;
     let mut sandbox = SandboxPolicy::Bwrap;
 
     let mut index = 0usize;
@@ -185,6 +188,14 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
                 test = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--test` requires a command".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--session" => {
+                session = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--session` requires an id".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -293,6 +304,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
         top,
         verify,
         test,
+        session,
         sandbox,
     }))
 }
@@ -386,6 +398,7 @@ fn run_plan(
     }
     // Edits from one snapshot apply together; line ranges stay consistent.
     let steps = plugin_api::coalesce(plan);
+    let plan_id = crate::undo::plan_id();
 
     let read_only = !steps.is_empty() && steps.iter().all(|step| step.is_read_only());
     let needs_sandbox = steps.iter().any(|step| step.command().is_some())
@@ -401,6 +414,7 @@ fn run_plan(
                 "{}",
                 Json::object(vec![
                     ("status", Json::string("ok")),
+                    ("plan_id", Json::string(&plan_id)),
                     ("root", Json::string(root.display().to_string())),
                     ("sandbox", Json::string(request.sandbox.label())),
                     ("steps", steps_json(&steps)),
@@ -409,6 +423,7 @@ fn run_plan(
             );
         } else {
             print_plan("", &steps);
+            println!("  plan: {plan_id}");
         }
         return Ok(Some(ExitCode::SUCCESS));
     }
@@ -418,6 +433,7 @@ fn run_plan(
             "{}",
             Json::object(vec![
                 ("status", Json::string("confirmation_required")),
+                ("plan_id", Json::string(&plan_id)),
                 ("root", Json::string(root.display().to_string())),
                 ("sandbox", Json::string(request.sandbox.label())),
                 ("steps", steps_json(&steps)),
@@ -429,6 +445,7 @@ fn run_plan(
 
     if !request.json {
         print_plan("plan", &steps);
+        println!("  plan: {plan_id}");
         println!("  root: {}", root.display());
         println!("  sandbox: {}", request.sandbox.label());
     }
@@ -446,6 +463,33 @@ fn run_plan(
             return Ok(Some(ExitCode::from(1)));
         }
     }
+
+    let session = crate::undo::session_id(request.session.as_deref());
+    let mut paths = BTreeSet::new();
+    let mut opaque = false;
+    for step in &steps {
+        if let Some(edit) = step.as_edit() {
+            for file in &edit.files {
+                paths.insert(file.path.clone());
+            }
+        }
+        if step.command().is_some() {
+            opaque = true;
+        }
+    }
+    let mut backup = if opaque {
+        Some(crate::undo::Backup::capture_tree(root, &session, &plan_id)?)
+    } else if paths.is_empty() {
+        None
+    } else {
+        Some(crate::undo::Backup::capture(
+            root,
+            &session,
+            &plan_id,
+            &paths.into_iter().collect::<Vec<_>>(),
+            opaque,
+        )?)
+    };
 
     let mut host = CliHost::new(root, request.sandbox);
     let mut execution = Execution {
@@ -549,6 +593,10 @@ fn run_plan(
         None
     };
 
+    if let Some(backup) = &mut backup {
+        backup.finish(root)?;
+    }
+
     if request.json {
         let checks: Vec<Json> = execution
             .checks
@@ -578,6 +626,7 @@ fn run_plan(
                     Json::string(if execution.verified { "ok" } else { "failed" }),
                 ),
                 ("exit", Json::number(execution.exit)),
+                ("plan_id", Json::string(&plan_id)),
                 ("root", Json::string(root.display().to_string())),
                 ("sandbox", Json::string(request.sandbox.label())),
                 ("stdout", Json::string(&execution.stdout)),

@@ -1609,3 +1609,140 @@ fn global_library_ledger_index_and_refuse_empty_folder() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_plan_can_be_undone_in_its_session() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-undo-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("undo root");
+    let session = format!("undo-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "create a file named hello.txt with the text \"world\"",
+            "--yes",
+            "--session",
+            &session,
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("plan");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(dir.join("hello.txt").is_file());
+
+    let undo = Command::new(binary())
+        .args(["undo", "--session", &session, "--root"])
+        .arg(&dir)
+        .output()
+        .expect("undo");
+    let stdout = String::from_utf8_lossy(&undo.stdout);
+    assert_eq!(undo.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("undo: restored"), "{stdout}");
+    assert!(!dir.join("hello.txt").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_refuses_a_file_changed_after_the_plan() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-undo-conflict-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("undo root");
+    let session = format!("undo-conflict-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "create a file named hello.txt with the text \"world\"",
+            "--yes",
+            "--session",
+            &session,
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("plan");
+    assert_eq!(output.status.code(), Some(0));
+    fs::write(dir.join("hello.txt"), "user edit\n").expect("edit");
+    let undo = Command::new(binary())
+        .args(["undo", "--session", &session, "--root"])
+        .arg(&dir)
+        .output()
+        .expect("undo");
+    let stderr = String::from_utf8_lossy(&undo.stderr);
+    assert_ne!(undo.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("conflict"), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(dir.join("hello.txt")).expect("content"),
+        "user edit\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(dir.join("go.mod"), "module example.com/form\n\ngo 1.20\n").expect("go.mod");
+    fs::write(
+        dir.join("main.go"),
+        "package main\n\nimport \"net/http\"\n\nfunc handler(w http.ResponseWriter, r *http.Request) {\n\tname := r.Form[\"name\"]\n\tif len(name) == 0 {\n\t\thttp.Error(w, \"empty\", http.StatusBadRequest)\n\t\treturn\n\t}\n\tw.Write([]byte(\"hello \" + name[0]))\n}\n\nfunc main() {\n\thttp.HandleFunc(\"/\", handler)\n\thttp.ListenAndServe(\":0\", nil)\n}\n",
+    )
+    .expect("main.go");
+    fs::write(
+        dir.join("main_test.go"),
+        "package main\n\nimport (\n\t\"net/http/httptest\"\n\t\"net/url\"\n\t\"strings\"\n\t\"testing\"\n)\n\nfunc TestForm(t *testing.T) {\n\tform := url.Values{\"name\": {\"Ada\"}}\n\treq := httptest.NewRequest(\"POST\", \"/\", strings.NewReader(form.Encode()))\n\treq.Header.Set(\"Content-Type\", \"application/x-www-form-urlencoded\")\n\trec := httptest.NewRecorder()\n\thandler(rec, req)\n\tif rec.Code != 200 || rec.Body.String() != \"hello Ada\" {\n\t\tt.Fatalf(\"status=%d body=%q\", rec.Code, rec.Body.String())\n\t}\n}\n",
+    )
+    .expect("main_test.go");
+    let session = format!("fix-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "go test ./...",
+            "--allow-unsandboxed",
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("passes after"), "{stdout}");
+    assert!(
+        fs::read_to_string(dir.join("main.go"))
+            .expect("main.go")
+            .contains("r.ParseForm()")
+    );
+
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    assert!(
+        !fs::read_to_string(dir.join("main.go"))
+            .expect("main.go")
+            .contains("r.ParseForm()")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

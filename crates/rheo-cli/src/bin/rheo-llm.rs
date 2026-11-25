@@ -22,6 +22,8 @@ mod agent;
 mod ask;
 #[path = "rheo-llm/cmd_help.rs"]
 mod cmd_help;
+#[path = "rheo-llm/fix.rs"]
+mod fix;
 #[path = "rheo-llm/library.rs"]
 mod library;
 #[path = "rheo-llm/plugin_host.rs"]
@@ -30,6 +32,8 @@ mod plugin_host;
 mod plugins;
 #[path = "rheo-llm/repair.rs"]
 mod repair;
+#[path = "rheo-llm/undo.rs"]
+mod undo;
 
 use rheo_reason::fold::FoldView;
 use rheo_reason::json::Json;
@@ -100,6 +104,8 @@ fn run() -> Result<ExitCode, String> {
         Some("check-reader") => return ask::check_reader_command(&raw[1..]),
         Some("check-answer") => return ask::check_answer_command(&raw[1..]),
         Some("check-scope") => return ask::check_scope_command(&raw[1..]),
+        Some("undo") => return undo::undo_command(&raw[1..]),
+        Some("fix") => return fix::fix_command(&raw[1..]),
         Some("branch-report") => return ask::branch_report_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
@@ -1571,6 +1577,8 @@ Usage:
   rheo-llm check <file.rheom> [--json]
   rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
   rheo-llm check-answer <answer.json> --source <document> --profile DIR [--cache-dir DIR] [--json]
+  rheo-llm undo [--root DIR] [--session ID] [--json]
+  rheo-llm fix --root DIR --repro "<cmd>" [--symptom TEXT] [--session ID]
   rheo-llm check-scope <cert> [--scope <dir|glob>] [--json]
   rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
@@ -1610,6 +1618,7 @@ Options:
   --json         machine-readable output; ask emits status, reason, and rows
   --no-verify    skip the post-edit `cargo check` gate
   --test <cmd>   run a behavior test after the plan; a failure is a counterexample
+  --session ID   plan/undo session (default `RHEO_SESSION` or `default`)
   --allow-unsandboxed  run action commands without bwrap (explicit opt-out)
   --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
   --proof        include rendered proofs in JSON output

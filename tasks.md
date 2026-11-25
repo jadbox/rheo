@@ -738,19 +738,43 @@ questions use it without upgrading it to source truth?
 **Falsifier:** a question ending in `?` becomes a fact; a soft fact is persisted
 across requests without history; a soft fact is reported as `Observed`.
 
-## S. Selective, conflict-safe undo — tabled
+## S. Working-copy undo — first slice
 
-**Status:** design only; see [`docs/plan-undo.md`](./docs/plan-undo.md).
+**Status:** simple CLI undo implemented; selective undo remains tabled in
+[`docs/plan-undo.md`](./docs/plan-undo.md).
 
-- [ ] Every plan gets a session-scoped plan ID and an apply receipt.
-- [ ] `rheo_undo` resolves `last`, `plan <id>`, `file`, `function`, `all` against
-      the harness journal and preflights every change.
-- [ ] All-or-nothing undo; a newer edit is a conflict, never an overwrite.
-- [ ] OpenAI harness executes undo as a tool call and returns an undo receipt.
+- [x] Every plan has a session-scoped plan ID; `--session`/`RHEO_SESSION`;
+      plans with shell steps take a tree snapshot; edit-only plans record their
+      files.
+- [x] `rheo-llm undo` restores the latest plan in the session; a file changed
+      after the plan is a conflict, never an overwrite.
+- [x] The plan ID is printed in text and JSON.
+- [ ] `undo last N`, `undo plan <id>`, `undo file`, `undo function`, and the
+      OpenAI `rheo_undo` tool call remain the tabled design.
 
-**Why tabled:** most changes are in versioned git repos, and the immediate
-code-generation gap is diagnosis/reproduction, not rollback. Revisit when a
-user-facing undo request exists or when auto-apply becomes the default.
+**Why the slice is small:** git covers most rollback; this gives a safe local
+undo for non-git or dirty working trees now.
+
+## T. Reproduction-first repair
+
+**Loop:** red reproduction -> localize -> attested patch -> green reproduction ->
+green existing suite. No red, no fix.
+
+- [x] `rheo-llm fix --root DIR --repro "<cmd>" [--symptom TEXT] [--session ID]`.
+      Requires the reproduction to fail before proposing a patch.
+- [x] First vertical: a Go handler reads `r.Form` / `r.PostForm` without
+      `ParseForm`; insert `_ = r.ParseForm()` at the use site. Re-run the same
+      reproduction; keep only a green patch; restore on failure.
+- [x] The fix is a plan with a plan ID and an undo backup; `undo` restores it.
+- [x] Test: a Go `httptest` form reproduction is red, the patch turns it green,
+      and undo restores the original.
+- [ ] **Next:** more repairs only behind the same red/green gate (missing
+      `Content-Type`, wrong route/method, ignored parse error), then a browser
+      oracle for click/submit cases.
+
+**Falsifier:** a fix is proposed without a failing reproduction; a failed patch
+stays applied; a fix passes only by changing the reproduction; the patch is not
+undoable.
 
 ## Order
 
