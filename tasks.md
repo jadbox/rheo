@@ -307,6 +307,22 @@ translator.
       of several bounds (`phase A ships in 4 weeks; the project ships in 12`),
       a section whose removal is needed rather than a sentence, and any
       non-numeric contradiction.
+
+## 9. The generator as the implicate order
+
+`docs/brainstorming/2026-11-25-generator-as-implicate-order.md` frames
+compression as `corpus = Σ aₙ Tⁿ ρ₀ + residual` (T a generator, aₙ integer
+counts, ρ₀ a seed, residual the atoms that fit no iterate), after *The
+Undivided Universe* §15.5–15.11. Two measured facts constrain it: LGG finds
+the enclosure, not the generator (88 pairs, 0 valid compressions), and
+closure-preserving reduction only deletes the already-redundant. LP enters as
+the *coefficient* law (set cover over candidate T's), never as the discovery
+law; the closure is the certificate.
+
+- [ ] Measure the residual on generated input: a translator-generated ledger or
+      repetitive prose, candidate T's enumerated as substitution schemas,
+      aₙ chosen by ILP, description length against the flat form. Near-zero
+      residual would mean the corpus is almost pure implicate order.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 
