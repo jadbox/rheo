@@ -91,9 +91,31 @@ Static catalog planning is exact; code repair is observed. Keep
 - [x] `ask --root DIR "Fix the failing request"` routes repair intent; the
       top-level `fix` command is gone.
 
+## 9. Repair-session invariants — next slice
+
+- [x] Planner restore is total: restore is fallible; every apply/run/restore
+      failure restores the original tree; failed search leaves byte-identical
+      files. Tests for failed search and suite-red restore.
+- [x] `ask` intent distinguishes imperative repair from a question:
+      `Fix ...` vs `How do I fix ...?`; tests; refuse ambiguity.
+- [x] Ledger identity and persistence: `Ledger` carries a rule-pack semantics
+      id/version; `RulePack` verifies it; repair/multi-step ledgers are written
+      under `.rheo/ledger/<plan>.json`; `check-ledger` verifies a persisted
+      ledger without rerunning.
+- [ ] One intent parser for `ask` document vs repair; remove the duplicate
+      flag parser in `maybe_fix`.
+- [ ] Provider interface: LSP/SARIF/compiler/attested return `RepairAction`;
+      the planner consumes any provider after single-step failure.
+- [ ] Project profiles: data-driven repro/suite/diagnostics discovery instead of
+      hard-coded manifest branches.
+- [x] Tests: question vs imperative, undo after a multi-step plan, tampered
+      claim, unknown rule/scheme, and semantics-version mismatch.
+- [ ] Tests remaining: no-root refusal and repro discovery across project
+      profiles.
+
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 764 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 768 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

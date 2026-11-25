@@ -2191,6 +2191,42 @@ fn ask_fix_uses_the_multi_step_planner_when_one_action_is_not_enough() {
     assert!(source.contains("std::path::Path"), "{source}");
     assert!(source.contains("std::collections::HashMap"), "{source}");
 
+    let certificate = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("certificate: "))
+        .expect("certificate path");
+    let plan = std::path::Path::new(certificate)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("plan id");
+    let checked = Command::new(binary())
+        .args([
+            "check-ledger",
+            "--root",
+            dir.to_str().expect("path"),
+            "--plan",
+            plan,
+        ])
+        .output()
+        .expect("check-ledger");
+    assert_eq!(checked.status.code(), Some(0), "{certificate}");
+
+    let tampered = fs::read_to_string(certificate)
+        .expect("ledger")
+        .replace("\"pred\": \"green\"", "\"pred\": \"tampered\"");
+    fs::write(certificate, tampered).expect("tamper");
+    let checked = Command::new(binary())
+        .args([
+            "check-ledger",
+            "--root",
+            dir.to_str().expect("path"),
+            "--plan",
+            plan,
+        ])
+        .output()
+        .expect("check-ledger");
+    assert_eq!(checked.status.code(), Some(1), "{certificate}");
+
     let undo = Command::new(binary())
         .args([
             "undo",

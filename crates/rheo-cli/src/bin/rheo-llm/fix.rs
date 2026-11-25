@@ -151,7 +151,7 @@ fn finish_repair(
     red: &std::process::Output,
 ) -> Result<ExitCode, String> {
     let red_digest = crate::repair_ledger::digest_output(red);
-    crate::repair_ledger::check(&crate::repair_ledger::RepairFacts {
+    let ledger = crate::repair_ledger::check(&crate::repair_ledger::RepairFacts {
         repro: &request.repro,
         session,
         plan_id: &success.plan_id,
@@ -163,7 +163,8 @@ fn finish_repair(
         green_digest: &success.green_digest,
         edit_digest: &success.edit_digest,
     })?;
-    print_repair_success(request, root, session, success);
+    let certificate = crate::ledger_io::write(root, &success.plan_id, &ledger)?;
+    print_repair_success(request, root, session, success, &certificate);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -199,7 +200,8 @@ fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<E
     match rheo_repair::planner::search(&planner_request) {
         Ok(Some(plan)) => {
             backup.finish(root)?;
-            print_plan_success(request, root, session, &plan_id, &plan);
+            let certificate = crate::ledger_io::write(root, &plan_id, &plan.ledger)?;
+            print_plan_success(request, root, session, &plan_id, &plan, &certificate);
             Ok(Some(ExitCode::SUCCESS))
         }
         Ok(None) => {
@@ -222,6 +224,7 @@ fn print_plan_success(
     session: &str,
     plan_id: &str,
     plan: &rheo_repair::planner::Plan,
+    certificate: &Path,
 ) {
     if request.json {
         println!(
@@ -242,6 +245,10 @@ fn print_plan_success(
                     )
                 ),
                 ("ledger", Json::string(plan.ledger.claim.key())),
+                (
+                    "certificate",
+                    Json::string(certificate.display().to_string())
+                ),
                 ("verified", Json::bool(true)),
             ])
             .render()
@@ -260,6 +267,7 @@ fn print_plan_success(
         }
         println!("plan: {plan_id} (session {session})");
         println!("ledger: {}", plan.ledger.claim.key());
+        println!("certificate: {}", certificate.display());
         println!("repro: {} (passes after)", request.repro);
         println!(
             "undo: rheo-llm undo --session {session} --root {}",
@@ -282,7 +290,13 @@ struct RepairSuccess {
     edit_digest: String,
 }
 
-fn print_repair_success(request: &Request, root: &Path, session: &str, success: &RepairSuccess) {
+fn print_repair_success(
+    request: &Request,
+    root: &Path,
+    session: &str,
+    success: &RepairSuccess,
+    certificate: &Path,
+) {
     if request.json {
         println!(
             "{}",
@@ -301,6 +315,10 @@ fn print_repair_success(request: &Request, root: &Path, session: &str, success: 
                     "ledger",
                     Json::string(format!("recoverable({})", success.plan_id))
                 ),
+                (
+                    "certificate",
+                    Json::string(certificate.display().to_string())
+                ),
             ])
             .render()
         );
@@ -311,6 +329,7 @@ fn print_repair_success(request: &Request, root: &Path, session: &str, success: 
         println!("patch: {}:{}", success.file.display(), success.line + 1);
         println!("plan: {} (session {session})", success.plan_id);
         println!("ledger: recoverable({})", success.plan_id);
+        println!("certificate: {}", certificate.display());
         println!("repro: {} (passes after)", request.repro);
         println!(
             "undo: rheo-llm undo --session {session} --root {}",

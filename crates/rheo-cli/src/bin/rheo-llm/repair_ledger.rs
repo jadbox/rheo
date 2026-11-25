@@ -163,6 +163,7 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
         },
     ];
     Ledger {
+        semantics: "repair/v1".to_string(),
         claim,
         root: 4,
         steps,
@@ -170,8 +171,8 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
     }
 }
 
-fn pack() -> Result<RulePack, String> {
-    let mut pack = RulePack::new();
+pub(crate) fn pack() -> Result<RulePack, String> {
+    let mut pack = RulePack::new("repair/v1");
     pack.allow_scheme("process");
     pack.allow_scheme("candidate");
     pack.allow_scheme("edit");

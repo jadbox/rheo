@@ -38,6 +38,8 @@ pub struct Step {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ledger {
+    /// Rule-pack semantics this proof is written against, e.g. `repair/v1`.
+    pub semantics: String,
     pub claim: GroundAtom,
     pub root: usize,
     pub steps: Vec<Step>,
@@ -53,13 +55,18 @@ pub trait RuleVerifier: Send + Sync {
 
 #[derive(Default)]
 pub struct RulePack {
+    id: String,
     rules: BTreeMap<String, Box<dyn RuleVerifier>>,
     schemes: BTreeSet<String>,
 }
 
 impl RulePack {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            rules: BTreeMap::new(),
+            schemes: BTreeSet::new(),
+        }
     }
 
     pub fn allow_scheme(&mut self, scheme: impl Into<String>) {
@@ -79,6 +86,12 @@ impl RulePack {
     }
 
     pub fn verify(&self, ledger: &Ledger) -> Result<(), String> {
+        if ledger.semantics != self.id {
+            return Err(format!(
+                "semantics `{}` does not match rule pack `{}`",
+                ledger.semantics, self.id
+            ));
+        }
         if ledger.steps.is_empty() {
             return Err("empty ledger".to_string());
         }
@@ -198,6 +211,7 @@ pub(crate) mod tests {
             tier: Tier::Inferred,
         };
         Ledger {
+            semantics: "test/v1".to_string(),
             claim: step.conclusion.clone(),
             root: 0,
             steps: vec![step],
@@ -207,7 +221,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_valid_ledger_passes() {
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         pack.verify(&ledger()).expect("ledger");
@@ -215,7 +229,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_tampered_claim_fails() {
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();
@@ -227,14 +241,14 @@ pub(crate) mod tests {
     fn an_unknown_rule_fails() {
         let mut ledger = ledger();
         ledger.steps[0].rule = "other".to_string();
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         assert!(pack.verify(&ledger).is_err());
     }
 
     #[test]
     fn an_unused_observation_fails() {
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();
@@ -252,7 +266,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unreachable_step_fails() {
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();
@@ -269,7 +283,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unknown_scheme_fails() {
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();
@@ -278,8 +292,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_semantics_mismatch_fails() {
+        let mut pack = RulePack::new("test/v1");
+        pack.allow_scheme("test");
+        pack.add(FactRule).expect("rule");
+        let mut ledger = ledger();
+        ledger.semantics = "other/v1".to_string();
+        assert!(pack.verify(&ledger).is_err());
+    }
+
+    #[test]
     fn a_missing_observation_fails() {
-        let mut pack = RulePack::new();
+        let mut pack = RulePack::new("test/v1");
         pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();

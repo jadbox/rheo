@@ -1243,16 +1243,38 @@ fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
 }
 
 fn fix_intent(prompt: &str) -> bool {
-    prompt
-        .split_whitespace()
-        .take(3)
-        .map(str::to_lowercase)
-        .any(|word| {
-            matches!(
-                word.as_str(),
-                "fix" | "repair" | "broken" | "panic" | "fail" | "fails" | "failing"
-            )
-        })
+    let prompt = prompt.trim();
+    if prompt.is_empty() || prompt.ends_with('?') {
+        return false;
+    }
+    let lower = prompt.to_lowercase();
+    let first = lower.split_whitespace().next().unwrap_or("");
+    if matches!(
+        first,
+        "how"
+            | "why"
+            | "what"
+            | "where"
+            | "when"
+            | "who"
+            | "which"
+            | "should"
+            | "can"
+            | "could"
+            | "would"
+            | "is"
+            | "are"
+            | "do"
+            | "does"
+    ) {
+        return false;
+    }
+    lower.split_whitespace().take(5).any(|word| {
+        matches!(
+            word,
+            "fix" | "repair" | "broken" | "panic" | "fail" | "fails" | "failing"
+        )
+    })
 }
 
 fn discover_repro(root: &Path) -> Option<String> {
@@ -7319,6 +7341,17 @@ mod tests {
             std::env::temp_dir().join(format!("rheo-ask-{label}-{}.txt", std::process::id()));
         fs::write(&path, "text").expect("temp document");
         path.display().to_string()
+    }
+
+    #[test]
+    fn repair_intent_is_imperative() {
+        assert!(fix_intent("Fix the failing request"));
+        assert!(fix_intent("Please repair the broken import"));
+        assert!(fix_intent("The build is broken"));
+        assert!(!fix_intent("How do I fix the failing request?"));
+        assert!(!fix_intent("Why does it fail"));
+        assert!(!fix_intent("What is broken?"));
+        assert!(!fix_intent("Can you fix this?"));
     }
 
     #[test]

@@ -18,7 +18,7 @@ pub fn check(item: &Item, rendered: &Rendered, plan: &Plan) -> Result<Ledger, St
 }
 
 pub fn pack() -> Result<RulePack, String> {
-    let mut pack = RulePack::new();
+    let mut pack = RulePack::new("riddle/v1");
     pack.allow_scheme("oewn");
     pack.allow_scheme("verbnet");
     pack.allow_scheme("plan");
@@ -112,6 +112,7 @@ pub fn build(item: &Item, rendered: &Rendered, plan: &Plan) -> Ledger {
     });
     let root = steps.len() - 1;
     Ledger {
+        semantics: "riddle/v1".to_string(),
         claim,
         root,
         steps,

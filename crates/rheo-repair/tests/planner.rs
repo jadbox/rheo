@@ -70,3 +70,59 @@ fn planner_composes_where_greedy_fails() {
     }
     eprintln!("planner cases: {:?}", started.elapsed());
 }
+
+fn temp_root(id: &str) -> PathBuf {
+    let root = PathBuf::from("/tmp/opencode")
+        .join("rheo-repair-invariants")
+        .join(format!("{id}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src")).expect("root");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"invariant\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("manifest");
+    root
+}
+
+#[test]
+fn a_failed_search_leaves_the_tree_byte_identical() {
+    let root = temp_root("failed");
+    let source = "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n}\n";
+    fs::write(root.join("src/main.rs"), source).expect("main");
+    let request = Request {
+        root: &root,
+        repro: "cargo check",
+        suite: None,
+        diagnostics: "cargo check --message-format=json",
+        sandbox: SandboxPolicy::None,
+        max_depth: 1,
+    };
+    assert!(search(&request).expect("search").is_none());
+    assert_eq!(
+        fs::read_to_string(root.join("src/main.rs")).expect("read"),
+        source
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_suite_red_candidate_restores_the_tree() {
+    let root = temp_root("suite-red");
+    let source = "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n}\n\n#[test]\nfn fails() {\n    assert!(false);\n}\n";
+    fs::write(root.join("src/main.rs"), source).expect("main");
+    let request = Request {
+        root: &root,
+        repro: "cargo check",
+        suite: Some("cargo test"),
+        diagnostics: "cargo check --message-format=json",
+        sandbox: SandboxPolicy::None,
+        max_depth: 4,
+    };
+    assert!(search(&request).expect("search").is_none());
+    assert_eq!(
+        fs::read_to_string(root.join("src/main.rs")).expect("read"),
+        source
+    );
+    let _ = fs::remove_dir_all(&root);
+}

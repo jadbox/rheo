@@ -6,7 +6,7 @@ use plugin_api::{apply, EditStep, SandboxPolicy};
 use rheo_reason::canonical::{fnv1a64, GroundAtom};
 use rheo_reason::complex::Tier;
 use rheo_reason::evidence::{observation, Ledger, Observation, RulePack, RuleVerifier, Step};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -33,20 +33,39 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
     }
     let mut steps = Vec::new();
     let mut seen = HashSet::new();
-    let Some(green) = visit(request, 0, &mut steps, &mut seen)? else {
-        return Ok(None);
+    let mut initial = BTreeMap::new();
+    let green = match visit(request, 0, &mut steps, &mut seen, &mut initial) {
+        Ok(Some(green)) => green,
+        Ok(None) => {
+            restore_initial(&initial)?;
+            return Ok(None);
+        }
+        Err(error) => {
+            restore_initial(&initial)?;
+            return Err(error);
+        }
     };
     let green = match request.suite {
-        Some(suite) => {
-            let output = run_command(request, suite)?;
-            if !output.status.success() {
+        Some(suite) => match run_command(request, suite) {
+            Ok(output) if output.status.success() => output,
+            Ok(_) => {
+                restore_initial(&initial)?;
                 return Ok(None);
             }
-            output
-        }
+            Err(error) => {
+                restore_initial(&initial)?;
+                return Err(error);
+            }
+        },
         None => green,
     };
-    let ledger = ledger(request, &red, &green, &steps)?;
+    let ledger = match ledger(request, &red, &green, &steps) {
+        Ok(ledger) => ledger,
+        Err(error) => {
+            restore_initial(&initial)?;
+            return Err(error);
+        }
+    };
     Ok(Some(Plan { steps, ledger }))
 }
 
@@ -56,20 +75,31 @@ pub fn greedy(request: &Request<'_>) -> Result<bool, String> {
     for action in actions {
         let originals = read_originals(request.root, &action);
         if apply(request.root, &step(&action)).is_err() {
-            restore(request.root, &originals);
+            restore(request.root, &originals)?;
             continue;
         }
-        let output = run(request)?;
+        let output = match run(request) {
+            Ok(output) => output,
+            Err(error) => {
+                restore(request.root, &originals)?;
+                return Err(error);
+            }
+        };
         if output.status.success() {
             if let Some(suite) = request.suite {
-                if run_command(request, suite)?.status.success() {
-                    return Ok(true);
+                match run_command(request, suite) {
+                    Ok(output) if output.status.success() => return Ok(true),
+                    Ok(_) => {}
+                    Err(error) => {
+                        restore(request.root, &originals)?;
+                        return Err(error);
+                    }
                 }
             } else {
                 return Ok(true);
             }
         }
-        restore(request.root, &originals);
+        restore(request.root, &originals)?;
     }
     Ok(false)
 }
@@ -79,32 +109,50 @@ fn visit(
     depth: usize,
     steps: &mut Vec<RepairAction>,
     seen: &mut HashSet<String>,
+    initial: &mut BTreeMap<PathBuf, Option<Vec<u8>>>,
 ) -> Result<Option<std::process::Output>, String> {
     let actions = cargo::suggestions(request.root, request.diagnostics, request.sandbox)?;
     for action in actions {
         if !seen.insert(action.id.clone()) {
             continue;
         }
+        for edit in &action.edits {
+            let path = if edit.path.is_absolute() {
+                edit.path.clone()
+            } else {
+                request.root.join(&edit.path)
+            };
+            initial
+                .entry(path.clone())
+                .or_insert_with(|| fs::read(&path).ok());
+        }
         let originals = read_originals(request.root, &action);
         if apply(request.root, &step(&action)).is_err() {
             seen.remove(&action.id);
-            restore(request.root, &originals);
+            restore(request.root, &originals)?;
             continue;
         }
-        let output = run(request)?;
+        let output = match run(request) {
+            Ok(output) => output,
+            Err(error) => {
+                seen.remove(&action.id);
+                restore(request.root, &originals)?;
+                return Err(error);
+            }
+        };
         if output.status.success() {
             steps.push(action);
             return Ok(Some(output));
         }
         if depth + 1 < request.max_depth {
             steps.push(action.clone());
-            if let Some(green) = visit(request, depth + 1, steps, seen)? {
+            if let Some(green) = visit(request, depth + 1, steps, seen, initial)? {
                 return Ok(Some(green));
             }
             steps.pop();
         }
         seen.remove(&action.id);
-        restore(request.root, &originals);
+        restore(request.root, &originals)?;
     }
     Ok(None)
 }
@@ -141,20 +189,33 @@ fn read_originals(root: &Path, action: &RepairAction) -> Vec<(PathBuf, Option<Ve
         .collect()
 }
 
-fn restore(_root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) {
+fn restore(_root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) -> Result<(), String> {
     for (path, bytes) in originals {
         match bytes {
             Some(bytes) => {
                 if let Some(parent) = path.parent() {
-                    let _ = fs::create_dir_all(parent);
+                    fs::create_dir_all(parent)
+                        .map_err(|error| format!("{}: {error}", parent.display()))?;
                 }
-                let _ = fs::write(path, bytes);
+                fs::write(path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
             }
             None => {
-                let _ = fs::remove_file(path);
+                if path.exists() {
+                    fs::remove_file(path)
+                        .map_err(|error| format!("{}: {error}", path.display()))?;
+                }
             }
         }
     }
+    Ok(())
+}
+
+fn restore_initial(initial: &BTreeMap<PathBuf, Option<Vec<u8>>>) -> Result<(), String> {
+    let originals: Vec<(PathBuf, Option<Vec<u8>>)> = initial
+        .iter()
+        .map(|(path, bytes)| (path.clone(), bytes.clone()))
+        .collect();
+    restore(Path::new(""), &originals)
 }
 
 fn digest_output(output: &std::process::Output) -> String {
@@ -230,6 +291,7 @@ fn ledger(
     });
     let claim = proof.last().expect("green step").conclusion.clone();
     let ledger = Ledger {
+        semantics: "repair-plan/v1".to_string(),
         claim,
         root: proof.len() - 1,
         steps: proof,
@@ -239,8 +301,8 @@ fn ledger(
     Ok(ledger)
 }
 
-fn pack() -> Result<RulePack, String> {
-    let mut pack = RulePack::new();
+pub fn pack() -> Result<RulePack, String> {
+    let mut pack = RulePack::new("repair-plan/v1");
     pack.allow_scheme("process");
     pack.allow_scheme("compiler");
     pack.add(Red)?;
