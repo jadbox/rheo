@@ -364,8 +364,11 @@ rheo-llm -p "make save_report write the report to \"out.txt\" in src/lib.rs"
 ```
 
 Code edits run `cargo check` afterward; machine-applicable compiler
-suggestions become a previewed repair plan (at most two rounds). `--no-verify`
-skips the gate.
+suggestions become a previewed repair plan (at most two rounds). A compiler
+error that names an unresolved crate adds it with `cargo add`; a cross-file
+visibility fix is tried when no quick fix exists. `--no-verify` skips the gate.
+Construction still needs an attested source: a prose request with no source
+refuses rather than answering from an unrelated book.
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
 `--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`,
@@ -601,7 +604,11 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **773 tests across 145 test binaries**, all
+The code-editor boundary is measured in
+[`experiments/codegen/README.md`](./experiments/codegen/README.md): which fixes
+are exact, which are refused, and what a Bevy-style construction still lacks.
+
+Every gate is measured. The suite is **782 tests across 145 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

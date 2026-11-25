@@ -59,6 +59,10 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         return finish_repair(&request, &root, &session, &success, &first);
     }
 
+    if let Some(success) = try_dependency(&root, &request, &session, &first_output)? {
+        return finish_repair(&request, &root, &session, &success, &first);
+    }
+
     if let Some(code) = try_planner(&root, &request, &session)? {
         return Ok(code);
     }
@@ -385,11 +389,16 @@ fn try_lsp_repair(
 ) -> Result<Option<RepairSuccess>, String> {
     let mode = request.lsp.as_deref().unwrap_or("auto");
     if mode == "none" {
-        return Ok(None);
+        return if root.join("Cargo.toml").is_file() {
+            try_rust_suggestions(root, request, session, 0)
+        } else {
+            Ok(None)
+        };
     }
     let profile = match mode {
         "rust" => plugin_lsp::RUST,
         "go" => plugin_lsp::GO,
+        "python" => plugin_lsp::PYTHON,
         "typescript" => plugin_lsp::TYPESCRIPT,
         "auto" => plugin_lsp::detect(root),
         other => return Err(format!("unknown --lsp mode `{other}`")),
@@ -427,6 +436,7 @@ fn try_lsp_repair(
     } else {
         files.truncate(32);
     }
+    let reported = output_diagnostics(root, red_output, &profile.extension[1..]);
     let mut attempts = 0usize;
     for file in files {
         let diagnostics = match lsp.diagnostics(&file) {
@@ -436,15 +446,43 @@ fn try_lsp_repair(
                 break;
             }
         };
-        for diagnostic in diagnostics.iter().take(8) {
+        let mut diagnostics = diagnostics;
+        for (path, diagnostic) in &reported {
+            if path == &file {
+                diagnostics.push(diagnostic.clone());
+            }
+        }
+        for diagnostic in diagnostics.iter().take(12) {
             let range = diagnostic_range(diagnostic);
-            let actions = match lsp.code_actions(&file, range, diagnostic) {
+            let mut actions = match lsp.code_actions(&file, range, diagnostic) {
                 Ok(actions) => actions,
                 Err(error) => {
                     eprintln!("fix: LSP code actions unavailable: {error}");
                     continue;
                 }
             };
+            // A definition-side fix (make the item public) is a rewrite on a
+            // hint, not a quick fix on the error. Widen only for hints; an
+            // arbitrary refactor on an error could compile while changing
+            // meaning.
+            if actions.is_empty()
+                && diagnostic
+                    .get("severity")
+                    .and_then(plugin_lsp::json::Value::as_i64)
+                    == Some(4)
+            {
+                actions = lsp
+                    .code_actions_with(&file, range, diagnostic, false)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|action| {
+                        action.kind.as_deref().is_some_and(|kind| {
+                            kind == "quickfix" || kind.starts_with("refactor.rewrite")
+                        })
+                    })
+                    .take(2)
+                    .collect();
+            }
             for action in actions.into_iter().take(4) {
                 attempts += 1;
                 if let Some(mut success) = try_candidate(
@@ -461,6 +499,22 @@ fn try_lsp_repair(
                     return Ok(Some(success));
                 }
             }
+            for (title, edits) in auto_imports(&mut lsp, &file, diagnostic, range) {
+                attempts += 1;
+                if let Some(mut success) = try_candidate(
+                    root,
+                    request,
+                    session,
+                    "LSP auto-import",
+                    &title,
+                    &edits,
+                    attempts,
+                )? {
+                    success.file = file.clone();
+                    success.line = range.start.line as usize;
+                    return Ok(Some(success));
+                }
+            }
         }
     }
     if profile.name == "rust"
@@ -469,6 +523,96 @@ fn try_lsp_repair(
         return Ok(Some(success));
     }
     Ok(None)
+}
+
+/// A compiler error that names an unresolved crate is a dependency request.
+/// `cargo add` resolves the version; the reproduction decides whether the
+/// manifest change is a repair. The tree backup restores source and manifest on
+/// refusal.
+fn try_dependency(
+    root: &Path,
+    request: &Request,
+    session: &str,
+    red_output: &str,
+) -> Result<Option<RepairSuccess>, String> {
+    if !root.join("Cargo.toml").is_file() {
+        return Ok(None);
+    }
+    let Some(krate) = missing_crate(red_output) else {
+        return Ok(None);
+    };
+    if local_module(root, &krate) {
+        return Ok(None);
+    }
+    let plan_id = crate::undo::plan_id();
+    let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
+    let before = fs::read(root.join("Cargo.toml")).unwrap_or_default();
+    match plugin_bash::run_sandboxed(root, root, &format!("cargo add {krate}"), request.sandbox) {
+        Ok(output) if output.status.success() => {}
+        _ => {
+            backup.restore(root)?;
+            backup.discard();
+            return Ok(None);
+        }
+    }
+    let green = match run(root, request) {
+        Ok(output) if output.status.success() => output,
+        _ => {
+            backup.restore(root)?;
+            backup.discard();
+            return Ok(None);
+        }
+    };
+    backup.finish(root)?;
+    let after = fs::read(root.join("Cargo.toml")).unwrap_or_default();
+    let mut edit_bytes = before;
+    edit_bytes.push(0);
+    edit_bytes.extend_from_slice(&after);
+    Ok(Some(RepairSuccess {
+        plan_id,
+        source: "cargo dependency".to_string(),
+        action: format!("cargo add {krate}"),
+        attempts: 1,
+        file: PathBuf::from("Cargo.toml"),
+        line: 0,
+        green_digest: crate::repair_ledger::digest_output(&green),
+        edit_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(&edit_bytes)),
+    }))
+}
+
+fn local_module(root: &Path, name: &str) -> bool {
+    let src = root.join("src");
+    src.join(format!("{name}.rs")).is_file() || src.join(name).join("mod.rs").is_file()
+}
+
+fn missing_crate(output: &str) -> Option<String> {
+    for line in output.lines() {
+        let message = line
+            .strip_prefix("error[E0432]:")
+            .or_else(|| line.strip_prefix("error[E0433]:"))
+            .or_else(|| line.strip_prefix("error[E0463]:"));
+        let Some(message) = message else {
+            continue;
+        };
+        let Some(crate_name) = identifier_in(message, "") else {
+            continue;
+        };
+        if matches!(
+            crate_name.as_str(),
+            "crate" | "self" | "super" | "std" | "core" | "alloc"
+        ) {
+            continue;
+        }
+        // Cargo package names are lowercase; a type or module in an E0433
+        // (`HashMap`) must not trigger a registry lookup.
+        if crate_name
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '_' | '-'))
+        {
+            return Some(crate_name);
+        }
+    }
+    None
 }
 
 fn try_candidate(
@@ -686,6 +830,221 @@ fn try_sarif(
         }
     }
     Ok(None)
+}
+
+/// A server may not offer an unresolved name as a code action, but its
+/// completion list carries the import edit (`additionalTextEdits`). Ask at the
+/// name, keep items that match it, and let the reproduction accept or reject
+/// each one. This is the generic auto-import path; no language table.
+fn auto_imports(
+    lsp: &mut Session,
+    file: &Path,
+    diagnostic: &plugin_lsp::json::Value,
+    range: Range,
+) -> Vec<(String, Vec<plugin_api::FileEdit>)> {
+    let message = diagnostic
+        .get("message")
+        .and_then(plugin_lsp::json::Value::as_str)
+        .unwrap_or_default();
+    let source = fs::read_to_string(file).unwrap_or_default();
+    let token = plugin_api::text_at(&source, &range).unwrap_or_default();
+    let Some(identifier) = identifier_in(message, token.trim()) else {
+        return Vec::new();
+    };
+    let offset = if token.trim().chars().count() > 1 {
+        1
+    } else {
+        0
+    };
+    let position = Position {
+        line: range.start.line,
+        character: range.start.character + offset,
+    };
+    let Ok(items) = lsp.completion(file, position) else {
+        return Vec::new();
+    };
+    let mut matches: Vec<_> = items
+        .into_iter()
+        .filter(|item| item.name == identifier)
+        .collect();
+    matches.sort_by_key(|item| item.edits.len());
+    let mut out = Vec::new();
+    for mut item in matches.into_iter().take(4) {
+        if item.edits.is_empty() {
+            let _ = lsp.resolve(&mut item);
+        }
+        if item.edits.is_empty() {
+            continue;
+        }
+        let title = item
+            .edits
+            .iter()
+            .flat_map(|edit| edit.new_text.lines())
+            .find(|line| !line.trim().is_empty())
+            .map(|line| line.trim().to_string())
+            .unwrap_or_else(|| format!("Import {identifier}"));
+        if let Ok(edits) = plugin_api::make_file_edit(file, item.edits) {
+            out.push((title, vec![edits]));
+        }
+    }
+    out
+}
+
+fn identifier_in(message: &str, token: &str) -> Option<String> {
+    let is_identifier = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic() || ch == '_')
+            && text.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+    };
+    if is_identifier(token) {
+        return Some(token.to_string());
+    }
+    for (open, close) in [('`', '`'), ('\'', '\''), ('"', '"')] {
+        let mut rest = message;
+        while let Some(start) = rest.find(open) {
+            rest = &rest[start + 1..];
+            let Some(end) = rest.find(close) else {
+                break;
+            };
+            let candidate = &rest[..end];
+            if is_identifier(candidate) {
+                return Some(candidate.to_string());
+            }
+            rest = &rest[end + 1..];
+        }
+    }
+    None
+}
+
+/// A reproduction often names the failing file, line, and column even when the
+/// language server publishes no diagnostic (tsserver in a headless session, a
+/// compiler without JSON output). Turn those lines into diagnostics so the same
+/// code-action and completion path can run.
+fn output_diagnostics(
+    root: &Path,
+    output: &str,
+    extension: &str,
+) -> Vec<(PathBuf, plugin_lsp::json::Value)> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for line in output.lines() {
+        let Some((path, line_no, column, message)) = parse_error_line(line) else {
+            continue;
+        };
+        let path = resolve_path(root, &path, extension);
+        let Some(path) = path else {
+            continue;
+        };
+        let Some(range) = token_range(&path, line_no, column) else {
+            continue;
+        };
+        let key = (
+            path.clone(),
+            range.start.line,
+            range.start.character,
+            message.clone(),
+        );
+        if !seen.insert(key) {
+            continue;
+        }
+        let diagnostic = plugin_lsp::json::Value::object(vec![
+            (
+                "range",
+                plugin_lsp::json::Value::object(vec![
+                    ("start", position_value(range.start)),
+                    ("end", position_value(range.end)),
+                ]),
+            ),
+            ("message", plugin_lsp::json::Value::String(message)),
+            ("severity", plugin_lsp::json::Value::number(1)),
+        ]);
+        out.push((path, diagnostic));
+    }
+    out
+}
+
+fn parse_error_line(line: &str) -> Option<(String, u32, u32, String)> {
+    let line = line.trim();
+    if line.is_empty() {
+        return None;
+    }
+    // tsc: main.ts(1,14): error TS2304: Cannot find name 'x'.
+    if let Some(open) = line.find('(')
+        && let Some(close) = line[open..].find(')').map(|offset| open + offset)
+    {
+        let inside = &line[open + 1..close];
+        if let Some((row, column)) = inside.split_once(',')
+            && let (Ok(row), Ok(column)) = (row.parse::<u32>(), column.parse::<u32>())
+        {
+            let rest = line[close + 1..].trim_start_matches(':').trim();
+            if rest.contains("error") || rest.contains("warning") {
+                return Some((line[..open].to_string(), row, column, rest.to_string()));
+            }
+        }
+    }
+    // gcc/rust/go: src/main.rs:2:19: message
+    let mut parts = line.splitn(4, ':');
+    let path = parts.next()?;
+    let row = parts.next()?.trim().parse::<u32>().ok()?;
+    let column = parts.next()?.trim().parse::<u32>().ok()?;
+    let message = parts.next()?.trim().to_string();
+    if path.is_empty() || message.is_empty() {
+        return None;
+    }
+    Some((path.to_string(), row, column, message))
+}
+
+fn resolve_path(root: &Path, path: &str, extension: &str) -> Option<PathBuf> {
+    let path = path.trim().trim_start_matches("./");
+    let candidates = [
+        root.join(path),
+        root.join("src").join(path),
+        PathBuf::from(path),
+    ];
+    for candidate in candidates {
+        if candidate.is_file()
+            && candidate
+                .extension()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| value == extension)
+        {
+            return candidate.canonicalize().ok();
+        }
+    }
+    None
+}
+
+fn token_range(path: &Path, line: u32, column: u32) -> Option<Range> {
+    let source = fs::read_to_string(path).ok()?;
+    let start = Position {
+        line: line.saturating_sub(1),
+        character: column.saturating_sub(1),
+    };
+    let offset = plugin_api::offset_of(&source, start).ok()?;
+    let token: String = source[offset..]
+        .chars()
+        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect();
+    if token.is_empty() {
+        return None;
+    }
+    Some(Range {
+        start,
+        end: plugin_api::position_of(&source, offset + token.len()),
+    })
+}
+
+fn position_value(position: Position) -> plugin_lsp::json::Value {
+    plugin_lsp::json::Value::object(vec![
+        ("line", plugin_lsp::json::Value::number(position.line)),
+        (
+            "character",
+            plugin_lsp::json::Value::number(position.character),
+        ),
+    ])
 }
 
 fn diagnostic_range(diagnostic: &plugin_lsp::json::Value) -> Range {
@@ -926,4 +1285,59 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{missing_crate, parse_error_line};
+
+    #[test]
+    fn reads_a_missing_crate_from_compiler_errors() {
+        assert_eq!(
+            missing_crate("error[E0433]: cannot find module or crate `serde_json` in this scope"),
+            Some("serde_json".to_string())
+        );
+        assert_eq!(
+            missing_crate("error[E0432]: unresolved import `serde_json`"),
+            Some("serde_json".to_string())
+        );
+        assert_eq!(
+            missing_crate("error[E0463]: can't find crate for `foo`"),
+            Some("foo".to_string())
+        );
+        assert_eq!(
+            missing_crate("error[E0432]: unresolved import `crate::missing`"),
+            None
+        );
+        assert_eq!(
+            missing_crate("error[E0433]: cannot find module or crate `HashMap` in this scope"),
+            None
+        );
+    }
+
+    #[test]
+    fn reads_file_line_and_column_from_error_output() {
+        assert_eq!(
+            parse_error_line("main.ts(1,14): error TS2304: Cannot find name 'readFileSync'."),
+            Some((
+                "main.ts".to_string(),
+                1,
+                14,
+                "error TS2304: Cannot find name 'readFileSync'.".to_string()
+            ))
+        );
+        assert_eq!(
+            parse_error_line("./main.go:6:2: undefined: fmt"),
+            Some(("./main.go".to_string(), 6, 2, "undefined: fmt".to_string()))
+        );
+        assert_eq!(
+            parse_error_line("src/main.rs:2:19: error[E0308]: mismatched types"),
+            Some((
+                "src/main.rs".to_string(),
+                2,
+                19,
+                "error[E0308]: mismatched types".to_string()
+            ))
+        );
+    }
 }

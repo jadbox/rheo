@@ -1959,20 +1959,20 @@ fn fix_falls_back_to_rust_compiler_suggestions() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-const SARIF_MISSING_IMPORT: &str = r#"{
+const SARIF_MISSING_TYPE: &str = r#"{
   "version": "2.1.0",
   "runs": [{
     "results": [{
-      "ruleId": "missing-import",
+      "ruleId": "missing-type",
       "level": "error",
-      "message": {"text": "Path is not in scope"},
+      "message": {"text": "Widget is not in scope"},
       "fixes": [{
-        "description": {"text": "Import std::path::Path"},
+        "description": {"text": "Define Widget"},
         "artifactChanges": [{
           "artifactLocation": {"uri": "src/main.rs"},
           "replacements": [{
             "deletedRegion": {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 1},
-            "insertedContent": {"text": "use std::path::Path;\n\n"}
+            "insertedContent": {"text": "struct Widget;\n\n"}
           }]
         }]
       }]
@@ -1994,10 +1994,10 @@ fn fix_applies_a_sarif_fix_and_undo_restores_it() {
     .expect("Cargo.toml");
     fs::write(
         dir.join("src/main.rs"),
-        "fn main() {\n    let _ = Path::new(\"x\");\n}\n",
+        "fn main() {\n    let _ = Widget;\n}\n",
     )
     .expect("main.rs");
-    fs::write(dir.join("sarif.json"), SARIF_MISSING_IMPORT).expect("sarif");
+    fs::write(dir.join("sarif.json"), SARIF_MISSING_TYPE).expect("sarif");
     let session = format!("fix-sarif-{}", std::process::id());
     let output = Command::new(binary())
         .args([
@@ -2024,7 +2024,7 @@ fn fix_applies_a_sarif_fix_and_undo_restores_it() {
     assert!(
         fs::read_to_string(dir.join("src/main.rs"))
             .expect("main.rs")
-            .contains("std::path::Path")
+            .contains("struct Widget")
     );
     let undo = Command::new(binary())
         .args([
@@ -2040,7 +2040,7 @@ fn fix_applies_a_sarif_fix_and_undo_restores_it() {
     assert!(
         !fs::read_to_string(dir.join("src/main.rs"))
             .expect("main.rs")
-            .contains("std::path::Path")
+            .contains("struct Widget")
     );
     let _ = fs::remove_dir_all(&dir);
 }
@@ -2342,4 +2342,258 @@ fn ask_fix_plans_two_lsp_imports_when_go_is_available() {
     assert!(!source.contains("\"fmt\""), "{source}");
     let _ = fs::remove_dir_all(&dir);
     eprintln!("gopls plan: {:?}", started.elapsed());
+}
+
+#[test]
+fn ask_fix_imports_a_python_name_from_completion_when_pyright_is_available() {
+    let Ok(server) = Command::new("pyright").arg("--version").output() else {
+        eprintln!("skip: pyright not installed");
+        return;
+    };
+    if !server.status.success() {
+        eprintln!("skip: pyright not usable");
+        return;
+    }
+    let started = std::time::Instant::now();
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-pyright-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(
+        dir.join("main.py"),
+        "def main():\n    print(Pattern)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    )
+    .expect("main.py");
+    let session = format!("fix-pyright-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "python3 main.py",
+            "--allow-unsandboxed",
+            "--lsp",
+            "python",
+            "--session",
+            &session,
+            "Fix the undefined name",
+        ])
+        .output()
+        .expect("ask fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("main.py")).expect("main.py");
+    assert!(source.contains("import Pattern"), "{source}");
+
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    let source = fs::read_to_string(dir.join("main.py")).expect("main.py");
+    assert!(!source.contains("import Pattern"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+    eprintln!("pyright auto-import: {:?}", started.elapsed());
+}
+
+#[test]
+fn ask_fix_uses_compiler_suggestions_when_lsp_is_disabled() {
+    let started = std::time::Instant::now();
+    let dir = PathBuf::from("/tmp/opencode")
+        .join("rheo-cli")
+        .join(format!("agent-fix-no-lsp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fix root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"no_lsp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let x = 1\n    println!(\"{}\", x);\n}\n",
+    )
+    .expect("main.rs");
+    let session = format!("fix-no-lsp-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "cargo check",
+            "--lsp",
+            "none",
+            "--allow-unsandboxed",
+            "--session",
+            &session,
+            "Fix the failing code",
+        ])
+        .output()
+        .expect("ask fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("let x = 1;"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+    eprintln!("compiler-only fix: {:?}", started.elapsed());
+}
+
+#[test]
+fn ask_fix_changes_a_private_item_across_files_when_rust_analyzer_is_available() {
+    let Ok(server) = Command::new("rust-analyzer").arg("--version").output() else {
+        eprintln!("skip: rust-analyzer not installed");
+        return;
+    };
+    if !server.status.success() {
+        eprintln!("skip: rust-analyzer not usable");
+        return;
+    }
+    let started = std::time::Instant::now();
+    let dir = PathBuf::from("/tmp/opencode")
+        .join("rheo-cli")
+        .join(format!("agent-fix-cross-file-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fix root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"cross_file\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "mod util;\n\nfn main() {\n    println!(\"{}\", util::helper());\n}\n",
+    )
+    .expect("main.rs");
+    fs::write(dir.join("src/util.rs"), "fn helper() -> i32 {\n    42\n}\n").expect("util.rs");
+    let session = format!("fix-cross-file-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "cargo check",
+            "--lsp",
+            "auto",
+            "--allow-unsandboxed",
+            "--session",
+            &session,
+            "Fix the failing code",
+        ])
+        .output()
+        .expect("ask fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("src/util.rs")).expect("util.rs");
+    assert!(source.contains("pub(crate) fn helper"), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+    eprintln!("cross-file visibility fix: {:?}", started.elapsed());
+}
+
+#[test]
+fn ask_fix_imports_a_local_typescript_name_when_the_server_is_available() {
+    let Ok(tsc) = Command::new("tsc").arg("--version").output() else {
+        eprintln!("skip: tsc not installed");
+        return;
+    };
+    let Ok(server) = Command::new("typescript-language-server")
+        .arg("--version")
+        .output()
+    else {
+        eprintln!("skip: typescript-language-server not installed");
+        return;
+    };
+    if !tsc.status.success() || !server.status.success() {
+        eprintln!("skip: TypeScript tools not usable");
+        return;
+    }
+    let started = std::time::Instant::now();
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-typescript-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(
+        dir.join("tsconfig.json"),
+        "{\"compilerOptions\":{\"target\":\"es2020\",\"module\":\"commonjs\",\"strict\":true},\"include\":[\"*.ts\"]}\n",
+    )
+    .expect("tsconfig.json");
+    fs::write(
+        dir.join("util.ts"),
+        "export function greet(): string {\n    return \"hello\";\n}\n",
+    )
+    .expect("util.ts");
+    fs::write(dir.join("main.ts"), "console.log(greet());\n").expect("main.ts");
+    let session = format!("fix-typescript-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "tsc --noEmit",
+            "--lsp",
+            "typescript",
+            "--allow-unsandboxed",
+            "--session",
+            &session,
+            "Fix the missing import",
+        ])
+        .output()
+        .expect("ask fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("main.ts")).expect("main.ts");
+    assert!(source.contains("from \"./util\""), "{source}");
+
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    let source = fs::read_to_string(dir.join("main.ts")).expect("main.ts");
+    assert!(!source.contains("from \"./util\""), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+    eprintln!("typescript import fix: {:?}", started.elapsed());
+}
+
+#[test]
+fn a_code_generation_prompt_without_a_source_refuses() {
+    let dir = temp("code-intent");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("root");
+    let output = Command::new(binary())
+        .args([
+            "-p",
+            "Import Bevy crate in a new rust project that creates a window that displays a blue square",
+            "--root",
+            dir.to_str().expect("path"),
+        ])
+        .output()
+        .expect("code intent");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = format!("{stdout}{stderr}");
+    assert!(text.contains("no attested code plan"), "{text}");
+    assert!(!text.contains("library:"), "{text}");
+    let _ = fs::remove_dir_all(&dir);
 }

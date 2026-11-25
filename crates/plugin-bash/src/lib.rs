@@ -2204,6 +2204,16 @@ fn plan_code_example(
     oracles: &Oracles<'_>,
     derivation: &mut Vec<DerivationStep>,
 ) -> Option<Result<Vec<Step>, String>> {
+    let lower = prompt.to_ascii_lowercase();
+    if lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .any(|word| word == "project")
+    {
+        return Some(Err(
+            "project scaffolding is not attested; name a file and the listing to compose"
+                .to_string(),
+        ));
+    }
     let construction = find_code_examples(prompt, pages)?;
     derivation.extend(construction.derivation.clone());
     let content = construction.content;
@@ -4066,6 +4076,19 @@ mod tests {
             "{}",
             steps[toml].command
         );
+    }
+
+    #[test]
+    fn a_project_request_is_not_an_unrelated_listing() {
+        let root = PathBuf::from("/tmp/rheo-action-plan-test");
+        let error = plan(
+            "create a new rust project that prints hello",
+            &root,
+            &[],
+            &|_, _| None,
+        )
+        .expect_err("project scaffolding is not supported");
+        assert!(error.contains("project scaffolding"), "{error}");
     }
 
     #[test]

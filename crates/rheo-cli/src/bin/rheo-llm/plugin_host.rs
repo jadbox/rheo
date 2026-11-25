@@ -772,41 +772,118 @@ pub(crate) fn clean_action_prompt(prompt: &str) -> String {
     rheo_host::clean_action_prompt(prompt)
 }
 
-/// Conservative action detection: a supported imperative prefix, and not a
-/// question. Unsupported action verbs fall through to the normal answer path.
-fn looks_actionable(prompt: &str) -> bool {
+/// Whether a prompt asks for a code artifact or edit, even when no planner
+/// claims it. The caller can then refuse instead of reading the sentence as a
+/// document question. A question mark or a question opener is not an intent.
+const QUESTION_PREFIXES: &[&str] = &[
+    "who ",
+    "what ",
+    "when ",
+    "where ",
+    "why ",
+    "how ",
+    "which ",
+    "whose ",
+    "does ",
+    "did ",
+    "is ",
+    "are ",
+    "was ",
+    "were ",
+    "can ",
+    "could ",
+    "should ",
+    "would ",
+    "will ",
+    "tell ",
+    "explain ",
+    "describe ",
+    "summarize ",
+    "summarise ",
+    "show me ",
+];
+
+fn is_question(lower: &str) -> bool {
+    QUESTION_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Whether a prompt asks for a code artifact or edit, even when no planner
+/// claims it. The caller can then refuse instead of reading the sentence as a
+/// document question. A question mark or a question opener is not an intent.
+pub(crate) fn code_intent(prompt: &str) -> bool {
     let lower = prompt.trim().to_ascii_lowercase();
-    if lower.is_empty() {
+    if lower.is_empty() || lower.contains('?') || is_question(&lower) {
         return false;
     }
-    const QUESTIONS: &[&str] = &[
-        "who ",
-        "what ",
-        "when ",
-        "where ",
-        "why ",
-        "how ",
-        "which ",
-        "whose ",
-        "does ",
-        "did ",
-        "is ",
-        "are ",
-        "was ",
-        "were ",
-        "can ",
-        "could ",
-        "should ",
-        "would ",
-        "will ",
-        "tell ",
-        "explain ",
-        "describe ",
-        "summarize ",
-        "summarise ",
-        "show me ",
-    ];
-    if QUESTIONS.iter().any(|prefix| lower.starts_with(prefix)) {
+    let verb = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .next()
+        .unwrap_or("");
+    if !matches!(
+        verb,
+        "create"
+            | "make"
+            | "write"
+            | "build"
+            | "generate"
+            | "add"
+            | "import"
+            | "implement"
+            | "change"
+            | "replace"
+            | "rename"
+            | "refactor"
+            | "fix"
+            | "modify"
+            | "update"
+            | "remove"
+            | "delete"
+            | "scaffold"
+            | "init"
+            | "initialize"
+    ) {
+        return false;
+    }
+    let tokens: Vec<&str> = lower
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '.')
+        .filter(|token| !token.is_empty())
+        .collect();
+    tokens.iter().any(|token| {
+        matches!(
+            *token,
+            "code"
+                | "file"
+                | "project"
+                | "crate"
+                | "dependency"
+                | "function"
+                | "module"
+                | "script"
+                | "rust"
+                | "python"
+                | "typescript"
+                | "javascript"
+                | "golang"
+                | "cargo"
+                | "lsp"
+                | "compile"
+                | "compiler"
+                | "source"
+        ) || [
+            ".rs", ".py", ".ts", ".tsx", ".go", ".toml", ".json", ".jpg", ".jpeg", ".png", ".gif",
+            ".svg",
+        ]
+        .iter()
+        .any(|extension| token.ends_with(extension))
+    }) || lower.contains("unit test")
+        || lower.contains("test file")
+}
+
+fn looks_actionable(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    if lower.is_empty() || is_question(&lower) {
         return false;
     }
     plugin_bash::recognizes(prompt)
@@ -848,6 +925,21 @@ mod tests {
             })
             .expect("first plugin wins");
         assert_eq!(output.source, "first");
+    }
+
+    #[test]
+    fn code_intent_requires_an_imperative_and_a_code_noun() {
+        assert!(code_intent(
+            "Import Bevy crate in a new rust project that creates a window that displays a blue square"
+        ));
+        assert!(code_intent(
+            "change the bevy window blue square with someimg.jpg"
+        ));
+        assert!(!code_intent("What is ownership in Rust?"));
+        assert!(!code_intent("How do I use canvas?"));
+        assert!(!code_intent("create a folder called test"));
+        assert!(!code_intent("create a profile"));
+        assert!(!code_intent("write a poem"));
     }
 
     #[test]

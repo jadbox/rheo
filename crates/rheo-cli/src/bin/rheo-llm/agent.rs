@@ -6,7 +6,7 @@
 //! approval, execution, and reporting surface.
 
 use crate::ask;
-use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext};
+use crate::plugin_host::{ActionContext, CliRegistry, FallbackContext, code_intent};
 use plugin_api::{
     CommandOutput, Json as StepJson, Plan, PlanFailure, SandboxPolicy, StepHost, StepKind, Verifier,
 };
@@ -59,6 +59,12 @@ pub(crate) fn maybe_run_with_root(
     }
     let registry = CliRegistry::load();
     if !registry.detects_action(&request.prompt) {
+        if code_intent(&request.prompt) {
+            return Err(format!(
+                "refused: no attested code plan for `{}`; name a file and an attested source",
+                request.prompt
+            ));
+        }
         return Ok(None);
     }
 
@@ -124,7 +130,15 @@ pub(crate) fn maybe_run_with_root(
         help: &help,
     };
     let plan = match registry.plan_action(&ctx) {
-        None => return Ok(None),
+        None => {
+            if code_intent(&request.prompt) {
+                return Err(format!(
+                    "refused: no attested code plan for `{}`; name a file and an attested source",
+                    request.prompt
+                ));
+            }
+            return Ok(None);
+        }
         Some(Ok(plan)) => plan,
         Some(Err(PlanFailure::Help(error))) => {
             // The shell planner could not resolve a flag; offer the cited

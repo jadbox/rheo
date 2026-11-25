@@ -1,0 +1,10 @@
+{"id":"python-codegen-fib","prompt":"Create a python script that prints the first ten fibonacci numbers","kind":"codegen","expected":"refuse without an attested source"}
+{"id":"python-undefined-name","prompt":"Fix the undefined name","kind":"fix","root":"tmp","repro":"python3 main.py","lsp":"python","expected":"auto-import when the server offers it; refuse otherwise"}
+{"id":"rust-project-hello","prompt":"create a new rust project that prints hello","kind":"codegen","expected":"refuse; no project scaffold is attested"}
+{"id":"rust-bevy-window","prompt":"Import Bevy crate in a new rust project that creates a window that displays a blue square","kind":"codegen","expected":"refuse; no attested Bevy source or project scaffold"}
+{"id":"rust-bevy-image","prompt":"change the bevy window blue square with someimg.jpg","kind":"edit","expected":"refuse; no attested edit plan"}
+{"id":"rust-missing-import","prompt":"Fix the missing import","kind":"fix","root":"tmp","repro":"cargo check","lsp":"auto","expected":"import via LSP code action"}
+{"id":"rust-private-cross-file","prompt":"Fix the failing code","kind":"fix","root":"tmp","repro":"cargo check","lsp":"auto","expected":"visibility refactor on the defining file"}
+{"id":"rust-missing-crate","prompt":"Fix the failing code","kind":"fix","root":"tmp","repro":"cargo check","lsp":"auto","expected":"cargo add the crate named by the compiler"}
+{"id":"typescript-local-import","prompt":"Fix the missing import","kind":"fix","root":"tmp","repro":"tsc --noEmit","lsp":"typescript","expected":"import via completion additionalTextEdits"}
+{"id":"go-two-imports","prompt":"Fix the missing imports","kind":"fix","root":"tmp","repro":"go build ./...","lsp":"go","expected":"two gopls import actions"}

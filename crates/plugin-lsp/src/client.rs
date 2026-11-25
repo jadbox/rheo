@@ -712,7 +712,27 @@ impl Session {
         range: Range,
         diagnostic: &Value,
     ) -> Result<Vec<CodeAction>, String> {
+        self.code_actions_with(path, range, diagnostic, true)
+    }
+
+    /// Some repairs are refactors, not quick fixes: making a private item
+    /// public is `refactor.rewrite` on the definition hint. `quickfix_only`
+    /// keeps the cheap path; a red reproduction decides the wider list.
+    pub fn code_actions_with(
+        &mut self,
+        path: &Path,
+        range: Range,
+        diagnostic: &Value,
+        quickfix_only: bool,
+    ) -> Result<Vec<CodeAction>, String> {
         let uri = file_uri(path)?;
+        let mut context = vec![("diagnostics", Value::Array(vec![diagnostic.clone()]))];
+        if quickfix_only {
+            context.push((
+                "only",
+                Value::Array(vec![Value::String("quickfix".to_string())]),
+            ));
+        }
         let result = self.request(
             "textDocument/codeAction",
             Value::object(vec![
@@ -721,16 +741,7 @@ impl Session {
                     Value::object(vec![("uri", Value::String(uri))]),
                 ),
                 ("range", range_value(range)),
-                (
-                    "context",
-                    Value::object(vec![
-                        ("diagnostics", Value::Array(vec![diagnostic.clone()])),
-                        (
-                            "only",
-                            Value::Array(vec![Value::String("quickfix".to_string())]),
-                        ),
-                    ]),
-                ),
+                ("context", Value::object(context)),
             ]),
         )?;
         let Some(actions) = result.as_array() else {
@@ -1141,7 +1152,7 @@ fn parse_completion(item: &Value) -> Option<Completion> {
         .and_then(Value::as_str)
         .map(str::to_string);
     let docs = markup_text(item.get("documentation"));
-    let imports = item
+    let imports: Vec<String> = item
         .get("data")
         .and_then(|data| data.get("imports"))
         .and_then(Value::as_array)
@@ -1157,10 +1168,43 @@ fn parse_completion(item: &Value) -> Option<Completion> {
                 .collect()
         })
         .unwrap_or_default();
-    let edits = item
+    let mut edits = item
         .get("additionalTextEdits")
         .map(|value| parse_text_edits(value).unwrap_or_default())
         .unwrap_or_default();
+    // tsserver names the module in `data.entryNames` and leaves the edit to
+    // the client. Synthesize the import at the top of the file; the server
+    // offers the item only when the name is not already imported.
+    let mut imports = imports;
+    if edits.is_empty()
+        && let Some(entry) = item
+            .get("data")
+            .and_then(|data| data.get("entryNames"))
+            .and_then(Value::as_array)
+            .and_then(|entries| entries.first())
+        && let Some(module) = entry.get("moduleSpecifier").and_then(Value::as_str)
+    {
+        let export = entry
+            .get("exportName")
+            .and_then(Value::as_str)
+            .unwrap_or(name.as_str());
+        let statement = if export == "default" {
+            format!("import {name} from \"{module}\";\n")
+        } else {
+            format!("import {{ {export} }} from \"{module}\";\n")
+        };
+        let at = Position {
+            line: 0,
+            character: 0,
+        };
+        edits.push(TextEdit {
+            range: Range { start: at, end: at },
+            new_text: statement,
+        });
+        if imports.is_empty() {
+            imports.push(module.to_string());
+        }
+    }
     Some(Completion {
         name,
         kind: item.get("kind").and_then(Value::as_i64).unwrap_or(0) as u32,
