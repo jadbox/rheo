@@ -159,6 +159,8 @@ pub struct Session {
     last_progress: Instant,
     /// Last lines of server stderr, included in hard-failure errors.
     stderr: Arc<Mutex<VecDeque<String>>>,
+    /// Push diagnostics (`textDocument/publishDiagnostics`) by URI.
+    diagnostics_by_uri: BTreeMap<String, Vec<Value>>,
     profile: LanguageProfile,
     /// Files already sent to the server via `didOpen`.
     opened: BTreeSet<PathBuf>,
@@ -254,6 +256,7 @@ impl Session {
             indexed: false,
             last_progress: Instant::now(),
             stderr: stderr_tail,
+            diagnostics_by_uri: BTreeMap::new(),
             profile,
             opened: BTreeSet::new(),
             versions: BTreeMap::new(),
@@ -323,6 +326,7 @@ impl Session {
                             ]),
                         )]),
                     ),
+                    ("diagnostic", Value::object(vec![])),
                     (
                         "codeAction",
                         Value::object(vec![(
@@ -656,6 +660,49 @@ impl Session {
         Ok(())
     }
 
+    /// Diagnostics for an open document. Servers that support LSP 3.17 pull
+    /// diagnostics are asked directly; servers that push
+    /// `textDocument/publishDiagnostics` are read from the notification cache.
+    /// The raw values are returned so code actions receive the server's shape.
+    pub fn diagnostics(&mut self, path: &Path) -> Result<Vec<Value>, String> {
+        self.open_document(path)?;
+        let uri = file_uri(path)?;
+        self.pump(Duration::from_millis(700));
+        if let Ok(result) = self.request(
+            "textDocument/diagnostic",
+            Value::object(vec![(
+                "textDocument",
+                Value::object(vec![("uri", Value::String(uri.clone()))]),
+            )]),
+        ) {
+            let items = result.get("items").and_then(Value::as_array).unwrap_or(&[]);
+            if !items.is_empty() {
+                return Ok(items.to_vec());
+            }
+        }
+        Ok(self
+            .diagnostics_by_uri
+            .get(&uri)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn pump(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self.rx.recv_timeout(remaining) {
+                Ok(Message::Notification { method, params }) => self.record(&method, &params),
+                Ok(Message::Closed) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => break,
+            }
+        }
+    }
+
     /// Quick fixes at a diagnostic range. The request is standard LSP; the
     /// caller supplies the diagnostic (from rustc here, from any compiler in a
     /// different host).
@@ -943,6 +990,15 @@ impl Session {
                 if ready {
                     self.indexed = true;
                 }
+            }
+        } else if method == "textDocument/publishDiagnostics" {
+            if let Some(uri) = params.get("uri").and_then(Value::as_str) {
+                let diagnostics = params
+                    .get("diagnostics")
+                    .and_then(Value::as_array)
+                    .map(<[Value]>::to_vec)
+                    .unwrap_or_default();
+                self.diagnostics_by_uri.insert(uri.to_string(), diagnostics);
             }
         } else if method.contains("serverStatus")
             && params

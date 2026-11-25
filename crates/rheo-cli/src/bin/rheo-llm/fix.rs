@@ -6,7 +6,9 @@
 //! file is restored on failure. A plan ID and an undo backup are created.
 
 use plugin_api::SandboxPolicy;
+use plugin_lsp::{Position, Range, Session};
 use rheo_reason::json::Json;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,6 +20,7 @@ struct Request {
     symptom: Option<String>,
     json: bool,
     sandbox: SandboxPolicy,
+    lsp: Option<String>,
 }
 
 struct Patch {
@@ -41,6 +44,11 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         return Err("reproduction is already green; nothing to fix".to_string());
     }
     let first_output = output_text(&first);
+
+    if let Some(success) = try_lsp_repair(&root, &request, &session)? {
+        print_lsp_success(&request, &root, &session, &success);
+        return Ok(ExitCode::SUCCESS);
+    }
 
     let Some(patch) = find_parse_form(&root)? else {
         if request.json {
@@ -157,6 +165,183 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+struct LspSuccess {
+    plan_id: String,
+    action: String,
+    attempts: usize,
+    file: PathBuf,
+    line: usize,
+}
+
+fn print_lsp_success(request: &Request, root: &Path, session: &str, success: &LspSuccess) {
+    if request.json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("status", Json::string("answer")),
+                ("plan_id", Json::string(&success.plan_id)),
+                ("session", Json::string(session)),
+                ("repro", Json::string(&request.repro)),
+                ("source", Json::string("lsp-code-action")),
+                ("action", Json::string(&success.action)),
+                ("file", Json::string(success.file.display().to_string())),
+                ("line", Json::number(success.line + 1)),
+                ("attempts", Json::number(success.attempts)),
+                ("verified", Json::bool(true)),
+            ])
+            .render()
+        );
+    } else {
+        println!("repro: {} (failed before)", request.repro);
+        println!("source: LSP code action");
+        println!("action: {}", success.action);
+        println!("patch: {}:{}", success.file.display(), success.line + 1);
+        println!("plan: {} (session {session})", success.plan_id);
+        println!("repro: {} (passes after)", request.repro);
+        println!(
+            "undo: rheo-llm undo --session {session} --root {}",
+            root.display()
+        );
+        if let Some(symptom) = &request.symptom {
+            println!("symptom: {symptom}");
+        }
+    }
+}
+
+fn try_lsp_repair(
+    root: &Path,
+    request: &Request,
+    session: &str,
+) -> Result<Option<LspSuccess>, String> {
+    let mode = request.lsp.as_deref().unwrap_or("auto");
+    if mode == "none" {
+        return Ok(None);
+    }
+    let profile = match mode {
+        "rust" => plugin_lsp::RUST,
+        "go" => plugin_lsp::GO,
+        "typescript" => plugin_lsp::TYPESCRIPT,
+        "auto" => plugin_lsp::detect(root),
+        other => return Err(format!("unknown --lsp mode `{other}`")),
+    };
+    let mut lsp = match Session::open_with(root, profile) {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!("fix: LSP unavailable: {error}");
+            return Ok(None);
+        }
+    };
+    let mut files = Vec::new();
+    walk(root, &mut files)?;
+    files.retain(|path| {
+        path.extension()
+            .is_some_and(|ext| ext == &profile.extension[1..])
+    });
+    files.sort();
+    let mut attempts = 0usize;
+    for file in files {
+        let diagnostics = match lsp.diagnostics(&file) {
+            Ok(diagnostics) => diagnostics,
+            Err(error) => {
+                eprintln!("fix: LSP diagnostics unavailable: {error}");
+                break;
+            }
+        };
+        for diagnostic in diagnostics.iter().take(8) {
+            let range = diagnostic_range(diagnostic);
+            let actions = match lsp.code_actions(&file, range, diagnostic) {
+                Ok(actions) => actions,
+                Err(error) => {
+                    eprintln!("fix: LSP code actions unavailable: {error}");
+                    continue;
+                }
+            };
+            for action in actions.into_iter().take(4) {
+                attempts += 1;
+                let paths: BTreeSet<PathBuf> =
+                    action.edits.iter().map(|edit| edit.path.clone()).collect();
+                let originals = read_originals(root, &paths);
+                let plan_id = crate::undo::plan_id();
+                let mut backup = crate::undo::Backup::capture(
+                    root,
+                    session,
+                    &plan_id,
+                    &paths.iter().cloned().collect::<Vec<_>>(),
+                    false,
+                )?;
+                let step = plugin_api::EditStep {
+                    title: action.title.clone(),
+                    files: action.edits.clone(),
+                    basis: None,
+                };
+                let applied = plugin_api::apply(root, &step);
+                if applied.is_err() {
+                    restore_originals(root, &originals);
+                    backup.discard();
+                    continue;
+                }
+                let output = run(root, request)?;
+                if output.status.success() {
+                    backup.finish(root)?;
+                    return Ok(Some(LspSuccess {
+                        plan_id,
+                        action: action.title,
+                        attempts,
+                        file: file.clone(),
+                        line: range.start.line as usize,
+                    }));
+                }
+                restore_originals(root, &originals);
+                backup.discard();
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn diagnostic_range(diagnostic: &plugin_lsp::json::Value) -> Range {
+    let start = diagnostic.get("range").and_then(|range| range.get("start"));
+    let position = |value: Option<&plugin_lsp::json::Value>| Position {
+        line: value
+            .and_then(|value| value.get("line"))
+            .and_then(|line| line.as_i64())
+            .unwrap_or(0) as u32,
+        character: value
+            .and_then(|value| value.get("character"))
+            .and_then(|character| character.as_i64())
+            .unwrap_or(0) as u32,
+    };
+    let start = position(start);
+    Range {
+        start,
+        end: position(diagnostic.get("range").and_then(|range| range.get("end"))),
+    }
+}
+
+fn read_originals(root: &Path, paths: &BTreeSet<PathBuf>) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    paths
+        .iter()
+        .map(|path| (path.clone(), fs::read(root.join(path)).ok()))
+        .collect()
+}
+
+fn restore_originals(root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) {
+    for (path, bytes) in originals {
+        let target = root.join(path);
+        match bytes {
+            Some(bytes) => {
+                if let Some(parent) = target.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(target, bytes);
+            }
+            None => {
+                let _ = fs::remove_file(target);
+            }
+        }
+    }
+}
+
 fn parse(args: &[String]) -> Result<Request, String> {
     let mut root = PathBuf::from(".");
     let mut repro = None;
@@ -164,6 +349,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
     let mut symptom = None;
     let mut json = false;
     let mut sandbox = SandboxPolicy::Bwrap;
+    let mut lsp = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -206,6 +392,14 @@ fn parse(args: &[String]) -> Result<Request, String> {
                 sandbox = SandboxPolicy::None;
                 index += 1;
             }
+            "--lsp" => {
+                lsp = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--lsp` requires auto|rust|go|typescript|none".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             value => return Err(format!("unknown fix argument `{value}`")),
         }
     }
@@ -219,6 +413,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         symptom,
         json,
         sandbox,
+        lsp,
     })
 }
 

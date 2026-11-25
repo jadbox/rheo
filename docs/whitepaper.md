@@ -622,9 +622,11 @@ contradict the same assertion. Soft facts are not persisted and never become
 service session is the message history the client sends.
 
 **Reproduction-first repair.** `rheo-llm fix --repro "<cmd>"` refuses unless
-the reproduction is red. It localizes a first vertical (a Go handler reads
-`r.Form`/`r.PostForm` without `ParseForm`), inserts the attested parse call,
-runs the same reproduction, and keeps the patch only when it turns green.
+the reproduction is red. It first asks the language server for diagnostics and
+`textDocument/codeAction`, applies one action, and reruns the same reproduction.
+A Go missing-import build turns green through gopls; undo restores. A fallback
+vertical inserts `_ = r.ParseForm()` when a handler reads `r.Form` without it.
+Only a green reproduction is kept.
 Failure restores the file. The fix is a plan with an ID and an undo backup.
 This is not prose diagnosis: the red reproduction is the oracle, and no patch is
 accepted without it. A browser oracle for click/submit is a later vertical.

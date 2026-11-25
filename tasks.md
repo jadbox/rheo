@@ -762,15 +762,18 @@ green existing suite. No red, no fix.
 
 - [x] `rheo-llm fix --root DIR --repro "<cmd>" [--symptom TEXT] [--session ID]`.
       Requires the reproduction to fail before proposing a patch.
-- [x] First vertical: a Go handler reads `r.Form` / `r.PostForm` without
-      `ParseForm`; insert `_ = r.ParseForm()` at the use site. Re-run the same
-      reproduction; keep only a green patch; restore on failure.
+- [x] First vertical: LSP diagnostics -> `textDocument/codeAction` -> edit ->
+      rerun the same reproduction. Pull diagnostics and pushed
+      `publishDiagnostics` are both read. `--lsp auto|rust|go|typescript|none`.
+      A Go missing-import reproduction turns green through gopls; undo restores.
+- [x] Fallback vertical: a Go handler reads `r.Form` / `r.PostForm` without
+      `ParseForm`; insert `_ = r.ParseForm()` at the use site.
 - [x] The fix is a plan with a plan ID and an undo backup; `undo` restores it.
 - [x] Test: a Go `httptest` form reproduction is red, the patch turns it green,
       and undo restores the original.
-- [ ] **Next:** more repairs only behind the same red/green gate (missing
-      `Content-Type`, wrong route/method, ignored parse error), then a browser
-      oracle for click/submit cases.
+- [ ] **Next:** compiler-diagnostic fallback for servers that do not expose
+      diagnostics through LSP pull or publish; then more attestations behind the
+      same red/green gate.
 
 **Falsifier:** a fix is proposed without a failing reproduction; a failed patch
 stays applied; a fix passes only by changing the reproduction; the patch is not

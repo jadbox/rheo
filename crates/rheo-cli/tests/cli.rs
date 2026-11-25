@@ -1746,3 +1746,61 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fix_uses_an_lsp_code_action_and_undo_restores_it() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-lsp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(dir.join("go.mod"), "module example.com/lspfix\n\ngo 1.20\n").expect("go.mod");
+    fs::write(
+        dir.join("main.go"),
+        "package main\n\nimport \"net/http\"\n\nfunc handler(w http.ResponseWriter, r *http.Request) {\n\tfmt.Println(\"hello\")\n\tw.Write([]byte(\"ok\"))\n}\n\nfunc main() {\n\thttp.HandleFunc(\"/\", handler)\n\thttp.ListenAndServe(\":0\", nil)\n}\n",
+    )
+    .expect("main.go");
+    let session = format!("fix-lsp-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "fix",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "go build ./...",
+            "--allow-unsandboxed",
+            "--lsp",
+            "go",
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("LSP code action"), "{stdout}");
+    assert!(
+        fs::read_to_string(dir.join("main.go"))
+            .expect("main.go")
+            .contains("\"fmt\"")
+    );
+
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    assert!(
+        !fs::read_to_string(dir.join("main.go"))
+            .expect("main.go")
+            .contains("\"fmt\"")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
