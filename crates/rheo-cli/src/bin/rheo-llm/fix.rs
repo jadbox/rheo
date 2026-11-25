@@ -62,17 +62,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
     let mut attempts = 0usize;
     for &source in SOURCE_ORDER {
         let candidates = match source {
-            Source::Lsp => {
-                let mut candidates = lsp_candidates(&root, &request, &first_output)?;
-                // Compiler suggestions are machine-applicable and often smaller
-                // than the LSP action (a deletion beats an insertion). Merge
-                // them and let the smallest edit reach the oracle first.
-                if request.lsp.as_deref() != Some("none") {
-                    candidates.extend(compiler_candidates(&root, &request).unwrap_or_default());
-                    candidates.sort_by_key(edit_cost);
-                }
-                candidates
-            }
+            Source::Lsp => lsp_candidates(&root, &request, &first_output)?,
             Source::Sarif => match sarif_text(&root, &request, &red_stdout, &red_stderr)? {
                 Some(log) => sarif_candidates(&root, &log),
                 None => Vec::new(),
@@ -533,7 +523,12 @@ fn lsp_candidates(
         }
     }
     if profile.name == "rust" {
+        // Compiler suggestions are machine-applicable and often smaller than
+        // the LSP action (a deletion beats an insertion). Merge them and let
+        // the smallest edit reach the oracle first. Non-Rust workspaces never
+        // run `cargo`.
         candidates.extend(compiler_candidates(root, request)?);
+        candidates.sort_by_key(edit_cost);
     }
     Ok(candidates)
 }

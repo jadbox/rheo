@@ -194,5 +194,5 @@ stands in the whitepaper's provenance section, and the rerun cites it.
 ## Next measurements
 
 1. Human review minutes per accepted patch.
-2. `compiler_candidates` runs `cargo check` on non-Rust workspaces; it should
-   follow the detected profile.
+2. A fix run records its candidate order, so a regression in edit-size ranking
+   shows up as data rather than a test diff.

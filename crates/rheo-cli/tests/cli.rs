@@ -2748,3 +2748,111 @@ fn an_open_query_binds_variables_in_one_scan() {
     assert!(stdout.contains("[no match]"), "{stdout}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_python_workspace_never_runs_cargo() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp("python-no-cargo");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("bin")).expect("bin");
+    fs::write(dir.join("pyproject.toml"), "[project]\nname = \"probe\"\n").expect("manifest");
+    fs::write(dir.join("main.py"), "def add(a, b):\n    return a + b\n").expect("main.py");
+    let marker = dir.join("cargo.ran");
+    let cargo = dir.join("bin/cargo");
+    fs::write(
+        &cargo,
+        format!("#!/bin/sh\ntouch {}\nexit 1\n", marker.display()),
+    )
+    .expect("fake cargo");
+    let mut mode = fs::metadata(&cargo).expect("mode").permissions();
+    mode.set_mode(0o755);
+    fs::set_permissions(&cargo, mode).expect("chmod");
+
+    let path = format!(
+        "{}:/usr/bin:/bin",
+        dir.join("bin").to_str().expect("bin path")
+    );
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "/bin/false",
+            "--lsp",
+            "auto",
+            "--allow-unsandboxed",
+            "--session",
+            "python-no-cargo",
+            "Fix the failing code",
+        ])
+        .env("PATH", &path)
+        .output()
+        .expect("ask fix");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!marker.exists(), "cargo ran in a Python workspace: {text}");
+    assert_ne!(output.status.code(), Some(0), "{text}");
+
+    // The same fake cargo proves the check can see a Rust workspace.
+    let rust = temp("rust-runs-cargo");
+    let _ = fs::remove_dir_all(&rust);
+    fs::create_dir_all(rust.join("bin")).expect("rust bin");
+    fs::create_dir_all(rust.join("src")).expect("rust src");
+    fs::write(
+        rust.join("Cargo.toml"),
+        "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("cargo manifest");
+    fs::write(
+        rust.join("src/lib.rs"),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
+    )
+    .expect("lib.rs");
+    let rust_marker = rust.join("cargo.ran");
+    let rust_cargo = rust.join("bin/cargo");
+    fs::write(
+        &rust_cargo,
+        format!("#!/bin/sh\ntouch {}\nexit 1\n", rust_marker.display()),
+    )
+    .expect("fake cargo");
+    let mut mode = fs::metadata(&rust_cargo).expect("mode").permissions();
+    mode.set_mode(0o755);
+    fs::set_permissions(&rust_cargo, mode).expect("chmod");
+    let rust_path = format!(
+        "{}:/usr/bin:/bin",
+        rust.join("bin").to_str().expect("bin path")
+    );
+    let rust_output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            rust.to_str().expect("path"),
+            "--repro",
+            "/bin/false",
+            "--lsp",
+            "auto",
+            "--allow-unsandboxed",
+            "--session",
+            "rust-runs-cargo",
+            "Fix the failing code",
+        ])
+        .env("PATH", &rust_path)
+        .output()
+        .expect("ask fix rust");
+    let rust_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&rust_output.stdout),
+        String::from_utf8_lossy(&rust_output.stderr)
+    );
+    assert!(
+        rust_marker.exists(),
+        "cargo did not run in a Rust workspace: {rust_text}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&rust);
+}

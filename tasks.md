@@ -149,8 +149,12 @@ false answers, a faster gate, or lower review cost.
       and its new test ran and passed.
 - [ ] The gate, checker, and rule-pack semantics are not self-edited without
       external review.
-- [ ] `compiler_candidates` runs `cargo check` on non-Rust workspaces; it should
-      follow the detected profile.
+- [x] Compiler suggestions follow the detected profile: the unconditional
+      merge added for edit-size ordering is gone, and `lsp_candidates` now sorts
+      inside its existing `profile.name == "rust"` gate. The Rust run was
+      already appended there, so the merge had duplicated it. Test: a Python
+      workspace with a fake `cargo` first on `PATH` never touches it; the same
+      fake `cargo` is invoked for a Rust workspace.
 - [ ] Every accepted change carries a reproduction, a certificate, and a
       measured before/after.
 
@@ -179,7 +183,7 @@ false answers, a faster gate, or lower review cost.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 806 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 807 tests / 146
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
