@@ -862,16 +862,14 @@ fn run() -> Result<ExitCode, String> {
             }
         }
         let registry = rheo_read::plugin::Registry::with_defaults();
-        let mut reply = match query::reply_with_plugins(
-            &question,
-            &report,
-            &graph,
-            &wordnet,
-            scope.clone(),
-            Some(&text),
-            &registry,
-            roster.as_ref(),
-        ) {
+        let context = query::ReaderContext {
+            index: &report,
+            graph: &graph,
+            wordnet: &wordnet,
+            registry: &registry,
+            roster: roster.as_ref(),
+        };
+        let mut reply = match query::reply_with_plugins(&question, &context, scope.clone(), Some(&text)) {
             Ok(reply) => reply,
             Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
         };

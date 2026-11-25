@@ -106,16 +106,14 @@ fn reply_with_roster(text: &str, question: &str, roster_tsv: &str) -> Result<Str
     let index = index::build(text, Some(&roster));
     let graph = graph::build(text, &index, &wordnet);
     let registry = rheo_read::plugin::Registry::with_defaults();
-    let reply = query::reply_with_plugins(
-        question,
-        &index,
-        &graph,
-        &wordnet,
-        None,
-        Some(text),
-        &registry,
-        Some(&roster),
-    )?;
+    let context = query::ReaderContext {
+        index: &index,
+        graph: &graph,
+        wordnet: &wordnet,
+        registry: &registry,
+        roster: Some(&roster),
+    };
+    let reply = query::reply_with_plugins(question, &context, None, Some(text))?;
     let _ = std::fs::remove_file(&path);
     Ok(reply.to_string())
 }

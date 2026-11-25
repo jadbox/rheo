@@ -73,27 +73,40 @@ pub fn reply_with_text(
     let registry = crate::plugin::Registry::with_defaults();
     reply_with_plugins(
         question,
-        index,
-        graph,
-        wordnet,
+        &ReaderContext {
+            index,
+            graph,
+            wordnet,
+            registry: &registry,
+            roster: None,
+        },
         flag,
         document,
-        &registry,
-        None,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The reader's fixed context for one document: its index, graph, lexicon,
+/// plugins, and optional entity roster. Bundled so the entry point takes the
+/// question, not seven bookkeeping arguments.
+pub struct ReaderContext<'a> {
+    pub index: &'a IndexReport,
+    pub graph: &'a GraphReport,
+    pub wordnet: &'a WordNet,
+    pub registry: &'a crate::plugin::Registry,
+    pub roster: Option<&'a crate::index::Roster>,
+}
+
 pub fn reply_with_plugins(
     question: &str,
-    index: &IndexReport,
-    graph: &GraphReport,
-    wordnet: &WordNet,
+    context: &ReaderContext<'_>,
     flag: Option<Scope>,
     document: Option<&str>,
-    registry: &crate::plugin::Registry,
-    roster: Option<&crate::index::Roster>,
 ) -> Result<Reply, String> {
+    let index = context.index;
+    let graph = context.graph;
+    let wordnet = context.wordnet;
+    let registry = context.registry;
+    let roster = context.roster;
     let normalized = registry.normalize(question);
     let question = normalized.as_str();
     if let Some(mut reply) = registry.resolve_pre(&crate::plugin::PreContext { question, document })

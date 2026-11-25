@@ -393,6 +393,29 @@ order, each with a falsifier and a stop condition.
       numeric check and the interval-law weed, both measured. Further work is
       translator-side, not extraction-side.
 
+## 11. Refactoring (LSP)
+
+- [x] Rename updates the definition and every reference. `plugin-lsp` plans
+      through rust-analyzer; `crates/rheo-cli/tests/refactor.rs` renames
+      `add`→`sum` in a scratch crate and asserts all three edits plus
+      `cargo check`. Measured: 3 edits, compiles, 3.6 s.
+- [ ] Split a large function. The LSP client has `code_actions`, and
+      rust-analyzer surfaces "Extract function" as one, so the path is
+      extension, not invention: plan the code action, apply its edit, gate with
+      `cargo check` and a test. Not built.
+- [ ] Rename a public symbol whose references span the workspace; the current
+      test stays inside one file.
+
+## 12. Foundation and domain fit
+
+- [x] `query::ReaderContext` bundles index, graph, wordnet, registry, and
+      roster; `reply_with_plugins` takes the question and the context, and the
+      `too_many_arguments` allow is gone.
+- [x] Numeric check on real papers: on Hiley (927 KB) and Longchen (1.15 MB),
+      `numbers` finds 2 claims each and no contradiction, with 217 / 1267
+      skipped. Sound and near-silent; no false positive on real prose. The
+      check is for plans, budgets, and schedules, not philosophy or physics.
+
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
