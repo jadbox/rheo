@@ -1047,6 +1047,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         print_help();
         return Ok(ExitCode::SUCCESS);
     }
+    if let Some(code) = maybe_fix(args)? {
+        return Ok(code);
+    }
     if args
         .iter()
         .any(|arg| arg == "--discover" || arg == "--overview")
@@ -1117,6 +1120,158 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         failed |= ask_one(&options)? != 0;
     }
     Ok(ExitCode::from(u8::from(failed)))
+}
+
+/// A project prompt with a repair keyword is a repair request, not a document
+/// question. The prose selects the symptom; the red reproduction remains the
+/// oracle. No `fix` top-level command is needed.
+fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let mut root: Option<PathBuf> = None;
+    let mut repro: Option<String> = None;
+    let mut session: Option<String> = None;
+    let mut lsp: Option<String> = None;
+    let mut sarif: Option<String> = None;
+    let mut json = false;
+    let mut unsandboxed = false;
+    let mut positional: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--root" => {
+                root =
+                    Some(PathBuf::from(args.get(index + 1).ok_or_else(|| {
+                        "`--root` requires a directory".to_string()
+                    })?));
+                index += 2;
+            }
+            "--repro" => {
+                repro = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--repro` requires a command".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--session" => {
+                session = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--session` requires an id".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--lsp" => {
+                lsp = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--lsp` requires a mode".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--sarif" => {
+                sarif = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--sarif` requires a file or -".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--allow-unsandboxed" => {
+                unsandboxed = true;
+                index += 1;
+            }
+            value if value.starts_with('-') => {
+                // Not a repair flag; let the document parser report it.
+                return Ok(None);
+            }
+            value => {
+                positional.push(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    if root.is_none()
+        && positional
+            .first()
+            .is_some_and(|value| Path::new(value).is_dir())
+    {
+        root = Some(PathBuf::from(positional.remove(0)));
+    }
+    let prompt = positional.join(" ");
+    if prompt.is_empty() || !fix_intent(&prompt) {
+        return Ok(None);
+    }
+    let Some(root) = root else {
+        return Err("repair request needs `--root DIR` or a project directory: \
+             rheo-llm ask --root DIR \"Fix the failing request\""
+            .to_string());
+    };
+    let Some(repro) = repro.or_else(|| discover_repro(&root)) else {
+        return Err("no reproduction discovered; pass `--repro \"<command>\"`".to_string());
+    };
+    let mut fix_args = vec![
+        "--root".to_string(),
+        root.display().to_string(),
+        "--repro".to_string(),
+        repro,
+        "--symptom".to_string(),
+        prompt,
+    ];
+    if let Some(session) = session {
+        fix_args.push("--session".to_string());
+        fix_args.push(session);
+    }
+    if let Some(lsp) = lsp {
+        fix_args.push("--lsp".to_string());
+        fix_args.push(lsp);
+    }
+    if let Some(sarif) = sarif {
+        fix_args.push("--sarif".to_string());
+        fix_args.push(sarif);
+    }
+    if json {
+        fix_args.push("--json".to_string());
+    }
+    if unsandboxed {
+        fix_args.push("--allow-unsandboxed".to_string());
+    }
+    Ok(Some(crate::fix::fix_command(&fix_args)?))
+}
+
+fn fix_intent(prompt: &str) -> bool {
+    prompt
+        .split_whitespace()
+        .take(3)
+        .map(str::to_lowercase)
+        .any(|word| {
+            matches!(
+                word.as_str(),
+                "fix" | "repair" | "broken" | "panic" | "fail" | "fails" | "failing"
+            )
+        })
+}
+
+fn discover_repro(root: &Path) -> Option<String> {
+    if root.join("Cargo.toml").exists() {
+        return Some("cargo test".to_string());
+    }
+    if root.join("go.mod").exists() {
+        return Some("go test ./...".to_string());
+    }
+    if root.join("package.json").exists() {
+        let text = fs::read_to_string(root.join("package.json")).ok()?;
+        if text.contains("\"test\"") {
+            return Some("npm test".to_string());
+        }
+    }
+    if root.join("Makefile").exists() {
+        return Some("make test".to_string());
+    }
+    None
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {

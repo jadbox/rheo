@@ -1,58 +1,66 @@
 # Oracle-backed repair planner
 
-**Status:** measured prototype. Not wired into `rheo-llm fix`; no default path.
+**Status:** promoted as a fallback in `ask`/`fix`. Single-step repair runs
+first; the planner runs only when no single action turns the reproduction
+green.
 
-`crates/rheo-repair` composes compiler suggestions when no single suggestion
-turns the reproduction green.
+`crates/rheo-repair` composes compiler suggestions.
 
 ## Loop
 
 ```text
-run reproduction (must be red)
-  -> read compiler suggestions from the current state
+cargo check (must be red)
+  -> read compiler suggestions for the current state
   -> apply one
-  -> rerun the same reproduction
-  -> green: success
+  -> rerun cargo check
+  -> green: run the suite oracle
   -> red: keep the edit and recurse within max_depth
   -> dead end: restore, try the next action
 ```
 
 Every applied action is checked by the shared evidence ledger
 (`red_failed` / `repair_step` / `green_passed`). The plan is accepted only when
-the same reproduction passes. There is no model, no predicted-effect trust, and
-no separate planner.
+the suite passes. The caller (`fix`) takes a tree backup before the search, so
+undo covers a multi-step plan.
 
 ## Baseline
 
-`greedy` tries each suggestion once against the original state and keeps only a
-green single action. It is the `fix` behavior.
+`greedy` tries each suggestion once against the original state. It is the old
+single-step behavior.
 
 ## Frozen cases
 
-`cases.jsonl` (sha256 `995e7000…`): two Rust projects with two and three missing
-imports. No single import suggestion is green; importing all of them is.
+`cases.jsonl` (sha256 `09fca564…`): ten Rust projects with two to five missing
+imports and a `cargo test` suite. No single import suggestion is green.
 
-Measured:
+Measured warm, with cargo artifacts present:
 
 ```text
-2/2 cases: greedy fails
-2/2 cases: planner green
-steps: 2 and 3
+greedy   0/10
+planner  10/10
+steps    2–5
+suite    cargo test green on all ten
+time     8.5 s for all ten
 ```
 
-The test also runs `cargo check` on the final tree and requires success. Test
-runtime is about 1.3 s warm; this is not a cold benchmark.
+Cold-cache time is higher; the search only runs after single-step repair fails,
+so single-step cases pay no planner cost.
+
+## Promotion
+
+- single-step LSP/SARIF/compiler candidates first;
+- planner fallback only for Cargo projects with a compiler-shaped failure;
+- tree backup before search and `undo` after success;
+- suite oracle (`cargo test` or the user's repro) before accepting;
+- no wrong patch on the frozen set.
 
 ## Boundary
 
-- Compiler suggestions only. LSP code actions use the same `RepairAction`
-  shape but are not wired.
-- No suite oracle. A green reproduction is necessary, not sufficient; the
-  existing `fix` still needs the suite for that.
-- Restore is in-memory for the experiment. No plan ID or undo backup yet.
-- Two cases are a proof of composition, not a promotion benchmark. The planner
-  remains off by default until a larger bug set with a suite and a runtime
-  comparison shows a win.
+- Compiler suggestions only. LSP actions use the same `RepairAction` shape but
+  are not part of the fallback yet.
+- The planner uses `cargo check` for search and the caller's repro as the suite.
+- Ten cases are a measured gate, not broad coverage.
+- `predicted_effect` is recorded but never trusted.
 
 ## Reproduce
 

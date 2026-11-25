@@ -21,5 +21,6 @@ serde_json = "1"
 plugin-api = { path = "../plugin-api" }
 plugin-bash = { path = "../plugin-bash" }
 plugin-lsp = { path = "../plugin-lsp" }
+rheo-repair = { path = "../rheo-repair" }
 plugin-calc = { path = "../plugin-calc" }
 plugin-lp = { path = "../plugin-lp" }

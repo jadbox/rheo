@@ -19,6 +19,8 @@ pub struct Plan {
 pub struct Request<'a> {
     pub root: &'a Path,
     pub repro: &'a str,
+    /// Optional stronger oracle, run once on a candidate green state.
+    pub suite: Option<&'a str>,
     pub diagnostics: &'a str,
     pub sandbox: SandboxPolicy,
     pub max_depth: usize,
@@ -33,6 +35,16 @@ pub fn search(request: &Request<'_>) -> Result<Option<Plan>, String> {
     let mut seen = HashSet::new();
     let Some(green) = visit(request, 0, &mut steps, &mut seen)? else {
         return Ok(None);
+    };
+    let green = match request.suite {
+        Some(suite) => {
+            let output = run_command(request, suite)?;
+            if !output.status.success() {
+                return Ok(None);
+            }
+            output
+        }
+        None => green,
     };
     let ledger = ledger(request, &red, &green, &steps)?;
     Ok(Some(Plan { steps, ledger }))
@@ -49,7 +61,13 @@ pub fn greedy(request: &Request<'_>) -> Result<bool, String> {
         }
         let output = run(request)?;
         if output.status.success() {
-            return Ok(true);
+            if let Some(suite) = request.suite {
+                if run_command(request, suite)?.status.success() {
+                    return Ok(true);
+                }
+            } else {
+                return Ok(true);
+            }
         }
         restore(request.root, &originals);
     }
@@ -69,6 +87,7 @@ fn visit(
         }
         let originals = read_originals(request.root, &action);
         if apply(request.root, &step(&action)).is_err() {
+            seen.remove(&action.id);
             restore(request.root, &originals);
             continue;
         }
@@ -84,6 +103,7 @@ fn visit(
             }
             steps.pop();
         }
+        seen.remove(&action.id);
         restore(request.root, &originals);
     }
     Ok(None)
@@ -98,7 +118,11 @@ fn step(action: &RepairAction) -> EditStep {
 }
 
 fn run(request: &Request<'_>) -> Result<std::process::Output, String> {
-    plugin_bash::run_sandboxed(request.root, request.root, request.repro, request.sandbox)
+    run_command(request, request.repro)
+}
+
+fn run_command(request: &Request<'_>, command: &str) -> Result<std::process::Output, String> {
+    plugin_bash::run_sandboxed(request.root, request.root, command, request.sandbox)
         .map_err(|error| format!("repro: {error}"))
 }
 

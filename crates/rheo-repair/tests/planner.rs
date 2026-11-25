@@ -28,6 +28,7 @@ fn write_case(root: &Path, value: &Value) {
 
 #[test]
 fn planner_composes_where_greedy_fails() {
+    let started = std::time::Instant::now();
     let cases = fs::read_to_string(cases_path()).expect("cases");
     for line in cases.lines().filter(|line| !line.trim().is_empty()) {
         let value: Value = serde_json::from_str(line).expect("case");
@@ -42,9 +43,10 @@ fn planner_composes_where_greedy_fails() {
         let request = Request {
             root: &root,
             repro: "cargo check",
+            suite: Some("cargo test"),
             diagnostics: "cargo check --message-format=json",
             sandbox: SandboxPolicy::None,
-            max_depth: 4,
+            max_depth: 6,
         };
         let greedy_ok = greedy(&request).expect("greedy");
         assert!(!greedy_ok, "{id}: greedy unexpectedly repaired the case");
@@ -58,12 +60,13 @@ fn planner_composes_where_greedy_fails() {
             plan.steps.len()
         );
 
-        let status = Command::new("cargo")
-            .args(["check", "--quiet"])
+        let output = Command::new("cargo")
+            .args(["test", "--quiet"])
             .current_dir(&root)
-            .status()
-            .expect("cargo check");
-        assert!(status.success(), "{id}: final cargo check is red");
+            .output()
+            .expect("cargo test");
+        assert!(output.status.success(), "{id}: final cargo test is red");
         let _ = fs::remove_dir_all(&root);
     }
+    eprintln!("planner cases: {:?}", started.elapsed());
 }

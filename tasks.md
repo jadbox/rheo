@@ -80,16 +80,20 @@ Static catalog planning is exact; code repair is observed. Keep
       restore on dead end; require the same reproduction green.
 - [x] Reuse the shared ledger (`red_failed` / `repair_step` / `green_passed`),
       not `Catalog::plan`.
-- [x] Frozen two-case set (`experiments/repair/cases.jsonl`) with a greedy
+- [x] Initial two-case set (`experiments/repair/cases.jsonl`) with a greedy
       baseline: greedy 0/2, planner 2/2, steps 2 and 3; final `cargo check`
-      green on both.
-- [ ] Promote only with a larger suite-backed set, zero wrong patches, and a
-      measured runtime comparison. Current status: prototype; not wired into
-      `fix`.
+      green on both. Superseded by the ten-case suite-backed set below.
+- [x] Promote as a fallback: single-step LSP/SARIF/compiler candidates run
+      first; the planner runs only when they fail. A tree backup covers undo.
+- [x] Ten suite-backed cases (two to five imports), sha256 `09fca564…`:
+      greedy 0/10, planner 10/10, suite green, zero wrong, 8.5 s warm for all
+      ten. Single-step cases pay no planner cost.
+- [x] `ask --root DIR "Fix the failing request"` routes repair intent; the
+      top-level `fix` command is gone.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 762 tests / 141
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 764 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

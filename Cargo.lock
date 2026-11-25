@@ -546,6 +546,7 @@ dependencies = [
  "rheo-host",
  "rheo-library",
  "rheo-reason",
+ "rheo-repair",
  "rheo-serve",
  "serde_json",
 ]

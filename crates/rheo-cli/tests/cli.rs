@@ -1708,7 +1708,7 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
     let session = format!("fix-{}", std::process::id());
     let output = Command::new(binary())
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -1716,6 +1716,7 @@ fn fix_requires_a_red_reproduction_and_keeps_only_a_green_patch() {
             "--allow-unsandboxed",
             "--session",
             &session,
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -1763,7 +1764,7 @@ fn fix_uses_an_lsp_code_action_and_undo_restores_it() {
     let session = format!("fix-lsp-{}", std::process::id());
     let output = Command::new(binary())
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -1773,6 +1774,7 @@ fn fix_uses_an_lsp_code_action_and_undo_restores_it() {
             "go",
             "--session",
             &session,
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -1833,7 +1835,7 @@ fn fix_repairs_a_rust_missing_import_and_undo_restores_it() {
     let session = format!("fix-rust-{}", std::process::id());
     let output = Command::new(binary())
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -1843,6 +1845,7 @@ fn fix_repairs_a_rust_missing_import_and_undo_restores_it() {
             "rust",
             "--session",
             &session,
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -1899,7 +1902,7 @@ fn fix_falls_back_to_rust_compiler_suggestions() {
     let output = Command::new(binary())
         .env("RHEO_RUST_ANALYZER", "/nonexistent")
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -1909,6 +1912,7 @@ fn fix_falls_back_to_rust_compiler_suggestions() {
             "rust",
             "--session",
             &session,
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -1977,7 +1981,7 @@ fn fix_applies_a_sarif_fix_and_undo_restores_it() {
     let session = format!("fix-sarif-{}", std::process::id());
     let output = Command::new(binary())
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -1989,6 +1993,7 @@ fn fix_applies_a_sarif_fix_and_undo_restores_it() {
             "sarif.json",
             "--session",
             &session,
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -2055,7 +2060,7 @@ fn fix_reads_a_sarif_log_printed_by_the_red_reproduction() {
     let session = format!("fix-sarif-auto-{}", std::process::id());
     let output = Command::new(binary())
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -2065,6 +2070,7 @@ fn fix_reads_a_sarif_log_printed_by_the_red_reproduction() {
             "none",
             "--session",
             &session,
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -2118,7 +2124,7 @@ fn fix_returns_unknown_for_sarif_without_fixes() {
     .expect("sarif");
     let output = Command::new(binary())
         .args([
-            "fix",
+            "ask",
             "--root",
             dir.to_str().expect("path"),
             "--repro",
@@ -2128,6 +2134,7 @@ fn fix_returns_unknown_for_sarif_without_fixes() {
             "none",
             "--sarif",
             "sarif.json",
+            "Fix the failing request",
         ])
         .output()
         .expect("fix");
@@ -2138,5 +2145,65 @@ fn fix_returns_unknown_for_sarif_without_fixes() {
         fs::read_to_string(dir.join("note.txt")).expect("note"),
         "broken\n"
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ask_fix_uses_the_multi_step_planner_when_one_action_is_not_enough() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-plan-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).expect("fix root");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"planfix\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("Cargo.toml");
+    fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let _ = Path::new(\"x\");\n    let _: HashMap<String, String> = HashMap::new();\n}\n",
+    )
+    .expect("main.rs");
+    let session = format!("fix-plan-{}", std::process::id());
+    let output = Command::new(binary())
+        .env("RHEO_RUST_ANALYZER", "/nonexistent")
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "cargo check",
+            "--allow-unsandboxed",
+            "--lsp",
+            "rust",
+            "--session",
+            &session,
+            "Fix the failing imports",
+        ])
+        .output()
+        .expect("ask fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("multi-step compiler plan"), "{stdout}");
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(source.contains("std::path::Path"), "{source}");
+    assert!(source.contains("std::collections::HashMap"), "{source}");
+
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
+    assert!(!source.contains("std::path::Path"), "{source}");
+    assert!(!source.contains("std::collections::HashMap"), "{source}");
     let _ = fs::remove_dir_all(&dir);
 }

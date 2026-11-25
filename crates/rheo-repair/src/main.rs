@@ -10,6 +10,7 @@ fn main() -> ExitCode {
     let mut root = PathBuf::from(".");
     let mut repro = "cargo check".to_string();
     let mut diagnostics = "cargo check --message-format=json".to_string();
+    let mut suite: Option<String> = None;
     let mut max_depth = 3usize;
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut index = 0;
@@ -27,6 +28,10 @@ fn main() -> ExitCode {
                 diagnostics = args.get(index + 1).cloned().unwrap_or_default();
                 index += 2;
             }
+            "--suite" => {
+                suite = Some(args.get(index + 1).cloned().unwrap_or_default());
+                index += 2;
+            }
             "--max-depth" => {
                 max_depth = args
                     .get(index + 1)
@@ -40,7 +45,7 @@ fn main() -> ExitCode {
             }
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo-repair --root DIR [--repro CMD] [--diagnostics CMD] [--max-depth N] [--allow-unsandboxed]"
+                    "usage: rheo-repair --root DIR [--repro CMD] [--suite CMD] [--diagnostics CMD] [--max-depth N] [--allow-unsandboxed]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -61,6 +66,7 @@ fn main() -> ExitCode {
         root: &root,
         repro: &repro,
         diagnostics: &diagnostics,
+        suite: suite.as_deref(),
         sandbox,
         max_depth,
     };

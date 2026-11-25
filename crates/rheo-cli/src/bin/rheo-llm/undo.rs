@@ -116,6 +116,31 @@ impl Backup {
         let _ = fs::remove_dir_all(self.dir);
     }
 
+    /// Restore the captured state without the conflict check used by `undo`.
+    /// This is for an aborted candidate search, not a user undo.
+    pub(crate) fn restore(&self, root: &Path) -> Result<(), String> {
+        for (index, file) in self.manifest.files.iter().enumerate() {
+            let target = root.join(&file.path);
+            if file.existed {
+                let bytes = fs::read(self.dir.join(format!("before-{index}")))
+                    .map_err(|error| format!("{}: {error}", self.dir.display()))?;
+                if hash(&bytes) != file.before_hash {
+                    return Err(format!("backup for `{}` is corrupt", file.path));
+                }
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|error| format!("{}: {error}", parent.display()))?;
+                }
+                fs::write(&target, bytes)
+                    .map_err(|error| format!("{}: {error}", target.display()))?;
+            } else if target.exists() {
+                fs::remove_file(&target)
+                    .map_err(|error| format!("{}: {error}", target.display()))?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn finish(&mut self, root: &Path) -> Result<(), String> {
         let mut current = std::collections::BTreeMap::new();
         if self.manifest.mode == "tree" {

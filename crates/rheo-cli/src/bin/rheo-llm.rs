@@ -110,7 +110,6 @@ fn run() -> Result<ExitCode, String> {
         Some("check-answer") => return ask::check_answer_command(&raw[1..]),
         Some("check-scope") => return ask::check_scope_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),
-        Some("fix") => return fix::fix_command(&raw[1..]),
         Some("branch-report") => return ask::branch_report_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
@@ -1583,7 +1582,7 @@ Usage:
   rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
   rheo-llm check-answer <answer.json> --source <document> --profile DIR [--cache-dir DIR] [--json]
   rheo-llm undo [--root DIR] [--session ID] [--json]
-  rheo-llm fix --root DIR --repro "<cmd>" [--lsp auto|rust|go|typescript|none] [--sarif FILE|-] [--symptom TEXT] [--session ID]
+  rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|typescript|none] [--sarif FILE|-] [--session ID]
   rheo-llm check-scope <cert> [--scope <dir|glob>] [--json]
   rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]

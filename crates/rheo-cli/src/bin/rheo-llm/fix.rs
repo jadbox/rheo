@@ -59,6 +59,10 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         return finish_repair(&request, &root, &session, &success, &first);
     }
 
+    if let Some(code) = try_planner(&root, &request, &session)? {
+        return Ok(code);
+    }
+
     let Some(patch) = find_parse_form(&root)? else {
         if request.json {
             println!(
@@ -161,6 +165,110 @@ fn finish_repair(
     })?;
     print_repair_success(request, root, session, success);
     Ok(ExitCode::SUCCESS)
+}
+
+fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<ExitCode>, String> {
+    if !root.join("Cargo.toml").exists() {
+        return Ok(None);
+    }
+    if request
+        .lsp
+        .as_deref()
+        .is_some_and(|mode| matches!(mode, "none" | "go" | "typescript"))
+    {
+        return Ok(None);
+    }
+    if !request.repro.contains("cargo") {
+        return Ok(None);
+    }
+    let plan_id = crate::undo::plan_id();
+    let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
+    let suite = if request.repro.trim() == "cargo check" {
+        None
+    } else {
+        Some(request.repro.as_str())
+    };
+    let planner_request = rheo_repair::planner::Request {
+        root,
+        repro: "cargo check",
+        suite,
+        diagnostics: "cargo check --message-format=json",
+        sandbox: request.sandbox,
+        max_depth: 6,
+    };
+    match rheo_repair::planner::search(&planner_request) {
+        Ok(Some(plan)) => {
+            backup.finish(root)?;
+            print_plan_success(request, root, session, &plan_id, &plan);
+            Ok(Some(ExitCode::SUCCESS))
+        }
+        Ok(None) => {
+            backup.restore(root)?;
+            backup.discard();
+            Ok(None)
+        }
+        Err(error) => {
+            backup.restore(root)?;
+            backup.discard();
+            eprintln!("fix: multi-step planner: {error}");
+            Ok(None)
+        }
+    }
+}
+
+fn print_plan_success(
+    request: &Request,
+    root: &Path,
+    session: &str,
+    plan_id: &str,
+    plan: &rheo_repair::planner::Plan,
+) {
+    if request.json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("status", Json::string("answer")),
+                ("plan_id", Json::string(plan_id)),
+                ("session", Json::string(session)),
+                ("repro", Json::string(&request.repro)),
+                ("source", Json::string("multi-step compiler plan")),
+                (
+                    "steps",
+                    Json::array(
+                        plan.steps
+                            .iter()
+                            .map(|step| Json::string(step.diagnostic.clone()))
+                            .collect()
+                    )
+                ),
+                ("ledger", Json::string(plan.ledger.claim.key())),
+                ("verified", Json::bool(true)),
+            ])
+            .render()
+        );
+    } else {
+        println!("repro: {} (failed before)", request.repro);
+        println!("source: multi-step compiler plan");
+        for (index, step) in plan.steps.iter().enumerate() {
+            println!(
+                "  {}. {}  [{}:{}]",
+                index + 1,
+                step.diagnostic,
+                step.file.display(),
+                step.line + 1
+            );
+        }
+        println!("plan: {plan_id} (session {session})");
+        println!("ledger: {}", plan.ledger.claim.key());
+        println!("repro: {} (passes after)", request.repro);
+        println!(
+            "undo: rheo-llm undo --session {session} --root {}",
+            root.display()
+        );
+        if let Some(symptom) = &request.symptom {
+            println!("symptom: {symptom}");
+        }
+    }
 }
 
 struct RepairSuccess {
