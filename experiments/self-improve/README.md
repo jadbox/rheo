@@ -230,8 +230,57 @@ returned `no supported passage for observation` and abstained. The contract
 already had `An observation is a source fact with a span.` That sentence now
 stands in the whitepaper's provenance section, and the rerun cites it.
 
+## Simplification
+
+`scripts/self-simplify.py` asks whether a rule earns its place. Four states,
+never merged:
+
+| state | meaning | action |
+| --- | --- | --- |
+| `duplicate` | another rule in the file has the same canonical key | engine compaction already merges it |
+| `redundant` | it fires; deleting it leaves every derived atom derived | removable, model checked |
+| `unwitnessed` | it fired nowhere, so the same result proves nothing | refused |
+| `load-bearing` | deleting it changes the model | keep |
+
+The comparison is `pointwise_hash` plus atom counts. `proof_hash` is never used:
+it digests the program, so it moves whenever a rule is removed, even when the
+model is identical.
+
+```text
+$ python3 scripts/self-simplify.py tests/gold/*.rhl experiments/self-improve/cases.rhl
+4 duplicate, 3 redundant on input, 26 unwitnessed, 63 load-bearing across 33 programs
+12 invalid fixtures skipped
+```
+
+The three input-redundant rules are `p(?x) :- p(?x)` in `sort-valid.rhl`, the
+general `interactive_element(?e)` rule in `html5-paraphrase.rhl` whose single
+instance a ground twin also derives, and `rust-ownership.rhl` line 86, where a
+two-literal rule is covered by a three-literal one *on this fixture only*.
+
+That last one is the limit, and it is not a bug: closure equality on one
+program is not equivalence. `--write` therefore re-runs the engine on the
+reduced file and refuses when the model differs. The bank comes out unchanged —
+`unattested` is unwitnessed, not redundant, so it is not deleted.
+
+## Review cost
+
+`scripts/self-review-cost.py` clocks a person, not a machine:
+
+```bash
+python3 scripts/self-review-cost.py list
+python3 scripts/self-review-cost.py start plugin-calc-missing-arc-import
+python3 scripts/self-review-cost.py stop  plugin-calc-missing-arc-import
+python3 scripts/self-review-cost.py report
+```
+
+Wall-clock minutes between `start` and `stop`, written to
+`experiments/self-improve/review-cost.jsonl`. No minutes are recorded, so no
+review-cost claim is made.
+
 ## Next measurements
 
-1. Human review minutes per accepted patch.
+1. Human review minutes per accepted patch, through the instrument above.
 2. A fix run records its candidate order, so a regression in edit-size ranking
    shows up as data rather than a test diff.
+3. A repair case where the patch applies and the gate fails, so `unattested`
+   gains a witness and the bank can express the dangerous state.

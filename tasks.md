@@ -199,10 +199,43 @@ false answers, a faster gate, or lower review cost.
       no false answer remains.
 - [ ] Gate wall time and flake rate.
 - [x] First review-cost record: the approval probe added 1 file / 2 lines,
-      ran 5 tests, and took 1.37 s. Human review minutes are still unmeasured.
+      ran 5 tests, and took 1.37 s. That is gate time, not review time.
+- [x] Review-cost instrument: `scripts/self-review-cost.py` clocks a patch with
+      `start` / `stop`, reports minutes, and `list` names the 14 repair
+      patches. Nothing is recorded yet, so nothing is claimed.
 - [ ] Review cost across ten accepted patches and human minutes: **requires
-      the user**.
+      the user**, by design. The tool cannot time a person.
 - [ ] Unknown rate by question shape (definition, property, relation, code).
+
+## 7. Simplification
+
+Goal: a smaller form that covers the same function, with a check that can fail.
+
+- [x] `scripts/self-simplify.py` sorts every rule in a program four ways:
+      `duplicate` (compaction already merges it), `redundant` (deleting it
+      leaves every derived atom still derived), `unwitnessed` (it produced no
+      instance, so the same result proves nothing), `load-bearing`.
+      Comparison is `pointwise_hash` plus counts; `proof_hash` is never used,
+      because it digests the program and moves whenever a rule is removed.
+- [x] Measured on the 33 parseable fixtures under `tests/gold/` plus the bank:
+      **4 duplicate, 3 redundant on input, 26 unwitnessed, 63 load-bearing**.
+      The engine's syntactic subsumption drops 2 of 8 rules in
+      `html5-paraphrase.rhl`; `sort-valid.rhl` keeps `p(?x) :- p(?x)`
+      (`subsumed_rules` 0), which the input test removes with the model
+      unchanged.
+- [x] `--write` re-checks the model and refuses when it differs. On the bank it
+      removes nothing: `unattested` is unwitnessed, not redundant.
+- [x] Falsifier: a rule whose deletion changes the model is never reported; 63
+      load-bearing rules exercise that path.
+- [ ] Closure equality is not equivalence. `rust-ownership.rhl` line 86 is
+      redundant on its fixture only because a longer rule covers the same two
+      snippets; on another input it would be the only law.
+- [ ] The bank cannot express "patch applied, gate red", so `unattested` has no
+      witness and the tool refuses it. A real gate-failure case would close
+      both gaps.
+- [ ] Rust code rather than `.rhl`: "same function" needs reachability, not
+      closure equality. The checkable form is `pub` items unreachable from any
+      entry point, which per-crate lints cannot see. Not measured.
 
 ## First experiments
 
