@@ -71,9 +71,19 @@ pub fn reply_with_text(
     document: Option<&str>,
 ) -> Result<Reply, String> {
     let registry = crate::plugin::Registry::with_defaults();
-    reply_with_plugins(question, index, graph, wordnet, flag, document, &registry)
+    reply_with_plugins(
+        question,
+        index,
+        graph,
+        wordnet,
+        flag,
+        document,
+        &registry,
+        None,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn reply_with_plugins(
     question: &str,
     index: &IndexReport,
@@ -82,6 +92,7 @@ pub fn reply_with_plugins(
     flag: Option<Scope>,
     document: Option<&str>,
     registry: &crate::plugin::Registry,
+    roster: Option<&crate::index::Roster>,
 ) -> Result<Reply, String> {
     let normalized = registry.normalize(question);
     let question = normalized.as_str();
@@ -208,7 +219,7 @@ pub fn reply_with_plugins(
     let lower = text.to_lowercase();
     let field = document.map(|document| crate::field::FieldReport::build(index, graph, document));
     if let Some(kind) = consistency_question(&lower) {
-        return consistency(question, document, &answer_scope, wordnet, kind);
+        return consistency(question, document, &answer_scope, wordnet, roster, kind);
     }
     if refers_to_the_document(&lower) {
         return Ok(Reply::unknown(
@@ -1191,9 +1202,10 @@ fn consistency(
     document: Option<&str>,
     scope: &Scope,
     wordnet: &WordNet,
+    roster: Option<&crate::index::Roster>,
     kind: ConsistencyKind,
 ) -> Result<Reply, String> {
-    consistency::check(question, document, scope, wordnet, kind)
+    consistency::check(question, document, scope, wordnet, roster, kind)
 }
 
 fn refers_to_the_document(lower: &str) -> bool {

@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::query::reply::{
     ConsistencyKind, Contrast, Evidence, Inconsistency, Reply, Scope, TemporalConflict, Verdict,
 };
+use crate::index::Roster;
 use crate::state;
 use crate::wordnet::WordNet;
 
@@ -80,6 +81,7 @@ pub fn check(
     document: Option<&str>,
     scope: &Scope,
     wordnet: &WordNet,
+    roster: Option<&Roster>,
     kind: ConsistencyKind,
 ) -> Result<Reply, String> {
     let Some(document) = document else {
@@ -96,7 +98,7 @@ pub fn check(
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
-            read_sentence(&sentence, page.number, &verbs, wordnet, &mut reading);
+            read_sentence(&sentence, page.number, &verbs, wordnet, roster, &mut reading);
         }
     }
 
@@ -180,6 +182,7 @@ fn read_sentence(
     page: usize,
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
+    roster: Option<&Roster>,
     reading: &mut Reading,
 ) {
     // A contrast sentence often has an adjunct before the main clause
@@ -195,7 +198,12 @@ fn read_sentence(
 
     // A copular adjective is a state: `X is [not] A`.
     if let Some((subject, object, negative)) = copula_claim(sentence) {
-        let subject = normalize(&subject);
+        let subject = match roster {
+            Some(roster) => roster
+                .canonical(&subject)
+                .unwrap_or_else(|| normalize(&subject)),
+            None => normalize(&subject),
+        };
         if !subject.is_empty()
             && let Some(state) = object.split_whitespace().next()
         {
@@ -361,56 +369,75 @@ fn analyze(
     (pairs, temporal, contrasts)
 }
 
-type Citation = (usize, String);
-type PolarityMap = BTreeMap<(String, String), (Option<Citation>, Option<Citation>)>;
-
-/// A subject cannot be in a state and its negation, nor in two complementary
-/// antonymous states. Negation is the explicit `not`; complementary antonymy is
-/// declared in the states lexicon, so `pure`/`impure` conflict but `open`/
-/// `closed` (contrary) is a state change, not a contradiction.
+/// Two facts conflict when they attribute incompatible states over the same
+/// interval: an explicit negation, or two complementary antonymous states.
+/// A fact with a year is valid at that year; a fact without one is valid
+/// throughout. Disjoint years are a state change, not a contradiction. Duplicate
+/// readings of one sentence (copula and projection) collapse to one pair.
 fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
-    let mut polarity: PolarityMap = BTreeMap::new();
-    let mut affirmative: Vec<(&String, &String, usize, &String)> = Vec::new();
-    for fact in facts {
+    let overlap =
+        |left: Option<u32>, right: Option<u32>| left.is_none() || right.is_none() || left == right;
+    let mut positive: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    let mut negative: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    for (index, fact) in facts.iter().enumerate() {
+        let key = (fact.subject.as_str(), fact.state.as_str());
         if fact.polarity {
-            affirmative.push((&fact.subject, &fact.state, fact.page, &fact.sentence));
-        }
-        let entry = polarity
-            .entry((fact.subject.clone(), fact.state.clone()))
-            .or_default();
-        let slot = if fact.polarity {
-            &mut entry.0
+            positive.entry(key).or_default().push(index);
         } else {
-            &mut entry.1
-        };
-        if slot.is_none() {
-            *slot = Some((fact.page, fact.sentence.clone()));
+            negative.entry(key).or_default().push(index);
         }
     }
     let mut pairs = Vec::new();
-    for (positive, negative) in polarity.values() {
-        if let (Some((page, sentence)), Some((negative_page, negative_sentence))) =
-            (positive, negative)
-        {
-            pairs.push(Inconsistency {
-                positive: evidence(*page, sentence),
-                negative: evidence(*negative_page, negative_sentence),
-            });
-        }
+    for (key, negatives) in &negative {
+        let Some(positives) = positive.get(key) else {
+            continue;
+        };
+        let found = positives.iter().find_map(|&left| {
+            negatives.iter().find_map(|&right| {
+                let (affirmed, denied) = (&facts[left], &facts[right]);
+                overlap(affirmed.year, denied.year).then_some((left, right))
+            })
+        });
+        let Some((left, right)) = found else { continue };
+        let (affirmed, denied) = (&facts[left], &facts[right]);
+        pairs.push(Inconsistency {
+            positive: evidence(affirmed.page, &affirmed.sentence),
+            negative: evidence(denied.page, &denied.sentence),
+        });
     }
     // Two affirmative states of one subject that are complementary antonyms
-    // conflict; contrary antonyms do not.
-    affirmative.sort();
-    for left in 0..affirmative.len() {
-        for right in left + 1..affirmative.len() {
-            let (subject, state, page, sentence) = affirmative[left];
-            let (other_subject, other_state, other_page, other_sentence) = affirmative[right];
-            if subject == other_subject
-                && wordnet.states().complementary(state, other_state)
+    // conflict over the same interval; contrary antonyms do not.
+    let mut emitted: BTreeSet<(&str, &str, &str)> = BTreeSet::new();
+    for left in 0..facts.len() {
+        for right in left + 1..facts.len() {
+            let (affirmed, denied) = (&facts[left], &facts[right]);
+            if !affirmed.polarity
+                || !denied.polarity
+                || affirmed.subject != denied.subject
+                || !wordnet
+                    .states()
+                    .complementary(&affirmed.state, &denied.state)
+                || !overlap(affirmed.year, denied.year)
             {
+                continue;
+            }
+            let key = if affirmed.state <= denied.state {
+                (
+                    affirmed.subject.as_str(),
+                    affirmed.state.as_str(),
+                    denied.state.as_str(),
+                )
+            } else {
+                (
+                    affirmed.subject.as_str(),
+                    denied.state.as_str(),
+                    affirmed.state.as_str(),
+                )
+            };
+            if emitted.insert(key) {
                 pairs.push(Inconsistency {
-                    positive: evidence(page, sentence),
-                    negative: evidence(other_page, other_sentence),
+                    positive: evidence(affirmed.page, &affirmed.sentence),
+                    negative: evidence(denied.page, &denied.sentence),
                 });
             }
         }

@@ -87,6 +87,88 @@ fn canonical_synonyms_collapse_to_one_claim() {
     assert!(logical.contains("yes: no explicit contradiction in 1"), "{logical}");
 }
 
+fn reply_with_roster(text: &str, question: &str, roster_tsv: &str) -> Result<String, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!(
+        "rheo-consistency-roster-{}-{}.tsv",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::write(&path, roster_tsv).expect("roster");
+    let roster = rheo_read::index::Roster::load(&path).expect("roster");
+    let wordnet = WordNet::load_cached(
+        &wordnet_dir().expect("wordnet"),
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet");
+    let index = index::build(text, Some(&roster));
+    let graph = graph::build(text, &index, &wordnet);
+    let registry = rheo_read::plugin::Registry::with_defaults();
+    let reply = query::reply_with_plugins(
+        question,
+        &index,
+        &graph,
+        &wordnet,
+        None,
+        Some(text),
+        &registry,
+        Some(&roster),
+    )?;
+    let _ = std::fs::remove_file(&path);
+    Ok(reply.to_string())
+}
+
+#[test]
+fn a_roster_collapses_synonym_subjects() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let roster = "ground\tground\tbasis\n";
+    let text = "The ground is pure.\nThe basis is pure.\n";
+    let logical = reply_with_roster(text, "is this document logical?", roster).expect("logical");
+    assert!(logical.contains("in 1 attested claims"), "{logical}");
+}
+
+#[test]
+fn a_roster_never_merges_undeclared_referents() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let roster = "ground\tground\tbasis\n";
+    let text = "The shravaka holds the self exists.\nThe madhyamika holds the self is empty.\n";
+    let logical = reply_with_roster(text, "is this document logical?", roster).expect("logical");
+    assert!(logical.contains("no explicit contradiction"), "{logical}");
+    assert!(!logical.contains("1 inconsistency"), "{logical}");
+}
+
+#[test]
+fn disjoint_years_are_a_state_change_not_a_contradiction() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let states = "pure\tpure\timpure\tcomplementary\n";
+    let text = "The ground was pure in 1990.\nThe ground was impure in 2000.\n";
+    let logical = reply_with_states(text, "is this document logical?", states).expect("logical");
+    assert!(logical.contains("no explicit contradiction"), "{logical}");
+}
+
+#[test]
+fn same_year_complementary_antonyms_conflict() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let states = "pure\tpure\timpure\tcomplementary\n";
+    let text = "The ground was pure in 1990.\nThe ground was impure in 1990.\n";
+    let logical = reply_with_states(text, "is this document logical?", states).expect("logical");
+    assert!(logical.contains("no: 1 inconsistency"), "{logical}");
+}
+
 fn reply(text: &str, question: &str) -> Result<String, String> {
     let wordnet = WordNet::load_cached(
         &wordnet_dir().expect("wordnet"),

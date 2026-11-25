@@ -107,6 +107,12 @@ impl Roster {
     pub fn display(&self, id: &str) -> Option<&str> {
         self.displays.get(id).map(String::as_str)
     }
+
+    /// The canonical id for a declared surface form (id, display, or alias).
+    /// `None` means the roster is silent, so the caller keeps the surface.
+    pub fn canonical(&self, surface: &str) -> Option<String> {
+        self.aliases.get(&normalize(surface)).cloned()
+    }
 }
 
 #[derive(Default)]

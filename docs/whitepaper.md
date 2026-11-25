@@ -732,6 +732,18 @@ and a document with no formalizable claims is `Unknown`, not “logical”. A `y
 means “no explicit contradiction in the checked claims”, never a proof of global
 consistency.
 
+Two declared lexicons refine the law without widening it. A `states.tsv`
+(profile) maps surface adjectives to canonical states and declares antonymy as
+complementary (`pure`/`impure`, cannot both hold) or contrary (`open`/`closed`,
+can change); only complementary pairs conflict, so rule 7 holds by declaration.
+A `roster.tsv` canonicalizes the subject before attribution. The contradiction
+law is one interval law: two facts conflict when their states are incompatible
+(a negation, or complementary antonyms) **and** their validity intervals
+overlap. A fact with a year is valid at that year; a fact without one is valid
+throughout, so `pure in 1990` against `impure in 2000` is a state change, not a
+contradiction, while the same year is one. Duplicate readings of one sentence
+(copula and projection) collapse to one pair.
+
 The reader ledger is already ground atoms (`event`, `event_kind`,
 `event_role`, ...). A branch bridge parses that program, retracts one ground
 atom in a `BranchDelta`, and answers a ground query on the base and the branch.

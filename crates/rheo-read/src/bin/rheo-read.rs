@@ -870,6 +870,7 @@ fn run() -> Result<ExitCode, String> {
             scope.clone(),
             Some(&text),
             &registry,
+            roster.as_ref(),
         ) {
             Ok(reply) => reply,
             Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),

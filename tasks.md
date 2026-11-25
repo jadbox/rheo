@@ -367,6 +367,26 @@ law; the closure is the certificate.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 
+## 10. Prose collapse
+
+The states lexicon weeds; collapse is starved by extraction. Three levers, in
+order, each with a falsifier and a stop condition.
+
+- [x] 10.1 Subject canonicalization: `Roster::canonical` and a `roster` path
+      through `consistency::check`. Proven: `ground`/`basis` collapse to one
+      claim; undeclared referents never merge (falsifier test). On the Longchen
+      section it stays 86, because subject extraction is noisy (`which` relative
+      clauses), not because the roster is wrong.
+- [x] 10.2 Interval edge: the over-fire was real (`pure in 1990` / `impure in
+      2000` flagged). The contradiction law is now one interval law for both
+      negation and complementary antonyms: conflict only over overlapping
+      intervals. Disjoint years are a state change; the same year conflicts.
+- [ ] 10.3 Attributive extraction (`the completely pure field`). 10.1 and 10.2
+      show the bottleneck is extraction, not canonicalization: subjects carry
+      `which`, and attributive adjectives are never read. If this lever also
+      fails to collapse real paraphrase, record prose compression as out of
+      reach and stop.
+
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
