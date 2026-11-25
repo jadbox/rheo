@@ -902,3 +902,22 @@ fn soft_facts_apply_within_the_request_history() {
     assert_eq!(content["status"], "proven", "{content}");
     assert_eq!(content["tier"], "observed", "{content}");
 }
+
+#[test]
+fn a_soft_assertion_answers_a_novel_yes_no() {
+    let service = Service::start("soft-assertion");
+    wait_for_health(&service);
+    let chat = json!({
+        "model": "rheo-llm",
+        "messages": [{
+            "role": "user",
+            "content": "Germany is a fun place. Is Germany a fun place?"
+        }]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(chat));
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    assert!(content.contains("user asserted"), "{content}");
+}

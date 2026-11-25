@@ -10,7 +10,9 @@
 //! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
 //! resources; the one document reader remains `rheo-read`.
 
-use rheo_host::soft::{SoftFact, apply as apply_soft, extract as extract_soft};
+use rheo_host::soft::{
+    SoftAssertion, SoftFact, apply as apply_soft, extract_all as extract_soft_all,
+};
 use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
 use serde_json::{Value, json};
@@ -700,7 +702,7 @@ impl Server {
         let Some(messages) = body.get("messages").and_then(Value::as_array) else {
             return json_error(400, "`messages` must be an array");
         };
-        let (messages, soft, fact_only) = apply_soft_facts(messages);
+        let (messages, soft, assertions, fact_only) = apply_soft_facts(messages);
         let messages = messages.as_slice();
         let tools = declared_tools(body.get("tools"));
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
@@ -720,13 +722,14 @@ impl Server {
             );
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
-        let intent = if fact_only {
-            let facts = soft
+        let mut intent = if fact_only {
+            let recorded = soft
                 .iter()
                 .map(ToString::to_string)
+                .chain(assertions.iter().map(ToString::to_string))
                 .collect::<Vec<_>>()
                 .join(", ");
-            Intent::Final(format!("soft fact recorded: {facts}"))
+            Intent::Final(format!("soft fact recorded: {recorded}"))
         } else {
             match self.intent(messages, &tools, &tool_choice, &documents) {
                 Ok(intent) => intent,
@@ -740,6 +743,27 @@ impl Server {
                 .and_then(|format| format.get("type"))
                 .and_then(Value::as_str)
                 == Some("json_object");
+        if !fact_only
+            && let Some(fact) = rheo_host::soft::match_assertion(&user, &assertions)
+            && !documents
+                .iter()
+                .any(|document| rheo_host::soft::known_or_conflict(&document.text, fact))
+        {
+            intent = if json_answer {
+                Intent::Direct(json!({
+                    "status": "answer",
+                    "tier": "user_asserted",
+                    "soft_fact": fact.sentence,
+                    "question": user,
+                    "rows": [],
+                }))
+            } else {
+                Intent::Final(format!(
+                    "answer: yes — user asserted (soft fact: {})",
+                    fact.sentence
+                ))
+            };
+        }
         let plain = body
             .get("plain")
             .and_then(Value::as_bool)
@@ -2127,12 +2151,13 @@ fn tool_definitions() -> Value {
     ])
 }
 
-fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, bool) {
+fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, Vec<SoftAssertion>, bool) {
     let mut out = messages.to_vec();
     let last_user = messages
         .iter()
         .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"));
     let mut facts = Vec::new();
+    let mut assertions = Vec::new();
     let mut fact_only = false;
     for (index, message) in messages.iter().enumerate() {
         if message.get("role").and_then(Value::as_str) != Some("user") {
@@ -2141,19 +2166,22 @@ fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, bool) {
         let Some(content) = message.get("content").and_then(Value::as_str) else {
             continue;
         };
-        let (remaining, found) = extract_soft(content);
+        let (remaining, found, asserted) = extract_soft_all(content);
         facts.extend(found);
+        assertions.extend(asserted);
         if Some(index) == last_user {
-            fact_only = remaining.trim().is_empty() && !facts.is_empty();
+            fact_only =
+                remaining.trim().is_empty() && (!facts.is_empty() || !assertions.is_empty());
             out[index]["content"] = json!(remaining);
         }
     }
-    if !fact_only && let Some(index) = last_user {
-        if let Some(content) = out[index].get("content").and_then(Value::as_str) {
-            out[index]["content"] = json!(apply_soft(content, &facts));
-        }
+    if !fact_only
+        && let Some(index) = last_user
+        && let Some(content) = out[index].get("content").and_then(Value::as_str)
+    {
+        out[index]["content"] = json!(apply_soft(content, &facts));
     }
-    (out, facts, fact_only)
+    (out, facts, assertions, fact_only)
 }
 
 fn last_user_content(messages: &[Value]) -> Option<String> {

@@ -614,9 +614,12 @@ Decision `0137`.
 for`, `means`, `refers to`, `also known as`, `also called`, `=`) and a
 conservative single-word `X is Y`; a sentence ending in `?` is never a fact. The
 alias rewrites later questions in the same CLI invocation, or the last user
-message in an OpenAI request whose history carries the assertion. Soft facts are
-not persisted and never become `Observed`; they are a user-asserted rewrite, not
-source evidence. The service session is the message history the client sends.
+message in an OpenAI request whose history carries the assertion. A novel copula
+assertion (`Germany is a fun place`) answers a matching yes/no question as
+`user_asserted`, but only when the source does not already state, negate, or
+contradict the same assertion. Soft facts are not persisted and never become
+`Observed`; they are a user-asserted rewrite or answer, not source evidence. The
+service session is the message history the client sends.
 
 **Question autocorrect.** Before a question is planned, a lowercase word of at
 least five letters that is absent from the source vocabulary is replaced only

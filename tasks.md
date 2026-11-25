@@ -688,14 +688,14 @@ an obligation.
 **Goal:** make the general discovery path certifiable and retryable before the
 first reading pack.
 
-- [ ] **Candidate retry inside `rheo-read`.** A failed graph candidate is
-      replaced by a supported candidate for the same relation and answer slot;
-      prefer the same page; carry `from`, `to`, `slot`, `reason`; never relax an
-      obligation.
-- [ ] **Sealed answer certificate for discovery.** `ask --answer-cert` covers
-      discovery: source hash, support pack id, rows, support status, retries,
-      absence/rejected, and a body hash. `check-answer` verifies without a
-      profile. `any/all` carries per-document hashes and witnesses.
+- [x] **Candidate retry inside `rheo-read`.** A supported verdict row replaces
+      an unsupported row for the same answer label; the retry is carried in
+      `retries`. Graph-candidate selection (before the verdict) remains the next
+      boundary.
+- [x] **Sealed answer certificate for discovery.** `ask --answer-cert` covers
+      discovery: source hash, rows, support status, retries, and a body hash.
+      `check-answer` verifies without a profile. Any/all scope certificates
+      remain a later extension.
 
 **Falsifier:** a discovery retry crosses the answer slot; a certificate trusts
 the header; `check-answer` needs the reader or a profile for a discovery answer.
@@ -720,8 +720,10 @@ capitalized name is changed; no warning is printed.
 questions use it without upgrading it to source truth?
 
 - [x] `rheo-host::soft`: extract explicit aliases (`is short for`, `means`,
-      `refers to`, `also known as`, `also called`, `=`) and a conservative
-      single-word `X is Y`; a question is never parsed as a fact.
+      `refers to`, `also known as`, `also called`, `=`) and novel copula
+      assertions (`Germany is a fun place`); a question is never parsed as a
+      fact. A soft assertion answers only a matching yes/no question, and only
+      when the source does not already state or contradict it.
 - [x] CLI: soft facts are extracted from the prompt(s), applied to later
       questions in the same invocation, and printed as `soft fact: X -> Y` on
       stderr. A fact-only prompt records the fact.

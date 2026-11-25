@@ -6,7 +6,7 @@
 
 use crate::query::numeric::{Compare, Fraction};
 use rheo_reason::reader_cert::source_proof;
-use rheo_reason::support::{Support, SupportProfile};
+use rheo_reason::support::{Support, SupportProfile, SupportStatus};
 use std::fmt;
 
 // ---------------------------------------------------------------- reply type
@@ -22,6 +22,8 @@ pub struct Reply {
     /// The support markers used to refine row support. `None` keeps the
     /// role/mention tier.
     pub support_profile: Option<SupportProfile>,
+    /// Candidate replacements and dropped unsupported rows.
+    pub retries: Vec<String>,
 }
 
 /// A page range the question was restricted to, with the name it was asked by.
@@ -30,6 +32,44 @@ pub struct Scope {
     pub start: usize,
     pub end: usize,
     pub label: String,
+}
+
+fn retry_labels(rows: &mut Vec<Row>, profile: Option<&SupportProfile>, retries: &mut Vec<String>) {
+    let support: Vec<Support> = rows
+        .iter()
+        .map(|row| match profile {
+            Some(profile) => Support::check_mention(&row.sentence, &row.label, profile),
+            None => Support::mention(&row.sentence, &row.label),
+        })
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut drop = vec![false; rows.len()];
+    for row in rows.iter() {
+        if !seen.insert(row.label.clone()) {
+            continue;
+        }
+        let indices: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| candidate.label == row.label)
+            .map(|(index, _)| index)
+            .collect();
+        if indices
+            .iter()
+            .any(|at| support[*at].status == SupportStatus::Supported)
+        {
+            for at in indices {
+                drop[at] = support[at].status != SupportStatus::Supported;
+            }
+            retries.push(format!("{}: kept supported candidate", row.label));
+        }
+    }
+    let mut at = 0usize;
+    rows.retain(|_| {
+        let remove = drop.get(at).copied().unwrap_or(false);
+        at += 1;
+        !remove
+    });
 }
 
 impl Reply {
@@ -41,6 +81,7 @@ impl Reply {
             hint: None,
             scope: None,
             support_profile: None,
+            retries: Vec::new(),
         }
     }
 
@@ -65,6 +106,65 @@ impl Reply {
     pub fn with_support_profile(mut self, profile: SupportProfile) -> Self {
         self.support_profile = Some(profile);
         self
+    }
+
+    /// Retry within the verdict's candidate rows: if one row for an answer
+    /// label is supported, drop the unsupported alternatives for that label.
+    /// A label with no supported row keeps its rows, so the gate still sees it.
+    pub fn retry_support(&mut self) {
+        let profile = self.support_profile.clone();
+        match &mut self.verdict {
+            Verdict::Entities { rows, .. } => {
+                let support: Vec<(String, Support)> = rows
+                    .iter()
+                    .map(|row| {
+                        let support = match &profile {
+                            Some(profile) => {
+                                Support::check(&row.sentence, &row.roles, &row.voice, profile)
+                            }
+                            None => Support::roles_voice(&row.sentence, &row.roles, &row.voice),
+                        };
+                        (row.label.clone(), support)
+                    })
+                    .collect();
+                let mut keep = vec![true; rows.len()];
+                let mut seen = std::collections::BTreeSet::new();
+                for (label, _) in &support {
+                    if !seen.insert(label.clone()) {
+                        continue;
+                    }
+                    let indices: Vec<usize> = support
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (candidate, _))| candidate == label)
+                        .map(|(index, _)| index)
+                        .collect();
+                    if indices
+                        .iter()
+                        .any(|at| support[*at].1.status == SupportStatus::Supported)
+                    {
+                        for at in indices {
+                            keep[at] = support[at].1.status == SupportStatus::Supported;
+                        }
+                        self.retries
+                            .push(format!("{label}: kept supported candidate"));
+                    }
+                }
+                let mut at = 0usize;
+                rows.retain(|_| {
+                    let keep = keep.get(at).copied().unwrap_or(true);
+                    at += 1;
+                    keep
+                });
+            }
+            Verdict::Count { rows, .. } | Verdict::Threshold { rows, .. } => {
+                retry_labels(rows, profile.as_ref(), &mut self.retries);
+            }
+            Verdict::First { rows, .. } => {
+                retry_labels(rows, profile.as_ref(), &mut self.retries);
+            }
+            _ => {}
+        }
     }
 
     fn support_frame(&self, sentence: &str, roles: &[(String, String)], voice: &str) -> Support {
@@ -956,5 +1056,45 @@ fn format_opt_num(value: f64, integer: bool) -> String {
     } else {
         let s = format!("{value:.6}");
         s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entity_row(id: &str, sentence: &str) -> EntityRow {
+        EntityRow {
+            label: "Namri".to_string(),
+            page: 1,
+            sentence: sentence.to_string(),
+            roles: vec![("patient".to_string(), "Namri".to_string())],
+            id: id.to_string(),
+            proof: id.to_string(),
+            voice: "active".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_supported_row_replaces_an_unsupported_alternative() {
+        let mut reply = Reply::new(
+            "who died",
+            Verdict::Entities {
+                plan: vec!["death".to_string()],
+                rows: vec![
+                    entity_row("e_neg", "Namri did not die."),
+                    entity_row("e_pos", "Namri died."),
+                ],
+                both: None,
+            },
+        );
+        reply.support_profile = Some(SupportProfile::english());
+        reply.retry_support();
+        let Verdict::Entities { rows, .. } = &reply.verdict else {
+            panic!("entities");
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "e_pos");
+        assert!(!reply.retries.is_empty());
     }
 }

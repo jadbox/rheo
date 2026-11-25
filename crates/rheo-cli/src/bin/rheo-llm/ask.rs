@@ -1069,18 +1069,44 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         options.json = true;
     }
     let mut soft = Vec::new();
+    let mut assertions = Vec::new();
     for question in &mut options.questions {
-        let (remaining, facts) = rheo_host::soft::extract(question);
+        let (remaining, facts, asserted) = rheo_host::soft::extract_all(question);
         for fact in &facts {
             eprintln!("soft fact: {fact}");
         }
+        for fact in &asserted {
+            eprintln!("soft fact: {fact}");
+        }
         soft.extend(facts);
+        assertions.extend(asserted);
         *question = remaining;
     }
     for question in &mut options.questions {
         *question = rheo_host::soft::apply(question, &soft);
     }
     autocorrect_questions(&mut options);
+    if !assertions.is_empty() {
+        let source = load_document(
+            &options.document,
+            options.cache_dir.as_deref(),
+            options.refresh,
+        )
+        .ok();
+        for question in &mut options.questions {
+            let Some(fact) = rheo_host::soft::match_assertion(question, &assertions) else {
+                continue;
+            };
+            if source
+                .as_deref()
+                .is_some_and(|text| rheo_host::soft::known_or_conflict(text, fact))
+            {
+                continue;
+            }
+            print_soft_answer(question, fact, options.json);
+            *question = String::new();
+        }
+    }
     let questions = std::mem::take(&mut options.questions);
     let mut failed = false;
     for question in questions {
@@ -3118,6 +3144,25 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
     (positionals, rest)
 }
 
+fn print_soft_answer(question: &str, fact: &rheo_host::soft::SoftAssertion, json: bool) {
+    if json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("question", Json::string(question)),
+                ("status", Json::string("answer")),
+                ("reason", Json::Null),
+                ("tier", Json::string("user_asserted")),
+                ("soft_fact", Json::string(&fact.sentence)),
+                ("rows", Json::Array(Vec::new())),
+            ])
+            .render()
+        );
+    } else {
+        println!("answer: yes — user asserted (soft fact: {})", fact.sentence);
+    }
+}
+
 fn autocorrect_questions(options: &mut Options) {
     if options.questions.is_empty() || !Path::new(&options.document).is_file() {
         return;
@@ -3251,12 +3296,19 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             ));
         }
     }
+    let cert_at = args.iter().position(|arg| arg == "--answer-cert");
+    let answer_cert = cert_at.map(|at| args.get(at + 1).cloned().unwrap_or_default());
     let filtered;
-    let args = if let Some(at) = test_at {
+    let args = if test_at.is_some() || cert_at.is_some() {
         filtered = args
             .iter()
             .enumerate()
-            .filter(|(index, _)| *index != at && *index != at + 1)
+            .filter(|(index, _)| {
+                Some(*index) != test_at
+                    && Some(*index) != test_at.map(|at| at + 1)
+                    && Some(*index) != cert_at
+                    && Some(*index) != cert_at.map(|at| at + 1)
+            })
             .map(|(_, arg)| arg.clone())
             .collect::<Vec<_>>();
         filtered.as_slice()
@@ -3264,18 +3316,12 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         args
     };
     let support_test = test_at.is_some();
-    if args.iter().any(|arg| arg == "--answer-cert") {
-        return Err(
-            "`--answer-cert` applies to profile-ledger answers; discovery rows do not carry the same support certificate yet"
-                .to_string(),
-        );
-    }
     let overview = args.iter().any(|arg| arg == "--overview");
     let suggest = args.iter().any(|arg| arg == "--suggest");
     let (positionals, mut rest) = split_discover(args);
-    if support_test && !rest.iter().any(|arg| arg == "--json") {
+    if (support_test || answer_cert.is_some()) && !rest.iter().any(|arg| arg == "--json") {
         rest.push("--json".to_string());
-        eprintln!("note: --test support forces JSON for the discovery gate");
+        eprintln!("note: discovery certificate/support gate forces JSON");
     }
     let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
@@ -3346,38 +3392,54 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     }
     command.args(&rest);
     let json = rest.iter().any(|arg| arg == "--json");
-    if support_test {
+    if support_test || answer_cert.is_some() {
         let output = command
             .output()
             .map_err(|error| format!("rheo-read: {error}"))?;
         let code = output.status.code().unwrap_or(3);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        match support_gate_json(&stdout) {
-            Ok((checked, provenance)) => {
-                std::io::stdout()
-                    .write_all(&output.stdout)
-                    .map_err(|error| format!("stdout: {error}"))?;
-                std::io::stderr()
-                    .write_all(&output.stderr)
-                    .map_err(|error| format!("stderr: {error}"))?;
-                if provenance == 0 {
-                    eprintln!("support: ok ({checked} rows)");
-                } else {
-                    eprintln!("support: ok ({checked} rows; {provenance} provenance-only)");
+        let value: serde_json::Value = match serde_json::from_str(&stdout) {
+            Ok(value) => value,
+            Err(error) => return Err(format!("discovery JSON: {error}")),
+        };
+        if let Some(path) = answer_cert {
+            write_discovery_cert(&value, &document, Path::new(&path))?;
+        }
+        if support_test {
+            match support_gate_json(&stdout) {
+                Ok((checked, provenance)) => {
+                    std::io::stdout()
+                        .write_all(&output.stdout)
+                        .map_err(|error| format!("stdout: {error}"))?;
+                    std::io::stderr()
+                        .write_all(&output.stderr)
+                        .map_err(|error| format!("stderr: {error}"))?;
+                    if provenance == 0 {
+                        eprintln!("support: ok ({checked} rows)");
+                    } else {
+                        eprintln!("support: ok ({checked} rows; {provenance} provenance-only)");
+                    }
+                    return Ok(code as u8);
                 }
-                return Ok(code as u8);
-            }
-            Err(error) => {
-                std::io::stdout()
-                    .write_all(&output.stdout)
-                    .map_err(|error| format!("stdout: {error}"))?;
-                std::io::stderr()
-                    .write_all(&output.stderr)
-                    .map_err(|error| format!("stderr: {error}"))?;
-                eprintln!("support: failed: {error}");
-                return Ok(1);
+                Err(error) => {
+                    std::io::stdout()
+                        .write_all(&output.stdout)
+                        .map_err(|error| format!("stdout: {error}"))?;
+                    std::io::stderr()
+                        .write_all(&output.stderr)
+                        .map_err(|error| format!("stderr: {error}"))?;
+                    eprintln!("support: failed: {error}");
+                    return Ok(1);
+                }
             }
         }
+        std::io::stdout()
+            .write_all(&output.stdout)
+            .map_err(|error| format!("stdout: {error}"))?;
+        std::io::stderr()
+            .write_all(&output.stderr)
+            .map_err(|error| format!("stderr: {error}"))?;
+        return Ok(code as u8);
     }
     if let Some(q) = &question
         && (asks_how_to(q) || suggest)
@@ -5784,6 +5846,34 @@ fn write_answer_cert(answer: &Answer<'_>, text: &str, path: &Path) -> Result<(),
     fs::write(path, rendered).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+fn write_discovery_cert(
+    value: &serde_json::Value,
+    source: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let source_text = fs::read_to_string(source).map_err(|error| format!("{source}: {error}"))?;
+    let source_hash = format!("{:016x}", fnv1a64(source_text.as_bytes()));
+    let mut cert = serde_json::json!({
+        "version": 1,
+        "kind": "discovery",
+        "source": source,
+        "source_hash": source_hash,
+        "status": value.get("status").cloned().unwrap_or(serde_json::json!("unknown")),
+        "question": value.get("question").cloned().unwrap_or(serde_json::json!("")),
+        "rows": value.get("rows").cloned().unwrap_or(serde_json::json!([])),
+        "retries": value.get("retries").cloned().unwrap_or(serde_json::json!([])),
+        "absence": value.get("absence").cloned().unwrap_or(serde_json::json!([])),
+        "support_profile": value.get("support_profile").cloned().unwrap_or(serde_json::json!("english")),
+    });
+    let hash = certificate_hash(&cert);
+    cert["hash"] = serde_json::json!(format!("{hash:016x}"));
+    fs::write(
+        path,
+        serde_json::to_string(&cert).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("{}: {error}", path.display()))
+}
+
 fn certificate_hash(value: &serde_json::Value) -> u64 {
     let mut copy = value.clone();
     if let Some(object) = copy.as_object_mut() {
@@ -5844,7 +5934,6 @@ pub(crate) fn check_answer_command(args: &[String]) -> Result<ExitCode, String> 
     }
     let cert = cert.ok_or_else(|| "`check-answer` requires a certificate".to_string())?;
     let source = source.ok_or_else(|| "`check-answer` requires `--source`".to_string())?;
-    let profile = profile.ok_or_else(|| "`check-answer` requires `--profile`".to_string())?;
     let input = fs::read_to_string(&cert).map_err(|error| format!("{cert}: {error}"))?;
     let value: serde_json::Value =
         serde_json::from_str(&input).map_err(|error| format!("{cert}: {error}"))?;
@@ -5869,6 +5958,50 @@ pub(crate) fn check_answer_command(args: &[String]) -> Result<ExitCode, String> 
             "source hash mismatch: certificate {source_hash}, source {actual_source}"
         ));
     }
+    if value.get("kind").and_then(|kind| kind.as_str()) == Some("discovery") {
+        let pages = parse_pages(&text);
+        let rows = value
+            .get("rows")
+            .and_then(|rows| rows.as_array())
+            .ok_or_else(|| "certificate has no rows".to_string())?;
+        for (index, row) in rows.iter().enumerate() {
+            let page = row
+                .get("page")
+                .and_then(|page| page.as_u64())
+                .ok_or_else(|| format!("row {index}: page"))? as usize;
+            let quote = row
+                .get("quote")
+                .and_then(|quote| quote.as_str())
+                .ok_or_else(|| format!("row {index}: quote"))?;
+            if let Some(reason) = quote_reason(&pages, page, quote) {
+                return Err(format!("row {index}: {reason}: {quote}"));
+            }
+            let status = row
+                .get("support")
+                .and_then(|support| support.get("status"))
+                .and_then(|status| status.as_str())
+                .ok_or_else(|| format!("row {index}: support status"))?;
+            if !matches!(status, "supported" | "provenance" | "unknown") {
+                return Err(format!("row {index}: unknown support status `{status}`"));
+            }
+        }
+        if json {
+            println!(
+                "{}",
+                Json::object(vec![
+                    ("status", Json::string("ok")),
+                    ("kind", Json::string("discovery")),
+                    ("rows", Json::number(rows.len())),
+                    ("source_hash", Json::string(source_hash)),
+                ])
+                .render()
+            );
+        } else {
+            println!("certificate: ok ({} rows, discovery)", rows.len());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let profile = profile.ok_or_else(|| "`check-answer` requires `--profile`".to_string())?;
     let profile_dir = Path::new(&profile);
     let profile = load_profile_dir(profile_dir)?;
     let profile_text = fs::read_to_string(profile_dir.join("profile.tsv"))

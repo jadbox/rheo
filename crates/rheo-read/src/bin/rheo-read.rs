@@ -855,6 +855,7 @@ fn run() -> Result<ExitCode, String> {
         if let Some(profile) = support_profile.clone() {
             reply = reply.with_support_profile(profile);
         }
+        reply.retry_support();
         let answer = reply.to_string();
         // Only answers are cached: a refusal is cheap to recompute and would
         // go stale the moment the grammar or the hint changes.
@@ -890,6 +891,7 @@ fn run() -> Result<ExitCode, String> {
                 "answer": answer,
                 "count": reply.verdict.count(),
                 "rows": rows,
+                "retries": reply.retries,
                 "scope": reply.scope.as_ref().map(|scope| {
                     serde_json::json!({
                         "start": scope.start,

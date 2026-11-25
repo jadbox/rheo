@@ -1508,15 +1508,83 @@ fn a_lowercase_typo_is_corrected_with_a_warning() {
 
 #[test]
 fn a_soft_fact_rewrites_a_later_question() {
-    let (output, dir) = ask(
-        "soft-fact",
-        "Who is Pablo? Pablo is short for Paul.",
-        &[],
-    );
+    let (output, dir) = ask("soft-fact", "Who is Pablo? Pablo is short for Paul.", &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("soft fact: Pablo -> Paul"), "{stderr}");
     assert!(stdout.contains("Paul"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_novel_soft_assertion_answers_a_yes_no_question() {
+    let (output, dir) = ask(
+        "soft-assertion",
+        "Germany is a fun place. Is Germany a fun place?",
+        &[],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("soft fact: Germany is a fun place"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("user asserted"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_discovery_answer_certificate_checks() {
+    let (text, profile) = setup("discovery-cert");
+    let cert = text.parent().expect("parent").join("discovery.json");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who is Alia?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--answer-cert")
+        .arg(&cert)
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .output()
+        .expect("check-answer");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert_eq!(check.status.code(), Some(0), "{stderr}");
+    assert!(
+        String::from_utf8_lossy(&check.stdout).contains("discovery"),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
+    );
+
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cert).expect("cert")).expect("json");
+    value["rows"][0]["quote"] = serde_json::json!("not in the source");
+    value.as_object_mut().expect("object").remove("hash");
+    let hash =
+        rheo_reason::canonical::fnv1a64(serde_json::to_string(&value).expect("reseal").as_bytes());
+    value["hash"] = serde_json::json!(format!("{hash:016x}"));
+    fs::write(&cert, serde_json::to_string(&value).expect("json")).expect("tamper");
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .output()
+        .expect("check-answer");
+    assert_ne!(
+        check.status.code(),
+        Some(0),
+        "tampered discovery cert passed"
+    );
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }

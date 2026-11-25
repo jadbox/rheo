@@ -342,7 +342,9 @@ corrected only when exactly one same-initial one-edit source word exists; the
 repair is printed to stderr as `autocorrect: old -> new`. A soft fact such as
 `Germ is short for Germany` applies to later questions in the same CLI
 invocation or to the last user message in an OpenAI request whose history
-carries it; it is session-scoped, never persisted, and never `Observed`.
+carries it; it is session-scoped, never persisted, and never `Observed`. A
+novel assertion such as `Germany is a fun place` answers a matching yes/no as
+`user_asserted` only when the source does not already state or contradict it.
 
 Text answers open with a concise block before the ledger projection:
 
@@ -564,7 +566,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **712 tests across 137 test binaries**, all
+Every gate is measured. The suite is **723 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before
