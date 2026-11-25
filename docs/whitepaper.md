@@ -742,7 +742,10 @@ law is one interval law: two facts conflict when their states are incompatible
 overlap. A fact with a year is valid at that year; a fact without one is valid
 throughout, so `pure in 1990` against `impure in 2000` is a state change, not a
 contradiction, while the same year is one. Duplicate readings of one sentence
-(copula and projection) collapse to one pair.
+(copula and projection) collapse to one pair. A declared state also reads in
+the attributive position: `the pure field` attributes `pure` to `field` without
+a copula, but only when `pure` is declared, so a colour or a compound noun is
+never mistaken for a claim.
 
 The reader ledger is already ground atoms (`event`, `event_kind`,
 `event_role`, ...). A branch bridge parses that program, retracts one ground

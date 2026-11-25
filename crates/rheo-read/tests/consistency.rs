@@ -169,6 +169,29 @@ fn same_year_complementary_antonyms_conflict() {
     assert!(logical.contains("no: 1 inconsistency"), "{logical}");
 }
 
+#[test]
+fn an_attributive_state_feeds_the_weed() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let states = "pure\tpure\timpure\tcomplementary\n";
+    let text = "The pure field abides.\nThe field is impure.\n";
+    let logical = reply_with_states(text, "is this document logical?", states).expect("logical");
+    assert!(logical.contains("no: 1 inconsistency"), "{logical}");
+}
+
+#[test]
+fn undeclared_adjectives_are_not_states() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = "The red car is fast.\n";
+    let logical = reply(text, "is this document logical?").expect("logical");
+    assert!(logical.contains("in 1 attested claims"), "{logical}");
+}
+
 fn reply(text: &str, question: &str) -> Result<String, String> {
     let wordnet = WordNet::load_cached(
         &wordnet_dir().expect("wordnet"),

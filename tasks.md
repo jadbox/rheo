@@ -381,11 +381,17 @@ order, each with a falsifier and a stop condition.
       2000` flagged). The contradiction law is now one interval law for both
       negation and complementary antonyms: conflict only over overlapping
       intervals. Disjoint years are a state change; the same year conflicts.
-- [ ] 10.3 Attributive extraction (`the completely pure field`). 10.1 and 10.2
-      show the bottleneck is extraction, not canonicalization: subjects carry
-      `which`, and attributive adjectives are never read. If this lever also
-      fails to collapse real paraphrase, record prose compression as out of
-      reach and stop.
+- [x] 10.3 Attributive extraction: a declared state reads in the attributive
+      position (`the pure field` → `field` is `pure`), but only when declared,
+      so `red car` is not a claim. Tested: attributive `pure` feeds the weed
+      against a copular `impure`.
+- [x] Stop condition reached. On the Longchen section the count moves 86 → 88:
+      attributive extraction adds coverage, not compression. Subject
+      canonicalization (10.1) and attributive reading (10.3) together do not
+      collapse real paraphrase, which is cross-structure and noisy. **Prose
+      compression is out of reach for this project**; Rheo's prose value is the
+      numeric check and the interval-law weed, both measured. Further work is
+      translator-side, not extraction-side.
 
 ## First experiments
 

@@ -90,6 +90,12 @@ impl States {
         Ok(states)
     }
 
+    /// Whether the adjective is a declared state. Only declared states feed the
+    /// contradiction law; every other adjective is a colour or a compound noun.
+    pub fn declares(&self, surface: &str) -> bool {
+        self.canonical.contains_key(&crate::index::normalize(surface))
+    }
+
     /// The canonical form of a surface adjective, or the surface itself when
     /// the lexicon is silent.
     pub fn canonical(&self, surface: &str) -> String {

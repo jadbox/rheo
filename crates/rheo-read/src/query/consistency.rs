@@ -224,6 +224,42 @@ fn read_sentence(
         }
     }
 
+    // An attributive state: `the pure field` attributes `pure` to `field`, but
+    // only when `pure` is a declared state. Every other adjective is a compound
+    // noun, a colour, or a quantity, not a claim, so it is ignored.
+    for (index, token) in tokens.iter().enumerate() {
+        if !wordnet.states().declares(token) {
+            continue;
+        }
+        let Some(head) = tokens.get(index + 1) else {
+            continue;
+        };
+        if crate::reader::stopword(head) || wordnet.states().declares(head) {
+            continue;
+        }
+        let subject = match roster {
+            Some(roster) => roster.canonical(head).unwrap_or_else(|| normalize(head)),
+            None => normalize(head),
+        };
+        if subject.is_empty() {
+            continue;
+        }
+        let state = wordnet.states().canonical(token);
+        reading.claims.insert((
+            subject.clone(),
+            state.clone(),
+            year.map(|year| year.to_string()).unwrap_or_default(),
+        ));
+        reading.facts.push(Fact {
+            subject,
+            state,
+            polarity: true,
+            year,
+            page,
+            sentence: sentence.to_string(),
+        });
+    }
+
     // The main verb. A relation whose verb has no declared state is still an
     // attested claim, just not one the algebra can contradict.
     let Some((index, verb)) = main_verb(&tokens, verbs) else {
