@@ -21,8 +21,8 @@ is noisy.
 ```bash
 cd experiments/optimization
 cargo test                 # exact output equivalence, both cases
-cargo run --release -- --enforce            # vec-capacity
-cargo run --release --bin entry-api -- --enforce  # entry-api
+cargo run --release --bin rheo-optimization-lab -- --enforce  # vec-capacity
+cargo run --release --bin entry-api -- --enforce             # entry-api
 ```
 
 The report is one JSON line:
