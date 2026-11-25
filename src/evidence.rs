@@ -54,11 +54,16 @@ pub trait RuleVerifier: Send + Sync {
 #[derive(Default)]
 pub struct RulePack {
     rules: BTreeMap<String, Box<dyn RuleVerifier>>,
+    schemes: BTreeSet<String>,
 }
 
 impl RulePack {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn allow_scheme(&mut self, scheme: impl Into<String>) {
+        self.schemes.insert(scheme.into());
     }
 
     pub fn add(&mut self, verifier: impl RuleVerifier + 'static) -> Result<(), String> {
@@ -94,6 +99,12 @@ impl RulePack {
                 return Err(format!("duplicate observation `{}`", observation.id));
             }
         }
+        for observation in &ledger.observations {
+            if !self.schemes.contains(&observation.scheme) {
+                return Err(format!("unknown source scheme `{}`", observation.scheme));
+            }
+        }
+        let mut cited = BTreeSet::new();
 
         for (index, step) in ledger.steps.iter().enumerate() {
             for premise in &step.premises {
@@ -110,6 +121,7 @@ impl RulePack {
                         "step {index} cites missing observation `{observation}`"
                     ));
                 }
+                cited.insert(observation.as_str());
             }
             let Some(verifier) = self.rules.get(&step.rule) else {
                 return Err(format!("unknown rule `{}`", step.rule));
@@ -117,6 +129,22 @@ impl RulePack {
             verifier
                 .verify(step, ledger)
                 .map_err(|error| format!("step {index} `{}`: {error}", step.rule))?;
+        }
+
+        if let Some(unused) = observations.iter().find(|id| !cited.contains(*id)) {
+            return Err(format!("unused observation `{unused}`"));
+        }
+
+        let mut reachable = BTreeSet::new();
+        let mut stack = vec![ledger.root];
+        while let Some(index) = stack.pop() {
+            if reachable.insert(index) {
+                stack.extend(ledger.steps[index].premises.iter().copied());
+            }
+        }
+        if let Some(unreachable) = (0..ledger.steps.len()).find(|index| !reachable.contains(index))
+        {
+            return Err(format!("step {unreachable} is unreachable from the root"));
         }
         Ok(())
     }
@@ -180,6 +208,7 @@ pub(crate) mod tests {
     #[test]
     fn a_valid_ledger_passes() {
         let mut pack = RulePack::new();
+        pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         pack.verify(&ledger()).expect("ledger");
     }
@@ -187,6 +216,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tampered_claim_fails() {
         let mut pack = RulePack::new();
+        pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();
         ledger.claim = GroundAtom::new("fact", vec!["b".to_string()]);
@@ -197,12 +227,60 @@ pub(crate) mod tests {
     fn an_unknown_rule_fails() {
         let mut ledger = ledger();
         ledger.steps[0].rule = "other".to_string();
-        assert!(RulePack::new().verify(&ledger).is_err());
+        let mut pack = RulePack::new();
+        pack.allow_scheme("test");
+        assert!(pack.verify(&ledger).is_err());
+    }
+
+    #[test]
+    fn an_unused_observation_fails() {
+        let mut pack = RulePack::new();
+        pack.allow_scheme("test");
+        pack.add(FactRule).expect("rule");
+        let mut ledger = ledger();
+        ledger.observations.push(Observation {
+            id: "extra".to_string(),
+            scheme: "test".to_string(),
+            subject: "extra".to_string(),
+            span: None,
+            digest: None,
+            tier: Tier::Observed,
+            payload: None,
+        });
+        assert!(pack.verify(&ledger).is_err());
+    }
+
+    #[test]
+    fn an_unreachable_step_fails() {
+        let mut pack = RulePack::new();
+        pack.allow_scheme("test");
+        pack.add(FactRule).expect("rule");
+        let mut ledger = ledger();
+        ledger.steps.push(Step {
+            rule: "fact".to_string(),
+            premises: Vec::new(),
+            conclusion: GroundAtom::new("fact", vec!["b".to_string()]),
+            observations: vec!["o1".to_string()],
+            payload: None,
+            tier: Tier::Inferred,
+        });
+        assert!(pack.verify(&ledger).is_err());
+    }
+
+    #[test]
+    fn an_unknown_scheme_fails() {
+        let mut pack = RulePack::new();
+        pack.allow_scheme("test");
+        pack.add(FactRule).expect("rule");
+        let mut ledger = ledger();
+        ledger.observations[0].scheme = "nonsense".to_string();
+        assert!(pack.verify(&ledger).is_err());
     }
 
     #[test]
     fn a_missing_observation_fails() {
         let mut pack = RulePack::new();
+        pack.allow_scheme("test");
         pack.add(FactRule).expect("rule");
         let mut ledger = ledger();
         ledger.observations.clear();

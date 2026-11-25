@@ -87,7 +87,7 @@ Static catalog planning is exact; code repair is observed. Keep
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 759 tests / 141
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 762 tests / 141
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

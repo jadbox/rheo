@@ -19,6 +19,9 @@ pub fn check(item: &Item, rendered: &Rendered, plan: &Plan) -> Result<Ledger, St
 
 pub fn pack() -> Result<RulePack, String> {
     let mut pack = RulePack::new();
+    pack.allow_scheme("oewn");
+    pack.allow_scheme("verbnet");
+    pack.allow_scheme("plan");
     pack.add(PlanStep)?;
     pack.add(PlanComplete)?;
     Ok(pack)

@@ -70,7 +70,7 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
         },
         Observation {
             id: "candidate".to_string(),
-            scheme: facts.source.to_string(),
+            scheme: "candidate".to_string(),
             subject: facts.action.to_string(),
             span: Some(Span::new(format!(
                 "{}:{}",
@@ -79,7 +79,7 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
             ))),
             digest: None,
             tier: Tier::Observed,
-            payload: None,
+            payload: Some(facts.source.to_string()),
         },
         Observation {
             id: "edit".to_string(),
@@ -172,6 +172,10 @@ fn build(facts: &RepairFacts<'_>) -> Ledger {
 
 fn pack() -> Result<RulePack, String> {
     let mut pack = RulePack::new();
+    pack.allow_scheme("process");
+    pack.allow_scheme("candidate");
+    pack.allow_scheme("edit");
+    pack.allow_scheme("undo");
     pack.add(Red)?;
     pack.add(Candidate)?;
     pack.add(Edit)?;
@@ -214,8 +218,11 @@ impl RuleVerifier for Candidate {
             return Err("candidate_offered needs candidate(action)".to_string());
         }
         let observation = observation(ledger, &step.observations[0])?;
-        if observation.scheme.is_empty() || observation.subject.is_empty() {
-            return Err("candidate needs a scheme and an action".to_string());
+        if observation.scheme != "candidate"
+            || observation.subject.is_empty()
+            || observation.payload.as_deref().unwrap_or("").is_empty()
+        {
+            return Err("candidate needs a source and an action".to_string());
         }
         Ok(())
     }
