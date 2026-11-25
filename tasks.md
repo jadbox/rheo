@@ -95,12 +95,20 @@ false answers, a faster gate, or lower review cost.
       runs the gate; `unattested` is `Unknown` for every repair.
 - [x] One cross-key view: `retained(case, key, value)` projects case,
       diagnostic, language, rule, relation, schema, and the derived flags into
-      a single predicate. One scan returns **275 matches in 5.0–7.8 ms**; the
+      a single predicate. One scan returns **327 matches in 5.0–7.8 ms**; the
       six targeted scans return **86 matches in 4.6–4.8 ms**. The single scan is
       correct (269/269, 0 disagreements) but costs more because it returns every
       attribute. Targeted scans stay the retrieval path; the view is the
       exhaustive projection of one case. The same falsifier now fails in all
       three views.
+- [x] The candidate trace is folded into the bank as a review-cost feature:
+      `cost(case, key, value)` for attempts, refused-before-winner, inserted
+      text, and winner, projected into `retained`. `self-retrieve.py --by-cost`
+      orders by attempts, then inserted text, then bank order.
+      `--compare` measures the effect: **6 keys, 1 reorder, identical sets**.
+      E0425 now leads with `Arc` (20 inserted) instead of `HashMap`; the untraced
+      refusal stays last. Retrieval gains a review-cost order, not a different
+      case set.
 - [x] Falsifier: deleting one `gate_passed` fact makes
       `self-cases-rhl.py --check` exit 1 with
       `actionable(...) expected proven, got unknown`.

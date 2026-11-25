@@ -20,6 +20,7 @@ pred answered_clean(case).
 pred attested(case).
 pred self_knowledge(case, value, value, value).
 pred unattested(case).
+pred cost(case, key, value).
 pred retained(case, key, value).
 
 closed gate_passed/1.
@@ -28,42 +29,82 @@ fact @src("plugin-calc-missing-hashmap-import") case_diagnostic(plugin_calc_miss
 fact @src("plugin-calc-missing-hashmap-import") case_language(plugin_calc_missing_hashmap_import, rust).
 fact @src("plugin-calc-missing-hashmap-import") repaired(plugin_calc_missing_hashmap_import).
 fact @src("plugin-calc-missing-hashmap-import") gate_passed(plugin_calc_missing_hashmap_import).
+fact @src("plugin-calc-missing-hashmap-import") cost(plugin_calc_missing_hashmap_import, attempts, n1).
+fact @src("plugin-calc-missing-hashmap-import") cost(plugin_calc_missing_hashmap_import, refused, n0).
+fact @src("plugin-calc-missing-hashmap-import") cost(plugin_calc_missing_hashmap_import, inserted, n31).
+fact @src("plugin-calc-missing-hashmap-import") cost(plugin_calc_missing_hashmap_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-btreemap-import") case_diagnostic(plugin_calc_missing_btreemap_import, e0425).
 fact @src("plugin-calc-missing-btreemap-import") case_language(plugin_calc_missing_btreemap_import, rust).
 fact @src("plugin-calc-missing-btreemap-import") repaired(plugin_calc_missing_btreemap_import).
 fact @src("plugin-calc-missing-btreemap-import") gate_passed(plugin_calc_missing_btreemap_import).
+fact @src("plugin-calc-missing-btreemap-import") cost(plugin_calc_missing_btreemap_import, attempts, n1).
+fact @src("plugin-calc-missing-btreemap-import") cost(plugin_calc_missing_btreemap_import, refused, n0).
+fact @src("plugin-calc-missing-btreemap-import") cost(plugin_calc_missing_btreemap_import, inserted, n32).
+fact @src("plugin-calc-missing-btreemap-import") cost(plugin_calc_missing_btreemap_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-vecdeque-import") case_diagnostic(plugin_calc_missing_vecdeque_import, e0425).
 fact @src("plugin-calc-missing-vecdeque-import") case_language(plugin_calc_missing_vecdeque_import, rust).
 fact @src("plugin-calc-missing-vecdeque-import") repaired(plugin_calc_missing_vecdeque_import).
 fact @src("plugin-calc-missing-vecdeque-import") gate_passed(plugin_calc_missing_vecdeque_import).
+fact @src("plugin-calc-missing-vecdeque-import") cost(plugin_calc_missing_vecdeque_import, attempts, n1).
+fact @src("plugin-calc-missing-vecdeque-import") cost(plugin_calc_missing_vecdeque_import, refused, n0).
+fact @src("plugin-calc-missing-vecdeque-import") cost(plugin_calc_missing_vecdeque_import, inserted, n32).
+fact @src("plugin-calc-missing-vecdeque-import") cost(plugin_calc_missing_vecdeque_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-hashset-import") case_diagnostic(plugin_calc_missing_hashset_import, e0425).
 fact @src("plugin-calc-missing-hashset-import") case_language(plugin_calc_missing_hashset_import, rust).
 fact @src("plugin-calc-missing-hashset-import") repaired(plugin_calc_missing_hashset_import).
 fact @src("plugin-calc-missing-hashset-import") gate_passed(plugin_calc_missing_hashset_import).
+fact @src("plugin-calc-missing-hashset-import") cost(plugin_calc_missing_hashset_import, attempts, n1).
+fact @src("plugin-calc-missing-hashset-import") cost(plugin_calc_missing_hashset_import, refused, n0).
+fact @src("plugin-calc-missing-hashset-import") cost(plugin_calc_missing_hashset_import, inserted, n31).
+fact @src("plugin-calc-missing-hashset-import") cost(plugin_calc_missing_hashset_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-btreeset-import") case_diagnostic(plugin_calc_missing_btreeset_import, e0425).
 fact @src("plugin-calc-missing-btreeset-import") case_language(plugin_calc_missing_btreeset_import, rust).
 fact @src("plugin-calc-missing-btreeset-import") repaired(plugin_calc_missing_btreeset_import).
 fact @src("plugin-calc-missing-btreeset-import") gate_passed(plugin_calc_missing_btreeset_import).
+fact @src("plugin-calc-missing-btreeset-import") cost(plugin_calc_missing_btreeset_import, attempts, n1).
+fact @src("plugin-calc-missing-btreeset-import") cost(plugin_calc_missing_btreeset_import, refused, n0).
+fact @src("plugin-calc-missing-btreeset-import") cost(plugin_calc_missing_btreeset_import, inserted, n32).
+fact @src("plugin-calc-missing-btreeset-import") cost(plugin_calc_missing_btreeset_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-linkedlist-import") case_diagnostic(plugin_calc_missing_linkedlist_import, e0425).
 fact @src("plugin-calc-missing-linkedlist-import") case_language(plugin_calc_missing_linkedlist_import, rust).
 fact @src("plugin-calc-missing-linkedlist-import") repaired(plugin_calc_missing_linkedlist_import).
 fact @src("plugin-calc-missing-linkedlist-import") gate_passed(plugin_calc_missing_linkedlist_import).
+fact @src("plugin-calc-missing-linkedlist-import") cost(plugin_calc_missing_linkedlist_import, attempts, n1).
+fact @src("plugin-calc-missing-linkedlist-import") cost(plugin_calc_missing_linkedlist_import, refused, n0).
+fact @src("plugin-calc-missing-linkedlist-import") cost(plugin_calc_missing_linkedlist_import, inserted, n34).
+fact @src("plugin-calc-missing-linkedlist-import") cost(plugin_calc_missing_linkedlist_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-binaryheap-import") case_diagnostic(plugin_calc_missing_binaryheap_import, e0425).
 fact @src("plugin-calc-missing-binaryheap-import") case_language(plugin_calc_missing_binaryheap_import, rust).
 fact @src("plugin-calc-missing-binaryheap-import") repaired(plugin_calc_missing_binaryheap_import).
 fact @src("plugin-calc-missing-binaryheap-import") gate_passed(plugin_calc_missing_binaryheap_import).
+fact @src("plugin-calc-missing-binaryheap-import") cost(plugin_calc_missing_binaryheap_import, attempts, n1).
+fact @src("plugin-calc-missing-binaryheap-import") cost(plugin_calc_missing_binaryheap_import, refused, n0).
+fact @src("plugin-calc-missing-binaryheap-import") cost(plugin_calc_missing_binaryheap_import, inserted, n34).
+fact @src("plugin-calc-missing-binaryheap-import") cost(plugin_calc_missing_binaryheap_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-arc-import") case_diagnostic(plugin_calc_missing_arc_import, e0425).
 fact @src("plugin-calc-missing-arc-import") case_language(plugin_calc_missing_arc_import, rust).
 fact @src("plugin-calc-missing-arc-import") repaired(plugin_calc_missing_arc_import).
 fact @src("plugin-calc-missing-arc-import") gate_passed(plugin_calc_missing_arc_import).
+fact @src("plugin-calc-missing-arc-import") cost(plugin_calc_missing_arc_import, attempts, n1).
+fact @src("plugin-calc-missing-arc-import") cost(plugin_calc_missing_arc_import, refused, n0).
+fact @src("plugin-calc-missing-arc-import") cost(plugin_calc_missing_arc_import, inserted, n20).
+fact @src("plugin-calc-missing-arc-import") cost(plugin_calc_missing_arc_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-mutex-import") case_diagnostic(plugin_calc_missing_mutex_import, e0425).
 fact @src("plugin-calc-missing-mutex-import") case_language(plugin_calc_missing_mutex_import, rust).
 fact @src("plugin-calc-missing-mutex-import") repaired(plugin_calc_missing_mutex_import).
 fact @src("plugin-calc-missing-mutex-import") gate_passed(plugin_calc_missing_mutex_import).
+fact @src("plugin-calc-missing-mutex-import") cost(plugin_calc_missing_mutex_import, attempts, n1).
+fact @src("plugin-calc-missing-mutex-import") cost(plugin_calc_missing_mutex_import, refused, n0).
+fact @src("plugin-calc-missing-mutex-import") cost(plugin_calc_missing_mutex_import, inserted, n22).
+fact @src("plugin-calc-missing-mutex-import") cost(plugin_calc_missing_mutex_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-path-import") case_diagnostic(plugin_calc_missing_path_import, e0425).
 fact @src("plugin-calc-missing-path-import") case_language(plugin_calc_missing_path_import, rust).
 fact @src("plugin-calc-missing-path-import") repaired(plugin_calc_missing_path_import).
 fact @src("plugin-calc-missing-path-import") gate_passed(plugin_calc_missing_path_import).
+fact @src("plugin-calc-missing-path-import") cost(plugin_calc_missing_path_import, attempts, n1).
+fact @src("plugin-calc-missing-path-import") cost(plugin_calc_missing_path_import, refused, n0).
+fact @src("plugin-calc-missing-path-import") cost(plugin_calc_missing_path_import, inserted, n21).
+fact @src("plugin-calc-missing-path-import") cost(plugin_calc_missing_path_import, winner, compiler_suggestion).
 fact @src("plugin-calc-missing-function") case_diagnostic(plugin_calc_missing_function, e0425).
 fact @src("plugin-calc-missing-function") case_language(plugin_calc_missing_function, rust).
 fact @src("plugin-calc-missing-function") refused(plugin_calc_missing_function).
@@ -71,14 +112,26 @@ fact @src("plugin-calc-private-parse") case_diagnostic(plugin_calc_private_parse
 fact @src("plugin-calc-private-parse") case_language(plugin_calc_private_parse, rust).
 fact @src("plugin-calc-private-parse") repaired(plugin_calc_private_parse).
 fact @src("plugin-calc-private-parse") gate_passed(plugin_calc_private_parse).
+fact @src("plugin-calc-private-parse") cost(plugin_calc_private_parse, attempts, n5).
+fact @src("plugin-calc-private-parse") cost(plugin_calc_private_parse, refused, n4).
+fact @src("plugin-calc-private-parse") cost(plugin_calc_private_parse, inserted, n4).
+fact @src("plugin-calc-private-parse") cost(plugin_calc_private_parse, winner, lsp_public_visibility).
 fact @src("plugin-calc-borrowed-question") case_diagnostic(plugin_calc_borrowed_question, e0308).
 fact @src("plugin-calc-borrowed-question") case_language(plugin_calc_borrowed_question, rust).
 fact @src("plugin-calc-borrowed-question") repaired(plugin_calc_borrowed_question).
 fact @src("plugin-calc-borrowed-question") gate_passed(plugin_calc_borrowed_question).
+fact @src("plugin-calc-borrowed-question") cost(plugin_calc_borrowed_question, attempts, n1).
+fact @src("plugin-calc-borrowed-question") cost(plugin_calc_borrowed_question, refused, n0).
+fact @src("plugin-calc-borrowed-question") cost(plugin_calc_borrowed_question, inserted, n0).
+fact @src("plugin-calc-borrowed-question") cost(plugin_calc_borrowed_question, winner, lsp_code_action).
 fact @src("rheo-read-extra-argument") case_diagnostic(rheo_read_extra_argument, e0061).
 fact @src("rheo-read-extra-argument") case_language(rheo_read_extra_argument, rust).
 fact @src("rheo-read-extra-argument") repaired(rheo_read_extra_argument).
 fact @src("rheo-read-extra-argument") gate_passed(rheo_read_extra_argument).
+fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, attempts, n1).
+fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, refused, n0).
+fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, inserted, n0).
+fact @src("rheo-read-extra-argument") cost(rheo_read_extra_argument, winner, compiler_suggestion).
 fact @src("contract-distinction") answered(contract_distinction).
 fact @src("contract-distinction") clean(contract_distinction).
 fact @src("contract-distinction") fully_supported(contract_distinction).
@@ -187,6 +240,7 @@ rule @src("bank") answered_clean(?c) :- answered(?c), clean(?c).
 rule @src("bank") attested(?c) :- answered(?c), clean(?c), fully_supported(?c).
 rule @src("bank") self_knowledge(?c, ?r, ?rel, ?s) :- defined(?c, ?r, ?rel, ?s), answered(?c), clean(?c).
 rule @src("bank") unattested(?c) :- repaired(?c), !gate_passed(?c).
+rule @src("bank") retained(?c, ?k, ?v) :- cost(?c, ?k, ?v).
 rule @src("bank") retained(?c, diagnostic, ?d) :- case_diagnostic(?c, ?d).
 rule @src("bank") retained(?c, language, ?l) :- case_language(?c, ?l).
 rule @src("bank") retained(?c, repaired, yes) :- repaired(?c).

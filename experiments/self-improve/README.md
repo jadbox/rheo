@@ -153,7 +153,7 @@ with a proof over `@src`-tagged observations; the scan reports each binding.
 
 A single cross-key view also exists: `retained(case, key, value)` covers case,
 diagnostic, language, rule, relation, schema, and the derived flags. One scan
-returns **275 matches in 5.0–7.8 ms**, against **86 matches in 4.6–4.8 ms** for
+returns **327 matches in 5.0–7.8 ms**, against **86 matches in 4.6–4.8 ms** for
 the six targeted scans. It is correct but not cheaper: it returns every
 attribute. Use targeted scans for retrieval, the view for a full case dump. Legal rules enforce the guardrails:
 `actionable` needs a passed gate, `attested` needs an answered, clean, fully
@@ -179,6 +179,18 @@ plugin-calc-borrowed-question
   1 CHOSEN  fallback=0 inserted=0  LSP code action | try removing the method call
 ```
 
+The trace is folded back into the bank as review cost: `cost(case, key, value)`
+holds attempts, refusals before the winner, inserted text, and the winner, and
+a rule projects it into `retained`. Retrieval can order by it:
+
+```bash
+python3 scripts/self-retrieve.py --diagnostic E0425 --by-cost
+python3 scripts/self-retrieve.py --compare
+# 6 keys, 1 reorder under review cost
+```
+
+The E0425 group keeps the same eleven cases but now leads with `Arc` (20
+inserted) instead of `HashMap`; rows without a trace keep their bank order.
 Both structural scripts and the import script pass `--trace` and keep the rows
 under `candidates` in their JSONL. Human review minutes are not measured here;
 they need a person.

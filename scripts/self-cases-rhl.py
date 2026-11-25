@@ -46,6 +46,21 @@ def load(path: pathlib.Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+def review_cost(row: dict) -> dict | None:
+    """The trace a repair left: attempts, refusals before the winner, and the
+    winner's inserted text. `None` when the case has no trace."""
+    trace = row.get("candidates") or []
+    if not trace:
+        return None
+    chosen = next((item for item in trace if item.get("chosen")), None)
+    return {
+        "attempts": len(trace),
+        "refused": trace.index(chosen) if chosen else len(trace),
+        "inserted": chosen["inserted"] if chosen else 0,
+        "winner": ident(chosen["source"]) if chosen else "none",
+    }
+
+
 def project() -> tuple[str, dict[str, set[str]], set[str]]:
     """Return the program text, the atoms per predicate, and the one-scan set."""
     facts: list[str] = []
@@ -80,6 +95,15 @@ def project() -> tuple[str, dict[str, set[str]], set[str]]:
             retained.add(f"retained({case},unattested,yes)")
         if not row["fixed"]:
             facts.append(f'fact @src("{span}") refused({case}).')
+        cost = review_cost(row)
+        if cost:
+            for key in ("attempts", "refused", "inserted", "winner"):
+                value = cost[key]
+                literal = f"n{value}" if isinstance(value, int) else value
+                facts.append(
+                    f'fact @src("{span}") cost({case}, {key}, {literal}).'
+                )
+                retained.add(f"retained({case},{key},{literal})")
 
     for row in load(LANGUAGE):
         case = ident(row["case"])
@@ -137,6 +161,7 @@ pred answered_clean(case).
 pred attested(case).
 pred self_knowledge(case, value, value, value).
 pred unattested(case).
+pred cost(case, key, value).
 pred retained(case, key, value).
 
 closed gate_passed/1.
@@ -149,6 +174,7 @@ rule @src("bank") answered_clean(?c) :- answered(?c), clean(?c).
 rule @src("bank") attested(?c) :- answered(?c), clean(?c), fully_supported(?c).
 rule @src("bank") self_knowledge(?c, ?r, ?rel, ?s) :- defined(?c, ?r, ?rel, ?s), answered(?c), clean(?c).
 rule @src("bank") unattested(?c) :- repaired(?c), !gate_passed(?c).
+rule @src("bank") retained(?c, ?k, ?v) :- cost(?c, ?k, ?v).
 rule @src("bank") retained(?c, diagnostic, ?d) :- case_diagnostic(?c, ?d).
 rule @src("bank") retained(?c, language, ?l) :- case_language(?c, ?l).
 rule @src("bank") retained(?c, repaired, yes) :- repaired(?c).
