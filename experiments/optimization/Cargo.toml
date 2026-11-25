@@ -8,3 +8,7 @@ edition = "2021"
 [[bin]]
 name = "entry-api"
 path = "src/bin/entry_api.rs"
+
+[[bin]]
+name = "clone-removal"
+path = "src/bin/clone_removal.rs"

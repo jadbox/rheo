@@ -184,7 +184,7 @@ cost, certificate.**
       20 → 1) and `contains_key` + insert vs `entry` (hash work 3.8M → 2.8M).
       Exact equality, deterministic hard metric, p50/p95 wall time as soft
       evidence. `experiments/optimization`.
-- [ ] Rust optimization suite: the remaining eight cases with tests and
+- [ ] Rust optimization suite: the remaining seven cases with tests and
       Criterion; report Pareto and false optimizations.
 - [ ] Shared derivation certificate: one schema for parse, repair, and
       optimization; `check` replays steps and oracle digests without rerunning

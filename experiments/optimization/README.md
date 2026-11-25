@@ -12,6 +12,8 @@ general optimizer.
   `with_capacity` allocates once.
 - `entry-api`: `contains_key` then `insert` hashes twice per miss;
   `entry().or_insert` hashes once. Measured 3.8M → 2.8M hash calls for 1M items.
+- `clone-removal`: a clone for a read-only sum becomes a borrow. Clone count
+  1 → 0; p50 drops to about a quarter on the same payload.
 
 Wall time is printed and tracked, but it is soft because a single machine's p50
 is noisy.
@@ -23,6 +25,7 @@ cd experiments/optimization
 cargo test                 # exact output equivalence, both cases
 cargo run --release --bin rheo-optimization-lab -- --enforce  # vec-capacity
 cargo run --release --bin entry-api -- --enforce             # entry-api
+cargo run --release --bin clone-removal -- --enforce          # clone-removal
 ```
 
 The report is one JSON line:
@@ -38,8 +41,8 @@ test is separate: a fast wrong program is rejected before the benchmark.
 
 ## Case table
 
-The ten cases are in [`cases.jsonl`](./cases.jsonl). `vec-capacity` and
-`entry-api` are implemented. The rest are planned and must each supply:
+The ten cases are in [`cases.jsonl`](./cases.jsonl). `vec-capacity`,
+`entry-api`, and `clone-removal` are implemented. The rest are planned and must each supply:
 
 - a rewrite with pre/post conditions and a source span;
 - an equivalence oracle (`cargo test`, property test, MIRI for unsafe);
