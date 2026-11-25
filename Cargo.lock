@@ -606,6 +606,7 @@ version = "0.1.0"
 dependencies = [
  "plugin-api",
  "plugin-bash",
+ "plugin-lsp",
  "rheo-reason",
  "serde_json",
 ]

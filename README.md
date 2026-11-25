@@ -73,13 +73,45 @@ explicit lexicon.
 
 ```bash
 git clone https://github.com/jadbox/rheo-llm && cd rheo-llm
-scripts/fetch-training.sh          # WordNet 3.1 + VerbNet 3.3, git-ignored
+scripts/fetch-training.sh --dry-run   # list what will be downloaded
+scripts/fetch-training.sh             # WordNet, OEWN, VerbNet; git-ignored
 ./rheo-llm ask book.pdf "who was possessed?"
 ```
 
 No flags. If no profile matches the document, `ask` falls back to discovery and
 finds the lexicons from `RHEO_LEXICONS`, the working directory, or the checkout
 above the binary.
+
+### Assets for a new install
+
+`scripts/fetch-training.sh` is the setup script for the git-ignored lexical
+resources. It requires `curl`, `tar`, `unzip`, and optionally `git`. It is
+idempotent; `TRAINING_DIR=/path` overrides the default `training/`.
+
+| Resource | Used by | Source |
+|---|---|---|
+| WordNet 3.1 | translator/reader | Princeton `wn3.1.dict.tar.gz` |
+| Open English WordNet source | translator coverage | GitHub clone |
+| Open English WordNet 2025 JSON | riddle senses and glosses | `en-word.net` |
+| VerbNet 3.3 | action roles and frames | VerbNet 3.3 archive |
+
+Manual or optional downloads (registration or size):
+
+```text
+FrameNet 1.7   register at framenet.icsi.berkeley.edu -> training/lexicons/framenet
+SemLink 2.0    place under training/lexicons/semlink
+Kiwix ZIM      scripts/fetch-zim.sh; keep under /mnt/storage, not the repo
+```
+
+Tests skip when these resources are absent. The strict gate turns absence into
+a failure:
+
+```bash
+RHEO_REQUIRE_INPUTS=1 cargo test --workspace
+```
+
+Record versions, licenses, sizes, and dates in `training/manifest.toml` (local,
+git-ignored).
 
 ### Install a global `rheo`
 
@@ -569,7 +601,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **771 tests across 145 test binaries**, all
+Every gate is measured. The suite is **772 tests across 145 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

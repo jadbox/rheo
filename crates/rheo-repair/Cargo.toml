@@ -12,5 +12,6 @@ path = "src/main.rs"
 [dependencies]
 rheo-reason = { path = "../.." }
 plugin-api = { path = "../plugin-api" }
+plugin-lsp = { path = "../plugin-lsp" }
 plugin-bash = { path = "../plugin-bash" }
 serde_json = "1"

@@ -2204,7 +2204,7 @@ fn ask_fix_uses_the_multi_step_planner_when_one_action_is_not_enough() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
-    assert!(stdout.contains("multi-step compiler plan"), "{stdout}");
+    assert!(stdout.contains("multi-step repair plan"), "{stdout}");
     let source = fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
     assert!(source.contains("std::path::Path"), "{source}");
     assert!(source.contains("std::collections::HashMap"), "{source}");
@@ -2275,4 +2275,71 @@ fn ask_refuses_a_repair_request_without_a_project_root() {
         stderr.contains("repair request needs") || stdout.contains("repair request needs"),
         "{stdout}{stderr}"
     );
+}
+
+#[test]
+fn ask_fix_plans_two_lsp_imports_when_go_is_available() {
+    let Ok(server) = Command::new("gopls").arg("version").output() else {
+        eprintln!("skip: gopls not installed");
+        return;
+    };
+    if !server.status.success() {
+        eprintln!("skip: gopls not usable");
+        return;
+    }
+    let started = std::time::Instant::now();
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-fix-lsp-plan-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("fix root");
+    fs::write(
+        dir.join("go.mod"),
+        "module example.com/lspmulti\n\ngo 1.20\n",
+    )
+    .expect("go.mod");
+    fs::write(
+        dir.join("main.go"),
+        "package main\n\nfunc main() {\n\tfmt.Println(os.Getenv(\"HOME\"))\n}\n",
+    )
+    .expect("main.go");
+    let session = format!("fix-lsp-plan-{}", std::process::id());
+    let output = Command::new(binary())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().expect("path"),
+            "--repro",
+            "go build ./...",
+            "--allow-unsandboxed",
+            "--lsp",
+            "go",
+            "--session",
+            &session,
+            "Fix the missing imports",
+        ])
+        .output()
+        .expect("ask fix");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    let source = fs::read_to_string(dir.join("main.go")).expect("main.go");
+    assert!(source.contains("\"fmt\""), "{source}");
+    assert!(source.contains("\"os\""), "{source}");
+
+    let undo = Command::new(binary())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().expect("path"),
+            "--session",
+            &session,
+        ])
+        .output()
+        .expect("undo");
+    assert_eq!(undo.status.code(), Some(0));
+    let source = fs::read_to_string(dir.join("main.go")).expect("main.go");
+    assert!(!source.contains("\"fmt\""), "{source}");
+    let _ = fs::remove_dir_all(&dir);
+    eprintln!("gopls plan: {:?}", started.elapsed());
 }

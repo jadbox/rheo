@@ -169,41 +169,67 @@ fn finish_repair(
 }
 
 fn try_planner(root: &Path, request: &Request, session: &str) -> Result<Option<ExitCode>, String> {
-    let Some(profile) = crate::project::discover(root) else {
+    let mode = request.lsp.as_deref().unwrap_or("auto");
+    if mode == "none" {
         return Ok(None);
+    }
+    let project = crate::project::discover(root);
+
+    let compiler = project
+        .filter(|profile| profile.name == "cargo")
+        .and_then(|profile| profile.check.zip(profile.diagnostics))
+        .filter(|_| !matches!(mode, "go" | "typescript"))
+        .filter(|_| request.repro.contains("cargo"));
+
+    let (search_repro, suite, provider): (
+        String,
+        Option<String>,
+        Box<dyn rheo_repair::provider::Provider>,
+    ) = if let Some((check, diagnostics)) = compiler {
+        let suite = if request.repro.trim() == check {
+            None
+        } else {
+            Some(request.repro.clone())
+        };
+        (
+            check.to_string(),
+            suite,
+            Box::new(rheo_repair::provider::CompilerProvider {
+                command: diagnostics.to_string(),
+                sandbox: request.sandbox,
+            }),
+        )
+    } else {
+        let lsp_profile = match mode {
+            "go" => plugin_lsp::GO,
+            "typescript" => plugin_lsp::TYPESCRIPT,
+            "rust" => plugin_lsp::RUST,
+            _ => plugin_lsp::detect(root),
+        };
+        if project.is_some_and(|profile| profile.name == "make") {
+            return Ok(None);
+        }
+        if project.is_some_and(|profile| profile.name == "cargo") && lsp_profile.name != "rust" {
+            return Ok(None);
+        }
+        if project.is_some_and(|profile| profile.name == "node") && lsp_profile.name != "typescript"
+        {
+            return Ok(None);
+        }
+        (
+            request.repro.clone(),
+            None,
+            Box::new(rheo_repair::provider::LspProvider::new(root, lsp_profile)?),
+        )
     };
-    let (Some(check), Some(diagnostics)) = (profile.check, profile.diagnostics) else {
-        return Ok(None);
-    };
-    if profile.name != "cargo" {
-        return Ok(None);
-    }
-    if request
-        .lsp
-        .as_deref()
-        .is_some_and(|mode| matches!(mode, "none" | "go" | "typescript"))
-    {
-        return Ok(None);
-    }
-    if !request.repro.contains("cargo") {
-        return Ok(None);
-    }
+
     let plan_id = crate::undo::plan_id();
     let mut backup = crate::undo::Backup::capture_tree(root, session, &plan_id)?;
-    let suite = if request.repro.trim() == check {
-        None
-    } else {
-        Some(request.repro.as_str())
-    };
-    let provider = rheo_repair::provider::CompilerProvider {
-        command: diagnostics.to_string(),
-        sandbox: request.sandbox,
-    };
     let planner_request = rheo_repair::planner::Request {
         root,
-        repro: check,
-        suite,
-        provider: &provider,
+        repro: &search_repro,
+        suite: suite.as_deref(),
+        provider: provider.as_ref(),
         sandbox: request.sandbox,
         max_depth: 6,
     };
@@ -244,7 +270,7 @@ fn print_plan_success(
                 ("plan_id", Json::string(plan_id)),
                 ("session", Json::string(session)),
                 ("repro", Json::string(&request.repro)),
-                ("source", Json::string("multi-step compiler plan")),
+                ("source", Json::string("multi-step repair plan")),
                 (
                     "steps",
                     Json::array(
@@ -265,7 +291,7 @@ fn print_plan_success(
         );
     } else {
         println!("repro: {} (failed before)", request.repro);
-        println!("source: multi-step compiler plan");
+        println!("source: multi-step repair plan");
         for (index, step) in plan.steps.iter().enumerate() {
             println!(
                 "  {}. {}  [{}:{}]",

@@ -105,10 +105,12 @@ Static catalog planning is exact; code repair is observed. Keep
 - [x] One intent parser: `ask` only classifies; `fix` owns repair flags,
       root/prompt extraction, and reproduction discovery. The duplicate flag
       parser in `maybe_fix` is gone.
-- [x] Provider interface and compiler/static adapters; the planner consumes
-      `Provider`, not `cargo` directly.
-- [ ] LSP/SARIF/attested provider adapters; single-step still owns those
-      sources.
+- [x] Provider interface; the planner consumes `Provider`, not `cargo`
+      directly.
+- [x] Compiler and LSP adapters. A Go project with two missing imports is
+      composed through gopls; suite/repro green, undo restores.
+- [ ] SARIF/attested provider adapters. Their evidence is static, so single-step
+      still owns them; the planner has no stateful re-query for those sources.
 - [x] Project profiles: one Cargo/Go/Node/Make table supplies repro, check,
       and diagnostics; `ask` and the planner fallback use it.
 - [x] Tests: question vs imperative, undo after a multi-step plan, tampered
@@ -122,7 +124,7 @@ Static catalog planning is exact; code repair is observed. Keep
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 771 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 772 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p rheo-riddle -p rheo-cli --all-targets` — clean.
 - [x] Results unchanged: dev 30/30, holdout 29/30, paraphrases 30/30

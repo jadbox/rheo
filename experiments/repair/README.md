@@ -58,8 +58,10 @@ so single-step cases pay no planner cost.
 
 ## Boundary
 
-- Compiler suggestions only. LSP actions use the same `RepairAction` shape but
-  are not part of the fallback yet.
+- Compiler suggestions and LSP code actions. A Go project with two missing
+  imports composes through gopls; that test is about 3.7 s warm.
+- SARIF and the attested Go repair are single-step sources; their evidence is
+  static, so they are not planner providers yet.
 - The planner uses `cargo check` for search and the caller's repro as the suite.
 - Ten cases are a measured gate, not broad coverage.
 - `predicted_effect` is recorded but never trusted.
