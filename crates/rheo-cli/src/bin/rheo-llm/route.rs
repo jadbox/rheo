@@ -62,6 +62,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--document",
     "--test",
     "--roster",
+    "--states",
     "--what-if",
 ];
 

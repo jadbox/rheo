@@ -73,6 +73,7 @@ fn run() -> Result<ExitCode, String> {
     let mut patterns_mode = false;
     let mut review_mode = false;
     let mut roster = None;
+    let mut states = None;
     let mut decisions = None;
     let mut verbs_file = None;
     let mut scenes = None;
@@ -330,6 +331,14 @@ fn run() -> Result<ExitCode, String> {
                 roster = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--roster` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--states" => {
+                states = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--states` requires a TSV".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -663,7 +672,13 @@ fn run() -> Result<ExitCode, String> {
             Some(path) => Some(index::Roster::load(Path::new(&path))?),
             None => None,
         };
-        let wordnet = WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?;
+        let wordnet = match &states {
+            Some(path) => {
+                WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?
+                    .with_states(rheo_read::states::States::load(Path::new(path))?)
+            }
+            None => WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?,
+        };
         let ledger_dir = cache_dir.join(format!(
             "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
         ));
@@ -1671,8 +1686,8 @@ fn print_help() {
          or:    rheo-read --graph --text <file.txt> --out <dir> [--roster <characters.tsv>] \
          --wordnet <dir>\n\
          or:    rheo-read --ask --text <file.txt> --question \"<q>\" \
-         [--roster <characters.tsv>] --wordnet <dir> [--cache <dir>] \
-         [--support-profile <file|none>] [--json] [--explain] [--why]\n\
+         [--roster <characters.tsv>] [--states <states.tsv>] --wordnet <dir> \
+         [--cache <dir>] [--support-profile <file|none>] [--json] [--explain] [--why]\n\
          or:    rheo-read --ask --scope <dir|glob> --any|--all \
          --question \"<q>\" --wordnet <dir> [--scope-text <file> ...] \
          [--cache <dir>] [--cert <scope.json>] [--json] [--why]\n\

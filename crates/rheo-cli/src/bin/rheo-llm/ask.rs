@@ -60,6 +60,7 @@ struct Options {
     any: bool,
     all: bool,
     roster: Option<String>,
+    states: Option<String>,
     scope_tag: Option<String>,
     retract: Option<String>,
     query_atom: Option<String>,
@@ -1789,6 +1790,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut any = false;
     let mut all = false;
     let mut roster: Option<String> = None;
+    let mut states: Option<String> = None;
     let mut scope_tag: Option<String> = None;
     let mut retract: Option<String> = None;
     let mut query_atom: Option<String> = None;
@@ -2002,6 +2004,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 );
                 index += 2;
             }
+            "--states" => {
+                states = Some(
+                    rest.get(index + 1)
+                        .ok_or_else(|| "`--states` requires a TSV".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             "--any" => {
                 any = true;
                 index += 1;
@@ -2187,6 +2197,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         any,
         all,
         roster,
+        states,
         scope_tag,
         retract,
         query_atom,
@@ -2283,6 +2294,9 @@ fn ask_scope_tag(options: &Options) -> Result<u8, String> {
     });
     if let Some(roster) = &options.roster {
         command.arg("--roster").arg(roster);
+    }
+    if let Some(states) = &options.states {
+        command.arg("--states").arg(states);
     }
     if options.json {
         command.arg("--json");
@@ -3166,6 +3180,10 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--roster".to_string());
         args.push(roster.clone());
     }
+    if let Some(states) = &options.states {
+        args.push("--states".to_string());
+        args.push(states.clone());
+    }
     if options.suggest {
         args.push("--suggest".to_string());
         if let Some(limit) = options.limit {
@@ -3185,6 +3203,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--wordnet",
     "--verbnet",
     "--roster",
+    "--states",
     "--lexicon",
     "--chapter",
     "--section",

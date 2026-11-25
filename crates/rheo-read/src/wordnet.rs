@@ -25,6 +25,9 @@ pub struct WordNet {
     pub noun_synsets: usize,
     pub verb_synsets: usize,
     pub lemma_count: usize,
+    /// Canonical states and complementary antonyms, applied per invocation.
+    /// Not part of the cached artifact: it is a profile, not WordNet data.
+    states: crate::states::States,
 }
 
 fn check_dir(dir: &Path) -> Result<(), String> {
@@ -270,6 +273,7 @@ impl WordNet {
             noun_synsets,
             verb_synsets,
             lemma_count,
+            states: crate::states::States::default(),
         })
     }
 
@@ -403,6 +407,7 @@ impl WordNet {
             antonyms,
             noun_synsets,
             verb_synsets,
+            states: crate::states::States::default(),
         })
     }
 
@@ -661,6 +666,7 @@ impl WordNet {
             antonyms,
             noun_synsets,
             verb_synsets,
+            states: crate::states::States::default(),
         })
     }
 
@@ -757,6 +763,7 @@ impl WordNet {
             antonyms,
             noun_synsets,
             verb_synsets,
+            states: crate::states::States::default(),
         })
     }
 
@@ -776,6 +783,18 @@ impl WordNet {
 
     pub fn antonym_of(&self, word: &str) -> Option<&BTreeSet<String>> {
         self.antonyms.get(&word.to_lowercase())
+    }
+
+    /// The canonical-states overlay applied this invocation.
+    pub fn states(&self) -> &crate::states::States {
+        &self.states
+    }
+
+    /// Set the canonical-states overlay. Returns the lexicon, so a caller
+    /// loads WordNet and applies the profile in one chain.
+    pub fn with_states(mut self, states: crate::states::States) -> Self {
+        self.states = states;
+        self
     }
 
     pub fn is_antonym(&self, a: &str, b: &str) -> bool {

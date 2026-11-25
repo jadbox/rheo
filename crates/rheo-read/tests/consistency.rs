@@ -27,6 +27,66 @@ fn wordnet_dir() -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
+fn reply_with_states(text: &str, question: &str, states: &str) -> Result<String, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!(
+        "rheo-consistency-states-{}-{}.tsv",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::write(&path, states).expect("states");
+    let wordnet = WordNet::load_cached(
+        &wordnet_dir().expect("wordnet"),
+        Some(&rheo_read::wordnet::shared_cache_dir()),
+    )
+    .expect("wordnet")
+    .with_states(rheo_read::states::States::load(&path).expect("states"));
+    let index = index::build(text, None);
+    let graph = graph::build(text, &index, &wordnet);
+    let reply = query::reply_with_text(question, &index, &graph, &wordnet, None, Some(text))?;
+    let _ = std::fs::remove_file(&path);
+    Ok(reply.to_string())
+}
+
+#[test]
+fn complementary_antonyms_conflict_without_a_not() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let states = "pure\tpure\timpure\tcomplementary\n";
+    let text = "The ground is pure.\nThe ground is impure.\n";
+    let logical = reply_with_states(text, "is this document logical?", states).expect("logical");
+    assert!(logical.contains("no: 1 inconsistency"), "{logical}");
+    assert!(logical.contains("impure"), "{logical}");
+}
+
+#[test]
+fn contrary_antonyms_are_a_state_change_not_a_contradiction() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let states = "open\topen\tclosed\tcontrary\n";
+    let logical =
+        reply_with_states(STATE_CHANGE, "is this document logical?", states).expect("logical");
+    assert!(logical.contains("yes: no explicit contradiction"), "{logical}");
+}
+
+#[test]
+fn canonical_synonyms_collapse_to_one_claim() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let states = "pristine\tpure\t\t\nunstained\tpure\t\t\n";
+    let text = "The ground is pure.\nThe ground is pristine.\nThe ground is unstained.\n";
+    let logical = reply_with_states(text, "is this document logical?", states).expect("logical");
+    assert!(logical.contains("yes: no explicit contradiction in 1"), "{logical}");
+}
+
 fn reply(text: &str, question: &str) -> Result<String, String> {
     let wordnet = WordNet::load_cached(
         &wordnet_dir().expect("wordnet"),

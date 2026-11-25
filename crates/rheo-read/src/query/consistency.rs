@@ -199,14 +199,15 @@ fn read_sentence(
         if !subject.is_empty()
             && let Some(state) = object.split_whitespace().next()
         {
+            let state = wordnet.states().canonical(state);
             reading.claims.insert((
                 subject.clone(),
-                state.to_string(),
+                state.clone(),
                 year.map(|year| year.to_string()).unwrap_or_default(),
             ));
             reading.facts.push(Fact {
                 subject,
-                state: state.to_string(),
+                state,
                 polarity: !negative,
                 year,
                 page,
@@ -354,7 +355,7 @@ fn analyze(
     relations: &[Relation],
     wordnet: &WordNet,
 ) -> (Vec<Inconsistency>, Vec<TemporalConflict>, Vec<Contrast>) {
-    let pairs = polarity_pairs(facts);
+    let pairs = polarity_pairs(facts, wordnet);
     let temporal = requirement_conflicts(facts, events, wordnet);
     let contrasts = narrative_contrasts(relations);
     (pairs, temporal, contrasts)
@@ -363,10 +364,17 @@ fn analyze(
 type Citation = (usize, String);
 type PolarityMap = BTreeMap<(String, String), (Option<Citation>, Option<Citation>)>;
 
-/// A subject cannot be in a state and its negation.
-fn polarity_pairs(facts: &[Fact]) -> Vec<Inconsistency> {
+/// A subject cannot be in a state and its negation, nor in two complementary
+/// antonymous states. Negation is the explicit `not`; complementary antonymy is
+/// declared in the states lexicon, so `pure`/`impure` conflict but `open`/
+/// `closed` (contrary) is a state change, not a contradiction.
+fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
     let mut polarity: PolarityMap = BTreeMap::new();
+    let mut affirmative: Vec<(&String, &String, usize, &String)> = Vec::new();
     for fact in facts {
+        if fact.polarity {
+            affirmative.push((&fact.subject, &fact.state, fact.page, &fact.sentence));
+        }
         let entry = polarity
             .entry((fact.subject.clone(), fact.state.clone()))
             .or_default();
@@ -388,6 +396,23 @@ fn polarity_pairs(facts: &[Fact]) -> Vec<Inconsistency> {
                 positive: evidence(*page, sentence),
                 negative: evidence(*negative_page, negative_sentence),
             });
+        }
+    }
+    // Two affirmative states of one subject that are complementary antonyms
+    // conflict; contrary antonyms do not.
+    affirmative.sort();
+    for left in 0..affirmative.len() {
+        for right in left + 1..affirmative.len() {
+            let (subject, state, page, sentence) = affirmative[left];
+            let (other_subject, other_state, other_page, other_sentence) = affirmative[right];
+            if subject == other_subject
+                && wordnet.states().complementary(state, other_state)
+            {
+                pairs.push(Inconsistency {
+                    positive: evidence(page, sentence),
+                    negative: evidence(other_page, other_sentence),
+                });
+            }
         }
     }
     pairs

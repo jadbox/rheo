@@ -1,0 +1,165 @@
+//! Canonical states and complementary antonyms, declared, never inferred.
+//!
+//! The reader's contradiction law needs to know which adjectives a subject can
+//! hold at once. WordNet's `!` pointer conflates complementary antonyms
+//! (`alive`/`dead`, `pure`/`impure`, which cannot both hold) with contrary ones
+//! (`open`/`closed`, `hot`/`cold`, which succeed each other), so it cannot be
+//! used for that. This lexicon states it, one line per adjective:
+//!
+//! ```text
+//! surface \t canonical \t antonym \t kind
+//! pure     \t pure       \t impure   \t complementary
+//! pristine \t pure       \t          \t
+//! open     \t open       \t closed   \t contrary
+//! ```
+//!
+//! `kind` is `complementary` (cannot both hold) or `contrary` (can change);
+//! anything else is refused, so a typo cannot silently disable a weed. An empty
+//! lexicon is a no-op and therefore sound.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone, Default)]
+pub struct States {
+    /// Normalized surface form → canonical state.
+    canonical: BTreeMap<String, String>,
+    /// Canonical state → its complementary antonym, symmetric.
+    complementary: BTreeMap<String, String>,
+    /// Lines accepted, for the caller to report.
+    loaded: usize,
+}
+
+impl States {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let input = fs::read_to_string(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut states = States::default();
+        for (index, raw) in input.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.len() < 2 {
+                return Err(format!(
+                    "{}:{}: expected surface, canonical",
+                    path.display(),
+                    index + 1
+                ));
+            }
+            let surface = crate::index::normalize(fields[0].trim());
+            let canonical = crate::index::normalize(fields[1].trim());
+            if surface.is_empty() || canonical.is_empty() {
+                return Err(format!(
+                    "{}:{}: empty surface or canonical",
+                    path.display(),
+                    index + 1
+                ));
+            }
+            states.canonical.insert(surface, canonical.clone());
+            let antonym = fields.get(2).map(|field| crate::index::normalize(field.trim()));
+            let kind = fields.get(3).map(|field| field.trim()).unwrap_or("");
+            match kind {
+                "" => {}
+                "complementary" => {
+                    let Some(antonym) = antonym.filter(|value| !value.is_empty()) else {
+                        return Err(format!(
+                            "{}:{}: `complementary` needs an antonym",
+                            path.display(),
+                            index + 1
+                        ));
+                    };
+                    states
+                        .complementary
+                        .insert(canonical.clone(), antonym.clone());
+                    states.complementary.insert(antonym, canonical);
+                }
+                "contrary" => {}
+                other => {
+                    return Err(format!(
+                        "{}:{}: unknown kind `{other}` (complementary or contrary)",
+                        path.display(),
+                        index + 1
+                    ));
+                }
+            }
+            states.loaded += 1;
+        }
+        Ok(states)
+    }
+
+    /// The canonical form of a surface adjective, or the surface itself when
+    /// the lexicon is silent.
+    pub fn canonical(&self, surface: &str) -> String {
+        self.canonical
+            .get(&crate::index::normalize(surface))
+            .cloned()
+            .unwrap_or_else(|| surface.to_string())
+    }
+
+    /// Whether two adjectives are declared complementary antonyms: they cannot
+    /// both hold at once.
+    pub fn complementary(&self, left: &str, right: &str) -> bool {
+        if left == right {
+            return false;
+        }
+        let left = self.canonical(left);
+        let right = self.canonical(right);
+        self.complementary
+            .get(&left)
+            .is_some_and(|antonym| *antonym == right)
+    }
+
+    pub fn loaded(&self) -> usize {
+        self.loaded
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(path: &Path, text: &str) {
+        fs::write(path, text).expect("write");
+    }
+
+    #[test]
+    fn an_empty_lexicon_is_a_noop() {
+        let states = States::default();
+        assert_eq!(states.canonical("pure"), "pure");
+        assert!(!states.complementary("pure", "impure"));
+    }
+
+    #[test]
+    fn canonical_maps_synonyms_and_complementary_fires() {
+        let dir = std::env::temp_dir();
+        let path = dir.join("rheo-states-canonical.tsv");
+        write(&path, "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n");
+        let states = States::load(&path).expect("load");
+        assert_eq!(states.canonical("pristine"), "pure");
+        assert_eq!(states.canonical("pure"), "pure");
+        assert!(states.complementary("pristine", "impure"));
+        assert!(states.complementary("impure", "pure"));
+        assert!(!states.complementary("pure", "pure"));
+        assert_eq!(states.loaded(), 2);
+    }
+
+    #[test]
+    fn contrary_antonyms_do_not_fire() {
+        let dir = std::env::temp_dir();
+        let path = dir.join("rheo-states-contrary.tsv");
+        write(&path, "open\topen\tclosed\tcontrary\n");
+        let states = States::load(&path).expect("load");
+        assert!(!states.complementary("open", "closed"));
+    }
+
+    #[test]
+    fn an_unknown_kind_is_refused() {
+        let dir = std::env::temp_dir();
+        let path = dir.join("rheo-states-bad.tsv");
+        write(&path, "pure\tpure\timpure\tcomplementry\n");
+        assert!(States::load(&path).is_err());
+    }
+}

@@ -63,3 +63,34 @@ lexicon is. The next measurement: seed the table with the Dzogchen cluster
 (`pure/pristine/unstained`, `ground/basis`) and re-run the Longchen "two levels
 of truth" section, expecting 86 triples to collapse toward the count of
 distinct canonical states.
+
+## Built and measured
+
+The mechanism is now in the reader, not just on paper:
+
+- `crates/rheo-read/src/states.rs` loads `states.tsv` (surface → canonical →
+  antonym → complementary|contrary), refuses an unknown kind, and is a no-op
+  when empty.
+- `WordNet::with_states` applies it per invocation, uncached like the roster;
+  `rheo-read --states FILE` and `rheo-llm ask --states FILE` reach it.
+- The consistency check canonicalizes the copular state and weeds complementary
+  antonyms.
+
+All three edges measured:
+
+| case | result |
+| `ground is pure` + `ground is impure` | 1 inconsistency (complementary) |
+| `door is open` + `door is closed` | state change (contrary), no contradiction |
+| `pure`/`pristine`/`unstained` (canonical) | 3 sentences → 1 claim |
+
+The *weed* half of the one-table law is real and sound: lexical negation is
+caught by declaration, and rule 7 ("state change is not contradiction") holds
+because contrary antonyms never fire.
+
+The *collapse* half is correct but starved. Seeding the Dzogchen cluster and
+re-running the Longchen "two levels of truth" section leaves 86 claims at 86:
+the section's paraphrase lives in the subject ("basic space of phenomena" vs
+"nirvana") and in attributive adjectives ("the completely pure field"), not in
+the copular `X is A` position the extractor reads. The bottleneck is state and
+subject extraction, not the lexicon. The next lever is the roster reaching the
+consistency path (subject canonicalization), which it does not today.

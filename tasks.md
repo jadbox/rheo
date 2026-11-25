@@ -350,13 +350,20 @@ law; the closure is the certificate.
 - [ ] The one open question: does the translator collapse a paraphrase family
       into one atom, making prose unity visible? That is prose compression, and
       it is gated on the reader, not on the generator or on LP.
-- [ ] Elegance candidate (`docs/brainstorming/2026-11-25-one-table-one-interval.md`):
-      both gates are one gap. The roster already collapses aliases by
-      declaration; the interval law already separates state change from
-      contradiction. One `states.tsv` (surface → canonical → antonym →
-      complementary|contrary) extends both to adjectives: collapse by canonical
-      term, weed by complementary antonym plus interval overlap. Next
-      measurement: seed the Dzogchen cluster and expect 86 triples to collapse.
+- [x] Elegance candidate, built: `crates/rheo-read/src/states.rs` loads
+      `states.tsv` (surface → canonical → antonym → complementary|contrary),
+      refuses unknown kinds, no-op when empty. `WordNet::with_states` applies it
+      per invocation; `--states` reaches `ask`. The consistency check
+      canonicalizes states and weeds complementary antonyms. Measured:
+      `pure`/`impure` → 1 inconsistency; `open`/`closed` (contrary) stays a
+      state change; `pure`/`pristine`/`unstained` collapse 3 sentences → 1
+      claim.
+- [x] Measured on the Longchen section: seeding the Dzogchen cluster leaves 86
+      claims at 86. The paraphrase lives in subjects and attributive adjectives,
+      not copular states, so the bottleneck is extraction, not the lexicon.
+- [ ] Next lever: the roster (subject canonicalization) must reach the
+      consistency path, and the reader must extract attributive adjectives
+      (`the completely pure field`), before prose collapse is real.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 

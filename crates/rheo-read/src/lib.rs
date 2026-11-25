@@ -19,6 +19,7 @@ pub mod review;
 pub use rheo_reason::schema;
 pub mod scope;
 pub mod state;
+pub mod states;
 pub mod structure;
 pub mod verbnet;
 pub mod wordnet;
