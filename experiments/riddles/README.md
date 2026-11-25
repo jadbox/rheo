@@ -32,7 +32,7 @@ A small compositional grammar:
 
 - goal clause `I want/need to <verb> ...` or `To <verb> ...`;
 - choice `Should I use A or B?`, `Which should I use, A or B?`,
-  `Should I A or B?`;
+  `Which should I use to <verb> ..., A or B?`, `Should I A or B?`;
 - options may be followed by a goal and the goal may precede the question;
 - coordinated goals (`to cut and peel`) are detected and refused;
 - every option is licensed by OEWN; a non-vehicle motion cargo refuses.

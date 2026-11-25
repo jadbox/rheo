@@ -246,7 +246,11 @@ fn option_has_list(text: &str, start: usize, end: usize) -> bool {
 }
 
 fn parse_choice(text: &str) -> Result<(Family, Vec<Bound>), String> {
-    for (pattern, family) in [(choice_which(), Family::Tool), (choice_use(), Family::Tool)] {
+    for (pattern, family) in [
+        (choice_which_to(), Family::Tool),
+        (choice_which(), Family::Tool),
+        (choice_use(), Family::Tool),
+    ] {
         let Some(captures) = pattern.captures(text) else {
             continue;
         };
@@ -385,6 +389,14 @@ fn token_pattern() -> &'static Regex {
     })
 }
 
+fn choice_which_to() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(r"(?i)which\s+should\s+i\s+use\s+to\s+[^,]+,\s+(.+?)\s+or\s+(.+?)\s*\?")
+            .expect("choice which to")
+    })
+}
+
 fn choice_which() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
@@ -446,6 +458,18 @@ mod tests {
         assert_eq!(first.family, Family::Tool);
         assert_eq!(first.kind.value, "cut");
         assert!(same_binding(&first, &last));
+    }
+
+    #[test]
+    fn a_goal_before_the_options_binds() {
+        let Some(oewn) = oewn() else { return };
+        let binding = bind(
+            "Which should I use to cut bread, a knife or a spoon?",
+            &oewn,
+        )
+        .expect("bind");
+        assert_eq!(binding.kind.value, "cut");
+        assert_eq!(binding.options.len(), 2);
     }
 
     #[test]

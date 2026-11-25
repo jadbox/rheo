@@ -23,9 +23,13 @@ pub(crate) fn log(text: &str) -> Option<serde_json::Value> {
     {
         return Some(value);
     }
+    let limit = text.find("\"runs\"")?;
     let mut offset = 0;
-    for _ in 0..64 {
-        let index = offset + text[offset..].find('{')?;
+    for _ in 0..1024 {
+        if offset >= limit {
+            break;
+        }
+        let index = offset + text[offset..limit].find('{')?;
         let mut stream =
             serde_json::Deserializer::from_str(&text[index..]).into_iter::<serde_json::Value>();
         if let Some(Ok(value)) = stream.next()
@@ -155,4 +159,14 @@ fn resolve(root: &Path, uri: &str) -> Option<PathBuf> {
     };
     let canonical = absolute.canonicalize().ok()?;
     canonical.starts_with(root).then_some(canonical)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_a_log_after_many_braces() {
+        let prefix = "{}".repeat(200);
+        let text = format!("noise {prefix}\n{{\"version\":\"2.1.0\",\"runs\":[]}}");
+        assert!(super::log(&text).is_some());
+    }
 }
