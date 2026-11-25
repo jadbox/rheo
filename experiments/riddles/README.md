@@ -30,9 +30,10 @@ text
 
 A small compositional grammar:
 
-- goal clause `I want/need to <verb> ...` or `To <verb> ...`;
+- goal clause `I want/need to <verb> ...`, `To <verb> ...`, or
+  `for <verb>ing ...`;
 - choice `Should I use A or B?`, `Which should I use, A or B?`,
-  `Which should I use to <verb> ..., A or B?`, `Should I A or B?`;
+  `Which should I use to/for <verb> ..., A or B?`, `Should I A or B?`;
 - options may be followed by a goal and the goal may precede the question;
 - coordinated goals (`to cut and peel`) are detected and refused;
 - every option is licensed by OEWN; a non-vehicle motion cargo refuses.
@@ -66,6 +67,11 @@ The four holdout gaps were effects, not missing purpose strings:
 | heat results | `heats` | heat raises temperature (`warm`) |
 | electric lamp | `emits_light` | light makes a thing visible (`see`) |
 | opener / removing caps | `removes_closure` | removing a closure opens (`open`) |
+
+`cool`, `warm`, and `open` are caused state changes in VerbNet
+`other_cos-45.4` (`Agent` causes `Patient` to reach `Result`). The proof prints
+`frame=verbnet:other_cos-45.4#NP V NP.patient`. `see`/light has no such frame;
+its warrant is the gloss plus the light axiom.
 
 The device effect is read from its gloss; the consequence is one general causal
 axiom. This is not a tool table.

@@ -30,9 +30,7 @@ struct Request {
 struct Patch {
     path: PathBuf,
     line: usize,
-    receiver: String,
-    before: String,
-    after: String,
+    insertion: String,
 }
 
 pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
@@ -86,96 +84,62 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(1));
     };
 
-    let plan_id = crate::undo::plan_id();
-    let mut backup = crate::undo::Backup::capture(
+    let edit = plugin_api::TextEdit {
+        range: plugin_api::Range {
+            start: plugin_api::Position {
+                line: patch.line as u32,
+                character: 0,
+            },
+            end: plugin_api::Position {
+                line: patch.line as u32,
+                character: 0,
+            },
+        },
+        new_text: patch.insertion.clone(),
+    };
+    let edits = vec![plugin_api::FileEdit {
+        path: root.join(&patch.path),
+        edits: vec![edit],
+        previews: Vec::new(),
+    }];
+    if let Some(success) = try_candidate(
         &root,
+        &request,
         &session,
-        &plan_id,
-        std::slice::from_ref(&patch.path),
-        false,
-    )?;
-    fs::write(root.join(&patch.path), &patch.after)
-        .map_err(|error| format!("{}: {error}", patch.path.display()))?;
-
-    let second = run(&root, &request)?;
-    if !second.status.success() {
-        fs::write(root.join(&patch.path), &patch.before)
-            .map_err(|error| format!("{}: {error}", patch.path.display()))?;
-        backup.discard();
-        let second_output = output_text(&second);
-        if request.json {
-            println!(
-                "{}",
-                Json::object(vec![
-                    ("status", Json::string("unknown")),
-                    (
-                        "reason",
-                        Json::string("candidate repair did not pass the reproduction")
-                    ),
-                    ("repro", Json::string(&request.repro)),
-                    ("patch", Json::string(patch.path.display().to_string())),
-                    ("output", Json::string(&second_output)),
-                    ("restored", Json::bool(true)),
-                ])
-                .render()
-            );
-        } else {
-            println!("repro: {} (still failed)", request.repro);
-            println!("{second_output}");
-            println!(
-                "unknown: candidate repair at {} did not pass; file restored",
-                patch.path.display()
-            );
-        }
-        return Ok(ExitCode::from(1));
+        "attested repair",
+        "insert `_ = r.ParseForm()`",
+        &edits,
+        1,
+    )? {
+        print_repair_success(&request, &root, &session, &success);
+        return Ok(ExitCode::SUCCESS);
     }
-    backup.finish(&root)?;
 
     if request.json {
         println!(
             "{}",
             Json::object(vec![
-                ("status", Json::string("answer")),
-                ("plan_id", Json::string(&plan_id)),
-                ("session", Json::string(&session)),
-                ("repro", Json::string(&request.repro)),
-                ("file", Json::string(patch.path.display().to_string())),
-                ("line", Json::number(patch.line + 1)),
+                ("status", Json::string("unknown")),
                 (
-                    "cause",
-                    Json::string(format!(
-                        "`{}` reads the form before ParseForm",
-                        patch.receiver
-                    ))
+                    "reason",
+                    Json::string("candidate repair did not pass the reproduction")
                 ),
-                ("patch", Json::string("insert _ = r.ParseForm()")),
-                ("verified", Json::bool(true)),
+                ("repro", Json::string(&request.repro)),
+                ("patch", Json::string(patch.path.display().to_string())),
+                ("output", Json::string(&first_output)),
+                ("restored", Json::bool(true)),
             ])
             .render()
         );
     } else {
-        println!("repro: {} (failed before)", request.repro);
+        println!("repro: {} (still failed)", request.repro);
+        println!("{first_output}");
         println!(
-            "cause: `{}` reads the form before ParseForm",
-            patch.receiver
+            "unknown: candidate repair at {} did not pass; file restored",
+            patch.path.display()
         );
-        println!(
-            "patch: insert `_ = {}.ParseForm()` at {}:{}",
-            patch.receiver,
-            patch.path.display(),
-            patch.line + 1
-        );
-        println!("plan: {plan_id} (session {session})");
-        println!("repro: {} (passes after)", request.repro);
-        println!(
-            "undo: rheo-llm undo --session {session} --root {}",
-            root.display()
-        );
-        if let Some(symptom) = &request.symptom {
-            println!("symptom: {symptom}");
-        }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(1))
 }
 
 struct RepairSuccess {
@@ -704,15 +668,10 @@ fn find_parse_form(root: &Path) -> Result<Option<Patch>, String> {
             }
             let indent: String = raw.chars().take_while(|ch| ch.is_whitespace()).collect();
             let insertion = format!("{indent}_ = {receiver}.ParseForm()\n");
-            let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-            lines.insert(line, insertion.trim_end().to_string());
-            let after = format!("{}\n", lines.join("\n"));
             return Ok(Some(Patch {
                 path: path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
                 line,
-                receiver,
-                before: text,
-                after,
+                insertion,
             }));
         }
     }

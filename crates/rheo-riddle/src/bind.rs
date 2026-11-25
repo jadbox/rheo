@@ -44,6 +44,7 @@ pub struct Binding {
     pub vehicle: Option<Bound>,
     pub goal: Option<String>,
     pub liquid: Option<Bound>,
+    pub context: Vec<String>,
 }
 
 pub fn bind(text: &str, caps: &Oewn) -> Result<Binding, String> {
@@ -73,6 +74,7 @@ pub fn bind(text: &str, caps: &Oewn) -> Result<Binding, String> {
         vehicle: None,
         goal: None,
         liquid: None,
+        context: Vec::new(),
     };
 
     if family == Family::Tool {
@@ -88,6 +90,7 @@ pub fn bind(text: &str, caps: &Oewn) -> Result<Binding, String> {
             text: "default".to_string(),
         });
         binding.liquid = find_liquid(text, &kind.value, kind.span.1, caps);
+        binding.context = find_context(text, kind.span.1);
         return Ok(binding);
     }
 
@@ -192,7 +195,11 @@ fn find_goals(text: &str, caps: &Oewn) -> Vec<Bound> {
     let mut goals = Vec::new();
     let mut seen = HashSet::new();
     for index in 0..ts.len() {
-        if !ts[index].0.eq_ignore_ascii_case("to") || index + 1 >= ts.len() {
+        let marker = ts[index].0.to_lowercase();
+        if marker != "to" && marker != "for" {
+            continue;
+        }
+        if index + 1 >= ts.len() {
             continue;
         }
         let candidate = &ts[index + 1];
@@ -248,6 +255,7 @@ fn option_has_list(text: &str, start: usize, end: usize) -> bool {
 fn parse_choice(text: &str) -> Result<(Family, Vec<Bound>), String> {
     for (pattern, family) in [
         (choice_which_to(), Family::Tool),
+        (choice_which_for(), Family::Tool),
         (choice_which(), Family::Tool),
         (choice_use(), Family::Tool),
     ] {
@@ -304,7 +312,7 @@ fn strip_option(text: &str, start: usize, end: usize) -> Option<Bound> {
     let raw = text.get(start..end)?;
     let mut cut = raw.len();
     let lower = raw.to_lowercase();
-    for marker in [",", " to "] {
+    for marker in [",", " to ", " for "] {
         if let Some(index) = lower.find(marker) {
             cut = cut.min(index);
         }
@@ -353,6 +361,53 @@ fn strip_np(text: &str, start: usize, end: usize) -> Option<Bound> {
     })
 }
 
+fn find_context(text: &str, goal_end: usize) -> Vec<String> {
+    let mut context = Vec::new();
+    for (word, start, _) in tokens(text) {
+        if start < goal_end {
+            continue;
+        }
+        let lower = word.to_lowercase();
+        if matches!(word.as_str(), "." | "?" | "!" | "," | ";")
+            || matches!(lower.as_str(), "should" | "which" | "would" | "could")
+        {
+            break;
+        }
+        if lower.len() < 3
+            || DETERMINERS.contains(&lower.as_str())
+            || matches!(
+                lower.as_str(),
+                "to" | "for"
+                    | "in"
+                    | "on"
+                    | "at"
+                    | "of"
+                    | "with"
+                    | "and"
+                    | "or"
+                    | "the"
+                    | "a"
+                    | "an"
+                    | "from"
+                    | "into"
+                    | "over"
+                    | "up"
+                    | "down"
+                    | "it"
+                    | "them"
+                    | "this"
+                    | "that"
+            )
+        {
+            continue;
+        }
+        if !context.contains(&lower) {
+            context.push(lower);
+        }
+    }
+    context
+}
+
 fn find_liquid(text: &str, kind: &str, goal_end: usize, caps: &Oewn) -> Option<Bound> {
     if !matches!(kind, "carry" | "hold" | "contain") {
         return None;
@@ -394,6 +449,14 @@ fn choice_which_to() -> &'static Regex {
     PATTERN.get_or_init(|| {
         Regex::new(r"(?i)which\s+should\s+i\s+use\s+to\s+[^,]+,\s+(.+?)\s+or\s+(.+?)\s*\?")
             .expect("choice which to")
+    })
+}
+
+fn choice_which_for() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN.get_or_init(|| {
+        Regex::new(r"(?i)which\s+should\s+i\s+use\s+for\s+[^,]+,\s+(.+?)\s+or\s+(.+?)\s*\?")
+            .expect("choice which for")
     })
 }
 
@@ -470,6 +533,30 @@ mod tests {
         .expect("bind");
         assert_eq!(binding.kind.value, "cut");
         assert_eq!(binding.options.len(), 2);
+    }
+
+    #[test]
+    fn object_context_is_carried() {
+        let Some(oewn) = oewn() else { return };
+        let binding = bind(
+            "I want to clean a bottle. Should I use a bottlebrush or a toothbrush?",
+            &oewn,
+        )
+        .expect("bind");
+        assert!(binding.context.contains(&"bottle".to_string()));
+    }
+
+    #[test]
+    fn a_for_goal_binds() {
+        let Some(oewn) = oewn() else { return };
+        for text in [
+            "Should I use a knife or a spoon for cutting bread?",
+            "Which should I use for cutting bread, a knife or a spoon?",
+        ] {
+            let binding = bind(text, &oewn).expect("bind");
+            assert_eq!(binding.kind.value, "cut", "{text}");
+            assert_eq!(binding.options.len(), 2);
+        }
     }
 
     #[test]

@@ -5,6 +5,13 @@
 //! the effect to a goal state. This is not a tool table: the same axiom covers
 //! every device that states the effect.
 
+/// The VerbNet frame that warrants a caused state change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameWarrant {
+    pub class: &'static str,
+    pub primary: &'static str,
+}
+
 /// A physical effect a device states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -21,6 +28,18 @@ impl Effect {
             Self::Heats => "heats",
             Self::EmitsLight => "emits_light",
             Self::RemovesClosure => "removes_closure",
+        }
+    }
+
+    /// The caused-state frame, where VerbNet states one. `EmitsLight` has no
+    /// caused-state frame; its warrant is the gloss plus the causal axiom.
+    pub fn frame(self) -> Option<FrameWarrant> {
+        match self {
+            Self::MovesAir | Self::Heats | Self::RemovesClosure => Some(FrameWarrant {
+                class: "other_cos-45.4",
+                primary: "NP V NP.patient",
+            }),
+            Self::EmitsLight => None,
         }
     }
 
@@ -91,6 +110,10 @@ mod tests {
             vec![Effect::MovesAir]
         );
         assert_eq!(Effect::for_goal("cool"), Some(Effect::MovesAir));
+        assert_eq!(
+            Effect::MovesAir.frame().map(|frame| frame.class),
+            Some("other_cos-45.4")
+        );
     }
 
     #[test]

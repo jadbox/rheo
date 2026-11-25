@@ -8,11 +8,11 @@
 use crate::effects::Effect;
 use regex::Regex;
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 const ARTIFACT_ROOTS: &[&str] = &[
     "00022119-n", // artifact
@@ -112,9 +112,9 @@ pub struct Oewn {
     edges: HashMap<String, HashSet<String>>,
     children: HashMap<String, HashSet<String>>,
     synset_ids: HashMap<String, Vec<String>>,
-    artifact_cache: RefCell<HashMap<String, bool>>,
-    verbs_cache: RefCell<HashMap<String, HashSet<String>>>,
-    effects_cache: RefCell<HashMap<String, Vec<Effect>>>,
+    artifact_cache: Mutex<HashMap<String, bool>>,
+    verbs_cache: Mutex<HashMap<String, HashSet<String>>>,
+    effects_cache: Mutex<HashMap<String, Vec<Effect>>>,
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {
@@ -299,7 +299,7 @@ impl Oewn {
     }
 
     fn is_artifact(&self, synset: &str) -> bool {
-        if let Some(cached) = self.artifact_cache.borrow().get(synset) {
+        if let Some(cached) = lock(&self.artifact_cache).get(synset) {
             return *cached;
         }
         let mut seen = HashSet::new();
@@ -318,9 +318,7 @@ impl Oewn {
                 stack.extend(body.hypernyms.iter().cloned());
             }
         };
-        self.artifact_cache
-            .borrow_mut()
-            .insert(synset.to_string(), result);
+        lock(&self.artifact_cache).insert(synset.to_string(), result);
         result
     }
 
@@ -366,7 +364,7 @@ impl Oewn {
     }
 
     fn sense_verbs(&self, synset: &str) -> HashSet<String> {
-        if let Some(cached) = self.verbs_cache.borrow().get(synset) {
+        if let Some(cached) = lock(&self.verbs_cache).get(synset) {
             return cached.clone();
         }
         let Some(body) = self.synsets.get(synset) else {
@@ -386,9 +384,7 @@ impl Oewn {
                 }
             }
         }
-        self.verbs_cache
-            .borrow_mut()
-            .insert(synset.to_string(), verbs.clone());
+        lock(&self.verbs_cache).insert(synset.to_string(), verbs.clone());
         verbs
     }
 
@@ -440,7 +436,7 @@ impl Oewn {
     }
 
     fn sense_effects(&self, synset: &str) -> Vec<Effect> {
-        if let Some(cached) = self.effects_cache.borrow().get(synset) {
+        if let Some(cached) = lock(&self.effects_cache).get(synset) {
             return cached.clone();
         }
         let Some(body) = self.synsets.get(synset) else {
@@ -460,9 +456,7 @@ impl Oewn {
                 }
             }
         }
-        self.effects_cache
-            .borrow_mut()
-            .insert(synset.to_string(), effects.clone());
+        lock(&self.effects_cache).insert(synset.to_string(), effects.clone());
         effects
     }
 
@@ -481,6 +475,7 @@ impl Oewn {
         goal: &str,
         via: Option<&str>,
         purpose: bool,
+        context: &[&str],
     ) -> Option<Capability> {
         let gloss = self
             .synsets
@@ -507,6 +502,7 @@ impl Oewn {
                         via: via.map(str::to_string),
                         effect: None,
                     },
+                    context,
                 );
             }
         } else if let Some(required) = Effect::for_goal(goal) {
@@ -522,6 +518,7 @@ impl Oewn {
                             via: via.map(str::to_string),
                             effect: Some(effect),
                         },
+                        context,
                     );
                 }
             }
@@ -531,6 +528,16 @@ impl Oewn {
 
     /// Best purpose capability, then a direct hyponym's purpose, then effects.
     pub fn best(&self, lemma: &str, goal: &str) -> Option<Capability> {
+        self.best_with_context(lemma, goal, &[])
+    }
+
+    /// Context breaks a same-distance tie; it never overrides distance.
+    pub fn best_with_context(
+        &self,
+        lemma: &str,
+        goal: &str,
+        context: &[&str],
+    ) -> Option<Capability> {
         let entry = self.entry(lemma)?;
         let senses: Vec<&Sense> = entry
             .nouns
@@ -539,7 +546,7 @@ impl Oewn {
             .collect();
         let mut best = None;
         for sense in &senses {
-            best = self.better(best, &sense.synset, goal, None, true);
+            best = self.better(best, &sense.synset, goal, None, true, context);
         }
         if best.is_some() {
             return best;
@@ -551,14 +558,14 @@ impl Oewn {
                     .get(child)
                     .and_then(|body| body.members.first())
                     .cloned();
-                best = self.better(best, child, goal, via.as_deref(), true);
+                best = self.better(best, child, goal, via.as_deref(), true, context);
             }
         }
         if best.is_some() {
             return best;
         }
         for sense in &senses {
-            best = self.better(best, &sense.synset, goal, None, false);
+            best = self.better(best, &sense.synset, goal, None, false, context);
         }
         best
     }
@@ -613,17 +620,23 @@ impl Oewn {
     }
 }
 
-fn choose(best: Option<Capability>, candidate: Capability) -> Option<Capability> {
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+fn choose(best: Option<Capability>, candidate: Capability, context: &[&str]) -> Option<Capability> {
     match best {
         None => Some(candidate),
         Some(current) => {
             let candidate_key = (
                 candidate.distance,
+                Reverse(context_score(&candidate.gloss, context)),
                 candidate.sense.clone(),
                 candidate.verb.clone(),
             );
             let current_key = (
                 current.distance,
+                Reverse(context_score(&current.gloss, context)),
                 current.sense.clone(),
                 current.verb.clone(),
             );
@@ -634,6 +647,24 @@ fn choose(best: Option<Capability>, candidate: Capability) -> Option<Capability>
             }
         }
     }
+}
+
+fn context_score(gloss: &str, context: &[&str]) -> usize {
+    let words: Vec<String> = gloss
+        .to_lowercase()
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect();
+    context
+        .iter()
+        .filter(|term| term.len() > 2)
+        .filter(|term| {
+            words
+                .iter()
+                .any(|word| word.starts_with(&term.to_lowercase()))
+        })
+        .count()
 }
 
 fn purpose_patterns() -> &'static [Regex] {
@@ -676,6 +707,25 @@ mod tests {
             return None;
         }
         Some(Oewn::load(&directory).expect("OEWN"))
+    }
+
+    #[test]
+    fn context_picks_the_matching_hyponym() {
+        let Some(oewn) = oewn() else { return };
+        let teeth = oewn
+            .best_with_context("brush", "clean", &["teeth"])
+            .expect("toothbrush");
+        let bottle = oewn
+            .best_with_context("brush", "clean", &["bottle"])
+            .expect("bottlebrush");
+        assert_eq!(teeth.via.as_deref(), Some("toothbrush"));
+        assert_eq!(bottle.via.as_deref(), Some("bottlebrush"));
+    }
+
+    #[test]
+    fn oewn_is_shareable() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Oewn>();
     }
 
     #[test]

@@ -23,7 +23,20 @@ pub(crate) fn log(text: &str) -> Option<serde_json::Value> {
     {
         return Some(value);
     }
-    let limit = text.find("\"runs\"")?;
+    let mut search = 0;
+    while let Some(found) = text[search..].find("\"runs\"") {
+        let limit = search + found;
+        if let Some(value) = before(text, limit) {
+            return Some(value);
+        }
+        search = limit + 6;
+    }
+    None
+}
+
+/// Try each `{` before the first `runs` key. A decoy string must not hide a
+/// later log, so the caller repeats this for every `"runs"` occurrence.
+fn before(text: &str, limit: usize) -> Option<serde_json::Value> {
     let mut offset = 0;
     for _ in 0..1024 {
         if offset >= limit {
@@ -163,6 +176,12 @@ fn resolve(root: &Path, uri: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finds_a_log_after_a_decoy_runs_string() {
+        let text = "note: \"runs\" is just a word\n{\"version\":\"2.1.0\",\"runs\":[]}";
+        assert!(super::log(text).is_some());
+    }
+
     #[test]
     fn finds_a_log_after_many_braces() {
         let prefix = "{}".repeat(200);

@@ -39,6 +39,7 @@ pub struct Item {
     pub options: Vec<String>,
     pub answer: String,
     pub spans: Option<Spans>,
+    pub context: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -130,6 +131,7 @@ impl Item {
             options,
             answer: answer.to_string(),
             spans: Some(spans),
+            context: binding.context.clone(),
         }
     }
 }
@@ -176,7 +178,8 @@ pub fn render(
             place,
             liquid,
         } => {
-            let (tool, cap) = choose_tool(kind, &item.options, *liquid, caps, purpose)?;
+            let (tool, cap) =
+                choose_tool(kind, &item.options, *liquid, &item.context, caps, purpose)?;
             selected = Some(tool.clone());
             capability = Some(cap.clone());
             info.capability = Some(cap.clone());
@@ -346,6 +349,7 @@ fn choose_tool(
     kind: &str,
     options: &[String],
     liquid: bool,
+    context: &[String],
     caps: &Oewn,
     purpose: bool,
 ) -> Result<(String, Capability), String> {
@@ -391,8 +395,9 @@ fn choose_tool(
     }
     let mut best_distance: Option<u8> = None;
     let mut winners: Vec<(String, Capability)> = Vec::new();
+    let context: Vec<&str> = context.iter().map(String::as_str).collect();
     for option in options {
-        let Some(capability) = caps.best(option, kind) else {
+        let Some(capability) = caps.best_with_context(option, kind, &context) else {
             continue;
         };
         match best_distance {

@@ -220,6 +220,7 @@ fn item_from_value(value: &Value) -> Result<Item, String> {
         options: strings(value, "options"),
         answer: string(value, "answer")?,
         spans: None,
+        context: Vec::new(),
     })
 }
 
@@ -290,6 +291,10 @@ fn describe(item: &Item, outcome: &Outcome) -> String {
                         effect.name(),
                         effect.axiom()
                     ));
+                    if let Some(frame) = effect.frame() {
+                        detail
+                            .push_str(&format!(" frame=verbnet:{}#{}", frame.class, frame.primary));
+                    }
                 }
             }
             if let Some(vehicle) = &info.vehicle {

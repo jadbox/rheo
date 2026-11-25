@@ -20,6 +20,12 @@ pub struct Effects {
     pub deletes: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CausedState {
+    pub class: String,
+    pub primary: String,
+}
+
 pub struct VerbNet {
     directory: PathBuf,
 }
@@ -164,6 +170,72 @@ impl VerbNet {
         Ok(effects)
     }
 
+    /// The caused-state frame for a verb, if a class states one:
+    /// Agent causes Patient's state to reach Result.
+    pub fn caused_state(&self, verb: &str) -> Result<Option<CausedState>, String> {
+        let entries = std::fs::read_dir(&self.directory)
+            .map_err(|error| format!("{}: {error}", self.directory.display()))?;
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("xml") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            let text = strip_doctype(&text);
+            let Ok(document) = Document::parse(&text) else {
+                continue;
+            };
+            if !document
+                .descendants()
+                .any(|node| node.has_tag_name("MEMBER") && node.attribute("name") == Some(verb))
+            {
+                continue;
+            }
+            let roles: HashSet<&str> = document
+                .descendants()
+                .filter(|node| node.has_tag_name("THEMROLE"))
+                .filter_map(|node| node.attribute("type"))
+                .collect();
+            if !roles.contains("Agent") || !roles.contains("Patient") || !roles.contains("Result") {
+                continue;
+            }
+            for frame in document
+                .descendants()
+                .filter(|node| node.has_tag_name("FRAME"))
+            {
+                let Some(description) = frame
+                    .children()
+                    .find(|child| child.has_tag_name("DESCRIPTION"))
+                else {
+                    continue;
+                };
+                let predicates = Self::predicates(frame);
+                let cause = predicates.iter().any(|(name, args)| {
+                    name == "cause" && args.first().map(String::as_str) == Some("Agent")
+                });
+                let result = predicates.iter().any(|(name, args)| {
+                    name == "path_rel"
+                        && args
+                            .first()
+                            .map(|arg| arg.starts_with("result"))
+                            .unwrap_or(false)
+                });
+                if cause && result {
+                    return Ok(Some(CausedState {
+                        class: path
+                            .file_stem()
+                            .and_then(|stem| stem.to_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        primary: description.attribute("primary").unwrap_or("").to_string(),
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     pub fn slug(primary: &str) -> String {
         primary
             .chars()
@@ -218,6 +290,19 @@ mod tests {
             .expect("effects");
         assert!(effects.creates.contains(&"at({agent},{to})".to_string()));
         assert!(effects.creates.contains(&"at({cargo},{to})".to_string()));
+    }
+
+    #[test]
+    fn a_caused_state_frame_warrants_cooling_and_opening() {
+        let Some(verbnet) = verbnet() else { return };
+        let state = verbnet
+            .caused_state("cool")
+            .expect("scan")
+            .expect("caused state");
+        assert_eq!(state.class, "other_cos-45.4");
+        assert_eq!(state.primary, "NP V NP.patient");
+        assert!(verbnet.caused_state("open").expect("scan").is_some());
+        assert!(verbnet.caused_state("see").expect("scan").is_none());
     }
 
     #[test]
