@@ -1068,6 +1068,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     {
         options.json = true;
     }
+    autocorrect_questions(&mut options);
     let questions = std::mem::take(&mut options.questions);
     let mut failed = false;
     for question in questions {
@@ -3100,6 +3101,129 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
         index += 1;
     }
     (positionals, rest)
+}
+
+fn autocorrect_questions(options: &mut Options) {
+    if options.questions.is_empty() || !Path::new(&options.document).is_file() {
+        return;
+    }
+    let Ok(text) = load_document(
+        &options.document,
+        options.cache_dir.as_deref(),
+        options.refresh,
+    ) else {
+        return;
+    };
+    let pages = parse_pages(&text);
+    let mut vocabulary = BTreeSet::new();
+    for page in &pages {
+        for token in tokens(&page.text) {
+            if token.chars().count() >= 3 && token.chars().all(char::is_alphabetic) {
+                vocabulary.insert(token);
+            }
+        }
+    }
+    if vocabulary.is_empty() {
+        return;
+    }
+    for question in &mut options.questions {
+        let (corrected, corrections) = autocorrect(question, &vocabulary);
+        if !corrections.is_empty() {
+            for (from, to) in corrections {
+                eprintln!("autocorrect: `{from}` -> `{to}`");
+            }
+            *question = corrected;
+        }
+    }
+}
+
+fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(String, String)>) {
+    let mut out = String::with_capacity(question.len());
+    let mut corrections = Vec::new();
+    let chars: Vec<(usize, char)> = question.char_indices().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let (start, ch) = chars[index];
+        if !ch.is_alphabetic() {
+            out.push(ch);
+            index += 1;
+            continue;
+        }
+        let mut end = index;
+        while end + 1 < chars.len() && chars[end + 1].1.is_alphabetic() {
+            end += 1;
+        }
+        let stop = chars[end].0 + chars[end].1.len_utf8();
+        let word = &question[start..stop];
+        let lower = word.to_lowercase();
+        let length = lower.chars().count();
+        if *word == lower
+            && length >= 5
+            && !vocabulary.contains(&lower)
+            && let Some(replacement) = closest(&lower, vocabulary)
+        {
+            out.push_str(&replacement);
+            corrections.push((lower.clone(), replacement));
+        } else {
+            out.push_str(word);
+        }
+        index = end + 1;
+    }
+    (out, corrections)
+}
+
+fn closest(word: &str, vocabulary: &BTreeSet<String>) -> Option<String> {
+    let mut found = None;
+    let first = word.chars().next()?;
+    for candidate in vocabulary {
+        if !candidate.starts_with(first)
+            || candidate.chars().count().abs_diff(word.chars().count()) > 1
+        {
+            continue;
+        }
+        if !one_edit(word, candidate) {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some(candidate.clone());
+    }
+    found
+}
+
+fn one_edit(left: &str, right: &str) -> bool {
+    let left: Vec<char> = left.chars().collect();
+    let right: Vec<char> = right.chars().collect();
+    if left == right || left.len().abs_diff(right.len()) > 1 {
+        return false;
+    }
+    let (short, long) = if left.len() <= right.len() {
+        (&left, &right)
+    } else {
+        (&right, &left)
+    };
+    let mut i = 0usize;
+    let mut j = 0usize;
+    let mut edits = 0usize;
+    while i < short.len() && j < long.len() {
+        if short[i] == long[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        edits += 1;
+        if edits > 1 {
+            return false;
+        }
+        if short.len() == long.len() {
+            i += 1;
+            j += 1;
+        } else {
+            j += 1;
+        }
+    }
+    edits + (long.len() - j) <= 1
 }
 
 fn ask_discover(args: &[String]) -> Result<u8, String> {

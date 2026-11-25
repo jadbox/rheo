@@ -683,6 +683,37 @@ failed candidate be replaced without weakening the gate?
 changes the slot or hides the failed candidate; a retry is accepted by lowering
 an obligation.
 
+## P. Canon Ledger support
+
+**Goal:** make the general discovery path certifiable and retryable before the
+first reading pack.
+
+- [ ] **Candidate retry inside `rheo-read`.** A failed graph candidate is
+      replaced by a supported candidate for the same relation and answer slot;
+      prefer the same page; carry `from`, `to`, `slot`, `reason`; never relax an
+      obligation.
+- [ ] **Sealed answer certificate for discovery.** `ask --answer-cert` covers
+      discovery: source hash, support pack id, rows, support status, retries,
+      absence/rejected, and a body hash. `check-answer` verifies without a
+      profile. `any/all` carries per-document hashes and witnesses.
+
+**Falsifier:** a discovery retry crosses the answer slot; a certificate trusts
+the header; `check-answer` needs the reader or a profile for a discovery answer.
+
+## Q. Question autocorrect
+
+**Goal:** a quick, conservative typo repair for lowercase question words.
+
+- [x] Lowercase word length ≥5, absent from the source vocabulary, corrected to
+      exactly one same-initial one-edit candidate. Capitalized words are never
+      touched.
+- [x] Warning on stderr: `autocorrect: "possesse" -> "possessed"`. JSON shape
+      is unchanged.
+- [x] Test: `who was possesse?` becomes `who was possessed?` and answers Alia.
+
+**Falsifier:** a valid lowercase word is changed when two candidates exist; a
+capitalized name is changed; no warning is printed.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

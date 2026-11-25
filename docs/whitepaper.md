@@ -609,6 +609,13 @@ overrides it. A failed profile row is retried for the same relation and answer
 slot; the retry and its failed obligation are fields, never a hidden drop.
 Decision `0137`.
 
+**Question autocorrect.** Before a question is planned, a lowercase word of at
+least five letters that is absent from the source vocabulary is replaced only
+when exactly one same-initial one-edit source word exists. Capitalized words are
+never touched. The repair is a warning on stderr (`autocorrect: old -> new`),
+not a silent rewrite. This is a convenience, not support: it never changes a
+capitalized name and never invents a word outside the source.
+
 **An answer certificate.** `ask --answer-cert FILE` writes the answer's source
 hash, profile hash, rows, support statuses, absence, and a body hash.
 `check-answer FILE --source DOC --profile DIR` verifies the hashes, each quote as

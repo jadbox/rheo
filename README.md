@@ -337,7 +337,9 @@ skips the gate.
 `--test proof`, `--test support`, `--test FILE.json`, `--answer-cert FILE`,
 and `--discover`. A failed profile candidate is retried for the same answer slot;
 retries are carried in JSON.
-`./rheo` is the short alias for `./rheo-llm`.
+`./rheo` is the short alias for `./rheo-llm`. A lowercase question word absent from the source is
+corrected only when exactly one same-initial one-edit source word exists; the
+repair is printed to stderr as `autocorrect: old -> new`.
 
 Text answers open with a concise block before the ledger projection:
 
@@ -559,7 +561,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **711 tests across 137 test binaries**, all
+Every gate is measured. The suite is **712 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

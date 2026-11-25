@@ -1491,3 +1491,17 @@ fn a_supported_candidate_replaces_an_unsupported_one() {
     assert!(!stdout.contains("\"id\":\"e_neg\""), "{stdout}");
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
+
+#[test]
+fn a_lowercase_typo_is_corrected_with_a_warning() {
+    let (output, dir) = ask("autocorrect", "who was possesse?", &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("autocorrect: `possesse` -> `possessed`"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("Alia"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
