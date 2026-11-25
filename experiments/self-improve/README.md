@@ -59,11 +59,12 @@ one refused missing-function case. All ten imports are fixed in 0.18–0.71 s on
 warm target; the missing function returns
 `unknown: no attested repair for this failure` in 0.15 s.
 
-A structural missing-`pub` mutant is also recorded in
-`self-repair-structural.jsonl`: the cross-crate definition hint was not offered
-in the worktree run and Rheo refused in 0.41 s. The direct cross-file visibility
-test still passes, so this is a narrower provider gap, not a regression.
-
+A structural missing-`pub` mutant is recorded in
+`self-repair-structural.jsonl`. The first worktree run refused because the
+harness `PATH` omitted rust-analyzer. With the host `PATH`, the hint is found;
+the provider escalates rust-analyzer's `pub(crate)` candidate to `pub` when the
+red/green oracle demands it. Result: **fixed in 15.76 s**. Manifest-first LSP
+detection also prevents helper Python scripts from stealing a Cargo workspace.
 This is a self-repair **measurement**, not a claim that Rheo can redesign
 itself. Structural edits still need a human.
 
@@ -81,9 +82,11 @@ oracle. It must not use string similarity or embeddings.
 
 ```bash
 python3 scripts/self-retrieve.py --diagnostic E0425
+python3 scripts/self-retrieve.py --diagnostic E0603
 ```
 
-returns the three retained import repairs, their timings, and actions. A
+returns the retained import repairs and the structural visibility repair, with
+timings and actions. A
 refusal with a reason is a case too; it is not a rule. A repeated derivation
 may become a lemma only with a held-out gate.
 

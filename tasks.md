@@ -27,17 +27,21 @@ false answers, a faster gate, or lower review cost.
 - [x] Ten import cases (collections, sync, path): 10/10 fixed in 0.18–0.71 s.
 - [x] One refusal case: missing function with no suggestion; Rheo returns
       `unknown: no attested repair`, recorded as a case.
-- [x] Structural missing-`pub` mutant: recorded as refused. The cross-crate
-      definition hint was not offered in the worktree run; case retained.
-- [ ] Investigate the structural provider path; the direct cross-file
-      visibility test still passes, so the worktree case is a narrower gap.
+- [x] Structural missing-`pub` mutant: fixed in 15.76 s. The harness `PATH`
+      omitted rust-analyzer; with the host `PATH`, the hint is found. The
+      provider also escalates rust-analyzer's `pub(crate)` candidate to `pub`
+      when the red/green oracle demands it.
+- [x] Manifest-first LSP detection: a Cargo workspace with helper `.py` files
+      is Rust, not Python; test added.
 
 ## 3. Self-learning
 
-- [x] Case bank: ten import repairs plus one refusal in
-      `experiments/self-improve/self-repair.jsonl`.
-- [x] First structural retrieval: `scripts/self-retrieve.py` filters retained
-      cases by diagnostic, language, and oracle; no string similarity.
+- [x] Case bank: ten import repairs, one refusal, and one structural
+      visibility repair across `self-repair.jsonl` and
+      `self-repair-structural.jsonl`.
+- [x] Structural retrieval: `scripts/self-retrieve.py` filters all retained
+      cases by diagnostic, language, and oracle; E0603 now returns the
+      visibility case, E0425 the import cases. No string similarity.
 - [ ] Extend retrieval to rule, relation, and schema keys.
 - [ ] Retain both fixes and refusals; a refusal with a reason is training data
       for the next retrieval, not a rule.
@@ -62,8 +66,10 @@ false answers, a faster gate, or lower review cost.
 ## 5. Guardrails
 
 - [x] Self-edits run in a worktree or branch; main is untouched.
-- [ ] A human approves the diff before commit.
-- [ ] A regression test lands with every fix.
+- [ ] A human approves the diff before commit; the self-repair runs are
+      evidence, not accepted changes.
+- [ ] A regression test lands with every accepted fix; self-repair currently
+      proves the gate, not a new test.
 - [ ] The gate, checker, and rule-pack semantics are not self-edited without
       external review.
 - [ ] Every accepted change carries a reproduction, a certificate, and a
@@ -72,7 +78,7 @@ false answers, a faster gate, or lower review cost.
 ## 6. Metrics
 
 - [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
-- [ ] Fix rate on structural mutants.
+- [x] Fix rate on the structural mutant: 1/1 (15.76 s).
 - [x] Contract self-knowledge: 10/10 answered and supported.
 - [x] Full-document self-knowledge: 9/10 answered, 6/10 clean, 4/10 fully
       supported after filtering unsupported passages. The remaining weak terms
@@ -90,7 +96,7 @@ false answers, a faster gate, or lower review cost.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 800 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 801 tests / 146
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations; 3/3 self-repair mutants;

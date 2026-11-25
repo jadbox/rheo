@@ -8,7 +8,10 @@ import json
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-CASES = ROOT / "experiments/self-improve/self-repair.jsonl"
+CASES = [
+    ROOT / "experiments/self-improve/self-repair.jsonl",
+    ROOT / "experiments/self-improve/self-repair-structural.jsonl",
+]
 
 
 def main() -> int:
@@ -18,8 +21,13 @@ def main() -> int:
     parser.add_argument("--oracle", default="")
     args = parser.parse_args()
     rows = []
-    if CASES.is_file():
-        rows = [json.loads(line) for line in CASES.read_text().splitlines() if line.strip()]
+    for path in CASES:
+        if path.is_file():
+            rows.extend(
+                json.loads(line)
+                for line in path.read_text().splitlines()
+                if line.strip()
+            )
     matches = [
         row
         for row in rows

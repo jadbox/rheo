@@ -479,10 +479,40 @@ fn lsp_candidates(
                     .collect();
             }
             for action in actions.into_iter().take(4) {
+                let public = action.title.contains("pub(crate)").then(|| {
+                    action
+                        .edits
+                        .iter()
+                        .map(|file_edit| plugin_api::FileEdit {
+                            path: file_edit.path.clone(),
+                            edits: file_edit
+                                .edits
+                                .iter()
+                                .map(|edit| plugin_api::TextEdit {
+                                    range: edit.range,
+                                    new_text: edit.new_text.replace("pub(crate)", "pub"),
+                                })
+                                .collect(),
+                            previews: Vec::new(),
+                        })
+                        .collect::<Vec<_>>()
+                });
+                let title = action.title;
+                let edits = action.edits;
                 candidates.push(
-                    Candidate::from_edits("LSP code action", action.title, action.edits)
+                    Candidate::from_edits("LSP code action", title.clone(), edits)
                         .at(file.clone(), range.start.line as usize),
                 );
+                if let Some(public) = public {
+                    candidates.push(
+                        Candidate::from_edits(
+                            "LSP public visibility",
+                            title.replace("pub(crate)", "pub"),
+                            public,
+                        )
+                        .at(file.clone(), range.start.line as usize),
+                    );
+                }
             }
             for (title, edits) in auto_imports(&mut lsp, &file, diagnostic, range) {
                 candidates.push(
@@ -1012,15 +1042,52 @@ fn output_diagnostics(
 ) -> Vec<(PathBuf, plugin_lsp::json::Value)> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut pending: Option<(String, i64, Option<String>)> = None;
     for line in output.lines() {
-        let Some((path, line_no, column, message)) = parse_error_line(line) else {
+        let trimmed = line.trim();
+        if let Some((code, message)) = trimmed
+            .strip_prefix("error[")
+            .and_then(|rest| rest.split_once("]: "))
+        {
+            pending = Some((message.to_string(), 1, Some(code.to_string())));
+            continue;
+        }
+        if let Some(message) = trimmed.strip_prefix("error: ") {
+            pending = Some((message.to_string(), 1, None));
+            continue;
+        }
+        if let Some(message) = trimmed.strip_prefix("warning: ") {
+            pending = Some((message.to_string(), 2, None));
+            continue;
+        }
+        if let Some(message) = trimmed.strip_prefix("note: ") {
+            let code = pending.as_ref().and_then(|(_, _, code)| code.clone());
+            pending = Some((message.to_string(), 4, code));
+            continue;
+        }
+        let parsed = parse_arrow_line(trimmed)
+            .map(|(path, line, column)| {
+                let (message, severity, code) = pending
+                    .clone()
+                    .unwrap_or_else(|| ("compiler note".to_string(), 1, None));
+                (path, line, column, message, severity, code)
+            })
+            .or_else(|| {
+                parse_error_line(line).map(|item| (item.0, item.1, item.2, item.3, 1, None))
+            });
+        let Some((path, line_no, column, message, severity, code)) = parsed else {
             continue;
         };
         let path = resolve_path(root, &path, extension);
         let Some(path) = path else {
             continue;
         };
-        let Some(range) = token_range(&path, line_no, column) else {
+        let range = if severity == 4 {
+            line_range(&path, line_no)
+        } else {
+            token_range(&path, line_no, column)
+        };
+        let Some(range) = range else {
             continue;
         };
         let key = (
@@ -1032,7 +1099,7 @@ fn output_diagnostics(
         if !seen.insert(key) {
             continue;
         }
-        let diagnostic = plugin_lsp::json::Value::object(vec![
+        let mut fields = vec![
             (
                 "range",
                 plugin_lsp::json::Value::object(vec![
@@ -1041,11 +1108,30 @@ fn output_diagnostics(
                 ]),
             ),
             ("message", plugin_lsp::json::Value::String(message)),
-            ("severity", plugin_lsp::json::Value::number(1)),
-        ]);
+            ("severity", plugin_lsp::json::Value::number(severity as f64)),
+            (
+                "source",
+                plugin_lsp::json::Value::String("rustc".to_string()),
+            ),
+        ];
+        if let Some(code) = code {
+            fields.push(("code", plugin_lsp::json::Value::String(code)));
+        }
+        let diagnostic = plugin_lsp::json::Value::object(fields);
         out.push((path, diagnostic));
     }
     out
+}
+
+/// rustc/gcc arrow: `  --> path:line:column`. It follows the error, warning, or
+/// note line that supplies the message and severity.
+fn parse_arrow_line(line: &str) -> Option<(String, u32, u32)> {
+    let rest = line.strip_prefix("--> ")?;
+    let mut parts = rest.splitn(3, ':');
+    let path = parts.next()?.trim();
+    let line = parts.next()?.trim().parse::<u32>().ok()?;
+    let column = parts.next()?.trim().parse::<u32>().ok()?;
+    (!path.is_empty()).then(|| (path.to_string(), line, column))
 }
 
 fn parse_error_line(line: &str) -> Option<(String, u32, u32, String)> {
@@ -1097,6 +1183,19 @@ fn resolve_path(root: &Path, path: &str, extension: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn line_range(path: &Path, line: u32) -> Option<Range> {
+    let source = fs::read_to_string(path).ok()?;
+    let line = line.saturating_sub(1);
+    let content = source.lines().nth(line as usize)?;
+    Some(Range {
+        start: Position { line, character: 0 },
+        end: Position {
+            line,
+            character: content.chars().map(|ch| ch.len_utf16() as u32).sum(),
+        },
+    })
 }
 
 fn token_range(path: &Path, line: u32, column: u32) -> Option<Range> {
@@ -1281,7 +1380,7 @@ fn output_text(output: &std::process::Output) -> String {
     } else {
         stderr.trim()
     };
-    text.lines().take(12).collect::<Vec<_>>().join("\n")
+    text.lines().take(80).collect::<Vec<_>>().join("\n")
 }
 
 fn find_parse_form(root: &Path) -> Result<Option<Patch>, String> {

@@ -96,22 +96,32 @@ pub const TYPESCRIPT: LanguageProfile = LanguageProfile {
     probe_close: "}",
 };
 
-/// Pick the profile from the workspace's own files. `go.mod` or a `.go` file
-/// means Go; a Bun lockfile or a `.ts` file means TypeScript; otherwise Rust.
+/// Pick the profile from the workspace's own manifest first, then from source
+/// suffixes. A Cargo workspace with helper scripts is still Rust; a stray
+/// `.py` file must not steal the LSP.
 pub fn detect(root: &Path) -> LanguageProfile {
-    if root.join("go.mod").is_file() || has_extension(root, ".go") {
+    if root.join("Cargo.toml").is_file() {
+        return RUST;
+    }
+    if root.join("go.mod").is_file() {
         return GO;
     }
-    if root.join("bun.lockb").is_file()
+    if root.join("package.json").is_file()
+        || root.join("bun.lockb").is_file()
         || root.join("bun.lock").is_file()
-        || has_extension(root, ".ts")
     {
         return TYPESCRIPT;
     }
-    if root.join("pyproject.toml").is_file()
-        || root.join("requirements.txt").is_file()
-        || has_extension(root, ".py")
-    {
+    if root.join("pyproject.toml").is_file() || root.join("requirements.txt").is_file() {
+        return PYTHON;
+    }
+    if has_extension(root, ".go") {
+        return GO;
+    }
+    if has_extension(root, ".ts") {
+        return TYPESCRIPT;
+    }
+    if has_extension(root, ".py") {
         return PYTHON;
     }
     RUST
@@ -158,6 +168,19 @@ mod tests {
     use super::detect;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_cargo_manifest_wins_over_helper_scripts() {
+        let root = PathBuf::from("/tmp/opencode")
+            .join("rheo-cargo-scripts")
+            .join(std::process::id().to_string());
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("scripts")).expect("root");
+        fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").expect("manifest");
+        fs::write(root.join("scripts/helper.py"), "print(1)\n").expect("script");
+        assert_eq!(detect(&root).name, "rust");
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn detects_python_from_a_manifest() {

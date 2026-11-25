@@ -8,6 +8,7 @@ candidate; the reproduction is `cargo check -p rheo-cli`.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -31,7 +32,7 @@ def main() -> int:
         print(f"missing {BINARY}; build the workspace first", file=sys.stderr)
         return 2
     worktree = ROOT.parent / f"rheo-self-structural-{int(time.time())}"
-    env = {"PATH": str(pathlib.Path.home() / ".cargo/bin") + ":/usr/bin:/bin"}
+    env = os.environ.copy()
     env["CARGO_TARGET_DIR"] = "/tmp/opencode/rheo-self-target"
     try:
         added = run(["git", "worktree", "add", "--detach", str(worktree), "HEAD"], ROOT)
