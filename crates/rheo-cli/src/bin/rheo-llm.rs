@@ -1607,6 +1607,7 @@ Options:
   --stats        print fact, rule, timing, and hash counts
   --json         machine-readable output; ask emits status, reason, and rows
   --no-verify    skip the post-edit `cargo check` gate
+  --test <cmd>   run a behavior test after the plan; a failure is a counterexample
   --allow-unsandboxed  run action commands without bwrap (explicit opt-out)
   --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
   --proof        include rendered proofs in JSON output

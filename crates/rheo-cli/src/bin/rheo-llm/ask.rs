@@ -2803,6 +2803,7 @@ Options:
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --root DIR         Action plan sandbox root (default: .)
+      --test <cmd>   Run a behavior test after the plan (failure = counterexample)
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --yes              Run an action plan without the [y/N] prompt
       --lexicon FILE     Lexicon for claims mode (.rhl input)

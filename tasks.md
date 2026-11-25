@@ -564,6 +564,23 @@ question.
       scheduling). See
       [`docs/brainstorming/2026-11-24-lp-lsp-codegen.md`](./docs/brainstorming/2026-11-24-lp-lsp-codegen.md).
 
+## K. Behavior verification (first slice)
+
+**Question:** can a generated plan be rejected by a behavior test, not only by
+`cargo check`?
+
+- [x] `rheo-llm -p "<action>" --test "<command>"` runs the command in the same
+      sandbox after the plan and LSP check. Pass: `verify: behavior: ok`. Fail:
+      `verify: behavior: failed`, a `counterexample` block, `plan rejected`,
+      exit 1. JSON carries the command, exit, output, and counterexample.
+- [x] CLI test: write `hello.txt` and `grep -q world` passes; `grep -q nope`
+      fails with the counterexample and a rejected plan.
+- [ ] **Next:** feed the counterexample back into candidate selection — try the
+      next attested listing instead of only rejecting the whole plan.
+
+**Falsifier:** a failed behavior test still exits 0; a pass has no command
+result; a failure has no counterexample; the test runs outside the sandbox.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

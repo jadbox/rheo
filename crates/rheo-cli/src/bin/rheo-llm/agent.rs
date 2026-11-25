@@ -25,6 +25,7 @@ struct Request {
     refresh: bool,
     top: usize,
     verify: bool,
+    test: Option<String>,
     sandbox: SandboxPolicy,
 }
 
@@ -158,6 +159,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
     let mut refresh = false;
     let mut top = 5usize;
     let mut verify = true;
+    let mut test: Option<String> = None;
     let mut sandbox = SandboxPolicy::Bwrap;
 
     let mut index = 0usize;
@@ -178,6 +180,14 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
             "--no-verify" | "--no-check" => {
                 verify = false;
                 index += 1;
+            }
+            "--test" => {
+                test = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--test` requires a command".to_string())?
+                        .clone(),
+                );
+                index += 2;
             }
             "--allow-unsandboxed" => {
                 sandbox = SandboxPolicy::None;
@@ -282,6 +292,7 @@ fn parse_request(args: &[String]) -> Result<Option<Request>, String> {
         refresh,
         top,
         verify,
+        test,
         sandbox,
     }))
 }
@@ -502,6 +513,42 @@ fn run_plan(
         }
     }
 
+    let behavior: Option<BehaviorOutcome> = if request.verify
+        && execution.verified
+        && let Some(command) = request.test.as_deref()
+    {
+        let mut host = CliHost::new(root, request.sandbox);
+        match host.run_command(command) {
+            Ok(output) => {
+                let ok = output.exit == 0;
+                if !ok {
+                    execution.verified = false;
+                    execution.exit = output.exit.max(1);
+                }
+                Some(BehaviorOutcome {
+                    command: command.to_string(),
+                    exit: output.exit,
+                    stdout: output.stdout,
+                    stderr: output.stderr,
+                    ok,
+                })
+            }
+            Err(error) => {
+                execution.verified = false;
+                execution.exit = 1;
+                Some(BehaviorOutcome {
+                    command: command.to_string(),
+                    exit: 1,
+                    stdout: String::new(),
+                    stderr: error,
+                    ok: false,
+                })
+            }
+        }
+    } else {
+        None
+    };
+
     if request.json {
         let checks: Vec<Json> = execution
             .checks
@@ -539,6 +586,13 @@ fn run_plan(
                 ("checks", Json::array(checks)),
                 ("edits", Json::array(edited)),
                 ("verification", verification.json()),
+                (
+                    "behavior",
+                    behavior
+                        .as_ref()
+                        .map(BehaviorOutcome::json)
+                        .unwrap_or_else(|| Json::object(vec![("status", Json::string("skipped"))])),
+                ),
             ])
             .render()
         );
@@ -557,6 +611,9 @@ fn run_plan(
             );
         }
         verification.print();
+        if let Some(behavior) = &behavior {
+            behavior.print();
+        }
         println!("exit: {}", execution.exit);
         for check in &execution.checks {
             println!(
@@ -645,6 +702,59 @@ struct VerifyOutcome {
     repairs: Vec<plugin_api::EditStep>,
     applied: Vec<plugin_api::Applied>,
     note: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct BehaviorOutcome {
+    command: String,
+    exit: i32,
+    stdout: String,
+    stderr: String,
+    ok: bool,
+}
+
+impl BehaviorOutcome {
+    fn json(&self) -> Json {
+        Json::object(vec![
+            (
+                "status",
+                Json::string(if self.ok { "ok" } else { "failed" }),
+            ),
+            ("command", Json::string(&self.command)),
+            ("exit", Json::number(self.exit)),
+            ("stdout", Json::string(&self.stdout)),
+            ("stderr", Json::string(&self.stderr)),
+            (
+                "counterexample",
+                Json::string(if self.ok { "" } else { &self.stderr }),
+            ),
+        ])
+    }
+
+    fn print(&self) {
+        if self.ok {
+            println!("verify: behavior: ok ({})", self.command);
+        } else {
+            println!(
+                "verify: behavior: failed (exit {}) ({})",
+                self.exit, self.command
+            );
+            println!("counterexample:");
+            let output = if self.stderr.is_empty() {
+                &self.stdout
+            } else {
+                &self.stderr
+            };
+            if output.is_empty() {
+                println!("  (no output; exit {})", self.exit);
+            } else {
+                for line in output.lines().take(12) {
+                    println!("  {line}");
+                }
+            }
+            println!("plan rejected");
+        }
+    }
 }
 
 impl VerifyOutcome {

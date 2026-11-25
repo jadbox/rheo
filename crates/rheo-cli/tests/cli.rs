@@ -1134,6 +1134,51 @@ fn agent_resolves_cargo_compile_to_build() {
 }
 
 #[test]
+fn agent_behavior_test_passes_or_rejects_with_a_counterexample() {
+    let dir = root()
+        .join("tmpagent")
+        .join(format!("agent-behavior-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("agent root");
+    let prompt = "create a file named hello.txt with the text \"world\"";
+
+    let pass = Command::new(binary())
+        .args([
+            "-p",
+            prompt,
+            "--yes",
+            "--test",
+            "grep -q world hello.txt",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("behavior pass");
+    let stdout = String::from_utf8_lossy(&pass.stdout);
+    assert_eq!(pass.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("verify: behavior: ok"), "{stdout}");
+
+    let fail = Command::new(binary())
+        .args([
+            "-p",
+            prompt,
+            "--yes",
+            "--test",
+            "grep -q nope hello.txt",
+            "--root",
+        ])
+        .arg(&dir)
+        .output()
+        .expect("behavior fail");
+    let stdout = String::from_utf8_lossy(&fail.stdout);
+    assert_eq!(fail.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("verify: behavior: failed"), "{stdout}");
+    assert!(stdout.contains("counterexample:"), "{stdout}");
+    assert!(stdout.contains("plan rejected"), "{stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn agent_plans_a_contextual_how_to_file_request() {
     let dir = root()
         .join("tmpagent")

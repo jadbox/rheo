@@ -567,8 +567,11 @@ verifies every quote on its page. The certificate also carries the construction 
 `fold-base`, `bind`, `substitute`, `cast`, `import` — with each step's source
 page/quote, postcondition, and oracle (`lsp` for fold/bind). The certificate is
 provenance, not proof of optimality; a changed command with a still-valid quote
-is not detected. The
-held-out prompt set is the admission gate for a new signal: the main bank must
+is not detected. A plan can also carry a behavior test (`--test <command>`): it
+runs in the same sandbox after the plan and the language-server check; a failure
+returns the counterexample and rejects the plan. This is the first half of
+CEGIS; candidate retry from the counterexample is next. The held-out prompt set
+is the admission gate for a new signal: the main bank must
 stay green, and the held-out row must move without a source-specific patch.
 
 **A constraint notebook.** A feasibility question is an LP with labeled
