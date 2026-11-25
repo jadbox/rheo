@@ -6,6 +6,7 @@
 
 use crate::query::numeric::{Compare, Fraction};
 use rheo_reason::reader_cert::source_proof;
+use rheo_reason::support::Support;
 use std::fmt;
 
 // ---------------------------------------------------------------- reply type
@@ -84,6 +85,7 @@ impl Reply {
     pub fn rows(&self) -> Vec<Evidence> {
         match &self.verdict {
             Verdict::Witness(witness) => vec![Evidence {
+                support: Support::roles(&witness.sentence, &witness.roles),
                 page: witness.page,
                 quote: witness.sentence.clone(),
                 id: Some(witness.proof.clone()),
@@ -92,6 +94,7 @@ impl Reply {
             Verdict::Witnesses(witnesses) => witnesses
                 .iter()
                 .map(|witness| Evidence {
+                    support: Support::roles(&witness.sentence, &witness.roles),
                     page: witness.page,
                     quote: witness.sentence.clone(),
                     id: Some(witness.proof.clone()),
@@ -103,6 +106,13 @@ impl Reply {
             } => claims
                 .iter()
                 .map(|claim| Evidence {
+                    support: Support::roles(
+                        &claim.sentence,
+                        &[
+                            ("subject".to_string(), claim.subject.clone()),
+                            ("object".to_string(), claim.object.clone()),
+                        ],
+                    ),
                     page: claim.page,
                     quote: claim.sentence.clone(),
                     id: Some(source_proof(claim.page, &claim.sentence)),
@@ -114,6 +124,7 @@ impl Reply {
                         .clone()
                         .unwrap_or_else(|| source_proof(row.page, &row.sentence));
                     Evidence {
+                        support: Support::provenance(),
                         page: row.page,
                         quote: row.sentence.clone(),
                         id: Some(proof.clone()),
@@ -121,9 +132,10 @@ impl Reply {
                     }
                 }))
                 .collect(),
-            Verdict::Passages { rows, .. } => rows
+            Verdict::Passages { term, rows } => rows
                 .iter()
                 .map(|row| Evidence {
+                    support: Support::mention(&row.sentence, term),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(source_proof(row.page, &row.sentence)),
@@ -133,6 +145,7 @@ impl Reply {
             Verdict::First { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
+                    support: Support::mention(&row.sentence, &row.label),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.label.clone()),
@@ -142,6 +155,7 @@ impl Reply {
             Verdict::Entities { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
+                    support: Support::roles(&row.sentence, &row.roles),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.id.clone()),
@@ -151,6 +165,7 @@ impl Reply {
             Verdict::Count { rows, .. } | Verdict::Threshold { rows, .. } => rows
                 .iter()
                 .map(|row| Evidence {
+                    support: Support::mention(&row.sentence, &row.label),
                     page: row.page,
                     quote: row.sentence.clone(),
                     id: Some(row.label.clone()),
@@ -166,6 +181,7 @@ impl Reply {
                 .mentions
                 .iter()
                 .map(|(page, sentence)| Evidence {
+                    support: Support::mention(sentence, &view.label),
                     page: *page,
                     quote: sentence.clone(),
                     id: Some(source_proof(*page, sentence)),
@@ -186,6 +202,7 @@ impl Reply {
                         .clone()
                         .unwrap_or_else(|| source_proof(row.page, &row.sentence));
                     Evidence {
+                        support: Support::provenance(),
                         page: row.page,
                         quote: row.sentence.clone(),
                         id: Some(proof.clone()),
@@ -193,7 +210,13 @@ impl Reply {
                     }
                 })
                 .collect(),
-            Verdict::Measurement { page, sentence, .. } => vec![Evidence {
+            Verdict::Measurement {
+                subject,
+                page,
+                sentence,
+                ..
+            } => vec![Evidence {
+                support: Support::mention(sentence, subject),
                 page: *page,
                 quote: sentence.clone(),
                 id: Some(source_proof(*page, sentence)),
@@ -535,6 +558,8 @@ pub struct Evidence {
     /// The ledger id when there is one, else the display label.
     pub id: Option<String>,
     pub proof: Option<String>,
+    /// What the row's wording supports, as far as its shape permits.
+    pub support: Support,
 }
 
 impl fmt::Display for Reply {

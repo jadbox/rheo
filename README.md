@@ -313,6 +313,7 @@ rheo-llm plugins                         list compiled-in static plugins (`plugi
 rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
 rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
 rheo-llm check-reader <cert> --text    verify a reader certificate
+rheo-llm check-answer <answer.json> --source <doc> --profile DIR  verify an answer certificate
 rheo-llm pdf <document>                page-marked text (poppler, Tesseract)
 rheo-llm <file.rhl> -p "<query>"       ground query with a proof
 rheo-llm rheom / check                 write and verify a certificate
@@ -333,7 +334,8 @@ skips the gate.
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
 `--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`,
-`--test proof`, `--test support`, `--test FILE.json`, and `--discover`.
+`--test proof`, `--test support`, `--test FILE.json`, `--answer-cert FILE`,
+and `--discover`.
 `./rheo` is the short alias for `./rheo-llm`.
 
 Text answers open with a concise block before the ledger projection:
@@ -357,6 +359,8 @@ with its reason. Assert the gate, or pin an answer for a regression gate:
 ./rheo ask book.pdf "who died?" --test proof
 ./rheo ask book.pdf "who died?" --test support
 ./rheo ask book.pdf "who died?" --test expected.json
+./rheo ask book.pdf "who died?" --answer-cert answer.json
+./rheo check-answer answer.json --source book.pdf --profile corpora/profiles/dune
 ```
 
 ```bash
@@ -554,7 +558,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **703 tests across 137 test binaries**, all
+Every gate is measured. The suite is **704 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

@@ -7,6 +7,7 @@
 use rheo_reason::candidates::{
     Attestation, Candidate, CandidateSource, GateDecision, gate, normalize,
 };
+use rheo_reason::canonical::fnv1a64;
 use rheo_reason::json::Json;
 use rheo_reason::reader_cert;
 use rheo_reason::realize::realize_answer;
@@ -64,6 +65,8 @@ struct Options {
     /// `--test proof` asserts provenance, `--test support` asserts row support;
     /// a path names a golden answer. Both gates always run.
     test: Option<String>,
+    /// Write a checkable answer certificate.
+    answer_cert: Option<String>,
 }
 
 impl Options {
@@ -156,6 +159,7 @@ struct Relation {
 }
 
 struct Profile {
+    dir: PathBuf,
     title: String,
     match_text: String,
     entities: PathBuf,
@@ -1317,6 +1321,9 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         support_summary: &support_summary,
         support_fatal,
     };
+    if let Some(path) = &options.answer_cert {
+        write_answer_cert(&answer, &text, Path::new(path))?;
+    }
     // The proof gate runs on every answer: no row leaves without its source.
     let gate_failed = !answer.proof.ok() || answer.support_gate().is_some();
     let test = if gate_failed {
@@ -1467,6 +1474,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut retract: Option<String> = None;
     let mut query_atom: Option<String> = None;
     let mut test: Option<String> = None;
+    let mut answer_cert: Option<String> = None;
     let mut top: Option<usize> = None;
     let mut index = 0usize;
     while index < args.len() {
@@ -1589,6 +1597,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 test = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--test` requires `proof` or a JSON file".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--answer-cert" => {
+                answer_cert = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--answer-cert` requires a path".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -1831,6 +1847,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         retract,
         query_atom,
         test,
+        answer_cert,
     })
 }
 
@@ -2507,6 +2524,7 @@ fn load_profile_dir(dir: &Path) -> Result<Profile, String> {
         }
     }
     Ok(Profile {
+        dir: dir.to_path_buf(),
         title,
         match_text,
         entities,
@@ -2760,6 +2778,10 @@ fn discovery_args(options: &Options) -> Vec<String> {
         args.push("--test".to_string());
         args.push(test.clone());
     }
+    if let Some(cert) = &options.answer_cert {
+        args.push("--answer-cert".to_string());
+        args.push(cert.clone());
+    }
     if let Some(query_atom) = &options.query_atom {
         args.push("--query-atom".to_string());
         args.push(query_atom.clone());
@@ -2838,15 +2860,41 @@ fn split_discover(args: &[String]) -> (Vec<String>, Vec<String>) {
 }
 
 fn ask_discover(args: &[String]) -> Result<u8, String> {
-    if let Some(at) = args.iter().position(|arg| arg == "--test") {
+    let test_at = args.iter().position(|arg| arg == "--test");
+    if let Some(at) = test_at {
         let spec = args.get(at + 1).map(String::as_str).unwrap_or_default();
-        return Err(format!(
-            "`--test {spec}` applies to profile-ledger answers; discovery answers do not yet carry role support"
-        ));
+        if spec != "support" {
+            return Err(format!(
+                "`--test {spec}` applies to profile-ledger answers; discovery supports `--test support` with --json"
+            ));
+        }
+    }
+    let filtered;
+    let args = if let Some(at) = test_at {
+        filtered = args
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != at && *index != at + 1)
+            .map(|(_, arg)| arg.clone())
+            .collect::<Vec<_>>();
+        filtered.as_slice()
+    } else {
+        args
+    };
+    let support_test = test_at.is_some();
+    if args.iter().any(|arg| arg == "--answer-cert") {
+        return Err(
+            "`--answer-cert` applies to profile-ledger answers; discovery rows do not carry the same support certificate yet"
+                .to_string(),
+        );
     }
     let overview = args.iter().any(|arg| arg == "--overview");
     let suggest = args.iter().any(|arg| arg == "--suggest");
     let (positionals, mut rest) = split_discover(args);
+    if support_test && !rest.iter().any(|arg| arg == "--json") {
+        rest.push("--json".to_string());
+        eprintln!("note: --test support forces JSON for the discovery gate");
+    }
     let cache = rest_cache(args);
     let (document, question) = if positionals.is_empty() && suggest && crate::library::has_books() {
         (
@@ -2916,6 +2964,39 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
     }
     command.args(&rest);
     let json = rest.iter().any(|arg| arg == "--json");
+    if support_test {
+        let output = command
+            .output()
+            .map_err(|error| format!("rheo-read: {error}"))?;
+        let code = output.status.code().unwrap_or(3);
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        match support_gate_json(&stdout) {
+            Ok((checked, provenance)) => {
+                std::io::stdout()
+                    .write_all(&output.stdout)
+                    .map_err(|error| format!("stdout: {error}"))?;
+                std::io::stderr()
+                    .write_all(&output.stderr)
+                    .map_err(|error| format!("stderr: {error}"))?;
+                if provenance == 0 {
+                    eprintln!("support: ok ({checked} rows)");
+                } else {
+                    eprintln!("support: ok ({checked} rows; {provenance} provenance-only)");
+                }
+                return Ok(code as u8);
+            }
+            Err(error) => {
+                std::io::stdout()
+                    .write_all(&output.stdout)
+                    .map_err(|error| format!("stdout: {error}"))?;
+                std::io::stderr()
+                    .write_all(&output.stderr)
+                    .map_err(|error| format!("stderr: {error}"))?;
+                eprintln!("support: failed: {error}");
+                return Ok(1);
+            }
+        }
+    }
     if let Some(q) = &question
         && (asks_how_to(q) || suggest)
         && registry.has_fallback()
@@ -2999,6 +3080,62 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         .status()
         .map_err(|error| format!("rheo-read: {error}"))?;
     Ok(status.code().unwrap_or(3) as u8)
+}
+
+fn support_gate_json(stdout: &str) -> Result<(usize, usize), String> {
+    let value: serde_json::Value =
+        serde_json::from_str(stdout).map_err(|error| format!("discovery JSON: {error}"))?;
+    let mut checked = 0usize;
+    let mut provenance = 0usize;
+    for key in ["rows", "witnesses"] {
+        if let Some(rows) = value.get(key).and_then(|rows| rows.as_array()) {
+            for row in rows {
+                check_support_row(row, &mut checked, &mut provenance)?;
+            }
+        }
+    }
+    for key in ["before", "after"] {
+        if let Some(rows) = value
+            .get(key)
+            .and_then(|answer| answer.get("rows"))
+            .and_then(|rows| rows.as_array())
+        {
+            for row in rows {
+                check_support_row(row, &mut checked, &mut provenance)?;
+            }
+        }
+    }
+    Ok((checked, provenance))
+}
+
+fn check_support_row(
+    row: &serde_json::Value,
+    checked: &mut usize,
+    provenance: &mut usize,
+) -> Result<(), String> {
+    let status = row
+        .get("support")
+        .and_then(|support| support.get("status"))
+        .and_then(|status| status.as_str())
+        .ok_or_else(|| "row has no support status".to_string())?;
+    *checked += 1;
+    match status {
+        "supported" => Ok(()),
+        "provenance" => {
+            *provenance += 1;
+            Ok(())
+        }
+        "unknown" | "unsupported" => {
+            let detail = row
+                .get("support")
+                .and_then(|support| support.get("detail"))
+                .and_then(|detail| detail.as_str())
+                .unwrap_or("no detail");
+            let page = row.get("page").and_then(|page| page.as_u64()).unwrap_or(0);
+            Err(format!("p{page}: {status}: {detail}"))
+        }
+        other => Err(format!("unknown support status `{other}`")),
+    }
 }
 
 /// `RHEO_LEXICONS`, the working directory, or the checkout above the binary.
@@ -3547,6 +3684,7 @@ Options:
       --test proof       Assert the profile answer's source proof (always runs)
       --test support     Assert the profile answer's row support (always runs)
       --test FILE.json   Compare the answer against a golden JSON subset
+      --answer-cert FILE Write a checkable answer certificate
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --yes              Run an action plan without the [y/N] prompt
       --lexicon FILE     Lexicon for claims mode (.rhl input)
@@ -5216,6 +5354,304 @@ fn join(path: &str, key: &str) -> String {
         key.to_string()
     } else {
         format!("{path}.{key}")
+    }
+}
+
+fn write_answer_cert(answer: &Answer<'_>, text: &str, path: &Path) -> Result<(), String> {
+    let mut value: serde_json::Value = serde_json::from_str(&answer_json(answer).render())
+        .map_err(|error| format!("answer certificate: {error}"))?;
+    let (status, reason) = if !answer.proof.ok() {
+        ("refused", Some("proof failed"))
+    } else if let Some(reason) = answer.support_gate() {
+        (
+            if reason == "support failed" {
+                "refused"
+            } else {
+                "unknown"
+            },
+            Some(reason),
+        )
+    } else {
+        ("answer", None)
+    };
+    let profile_text = fs::read_to_string(answer.profile.dir.join("profile.tsv"))
+        .map_err(|error| format!("{}: {error}", answer.profile.dir.display()))?;
+    if let Some(object) = value.as_object_mut() {
+        object.insert("version".to_string(), serde_json::json!(1));
+        object.insert("status".to_string(), serde_json::json!(status));
+        object.insert("reason".to_string(), serde_json::json!(reason));
+        object.insert(
+            "source_hash".to_string(),
+            serde_json::json!(format!("{:016x}", fnv1a64(text.as_bytes()))),
+        );
+        object.insert(
+            "profile_hash".to_string(),
+            serde_json::json!(format!("{:016x}", fnv1a64(profile_text.as_bytes()))),
+        );
+        object.remove("hash");
+    }
+    let hash = certificate_hash(&value);
+    if let Some(object) = value.as_object_mut() {
+        object.insert(
+            "hash".to_string(),
+            serde_json::json!(format!("{hash:016x}")),
+        );
+    }
+    let rendered =
+        serde_json::to_string(&value).map_err(|error| format!("answer certificate: {error}"))?;
+    fs::write(path, rendered).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn certificate_hash(value: &serde_json::Value) -> u64 {
+    let mut copy = value.clone();
+    if let Some(object) = copy.as_object_mut() {
+        object.remove("hash");
+    }
+    let bytes = serde_json::to_string(&copy).unwrap_or_default();
+    fnv1a64(bytes.as_bytes())
+}
+
+pub(crate) fn check_answer_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut cert = None;
+    let mut source = None;
+    let mut profile = None;
+    let mut cache_dir = None;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--source" => {
+                source = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--source` requires a document".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--profile" => {
+                profile = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--profile` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--cache-dir" => {
+                cache_dir = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown check-answer argument `{value}`"));
+            }
+            value => {
+                if cert.is_some() {
+                    return Err("`check-answer` takes one certificate".to_string());
+                }
+                cert = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let cert = cert.ok_or_else(|| "`check-answer` requires a certificate".to_string())?;
+    let source = source.ok_or_else(|| "`check-answer` requires `--source`".to_string())?;
+    let profile = profile.ok_or_else(|| "`check-answer` requires `--profile`".to_string())?;
+    let input = fs::read_to_string(&cert).map_err(|error| format!("{cert}: {error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&input).map_err(|error| format!("{cert}: {error}"))?;
+    let expected_hash = value
+        .get("hash")
+        .and_then(|hash| hash.as_str())
+        .ok_or_else(|| "certificate has no hash".to_string())?;
+    let actual_hash = format!("{:016x}", certificate_hash(&value));
+    if expected_hash != actual_hash {
+        return Err(format!(
+            "certificate hash mismatch: header {expected_hash}, body {actual_hash}"
+        ));
+    }
+    let text = load_document(&source, cache_dir.as_deref(), false)?;
+    let source_hash = value
+        .get("source_hash")
+        .and_then(|hash| hash.as_str())
+        .ok_or_else(|| "certificate has no source hash".to_string())?;
+    let actual_source = format!("{:016x}", fnv1a64(text.as_bytes()));
+    if source_hash != actual_source {
+        return Err(format!(
+            "source hash mismatch: certificate {source_hash}, source {actual_source}"
+        ));
+    }
+    let profile_dir = Path::new(&profile);
+    let profile = load_profile_dir(profile_dir)?;
+    let profile_text = fs::read_to_string(profile_dir.join("profile.tsv"))
+        .map_err(|error| format!("{}: {error}", profile_dir.display()))?;
+    let profile_hash = value
+        .get("profile_hash")
+        .and_then(|hash| hash.as_str())
+        .ok_or_else(|| "certificate has no profile hash".to_string())?;
+    let actual_profile = format!("{:016x}", fnv1a64(profile_text.as_bytes()));
+    if profile_hash != actual_profile {
+        return Err(format!(
+            "profile hash mismatch: certificate {profile_hash}, profile {actual_profile}"
+        ));
+    }
+    let entities = load_entities(&profile.entities)?;
+    let entity_map: BTreeMap<String, &Entity> = entities
+        .iter()
+        .map(|entity| (entity.id.clone(), entity))
+        .collect();
+    let pages = parse_pages(&text);
+    let attestations = match &profile.events {
+        Some(path) => load_events(path, profile.roles.as_ref(), &entity_map)?,
+        None => Vec::new(),
+    };
+    let rows = value
+        .get("rows")
+        .and_then(|rows| rows.as_array())
+        .ok_or_else(|| "certificate has no rows".to_string())?;
+    let mut checked = 0usize;
+    let mut worst = SupportStatus::Supported;
+    for (index, row) in rows.iter().enumerate() {
+        let page = row
+            .get("page")
+            .and_then(|page| page.as_u64())
+            .ok_or_else(|| format!("row {index}: page"))? as usize;
+        let quote = row
+            .get("quote")
+            .and_then(|quote| quote.as_str())
+            .ok_or_else(|| format!("row {index}: quote"))?;
+        if let Some(reason) = quote_reason(&pages, page, quote) {
+            return Err(format!("row {index}: {reason}: {quote}"));
+        }
+        let id = row
+            .get("id")
+            .and_then(|id| id.as_str())
+            .ok_or_else(|| format!("row {index}: id"))?;
+        let claimed = row
+            .get("support")
+            .and_then(|support| support.get("status"))
+            .and_then(|status| status.as_str())
+            .ok_or_else(|| format!("row {index}: support status"))?;
+        let claimed_status = parse_support_status(claimed)
+            .ok_or_else(|| format!("row {index}: unknown support `{claimed}`"))?;
+        let actual = if let Some(entity_id) = id.strip_prefix("entity:") {
+            let entity = entity_map
+                .get(entity_id)
+                .ok_or_else(|| format!("row {index}: unknown entity `{entity_id}`"))?;
+            if let Some((expected_page, expected_quote)) = first_mention(&pages, entity)
+                && (expected_page != page || normalize(&expected_quote) != normalize(quote))
+            {
+                return Err(format!(
+                    "row {index}: quote is not the first mention of `{entity_id}`"
+                ));
+            }
+            support_entity(
+                &EntityRow {
+                    id: entity_id.to_string(),
+                    display: entity.display.clone(),
+                    mentions: 0,
+                    page,
+                    quote: quote.to_string(),
+                },
+                &entity_map,
+            )
+        } else {
+            let attestation = attestations
+                .iter()
+                .find(|attestation| attestation.id == id)
+                .ok_or_else(|| format!("row {index}: unknown event `{id}`"))?;
+            let expected = pages
+                .iter()
+                .find(|page| page.number == attestation.page)
+                .and_then(|page| find_sentence(&page.text, &attestation.quote))
+                .ok_or_else(|| format!("row {index}: attested quote not on its page"))?;
+            if attestation.page != page || normalize(&expected) != normalize(quote) {
+                return Err(format!(
+                    "row {index}: quote is not the attested sentence for `{id}`"
+                ));
+            }
+            let relation = profile
+                .relations
+                .iter()
+                .find(|relation| relation.id == attestation.event)
+                .ok_or_else(|| {
+                    format!("row {index}: undeclared relation `{}`", attestation.event)
+                })?;
+            let sentence = pages
+                .iter()
+                .find(|page| page.number == attestation.page)
+                .and_then(|page| find_sentence(&page.text, quote))
+                .unwrap_or_else(|| quote.to_string());
+            support_event(
+                &pages,
+                &EventRow {
+                    id: attestation.id.clone(),
+                    event: attestation.event.clone(),
+                    page: attestation.page,
+                    quote: quote.to_string(),
+                    sentence,
+                    scene: String::new(),
+                    order: 0,
+                    roles: attestation.roles.clone(),
+                },
+                relation,
+                &profile,
+                &entity_map,
+            )
+        };
+        if claimed_status != actual.status {
+            return Err(format!(
+                "row {index}: support is `{claimed}`, source says `{}`",
+                actual.status.label()
+            ));
+        }
+        worst = worst.max(actual.status);
+        checked += 1;
+    }
+    let claimed_support = value
+        .get("support")
+        .and_then(|support| support.get("status"))
+        .and_then(|status| status.as_str())
+        .ok_or_else(|| "certificate has no support summary".to_string())?;
+    if claimed_support != worst.label() {
+        return Err(format!(
+            "support summary is `{claimed_support}`, rows say `{}`",
+            worst.label()
+        ));
+    }
+    let claimed_status = value.get("status").and_then(|status| status.as_str());
+    if claimed_status == Some("answer") && worst == SupportStatus::Unsupported {
+        return Err("certificate status is `answer` with an unsupported row".to_string());
+    }
+    if json {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("status", Json::string("ok")),
+                ("rows", Json::number(checked)),
+                ("source_hash", Json::string(source_hash)),
+                ("profile_hash", Json::string(profile_hash)),
+            ])
+            .render()
+        );
+    } else {
+        println!("certificate: ok ({checked} rows)");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn parse_support_status(label: &str) -> Option<SupportStatus> {
+    match label {
+        "supported" => Some(SupportStatus::Supported),
+        "unknown" => Some(SupportStatus::Unknown),
+        "unsupported" => Some(SupportStatus::Unsupported),
+        _ => None,
     }
 }
 

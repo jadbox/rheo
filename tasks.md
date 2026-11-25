@@ -621,8 +621,14 @@ instead of structured fields.
       and top-level `support`, plus `absence`.
 - [x] Tests: alias phrases (not tokens), role swap, negation, reported speech,
       modality, unknown count vs list, and checked absence.
-- [ ] **Next:** project the same obligation onto discovery rows once
-      `rheo-read` carries role-bearing evidence.
+- [x] Discovery rows carry a lower-tier support: role-bearing rows check each
+      role, mention rows check the label, and rows with no role frame are
+      `provenance`. `--test support` forces JSON and fails on `unknown`.
+- [x] `ask --answer-cert FILE` writes a profile answer certificate;
+      `check-answer FILE --source DOC --profile DIR` verifies the hash, source
+      and profile hashes, every quote, and every support status. A resealed
+      role swap fails.
+- [ ] **Next:** extend the certificate to discovery rows at the provenance tier.
 
 **Falsifier:** a role-swapped row passes; `did not die` counts; reported speech
 is `Observed`; a count includes `unknown`; `none` comes from lexical absence.

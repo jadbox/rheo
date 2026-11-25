@@ -185,6 +185,10 @@ impl ScopeReply {
                     "sentence": witness.sentence,
                     "proof": witness.proof,
                     "tier": witness.tier.label(),
+                    "support": {
+                        "status": "provenance",
+                        "detail": "scope witness; no role frame",
+                    },
                 })
             })
             .collect();
@@ -289,6 +293,10 @@ fn witness_json(witness: &ScopeWitness) -> serde_json::Value {
         "sentence": witness.sentence,
         "proof": witness.proof,
         "tier": witness.tier.label(),
+        "support": {
+            "status": "provenance",
+            "detail": "scope witness; no role frame",
+        },
     })
 }
 

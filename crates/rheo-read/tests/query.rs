@@ -387,6 +387,11 @@ fn json_rows_are_structural() {
             .as_str()
             .is_some_and(|id| id.starts_with("e_"))
     );
+    assert!(
+        rows[0]["support"]["status"].is_string(),
+        "row has no support status: {}",
+        rows[0]
+    );
 
     // A refusal is a field, not a sentence to parse.
     let unknown = run("how many fly events");

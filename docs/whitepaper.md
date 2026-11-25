@@ -279,12 +279,12 @@ composition root:
 
 | Package | Role | Depends on |
 |---|---|---|
-| `rheo-reason` | parser, closure, proofs, certificates, engine tools | `rheo-algebra` only |
+| `rheo-reason` | parser, closure, proofs, certificates, shared support status, engine tools | `rheo-algebra` only |
 | `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
 | `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | none |
 | `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
 | `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
-| `rheo-read` | document reader library + `rheo-read` binary | engine, `plugin-api`, calc/LP, math |
+| `rheo-read` | document reader library + `rheo-read` binary; rows carry a support tier | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
 | `plugin-lsp` | LSP client, code model, edits, discovery, language profile | `plugin-api` |
@@ -308,7 +308,7 @@ Three data flows:
 ```text
 .rhl source ── parser ── closure ── proof/certificate ── CLI answer
 text ── translator (lexicon + candidates + gate) ── .rhl
-document ── CLI extraction ── rheo-read (profiles/discovery) ── typed Reply
+document ── CLI extraction ── rheo-read (profiles/discovery) ── typed Reply + row support
 prompt ── CLI plugin host ── Claim/Plan ── approval ── StepHost sandbox ── verifier
 OpenAI/MCP client ── `rheo-llm serve` ── engine query or workspace resource
 ```
@@ -317,7 +317,10 @@ OpenAI/MCP client ── `rheo-llm serve` ── engine query or workspace resou
 contexts and capability traits, but they are separate processes with separate
 registry instances. The CLI's pre/fallback answer is `PluginAnswer`
 (text/JSON/exit); the reader's answer is a typed `Reply` carrying verdict, rows,
-scope, and proofs. A single registry would have to flatten proof-bearing
+scope, proofs, and a support tier. `rheo-reason::support` owns the shared status
+vocabulary (`supported`, `provenance`, `unknown`); the profile reader adds
+polarity, attribution, and modality on top, while `rheo-read` checks roles and
+mentions only. A single registry would have to flatten proof-bearing
 answers or merge the reader's document pipeline into the CLI; the split is
 deliberate. A shared registry is only worth it if the capability sets overlap
 substantially or the projections drift.
@@ -592,9 +595,20 @@ the answer; an `Unknown` row is fatal to a count, threshold, state question, or
 `first`, and a list shows it with its status. Absence carries the checked admitted
 rows and each rejected candidate's reason; a count never turns an unresolved row
 into zero. This is a checked support obligation, not semantic understanding: a
-quote can be supported and still fail to answer the question. Discovery answers
-(the no-profile reader) do not yet carry role-bearing evidence, so they are not
-projected through this obligation. Decision `0137`.
+quote can be supported and still fail to answer the question. Discovery rows carry the same status vocabulary at a lower tier: a row with
+roles checks each role, a mention row checks its label, and a row with no role
+frame is `provenance`. `--test support` on discovery forces JSON and fails on
+`unknown`; it reports provenance-only rows explicitly. Discovery has no profile
+polarity/attribution/modality markers, so this is not the full obligation.
+Decision `0137`.
+
+**An answer certificate.** `ask --answer-cert FILE` writes the answer's source
+hash, profile hash, rows, support statuses, absence, and a body hash.
+`check-answer FILE --source DOC --profile DIR` verifies the hashes, each quote as
+the attested sentence or first mention, and each row's support against the
+source and profile, without rerunning the reader. A resealed support swap fails.
+The certificate is profile-only; discovery rows carry the lower support tier
+above, and a discovery certificate must not pretend to the profile tier.
 
 **A constraint notebook.** A feasibility question is an LP with labeled
 requirements: each task is an equality, the limit is an inequality. The notebook
@@ -698,13 +712,14 @@ the host shell.
 | Surface | What it does |
 |---|---|
 | default `.rhl` query | answer ground queries with a proof or `Unknown` |
-| `ask` | cited questions over a document; profiles or discovery; `--what-if` |
+| `ask` | cited questions over a document; profiles or discovery; `--what-if`; `--test proof/support`; `--answer-cert` |
 | `add`/`ls`/`rm`/`ledger` | global library and BM25 index |
 | `pdf` | page-marked text extraction through poppler/Tesseract |
 | agent prompt | plan, approve, execute, verify |
 | `audit` | verify the proof DAG and scan contradictions |
 | `branch`/`retract` | hypothesis and span removal with rederive |
 | `rheom`/`check` | write and independently verify a `.rheom` certificate |
+| `check-answer` | verify an answer certificate's hashes, quotes, and support without rerunning the reader |
 | `plan` | plan actions from an engine catalog |
 | `fold` | read-only rule-schema fold view |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
@@ -775,6 +790,18 @@ different valid proof with matching hashes is an alternate certificate. A
 reasoner answer without a certificate is not an answer; a reader answer carries
 a page or event proof instead.
 
+**Reader answers.** A profile answer carries a provenance proof (page, quote)
+and a support obligation (role binding, polarity, attribution, modality).
+`ask --answer-cert FILE` writes an `answer 1` JSON certificate: question,
+source and profile hashes, rows with page/quote/support, absence and rejected
+reasons, gate status, and a body hash. `check-answer FILE --source DOC --profile
+DIR` verifies the hashes, each quote as the attested sentence or first mention,
+and each row's support against the source and profile without rerunning the
+reader. The certificate is profile-only; discovery rows carry the lower support
+tier (`supported`, `provenance`, `unknown`) and a discovery certificate must not
+pretend to the profile tier. A certificate does not prove relevance: a supported
+quote can still fail to answer the question.
+
 ## 13. Falsifiers
 
 The project is revised or rejected if any of these fails:
@@ -800,6 +827,11 @@ The project is revised or rejected if any of these fails:
 17. A plugin context names another plugin crate; a plugin splits the prompt; a
     new step kind edits the driver; a verifier appears in `rheo plugins`.
 18. A missing sandbox runs commands without `--allow-unsandboxed`.
+19. A profile row is `supported` while a role is absent, the cue is negated, or
+    the event is reported or conditional; a discovery row claims `supported`
+    from provenance alone.
+20. `check-answer` accepts a resealed support swap or a quote that is not the
+    attested sentence; an answer certificate claims a source it did not read.
 
 ## 14. Non-goals
 

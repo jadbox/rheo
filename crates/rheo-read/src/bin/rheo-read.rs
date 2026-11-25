@@ -858,6 +858,10 @@ fn run() -> Result<ExitCode, String> {
                         "quote": row.quote,
                         "id": row.id,
                         "proof": row.proof,
+                        "support": {
+                            "status": row.support.status.label(),
+                            "detail": row.support.detail,
+                        },
                     })
                 })
                 .collect::<Vec<_>>();
@@ -1529,6 +1533,10 @@ fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u
                         "quote": row.quote,
                         "id": row.id,
                         "proof": row.proof,
+                        "support": {
+                            "status": row.support.status.label(),
+                            "detail": row.support.detail,
+                        },
                     })
                 }).collect::<Vec<_>>(),
             })
@@ -1546,6 +1554,10 @@ fn print_what_if(report: &query::WhatIfReport, json_mode: bool, document_hash: u
                         "quote": row.quote,
                         "id": row.id,
                         "proof": row.proof,
+                        "support": {
+                            "status": row.support.status.label(),
+                            "detail": row.support.detail,
+                        },
                     })
                 }).collect::<Vec<_>>(),
                 "what_if": {
@@ -1618,6 +1630,10 @@ fn suggestions_json(suggestions: &[query::suggest::Suggestion]) -> Vec<serde_jso
                         "quote": row.quote,
                         "id": row.id,
                         "proof": row.proof,
+                        "support": {
+                            "status": row.support.status.label(),
+                            "detail": row.support.detail,
+                        },
                     })
                 })
                 .collect();

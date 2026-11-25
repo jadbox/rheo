@@ -363,6 +363,14 @@ fn canonical(event: &AdmittedEvent) -> String {
 
 fn evidence(event: &AdmittedEvent) -> Evidence {
     Evidence {
+        support: rheo_reason::support::Support::roles(
+            &event.sentence,
+            &event
+                .roles
+                .iter()
+                .map(|(role, entity)| (role.clone(), entity.clone()))
+                .collect::<Vec<_>>(),
+        ),
         page: event.page,
         quote: clean(&event.sentence),
         id: Some(event.id.clone()),
@@ -3059,6 +3067,14 @@ fn most_verdict(
             proofs: events
                 .iter()
                 .map(|event| Evidence {
+                    support: rheo_reason::support::Support::roles(
+                        &event.sentence,
+                        &event
+                            .roles
+                            .iter()
+                            .map(|(role, entity)| (role.clone(), entity.clone()))
+                            .collect::<Vec<_>>(),
+                    ),
                     page: event.page,
                     quote: clean(&event.sentence),
                     id: Some(event.id.clone()),

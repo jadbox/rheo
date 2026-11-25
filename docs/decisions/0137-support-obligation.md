@@ -56,9 +56,19 @@ A role-swapped row passes; `did not die` counts as a death; a reported event is
 `Observed`; a count includes an `Unknown` row; `none` is returned from lexical
 absence alone.
 
+## Discovery projection
+
+`rheo-read` rows carry the same status vocabulary at a lower tier: a row with
+roles checks that each role is named; a mention row checks its label; a row with
+no role frame is `provenance`. `--test support` on discovery forces JSON and
+fails on `unknown`; it reports provenance-only rows explicitly. Scope witnesses
+are `provenance`, not `supported`.
+
 ## Limit
 
-This applies to profile-ledger rows. Discovery rows in `rheo-read` do not yet
-carry role-bearing evidence, so they are not projected through this obligation.
-Faking it with a second string check would be worse than waiting for the row
-model.
+Discovery does not have the profile's polarity, attribution, or modality
+markers, so its support is a mention/role tier, not the full profile obligation.
+The answer certificate is profile-only; a discovery certificate must not pretend
+to the profile tier. `check-answer` verifies the certificate hash, source and
+profile hashes, each quote as the attested sentence or first mention, and each
+row's support status without rerunning the reader.

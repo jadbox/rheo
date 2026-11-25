@@ -557,6 +557,7 @@ fn narrative_contrasts(relations: &[Relation]) -> Vec<Contrast> {
 fn evidence(page: usize, sentence: &str) -> Evidence {
     let proof = rheo_reason::reader_cert::source_proof(page, sentence);
     Evidence {
+        support: rheo_reason::support::Support::provenance(),
         page,
         quote: sentence.to_string(),
         id: Some(proof.clone()),

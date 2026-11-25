@@ -965,14 +965,13 @@ fn the_proof_gate_prints_its_row_count() {
 }
 
 #[test]
-fn a_discovery_answer_refuses_the_profile_support_gate() {
+fn a_discovery_support_gate_reports_its_rows() {
     let (output, dir) = ask("discovery-support", "who is Alia?", &["--test", "support"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(3), "{stderr}");
-    assert!(
-        stderr.contains("applies to profile-ledger answers"),
-        "{stderr}"
-    );
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stderr.contains("support: ok"), "{stderr}");
+    assert!(stdout.contains("\"support\""), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -1183,5 +1182,86 @@ fn absence_is_a_checked_negative() {
     assert!(stdout.contains("\"relation\":\"possession\""), "{stdout}");
     assert!(stdout.contains("\"status\":\"checked\""), "{stdout}");
     assert!(stdout.contains("\"rows\":0"), "{stdout}");
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn an_answer_certificate_checks_and_rejects_tampering() {
+    let (text, profile) = setup("answer-cert");
+    let cert = text.parent().expect("parent").join("answer.json");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--answer-cert")
+        .arg(&cert)
+        .output()
+        .expect("ask");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("check-answer");
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&check.stdout).contains("certificate: ok"),
+        "{}",
+        String::from_utf8_lossy(&check.stdout)
+    );
+
+    let original: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cert).expect("cert")).expect("json");
+    let mut tampered = original.clone();
+    tampered["rows"][0]["quote"] = serde_json::json!("not in the source");
+    fs::write(&cert, serde_json::to_string(&tampered).expect("json")).expect("tamper");
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("check-answer");
+    assert_ne!(check.status.code(), Some(0), "tampered quote passed");
+
+    let mut resealed = original.clone();
+    resealed["rows"][0]["support"]["status"] = serde_json::json!("unsupported");
+    resealed.as_object_mut().expect("object").remove("hash");
+    let hash = rheo_reason::canonical::fnv1a64(
+        serde_json::to_string(&resealed).expect("reseal").as_bytes(),
+    );
+    resealed["hash"] = serde_json::json!(format!("{hash:016x}"));
+    fs::write(&cert, serde_json::to_string(&resealed).expect("json")).expect("reseal");
+    let check = Command::new(binary())
+        .arg("check-answer")
+        .arg(&cert)
+        .arg("--source")
+        .arg(&text)
+        .arg("--profile")
+        .arg(&profile)
+        .output()
+        .expect("check-answer");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert_ne!(check.status.code(), Some(0), "resealed support passed");
+    assert!(stderr.contains("support is"), "{stderr}");
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
