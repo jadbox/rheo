@@ -32,6 +32,7 @@ It downloads:
 |---|---|---:|---|
 | WordNet 3.1 | synsets, glosses, hypernyms/hyponyms, meronyms | ~16 MB | WordNet License |
 | Open English WordNet | modern WordNet release; synset/gloss coverage | repo | CC BY 4.0 |
+| Open English WordNet 2025 JSON | sense ids and glosses for the riddle experiment; 9.5 MB | `https://en-word.net/static/english-wordnet-2025-json.zip` | CC BY 4.0 |
 | VerbNet 3.3 | verb classes, roles, alternations | ~0.3 MB | VerbNet license |
 
 Manual downloads (registration or unstable URLs):

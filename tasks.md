@@ -796,6 +796,24 @@ tested. C and D are complete. E (corpus-driven code) has the selection, routing,
 and composition done; its assembly (fragment merge, parts, imports) is next. F
 is the prose projection of the same law, proposed, unstarted.
 
+## U. Dictionary axioms — experiment
+
+The car-wash riddle is a planning question: the car must be at the wash, so
+walking cannot satisfy the goal. The engine already plans; the missing piece is
+the action model. This experiment asks whether dictionary glosses can supply it.
+
+- [x] Download OEWN 2025 JSON (sense ids and glosses); Wiktionary supplies the
+      `car wash` place sense that OEWN 2025 lacks (it has only the action).
+- [x] `experiments/dictionary-riddle/compile.py` matches five glosses and emits
+      a plan catalog; `rheo-llm plan` proves `drive` then `wash_car`.
+- [x] Controls: removing `drive` or the car's vehicle effect yields no plan;
+      removing the place precondition plans `wash_car` anywhere. The dictionary
+      facts are load-bearing.
+- [ ] Not a translator. Sense selection is template matching on gloss text; no
+      spans, no disambiguation, no general gloss parser.
+- [ ] **Next only if pursued:** a gloss parser with sense ids as spans, a
+      spatial-action ontology, and a measured riddle set. Otherwise abstain.
+
 ## Guardrails
 
 - No model in the default path; no summary, no “sounds logical”.
