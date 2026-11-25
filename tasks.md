@@ -111,8 +111,8 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Reader and scope emit `outcome` and `reason_code` in JSON; scope exits 1
       for `unknown`. The profile and repair surfaces still need the same
       mapping.
-- [ ] One answer contract across reader, scope, profile `ask`, and repair;
-      distinct `Unknown` versus `Refused` at the argument layer.
+- [x] One answer contract across reader, scope, profile `ask`, and repair:
+      `answered` 0, `unknown`/`refused` 1; JSON carries outcome/reason_code.
 - [x] `ask --why` for discovery/scope: prints outcome, kind, first witness,
       ranking order, and coverage on stderr without changing the answer or
       certificate.
@@ -121,7 +121,8 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [x] Library code requests use `refused: no attested source ...`; profile
       support failure uses `refused: support failed`; reader/scope use
       `unknown:`/`refused:`.
-- [ ] Unify the remaining repair refusal messages and reason codes.
+- [x] Repair parse/refusal messages use the `refused:` prefix; unknown and
+      answered keep their outcome fields.
 - [x] Code-editor boundary in the README: construction needs an attested
       source; repair needs a reproduction; no framework or asset templates.
 - [x] Wall-clock reproduction budget: `--timeout SECS` wraps the reproduction

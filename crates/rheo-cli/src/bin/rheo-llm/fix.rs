@@ -53,7 +53,7 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
 
     let first = run(&root, &request)?;
     if first.status.success() {
-        return Err("reproduction is already green; nothing to fix".to_string());
+        return Err("refused: reproduction is already green; nothing to fix".to_string());
     }
     let first_output = output_text(&first);
 
@@ -1177,7 +1177,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         return Err("unknown fix argument".to_string());
     };
     if let Some(flag) = common.rest.first() {
-        return Err(format!("unknown fix argument `{flag}`"));
+        return Err(format!("refused: unknown fix argument `{flag}`"));
     }
     let mut positionals = common.positionals;
     let root = if let Some(root) = common.root {
@@ -1196,7 +1196,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         positionals.join(" ")
     };
     let root = root.ok_or_else(|| {
-        "repair request needs `--root DIR` or a project directory: \
+        "refused: repair request needs `--root DIR` or a project directory: \
          rheo-llm ask --root DIR \"Fix the failing request\""
             .to_string()
     })?;
@@ -1206,14 +1206,16 @@ fn parse(args: &[String]) -> Result<Request, String> {
     {
         Some(repro) => repro,
         None => {
-            return Err("no reproduction discovered; pass `--repro \"<command>\"`".to_string());
+            return Err(
+                "refused: no reproduction discovered; pass `--repro \"<command>\"`".to_string(),
+            );
         }
     };
     let symptom = common
         .symptom
         .or_else(|| (!prompt.trim().is_empty()).then(|| prompt.clone()));
     if symptom.as_deref().unwrap_or("").trim().is_empty() {
-        return Err("repair request needs a prompt".to_string());
+        return Err("refused: repair request needs a prompt".to_string());
     }
     Ok(Request {
         root,
