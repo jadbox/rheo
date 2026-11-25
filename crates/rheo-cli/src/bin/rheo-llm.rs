@@ -749,7 +749,13 @@ pub(crate) fn numeric_report(text: &str, json: bool) -> (String, u8) {
 }
 
 fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
-    let exit = if audit.clean() { 0 } else { 2 };
+    let exit = if audit.contradicts() {
+        2
+    } else if audit.clean() {
+        0
+    } else {
+        1
+    };
     if !json {
         return (audit.render(), exit);
     }
@@ -829,10 +835,12 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
             ]),
         })
         .collect();
-    let status = if audit.clean() {
+    let status = if audit.contradicts() {
+        "inconsistent"
+    } else if audit.clean() {
         "consistent"
     } else {
-        "inconsistent"
+        "ambiguous"
     };
     let out = Json::object(vec![
         ("status", Json::string(status)),

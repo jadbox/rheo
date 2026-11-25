@@ -140,6 +140,21 @@ That is the refusal-based design doing its job: it reads only two sentence
 shapes, and a philosophy book contains almost none. Form feeds now mark page
 sections, so a cut on a real book names `page N`.
 
+On *The Undivided Universe* the same probe found a real defect instead of a
+metric. `numbers` read equation and index OCR as `inches` and `joules` claims,
+named equation lines as headings (`§o= [V @) ds`), and reported the ambiguity
+as a contradiction (exit 2). Two fixes: a prose gate skips any sentence with
+equation delimiters or a digit-heavy token mix, and a heading line is accepted
+only when it reads as a title. An unattributed bound is now exit 1, not exit 2.
+After the fix the book reports 2 claims, 217 skipped, no contradiction.
+
+The logical-consistency reader, run over chapter 15 (130 sentences), extracts
+~10 ground claims with 193 attested claim-instances and finds no explicit
+positive/negative contradiction. Its own note is the honest boundary: "a check
+of the attested claims, not a proof of global consistency." That is the actual
+"compress to the logical core" step — sentences to claims — and it is the
+translator's doing, not the generator's.
+
 LP stays where it belongs: the coefficient law for *generated* material
 (translator output, macro-expanded code). Prose is authored, so its unity is
 meaning-level, and the generator's residual on the surface is ~96%.

@@ -165,6 +165,13 @@ impl Audit {
         self.findings.is_empty()
     }
 
+    /// A real overrun, as opposed to an unattributed bound.
+    pub fn contradicts(&self) -> bool {
+        self.findings
+            .iter()
+            .any(|finding| matches!(finding, Finding::Overrun(_)))
+    }
+
     pub fn render(&self) -> String {
         let mut out = format!(
             "checked {} quantities, skipped {} across {} sections\n",
@@ -236,6 +243,9 @@ pub fn audit(text: &str) -> Audit {
     for (section, body) in sections(text) {
         found.sections += 1;
         for sentence in sentences(&body) {
+            if !looks_like_prose(&sentence) {
+                continue;
+            }
             let words = tokens(&sentence);
             let lower = bound_is_lower(&words);
             let (claims, skipped) = read(&words, &sentence, &section, lower);
@@ -245,6 +255,25 @@ pub fn audit(text: &str) -> Audit {
     }
     found.findings = findings(&found.claims);
     found
+}
+
+/// A sentence read as prose, not an equation, an index line, or a table row.
+fn looks_like_prose(sentence: &str) -> bool {
+    let mut letters = 0usize;
+    let mut words = 0usize;
+    for word in sentence.split_whitespace() {
+        words += 1;
+        if word.chars().any(|c| c.is_alphabetic()) {
+            letters += 1;
+        }
+        if word
+            .chars()
+            .any(|c| matches!(c, '=' | '(' | ')' | '[' | ']' | '{' | '}' | '∫' | '∑' | '√' | '^' | '~' | '≈'))
+        {
+            return false;
+        }
+    }
+    words >= 4 && letters * 2 >= words
 }
 
 /// A bound stated as a floor cannot be exceeded, so it is not a bound.
@@ -463,11 +492,19 @@ fn sections(text: &str) -> Vec<(String, String)> {
             }
             let trimmed = segment.trim();
             if let Some(rest) = trimmed.strip_prefix('#') {
-                if !body.trim().is_empty() {
-                    out.push((std::mem::take(&mut heading), std::mem::take(&mut body)));
+                let title = rest.trim_start_matches('#').trim();
+                let plausible = !title.is_empty()
+                    && title.starts_with(|c: char| c.is_alphanumeric())
+                    && !title
+                        .chars()
+                        .any(|c| matches!(c, '=' | '(' | ')' | '[' | ']' | '¢' | '∫'));
+                if plausible {
+                    if !body.trim().is_empty() {
+                        out.push((std::mem::take(&mut heading), std::mem::take(&mut body)));
+                    }
+                    heading = title.to_string();
+                    continue;
                 }
-                heading = rest.trim_start_matches('#').trim().to_string();
-                continue;
             }
             if trimmed.is_empty() {
                 continue;
@@ -640,6 +677,21 @@ mod tests {
         let text = "Phase one takes 5 weeks, e.g. the design. Phase two takes 6 weeks.\nThe project ships in 12 weeks.\n";
         let found = audit(text);
         assert_eq!(found.claims.len(), 3);
+    }
+
+    #[test]
+    fn an_equation_line_is_not_a_claim() {
+        let found = audit("The form is 12 2 L/ 2 and 3 inches.
+The project ships in 12 weeks.
+");
+        assert_eq!(found.claims.len(), 1);
+    }
+
+    #[test]
+    fn an_equation_heading_is_not_a_section() {
+        let text = "# o= [V @) ds\nPhase one takes 5 weeks.\nThe project ships in 12 weeks.\n";
+        let found = audit(text);
+        assert_eq!(found.sections, 1);
     }
 
     #[test]

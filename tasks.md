@@ -328,6 +328,15 @@ law; the closure is the certificate.
 - [x] `numbers` on the book: sound (no false contradiction) but near-silent —
       2 claims, ~1260 skipped, 0.08 s. Form feeds now mark page sections, so a
       cut names `page N` for a PDF with no markdown headings.
+- [x] On *The Undivided Universe*, `numbers` misread equation and index OCR as
+      claims; fixed with a prose gate (equation delimiters and digit-heavy
+      lines are skipped), a heading guard, and `unattributed` exiting 1 not 2.
+      After the fix the book reports 2 claims, 217 skipped, no contradiction.
+- [x] The logical reader over chapter 15 (130 sentences) extracts ~10 ground
+      claims, checks 193 attested instances, and finds no explicit
+      positive/negative contradiction; the tool states it is not a proof of
+      global consistency. Sentences-to-claims is the real compression, and it
+      is the translator's job.
 - [ ] The one open question: does the translator collapse a paraphrase family
       into one atom, making prose unity visible? That is prose compression, and
       it is gated on the reader, not on the generator or on LP.
