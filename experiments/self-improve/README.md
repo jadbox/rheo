@@ -284,3 +284,7 @@ review-cost claim is made.
    shows up as data rather than a test diff.
 3. A repair case where the patch applies and the gate fails, so `unattested`
    gains a witness and the bank can express the dangerous state.
+4. Anti-unification over rule pairs, keeping only proposals that do not grow
+   the closure. `docs/brainstorming/2026-11-25-fold-finding.md` records the
+   trap: the least general generalization of the two `e_aliasing_mut` rules
+   derives a rejection the originals refuse.

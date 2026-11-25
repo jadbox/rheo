@@ -236,6 +236,20 @@ Goal: a smaller form that covers the same function, with a check that can fail.
 - [ ] Rust code rather than `.rhl`: "same function" needs reachability, not
       closure equality. The checkable form is `pub` items unreachable from any
       entry point, which per-crate lints cannot see. Not measured.
+- [x] Unity is measurable without new theory: `--unity` reports derived atoms
+      per kept rule and the widest fold. Bank: 19.3 each, widest `retained`
+      ×56. 33 fixtures: **700 derived atoms from 91 kept rules, 7.7 each**.
+      `html5-paraphrase.rhl` manages 0.7: one instance per law, no leverage.
+- [x] Inventing a fold is a different operation from displaying one, and it has
+      a trap: the least general generalization of the two `e_aliasing_mut`
+      rules over-derives `rejected(s6, aliasing)` where both originals return
+      `unknown`. A proposal is admissible only if the closure does not grow.
+- [ ] Anti-unification over rule pairs across the 33 fixtures: how many
+      proposals survive the closure check, and how many rules they remove.
+- [ ] Prose core: support closure of a document's stated conclusions, cutting
+      sentences outside it and flagging `φ` with `¬φ` in one interval. The
+      closure is ready (`cut_by_query`); the blocker is translator coverage,
+      and without spans this becomes string matching.
 
 ## First experiments
 

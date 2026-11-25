@@ -119,6 +119,30 @@ def witnesses(path: pathlib.Path) -> dict[tuple, int] | None:
     return counts
 
 
+def unity(files: list[pathlib.Path]) -> int:
+    """How far one law reaches: derived atoms per kept rule, and the single
+    schema with the most instances. A high ratio is a fold worth naming; a
+    rule with one instance is a fact wearing a rule's clothes."""
+    totals = [0, 0]
+    for path in files:
+        path = path.resolve()
+        found, counts = stats(path), witnesses(path)
+        if found is None or counts is None:
+            continue
+        kept = found["rules"]
+        totals[0] += kept
+        totals[1] += found["inferred"]
+        widest = max(counts.items(), key=lambda item: item[1]) if counts else None
+        reach = f"{found['inferred'] / kept:.1f}" if kept else "-"
+        name = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.name
+        best = f"widest {widest[0][0]} x{widest[1]}" if widest else "no fold"
+        print(f"{name}: {kept} rules, {found['inferred']} derived, {reach} each, {best}")
+    if totals[0]:
+        print(f"{totals[1]} derived atoms from {totals[0]} kept rules "
+              f"({totals[1] / totals[0]:.1f} each)")
+    return 0
+
+
 def without(lines: list[str], spans: list[tuple[int, int]]) -> str:
     drop = {index for start, stop in spans for index in range(start, stop)}
     return "".join(line for index, line in enumerate(lines) if index not in drop)
@@ -129,11 +153,18 @@ def main() -> int:
     parser.add_argument("files", nargs="*", type=pathlib.Path)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--write", type=pathlib.Path)
+    parser.add_argument(
+        "--unity",
+        action="store_true",
+        help="report atoms per kept rule and the widest fold",
+    )
     args = parser.parse_args()
     if not ENGINE.is_file():
         print(f"{ENGINE} is missing; run cargo build", file=sys.stderr)
         return 1
     files = args.files or [BANK]
+    if args.unity:
+        return unity(files)
     report, skipped = [], []
     for path in files:
         path = path.resolve()
