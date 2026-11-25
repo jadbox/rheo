@@ -80,6 +80,8 @@ pub(crate) struct Common {
     pub sandbox: SandboxPolicy,
     pub lsp: Option<String>,
     pub sarif: Option<String>,
+    /// Where a repair run writes its candidate order, one JSON row each.
+    pub trace: Option<String>,
     /// Wall-clock budget for one reproduction or dependency command.
     pub timeout: Option<u64>,
     /// Refuse before a repair if the volume has less free space than this.
@@ -101,6 +103,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
     let mut sandbox = SandboxPolicy::Bwrap;
     let mut lsp = None;
     let mut sarif = None;
+    let mut trace = None;
     let mut timeout = None;
     let mut min_free_mb = None;
     let mut rest = Vec::new();
@@ -146,6 +149,14 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
                 lsp = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--lsp` requires a mode".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--trace" => {
+                trace = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--trace` requires a file".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -236,6 +247,7 @@ pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
         sandbox,
         lsp,
         sarif,
+        trace,
         timeout,
         min_free_mb,
         rest,

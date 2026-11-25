@@ -1853,6 +1853,7 @@ fn fix_repairs_a_rust_missing_import_and_undo_restores_it() {
     )
     .expect("main.rs");
     let session = format!("fix-rust-{}", std::process::id());
+    let trace = dir.join("candidates.jsonl");
     let output = Command::new(binary())
         .args([
             "ask",
@@ -1863,6 +1864,8 @@ fn fix_repairs_a_rust_missing_import_and_undo_restores_it() {
             "--allow-unsandboxed",
             "--lsp",
             "rust",
+            "--trace",
+            trace.to_str().expect("trace path"),
             "--session",
             &session,
             "Fix the failing request",
@@ -1882,6 +1885,9 @@ fn fix_repairs_a_rust_missing_import_and_undo_restores_it() {
             .contains("std::path::Path"),
         "{stdout}"
     );
+    let traced = fs::read_to_string(&trace).expect("trace");
+    assert!(traced.contains("\"chosen\":true"), "{traced}");
+    assert!(traced.contains("\"attempt\":1"), "{traced}");
     let undo = Command::new(binary())
         .args([
             "undo",

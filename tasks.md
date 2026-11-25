@@ -44,6 +44,13 @@ false answers, a faster gate, or lower review cost.
       when the red/green oracle demands it.
 - [x] Manifest-first LSP detection: a Cargo workspace with helper `.py` files
       is Rust, not Python; test added.
+- [x] Every repair run writes `--trace FILE`: attempt, source, title, fallback,
+      inserted text, edit count, files, and `chosen`. The order the oracle saw
+      is now data: E0603 tries "Remove all unused imports" twice and
+      `pub(crate)` twice, then chooses the widened `pub` (fallback 1); E0308
+      chooses "try removing the method call" (inserted 0) on attempt 1; an
+      import case chooses its compiler suggestion on attempt 1. Traces are
+      retained in both structural and import rows.
 
 ## 3. Self-learning
 
@@ -171,7 +178,8 @@ false answers, a faster gate, or lower review cost.
 - [ ] Gate wall time and flake rate.
 - [x] First review-cost record: the approval probe added 1 file / 2 lines,
       ran 5 tests, and took 1.37 s. Human review minutes are still unmeasured.
-- [ ] Review cost across ten accepted patches and human minutes.
+- [ ] Review cost across ten accepted patches and human minutes: **requires
+      the user**.
 - [ ] Unknown rate by question shape (definition, property, relation, code).
 
 ## First experiments

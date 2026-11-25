@@ -38,6 +38,12 @@ def run(args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None):
     )
 
 
+def read_trace(path: pathlib.Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--gate", action="store_true", help="run cargo test -p plugin-calc after each fix")
@@ -67,6 +73,7 @@ def main() -> int:
             if check.returncode == 0:
                 print(f"mutation {name} did not break the build", file=sys.stderr)
                 return 1
+            trace = worktree / f"candidates-{name.lower()}.jsonl"
             started = time.time()
             fixed = run(
                 [
@@ -78,6 +85,8 @@ def main() -> int:
                     "cargo check -p plugin-calc",
                     "--lsp",
                     "none",
+                    "--trace",
+                    str(trace),
                     "--allow-unsandboxed",
                     "--session",
                     f"self-repair-{name.lower()}-{int(started)}",
@@ -103,6 +112,7 @@ def main() -> int:
                 "file": MUTATION,
                 "oracle": "cargo check -p plugin-calc",
                 "context": f"missing {name} type import",
+                "candidates": read_trace(trace),
                 "action": next(
                     (
                         line.strip()

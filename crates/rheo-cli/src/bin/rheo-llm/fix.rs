@@ -25,6 +25,7 @@ struct Request {
     sandbox: SandboxPolicy,
     lsp: Option<String>,
     sarif: Option<String>,
+    trace: Option<PathBuf>,
     timeout: Option<u64>,
     min_free_mb: Option<u64>,
 }
@@ -80,7 +81,11 @@ pub(crate) fn fix_command(args: &[String]) -> Result<ExitCode, String> {
         };
         for candidate in candidates {
             attempts += 1;
-            if let Some(success) = try_candidate(&root, &request, &session, &candidate, attempts)? {
+            let success = try_candidate(&root, &request, &session, &candidate, attempts)?;
+            if let Some(path) = &request.trace {
+                trace_candidate(path, &root, &candidate, attempts, success.is_some())?;
+            }
+            if let Some(success) = success {
                 return finish_repair(&request, &root, &session, &success, &first);
             }
         }
@@ -626,6 +631,49 @@ enum CandidateAction {
 /// One candidate repair: a source, a title, and the action. The source loop
 /// applies it, runs the reproduction, and keeps the ledger; no stage owns a
 /// private apply/verify path.
+/// Append one candidate to the trace: the order the oracle saw, and whether it
+/// was chosen. The cost is the ranking key, so a regression is visible as data.
+fn trace_candidate(
+    path: &Path,
+    root: &Path,
+    candidate: &Candidate,
+    attempt: usize,
+    chosen: bool,
+) -> Result<(), String> {
+    use std::io::Write;
+    let (fallback, inserted, count) = edit_cost(candidate);
+    let files = candidate
+        .edits()
+        .iter()
+        .map(|file| {
+            file.path
+                .strip_prefix(root)
+                .unwrap_or(&file.path)
+                .display()
+                .to_string()
+        })
+        .collect::<Vec<_>>();
+    let row = Json::object(vec![
+        ("attempt", Json::number(attempt)),
+        ("source", Json::string(candidate.source)),
+        ("title", Json::string(&candidate.title)),
+        ("fallback", Json::number(fallback)),
+        ("inserted", Json::number(inserted)),
+        ("edits", Json::number(count)),
+        (
+            "files",
+            Json::Array(files.into_iter().map(Json::string).collect()),
+        ),
+        ("chosen", Json::bool(chosen)),
+    ]);
+    let mut handle = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    writeln!(handle, "{}", row.render()).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 /// The text a candidate inserts: a deletion costs nothing and wins the tie.
 /// The widened `pub` visibility is a fallback for the cross-crate case, so it
 /// queues behind the server's own `pub(crate)` candidate.
@@ -1345,6 +1393,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         sandbox: common.sandbox,
         lsp: common.lsp,
         sarif: common.sarif,
+        trace: common.trace.map(PathBuf::from),
         timeout: common.timeout,
         min_free_mb: common.min_free_mb,
     })

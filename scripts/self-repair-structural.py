@@ -43,6 +43,12 @@ CASES = [
 ]
 
 
+def read_trace(path: pathlib.Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
 def run(args: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None):
     return subprocess.run(
         args, cwd=cwd, env=env, capture_output=True, text=True, check=False
@@ -64,6 +70,7 @@ def repair(case: dict, env: dict[str, str]) -> dict:
         check = run(["cargo", "check", "-p", "rheo-cli"], worktree, env)
         if check.returncode == 0:
             raise SystemExit(f"{case['case']}: mutation did not break the build")
+        trace = worktree / "candidates.jsonl"
         started = time.time()
         fixed = run(
             [
@@ -75,6 +82,8 @@ def repair(case: dict, env: dict[str, str]) -> dict:
                 ORACLE,
                 "--lsp",
                 "auto",
+                "--trace",
+                str(trace),
                 "--allow-unsandboxed",
                 "--session",
                 f"self-{case['case']}-{int(started)}",
@@ -103,6 +112,7 @@ def repair(case: dict, env: dict[str, str]) -> dict:
             (line.strip() for line in fixed.stdout.splitlines() if line.startswith("unknown:")),
             "",
         )
+        row["candidates"] = read_trace(trace)
         row["oracle"] = ORACLE
         row["language"] = "rust"
         row["diff"] = run(["git", "diff", "--", case["file"]], worktree).stdout.strip()

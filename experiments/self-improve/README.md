@@ -156,6 +156,25 @@ structural script now runs `cargo test -p plugin-calc` for both structural
 cases and records `gate: true`. Deleting one `gate_passed` fact makes the check
 exit 1, so the program is falsifiable.
 
+## Candidate trace
+
+`rheo-llm ask --trace FILE` appends one JSON row per candidate the oracle saw:
+`attempt`, `source`, `title`, `fallback`, `inserted`, `edits`, `files`, and
+`chosen`. The ranking is therefore checkable as data:
+
+```text
+plugin-calc-private-parse
+  1 refused fallback=0 inserted=5  LSP code action | Remove all unused imports
+  3 refused fallback=0 inserted=11 LSP code action | Change visibility to pub(crate)
+  5 CHOSEN  fallback=1 inserted=4  LSP public visibility | Change visibility to pub
+plugin-calc-borrowed-question
+  1 CHOSEN  fallback=0 inserted=0  LSP code action | try removing the method call
+```
+
+Both structural scripts and the import script pass `--trace` and keep the rows
+under `candidates` in their JSONL. Human review minutes are not measured here;
+they need a person.
+
 ## Guardrails
 
 - Worktree or branch; no automated main edits.

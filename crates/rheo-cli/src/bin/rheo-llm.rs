@@ -1709,7 +1709,7 @@ Usage:
   rheo-llm check-answer <answer.json> --source <document> --profile DIR [--cache-dir DIR] [--json]
   rheo-llm undo [--root DIR] [--session ID] [--json]
   rheo-llm check-ledger --root DIR --plan ID
-  rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-] [--session ID]
+  rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-] [--trace FILE] [--session ID]
   rheo-llm check-scope <cert> [--scope <dir|glob>] [--json]
   rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
