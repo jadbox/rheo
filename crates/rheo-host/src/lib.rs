@@ -14,6 +14,7 @@ pub mod improve;
 mod plan;
 mod query;
 pub mod reflect;
+pub mod soft;
 mod resources;
 
 pub use documents::{default_cache_dir, load_document, load_layout_document};

@@ -1505,3 +1505,18 @@ fn a_lowercase_typo_is_corrected_with_a_warning() {
     assert!(stdout.contains("Alia"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_soft_fact_rewrites_a_later_question() {
+    let (output, dir) = ask(
+        "soft-fact",
+        "Who is Pablo? Pablo is short for Paul.",
+        &[],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stderr.contains("soft fact: Pablo -> Paul"), "{stderr}");
+    assert!(stdout.contains("Paul"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}

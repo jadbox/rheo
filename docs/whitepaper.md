@@ -609,6 +609,15 @@ overrides it. A failed profile row is retried for the same relation and answer
 slot; the retry and its failed obligation are fields, never a hidden drop.
 Decision `0137`.
 
+**Session soft facts.** A user may assert a temporary identity in the prompt:
+`Germ is short for Germany`. The host extracts explicit alias forms (`is short
+for`, `means`, `refers to`, `also known as`, `also called`, `=`) and a
+conservative single-word `X is Y`; a sentence ending in `?` is never a fact. The
+alias rewrites later questions in the same CLI invocation, or the last user
+message in an OpenAI request whose history carries the assertion. Soft facts are
+not persisted and never become `Observed`; they are a user-asserted rewrite, not
+source evidence. The service session is the message history the client sends.
+
 **Question autocorrect.** Before a question is planned, a lowercase word of at
 least five letters that is absent from the source vocabulary is replaced only
 when exactly one same-initial one-edit source word exists. Capitalized words are

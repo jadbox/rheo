@@ -881,3 +881,24 @@ fn serve_start_status_stop() {
         .expect("status after stop");
     assert!(!status.success());
 }
+
+#[test]
+fn soft_facts_apply_within_the_request_history() {
+    let service = Service::start("soft-fact");
+    wait_for_health(&service);
+    let chat = json!({
+        "model": "rheo-llm",
+        "messages": [
+            {"role": "user", "content": "Bobby is short for bob."},
+            {"role": "user", "content": "{\"program_path\":\"sign.rhl\",\"query\":\"sign(Bobby,treaty)\"}"}
+        ]
+    });
+    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(chat));
+    assert_eq!(status, 200, "{answer}");
+    let content = answer["choices"][0]["message"]["content"]
+        .as_str()
+        .expect("content");
+    let content: Value = serde_json::from_str(content).expect("answer json");
+    assert_eq!(content["status"], "proven", "{content}");
+    assert_eq!(content["tier"], "observed", "{content}");
+}

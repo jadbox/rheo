@@ -10,6 +10,7 @@
 //! `tools/call`, `resources/list`, and `resources/read`. Prose uploads stay
 //! resources; the one document reader remains `rheo-read`.
 
+use rheo_host::soft::{SoftFact, apply as apply_soft, extract as extract_soft};
 use rheo_host::{Document, Host, HostOptions};
 use rheo_reason::parse_atom;
 use serde_json::{Value, json};
@@ -699,6 +700,8 @@ impl Server {
         let Some(messages) = body.get("messages").and_then(Value::as_array) else {
             return json_error(400, "`messages` must be an array");
         };
+        let (messages, soft, fact_only) = apply_soft_facts(messages);
+        let messages = messages.as_slice();
         let tools = declared_tools(body.get("tools"));
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!("chat tools: {tools:?}");
@@ -717,9 +720,18 @@ impl Server {
             );
         }
         let tool_choice = body.get("tool_choice").cloned().unwrap_or(json!("auto"));
-        let intent = match self.intent(messages, &tools, &tool_choice, &documents) {
-            Ok(intent) => intent,
-            Err(error) => return json_error(400, &error),
+        let intent = if fact_only {
+            let facts = soft
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            Intent::Final(format!("soft fact recorded: {facts}"))
+        } else {
+            match self.intent(messages, &tools, &tool_choice, &documents) {
+                Ok(intent) => intent,
+                Err(error) => return json_error(400, &error),
+            }
         };
         let user = last_user_content(messages).unwrap_or_default();
         let json_answer = rheo_host::reflect::wants_json(&user)
@@ -2113,6 +2125,35 @@ fn tool_definitions() -> Value {
             "inputSchema": {"type": "object", "properties": {}}
         }
     ])
+}
+
+fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, bool) {
+    let mut out = messages.to_vec();
+    let last_user = messages
+        .iter()
+        .rposition(|message| message.get("role").and_then(Value::as_str) == Some("user"));
+    let mut facts = Vec::new();
+    let mut fact_only = false;
+    for (index, message) in messages.iter().enumerate() {
+        if message.get("role").and_then(Value::as_str) != Some("user") {
+            continue;
+        }
+        let Some(content) = message.get("content").and_then(Value::as_str) else {
+            continue;
+        };
+        let (remaining, found) = extract_soft(content);
+        facts.extend(found);
+        if Some(index) == last_user {
+            fact_only = remaining.trim().is_empty() && !facts.is_empty();
+            out[index]["content"] = json!(remaining);
+        }
+    }
+    if !fact_only && let Some(index) = last_user {
+        if let Some(content) = out[index].get("content").and_then(Value::as_str) {
+            out[index]["content"] = json!(apply_soft(content, &facts));
+        }
+    }
+    (out, facts, fact_only)
 }
 
 fn last_user_content(messages: &[Value]) -> Option<String> {

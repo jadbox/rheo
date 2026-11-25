@@ -714,6 +714,28 @@ the header; `check-answer` needs the reader or a profile for a discovery answer.
 **Falsifier:** a valid lowercase word is changed when two candidates exist; a
 capitalized name is changed; no warning is printed.
 
+## R. Session soft facts
+
+**Question:** can a user assert a temporary identity in the prompt and have later
+questions use it without upgrading it to source truth?
+
+- [x] `rheo-host::soft`: extract explicit aliases (`is short for`, `means`,
+      `refers to`, `also known as`, `also called`, `=`) and a conservative
+      single-word `X is Y`; a question is never parsed as a fact.
+- [x] CLI: soft facts are extracted from the prompt(s), applied to later
+      questions in the same invocation, and printed as `soft fact: X -> Y` on
+      stderr. A fact-only prompt records the fact.
+- [x] Service: soft facts are derived from the user messages in the request
+      history and applied to the last question. No persistence; the client's
+      conversation history is the session.
+- [x] Tests: host extraction/application, CLI `Pablo -> Paul`, service
+      `Bobby -> bob` over a two-message history.
+- [ ] **Next:** expose soft facts in the response/certificate as a labelled
+      assumption, not only as a rewrite.
+
+**Falsifier:** a question ending in `?` becomes a fact; a soft fact is persisted
+across requests without history; a soft fact is reported as `Observed`.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

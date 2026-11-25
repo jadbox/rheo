@@ -1068,10 +1068,25 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     {
         options.json = true;
     }
+    let mut soft = Vec::new();
+    for question in &mut options.questions {
+        let (remaining, facts) = rheo_host::soft::extract(question);
+        for fact in &facts {
+            eprintln!("soft fact: {fact}");
+        }
+        soft.extend(facts);
+        *question = remaining;
+    }
+    for question in &mut options.questions {
+        *question = rheo_host::soft::apply(question, &soft);
+    }
     autocorrect_questions(&mut options);
     let questions = std::mem::take(&mut options.questions);
     let mut failed = false;
     for question in questions {
+        if question.trim().is_empty() {
+            continue;
+        }
         options.questions = vec![question];
         failed |= ask_one(&options)? != 0;
     }

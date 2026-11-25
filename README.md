@@ -339,7 +339,10 @@ and `--discover`. A failed profile candidate is retried for the same answer slot
 retries are carried in JSON.
 `./rheo` is the short alias for `./rheo-llm`. A lowercase question word absent from the source is
 corrected only when exactly one same-initial one-edit source word exists; the
-repair is printed to stderr as `autocorrect: old -> new`.
+repair is printed to stderr as `autocorrect: old -> new`. A soft fact such as
+`Germ is short for Germany` applies to later questions in the same CLI
+invocation or to the last user message in an OpenAI request whose history
+carries it; it is session-scoped, never persisted, and never `Observed`.
 
 Text answers open with a concise block before the ledger projection:
 
