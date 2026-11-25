@@ -900,3 +900,66 @@ fn shared_expanded_cue_refuses() {
     );
     let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
+
+#[test]
+fn a_golden_answer_gate_compares_a_subset() {
+    let (text, profile) = setup("golden");
+    let expected = text.parent().expect("parent").join("expected.json");
+    fs::write(
+        &expected,
+        r#"{"status":"answer","rows":[
+            {"page":1,"quote":"Paul is dead."},
+            {"page":2,"quote":"Duncan Idaho sagged onto the blade."},
+            {"page":2,"quote":"Namri's body hit him."},
+            {"page":3,"quote":"Alia struck the steps far below."}
+        ]}"#,
+    )
+    .expect("expected");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--test")
+        .arg(&expected)
+        .arg("--json")
+        .output()
+        .expect("ask");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("\"status\":\"answer\""), "{stdout}");
+    assert!(stdout.contains("\"proof\":{\"checked\":"), "{stdout}");
+    assert!(stderr.contains("test: ok"), "{stderr}");
+
+    fs::write(
+        &expected,
+        r#"{"rows":[{"page":4},{"page":2},{"page":2},{"page":3}]}"#,
+    )
+    .expect("wrong expected");
+    let output = Command::new(binary())
+        .arg("ask")
+        .arg(&text)
+        .arg("who died?")
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--test")
+        .arg(&expected)
+        .output()
+        .expect("ask");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("test: failed"), "{stderr}");
+    assert!(stderr.contains("rows[0].page"), "{stderr}");
+    let _ = fs::remove_dir_all(text.parent().expect("parent"));
+}
+
+#[test]
+fn the_proof_gate_prints_its_row_count() {
+    let (output, dir) = ask("proof", "who died?", &["--test", "proof"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("proof: ok ("), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}

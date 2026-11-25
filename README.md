@@ -52,7 +52,9 @@ explicit lexicon.
 - **A certificate is checked, not trusted.** `.rheom` carries the closure and its
   hashes; `check` verifies every step, support, tier, interval, and root without
   re-running it.
-- **Every answer row has a proof.** `ask --cert` writes a `reader 1` certificate;
+- **Every answer row has a proof.** A profile answer checks every printed
+  page/quote against the source before rendering; a failure is a counterexample
+  and the answer is refused. `ask --cert` writes a `reader 1` certificate;
   `check-reader --text` verifies the page, quote, and role entity. `--rebuild`
   re-derives the facts, so a resealed role swap fails.
 - **Unknown abstains.** No attested fact is `unknown` — never a zero, never a
@@ -329,8 +331,9 @@ suggestions become a previewed repair plan (at most two rounds). `--no-verify`
 skips the gate.
 
 `ask` accepts `-p` repeatedly, `--json`, `--overview`, `--suggest`, `--limit N`,
-`--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`, and
-`--discover`. `./rheo` is the short alias for `./rheo-llm`.
+`--chapter N`, `--pages A-B`, `--explain`, `--refresh`, `--cert`,
+`--test proof`, `--test FILE.json`, and `--discover`. `./rheo` is the short
+alias for `./rheo-llm`.
 
 Text answers open with a concise block before the ledger projection:
 
@@ -342,6 +345,15 @@ answer: Namri — p151
 
 For several rows it summarises `answer: 6 explicit deaths` and up to six
 `Name (pN)` entries (`0116`). `--json` keeps the structured rows.
+
+Every profile answer proves its printed rows against the page before rendering;
+a missing page or quote is a counterexample and the answer exits 1. Assert the
+proof, or pin an answer for a regression gate:
+
+```bash
+./rheo ask book.pdf "who died?" --test proof
+./rheo ask book.pdf "who died?" --test expected.json
+```
 
 ```bash
 # Discover verified, cited questions a document can answer (suggested, not observed)
@@ -538,7 +550,7 @@ scripts/daily-trial.sh                         # first-command trial over local 
 python3 scripts/agent-trial.py tests/gold/agent-trial.tsv  # citation and false-confirmation trial
 ```
 
-Every gate is measured. The suite is **690 tests across 137 test binaries**, all
+Every gate is measured. The suite is **695 tests across 137 test binaries**, all
 green under the strict gate. The reader golds are a 48-row role gold (patient
 0.98, exact 0.96), a 30-prompt Dune clause gold (30/30 exact, 0 false answers),
 a 46-prompt held-out gold on Atiyoga and HTML5 (**46/46, 1.00**; 31/46 before

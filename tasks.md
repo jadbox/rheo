@@ -581,6 +581,28 @@ question.
 **Falsifier:** a failed behavior test still exits 0; a pass has no command
 result; a failure has no counterexample; the test runs outside the sandbox.
 
+## L. Query proof gate
+
+**Question:** can a prose answer be rejected for an unattested row, not only a
+generated program?
+
+- [x] Every profile answer checks each printed page/quote against the source
+      before rendering: entities, events, later activity, and context lines. A
+      missing page or quote is a counterexample; the answer is refused, exit 1.
+      JSON carries `proof: {status, checked, failures}`.
+- [x] `--test proof` asserts the check visibly (`proof: ok (N quotes)`).
+- [x] `--test FILE.json` compares the answer against a golden JSON subset; a
+      missing key, a scalar mismatch, or an extra/missing row fails with a path
+      (`rows[0].page: expected 4, got 1`) and exit 1.
+- [x] Tests: quote-on-page (exact, whitespace-normalized, wrong page, empty), a
+      golden pass, a golden mismatch, and the proof row count.
+- [ ] **Next:** extend the proof to discovery answers and to `--test rebuild`
+      (re-derive the reader certificate from source, not only verify it).
+
+**Falsifier:** an unattested row leaves the reader; a failed proof still exits
+0; a golden mismatch passes; the expected gate compares a rendered string
+instead of structured fields.
+
 ## Order
 
 A is complete (explicit pairs, `0129`). A2 generalised it to a state-consistency

@@ -574,6 +574,16 @@ CEGIS; candidate retry from the counterexample is next. The held-out prompt set
 is the admission gate for a new signal: the main bank must
 stay green, and the held-out row must move without a source-specific patch.
 
+**Every profile answer carries a proof.** Before rendering, the reader checks
+the page and quote of every row it will print, including context lines, against
+the loaded source. A missing page, an empty quote, or a quote not on its page is
+a counterexample: the answer is refused with exit 1, never downgraded.
+`--test proof` makes that check visible; `--test FILE.json` compares the answer
+against a golden JSON subset, with arrays matched in full so an extra row fails.
+The gate is provenance, not semantic support: a quote proves it was said, not
+that it answers the question. Discovery answers (the no-profile reader) do not
+yet carry this gate; only the profile ledger does.
+
 **A constraint notebook.** A feasibility question is an LP with labeled
 requirements: each task is an equality, the limit is an inequality. The notebook
 adds no solver; it explains the `Spec` result. Feasible gives the plan, used

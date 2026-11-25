@@ -61,6 +61,9 @@ struct Options {
     scope_tag: Option<String>,
     retract: Option<String>,
     query_atom: Option<String>,
+    /// `--test proof` asserts the answer's provenance; a path names a golden
+    /// answer to compare against. Proof itself always runs.
+    test: Option<String>,
 }
 
 impl Options {
@@ -192,6 +195,159 @@ struct Answer<'a> {
     /// Preceding manner/cause sentences for the event rows of a `How did ...?`
     /// question, keyed by event id. Context, never an assertion.
     context: &'a BTreeMap<String, ContextBlock>,
+    /// Every printed page/quote, checked against the source before rendering.
+    proof: ProofReport,
+}
+
+/// The answer's provenance check. A row that cites a page or a quote the source
+/// does not contain is a counterexample; the answer is refused, not downgraded.
+#[derive(Debug, Clone, Default)]
+struct ProofReport {
+    checked: usize,
+    failures: Vec<ProofFailure>,
+}
+
+#[derive(Debug, Clone)]
+struct ProofFailure {
+    kind: &'static str,
+    id: String,
+    page: usize,
+    quote: String,
+    reason: &'static str,
+}
+
+impl ProofReport {
+    fn check(
+        pages: &[Page],
+        entity_rows: &[EntityRow],
+        event_rows: &[EventRow],
+        later_rows: &[EventRow],
+        context: &BTreeMap<String, ContextBlock>,
+    ) -> Self {
+        let mut report = Self::default();
+        let mut seen = BTreeSet::new();
+        for row in entity_rows {
+            report.record(pages, &mut seen, "entity", &row.id, row.page, &row.quote);
+        }
+        for row in event_rows.iter().chain(later_rows) {
+            report.record(pages, &mut seen, "event", &row.id, row.page, &row.quote);
+        }
+        for (id, block) in context {
+            let Some(page) = event_rows
+                .iter()
+                .chain(later_rows)
+                .find(|row| &row.id == id)
+                .map(|row| row.page)
+            else {
+                continue;
+            };
+            for line in &block.lines {
+                report.record(pages, &mut seen, "context", id, page, line);
+            }
+            if let Some((_, line)) = &block.origin {
+                report.record(pages, &mut seen, "origin", id, page, line);
+            }
+        }
+        report
+    }
+
+    fn record(
+        &mut self,
+        pages: &[Page],
+        seen: &mut BTreeSet<(usize, String)>,
+        kind: &'static str,
+        id: &str,
+        page: usize,
+        quote: &str,
+    ) {
+        if !seen.insert((page, quote.to_string())) {
+            return;
+        }
+        self.checked += 1;
+        if let Some(reason) = quote_reason(pages, page, quote) {
+            self.failures.push(ProofFailure {
+                kind,
+                id: id.to_string(),
+                page,
+                quote: quote.to_string(),
+                reason,
+            });
+        }
+    }
+
+    fn ok(&self) -> bool {
+        self.failures.is_empty()
+    }
+
+    fn json(&self) -> Json {
+        Json::object(vec![
+            (
+                "status",
+                Json::string(if self.ok() { "ok" } else { "failed" }),
+            ),
+            ("checked", Json::number(self.checked)),
+            (
+                "failures",
+                Json::Array(
+                    self.failures
+                        .iter()
+                        .map(|failure| {
+                            Json::object(vec![
+                                ("kind", Json::string(failure.kind)),
+                                ("id", Json::string(&failure.id)),
+                                ("page", Json::number(failure.page)),
+                                ("quote", Json::string(&failure.quote)),
+                                ("reason", Json::string(failure.reason)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ])
+    }
+
+    fn print(&self) {
+        if self.ok() {
+            println!("proof: ok ({} quotes)", self.checked);
+            return;
+        }
+        println!("proof: failed ({} quotes checked)", self.checked);
+        println!("counterexample:");
+        for failure in self.failures.iter().take(8) {
+            println!(
+                "  {} {} — p{}: {} — \"{}\"",
+                failure.kind, failure.id, failure.page, failure.reason, failure.quote
+            );
+        }
+        println!("answer refused");
+    }
+}
+
+fn quote_reason(pages: &[Page], number: usize, quote: &str) -> Option<&'static str> {
+    if quote.trim().is_empty() {
+        return Some("empty quote");
+    }
+    let Some(page) = pages.iter().find(|page| page.number == number) else {
+        return Some("page not found");
+    };
+    if page.text.contains(quote) {
+        return None;
+    }
+    let needle = collapse_whitespace(quote);
+    if !needle.is_empty() && collapse_whitespace(&page.text).contains(&needle) {
+        None
+    } else {
+        Some("quote not on page")
+    }
+}
+
+#[cfg(test)]
+fn quote_on_page(pages: &[Page], number: usize, quote: &str) -> bool {
+    quote_reason(pages, number, quote).is_none()
+}
+
+fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Run pre-ledger plugins (math first) before any document resolution.
@@ -637,6 +793,7 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     } else {
         BTreeMap::new()
     };
+    let proof = ProofReport::check(&pages, entity_rows, &event_rows, &later_rows, &context);
     let answer = Answer {
         options,
         queries: &queries,
@@ -649,11 +806,31 @@ fn ask_one(options: &Options) -> Result<u8, String> {
         scope: &scope,
         validation: validation.as_deref(),
         context: &context,
+        proof,
+    };
+    // The proof gate runs on every answer: no row leaves without its source.
+    let test = if answer.proof.ok() {
+        answer_test(&answer)
+    } else {
+        Ok(())
     };
     if options.json {
         print_json(&answer);
     } else {
         print_text(&answer);
+    }
+    if !answer.proof.ok() {
+        return Ok(1);
+    }
+    let spec = options.test.as_deref().unwrap_or_default();
+    if !spec.is_empty() && spec != "proof" {
+        match test {
+            Ok(()) => eprintln!("test: ok ({spec})"),
+            Err(error) => {
+                eprintln!("test: failed ({spec}): {error}");
+                return Ok(1);
+            }
+        }
     }
     Ok(0)
 }
@@ -779,6 +956,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut scope_tag: Option<String> = None;
     let mut retract: Option<String> = None;
     let mut query_atom: Option<String> = None;
+    let mut test: Option<String> = None;
     let mut top: Option<usize> = None;
     let mut index = 0usize;
     while index < args.len() {
@@ -893,6 +1071,14 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 cert = Some(
                     args.get(index + 1)
                         .ok_or_else(|| "`--cert` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--test" => {
+                test = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--test` requires `proof` or a JSON file".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -1134,6 +1320,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         scope_tag,
         retract,
         query_atom,
+        test,
     })
 }
 
@@ -2803,7 +2990,8 @@ Options:
       --refresh          Re-extract a PDF; ignore the text cache
       --cache-dir DIR    PDF text cache (default: XDG cache)
       --root DIR         Action plan sandbox root (default: .)
-      --test <cmd>   Run a behavior test after the plan (failure = counterexample)
+      --test proof       Assert the profile answer's source proof (always runs)
+      --test FILE.json   Compare the answer against a golden JSON subset
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --yes              Run an action plan without the [y/N] prompt
       --lexicon FILE     Lexicon for claims mode (.rhl input)
@@ -4402,7 +4590,83 @@ fn selected_events<'a>(
         .collect()
 }
 
+/// `--test proof` asserts provenance (which already runs); a path names a
+/// golden answer. Expected objects are subsets: every asserted key must match,
+/// and arrays match in full. That keeps a gate precise without pinning paths or
+/// caveats that are not part of the answer.
+fn answer_test(answer: &Answer<'_>) -> Result<(), String> {
+    let Some(spec) = answer.options.test.as_deref() else {
+        return Ok(());
+    };
+    if spec == "proof" {
+        return Ok(());
+    }
+    let path = Path::new(spec);
+    if !path.is_file() {
+        return Err(format!(
+            "`{spec}` is neither `proof` nor an existing JSON file"
+        ));
+    }
+    let expected_text =
+        fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let expected: serde_json::Value = serde_json::from_str(&expected_text)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let actual: serde_json::Value = serde_json::from_str(&answer_json(answer).render())
+        .map_err(|error| format!("answer: {error}"))?;
+    subset(&expected, &actual, "")
+}
+
+fn subset(
+    expected: &serde_json::Value,
+    actual: &serde_json::Value,
+    path: &str,
+) -> Result<(), String> {
+    use serde_json::Value;
+    match (expected, actual) {
+        (Value::Object(expected), Value::Object(actual)) => {
+            for (key, value) in expected {
+                let Some(actual) = actual.get(key) else {
+                    return Err(format!("{}: missing", join(path, key)));
+                };
+                subset(value, actual, &join(path, key))?;
+            }
+            Ok(())
+        }
+        (Value::Array(expected), Value::Array(actual)) => {
+            if expected.len() != actual.len() {
+                return Err(format!(
+                    "{}: expected {} rows, got {}",
+                    if path.is_empty() { "rows" } else { path },
+                    expected.len(),
+                    actual.len()
+                ));
+            }
+            for (index, (expected, actual)) in expected.iter().zip(actual).enumerate() {
+                subset(expected, actual, &format!("{path}[{index}]"))?;
+            }
+            Ok(())
+        }
+        (expected, actual) if expected == actual => Ok(()),
+        (expected, actual) => Err(format!(
+            "{}: expected {expected}, got {actual}",
+            if path.is_empty() { "answer" } else { path }
+        )),
+    }
+}
+
+fn join(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_string()
+    } else {
+        format!("{path}.{key}")
+    }
+}
+
 fn print_text(answer: &Answer<'_>) {
+    if !answer.proof.ok() {
+        answer.proof.print();
+        return;
+    }
     let options = answer.options;
     let queries = answer.queries;
     let profile = answer.profile;
@@ -4715,6 +4979,9 @@ fn print_text(answer: &Answer<'_>) {
     if let Some(status) = answer.validation {
         println!("\nvalidation: {status}");
     }
+    if options.explain || options.test.as_deref() == Some("proof") {
+        answer.proof.print();
+    }
 }
 
 /// A refusal is a field, not a sentence: an agent must not parse text to learn
@@ -4762,6 +5029,28 @@ fn refuse(options: &Options, message: &str) -> u8 {
 }
 
 fn print_json(answer: &Answer<'_>) {
+    if !answer.proof.ok() {
+        println!(
+            "{}",
+            Json::object(vec![
+                ("document", Json::string(&answer.options.document)),
+                ("question", Json::string(answer.options.question())),
+                ("status", Json::string("refused")),
+                ("reason", Json::string("proof failed")),
+                ("hint", Json::Null),
+                ("count", Json::Null),
+                ("scope", Json::Null),
+                ("rows", Json::Array(Vec::new())),
+                ("proof", answer.proof.json()),
+            ])
+            .render()
+        );
+        return;
+    }
+    println!("{}", answer_json(answer).render());
+}
+
+fn answer_json(answer: &Answer<'_>) -> Json {
     let options = answer.options;
     let queries = answer.queries;
     let profile = answer.profile;
@@ -4954,169 +5243,168 @@ fn print_json(answer: &Answer<'_>) {
             ])
         })
         .collect();
-    println!(
-        "{}",
-        Json::object(vec![
-            ("document", Json::string(&options.document)),
-            ("question", Json::string(options.question())),
-            ("as_of", options.as_of.map_or(Json::Null, Json::number)),
-            ("status", Json::string("answer")),
-            ("reason", Json::Null),
-            ("hint", Json::Null),
-            (
-                "count",
-                if (options.question().to_lowercase().contains("how many")
-                    || threshold.is_some())
-                    && queries.len() == 1
-                    && let Query::Relation(query) = &queries[0]
-                {
-                    Json::number(
-                        narrow_first(
-                    selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
-                    first,
-                )
-                            .0
-                            .len(),
+    Json::object(vec![
+        ("document", Json::string(&options.document)),
+        ("question", Json::string(options.question())),
+        ("as_of", options.as_of.map_or(Json::Null, Json::number)),
+        ("status", Json::string("answer")),
+        ("reason", Json::Null),
+        ("hint", Json::Null),
+        (
+            "count",
+            if (options.question().to_lowercase().contains("how many") || threshold.is_some())
+                && queries.len() == 1
+                && let Query::Relation(query) = &queries[0]
+            {
+                Json::number(
+                    narrow_first(
+                        selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+                        first,
                     )
-                } else {
-                    Json::Null
-                }
-            ),
-            ("value", Json::Null),
-            (
-                "threshold",
-                threshold.map_or(Json::Null, |(compare, limit)| {
-                    let attested = match queries {
-                        [Query::Relation(query)] => {
-                            narrow_first(
-                    selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
-                    first,
+                    .0
+                    .len(),
                 )
-                                .0
-                                .len() as u128
-                        }
-                        _ => 0,
-                    };
-                    Json::object(vec![
-                        ("compare", Json::string(compare.symbol())),
-                        ("limit", Json::number(limit)),
-                        ("holds", Json::bool(compare.holds(attested, limit))),
-                    ])
-                })
-            ),
-            ("comparison", Json::Null),
-            (
-                "notes",
-                Json::Array(
-                    queries
-                        .iter()
-                        .filter_map(|query| match query {
-                            Query::Relation(query) => Some(query),
-                            Query::Entities => None,
-                        })
-                        .flat_map(|query| {
-                            if let Some(page) = as_of
-                                && state_set.contains(&query.relation)
-                            {
-                                let selected = selected_query(
-                                    event_rows, later_rows, query, scope, as_of, &state_set,
-                                );
-                                return selected
-                                    .iter()
-                                    .filter_map(|row| {
-                                        let entity = row.roles.get(&query.role)?;
-                                        let (start, end) = state_interval(
-                                            later_rows, entity, page, &state_set, &query.role,
-                                        )?;
-                                        let end = end
-                                            .map_or("open".to_string(), |page| format!("p{page}"));
-                                        Some(Json::string(format!(
-                                            "state: {} p{start}–{end}",
-                                            row.event
-                                        )))
-                                    })
-                                    .collect::<Vec<_>>();
-                            }
+            } else {
+                Json::Null
+            },
+        ),
+        ("value", Json::Null),
+        (
+            "threshold",
+            threshold.map_or(Json::Null, |(compare, limit)| {
+                let attested = match queries {
+                    [Query::Relation(query)] => narrow_first(
+                        selected_query(event_rows, later_rows, query, scope, as_of, &state_set),
+                        first,
+                    )
+                    .0
+                    .len() as u128,
+                    _ => 0,
+                };
+                Json::object(vec![
+                    ("compare", Json::string(compare.symbol())),
+                    ("limit", Json::number(limit)),
+                    ("holds", Json::bool(compare.holds(attested, limit))),
+                ])
+            }),
+        ),
+        ("comparison", Json::Null),
+        (
+            "notes",
+            Json::Array(
+                queries
+                    .iter()
+                    .filter_map(|query| match query {
+                        Query::Relation(query) => Some(query),
+                        Query::Entities => None,
+                    })
+                    .flat_map(|query| {
+                        if let Some(page) = as_of
+                            && state_set.contains(&query.relation)
+                        {
                             let selected = selected_query(
                                 event_rows, later_rows, query, scope, as_of, &state_set,
                             );
-                            later_activity(later_rows, &selected, query, scope, entities)
-                                .into_iter()
-                                .map(Json::string)
-                                .collect::<Vec<_>>()
-                        })
-                        .collect()
-                )
-            ),
-            ("rows", Json::Array(rows)),
-            ("profile", Json::string(&profile.title)),
-            ("entity_label", Json::string(&profile.entity_label)),
-            ("intersection_label", Json::string(&profile.intersection_label)),
-            ("salience", Json::string(&profile.salience)),
-            ("plan", Json::Array(plan)),
-            ("entities", Json::Array(entities_json)),
-            ("relations", Json::Array(relations)),
-            ("intersection", Json::Array(intersection)),
-            ("candidates", Json::Array(candidates_json)),
-            (
-                "scope",
-                Json::object(vec![
-                    ("start", Json::number(scope.start_page)),
-                    ("end", Json::number(scope.end_page)),
-                    (
-                        "label",
-                        Json::string(if scope.start_page > 1 {
-                            format!("p{}–p{}", scope.start_page, scope.end_page)
-                        } else {
-                            format!("through p{}", scope.end_page)
-                        })
-                    ),
-                    ("end_page", Json::number(scope.end_page)),
-                    (
-                        "end_scope",
-                        scope.end_scope.as_ref().map_or(Json::Null, Json::string)
-                    ),
-                ])
-            ),
-            (
-                "gate",
-                Json::object(vec![
-                    ("admitted", Json::number(scope.admitted)),
-                    ("refused", Json::number(scope.refused)),
-                    ("out_of_scope", Json::number(scope.out_of_scope)),
-                ])
-            ),
-            (
-                "validation",
-                answer.validation.map_or(Json::Null, Json::string)
-            ),
-            (
-                "caveats",
-                {
-                    let mut caveats = vec![
-                        Json::string(format!(
-                            "`{}` uses a `{}` proxy; the text does not define importance.",
-                            profile.entity_label, profile.salience
-                        )),
-                        Json::string("relation coverage is the admitted subset; absence is not evidence of absence."),
-                    ];
-                    let mut temporal = BTreeSet::new();
-                    for query in queries {
-                        if let Query::Relation(query) = query {
-                            temporal.insert(
-                                rheo_reason::schema::temporal(&query.relation).caveat(),
-                            );
+                            return selected
+                                .iter()
+                                .filter_map(|row| {
+                                    let entity = row.roles.get(&query.role)?;
+                                    let (start, end) = state_interval(
+                                        later_rows,
+                                        entity,
+                                        page,
+                                        &state_set,
+                                        &query.role,
+                                    )?;
+                                    let end =
+                                        end.map_or("open".to_string(), |page| format!("p{page}"));
+                                    Some(Json::string(format!(
+                                        "state: {} p{start}–{end}",
+                                        row.event
+                                    )))
+                                })
+                                .collect::<Vec<_>>();
                         }
-                    }
-                    caveats.extend(temporal.into_iter().map(Json::string));
-                    caveats.push(Json::string("the set is what the declared cue admits; a case not labelled this way is outside."));
-                    caveats.push(Json::string("pages after the scope are out of scope."));
-                    Json::Array(caveats)
-                },
+                        let selected =
+                            selected_query(event_rows, later_rows, query, scope, as_of, &state_set);
+                        later_activity(later_rows, &selected, query, scope, entities)
+                            .into_iter()
+                            .map(Json::string)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
             ),
-        ])
-        .render()
-    );
+        ),
+        ("rows", Json::Array(rows)),
+        ("profile", Json::string(&profile.title)),
+        ("entity_label", Json::string(&profile.entity_label)),
+        (
+            "intersection_label",
+            Json::string(&profile.intersection_label),
+        ),
+        ("salience", Json::string(&profile.salience)),
+        ("plan", Json::Array(plan)),
+        ("entities", Json::Array(entities_json)),
+        ("relations", Json::Array(relations)),
+        ("intersection", Json::Array(intersection)),
+        ("candidates", Json::Array(candidates_json)),
+        (
+            "scope",
+            Json::object(vec![
+                ("start", Json::number(scope.start_page)),
+                ("end", Json::number(scope.end_page)),
+                (
+                    "label",
+                    Json::string(if scope.start_page > 1 {
+                        format!("p{}–p{}", scope.start_page, scope.end_page)
+                    } else {
+                        format!("through p{}", scope.end_page)
+                    }),
+                ),
+                ("end_page", Json::number(scope.end_page)),
+                (
+                    "end_scope",
+                    scope.end_scope.as_ref().map_or(Json::Null, Json::string),
+                ),
+            ]),
+        ),
+        (
+            "gate",
+            Json::object(vec![
+                ("admitted", Json::number(scope.admitted)),
+                ("refused", Json::number(scope.refused)),
+                ("out_of_scope", Json::number(scope.out_of_scope)),
+            ]),
+        ),
+        (
+            "validation",
+            answer.validation.map_or(Json::Null, Json::string),
+        ),
+        ("caveats", {
+            let mut caveats = vec![
+                Json::string(format!(
+                    "`{}` uses a `{}` proxy; the text does not define importance.",
+                    profile.entity_label, profile.salience
+                )),
+                Json::string(
+                    "relation coverage is the admitted subset; absence is not evidence of absence.",
+                ),
+            ];
+            let mut temporal = BTreeSet::new();
+            for query in queries {
+                if let Query::Relation(query) = query {
+                    temporal.insert(rheo_reason::schema::temporal(&query.relation).caveat());
+                }
+            }
+            caveats.extend(temporal.into_iter().map(Json::string));
+            caveats.push(Json::string(
+                "the set is what the declared cue admits; a case not labelled this way is outside.",
+            ));
+            caveats.push(Json::string("pages after the scope are out of scope."));
+            Json::Array(caveats)
+        }),
+        ("proof", answer.proof.json()),
+    ])
 }
 
 fn truncate(text: &str, limit: usize) -> String {
@@ -5330,5 +5618,63 @@ mod tests {
             return;
         };
         assert!(wordnet.join("data.noun").is_file(), "{}", wordnet.display());
+    }
+
+    #[test]
+    fn a_quote_must_be_on_its_page() {
+        let pages = vec![Page {
+            number: 1,
+            text: "Paul is dead.\nAlia watched.".to_string(),
+        }];
+        assert!(quote_on_page(&pages, 1, "Paul is dead"));
+        assert!(quote_on_page(&pages, 1, "Paul   is dead"));
+        assert!(!quote_on_page(&pages, 1, "Namri is dead"));
+        assert!(!quote_on_page(&pages, 2, "Paul is dead"));
+        assert!(!quote_on_page(&pages, 1, ""));
+    }
+
+    #[test]
+    fn a_proof_report_rejects_an_unattested_row() {
+        let pages = vec![Page {
+            number: 1,
+            text: "Paul is dead.".to_string(),
+        }];
+        let unbacked = vec![EntityRow {
+            id: "paul".to_string(),
+            display: "Paul".to_string(),
+            mentions: 1,
+            page: 1,
+            quote: "Namri is dead".to_string(),
+        }];
+        let report = ProofReport::check(&pages, &unbacked, &[], &[], &BTreeMap::new());
+        assert!(!report.ok());
+        assert_eq!(report.failures[0].reason, "quote not on page");
+        assert_eq!(report.failures[0].kind, "entity");
+
+        let backed = vec![EntityRow {
+            id: "paul".to_string(),
+            display: "Paul".to_string(),
+            mentions: 1,
+            page: 1,
+            quote: "Paul is dead".to_string(),
+        }];
+        let report = ProofReport::check(&pages, &backed, &[], &[], &BTreeMap::new());
+        assert!(report.ok(), "{:?}", report.failures);
+        assert_eq!(report.checked, 1);
+    }
+
+    #[test]
+    fn an_expected_answer_is_a_subset() {
+        let actual: serde_json::Value = serde_json::from_str(
+            r#"{"status":"answer","rows":[{"page":1,"quote":"Paul is dead"}],"count":null}"#,
+        )
+        .expect("actual");
+        let expected: serde_json::Value =
+            serde_json::from_str(r#"{"status":"answer","rows":[{"page":1}]}"#).expect("expected");
+        subset(&expected, &actual, "").expect("subset matches");
+        let wrong: serde_json::Value =
+            serde_json::from_str(r#"{"rows":[{"page":2}]}"#).expect("wrong");
+        let error = subset(&wrong, &actual, "").expect_err("wrong page");
+        assert!(error.contains("rows[0].page"), "{error}");
     }
 }
