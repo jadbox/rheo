@@ -70,7 +70,8 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
 - [ ] Unify the repair text/refusal surface and exit codes with the reader.
 - [x] Flag-aware golden table for repair: root, repro, lsp, prompt, and the
       unknown-ask-flag deferral.
-- [ ] Golden table for the raw CLI flags and every entry point; no code/action
+- [x] Golden entry-point table: unsupported code, shell action, attested
+      construction, and `ask` repair, with flags and outcomes. No code/action
       intent falls through to document retrieval.
 
 ## 6. One repair candidate loop
@@ -179,7 +180,7 @@ cost, certificate.**
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 791 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 792 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

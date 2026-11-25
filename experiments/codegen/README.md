@@ -148,6 +148,6 @@ window and the image replacement. Until then, refusal is the correct result.
 
 ## Gate
 
-`RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — **791 tests / 145 binaries,
+`RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — **792 tests / 145 binaries,
 0 failed**; `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason
 -p rheo-repair -p rheo-cli --all-targets` clean.
