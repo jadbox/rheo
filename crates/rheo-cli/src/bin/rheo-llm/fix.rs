@@ -1121,97 +1121,32 @@ fn restore_originals(root: &Path, originals: &[(PathBuf, Option<Vec<u8>>)]) {
 }
 
 fn parse(args: &[String]) -> Result<Request, String> {
-    let mut root: Option<PathBuf> = None;
-    let mut repro = None;
-    let mut session = None;
-    let mut symptom = None;
-    let mut json = false;
-    let mut sandbox = SandboxPolicy::Bwrap;
-    let mut lsp = None;
-    let mut sarif = None;
-    let mut prompt = Vec::new();
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--root" => {
-                root =
-                    Some(PathBuf::from(args.get(index + 1).ok_or_else(|| {
-                        "`--root` requires a directory".to_string()
-                    })?));
-                index += 2;
-            }
-            "--repro" => {
-                repro = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--repro` requires a command".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--session" => {
-                session = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--session` requires an id".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--symptom" => {
-                symptom = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--symptom` requires text".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            "--allow-unsandboxed" => {
-                sandbox = SandboxPolicy::None;
-                index += 1;
-            }
-            "--lsp" => {
-                lsp = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| {
-                            "`--lsp` requires auto|rust|go|python|typescript|none".to_string()
-                        })?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--sarif" => {
-                sarif = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--sarif` requires a file or -".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown fix argument `{value}`"));
-            }
-            value => {
-                prompt.push(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    if root.is_none()
-        && prompt
-            .first()
-            .is_some_and(|value| Path::new(value).is_dir())
+    let Some(common) = crate::route::parse_common(args)? else {
+        return Err("unknown fix argument".to_string());
+    };
+    let mut positionals = common.positionals;
+    let root = if let Some(root) = common.root {
+        Some(root)
+    } else if positionals
+        .first()
+        .is_some_and(|value| Path::new(value).is_dir())
     {
-        root = Some(PathBuf::from(prompt.remove(0)));
-    }
+        Some(PathBuf::from(positionals.remove(0)))
+    } else {
+        None
+    };
+    let prompt = if positionals.is_empty() {
+        common.prompts.join(" ")
+    } else {
+        positionals.join(" ")
+    };
     let root = root.ok_or_else(|| {
         "repair request needs `--root DIR` or a project directory: \
          rheo-llm ask --root DIR \"Fix the failing request\""
             .to_string()
     })?;
-    let repro = match repro
+    let repro = match common
+        .repro
         .or_else(|| crate::project::discover(&root).map(|profile| profile.repro.to_string()))
     {
         Some(repro) => repro,
@@ -1219,19 +1154,21 @@ fn parse(args: &[String]) -> Result<Request, String> {
             return Err("no reproduction discovered; pass `--repro \"<command>\"`".to_string());
         }
     };
-    let symptom = symptom.or_else(|| (!prompt.is_empty()).then(|| prompt.join(" ")));
+    let symptom = common
+        .symptom
+        .or_else(|| (!prompt.trim().is_empty()).then(|| prompt.clone()));
     if symptom.as_deref().unwrap_or("").trim().is_empty() {
         return Err("repair request needs a prompt".to_string());
     }
     Ok(Request {
         root,
         repro,
-        session,
+        session: common.session,
         symptom,
-        json,
-        sandbox,
-        lsp,
-        sarif,
+        json: common.json,
+        sandbox: common.sandbox,
+        lsp: common.lsp,
+        sarif: common.sarif,
     })
 }
 

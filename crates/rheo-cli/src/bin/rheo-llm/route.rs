@@ -6,6 +6,8 @@
 //! not another `if` in every caller.
 
 use crate::plugin_host::code_intent;
+use plugin_api::SandboxPolicy;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Intent {
@@ -35,6 +37,133 @@ impl Request {
             Self::Unsupported { .. } => Intent::Unsupported,
         }
     }
+}
+
+/// The common repair/front-door flags. A handler that needs its own flags
+/// keeps them; it no longer copies these.
+#[derive(Debug, Clone)]
+pub(crate) struct Common {
+    pub prompt: String,
+    pub prompts: Vec<String>,
+    pub positionals: Vec<String>,
+    pub root: Option<PathBuf>,
+    pub repro: Option<String>,
+    pub session: Option<String>,
+    pub symptom: Option<String>,
+    pub json: bool,
+    pub sandbox: SandboxPolicy,
+    pub lsp: Option<String>,
+    pub sarif: Option<String>,
+}
+
+/// Parse the flags shared by `ask` repair and `-p`/`ask` prompts. Unknown flags
+/// return `None`, so the caller can defer them to its own surface.
+pub(crate) fn parse_common(args: &[String]) -> Result<Option<Common>, String> {
+    let mut prompts = Vec::new();
+    let mut positionals = Vec::new();
+    let mut root = None;
+    let mut repro = None;
+    let mut session = None;
+    let mut symptom = None;
+    let mut json = false;
+    let mut sandbox = SandboxPolicy::Bwrap;
+    let mut lsp = None;
+    let mut sarif = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--" => {
+                positionals.extend(args[index + 1..].iter().cloned());
+                break;
+            }
+            "--root" => {
+                root =
+                    Some(PathBuf::from(args.get(index + 1).ok_or_else(|| {
+                        "`--root` requires a directory".to_string()
+                    })?));
+                index += 2;
+            }
+            "--repro" => {
+                repro = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--repro` requires a command".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--session" => {
+                session = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--session` requires an id".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--symptom" => {
+                symptom = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--symptom` requires text".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--lsp" => {
+                lsp = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--lsp` requires a mode".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--sarif" => {
+                sarif = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--sarif` requires a file or -".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "-p" | "--question" => {
+                prompts.push(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`-p` requires a prompt".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            "--allow-unsandboxed" => {
+                sandbox = SandboxPolicy::None;
+                index += 1;
+            }
+            value if value.starts_with('-') => return Ok(None),
+            value => {
+                positionals.push(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let prompt = if positionals.is_empty() {
+        prompts.join(" ")
+    } else {
+        positionals.join(" ")
+    };
+    Ok(Some(Common {
+        prompt,
+        prompts,
+        positionals,
+        root,
+        repro,
+        session,
+        symptom,
+        json,
+        sandbox,
+        lsp,
+        sarif,
+    }))
 }
 
 /// Classify one prompt. The order is the contract:
@@ -100,6 +229,34 @@ pub(crate) fn is_repair(prompt: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Intent, classify};
+
+    #[test]
+    fn the_flag_table_parses_repair_and_defers_ask_flags() {
+        let args: Vec<String> = [
+            "--root",
+            "src",
+            "--repro",
+            "cargo check",
+            "--lsp",
+            "none",
+            "Fix the failing code",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let common = super::parse_common(&args).expect("parse").expect("common");
+        assert_eq!(common.root.clone(), Some(std::path::PathBuf::from("src")));
+        assert_eq!(common.repro.as_deref(), Some("cargo check"));
+        assert_eq!(common.lsp.as_deref(), Some("none"));
+        assert_eq!(common.prompt, "Fix the failing code");
+        assert_eq!(classify(&common.prompt).intent(), Intent::Repair);
+
+        let ask: Vec<String> = ["--profile", "x", "What is a crate?"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert!(super::parse_common(&ask).expect("parse").is_none());
+    }
 
     #[test]
     fn the_golden_route_table_is_stable() {

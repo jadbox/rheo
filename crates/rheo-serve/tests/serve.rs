@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 fn binary() -> &'static str {
@@ -25,6 +26,11 @@ fn free_port() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("free port");
     listener.local_addr().expect("addr").port()
 }
+
+/// Parallel tests can both reserve the same ephemeral port before either
+/// server binds it. Hold this lock from allocation through a successful start;
+/// once the server listens, the OS will not hand that port out again.
+static START_LOCK: Mutex<()> = Mutex::new(());
 
 fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -65,6 +71,7 @@ impl Service {
     }
 
     fn start_args_env(name: &str, extra: &[&str], env: &[(&str, &str)]) -> Self {
+        let _start = START_LOCK.lock().expect("serve start lock");
         let dir = root()
             .join("tmpagent")
             .join(format!("serve-{name}-{}", std::process::id()));

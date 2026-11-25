@@ -56,16 +56,20 @@ Prior ledger: [`docs/tasks-archive/2026-11-26-tasks.md`](./docs/tasks-archive/20
       `yes:`/`no:`; who/entity questions keep `yes:` witnesses.
 - [x] Typed `Request`/`Intent` classifier and a golden prompt route table;
       `ask` repair intent and `agent` action/construct routing use it.
-- [ ] One flag parser shared by `rheo ask`, `rheo -p`, and repair; handlers
-      still parse their own flags.
+- [x] Shared repair flag parser (`route::parse_common`) feeds `ask` repair
+      and `fix`; the repair prompt no longer re-scans flags by hand.
+- [ ] Extend the common parser to `agent`/`-p` and the ask question flags; those
+      handlers still own their own option tables.
 - [x] `Outcome` (`Answered | Unknown | Refused`) with a stable reason code,
       JSON fields, and the reader/scope exit contract: answer 0, unknown 1.
 - [x] Profile `ask` emits `outcome`/`reason_code` in JSON and uses
       `refused: support failed` for a failed support gate.
 - [ ] Apply the outcome contract to repair; it still has its own status and
       refusal path.
-- [ ] Golden table with flags and every entry point; no code/action intent
-      falls through to document retrieval.
+- [x] Flag-aware golden table for repair: root, repro, lsp, prompt, and the
+      unknown-ask-flag deferral.
+- [ ] Golden table for the ask/`-p` flags and every entry point; no code/action
+      intent falls through to document retrieval.
 
 ## 6. One repair candidate loop
 
@@ -170,7 +174,7 @@ cost, certificate.**
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 789 tests / 145
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 790 tests / 145
       binaries, 0 failed.
 - [x] `cargo clippy -p plugin-bash -p plugin-lsp -p rheo-reason -p rheo-repair
       -p rheo-cli --all-targets` — clean.

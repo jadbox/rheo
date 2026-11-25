@@ -1159,29 +1159,8 @@ fn maybe_fix(args: &[String]) -> Result<Option<ExitCode>, String> {
 }
 
 fn repair_prompt(args: &[String]) -> Option<String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--root" | "--repro" | "--session" | "--symptom" | "--lsp" | "--sarif" => {
-                index += 2;
-            }
-            "--json" | "--allow-unsandboxed" => {
-                index += 1;
-            }
-            value if value.starts_with('-') => {
-                index += 1;
-            }
-            value => {
-                words.push(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    if words.first().is_some_and(|value| Path::new(value).is_dir()) {
-        words.remove(0);
-    }
-    (!words.is_empty()).then(|| words.join(" "))
+    let common = crate::route::parse_common(args).ok().flatten()?;
+    (!common.prompt.trim().is_empty()).then_some(common.prompt)
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
