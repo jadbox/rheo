@@ -4,7 +4,7 @@
 {"id":"allocation-hoisting","before":"allocate inside a loop","after":"reuse one buffer","metric":"p50 wall time and allocations","equivalence":"tests","status":"planned"}
 {"id":"iterator-fusion","before":"collect then iterate","after":"single fused iterator","metric":"p50 wall time","equivalence":"exact output equality","status":"planned"}
 {"id":"string-borrow","before":"String parameter for a read","after":"&str parameter","metric":"p50 wall time","equivalence":"tests","status":"planned"}
-{"id":"format-fast-path","before":"format! in a hot loop","after":"write! into a reused buffer","metric":"p50 wall time and allocations","equivalence":"exact bytes","status":"planned"}
+{"id":"format-fast-path","before":"format! in a hot loop","after":"write! into a reused buffer","metric":"allocations (hard) and p50 wall time (soft)","equivalence":"exact bytes","status":"implemented"}
 {"id":"branch-simplification","before":"repeated bounds checks","after":"one checked slice","metric":"p50 wall time","equivalence":"tests","status":"planned"}
 {"id":"feature-choice","before":"default features","after":"selected features","metric":"binary size and compile time","equivalence":"tests","status":"planned"}
 {"id":"worker-count","before":"fixed worker count","after":"LP-selected count under a memory budget","metric":"p50 and p95 wall time","equivalence":"deterministic output","status":"planned"}

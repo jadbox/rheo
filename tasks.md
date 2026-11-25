@@ -186,7 +186,7 @@ cost, certificate.**
       20 → 1) and `contains_key` + insert vs `entry` (hash work 3.8M → 2.8M).
       Exact equality, deterministic hard metric, p50/p95 wall time as soft
       evidence. `experiments/optimization`.
-- [ ] Rust optimization suite: the remaining seven cases with tests and
+- [ ] Rust optimization suite: the remaining six cases with tests and
       Criterion; report Pareto and false optimizations.
 - [x] Shared derivation schema: `Ledger`/`RulePack` verifies a language step
       and an optimization benchmark step under one checker; repair already

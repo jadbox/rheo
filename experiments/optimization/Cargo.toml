@@ -12,3 +12,7 @@ path = "src/bin/entry_api.rs"
 [[bin]]
 name = "clone-removal"
 path = "src/bin/clone_removal.rs"
+
+[[bin]]
+name = "format-fast-path"
+path = "src/bin/format_fast_path.rs"
