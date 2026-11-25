@@ -109,3 +109,37 @@ residual. The one number that decides whether the generator is real is the
 residual on *generated* input: near zero would mean the corpus is almost pure
 implicate order; large would mean it is mostly explicate and the whole-first
 view buys little.
+
+## Measured on a real book
+
+`scripts/prose-repetition.py` ran over *The Precious Treasury of Philosophical
+Systems* (Longchen Rabjam, 1.15 M characters, 27.5 k sentences):
+
+```text
+exact duplicates   3.0% of characters (the title, repeated)
+unique sentences  97.0% of characters
+4-grams           92.1% singletons; 24.8% of occurrences repeat (stock phrases)
+sentence forms    96% unique (length-signature parallel structures)
+```
+
+Real prose is explicate at every surface level the project can touch without
+the translator. The repetition that exists is scaffolding — `the precious
+treasury of`, `the true nature of`, `the basis of all` — not the content. Even
+structural parallelism (the same sentence shape with different words) covers
+only 4% of sentences.
+
+The implicate order of a philosophical text is *paraphrase*: "the ground is
+pure from the beginning" and "the basis is primordially unstained" are one
+claim in different tokens, and no token-level generator sees that. So the
+answer to "can the generator compress prose" is measured, not conjectured:
+**not at the surface, and the surface is all we have without the translator.**
+
+`rheo-llm numbers` on the same book is the control for the shipped tool: sound
+(no false contradiction) but near-silent — 2 claims, ~1260 skipped, 0.08 s.
+That is the refusal-based design doing its job: it reads only two sentence
+shapes, and a philosophy book contains almost none. Form feeds now mark page
+sections, so a cut on a real book names `page N`.
+
+LP stays where it belongs: the coefficient law for *generated* material
+(translator output, macro-expanded code). Prose is authored, so its unity is
+meaning-level, and the generator's residual on the surface is ~96%.

@@ -444,24 +444,37 @@ fn overrun(claims: &[Claim], bound: usize, dimension: &Dimension) -> Option<Over
 
 /// Headings split the document; the body of each section is joined so a
 /// sentence can wrap across lines.
+/// Headings split the document; without headings a form feed (page break) is
+/// the next boundary, so a plain book reports `page N` rather than one
+/// nameless section. The body of each section is joined so a sentence can wrap.
 fn sections(text: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     let mut heading = String::from("(preamble)");
+    let mut page = 1usize;
     let mut body = String::new();
     for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix('#') {
-            if !body.trim().is_empty() {
-                out.push((heading.clone(), std::mem::take(&mut body)));
+        for (part, segment) in line.split('\u{c}').enumerate() {
+            if part > 0 {
+                if !body.trim().is_empty() {
+                    out.push((std::mem::take(&mut heading), std::mem::take(&mut body)));
+                }
+                page += 1;
+                heading = format!("page {page}");
             }
-            heading = rest.trim_start_matches('#').trim().to_string();
-            continue;
+            let trimmed = segment.trim();
+            if let Some(rest) = trimmed.strip_prefix('#') {
+                if !body.trim().is_empty() {
+                    out.push((std::mem::take(&mut heading), std::mem::take(&mut body)));
+                }
+                heading = rest.trim_start_matches('#').trim().to_string();
+                continue;
+            }
+            if trimmed.is_empty() {
+                continue;
+            }
+            body.push_str(trimmed);
+            body.push(' ');
         }
-        if trimmed.is_empty() {
-            continue;
-        }
-        body.push_str(trimmed);
-        body.push(' ');
     }
     if !body.trim().is_empty() {
         out.push((heading, body));
@@ -627,5 +640,14 @@ mod tests {
         let text = "Phase one takes 5 weeks, e.g. the design. Phase two takes 6 weeks.\nThe project ships in 12 weeks.\n";
         let found = audit(text);
         assert_eq!(found.claims.len(), 3);
+    }
+
+    #[test]
+    fn a_form_feed_becomes_a_page() {
+        let text = "Phase one takes 5 weeks.\u{c}The project ships in 12 weeks.\nPhase two takes 6 weeks.\n";
+        let found = audit(text);
+        assert_eq!(found.sections, 2);
+        assert_eq!(found.claims[0].section, "(preamble)");
+        assert_eq!(found.claims[1].section, "page 2");
     }
 }

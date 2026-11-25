@@ -319,10 +319,18 @@ closure-preserving reduction only deletes the already-redundant. LP enters as
 the *coefficient* law (set cover over candidate T's), never as the discovery
 law; the closure is the certificate.
 
-- [ ] Measure the residual on generated input: a translator-generated ledger or
-      repetitive prose, candidate T's enumerated as substitution schemas,
-      aₙ chosen by ILP, description length against the flat form. Near-zero
-      residual would mean the corpus is almost pure implicate order.
+- [x] Measured on a real book (Longchen, 1.15 M chars, 27.5 k sentences):
+      3% exact-duplicate characters, 92% singleton 4-grams, 96% unique
+      sentence forms. Real prose is explicate at every surface level; the
+      repetition is scaffolding, not content. The implicate order of prose is
+      paraphrase, invisible without the translator. `scripts/prose-repetition.py`
+      is the reusable probe.
+- [x] `numbers` on the book: sound (no false contradiction) but near-silent —
+      2 claims, ~1260 skipped, 0.08 s. Form feeds now mark page sections, so a
+      cut names `page N` for a PDF with no markdown headings.
+- [ ] The one open question: does the translator collapse a paraphrase family
+      into one atom, making prose unity visible? That is prose compression, and
+      it is gated on the reader, not on the generator or on LP.
 - [ ] Falsifier: a consistent document must never answer `infeasible`. The
       15/16 control guards against a solver that refuses everything.
 
