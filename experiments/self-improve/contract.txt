@@ -1,0 +1,11 @@
+=== page 1 ===
+A distinction is a difference that makes a difference.
+A ledger is a claim, a sequence of rule steps, and the observations those steps cite.
+A proof is a derivation whose steps cite observations.
+A rule is a transformation from premises to a conclusion.
+An observation is a source fact with a span.
+An oracle is an external check that accepts or rejects a candidate.
+A certificate is a checkable record of a derivation.
+Unknown means no attested answer was found.
+Refused means the request is outside the contract.
+Observed means the fact is attributed to a source span.

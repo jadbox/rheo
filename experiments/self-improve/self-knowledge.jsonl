@@ -1,0 +1,10 @@
+{"outcome": "answered", "question": "What is a distinction?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.06, "status": "answer", "support": ["supported"], "supported": true, "term": "distinction"}
+{"outcome": "answered", "question": "What is a ledger?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "ledger"}
+{"outcome": "answered", "question": "What is a proof?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "proof"}
+{"outcome": "answered", "question": "What is a rule?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "rule"}
+{"outcome": "answered", "question": "What is an observation?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "observation"}
+{"outcome": "answered", "question": "What is an oracle?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.06, "status": "answer", "support": ["supported"], "supported": true, "term": "oracle"}
+{"outcome": "answered", "question": "What is a certificate?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "certificate"}
+{"outcome": "answered", "question": "What is unknown?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "unknown"}
+{"outcome": "answered", "question": "What is refused?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "refused"}
+{"outcome": "answered", "question": "What is observed?", "reason": null, "reason_code": "answered", "rows": 1, "seconds": 0.05, "status": "answer", "support": ["supported"], "supported": true, "term": "observed"}

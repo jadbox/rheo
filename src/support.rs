@@ -166,6 +166,9 @@ impl Support {
             return base;
         }
         if let Some((kind, marker)) = marker(sentence, profile) {
+            if kind == "negation" && definitional(sentence) {
+                return base;
+            }
             return Self {
                 status: SupportStatus::Unknown,
                 detail: format!("{kind} marker `{marker}`"),
@@ -180,6 +183,9 @@ impl Support {
             return base;
         }
         if let Some((kind, marker)) = marker(sentence, profile) {
+            if kind == "negation" && definitional(sentence) {
+                return base;
+            }
             return Self {
                 status: SupportStatus::Unknown,
                 detail: format!("{kind} marker `{marker}`"),
@@ -190,6 +196,9 @@ impl Support {
 
     pub fn check_text(sentence: &str, profile: &SupportProfile) -> Self {
         if let Some((kind, marker)) = marker(sentence, profile) {
+            if kind == "negation" && definitional(sentence) {
+                return Self::provenance();
+            }
             return Self {
                 status: SupportStatus::Unknown,
                 detail: format!("{kind} marker `{marker}`"),
@@ -197,6 +206,15 @@ impl Support {
         }
         Self::provenance()
     }
+}
+
+/// A definition can define a negative term (`Unknown means no attested answer`).
+/// The negation belongs to the definiendum, not to a claim about the subject.
+fn definitional(sentence: &str) -> bool {
+    let lower = sentence.to_lowercase();
+    [" means ", " refers to ", " is defined as ", " is called "]
+        .iter()
+        .any(|cue| lower.contains(cue))
 }
 
 fn marker(sentence: &str, profile: &SupportProfile) -> Option<(&'static str, String)> {
@@ -284,6 +302,24 @@ mod tests {
         );
         assert_eq!(
             Support::roles_voice("Namri killed Paul.", &active, "active").status,
+            SupportStatus::Unknown
+        );
+    }
+
+    #[test]
+    fn a_definition_of_a_negative_term_is_supported() {
+        let profile = SupportProfile::english();
+        assert_eq!(
+            Support::check_mention(
+                "Unknown means no attested answer was found.",
+                "unknown",
+                &profile
+            )
+            .status,
+            SupportStatus::Supported
+        );
+        assert_eq!(
+            Support::check_mention("Alia is not possessed.", "Alia", &profile).status,
             SupportStatus::Unknown
         );
     }

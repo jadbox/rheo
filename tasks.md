@@ -24,12 +24,14 @@ false answers, a faster gate, or lower review cost.
       repairs it, and the result is recorded. Main is untouched.
 - [x] Three mutants from Rheo's own code (missing `HashMap`, `BTreeMap`,
       `VecDeque` imports): 3/3 fixed in 1.18 s, 0.93 s, 0.29 s warm.
+- [x] Ten import cases (collections, sync, path): 10/10 fixed in 0.18–0.71 s.
+- [x] One refusal case: missing function with no suggestion; Rheo returns
+      `unknown: no attested repair`, recorded as a case.
 - [ ] A structural mutant (wrong type or missing `pub`) beyond an import.
-- [ ] A failed self-repair is a case, not a silent retry; add one refusal.
 
 ## 3. Self-learning
 
-- [x] Case bank schema and first three cases in
+- [x] Case bank: ten import repairs plus one refusal in
       `experiments/self-improve/self-repair.jsonl`.
 - [x] First structural retrieval: `scripts/self-retrieve.py` filters retained
       cases by diagnostic, language, and oracle; no string similarity.
@@ -41,10 +43,13 @@ false answers, a faster gate, or lower review cost.
 
 ## 4. Self-knowledge
 
-- [ ] Index `README.md`, `docs/whitepaper.md`, and `tasks.md`; ask ten
-      questions about Rheo's own contract.
-- [ ] Measure answered/unknown/false, with spans. Unknown is acceptable;
-      a false answer is not.
+- [x] A closed contract excerpt, ten questions, answered/unknown/support
+      measured. Result: 10/10 answered, 10/10 supported, 0.02–0.06 s.
+- [x] The first run found one unsupported row: `Unknown means no ...` was read
+      as a negated claim. `Support::check_mention`/`check` now treat negation
+      inside a definitional cue (`means`, `refers to`, `defined as`) as part of
+      the definition. A regression test covers it.
+- [ ] Index the full `README.md`, whitepaper, and task ledger, not the excerpt.
 
 ## 5. Guardrails
 
@@ -58,9 +63,10 @@ false answers, a faster gate, or lower review cost.
 
 ## 6. Metrics
 
-- [x] Fix rate on the first three self-repair mutants: 3/3.
+- [x] Fix rate on the ten import mutants: 10/10; one refusal recorded.
 - [ ] Fix rate on structural mutants.
-- [ ] False-answer rate on the self-knowledge questions.
+- [x] Self-knowledge: 10/10 answered and supported; the one unsupported row
+      found by the first run is fixed.
 - [ ] Gate wall time and flake rate.
 - [ ] Review cost: files, lines, and test additions per accepted fix.
 - [ ] Unknown rate by question shape (definition, property, relation, code).
@@ -68,12 +74,13 @@ false answers, a faster gate, or lower review cost.
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
-- [x] Self-repair mutants in a worktree: 3/3, all compiler import fixes.
-- [ ] A ten-case case bank from existing repair and scope tests.
+- [x] Self-repair bank: ten import mutants (10/10) plus one refused function.
+- [x] Self-knowledge: ten contract questions, 10/10 supported after the
+      definitional-negation fix.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 798 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 799 tests / 146
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations; 3/3 self-repair mutants;

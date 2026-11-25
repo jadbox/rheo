@@ -53,13 +53,13 @@ Measured:
 
 | Case | Fixed | Seconds | Action |
 |---|---|---:|---|
-| missing `HashMap` import | yes | 0.68 | compiler suggestion |
-| missing `BTreeMap` import | yes | 0.40 | compiler suggestion |
-| missing `VecDeque` import | yes | 0.29 | compiler suggestion |
-
-3/3, warm target. This is a self-repair **measurement**, not a claim that Rheo
-can redesign itself. The repair is a local compiler fix; structural edits still
-need a human.
+The bank now has ten import cases (`HashMap`, `BTreeMap`, `VecDeque`,
+`HashSet`, `BTreeSet`, `LinkedList`, `BinaryHeap`, `Arc`, `Mutex`, `Path`) and
+one refused missing-function case. All ten imports are fixed in 0.18–0.71 s on a
+warm target; the missing function returns
+`unknown: no attested repair for this failure` in 0.15 s. This is a self-repair
+**measurement**, not a claim that Rheo can redesign itself. Structural edits
+still need a human.
 
 ## Case bank and self-learning
 
@@ -90,10 +90,16 @@ may become a lemma only with a held-out gate.
   external review.
 - Every accepted change has a before/after measurement.
 
+## Self-knowledge measurement
+
+`scripts/self-knowledge.py` asks ten questions over a closed contract excerpt.
+First run: 10 answered, **one unsupported** (`Unknown means no ...` read as a
+negated claim). `Support::check_mention`/`check` now ignores negation inside a
+definitional cue (`means`, `refers to`, `defined as`), with a regression test.
+Second run: **10/10 answered, 10/10 supported**, 0.02–0.06 s.
+
 ## Next measurements
 
-1. A fourth mutant in another crate to test the worktree, not just compiler
-   imports.
-2. A self-knowledge set: index `README.md`, `docs/whitepaper.md`, and
-   `tasks.md`; ask ten contract questions; measure answered/unknown/false.
-3. A ten-case bank from repair and scope tests, with durations and review cost.
+1. A structural mutant in another crate (wrong type or missing `pub`).
+2. The full `README.md`/whitepaper/task ledger as the self-knowledge corpus.
+3. Review cost per accepted self-repair and a human approval gate.

@@ -18,9 +18,16 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BINARY = ROOT / "target/debug/rheo-llm"
 MUTATION = "crates/plugin-calc/src/calculation.rs"
 PROBES = [
-    ("HashMap", "HashMap<u8, u8> = HashMap::new()"),
-    ("BTreeMap", "BTreeMap<u8, u8> = BTreeMap::new()"),
-    ("VecDeque", "VecDeque<u8> = VecDeque::new()"),
+    ("HashMap", "std::collections::HashMap", "HashMap<u8, u8> = HashMap::new()"),
+    ("BTreeMap", "std::collections::BTreeMap", "BTreeMap<u8, u8> = BTreeMap::new()"),
+    ("VecDeque", "std::collections::VecDeque", "VecDeque<u8> = VecDeque::new()"),
+    ("HashSet", "std::collections::HashSet", "HashSet<u8> = HashSet::new()"),
+    ("BTreeSet", "std::collections::BTreeSet", "BTreeSet<u8> = BTreeSet::new()"),
+    ("LinkedList", "std::collections::LinkedList", "LinkedList<u8> = LinkedList::new()"),
+    ("BinaryHeap", "std::collections::BinaryHeap", "BinaryHeap<u8> = BinaryHeap::new()"),
+    ("Arc", "std::sync::Arc", "Arc<u8> = Arc::new(0)"),
+    ("Mutex", "std::sync::Mutex", "Mutex<u8> = Mutex::new(0)"),
+    ("Path", "std::path::Path", "&Path = Path::new(\"x\")"),
 ]
 
 
@@ -46,7 +53,7 @@ def main() -> int:
             return 1
         source = worktree / MUTATION
         original = source.read_text()
-        for name, expression in PROBES:
+        for name, import_path, expression in PROBES:
             probe = f"\nfn __self_repair_{name.lower()}() {{\n    let _: {expression};\n}}\n"
             source.write_text(original + probe)
             check = run(["cargo", "check", "-p", "plugin-calc"], worktree, env)
@@ -75,7 +82,7 @@ def main() -> int:
             )
             elapsed = round(time.time() - started, 2)
             fixed_source = source.read_text()
-            restored = f"use std::collections::{name};" in fixed_source
+            restored = f"use {import_path};" in fixed_source
             diff = run(["git", "diff", "--", MUTATION], worktree).stdout.strip()
             diagnostic = next(
                 iter(re.findall(r"error\[(E\d+)\]", check_text)), ""
@@ -103,12 +110,63 @@ def main() -> int:
             rows.append(row)
             print(json.dumps(row, indent=2))
             run(["git", "checkout", "--", MUTATION], worktree)
+
+        # A refused case: no compiler suggestion, so the repair must abstain.
+        refusal = "\nfn __self_repair_missing_call() { __missing_function(); }\n"
+        source.write_text(original + refusal)
+        check = run(["cargo", "check", "-p", "plugin-calc"], worktree, env)
+        if check.returncode == 0:
+            print("refusal probe did not break the build", file=sys.stderr)
+            return 1
+        started = time.time()
+        refused = run(
+            [
+                str(BINARY),
+                "ask",
+                "--root",
+                str(worktree),
+                "--repro",
+                "cargo check -p plugin-calc",
+                "--lsp",
+                "none",
+                "--allow-unsandboxed",
+                "--session",
+                f"self-refuse-{int(started)}",
+                "Fix the failing code",
+            ],
+            worktree,
+            env,
+        )
+        refusal_row = {
+            "case": "plugin-calc-missing-function",
+            "fixed": False,
+            "exit": refused.returncode,
+            "seconds": round(time.time() - started, 2),
+            "diagnostic": "E0425",
+            "language": "rust",
+            "file": MUTATION,
+            "oracle": "cargo check -p plugin-calc",
+            "context": "missing function, no import suggestion",
+            "action": next(
+                (
+                    line.strip()
+                    for line in refused.stdout.splitlines()
+                    if line.startswith("unknown:")
+                ),
+                "",
+            ),
+            "diff": "",
+        }
+        rows.append(refusal_row)
+        print(json.dumps(refusal_row, indent=2))
+        run(["git", "checkout", "--", MUTATION], worktree)
+
         out = ROOT / "experiments/self-improve/self-repair.jsonl"
         out.parent.mkdir(parents=True, exist_ok=True)
         with out.open("w", encoding="utf-8") as handle:
             for row in rows:
                 handle.write(json.dumps(row, sort_keys=True) + "\n")
-        return 0 if all(row["fixed"] for row in rows) else 1
+        return 0 if all(row["fixed"] for row in rows[:-1]) and not rows[-1]["fixed"] else 1
     finally:
         run(["git", "worktree", "remove", "--force", str(worktree)], ROOT)
 
