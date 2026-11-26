@@ -331,13 +331,38 @@ struct FnFacts {
 /// in a callee is resolved here instead of refused.
 #[derive(Debug, Clone, Default)]
 pub struct FileFacts {
-    functions: BTreeMap<String, FnFacts>,
-    methods: BTreeMap<(String, String), FnFacts>,
-    ambiguous: BTreeSet<String>,
-    ambiguous_methods: BTreeSet<(String, String)>,
+    /// Every definition of a name. An overloaded name is resolved only when
+    /// every candidate reaches a panic, so the answer is the same whichever
+    /// definition the compiler chose.
+    functions: BTreeMap<String, Vec<FnFacts>>,
     fields: BTreeMap<String, BTreeMap<String, String>>,
     /// Calls in each `#[should_panic]` test in this file.
     witnesses: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownReason {
+    NoBody,
+    AmbiguousName,
+    NoOwner,
+    MissingFieldType,
+    GenericParam,
+    Callback,
+    UnresolvedCall,
+}
+
+impl UnknownReason {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NoBody => "no parsed body",
+            Self::AmbiguousName => "ambiguous name",
+            Self::NoOwner => "no impl owner",
+            Self::MissingFieldType => "field type not declared",
+            Self::GenericParam => "method on a generic parameter",
+            Self::Callback => "panic in a callback",
+            Self::UnresolvedCall => "unresolved callee",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,7 +370,7 @@ pub enum Reach {
     Direct(usize),
     Via(Vec<String>),
     No(usize),
-    Unknown(usize),
+    Unknown(UnknownReason, usize),
 }
 
 fn identifier(text: &str) -> Option<String> {
@@ -393,9 +418,32 @@ fn base_type(ty: &str) -> Option<String> {
             text = rest;
             continue;
         }
+        if let Some(rest) = text.strip_prefix('\'') {
+            // A lifetime: skip `'a` and the space after it.
+            text = rest
+                .split_once(char::is_whitespace)
+                .map(|(_, rest)| rest)
+                .unwrap_or("");
+            continue;
+        }
         break;
     }
-    identifier(text)
+    let head = text.split('<').next().unwrap_or(text).trim();
+    // A path can name a same-named type in another module; resolving the last
+    // segment would pick the wrong impl. Refuse the field type instead.
+    if head.contains("::") {
+        return None;
+    }
+    if head.starts_with("Self::")
+        || head.contains("::<")
+        || head.starts_with("fn(")
+        || head.starts_with('[')
+        || head.starts_with('(')
+    {
+        return None;
+    }
+    let last = head.rsplit("::").next().unwrap_or(head).trim();
+    identifier(last)
 }
 
 impl FileFacts {
@@ -444,19 +492,9 @@ impl FileFacts {
                 indirect: indirect_ref(body),
                 line: index + 1,
             };
-            if facts.functions.insert(name.clone(), entry).is_some() {
-                facts.ambiguous.insert(name);
-            }
+            facts.functions.entry(name).or_default().push(entry);
         }
         facts.parse_types(source, &lines, &offsets);
-        for (name, entry) in facts.functions.clone() {
-            if let Some(owner) = &entry.impl_type {
-                let key = (owner.clone(), name.clone());
-                if facts.methods.insert(key.clone(), entry).is_some() {
-                    facts.ambiguous_methods.insert(key);
-                }
-            }
-        }
         for (index, line) in lines.iter().enumerate() {
             if !line.trim_start().starts_with("#[should_panic") {
                 continue;
@@ -496,13 +534,20 @@ impl FileFacts {
                 continue;
             };
             let rest = &trimmed[at + 4..];
-            let type_name = if let Some((_, after)) = rest.split_once(" for ") {
-                identifier(after)
+            let raw = if let Some((_, after)) = rest.split_once(" for ") {
+                after
             } else {
                 let rest = rest.trim_start();
-                let rest = rest.strip_prefix('<').map(strip_generics).unwrap_or(rest);
-                identifier(rest)
+                rest.strip_prefix('<').map(strip_generics).unwrap_or(rest)
             };
+            let raw = raw
+                .trim()
+                .trim_start_matches('&')
+                .trim_start_matches("mut ")
+                .trim();
+            let head = raw.split('<').next().unwrap_or(raw).trim();
+            let last = head.rsplit("::").next().unwrap_or(head).trim();
+            let type_name = identifier(last);
             let Some(type_name) = type_name else {
                 continue;
             };
@@ -520,19 +565,21 @@ impl FileFacts {
             impls.push((type_name, index + 1, end_line + 1));
         }
         for (owner, start, end) in &impls {
-            for (index, entry) in &mut self.functions {
-                let _ = index;
-                if entry.line >= *start && entry.line <= *end {
-                    entry.impl_type.get_or_insert_with(|| owner.clone());
+            for entries in self.functions.values_mut() {
+                for entry in entries {
+                    if entry.line >= *start && entry.line <= *end {
+                        entry.impl_type.get_or_insert_with(|| owner.clone());
+                    }
                 }
             }
         }
         // Struct fields: `field: Type,` inside a `struct` body.
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
-            let Some(after) = trimmed.strip_prefix("struct ") else {
+            let Some(at) = trimmed.find("struct ") else {
                 continue;
             };
+            let after = &trimmed[at + "struct ".len()..];
             let Some(name) = identifier(after) else {
                 continue;
             };
@@ -567,50 +614,74 @@ impl FileFacts {
     }
 
     pub fn panics(&self, name: &str) -> Reach {
-        let mut visiting = BTreeSet::new();
-        self.visit(name, &mut visiting)
+        let Some(roots) = self.functions.get(name) else {
+            return Reach::Unknown(UnknownReason::NoBody, 0);
+        };
+        if roots.len() == 1 {
+            return self.visit(name, &roots[0], &mut BTreeSet::new());
+        }
+        let mut outcomes = Vec::new();
+        for root in roots {
+            outcomes.push(self.visit(name, root, &mut BTreeSet::new()));
+        }
+        if outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Reach::Direct(_) | Reach::Via(_)))
+        {
+            return Reach::Direct(roots[0].line);
+        }
+        Reach::Unknown(UnknownReason::AmbiguousName, roots[0].line)
     }
 
-    fn visit(&self, name: &str, visiting: &mut BTreeSet<String>) -> Reach {
-        if self.ambiguous.contains(name) {
-            return Reach::Unknown(0);
+    fn visit(
+        &self,
+        name: &str,
+        entry: &FnFacts,
+        visiting: &mut BTreeSet<(usize, String)>,
+    ) -> Reach {
+        if entry.panic_site {
+            return Reach::Direct(entry.line);
         }
-        let Some(facts) = self.functions.get(name) else {
-            return Reach::Unknown(0);
-        };
-        if facts.panic_site {
-            return Reach::Direct(facts.line);
-        }
-        if !visiting.insert(name.to_string()) {
-            return Reach::No(facts.line);
+        let key = (entry.line, name.to_string());
+        if !visiting.insert(key.clone()) {
+            return Reach::No(entry.line);
         }
         let mut via = Vec::new();
-        let mut unknown = false;
-        for call in &facts.calls {
+        let mut reason: Option<UnknownReason> = None;
+        for call in &entry.calls {
             if call.receiver != Receiver::Free && call.receiver != Receiver::SelfType {
-                unknown = true;
+                reason.get_or_insert(UnknownReason::UnresolvedCall);
                 continue;
             }
-            if !self.functions.contains_key(&call.name) {
-                unknown = true;
+            let Some(candidates) = self.functions.get(&call.name) else {
+                reason.get_or_insert(UnknownReason::UnresolvedCall);
                 continue;
-            }
-            match self.visit(&call.name, visiting) {
-                Reach::Direct(_) | Reach::Via(_) => {
-                    via.push(call.name.clone());
-                    break;
+            };
+            let mut all = true;
+            for candidate in candidates {
+                match self.visit(&call.name, candidate, &mut visiting.clone()) {
+                    Reach::Direct(_) | Reach::Via(_) => {}
+                    Reach::No(_) => all = false,
+                    Reach::Unknown(found, _) => {
+                        all = false;
+                        reason.get_or_insert(found);
+                    }
                 }
-                Reach::Unknown(_) => unknown = true,
-                Reach::No(_) => {}
+            }
+            if all {
+                via.push(call.name.clone());
+                break;
             }
         }
-        visiting.remove(name);
+        visiting.remove(&key);
         if !via.is_empty() {
             Reach::Via(via)
-        } else if unknown {
-            Reach::Unknown(facts.line)
+        } else if entry.indirect {
+            Reach::Unknown(UnknownReason::Callback, entry.line)
+        } else if let Some(reason) = reason {
+            Reach::Unknown(reason, entry.line)
         } else {
-            Reach::No(facts.line)
+            Reach::No(entry.line)
         }
     }
 
@@ -621,12 +692,14 @@ impl FileFacts {
     pub fn unsafe_fn(&self, name: &str) -> bool {
         self.functions
             .get(name)
+            .and_then(|entries| entries.first())
             .is_some_and(|facts| facts.unsafe_fn)
     }
 
     pub fn line(&self, name: &str) -> usize {
         self.functions
             .get(name)
+            .and_then(|entries| entries.first())
             .map(|facts| facts.line)
             .unwrap_or(0)
     }
@@ -658,9 +731,9 @@ pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Ver
                 doc_span: doc_span.to_string(),
                 source_span: format!("line {line}: no panic site in the body or same-file callees"),
             },
-            Reach::Unknown(line) => Verdict::Refused(format!(
-                "line {line}: the panic may be in a cross-file callee"
-            )),
+            Reach::Unknown(reason, line) => {
+                Verdict::Refused(format!("line {line}: {}", reason.label()))
+            }
         };
     }
     Verdict::Satisfied
@@ -829,33 +902,66 @@ fn test_calls(body: &str) -> Vec<String> {
     out
 }
 
-/// Every file in a workspace, with a unique-name cross-file call graph and
-/// `#[should_panic]` witnesses.
+/// `type Alias = Target;` pairs in one file.
+fn type_aliases(source: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        let Some(at) = trimmed.find("type ") else {
+            continue;
+        };
+        let rest = &trimmed[at + "type ".len()..];
+        let Some((left, right)) = rest.split_once('=') else {
+            continue;
+        };
+        let Some(alias) = identifier(left.trim()) else {
+            continue;
+        };
+        let target = right.split(';').next().unwrap_or(right);
+        if let Some(target) = base_type(target) {
+            out.push((alias, target));
+        }
+    }
+    out
+}
+
+/// Every file in a workspace, with a typed call graph. An overloaded name is
+/// resolved only when every candidate reaches a panic; a callback value still
+/// refuses.
 #[derive(Debug, Clone, Default)]
 pub struct WorkspaceFacts {
     files: Vec<FileFacts>,
     index: BTreeMap<std::path::PathBuf, usize>,
+    /// Files that define this free-function name.
     by_name: BTreeMap<String, Vec<usize>>,
+    /// Files that define `impl Owner { fn name }`.
     by_type_method: BTreeMap<(String, String), Vec<usize>>,
     structs: BTreeMap<String, BTreeMap<String, String>>,
+    /// `type Alias = Target;` across the workspace.
+    aliases: BTreeMap<String, String>,
     /// Calls made by every `#[should_panic]` test in the workspace.
     witness_calls: BTreeSet<String>,
+    /// Every definition that reaches a panic site. A definition is here when
+    /// it has a panic site, or a call whose every possible target is here.
+    panic_nodes: BTreeSet<NodeKey>,
 }
 
-fn unique_by_name(
-    workspace: &WorkspaceFacts,
-    name: &str,
-) -> Option<(usize, Option<String>, String)> {
-    let found = workspace.by_name.get(name)?;
-    if found.len() != 1 {
-        return None;
-    }
-    let target = found[0];
-    let ty = workspace.files[target]
-        .functions
-        .get(name)
-        .and_then(|entry| entry.impl_type.clone());
-    Some((target, ty, name.to_string()))
+type NodeKey = (usize, String, usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Panics,
+    No,
+    Unknown(UnknownReason),
+}
+
+/// One candidate definition: a free function or a method on `owner`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Node {
+    file: usize,
+    name: String,
+    index: usize,
+    owner: Option<String>,
 }
 
 impl WorkspaceFacts {
@@ -864,12 +970,33 @@ impl WorkspaceFacts {
         for (path, source) in files {
             let file = FileFacts::parse(&source);
             let index = workspace.files.len();
-            for name in file.functions.keys() {
+            for (name, entries) in &file.functions {
                 workspace
                     .by_name
                     .entry(name.clone())
                     .or_default()
                     .push(index);
+                for entry in entries {
+                    if let Some(owner) = &entry.impl_type {
+                        let listed = workspace
+                            .by_type_method
+                            .entry((owner.clone(), name.clone()))
+                            .or_default();
+                        if listed.last().copied() != Some(index) {
+                            listed.push(index);
+                        }
+                    }
+                }
+            }
+            for (owner, fields) in &file.fields {
+                workspace
+                    .structs
+                    .entry(owner.clone())
+                    .or_default()
+                    .extend(fields.clone());
+            }
+            for (alias, target) in type_aliases(&source) {
+                workspace.aliases.entry(alias).or_insert(target);
             }
             for calls in &file.witnesses {
                 for call in calls {
@@ -879,7 +1006,133 @@ impl WorkspaceFacts {
             workspace.index.insert(path, index);
             workspace.files.push(file);
         }
+        workspace.index_panics();
         workspace
+    }
+
+    fn node(&self, key: &NodeKey) -> Node {
+        let owner = self
+            .files
+            .get(key.0)
+            .and_then(|facts| facts.functions.get(&key.1))
+            .and_then(|entries| entries.get(key.2))
+            .and_then(|entry| entry.impl_type.clone());
+        Node {
+            file: key.0,
+            name: key.1.clone(),
+            index: key.2,
+            owner,
+        }
+    }
+
+    /// Least fixpoint of `panics`. A call whose targets are not all known to
+    /// panic is not evidence: the compiler may pick the quiet one.
+    fn index_panics(&mut self) {
+        let mut edges: BTreeMap<NodeKey, Vec<Vec<NodeKey>>> = BTreeMap::new();
+        let mut direct = BTreeSet::new();
+        for (file, facts) in self.files.iter().enumerate() {
+            for (name, entries) in &facts.functions {
+                for (index, entry) in entries.iter().enumerate() {
+                    let key = (file, name.clone(), index);
+                    if entry.panic_site {
+                        direct.insert(key.clone());
+                    }
+                    let calls = entry
+                        .calls
+                        .iter()
+                        .map(|call| {
+                            self.resolve_all(file, entry.impl_type.as_deref(), call)
+                                .iter()
+                                .map(|target| (target.file, target.name.clone(), target.index))
+                                .collect::<Vec<_>>()
+                        })
+                        .collect();
+                    edges.insert(key, calls);
+                }
+            }
+        }
+        let mut dependents: BTreeMap<NodeKey, Vec<(NodeKey, usize)>> = BTreeMap::new();
+        let mut remaining: BTreeMap<(NodeKey, usize), usize> = BTreeMap::new();
+        for (node, calls) in &edges {
+            for (index, targets) in calls.iter().enumerate() {
+                remaining.insert((node.clone(), index), targets.len());
+                for target in targets {
+                    dependents
+                        .entry(target.clone())
+                        .or_default()
+                        .push((node.clone(), index));
+                }
+            }
+        }
+        let mut panic = direct.clone();
+        let mut queue: Vec<NodeKey> = direct.into_iter().collect();
+        while let Some(done) = queue.pop() {
+            for (node, call) in dependents.get(&done).cloned().unwrap_or_default() {
+                let Some(count) = remaining.get_mut(&(node.clone(), call)) else {
+                    continue;
+                };
+                *count -= 1;
+                if *count == 0 && panic.insert(node.clone()) {
+                    queue.push(node);
+                }
+            }
+        }
+        self.panic_nodes = panic;
+    }
+
+    /// Why a definition is not known to panic: `No` when every call is quiet,
+    /// `Unknown` when a callee is unresolved or the choice of overload matters.
+    fn explain(&self, key: &NodeKey, memo: &mut BTreeMap<NodeKey, State>) -> State {
+        if self.panic_nodes.contains(key) {
+            return State::Panics;
+        }
+        if let Some(state) = memo.get(key) {
+            return *state;
+        }
+        // A cycle with no panic site anywhere is quiet.
+        memo.insert(key.clone(), State::No);
+        let node = self.node(key);
+        let Some(entry) = self.entry(&node) else {
+            return State::Unknown(UnknownReason::NoBody);
+        };
+        let mut unresolved: Option<UnknownReason> = None;
+        let mut choice = false;
+        for call in &entry.calls {
+            let targets = self.resolve_all(node.file, node.owner.as_deref(), call);
+            if targets.is_empty() {
+                unresolved.get_or_insert(UnknownReason::UnresolvedCall);
+                continue;
+            }
+            let mut any = false;
+            let mut quiet = false;
+            for target in &targets {
+                let target_key = (target.file, target.name.clone(), target.index);
+                match self.explain(&target_key, memo) {
+                    State::Panics => any = true,
+                    State::No => quiet = true,
+                    State::Unknown(reason) => {
+                        quiet = true;
+                        unresolved.get_or_insert(reason);
+                    }
+                }
+            }
+            if any && !quiet {
+                memo.insert(key.clone(), State::Panics);
+                return State::Panics;
+            }
+            choice |= any && quiet;
+        }
+        let state = if choice {
+            State::Unknown(UnknownReason::AmbiguousName)
+        } else if entry.indirect {
+            State::Unknown(UnknownReason::Callback)
+        } else if let Some(reason) = unresolved {
+            State::Unknown(reason)
+        } else {
+            State::No
+        };
+        memo.insert(key.clone(), state);
+        state
     }
 
     pub fn check(&self, path: &std::path::Path, doc: &str, name: &str, doc_span: &str) -> Verdict {
@@ -904,7 +1157,11 @@ impl WorkspaceFacts {
         if !contract.panics {
             return Verdict::Satisfied;
         }
-        let unique = self.by_name.get(name).is_some_and(|files| files.len() == 1);
+        let unique = self.by_name.get(name).is_some_and(|files| files.len() == 1)
+            && facts
+                .functions
+                .get(name)
+                .is_some_and(|entries| entries.len() == 1);
         if facts
             .witnesses
             .iter()
@@ -913,157 +1170,175 @@ impl WorkspaceFacts {
         {
             return Verdict::Satisfied;
         }
-        let mut visiting = BTreeSet::new();
-        let owner = facts
-            .functions
-            .get(name)
-            .and_then(|entry| entry.impl_type.clone());
-        match self.reach(file, owner.as_deref(), name, &mut visiting) {
-            Reach::Direct(_) | Reach::Via(_) => Verdict::Satisfied,
-            Reach::No(line) => Verdict::Violated {
+        let Some(entries) = facts.functions.get(name) else {
+            return Verdict::Refused("no parsed function body (declaration only)".to_string());
+        };
+        let keys: Vec<NodeKey> = (0..entries.len())
+            .map(|index| (file, name.to_string(), index))
+            .collect();
+        if keys.iter().all(|key| self.panic_nodes.contains(key)) {
+            return Verdict::Satisfied;
+        }
+        let mut memo = BTreeMap::new();
+        let states: Vec<State> = keys
+            .iter()
+            .map(|key| self.explain(key, &mut memo))
+            .collect();
+        let line = entries.first().map(|entry| entry.line).unwrap_or(0);
+        if states.iter().all(|state| *state == State::No) {
+            return Verdict::Violated {
                 law: "panics",
                 doc_span: doc_span.to_string(),
                 source_span: format!("line {line}: no panic site in the body or callees"),
-            },
-            Reach::Unknown(line) => Verdict::Refused(format!(
-                "line {line}: the panic may be in an ambiguous or cross-file callee"
-            )),
+            };
+        }
+        if states.len() > 1 {
+            return Verdict::Refused(format!(
+                "line {line}: ambiguous name ({} definitions)",
+                states.len()
+            ));
+        }
+        match states.first() {
+            Some(State::Unknown(reason)) => {
+                Verdict::Refused(format!("line {line}: {}", reason.label()))
+            }
+            Some(State::Panics) | Some(State::No) => {
+                Verdict::Refused(format!("line {line}: ambiguous name"))
+            }
+            None => Verdict::Refused("no parsed function body (declaration only)".to_string()),
         }
     }
 
-    fn reach(
-        &self,
-        file: usize,
-        type_name: Option<&str>,
-        name: &str,
-        visiting: &mut BTreeSet<(usize, String, String)>,
-    ) -> Reach {
-        let facts = &self.files[file];
-        let ambiguous = match type_name {
-            Some(owner) => facts
-                .ambiguous_methods
-                .contains(&(owner.to_string(), name.to_string())),
-            None => facts.ambiguous.contains(name),
-        };
-        if ambiguous {
-            return Reach::Unknown(0);
-        }
-        let entry = match type_name {
-            Some(owner) => facts.methods.get(&(owner.to_string(), name.to_string())),
-            None => facts.functions.get(name),
-        };
-        let Some(entry) = entry else {
-            return Reach::Unknown(0);
-        };
-        if entry.panic_site {
-            return Reach::Direct(entry.line);
-        }
-        let key = (file, type_name.unwrap_or("").to_string(), name.to_string());
-        if !visiting.insert(key.clone()) {
-            return Reach::No(entry.line);
-        }
-        let mut via = Vec::new();
-        let mut unknown = false;
-        for call in &entry.calls {
-            let Some((target_file, target_type, target_name)) = self.resolve(file, type_name, call)
-            else {
-                unknown = true;
-                continue;
-            };
-            match self.reach(target_file, target_type.as_deref(), &target_name, visiting) {
-                Reach::Direct(_) | Reach::Via(_) => {
-                    via.push(target_name);
-                    break;
-                }
-                Reach::Unknown(_) => unknown = true,
-                Reach::No(_) => {}
+    fn canonical(&self, ty: &str) -> String {
+        let mut current = ty.to_string();
+        for _ in 0..8 {
+            match self.aliases.get(&current) {
+                Some(next) if next != &current => current = next.clone(),
+                _ => break,
             }
         }
-        visiting.remove(&key);
-        if !via.is_empty() {
-            Reach::Via(via)
-        } else if entry.indirect || unknown {
-            Reach::Unknown(entry.line)
-        } else {
-            Reach::No(entry.line)
-        }
+        current
     }
 
-    fn resolve(
-        &self,
-        file: usize,
-        owner: Option<&str>,
-        call: &Call,
-    ) -> Option<(usize, Option<String>, String)> {
+    fn entry(&self, node: &Node) -> Option<&FnFacts> {
+        self.files
+            .get(node.file)
+            .and_then(|facts| facts.functions.get(&node.name))
+            .and_then(|entries| entries.get(node.index))
+    }
+
+    fn method(&self, owner: &str, name: &str) -> Vec<Node> {
+        let mut out = Vec::new();
+        let Some(files) = self
+            .by_type_method
+            .get(&(owner.to_string(), name.to_string()))
+        else {
+            return out;
+        };
+        for file in files {
+            let Some(entries) = self.files[*file].functions.get(name) else {
+                continue;
+            };
+            for (index, entry) in entries.iter().enumerate() {
+                if entry.impl_type.as_deref() == Some(owner) {
+                    out.push(Node {
+                        file: *file,
+                        name: name.to_string(),
+                        index,
+                        owner: Some(owner.to_string()),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    fn workspace_name(&self, name: &str) -> Vec<Node> {
+        let mut out = Vec::new();
+        let Some(files) = self.by_name.get(name) else {
+            return out;
+        };
+        for file in files {
+            let Some(entries) = self.files[*file].functions.get(name) else {
+                continue;
+            };
+            for (index, _) in entries.iter().enumerate() {
+                out.push(Node {
+                    file: *file,
+                    name: name.to_string(),
+                    index,
+                    owner: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// Every definition a call may target. A field or a type selects the typed
+    /// impl; otherwise the same file wins, then the rest of the workspace.
+    fn resolve_all(&self, file: usize, owner: Option<&str>, call: &Call) -> Vec<Node> {
         let facts = &self.files[file];
+        let local = |name: &str| -> Vec<Node> {
+            facts
+                .functions
+                .get(name)
+                .map(|entries| {
+                    entries
+                        .iter()
+                        .enumerate()
+                        .map(|(index, _)| Node {
+                            file,
+                            name: name.to_string(),
+                            index,
+                            owner: None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         match &call.receiver {
             Receiver::Free => {
-                if facts.functions.contains_key(&call.name) {
-                    let ty = facts
-                        .functions
-                        .get(&call.name)
-                        .and_then(|entry| entry.impl_type.clone());
-                    Some((file, ty, call.name.clone()))
+                let same = local(&call.name);
+                if same.is_empty() {
+                    self.workspace_name(&call.name)
                 } else {
-                    let found = self.by_name.get(&call.name)?;
-                    if found.len() != 1 {
-                        return None;
-                    }
-                    let target = found[0];
-                    let ty = self.files[target]
-                        .functions
-                        .get(&call.name)
-                        .and_then(|entry| entry.impl_type.clone());
-                    Some((target, ty, call.name.clone()))
+                    same
                 }
             }
             Receiver::SelfType => {
-                if let Some(owner) = owner
-                    && let Some(found) = self
-                        .by_type_method
-                        .get(&(owner.to_string(), call.name.clone()))
-                    && found.len() == 1
-                {
-                    return Some((found[0], Some(owner.to_string()), call.name.clone()));
+                if let Some(owner) = owner {
+                    let typed = self.method(owner, &call.name);
+                    if !typed.is_empty() {
+                        return typed;
+                    }
                 }
-                if facts.functions.contains_key(&call.name) {
-                    let ty = facts
-                        .functions
-                        .get(&call.name)
-                        .and_then(|entry| entry.impl_type.clone());
-                    return Some((file, ty, call.name.clone()));
+                let same = local(&call.name);
+                if same.is_empty() {
+                    self.workspace_name(&call.name)
+                } else {
+                    same
                 }
-                let found = self.by_name.get(&call.name)?;
-                if found.len() != 1 {
-                    return None;
-                }
-                let ty = self.files[found[0]]
-                    .functions
-                    .get(&call.name)
-                    .and_then(|entry| entry.impl_type.clone());
-                Some((found[0], ty, call.name.clone()))
             }
             Receiver::Field(field) => {
                 if let Some(owner) = owner
-                    && let Some(field_type) = self.structs.get(owner).and_then(|f| f.get(field))
-                    && let Some(found) = self
-                        .by_type_method
-                        .get(&(field_type.clone(), call.name.clone()))
-                    && found.len() == 1
+                    && let Some(field_type) =
+                        self.structs.get(owner).and_then(|fields| fields.get(field))
                 {
-                    return Some((found[0], Some(field_type.clone()), call.name.clone()));
+                    let typed = self.method(&self.canonical(field_type), &call.name);
+                    if !typed.is_empty() {
+                        return typed;
+                    }
                 }
-                unique_by_name(self, &call.name)
+                self.workspace_name(&call.name)
             }
             Receiver::Type(ty) => {
-                if let Some(found) = self.by_type_method.get(&(ty.clone(), call.name.clone()))
-                    && found.len() == 1
-                {
-                    return Some((found[0], Some(ty.clone()), call.name.clone()));
+                let typed = self.method(&self.canonical(ty), &call.name);
+                if !typed.is_empty() {
+                    return typed;
                 }
-                unique_by_name(self, &call.name)
+                self.workspace_name(&call.name)
             }
-            Receiver::Unknown => None,
+            Receiver::Unknown => Vec::new(),
         }
     }
 }
@@ -1167,6 +1442,47 @@ mod tests {
             "doc:1",
         );
         assert!(matches!(verdict, Verdict::Refused(_)), "{verdict:?}");
+    }
+
+    #[test]
+    fn an_overloaded_name_needs_every_definition_to_panic() {
+        let doc = "# Panics\n\nPanics on overflow.";
+        let both = "impl A {\n    fn f(&self) {\n        panic!(\"a\");\n    }\n}\nimpl B {\n    fn f(&self) {\n        panic!(\"b\");\n    }\n}\npub fn g(&self) {\n    self.f();\n}\n";
+        let files = vec![(std::path::PathBuf::from("a.rs"), both.to_string())];
+        let workspace = WorkspaceFacts::build(files);
+        assert_eq!(
+            workspace.check(std::path::Path::new("a.rs"), doc, "g", "doc:1"),
+            Verdict::Satisfied
+        );
+        let mixed = "impl A {\n    fn f(&self) {\n        panic!(\"a\");\n    }\n}\nimpl B {\n    fn f(&self) {}\n}\npub fn g(&self) {\n    self.f();\n}\n";
+        let files = vec![(std::path::PathBuf::from("a.rs"), mixed.to_string())];
+        let workspace = WorkspaceFacts::build(files);
+        assert!(matches!(
+            workspace.check(std::path::Path::new("a.rs"), doc, "g", "doc:1"),
+            Verdict::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn a_type_alias_resolves_a_field_method() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct Heap {\n    data: Buffer,\n}\nimpl Heap {\n    pub fn reserve(&mut self) {\n        self.data.reserve();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub type Buffer = Inner;\npub struct Inner {\n    cap: usize,\n}\nimpl Inner {\n    pub fn reserve(&mut self) {\n        panic!(\"capacity\");\n    }\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        let verdict = workspace.check(
+            std::path::Path::new("a.rs"),
+            "# Panics\n\nPanics if capacity overflows.",
+            "reserve",
+            "doc:1",
+        );
+        assert_eq!(verdict, Verdict::Satisfied);
     }
 
     #[test]

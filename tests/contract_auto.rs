@@ -141,6 +141,7 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
     let mut heldout_violated = 0usize;
     let mut heldout_refused = 0usize;
     let mut failures: Vec<String> = Vec::new();
+    let mut causes: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for pair in &pairs {
         let is_heldout = fnv1a64(pair.name.as_bytes()).is_multiple_of(2);
         if is_heldout {
@@ -170,9 +171,12 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
                 if is_heldout {
                     heldout_refused += 1;
                 }
-                if failures.len() < 8 {
-                    failures.push(format!("REFUSED {} ({}) {reason}", pair.name, pair.span));
-                }
+                let cause = reason
+                    .split_once(": ")
+                    .map(|(_, cause)| cause)
+                    .unwrap_or(reason.as_str())
+                    .to_string();
+                *causes.entry(cause).or_default() += 1;
             }
         }
     }
@@ -183,6 +187,7 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
     println!(
         "contract-auto: pairs={stated} heldout={heldout} satisfied={satisfied} heldout_satisfied={heldout_satisfied} violated={violated} heldout_violated={heldout_violated} refused={refused} heldout_refused={heldout_refused} precision={precision:.4} recall={recall:.4} refusal_rate={refusal_rate:.4}"
     );
+    println!("refused_by_cause={causes:?}");
     for failure in failures.iter().take(10) {
         println!("note: {failure}");
     }

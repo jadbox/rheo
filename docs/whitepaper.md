@@ -506,8 +506,12 @@ same-file call resolves directly; `self.`/`Self::` prefer the file; a call
 whose name is unique across the workspace resolves cross-file; a struct-field
 call (`self.data.reserve`) resolves the field's base type from the owning
 `struct`, then `impl Type { fn name }`; a type-qualified call resolves by
-`(type, name)`. A `#[should_panic]` test is a witness, across files when the
-name is unique. An unresolved field type, an ambiguous name, a callback value passed
+`(type, name)`; a `type Alias = Target;` canonicalizes the field type before
+the lookup. A call is evidence only when **every** possible target reaches a
+panic; a name with a quiet alternative refuses, and a name with several
+definitions is satisfied only when all of them panic. Reachability is a least
+fixpoint, so recursion terminates. A `#[should_panic]` test is a witness, across
+files when the name is unique. An unresolved field type, a callback value passed
 to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
 informational, not contracts. The law is lexical and sound: it witnesses that a
 documented failure shape exists, not that its condition is the one that fires.

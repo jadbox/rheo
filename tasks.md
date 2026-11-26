@@ -624,18 +624,22 @@ Gate: **963 tests / 157 binaries**.
       `unsafe fn`; `# Panics` needs a panic site (a macro call, `unwrap`/
       `expect`, or an index). A body with no site but a callee refuses instead
       of claiming a violation.
-- [x] **Typed receiver map:** `FileFacts` parses `struct` fields and `impl`
-      headers; a field call (`self.data.reserve`) resolves the field's base type
-      in the owning struct, then `impl Type { fn name }` in the workspace.
-      `Self::`/`self.` prefer the type's impl, then fall back to the same-file
-      name. A type-qualified call resolves by `(type, name)`, then a unique
-      name. **335 pairs: 240 satisfied, 0 violated, 95 refused → precision 1.0,
-      recall 0.716, refusal 0.284.** Held-out: **170 pairs, 127 satisfied, 0
-      violated, 43 refused.** Progression: body 202/0/133 (0.603), same-file
-      213/1/121 (0.636), unique cross-file 230/0/105 (0.687), typed 240/0/95
-      (0.716).
-- [x] **Remaining gap:** a field whose type is not declared in a parsed struct,
-      a method on a generic parameter, and a user callback still refuse.
+- [x] **Overload law and alias resolution:** a name with several definitions
+      is satisfied only when **every** candidate reaches a panic; a quiet
+      alternative refuses (`choice`). Reachability is a least fixpoint over
+      nodes (panic site, or a call whose every target is in the set), so
+      recursion and cross-file cycles terminate. `type Alias = Target;`
+      canonicalizes a field type (`Buffer` → `Inner`); `pub struct` and
+      multi-line generics parse; a path type (`base::HashMap`) still refuses.
+      **335 pairs: 255 satisfied, 0 violated, 80 refused → precision 1.0,
+      recall 0.7612, refusal 0.2388.** Held-out: **170 pairs, 130 satisfied,
+      0 violated, 40 refused.** Refusal causes: **59 ambiguous name, 10
+      declaration-only, 7 unresolved callee, 3 callback.**
+- [x] **Progression:** body 202/0/133 (0.603), same-file 213/1/121 (0.636),
+      unique cross-file 230/0/105 (0.687), typed 240/0/95 (0.716), typed +
+      causes 241/0/94 (0.7194), overload law + aliases 255/0/80 (0.7612).
+- [ ] **Remaining gap:** 59 refusals are genuine overloading: a callee with a
+      quiet candidate; only trait/associated-type resolution can remove them.
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

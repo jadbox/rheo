@@ -1282,3 +1282,16 @@ name. Satisfied 230 → 240, refusals 105 → 95, recall 0.687 → 0.716.
 
 The first typed build dropped to 198 because it removed the name-based
 fallback; restoring it (typed first, name second) produced the gain.
+
+Classifying the refusals showed that a name is often defined more than once (a
+same-file overload, an `impl` for two types, a cfg-gated pair). Picking the
+first definition was arbitrary. The law is now logical rather than lexical in
+its choice: a call is evidence only when *every* possible target reaches a
+panic, and reachability is a least fixpoint over the definition graph, so
+cycles terminate. `type Alias = Target;` resolves a field type before the impl
+lookup. Satisfied 241 → 255, refused 94 → 80, recall 0.7194 → 0.7612,
+precision 1.0; held-out 170/130/0/40.
+
+The first fixpoint pass exceeded 30 minutes because reachability cloned the
+visited set per candidate; the worklist fixpoint is 6 s over the whole corpus
+(repository + toolchain source, one graph per workspace, not per pair).
