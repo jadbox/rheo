@@ -582,6 +582,8 @@ fn qualified_marker(sentence: &str) -> bool {
         "for adults",
         "for children",
         "in general",
+        "in safe code",
+        "in nature",
     ]
     .iter()
     .any(|marker| lower.contains(marker))

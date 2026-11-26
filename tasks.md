@@ -527,8 +527,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
 - [x] **Exact measurement:** the value is `rheo_math::Exact`, not `f64`;
       `330.0 metres` and `330 metres` are the same value, while `330`/`300`
       conflict.
-- [x] Gold: **8 positives, 13 non-contradictions, 3 unprovable, 0 known gaps
-      → precision = recall = refusal rate = 1.0**.
+- [x] **Scaled two-source gold:** 40 cases across science, food, geography,
+      and code documentation — **20 positives** (Great Wall, bats, dogs, MSG,
+      capital of Australia, Eiffel height, strlen return type, earth shape,
+      moon composition, diamonds, antibiotics/viruses, vitamin C, Rust memory
+      safety, Python speed, PHP decline, vaccines, GMOs, nuclear power, Great
+      Wall from the Moon), 16 non-contradictions (qualified/scoped near-misses,
+      controls, measurement guards), 4 unprovable. **Precision = recall =
+      refusal rate = 1.0**, both spans cited. Two more scoped near-misses were
+      fixed: `in safe code` and `in nature` now qualify a claim.
 - [x] **First measured gaps fixed:** a qualifier (`but only`, `only under`,
       `under … conditions`) now refuses the fact; a scope comparison is
       version/edition-only (`HTML 4.01`), so locative adjuncts (`in low-earth

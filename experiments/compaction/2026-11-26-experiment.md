@@ -1081,7 +1081,7 @@ The local books are consistent. Two web sources disagree on one copular claim:
 
 ```text
 $ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_claims -- --nocapture
-illogicality-claims: positives=8 non-negatives=13 unprovable=3 known_gaps=0
+illogicality-claims: positives=20 non-negatives=16 unprovable=4 known_gaps=0
   precision=1.0000 recall=1.0000 refusal_rate=1.0000
 test result: ok. 1 passed
 ```
@@ -1129,3 +1129,30 @@ Two gaps the natural pair exposed:
 
 The positive set is one. It is genuine, but small; the cross-source search over
 the local books remains 0.
+
+### 39. Scaled two-source gold: 20 positives across domains
+
+The gold now holds 40 cases: 20 supported two-source contradictions across
+science, food, geography, and code documentation; 16 non-contradictions
+(qualified/scoped near-misses, controls, measurement guards); and 4 unprovable
+claim-less sentences.
+
+```text
+illogicality-claims: positives=20 non-negatives=16 unprovable=4 known_gaps=0
+  precision=1.0000 recall=1.0000 refusal_rate=1.0000
+```
+
+The new positives include the earth’s shape, the moon’s composition, diamond
+rarity, antibiotics against viruses, vitamin C and the cold, Rust memory
+safety, Python speed, PHP’s decline, vaccine safety, GMO safety, nuclear power
+safety, and the Great Wall from the Moon. Every positive cites both sentences.
+
+Two scoped near-misses forced qualifier coverage: `Rust is memory-safe in safe
+code` and `Diamonds are rare in nature` must not pair with the unscoped
+negation; `in safe code` and `in nature` are now qualifiers.
+
+Caveat: the set contains myth/correction pairs as well as genuine
+author-vs-author disagreements. For the strongest independent pairs (Great
+Wall, Rust, Python, PHP) the two sources are different authors; for the
+myth pairs the “claim” source is a page that documents the myth. The gold is
+hand-labelled, not sampled from a corpus.
