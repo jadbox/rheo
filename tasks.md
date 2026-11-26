@@ -613,6 +613,12 @@ Gate: **963 tests / 157 binaries**.
       with a prose summary that names the payload; a tuple is a structural
       kind, not a member; a source declaration with no closing `)` refuses
       instead of panicking. Precision moved 0.245 → 0.962.
+- [x] **Body projection (low yield):** `signature::kind_from_body` reads the
+      constructed value (literal, `Some`, `Ok`/`Err`, tuple, `()`); a field,
+      a call, or control flow refuses. Of 2,648 pairs, 326 state a kind and
+      **10** have a definite body kind: 10/10 agree, held-out 4/4. The ceiling
+      is prose: a 100+ essential-function benchmark needs hand labels or new
+      prose, not a wider scan.
 - [ ] **Remaining:** the kind table is declared; a return type outside
       string/number/bool/unit refuses. Only Rust declarations are parsed.
 
@@ -624,22 +630,24 @@ Gate: **963 tests / 157 binaries**.
       `unsafe fn`; `# Panics` needs a panic site (a macro call, `unwrap`/
       `expect`, or an index). A body with no site but a callee refuses instead
       of claiming a violation.
-- [x] **Overload law and alias resolution:** a name with several definitions
-      is satisfied only when **every** candidate reaches a panic; a quiet
-      alternative refuses (`choice`). Reachability is a least fixpoint over
-      nodes (panic site, or a call whose every target is in the set), so
-      recursion and cross-file cycles terminate. `type Alias = Target;`
-      canonicalizes a field type (`Buffer` → `Inner`); `pub struct` and
-      multi-line generics parse; a path type (`base::HashMap`) still refuses.
-      **335 pairs: 255 satisfied, 0 violated, 80 refused → precision 1.0,
-      recall 0.7612, refusal 0.2388.** Held-out: **170 pairs, 130 satisfied,
-      0 violated, 40 refused.** Refusal causes: **59 ambiguous name, 10
-      declaration-only, 7 unresolved callee, 3 callback.**
+- [x] **Provenance, method scope, inherent preference:** the doc span names
+      the documented definition, so a same-named overload in the file is not
+      the contract subject. A method call can only target an `impl` function;
+      `self.` never resolves to a free function; method syntax prefers an
+      inherent method over a trait method, a type-qualified call does not. A
+      module-path field type refuses (`base::HashMap` is hashbrown's type, not
+      std's; collapsing it produced two false violations). **335 pairs: 257
+      satisfied, 0 violated, 78 refused → precision 1.0, recall 0.7672,
+      refusal 0.2328.** Held-out: **170 pairs, 134 satisfied, 0 violated, 36
+      refused.** Refusal causes: 45 ambiguous name, 14 unresolved callee, 10
+      declaration-only, 9 callback.
 - [x] **Progression:** body 202/0/133 (0.603), same-file 213/1/121 (0.636),
       unique cross-file 230/0/105 (0.687), typed 240/0/95 (0.716), typed +
-      causes 241/0/94 (0.7194), overload law + aliases 255/0/80 (0.7612).
-- [ ] **Remaining gap:** 59 refusals are genuine overloading: a callee with a
-      quiet candidate; only trait/associated-type resolution can remove them.
+      causes 241/0/94 (0.7194), overload law + aliases 255/0/80 (0.7612),
+      provenance + method scope 257/0/78 (0.7672).
+- [ ] **Remaining gap:** 45 refusals are a method call whose receiver type is
+      a path, a generic parameter, or an associated type; only trait-bound and
+      module resolution can remove them.
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

@@ -1295,3 +1295,19 @@ precision 1.0; held-out 170/130/0/40.
 The first fixpoint pass exceeded 30 minutes because reachability cloned the
 visited set per candidate; the worklist fixpoint is 6 s over the whole corpus
 (repository + toolchain source, one graph per workspace, not per pair).
+
+The contract check now selects the documented definition by its span instead of
+by name, so a same-named overload in the same file is not the subject (19
+refusals became satisfiable). A method call can only target an `impl`
+function; `self.` never resolves to a free one; method syntax prefers an
+inherent method over a trait method. Satisfied 255 → 257, refused 80 → 78,
+recall 0.7612 → 0.7672, precision 1.0; held-out 170/134/0/36.
+
+Module-path field types were tried and rejected: `base::HashMap` is
+hashbrown's type, not std's, and collapsing the last segment produced two false
+violations (`HashMap::reserve`, `HashSet::reserve`). A path type refuses.
+
+The body projection (`kind_from_body`) measured the corpus ceiling for a
+prose→body benchmark: 326 docs state a kind, 10 bodies construct a definite
+kind, 10/10 agree. The limiting factor is the prose, not the scanner; a 100+
+essential-function set is a labelling problem, not an extraction one.

@@ -231,18 +231,7 @@ pub fn compare_partial(doc: &PartialSignature, source: &str, doc_span: &str) -> 
         if source_signature.ret == ReturnKind::Unknown {
             return Verdict::Refusal("the source type is not in the kind table".to_string());
         }
-        // A prose summary names the success payload; `Option<T>`/`Result<T, E>`
-        // agrees with a doc that states `T`.
-        let wrapped = matches!(
-            source_signature.ret,
-            ReturnKind::Option | ReturnKind::Result
-        );
-        let payload = !matches!(
-            ret,
-            ReturnKind::Option | ReturnKind::Result | ReturnKind::Unknown
-        );
-        let agrees = ret == source_signature.ret || (wrapped && payload);
-        if !agrees {
+        if !kinds_agree(ret, source_signature.ret) {
             return Verdict::Mismatch {
                 field: "return",
                 doc: ret.label().to_string(),
@@ -393,6 +382,195 @@ fn kind_of(phrase: &str) -> ReturnKind {
     ReturnKind::Unknown
 }
 
+/// The kind a body constructs: a literal, `Some`, `Ok`, `Err`, a tuple, or
+/// `()`. A field, a call, or a control-flow expression refuses (`Unknown`).
+/// Every `return` must agree with the tail; one disagreement refuses.
+pub fn kind_from_body(body: &str) -> ReturnKind {
+    if ["panic!(", "unreachable!(", "todo!(", "unimplemented!("]
+        .iter()
+        .any(|marker| body.contains(marker))
+    {
+        return ReturnKind::Unknown;
+    }
+    let text = body.trim();
+    if text.is_empty() {
+        return ReturnKind::Unit;
+    }
+    let mut kinds: Vec<ReturnKind> = Vec::new();
+    for expression in return_expressions(text) {
+        let kind = kind_of_expression(expression);
+        if kind == ReturnKind::Unknown {
+            return ReturnKind::Unknown;
+        }
+        kinds.push(kind);
+    }
+    if text.ends_with(';') {
+        // A trailing `return X;` is the value; any other trailing `;` is `()`.
+        if !last_statement_is_return(text) {
+            kinds.push(ReturnKind::Unit);
+        }
+    } else if let Some(tail) = tail_expression(text) {
+        let kind = kind_of_expression(tail);
+        if kind == ReturnKind::Unknown {
+            return ReturnKind::Unknown;
+        }
+        kinds.push(kind);
+    } else {
+        return ReturnKind::Unknown;
+    }
+    let Some(first) = kinds.first().copied() else {
+        return ReturnKind::Unit;
+    };
+    if kinds.iter().all(|kind| *kind == first) {
+        first
+    } else {
+        ReturnKind::Unknown
+    }
+}
+
+/// A prose summary names the success payload; `Option`/`Result` realizes it.
+pub fn kinds_agree(doc: ReturnKind, code: ReturnKind) -> bool {
+    if doc == code {
+        return true;
+    }
+    let wrapped = matches!(code, ReturnKind::Option | ReturnKind::Result);
+    let payload = !matches!(
+        doc,
+        ReturnKind::Option | ReturnKind::Result | ReturnKind::Unknown
+    );
+    wrapped && payload
+}
+
+fn last_statement_is_return(text: &str) -> bool {
+    let without = text.trim_end().strip_suffix(';').unwrap_or(text);
+    tail_expression(without).is_some_and(|tail| tail.trim_start().starts_with("return"))
+}
+
+/// The text after the last `;` at the body's own depth.
+fn tail_expression(text: &str) -> Option<&str> {
+    let mut depth = 0i32;
+    let mut last = None;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '{' | '(' | '[' => depth += 1,
+            '}' | ')' | ']' => depth -= 1,
+            ';' if depth == 0 => last = Some(index + 1),
+            _ => {}
+        }
+    }
+    match last {
+        Some(at) => {
+            let tail = text[at..].trim();
+            (!tail.is_empty()).then_some(tail)
+        }
+        None => Some(text),
+    }
+}
+
+/// Every `return` value, up to the `;` at the depth where it starts.
+fn return_expressions(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    let mut depth = 0i32;
+    while index < bytes.len() {
+        let ch = bytes[index] as char;
+        match ch {
+            '{' | '(' | '[' => depth += 1,
+            '}' | ')' | ']' => depth -= 1,
+            _ => {}
+        }
+        if bytes[index..].starts_with(b"return")
+            && (index == 0 || !is_word(bytes[index - 1]))
+            && bytes.get(index + 6).is_none_or(|next| !is_word(*next))
+        {
+            let start = index + "return".len();
+            let here = depth;
+            let mut cursor = start;
+            let mut nested = 0i32;
+            while cursor < bytes.len() {
+                let byte = bytes[cursor] as char;
+                match byte {
+                    '{' | '(' | '[' => nested += 1,
+                    '}' | ')' | ']' => {
+                        if nested == 0 && here > 0 {
+                            break;
+                        }
+                        nested -= 1;
+                    }
+                    ';' if nested == 0 && here == depth => break,
+                    _ => {}
+                }
+                cursor += 1;
+            }
+            let expression = text[start..cursor].trim();
+            out.push(if expression.is_empty() {
+                "()"
+            } else {
+                expression
+            });
+            index = cursor;
+            continue;
+        }
+        index += 1;
+    }
+    out
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn kind_of_expression(expression: &str) -> ReturnKind {
+    let text = expression
+        .trim()
+        .trim_start_matches('&')
+        .trim_start_matches("mut ")
+        .trim();
+    if text == "()" {
+        return ReturnKind::Unit;
+    }
+    if text == "true" || text == "false" {
+        return ReturnKind::Bool;
+    }
+    if text
+        .strip_prefix("Some")
+        .is_some_and(|rest| rest.trim_start().starts_with('('))
+    {
+        return ReturnKind::Option;
+    }
+    if text.starts_with("Ok(") || text.starts_with("Err(") {
+        return ReturnKind::Result;
+    }
+    if text.starts_with('"') && text.ends_with('"') && text.len() > 1 {
+        return ReturnKind::String;
+    }
+    if text.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+    {
+        return ReturnKind::Number;
+    }
+    if text.starts_with('(') && text.ends_with(')') && top_level_comma(&text[1..text.len() - 1]) {
+        return ReturnKind::Tuple;
+    }
+    ReturnKind::Unknown
+}
+
+fn top_level_comma(text: &str) -> bool {
+    let mut depth = 0i32;
+    for ch in text.chars() {
+        match ch {
+            '(' | '<' | '[' | '{' => depth += 1,
+            ')' | '>' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 fn kind_of_type(type_text: &str) -> ReturnKind {
     let lower = type_text.to_lowercase();
     if lower.starts_with("vec")
@@ -465,6 +643,24 @@ fn is_receiver(param: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_constructs_one_kind_or_refuses() {
+        assert_eq!(kind_from_body("true"), ReturnKind::Bool);
+        assert_eq!(kind_from_body("Some(self.x)"), ReturnKind::Option);
+        assert_eq!(kind_from_body("Ok(3)"), ReturnKind::Result);
+        assert_eq!(kind_from_body("return true;"), ReturnKind::Bool);
+        assert_eq!(kind_from_body("\"done\""), ReturnKind::String);
+        assert_eq!(kind_from_body("(a, b)"), ReturnKind::Tuple);
+        // A trailing `;` is unit, and a field or a call is not a literal.
+        assert_eq!(kind_from_body("self.len;"), ReturnKind::Unit);
+        assert_eq!(kind_from_body("self.len()"), ReturnKind::Unknown);
+        assert_eq!(kind_from_body("if c { 1 } else { 2 }"), ReturnKind::Unknown);
+        assert_eq!(
+            kind_from_body("return true;\nreturn 3;"),
+            ReturnKind::Unknown
+        );
+    }
 
     #[test]
     fn a_prose_signature_is_derived() {

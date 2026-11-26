@@ -497,6 +497,16 @@ stable hash splits the pairs. This is the smallest
 prose↔code correspondence: it reasons about the function's essential shape, not
 its body.
 
+**The body is a third projection.** `signature::kind_from_body` reads the
+value a body constructs: a literal, `Some`, `Ok`/`Err`, a tuple, or `()`.
+A field, a call, or a control-flow expression refuses, and every `return` must
+agree with the tail. A body kind confirms the prose only under the payload law
+(a doc that names `T` agrees with `Ok(T)`). The yield is the finding: of 2,648
+documented functions, 326 state a kind and **10** have a body the scan can
+classify; all 10 agree (held-out 4/4). Real prose states an essential function
+the construction does not repeat, so this is a smoke test, not the 100+ pair
+benchmark; that set needs hand labels or new prose, not a wider scan.
+
 **Documented contracts.** A doc block's `# Safety` and `# Panics` sections are
 pre/postconditions. `# Safety` (an exact heading that states an obligation:
 `must`, UB, a valid pointer, the caller) requires `unsafe fn`. `# Panics`
@@ -510,7 +520,11 @@ call (`self.data.reserve`) resolves the field's base type from the owning
 the lookup. A call is evidence only when **every** possible target reaches a
 panic; a name with a quiet alternative refuses, and a name with several
 definitions is satisfied only when all of them panic. Reachability is a least
-fixpoint, so recursion terminates. A `#[should_panic]` test is a witness, across
+fixpoint, so recursion terminates. The doc span names the documented
+definition, so a same-named overload in the same file is not its subject. A
+method call targets an `impl` function only; method syntax prefers an inherent
+method over a trait method, a type-qualified call does not, and a module-path
+field type (`base::HashMap`, which is hashbrown's type, not std's) refuses. A `#[should_panic]` test is a witness, across
 files when the name is unique. An unresolved field type, a callback value passed
 to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
 informational, not contracts. The law is lexical and sound: it witnesses that a

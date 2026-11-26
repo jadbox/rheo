@@ -5,7 +5,9 @@
 //! split by a stable hash into dev and held-out halves.
 
 use rheo_reason::canonical::fnv1a64;
-use rheo_reason::signature::{Verdict, compare_partial, from_doc_named};
+use rheo_reason::signature::{
+    Verdict, compare_partial, from_doc_named, kind_from_body, kinds_agree,
+};
 use std::path::{Path, PathBuf};
 
 fn files() -> Vec<PathBuf> {
@@ -70,6 +72,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 struct Pair {
     name: String,
     source: String,
+    body: String,
     doc: String,
     span: String,
 }
@@ -124,9 +127,18 @@ fn pairs() -> Vec<Pair> {
                     break;
                 }
             }
+            let offset = text
+                .lines()
+                .take(index)
+                .map(|line| line.len() + 1)
+                .sum::<usize>();
+            let body = rheo_reason::contract::body_of(&text, offset)
+                .unwrap_or("")
+                .to_string();
             out.push(Pair {
                 name: name.to_string(),
                 source,
+                body,
                 doc: docs.join(" "),
                 span: format!("{}:{}", path.display(), index + 1),
             });
@@ -218,4 +230,87 @@ fn automatic_doc_comment_signatures_are_measured() {
         std_pairs == 0 || heldout_stated >= 5,
         "held-out stated pairs too few: {heldout_stated}"
     );
+}
+
+#[test]
+fn automatic_doc_body_kinds_are_measured() {
+    let pairs = pairs();
+    let mut stated = 0usize;
+    let mut unstated = 0usize;
+    let mut body_unknown = 0usize;
+    let mut agree = 0usize;
+    let mut disagree = 0usize;
+    let mut heldout = 0usize;
+    let mut heldout_agree = 0usize;
+    let mut heldout_disagree = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    for pair in &pairs {
+        let Ok(partial) = from_doc_named(&pair.name, &pair.doc) else {
+            unstated += 1;
+            continue;
+        };
+        let Some(doc) = partial.ret else {
+            unstated += 1;
+            continue;
+        };
+        stated += 1;
+        let body = kind_from_body(&pair.body);
+        if body == rheo_reason::signature::ReturnKind::Unknown {
+            body_unknown += 1;
+            continue;
+        }
+        let is_heldout = fnv1a64(pair.name.as_bytes()).is_multiple_of(2);
+        if is_heldout {
+            heldout += 1;
+        }
+        if kinds_agree(doc, body) {
+            agree += 1;
+            if is_heldout {
+                heldout_agree += 1;
+            }
+        } else {
+            disagree += 1;
+            if is_heldout {
+                heldout_disagree += 1;
+            }
+            failures.push(format!(
+                "{} ({}) doc={} body={} doc_sentence={:?} tail={:?}",
+                pair.name,
+                pair.span,
+                doc.label(),
+                body.label(),
+                pair.doc,
+                pair.body.trim().lines().last().unwrap_or("")
+            ));
+        }
+    }
+    let precision = agree as f64 / (agree + disagree) as f64;
+    let recall = agree as f64 / stated as f64;
+    let measured = agree + disagree;
+    println!(
+        "signature-body: pairs={} stated={} body_definite={} agree={} disagree={} body_unknown={} unstated={} heldout={} heldout_agree={} heldout_disagree={} precision={precision:.4} recall={recall:.4}",
+        pairs.len(),
+        stated,
+        measured,
+        agree,
+        disagree,
+        body_unknown,
+        unstated,
+        heldout,
+        heldout_agree,
+        heldout_disagree,
+    );
+    for failure in failures.iter().take(40) {
+        println!("note: {failure}");
+    }
+    // The available prose states a kind for 326 of 2,648 documented functions,
+    // and only a literal or constructor body can confirm it: the body
+    // projection is a **low-yield** axis, not a 100+ benchmark. The floor is a
+    // smoke test; the printed counts are the finding.
+    assert!(
+        measured >= 8,
+        "only {measured} doc/body pairs with a definite kind"
+    );
+    assert!(precision >= 0.85, "precision {precision:.4} below floor");
+    assert!(heldout >= 3, "held-out body pairs too few: {heldout}");
 }

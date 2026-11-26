@@ -83,6 +83,13 @@ fn safety_contract(lines: &[&str]) -> bool {
 }
 
 /// Read the declaration/// Read the declaration and body facts for `name`.
+/// The body text of the function whose declaration starts at `at`.
+pub fn body_of(source: &str, at: usize) -> Option<&str> {
+    let open = at + source.get(at..)?.find('{')?;
+    let close = matching_brace(source, open)?;
+    source.get(open + 1..close)
+}
+
 pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     let needle = format!("fn {name}");
     let at = source.find(&needle)?;
@@ -321,6 +328,8 @@ struct FnFacts {
     calls: Vec<Call>,
     /// The type whose `impl` contains this function, when there is one.
     impl_type: Option<String>,
+    /// The enclosing impl is `impl Trait for Type`.
+    trait_impl: bool,
     /// The body passes a function value (`T::lt`) to a callee; that callback
     /// may panic.
     indirect: bool,
@@ -429,21 +438,21 @@ fn base_type(ty: &str) -> Option<String> {
         break;
     }
     let head = text.split('<').next().unwrap_or(text).trim();
-    // A path can name a same-named type in another module; resolving the last
-    // segment would pick the wrong impl. Refuse the field type instead.
-    if head.contains("::") {
-        return None;
-    }
-    if head.starts_with("Self::")
-        || head.contains("::<")
+    if head.contains("::<")
+        || head.starts_with("Self::")
         || head.starts_with("fn(")
         || head.starts_with('[')
         || head.starts_with('(')
     {
         return None;
     }
-    let last = head.rsplit("::").next().unwrap_or(head).trim();
-    identifier(last)
+    // A path may name an external or same-named type (`base::HashMap` is
+    // hashbrown's, not std's). Without module resolution the last segment is
+    // not a key, so the field type refuses.
+    if head.contains("::") {
+        return None;
+    }
+    identifier(head)
 }
 
 impl FileFacts {
@@ -489,6 +498,7 @@ impl FileFacts {
                 panic_site: panic_site(body),
                 calls: call_names(body),
                 impl_type: None,
+                trait_impl: false,
                 indirect: indirect_ref(body),
                 line: index + 1,
             };
@@ -524,7 +534,7 @@ impl FileFacts {
     }
 
     fn parse_types(&mut self, source: &str, lines: &[&str], offsets: &[usize]) {
-        let mut impls: Vec<(String, usize, usize)> = Vec::new();
+        let mut impls: Vec<(String, bool, usize, usize)> = Vec::new();
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
             if !(trimmed.starts_with("impl") || trimmed.contains(" impl ")) {
@@ -534,6 +544,7 @@ impl FileFacts {
                 continue;
             };
             let rest = &trimmed[at + 4..];
+            let is_trait = rest.contains(" for ");
             let raw = if let Some((_, after)) = rest.split_once(" for ") {
                 after
             } else {
@@ -562,13 +573,14 @@ impl FileFacts {
                 continue;
             };
             let end_line = source[..close].matches('\n').count();
-            impls.push((type_name, index + 1, end_line + 1));
+            impls.push((type_name, is_trait, index + 1, end_line + 1));
         }
-        for (owner, start, end) in &impls {
+        for (owner, is_trait, start, end) in &impls {
             for entries in self.functions.values_mut() {
                 for entry in entries {
                     if entry.line >= *start && entry.line <= *end {
                         entry.impl_type.get_or_insert_with(|| owner.clone());
+                        entry.trait_impl = *is_trait;
                     }
                 }
             }
@@ -1144,24 +1156,36 @@ impl WorkspaceFacts {
             return Verdict::Refused("file not indexed".to_string());
         };
         let facts = &self.files[file];
-        if !facts.contains(name) {
+        let Some(entries) = facts.functions.get(name) else {
             return Verdict::Refused("no parsed function body (declaration only)".to_string());
-        }
-        if contract.safety && !facts.unsafe_fn(name) {
+        };
+        // The span names the documented definition. A same-named overload
+        // elsewhere in the file is not this contract's subject.
+        let span_line = doc_span
+            .rsplit(':')
+            .next()
+            .and_then(|text| text.parse::<usize>().ok());
+        let selected = span_line.and_then(|line| {
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.line >= line)
+                .min_by_key(|(_, entry)| entry.line)
+                .map(|(index, _)| index)
+        });
+        let entry = &entries[selected.unwrap_or(0)];
+        if contract.safety && !entry.unsafe_fn {
             return Verdict::Violated {
                 law: "safety",
                 doc_span: doc_span.to_string(),
-                source_span: format!("line {}: fn {name} is safe", facts.line(name)),
+                source_span: format!("line {}: fn {name} is safe", entry.line),
             };
         }
         if !contract.panics {
             return Verdict::Satisfied;
         }
-        let unique = self.by_name.get(name).is_some_and(|files| files.len() == 1)
-            && facts
-                .functions
-                .get(name)
-                .is_some_and(|entries| entries.len() == 1);
+        let unique =
+            self.by_name.get(name).is_some_and(|files| files.len() == 1) && entries.len() == 1;
         if facts
             .witnesses
             .iter()
@@ -1170,12 +1194,12 @@ impl WorkspaceFacts {
         {
             return Verdict::Satisfied;
         }
-        let Some(entries) = facts.functions.get(name) else {
-            return Verdict::Refused("no parsed function body (declaration only)".to_string());
+        let keys: Vec<NodeKey> = match selected {
+            Some(index) => vec![(file, name.to_string(), index)],
+            None => (0..entries.len())
+                .map(|index| (file, name.to_string(), index))
+                .collect(),
         };
-        let keys: Vec<NodeKey> = (0..entries.len())
-            .map(|index| (file, name.to_string(), index))
-            .collect();
         if keys.iter().all(|key| self.panic_nodes.contains(key)) {
             return Verdict::Satisfied;
         }
@@ -1227,7 +1251,7 @@ impl WorkspaceFacts {
             .and_then(|entries| entries.get(node.index))
     }
 
-    fn method(&self, owner: &str, name: &str) -> Vec<Node> {
+    fn method(&self, owner: &str, name: &str, prefer_inherent: bool) -> Vec<Node> {
         let mut out = Vec::new();
         let Some(files) = self
             .by_type_method
@@ -1246,6 +1270,43 @@ impl WorkspaceFacts {
                         name: name.to_string(),
                         index,
                         owner: Some(owner.to_string()),
+                    });
+                }
+            }
+        }
+        // Method syntax prefers an inherent method over a trait method. A
+        // type-qualified call has no receiver, so it does not.
+        if !prefer_inherent {
+            return out;
+        }
+        let inherent: Vec<Node> = out
+            .iter()
+            .filter(|node| self.entry(node).is_some_and(|entry| !entry.trait_impl))
+            .cloned()
+            .collect();
+        if inherent.len() == 1 {
+            return inherent;
+        }
+        out
+    }
+
+    /// A method call can only target an `impl` function, never a free one.
+    fn workspace_methods(&self, name: &str) -> Vec<Node> {
+        let mut out = Vec::new();
+        let Some(files) = self.by_name.get(name) else {
+            return out;
+        };
+        for file in files {
+            let Some(entries) = self.files[*file].functions.get(name) else {
+                continue;
+            };
+            for (index, entry) in entries.iter().enumerate() {
+                if let Some(owner) = &entry.impl_type {
+                    out.push(Node {
+                        file: *file,
+                        name: name.to_string(),
+                        index,
+                        owner: Some(owner.clone()),
                     });
                 }
             }
@@ -1307,14 +1368,21 @@ impl WorkspaceFacts {
             }
             Receiver::SelfType => {
                 if let Some(owner) = owner {
-                    let typed = self.method(owner, &call.name);
+                    let typed = self.method(owner, &call.name, true);
                     if !typed.is_empty() {
                         return typed;
                     }
                 }
-                let same = local(&call.name);
+                // `self.` names a method, never a free function.
+                let same: Vec<Node> = local(&call.name)
+                    .into_iter()
+                    .filter(|node| {
+                        self.entry(node)
+                            .is_some_and(|entry| entry.impl_type.is_some())
+                    })
+                    .collect();
                 if same.is_empty() {
-                    self.workspace_name(&call.name)
+                    self.workspace_methods(&call.name)
                 } else {
                     same
                 }
@@ -1324,19 +1392,20 @@ impl WorkspaceFacts {
                     && let Some(field_type) =
                         self.structs.get(owner).and_then(|fields| fields.get(field))
                 {
-                    let typed = self.method(&self.canonical(field_type), &call.name);
+                    let field_type = self.canonical(field_type);
+                    let typed = self.method(&field_type, &call.name, true);
                     if !typed.is_empty() {
                         return typed;
                     }
                 }
-                self.workspace_name(&call.name)
+                self.workspace_methods(&call.name)
             }
             Receiver::Type(ty) => {
-                let typed = self.method(&self.canonical(ty), &call.name);
+                let typed = self.method(&self.canonical(ty), &call.name, false);
                 if !typed.is_empty() {
                     return typed;
                 }
-                self.workspace_name(&call.name)
+                self.workspace_methods(&call.name)
             }
             Receiver::Unknown => Vec::new(),
         }
@@ -1483,6 +1552,63 @@ mod tests {
             "doc:1",
         );
         assert_eq!(verdict, Verdict::Satisfied);
+    }
+
+    #[test]
+    fn the_span_selects_the_documented_overload() {
+        let source = "impl A {\n    fn f(&self) {\n        panic!(\"a\");\n    }\n}\nimpl A {\n    fn f(&self) {}\n}\n";
+        let files = vec![(std::path::PathBuf::from("a.rs"), source.to_string())];
+        let workspace = WorkspaceFacts::build(files);
+        let path = std::path::Path::new("a.rs");
+        let doc = "# Panics\n\nPanics always.";
+        assert_eq!(
+            workspace.check(path, doc, "f", "a.rs:2"),
+            Verdict::Satisfied
+        );
+        assert!(matches!(
+            workspace.check(path, doc, "f", "a.rs:7"),
+            Verdict::Violated { law: "panics", .. }
+        ));
+    }
+
+    #[test]
+    fn a_self_call_never_targets_a_free_function() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct S;\nimpl S {\n    pub fn run(&self) {\n        self.missing();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub fn missing(&self) {\n    panic!(\"free\");\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        assert!(matches!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics.",
+                "run",
+                "a.rs:3"
+            ),
+            Verdict::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn an_inherent_method_wins_over_a_trait_method() {
+        let source = "pub struct S;\nimpl S {\n    pub fn go(&self) {\n        self.f();\n    }\n}\nimpl S {\n    pub fn f(&self) {\n        panic!(\"inherent\");\n    }\n}\ntrait T {\n    fn f(&self);\n}\nimpl T for S {\n    fn f(&self) {}\n}\n";
+        let files = vec![(std::path::PathBuf::from("a.rs"), source.to_string())];
+        let workspace = WorkspaceFacts::build(files);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics.",
+                "go",
+                "a.rs:3"
+            ),
+            Verdict::Satisfied
+        );
     }
 
     #[test]
