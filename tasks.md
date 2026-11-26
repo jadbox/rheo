@@ -539,6 +539,44 @@ is the compiler.
 - [ ] Refuse semantic equivalence. "This paragraph says the same as that one"
       needs the translator; the measurements say the translator is the wall.
 
+## 15. Data capabilities
+
+Ranked by what the measurements permit, not by ambition. Every operation in §14
+is gated on the claim set, so the claim set is measured first. Then the two
+exact operations that need no translator, then the one cross-domain bridge that
+is useful to a programmer.
+
+- [x] 15.1 **Extractor gold.** `experiments/extractor-gold/go-ch2.tsv` (66 claims
+      on *The Go Programming Language* pp. 46–49, authored before running the
+      extractor), scored by `scripts/extractor-score.py`:
+      - `parse` (`--patterns`): 29 candidates, P=18/29 (62%), R=29/66 (44%),
+        F1=51%; binding 17/29 subject, 17/29 object; 11 extras (e.g. keyword
+        list).
+      - `claim` (`--graph`): **0 candidates, R=0/66 (0%), F1=0%**. Every
+        `definition` parse on pp. 46–49 was rejected as passive or verb-containing
+        once WordNet's full verb inventory ran; negations were dropped.
+      - **Grammar gap: 41/66 (62%)** of gold claims (`rule`, `convention`,
+        `instance`) are outside `{definition, depends_on, has, requires}`.
+      This confirms the diagnosis: the claim grammar is too narrow and too
+      brittle for real technical prose, and prose operations over `claims.tsv`
+      are gated on fixing this.
+- [ ] 15.2 **Minimal proof.** The certificate is the compiler. For a proof DAG,
+      delete one support at a time, re-verify, and keep the deletion only when
+      the root and hash are unchanged. Report supports before and after and the
+      independent `check`. Accept when every answer cites an irreducible proof.
+      Falsifier: a deletion that still verifies but changes the root is a bug in
+      the check, not a redundancy.
+- [ ] 15.3 **Dimensional type checking.** Unit algebra over numeric claims:
+      `5 weeks + 3 days` reduces; `5 weeks + 3 dollars` is a type error with a
+      sentence span. Accept when every numeric claim reduces to one dimension or
+      refuses with the offending span. Falsifier: a same-dimension sum that
+      refuses, or a mixed-dimension sum that passes.
+- [ ] 15.4 **Modality bridge.** A document's `must` / `should` / `may` mapped to
+      code facts: a `must` needs a test or assertion that names the same term; a
+      `may` must not be enforced. Cite the sentence and the line; count refusals.
+      Accept when the mapping is declared and inspectable. Falsifier: a `must`
+      with no test is reported, and a `may` that is enforced is reported.
+
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
