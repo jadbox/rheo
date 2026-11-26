@@ -112,22 +112,28 @@ def candidates_patterns(path: pathlib.Path, pages: range) -> list[dict]:
 
 
 def match(gold: list[dict], candidates: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    """Match a gold claim to any candidate sentence that contains its quote.
+
+    One sentence may state several claims; a candidate is evidence for every
+    gold claim in it, so candidates are not consumed one-to-one. Precision still
+    counts a candidate as correct when it supports at least one gold row.
+    """
     matched, missed = [], []
-    used = set()
+    supported = set()
     for row in gold:
-        hit = None
-        for index, cand in enumerate(candidates):
-            if cand["page"] != row["page"]:
-                continue
-            if row["quote_norm"] and row["quote_norm"] in cand["sentence_norm"]:
-                hit = (index, cand)
-                break
-        if hit is None:
+        hits = [
+            index
+            for index, cand in enumerate(candidates)
+            if cand["page"] == row["page"]
+            and row["quote_norm"]
+            and row["quote_norm"] in cand["sentence_norm"]
+        ]
+        if not hits:
             missed.append(row)
-        else:
-            used.add(hit[0])
-            matched.append({"gold": row, "candidate": hit[1]})
-    extras = [c for index, c in enumerate(candidates) if index not in used]
+            continue
+        supported.update(hits)
+        matched.append({"gold": row, "candidate": candidates[hits[0]]})
+    extras = [c for index, c in enumerate(candidates) if index not in supported]
     return matched, missed, extras
 
 

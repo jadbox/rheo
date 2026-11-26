@@ -8,6 +8,7 @@
 mod api;
 mod client;
 pub mod compact;
+pub mod constants;
 pub mod json;
 mod merge;
 mod mutate;
@@ -23,6 +24,7 @@ pub use compact::{
     apply_edits_in_place, apply_edits_to_copy, compact_file, compact_workspace,
     condensed_code_path, preview_edits, proposed_edits,
 };
+pub use constants::{ConstItem, extract_constants};
 pub use merge::{bind_symbol, merge_patch};
 pub use profile::{GO, LanguageProfile, PYTHON, RUST, TYPESCRIPT, detect};
 use std::path::{Path, PathBuf};

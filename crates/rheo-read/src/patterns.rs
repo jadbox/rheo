@@ -345,7 +345,33 @@ fn rules(
     verbs: &BTreeSet<String>,
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
-    // 0. Conditional rule: `If <condition>, <consequence>` or `<main> if <condition>`.
+    // 0. Existential: `There is/are [no] <NP>`. The cue is explicit and the
+    // object is the whole remainder, so the claim is safe to admit.
+    if let Some(start) = tokens
+        .iter()
+        .position(|token| token == "there")
+        .filter(|index| *index <= 2)
+        && tokens
+            .get(start + 1)
+            .is_some_and(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+    {
+        let negative = tokens.get(start + 2).map(String::as_str) == Some("no");
+        let object = phrase(&tokens[start + 2..], false);
+        if !object.is_empty() {
+            out.push(PatternParse {
+                page,
+                sentence: sentence.to_string(),
+                pattern: "rule".to_string(),
+                subject: "there".to_string(),
+                verb: tokens[start + 1].clone(),
+                object,
+                negative,
+                roles: BTreeMap::new(),
+            });
+            return out;
+        }
+    }
+    // 1. Conditional rule: `If <condition>, <consequence>` or `<main> if <condition>`.
     if let Some(parse) = conditional_rule(sentence, page, tokens) {
         return vec![parse];
     }

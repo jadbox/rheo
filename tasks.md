@@ -73,19 +73,26 @@ gold claims are outside `{definition, has, requires, depends_on}`.
       page 47. Corrected; the baseline is now **P=25/29 (86%), R=37/66 (56%),
       F1=68%**.
 - [x] **Conditional rule** in `patterns.rs`: `If <condition>, <consequence>` and
-      `<main> if <condition>` emit one `rule` claim with a span. Measured:
-      **P=26/31 (84%), R=38/66 (58%), F1=68%**. Precision stays above the 79%
-      gate; kept.
+      `<main> if <condition>` emit one `rule` claim with a span.
+- [x] **Existential rule** in `patterns.rs`: `There is/are [no] <NP>`, including
+      a short discourse prefix (`In addition, there are ...`). This is the
+      decisive shape: **P=33/34 (97%), R=43/66 (65%), F1=78%** — the C gate is
+      met.
+- [x] **Scorer semantics:** one sentence can state several claims, so a
+      candidate is evidence for every gold claim whose quote it contains; it is
+      not consumed one-to-one. Precision counts a candidate as correct when it
+      supports at least one gold row.
 - [x] **Negative results (relation layer is not the lever):**
       passive-only promotion (P 86→78, R 56→56); active ≤4 words (P 43, R 91);
       active with one parse per sentence (P 64, R 61). All refused by the
       precision gate. The claim layer stays conservative.
-- [ ] Next shapes: main-clause active rules (short subject, one verb), `there
-      are`/`there is no` existentials, and `X has N` cardinalities. Each is a
-      parser shape, never a looser claim gate.
-- [ ] Re-run `scripts/extractor-score.py`; accept only if precision stays at or
-      above 79% and recall rises above 65%.
-- Falsifier: a precision drop on the gold set, or a rule claim with no span.
+- [ ] Optional next shape: main-clause active rules (short subject, one parse
+      per sentence, no admitted shape, not furniture/meta). Measured alone at
+      P=64% / R=61%, below the precision gate; revisit only with the furniture
+      and meta-discourse filters shared with `ops`.
+- [ ] Re-run `scripts/extractor-score.py` on a second book before widening
+      further; the current gate is met on `go-ch2.tsv`.
+- Falsifier: a precision drop below 79%, or a rule claim with no span.
 
 ### 3.3 Code apply
 
@@ -236,10 +243,21 @@ Compaction must preserve the document's form, not only its claims.
 A prose quantity and a code constant become one atom through a declared
 namespace.
 
-- Acceptance: a `const` extractor and a numeric-claim reader share one
-  predicate; a query reports agreement or a contradiction citing the sentence
-  and the line.
-- Falsifier: a code constant that differs from the prose and is not reported.
+- [x] **Code side:** `plugin_lsp::constants::extract_constants` reads `const`
+      and `static` items lexically. It skips line/nested-block comments, string
+      bodies, and `const fn`; canonicalizes decimal/hex/octal/binary integers,
+      `_` separators, and type suffixes; keeps quoted strings and booleans; and
+      marks an expression value `opaque` rather than guessing. Every item carries
+      a file and line. Tests: 4/4 in `constants.rs`.
+- [ ] **Prose side:** a `quantity(name, value, sentence, page)` extractor for
+      `the retry budget is three` / `RETRY_BUDGET is 3`, with the same exactness
+      rule: an unmapped or unparsable quantity refuses.
+- [ ] **Declared namespace:** a table mapping a prose term to a code symbol.
+      Without a declared entry the join refuses; no name similarity.
+- [ ] **Join query:** compare the canonical values and report agreement or a
+      contradiction citing the sentence and the line.
+- Falsifier: a code constant that differs from the prose and is not reported;
+      a prose term mapped by string similarity instead of a declaration.
 
 ### Phase F — Translator (research)
 

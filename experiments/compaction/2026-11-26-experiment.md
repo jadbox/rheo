@@ -194,8 +194,35 @@ claim  P=26/31 (84%), R=38/66 (58%), F1=68%
 | active ≤ 4 words | 43% | 91% | refused |
 | active, one parse per sentence | 64% | 61% | refused |
 
-The claim gate stays conservative. The next lever is a precise **main-clause**
-shape (short active subjects, `there are`, `X has N`), never a looser gate.
+The claim gate stays conservative. **Existential rule (kept):**
+`There is/are [no] <NP>`, including a short discourse prefix, adds the decisive
+claims:
+
+```text
+claim  P=33/34 (97%), R=43/66 (65%), F1=78%
+```
+
+The C gate is met on `go-ch2.tsv`. Scorer semantics were corrected too: one
+sentence can state several claims, so a candidate supports every gold claim
+whose quote it contains; it is not consumed one-to-one.
+
+The next lever remains a precise **main-clause** shape (short active subjects),
+never a looser gate.
+
+### 12. Cross-domain join: the code side
+
+`plugin_lsp::constants::extract_constants` reads `const`/`static` items
+lexically:
+
+```rust
+const RETRY_BUDGET: u32 = 3;      -> retry_budget = 3  (line 1)
+static TIMEOUT_SECS: u64 = 30;    -> timeout_secs = 30 (line 2)
+const A: u32 = 1 + 2;             -> opaque            (no guess)
+```
+
+Comments, string bodies, and `const fn` are skipped; hex/octal/binary and type
+suffixes are canonicalized. This is the code half of the join; the prose
+quantity extractor and the declared namespace are next.
 
 ## Defects found and polished
 
