@@ -1213,3 +1213,39 @@ Fixes, in order of the measurement:
 
 Precision moved 0.245 → 0.962 on the larger corpus. The gate is a precision
 floor (0.85), not zero mismatches.
+
+### 42. Documented contracts: # Panics and # Safety
+
+The next rung beyond function shape is the documented contract. Two laws:
+
+- `# Safety` (exact heading, with an obligation: `must`, UB, a valid pointer,
+  the caller) requires `unsafe fn`.
+- `# Panics` requires a panic-capable site in the body: a macro, `unwrap`/
+  `expect`, or an index. If the body has no site but calls another function,
+  the check refuses (`the panic may be in a callee`).
+
+```text
+$ cargo test -p rheo-reason --test contract_auto -- --nocapture
+contract-auto: pairs=335 heldout=170 satisfied=202 heldout_satisfied=107
+  violated=0 heldout_violated=0 refused=133 heldout_refused=63
+  precision=1.0000 recall=0.6030 refusal_rate=0.3970
+```
+
+The corpus is the repository and the toolchain's Rust source; the held-out half
+is chosen by a stable hash.
+
+Gaps the real docs exposed, in order:
+
+1. `unsafety:` matched the `safety:` cue; the cue is now a heading or a spaced
+   word.
+2. `# Safety Note` and “this method by itself is safe” are informational, not
+   caller contracts; only an exact `# Safety` heading with an obligation
+   (`must`, UB, valid pointer, caller) enforces `unsafe fn`.
+3. An index (`self.bytes[position]`) is a panic site; the scan now counts a
+   bracket after an identifier, `]`, or `)`.
+4. Strings, comments, and raw strings broke the brace scan; the body scanner
+   skips them.
+
+Violations fell 6 → 0. Recall is 0.60 because a panic in a callee refuses
+rather than guessing; that is the sound direction, and a call-graph pass is the
+next rung.

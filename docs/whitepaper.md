@@ -497,6 +497,15 @@ stable hash splits the pairs. This is the smallest
 prose↔code correspondence: it reasons about the function's essential shape, not
 its body.
 
+**Documented contracts.** A doc block's `# Safety` and `# Panics` sections are
+pre/postconditions. `# Safety` (an exact heading that states an obligation:
+`must`, UB, a valid pointer, the caller) requires `unsafe fn`. `# Panics`
+requires a panic-capable site in the body — a macro (`panic!`, `assert!`), a
+failing `unwrap`/`expect`, or an index — otherwise the check refuses when the
+body calls a callee. `# Safety Note` and “this method by itself is safe” are
+informational, not contracts. The law is lexical and sound: it witnesses that a
+documented failure shape exists, not that its condition is the one that fires.
+
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an

@@ -615,3 +615,23 @@ Gate: **963 tests / 157 binaries**.
       instead of panicking. Precision moved 0.245 → 0.962.
 - [ ] **Remaining:** the kind table is declared; a return type outside
       string/number/bool/unit refuses. Only Rust declarations are parsed.
+
+### Phase J — Documented contracts
+
+- [x] `contract::{contract_from_doc,body_facts,check}` reads `# Panics` and
+      `# Safety` from a doc block and checks them against the declaration and
+      body: `# Safety` (exact heading, with a stated obligation) needs
+      `unsafe fn`; `# Panics` needs a panic site (a macro call, `unwrap`/
+      `expect`, or an index). A body with no site but a callee refuses instead
+      of claiming a violation.
+- [x] **Held-out corpus:** the repository and toolchain Rust source, split by a
+      stable hash. **335 contract pairs: 202 satisfied, 0 violated, 133 refused
+      (callee panic) → precision 1.0, recall 0.603, refusal 0.397.** Held-out:
+      **170 pairs, 107 satisfied, 0 violated, 63 refused.**
+- [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
+      Note` and “this method by itself is safe” were treated as caller
+      contracts; an index (`bytes[i]`) was not a panic site; strings, comments,
+      and raw strings broke the brace scan. Each fix is guarded by a unit test.
+- [ ] **Remaining:** the panic site is lexical; a generic callee refuses, so
+      recall is 0.60. The check is sound but shallow: presence of a panic site,
+      not that the documented condition is the one that panics.
