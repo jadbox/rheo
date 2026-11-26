@@ -4411,6 +4411,7 @@ Compaction (one law across logic, code, and prose):
   rheo-llm ask doc.md "summarize this file"        prose ledger-gated compaction
   rheo-llm ask doc.md --chapter 15 "compact this"  prose, chapter-scoped
   rheo-llm ask --root crates/foo "compact dead code"  Rust workspace audit
+  rheo-llm ask --root crates/foo "compact dead code and save"  preview + save a copy
   rheo-llm ask src/lib.rs "what complexity can be reduced?"  one source file
   rheo-llm ask rules.rhl "simplify"                rule partition + condensed core
   rheo-llm simplify rules.rhl [-p "<atom>"] [--json]

@@ -4,7 +4,7 @@
 use crate::client::{Session, Symbol};
 use crate::json::Value;
 use crate::search;
-use plugin_api::Position;
+use plugin_api::{Position, Range, TextEdit, apply_edits, text_at};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -1536,4 +1536,195 @@ fn analyze_shapes(root: &Path, files: &[PathBuf]) -> Result<ShapeSummary, String
         impl_groups,
         dispatch_functions,
     })
+}
+
+/// One machine-applicable compiler fix, normalized to an LSP range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeEdit {
+    pub file: PathBuf,
+    pub code: String,
+    pub message: String,
+    pub range: Range,
+    pub replacement: String,
+}
+
+impl CodeEdit {
+    /// One-based line for display.
+    pub fn line(&self) -> u32 {
+        self.range.start.line + 1
+    }
+}
+
+/// Collect machine-applicable fixes, deduplicated and sorted by file and span.
+/// A fix without `MachineApplicable` is never proposed.
+pub fn proposed_edits(report: &CodeCompactReport) -> Vec<CodeEdit> {
+    let mut seen = BTreeSet::new();
+    let mut edits = Vec::new();
+    for item in &report.dead_code {
+        for fix in &item.fixes {
+            if !fix.machine_applicable {
+                continue;
+            }
+            let key = (
+                fix.file.clone(),
+                fix.line_start,
+                fix.column_start,
+                fix.line_end,
+                fix.column_end,
+            );
+            if !seen.insert(key) {
+                continue;
+            }
+            // rustc spans are one-based; LSP positions are zero-based. The
+            // diagnostic file is relative to the checked crate root.
+            let file = if fix.file.is_absolute() {
+                fix.file.clone()
+            } else {
+                report.root.join(&fix.file)
+            };
+            edits.push(CodeEdit {
+                file,
+                code: item.code.clone(),
+                message: item.message.clone(),
+                range: Range {
+                    start: Position {
+                        line: fix.line_start.saturating_sub(1),
+                        character: fix.column_start.saturating_sub(1),
+                    },
+                    end: Position {
+                        line: fix.line_end.saturating_sub(1),
+                        character: fix.column_end.saturating_sub(1),
+                    },
+                },
+                replacement: fix.replacement.clone(),
+            });
+        }
+    }
+    edits.sort_by(|left, right| {
+        left.file
+            .cmp(&right.file)
+            .then(left.range.start.line.cmp(&right.range.start.line))
+            .then(left.range.start.character.cmp(&right.range.start.character))
+    });
+    edits
+}
+
+/// A diff-style preview. Refuses a span on a non-ASCII line, because rustc
+/// columns and LSP UTF-16 columns are not interchangeable there.
+pub fn preview_edits(edits: &[CodeEdit]) -> Result<String, String> {
+    let mut out = String::new();
+    for edit in edits {
+        let text = std::fs::read_to_string(&edit.file)
+            .map_err(|error| format!("{}: {error}", edit.file.display()))?;
+        ensure_ascii_span(&text, &edit.range)?;
+        let old = text_at(&text, &edit.range)?;
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!(
+            "--- {}:{} [{}]\n",
+            edit.file.display(),
+            edit.line(),
+            edit.code
+        ));
+        if old.is_empty() {
+            out.push_str(&format!("+ {}\n", edit.replacement));
+        } else {
+            for line in old.lines() {
+                out.push_str(&format!("- {line}\n"));
+            }
+            if edit.replacement.is_empty() {
+                out.push_str("+ (removed)\n");
+            } else {
+                for line in edit.replacement.lines() {
+                    out.push_str(&format!("+ {line}\n"));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Write `<stem>.condensed.<ext>` next to each edited file. The original is
+/// never touched. Returns the copies written.
+pub fn apply_edits_to_copy(edits: &[CodeEdit]) -> Result<Vec<PathBuf>, String> {
+    let mut by_file: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
+    for edit in edits {
+        by_file
+            .entry(edit.file.clone())
+            .or_default()
+            .push(TextEdit {
+                range: edit.range,
+                new_text: edit.replacement.clone(),
+            });
+    }
+    let mut saved = Vec::new();
+    for (path, file_edits) in by_file {
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        for edit in &file_edits {
+            ensure_ascii_span(&text, &edit.range)?;
+        }
+        let updated = apply_edits(&text, &file_edits)?;
+        let copy = condensed_code_path(&path);
+        std::fs::write(&copy, updated).map_err(|error| format!("{}: {error}", copy.display()))?;
+        saved.push(copy);
+    }
+    Ok(saved)
+}
+
+/// Apply the edits in place. The caller is responsible for a prior undo
+/// snapshot; this function only writes the files atomically.
+pub fn apply_edits_in_place(edits: &[CodeEdit]) -> Result<Vec<PathBuf>, String> {
+    let mut by_file: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
+    for edit in edits {
+        by_file
+            .entry(edit.file.clone())
+            .or_default()
+            .push(TextEdit {
+                range: edit.range,
+                new_text: edit.replacement.clone(),
+            });
+    }
+    let mut written = Vec::new();
+    for (path, file_edits) in by_file {
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        for edit in &file_edits {
+            ensure_ascii_span(&text, &edit.range)?;
+        }
+        let updated = apply_edits(&text, &file_edits)?;
+        std::fs::write(&path, updated).map_err(|error| format!("{}: {error}", path.display()))?;
+        written.push(path);
+    }
+    Ok(written)
+}
+
+/// `<dir>/<stem>.condensed.<ext>` (or `<stem>.condensed` without an extension).
+pub fn condensed_code_path(path: &Path) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("output");
+    let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+    let name = if extension.is_empty() {
+        format!("{stem}.condensed")
+    } else {
+        format!("{stem}.condensed.{extension}")
+    };
+    path.with_file_name(name)
+}
+
+fn ensure_ascii_span(text: &str, range: &Range) -> Result<(), String> {
+    for line in range.start.line..=range.end.line {
+        if let Some(content) = text.lines().nth(line as usize)
+            && !content.is_ascii()
+        {
+            return Err(format!(
+                "line {} contains non-ASCII; refusing to map rustc columns to UTF-16",
+                line + 1
+            ));
+        }
+    }
+    Ok(())
 }

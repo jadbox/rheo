@@ -4,6 +4,7 @@ use crate::intent::{AskIntent, TargetKind};
 use crate::save::offer_or_save_condensed;
 use serde_json::Value;
 use std::fs;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -47,6 +48,108 @@ fn rest_flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
     rest.windows(2)
         .find(|pair| pair[0] == flag)
         .map(|pair| pair[1].as_str())
+}
+
+fn finish_code_report(
+    report: &plugin_lsp::CodeCompactReport,
+    kind_label: &str,
+    req: &SimplifyRequest<'_>,
+    status: &str,
+) -> Result<(), String> {
+    let edits = plugin_lsp::proposed_edits(report);
+    let apply =
+        crate::intent::wants_apply(req.prompt) || req.rest.iter().any(|arg| arg == "--apply");
+    let overwrite = crate::intent::wants_overwrite(req.prompt)
+        || req.rest.iter().any(|arg| arg == "--overwrite");
+
+    if req.json {
+        let mut extra: Vec<(&str, Value)> = Vec::new();
+        if !edits.is_empty() {
+            extra.push(("proposed_edits", Value::from(edits.len() as u64)));
+            if let Ok(preview) = plugin_lsp::preview_edits(&edits) {
+                extra.push(("preview", Value::String(preview)));
+            }
+            if apply {
+                if overwrite {
+                    extra.push((
+                        "apply_error",
+                        Value::String(
+                            "in-place apply requires `rheo undo`; save a copy with \"and save\""
+                                .to_string(),
+                        ),
+                    ));
+                } else {
+                    match plugin_lsp::apply_edits_to_copy(&edits) {
+                        Ok(paths) => {
+                            extra.push((
+                                "saved",
+                                Value::Array(
+                                    paths
+                                        .iter()
+                                        .map(|path| Value::String(path.display().to_string()))
+                                        .collect(),
+                                ),
+                            ));
+                        }
+                        Err(error) => extra.push(("apply_error", Value::String(error))),
+                    }
+                }
+            }
+        }
+        emit_routed_json(&report.to_json(), status, kind_label, req.intent, extra)?;
+        return Ok(());
+    }
+
+    println!("{}", report.format_text());
+    if edits.is_empty() {
+        println!("  no machine-applicable edits");
+        return Ok(());
+    }
+    println!("\n--- proposed changes ---");
+    println!("{}", plugin_lsp::preview_edits(&edits)?);
+
+    if apply {
+        if overwrite {
+            return Err(
+                "in-place apply requires `rheo undo`; save a copy with \"and save\"".to_string(),
+            );
+        }
+        for path in plugin_lsp::apply_edits_to_copy(&edits)? {
+            println!("saved copy: {}", path.display());
+        }
+        return Ok(());
+    }
+
+    if std::io::stdin().is_terminal() {
+        print!("[c]opy / [n]o > ");
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        std::io::stdin()
+            .read_line(&mut answer)
+            .map_err(|error| error.to_string())?;
+        if matches!(
+            answer.trim().to_lowercase().as_str(),
+            "c" | "copy" | "s" | "save" | "y" | "yes"
+        ) {
+            for path in plugin_lsp::apply_edits_to_copy(&edits)? {
+                println!("saved copy: {}", path.display());
+            }
+        } else {
+            println!("not saved");
+        }
+    } else {
+        let copies: std::collections::BTreeSet<PathBuf> = edits
+            .iter()
+            .map(|edit| plugin_lsp::condensed_code_path(&edit.file))
+            .collect();
+        for path in copies {
+            println!(
+                "save options: copy {} (re-run with \"and save\")",
+                path.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 fn weed_status(parsed: &Value) -> (&'static str, u8) {
@@ -148,17 +251,7 @@ pub fn execute(
             } else {
                 "compile_error"
             };
-            if req.json {
-                emit_routed_json(
-                    &report.to_json(),
-                    status,
-                    kind_label,
-                    req.intent,
-                    Vec::new(),
-                )?;
-            } else {
-                println!("{}", report.format_text());
-            }
+            finish_code_report(&report, kind_label, req, status)?;
             let exit = if report.compile_errors.is_empty() {
                 ExitCode::SUCCESS
             } else {
@@ -178,11 +271,7 @@ pub fn execute(
                 )));
             }
             let report = plugin_lsp::compact::compact_file(file)?;
-            if req.json {
-                emit_routed_json(&report.to_json(), "ok", kind_label, req.intent, Vec::new())?;
-            } else {
-                println!("{}", report.format_text());
-            }
+            finish_code_report(&report, kind_label, req, "ok")?;
             Ok(Some(ExitCode::SUCCESS))
         }
         TargetKind::RhlProgram(file) => {

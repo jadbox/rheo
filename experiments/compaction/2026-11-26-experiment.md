@@ -106,6 +106,30 @@ rheo ask html5-book "describe the summary element"   -> query, not compaction
 rheo ask html5-book "explain compact disc"           -> query, not compaction
 ```
 
+### 8. Code apply: preview, then save a copy
+
+```bash
+rheo ask --root /tmp/scratch "compact dead code"
+rheo ask --root /tmp/scratch "compact dead code and save"
+```
+
+```text
+Compiler-attested dead code:
+  - src/lib.rs:1 [unused_imports] unused import: `std::collections::HashMap` [machine-applicable fix]
+
+--- proposed changes ---
+--- /tmp/scratch/src/lib.rs:1 [unused_imports]
+- use std::collections::HashMap;
++ (removed)
+
+save options: copy /tmp/scratch/src/lib.condensed.rs (re-run with "and save")
+saved copy: /tmp/scratch/src/lib.condensed.rs
+```
+
+The original stays byte-identical; the copy is `<stem>.condensed.rs`. A TTY is
+asked `[c]opy / [n]o`; a pipe gets the options. In-place apply is refused until
+the router can take a `rheo undo` snapshot.
+
 ## Defects found and polished
 
 | Defect | Fix |

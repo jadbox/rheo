@@ -18,9 +18,10 @@ mod text;
 pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name, uri_path};
 pub use compact::{
-    CodeCompactReport, DeadCodeItem, DispatchBranch, DispatchFunctionReport, FunctionRef,
+    CodeCompactReport, CodeEdit, DeadCodeItem, DispatchBranch, DispatchFunctionReport, FunctionRef,
     ImplDiffKind, ImplGroup, PubReachabilityItem, ReachabilityStatus, SkeletonGroup, SuggestedFix,
-    compact_file, compact_workspace,
+    apply_edits_in_place, apply_edits_to_copy, compact_file, compact_workspace,
+    condensed_code_path, preview_edits, proposed_edits,
 };
 pub use merge::{bind_symbol, merge_patch};
 pub use profile::{GO, LanguageProfile, PYTHON, RUST, TYPESCRIPT, detect};

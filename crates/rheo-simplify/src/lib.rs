@@ -9,7 +9,7 @@ pub mod save;
 pub use intent::{
     AskIntent, TargetKind, classify_intent, detect_target_kind, extract_chapter_cue,
     is_code_file_path, is_code_workspace_dir, is_protected_intent_word, strip_page_markers,
-    target_in_question, wants_page_numbers,
+    target_in_question, wants_apply, wants_overwrite, wants_page_numbers,
 };
 pub use plugin::SimplifyPlugin;
 pub use route::{ProseRunner, SimplifyRequest, execute};

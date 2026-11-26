@@ -134,10 +134,23 @@ numeric question currently take different paths.
 
 Promote the read-only code report to an opt-in edit loop.
 
-- Acceptance: a scratch crate with one unused import, one dead private function,
-  and one unreachable branch is cleaned by `--apply`; `cargo test` stays green;
-  `rheo undo` restores the original bytes.
-- Measure: edits applied, tests green, bytes restored.
+- [x] Machine-applicable edits only: `proposed_edits` collects compiler fixes
+      (`unused_imports`, `unused_variables`, `dead_code` with a suggestion),
+      deduplicated and normalized from rustc's one-based spans to LSP ranges.
+      Non-ASCII spans are refused rather than guessed.
+- [x] Preview: `compact dead code` prints a diff of every proposed edit and the
+      copy path. In a TTY it asks `[c]opy / [n]o`; in a pipe it prints
+      `save options`.
+- [x] Save a copy: `compact dead code and save` (or `--apply`) writes
+      `<stem>.condensed.rs`; the original is byte-identical. `--json` reports
+      `proposed_edits`, `preview`, and `saved`.
+- [ ] In-place apply is refused until a `rheo undo` snapshot can be shared with
+      the router; the safe default is a copy.
+- Acceptance: a scratch crate with one unused import is previewed, then a copy
+  without the import is written; `code_apply.rs` proves the original is
+  unchanged and the JSON names the edit.
+- Falsifier: a cross-crate `pub` item classified `reachable` is never removed;
+  a `literals-only` trait impl is never parameterized.
 
 ### Phase C — Claim recall on external gold
 

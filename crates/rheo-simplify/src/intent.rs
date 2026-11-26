@@ -154,6 +154,31 @@ fn first_command_word(lower: &str) -> Option<&str> {
         .filter(|word| !word.is_empty())
 }
 
+/// True when the prompt asks to apply the proposed edits.
+pub fn wants_apply(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    [
+        "and save",
+        "save a copy",
+        "save the copy",
+        "save changes",
+        "save it",
+        "apply",
+        "write the changes",
+        "write changes",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+}
+
+/// True when the prompt asks to overwrite in place rather than save a copy.
+pub fn wants_overwrite(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    ["overwrite", "in place", "in-place", "replace the file"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+}
+
 /// Words protected from edit-distance autocorrect so command vocabulary is
 /// never rewritten (e.g. `prose` -> `prove`).
 pub fn is_protected_intent_word(word: &str) -> bool {
