@@ -1068,3 +1068,38 @@ The crate is library.
 The control is the falsifier: the same two facts without the definition are a
 caution, not a contradiction. The limit is the sentence shape: a partition
 implied by a table, a category list, or a negated claim is still not derived.
+
+### 38. Genuine natural contradiction from two sources
+
+The local books are consistent. Two web sources disagree on one copular claim:
+
+- Claim: “The Great Wall of China is visible from space.”
+  (triviacafe.com/myths/myth/the-great-wall-of-china-is-visible-from-space-6)
+- Correction: “The Great Wall of China is not visible to the naked eye from
+  space, even in low-earth orbit, according to NASA.”
+  (wtamu.edu/~cbaird/sq/2012/12/11/what-makes-the-great-wall-of-china-the-only-man-made-object-visible-from-space/)
+
+```text
+$ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_claims -- --nocapture
+illogicality-claims: positives=1 non-negatives=3 unprovable=1
+  precision=1.0000 recall=1.0000 refusal_rate=1.0000
+test result: ok. 1 passed
+```
+
+The positive cites both sentences. The near-miss is the qualified Wikipedia
+sentence (“visible from the lower part of low Earth orbit, but only under very
+favorable conditions”) against the same negation: a qualifier blocks the fact.
+The control is the claim alone; the unprovable case is “Visibility of the Great
+Wall from space remains disputed.” -> `Unknown`.
+
+Two gaps the natural pair exposed:
+
+1. **Qualifier.** `visible … but only under very favorable conditions` was
+   paired with `not visible`. A qualifier now refuses the fact.
+2. **Scope.** `in low-earth orbit` was treated as a version scope, so the
+   positive (`from space`) and the negative did not pair. Scope comparison is
+   now version/edition-only (`HTML 4.01`, `XHTML`, `version N`); locative
+   adjuncts are part of the claim.
+
+The positive set is one. It is genuine, but small; the cross-source search over
+the local books remains 0.

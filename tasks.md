@@ -495,6 +495,26 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 A step that cannot state its falsifier does not land in `tasks.md`.
 
+### Phase H — Two-source natural contradiction
+
+- [x] **Genuine natural positive:** two independent sources disagree on the
+      same copular claim. Claim: “The Great Wall of China is visible from
+      space.” (triviacafe.com). Correction: “The Great Wall of China is not
+      visible to the naked eye from space, even in low-earth orbit, according
+      to NASA.” (wtamu.edu). The engine flags `no: 1 inconsistency` and cites
+      both sentences.
+- [x] **Near-miss and control:** the qualified Wikipedia sentence (“visible …
+      but only under very favorable conditions”) does **not** pair with the
+      unqualified negation; a lone claim is consistent; a dispute sentence with
+      no formalizable claim is `Unknown`. Gold: 1 positive, 3
+      non-contradictions, 1 unprovable → **precision = recall = refusal rate =
+      1.0**.
+- [x] **First measured gaps fixed:** a qualifier (`but only`, `only under`,
+      `under … conditions`) now refuses the fact; a scope comparison is
+      version/edition-only (`HTML 4.01`), so locative adjuncts (`in low-earth
+      orbit`, `from space`) do not split a pair. Tests:
+      `the_two_source_gold_is_exact`, `a_version_scope_blocks_a_negative_pair`.
+
 ### Phase H — Derived exclusivity
 
 - [x] `reader::exclusive::discover` derives an exclusive group from a

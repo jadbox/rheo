@@ -288,7 +288,7 @@ fn read_sentence(
     // the body is not followed by a comment` cannot contradict `the end tag is
     // not optional`. Refuse to read any fact or event from it rather than
     // strip the condition.
-    if conditional_marker(sentence) {
+    if conditional_marker(sentence) || qualified_marker(sentence) {
         return;
     }
 
@@ -541,6 +541,25 @@ fn distribute_subject(subject: &str) -> Vec<String> {
     vec![subject.to_string()]
 }
 
+/// A claim qualified by conditions is not the unqualified claim. `visible ...
+/// but only under very favorable conditions` does not contradict `not visible
+/// to the naked eye`; the qualifier may be exactly why both hold. Refuse the
+/// fact rather than drop the qualifier.
+fn qualified_marker(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    [
+        "but only",
+        "only under",
+        "under very favorable",
+        "under favorable",
+        "under certain",
+        "under the right conditions",
+        "if one knows exactly",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 /// Whether the sentence is governed by a condition. A conditional statement
 /// is evidence of a rule, not of the state it names, so it never contributes a
 /// fact. The markers are declared here, not inferred from punctuation.
@@ -562,10 +581,11 @@ fn conditional_marker(sentence: &str) -> bool {
     .any(|marker| lower.contains(marker))
 }
 
-/// The qualifier after the state: `valid in HTML 4.01` is scoped to
-/// `html 4.01`. An unscoped claim and a scoped one are not compared, because
-/// the scope may be exactly why both hold. A qualifier over 40 characters is
-/// ignored as noise rather than guessed.
+/// The version/edition qualifier after a state: `valid in HTML 4.01` is
+/// scoped to `html 4.01`. An unscoped claim and a version-scoped one are not
+/// compared, because the version may be exactly why both hold. A locative
+/// adjunct (`in low-earth orbit`, `from space`) is part of the claim, not a
+/// version scope, so it does not split the pair.
 fn scope_of(sentence: &str) -> Option<String> {
     let lower = sentence.to_ascii_lowercase();
     for marker in [" according to ", " in ", " under ", " within "] {
@@ -576,8 +596,16 @@ fn scope_of(sentence: &str) -> Option<String> {
             .trim()
             .trim_end_matches(['.', ';', ',', '!', '?'])
             .trim();
-        if !tail.is_empty() && tail.chars().count() <= 40 {
-            return Some(tail.to_ascii_lowercase());
+        let version = tail.to_ascii_lowercase();
+        let versionish = version.starts_with("html")
+            || version.starts_with("xhtml")
+            || version.starts_with("version ")
+            || version.starts_with("edition ")
+            || version.starts_with("v")
+                && version.chars().nth(1).is_some_and(|ch| ch.is_ascii_digit())
+            || version.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+        if versionish && !tail.is_empty() && tail.chars().count() <= 40 {
+            return Some(version);
         }
     }
     None
