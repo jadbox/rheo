@@ -515,14 +515,19 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       property conflict (330 vs 300 metres tall). Different units, different
       properties, and equal values are near-misses. `eiffel-height` is now a
       positive.
-- [x] **Functional relation:** a declared functional noun (`capital`,
-      `currency`, `population`, `height`, …) in `the <noun> of <entity>` has
-      one value; `Sydney`/`Canberra` now conflict. `the friend of Alice` is not
-      functional and stays consistent.
+- [x] **Functional relation, derived:** a uniqueness statement in the
+      document (`Each country has one capital.`, `Each function has one return
+      type.`, `the <noun> of <entity> is unique`) derives the functional set.
+      `the <noun> of <entity>` then has one value: `Sydney`/`Canberra` conflict
+      while `the friend of Alice` stays consistent.
+- [x] **Code-prose pair:** “Each function has one return type.” +
+      “The return type of strlen is size_t.” (cppreference) vs “is int.”
+      (Weber State C textbook). The functional law flags it and cites both
+      sentences; the same type twice is a near-miss.
 - [x] **Exact measurement:** the value is `rheo_math::Exact`, not `f64`;
       `330.0 metres` and `330 metres` are the same value, while `330`/`300`
       conflict.
-- [x] Gold: **7 positives, 12 non-contradictions, 3 unprovable, 0 known gaps
+- [x] Gold: **8 positives, 13 non-contradictions, 3 unprovable, 0 known gaps
       → precision = recall = refusal rate = 1.0**.
 - [x] **First measured gaps fixed:** a qualifier (`but only`, `only under`,
       `under … conditions`) now refuses the fact; a scope comparison is

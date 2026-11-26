@@ -134,12 +134,14 @@ pub fn check(
         .at(scope.clone()));
     }
     let groups = crate::exclusive::discover(document);
+    let functional = crate::functions::discover(document);
     let (pairs, temporal, contrasts) = analyze(
         &reading.facts,
         &reading.events,
         &reading.relations,
         wordnet,
         &groups,
+        &functional,
     );
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
@@ -531,8 +533,9 @@ fn analyze(
     relations: &[Relation],
     wordnet: &WordNet,
     groups: &[crate::exclusive::ExclusiveGroup],
+    functional: &std::collections::BTreeSet<String>,
 ) -> (Vec<Inconsistency>, Vec<TemporalConflict>, Vec<Contrast>) {
-    let pairs = polarity_pairs(facts, wordnet, groups);
+    let pairs = polarity_pairs(facts, wordnet, groups, functional);
     let temporal = requirement_conflicts(facts, events, wordnet);
     let contrasts = narrative_contrasts(relations);
     (pairs, temporal, contrasts)
@@ -678,6 +681,7 @@ fn polarity_pairs(
     facts: &[Fact],
     wordnet: &WordNet,
     groups: &[crate::exclusive::ExclusiveGroup],
+    functional: &std::collections::BTreeSet<String>,
 ) -> Vec<Inconsistency> {
     let overlap =
         |left: Option<u32>, right: Option<u32>| left.is_none() || right.is_none() || left == right;
@@ -764,7 +768,7 @@ fn polarity_pairs(
                 || !second.polarity
                 || first.subject != second.subject
                 || first.state == second.state
-                || !functions::functional_subject(&first.subject)
+                || !functions::functional_subject(&first.subject, functional)
                 || !overlap(first.year, second.year)
                 || (first.measurement.is_some() && second.measurement.is_some())
             {

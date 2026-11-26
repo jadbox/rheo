@@ -1081,7 +1081,7 @@ The local books are consistent. Two web sources disagree on one copular claim:
 
 ```text
 $ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_claims -- --nocapture
-illogicality-claims: positives=7 non-negatives=12 unprovable=3 known_gaps=0
+illogicality-claims: positives=8 non-negatives=13 unprovable=3 known_gaps=0
   precision=1.0000 recall=1.0000 refusal_rate=1.0000
 test result: ok. 1 passed
 ```
@@ -1100,10 +1100,17 @@ property, different value. `1082 feet` and `300 metres wide` are not conflicts,
 and `330` twice is a repetition, not a contradiction. Values are exact
 (`rheo_math::Exact`), so `330.0` equals `330`.
 
-The functional-relation law closes the last known gap: a declared functional
-noun in `the <noun> of <entity>` has one value (`Sydney`/`Canberra`), while
-`the friend of Alice` does not. The set is lexical, not derived; the interval
-law is shared.
+The functional-relation law closes the last known gap. Its nouns are derived
+from the document's uniqueness statements (`Each country has one capital.`,
+`Each function has one return type.`), not declared. A derived noun in
+`the <noun> of <entity>` has one value, so `Sydney`/`Canberra` conflict and
+`the friend of Alice` does not.
+
+The code-prose pair: “Each function has one return type.” plus
+“The return type of strlen is size_t.” (cppreference) and “is int.” (Weber
+State C textbook) is flagged with both sentences; the same type twice is a
+near-miss. This is the first contradiction gold that reasons over a code fact
+rather than a myth.
 
 The positive cites both sentences. The near-miss is the qualified Wikipedia
 sentence (“visible from the lower part of low Earth orbit, but only under very

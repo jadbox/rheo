@@ -929,11 +929,14 @@ nouns are stripped; a colon without a declared kind word derives nothing).
 `falls into`/`divided into`/`classified as` are the same shape. The derivation
 is narrow and cites its sentence; it refuses code, long values, clause breaks,
 and never guesses a partition from commas or a single negated claim.
-A **functional-relation law** covers a definite relational subject: a declared
-functional noun (`capital`, `currency`, `population`, `height`, …) in
-`the <noun> of <entity>` has one value, so `the capital of Australia is Sydney`
-and `… is Canberra` conflict. `the friend of Alice` is not in the set, so two
-friends are possible. The set is lexical; the interval law is shared.
+A **functional-relation law** covers a definite relational subject. The
+functional nouns are derived from the document's own uniqueness statements
+(`Each country has one capital.`, `Each function has one return type.`,
+`the <noun> of <entity> is unique`), not declared. A noun in that set has one
+value, so `the capital of Australia is Sydney` and `… is Canberra` conflict,
+and `the return type of strlen is size_t` conflicts with `… is int`.
+`the friend of Alice` is not derived, so two friends are possible. The interval
+law is shared.
 
 A **measurement law** covers the copular value that is a quantity: two
 positive facts of one subject with the same unit and the same property cannot
