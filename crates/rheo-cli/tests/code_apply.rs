@@ -119,6 +119,40 @@ fn code_compaction_overwrite_is_reversible_with_undo() {
 }
 
 #[test]
+fn a_failing_test_rolls_back_an_in_place_edit() {
+    if Command::new("cargo").arg("--version").output().is_err() {
+        eprintln!("skip: cargo not found");
+        return;
+    }
+    let dir = temp_crate("rollback");
+    let original = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&original).unwrap();
+    let mut broken = before.clone();
+    broken.push_str("\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fails() {\n        assert!(false);\n    }\n}\n");
+    fs::write(&original, &broken).unwrap();
+
+    let applied = Command::new(bin())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().unwrap(),
+            "compact dead code and overwrite",
+        ])
+        .output()
+        .expect("overwrite");
+    let stderr = String::from_utf8_lossy(&applied.stderr);
+    assert!(
+        !applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stdout)
+    );
+    assert!(stderr.contains("cargo test failed"), "{stderr}");
+    assert_eq!(fs::read_to_string(&original).unwrap(), broken);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn code_compaction_json_reports_the_proposed_edits() {
     if Command::new("cargo").arg("--version").output().is_err() {
         eprintln!("skip: cargo not found");

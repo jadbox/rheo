@@ -46,7 +46,7 @@ Polish applied in the same work: command-aware intent classification, first-word
 autocorrect exemption, Markdown-preserving compaction display, audit-vs-compact
 separation, weed severity in the exit code, and `ask --help` compaction examples.
 
-## 3. Open foundation items
+## 3. Foundation items
 
 ### 3.1 One prose audit
 
@@ -54,20 +54,21 @@ separation, weed severity in the exit code, and `ask --help` compaction examples
 `consistency::check + plugin_lp::prose`. A single audit must return symbolic
 contradictions **and** dimensional errors, with the same exit contract.
 
-- [ ] Add `ProseAudit` behind the `ProseRunner` trait: consistency pairs,
-      temporal conflicts, numeric/dimension findings, and the unparsed count.
-- [ ] Route `AuditLogic` on prose to it; keep `Compact` unchanged.
-- [ ] Gate: the three consistency tests stay green; a document with
-      `5 weeks + 3 dollars` reports one `dimension_error`; a pronoun-only
-      document reports zero contradictions.
+- [x] `Verdict::Consistency` carries `numeric: Vec<NumericConflict>`;
+      `consistency::check` audits the scoped document with `plugin_lp::prose`.
+- [x] `plugin_lp::prose::sections` strips page/comment markers, so `numbers`,
+      `compact`, and the consistency audit read the same sentence.
+- [x] Gate met: the three consistency tests stay green; `5 weeks + 3 dollars`
+      reports one `dimension_error`; a pronoun-only document reports zero
+      contradictions.
 - Falsifier: a pronoun false positive, or a dimensional error that the audit
   omits while `numbers` reports it.
 
 ### 3.2 Claim recall
 
-The compaction is honest but thin: prose claim extraction reaches **53% recall
-/ 79% precision** on `experiments/extractor-gold/go-ch2.tsv`, and **62%** of
-gold claims are outside `{definition, has, requires, depends_on}`.
+Prose claim extraction now reaches **65% recall / 97% precision / F1 78%** on
+`experiments/extractor-gold/go-ch2.tsv`; **8/66 (12%)** of gold claims are
+outside `{definition, has, requires, depends_on}`.
 
 - [x] **Gold correction:** seven rows were assigned to page 48 but occur on
       page 47. Corrected; the baseline is now **P=25/29 (86%), R=37/66 (56%),
@@ -96,14 +97,9 @@ gold claims are outside `{definition, has, requires, depends_on}`.
 
 ### 3.3 Code apply
 
-Code compaction is read-only. The compiler is the oracle; the edit is the
-missing half.
-
-- [ ] `--apply` for compiler-attested, machine-applicable removals
-      (`unused_imports`, `unused_variables`, `dead_code` where rustc supplies a
-      suggestion), one edit at a time.
-- [ ] Require `cargo check` and `cargo test` green after each edit, and record a
-      `rheo undo` snapshot.
+- [x] Delivered in Phase B: machine-applicable edits, preview, copy, in-place
+      overwrite with an `undo` snapshot, and a `cargo test` gate that restores
+      on failure. See `crates/rheo-cli/tests/code_apply.rs` (4/4).
 - Falsifier: a cross-crate `pub` item classified `reachable` is never removed;
       a `literals-only` trait impl is never parameterized.
 
@@ -216,10 +212,11 @@ Promote the read-only code report to an opt-in edit loop.
       `proposed_edits`, `preview`, and `saved`.
 - [x] In-place apply through the `rheo_simplify::EditApplier` trait: the CLI
       captures an `undo::Backup` before writing, calls
-      `plugin_lsp::apply_edits_in_place`, and `finish`es the manifest. On a
-      write error it restores. `compact dead code and overwrite` (or
-      `--overwrite`) applies; `rheo undo --root <crate>` restores the original
-      bytes.
+      `plugin_lsp::apply_edits_in_place`, runs `cargo test --quiet` in the
+      target, and `finish`es the manifest. A test failure restores the
+      snapshot; a target with compile errors is refused. `compact dead code and
+      overwrite` (or `--overwrite`) applies; `rheo undo --root <crate>`
+      restores the original bytes.
 - Acceptance met: `code_apply.rs` proves preview, copy, overwrite, and undo
   round-trip. The original is byte-identical after `undo`.
 - Falsifier: a cross-crate `pub` item classified `reachable` is never removed;

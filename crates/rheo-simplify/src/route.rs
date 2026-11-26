@@ -87,9 +87,10 @@ fn finish_code_report(
     let edits = plugin_lsp::proposed_edits(report);
     let overwrite = crate::intent::wants_overwrite(req.prompt)
         || req.rest.iter().any(|arg| arg == "--overwrite");
-    let apply = overwrite
+    let apply = (overwrite
         || crate::intent::wants_apply(req.prompt)
-        || req.rest.iter().any(|arg| arg == "--apply");
+        || req.rest.iter().any(|arg| arg == "--apply"))
+        && report.compile_errors.is_empty();
 
     if req.json {
         let mut extra: Vec<(&str, Value)> = Vec::new();

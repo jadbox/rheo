@@ -1175,6 +1175,10 @@ impl rheo_simplify::EditApplier for CliEditApplier {
         let mut backup = crate::undo::Backup::capture(root, &session, &plan, &paths, false)?;
         match plugin_lsp::apply_edits_in_place(edits) {
             Ok(written) => {
+                if let Err(error) = verify_crate(root) {
+                    let _ = backup.restore(root);
+                    return Err(format!("{error}; edits restored"));
+                }
                 backup.finish(root)?;
                 Ok(written)
             }
@@ -1184,6 +1188,30 @@ impl rheo_simplify::EditApplier for CliEditApplier {
             }
         }
     }
+}
+
+/// The compiler is the oracle: an in-place edit is accepted only when the
+/// crate's tests still pass. A failure restores the snapshot.
+fn verify_crate(root: &std::path::Path) -> Result<(), String> {
+    let output = std::process::Command::new("cargo")
+        .args(["test", "--quiet"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("cargo test: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let tail = stderr
+        .lines()
+        .rev()
+        .take(8)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(format!("cargo test failed after apply; restored\n{tail}"))
 }
 
 struct CliProseRunner;
