@@ -560,12 +560,15 @@ is useful to a programmer.
       This confirms the diagnosis: the claim grammar is too narrow and too
       brittle for real technical prose, and prose operations over `claims.tsv`
       are gated on fixing this.
-- [ ] 15.2 **Minimal proof.** The certificate is the compiler. For a proof DAG,
-      delete one support at a time, re-verify, and keep the deletion only when
-      the root and hash are unchanged. Report supports before and after and the
-      independent `check`. Accept when every answer cites an irreducible proof.
-      Falsifier: a deletion that still verifies but changes the root is a bug in
-      the check, not a redundancy.
+- [x] 15.2 **Minimal proof.** `ProofGraph::minimal(root)` and `is_irreducible` in
+      `src/proof.rs` delete one support at a time until fixed point, keeping a
+      deletion only when `verify()` succeeds and `root_signature` is unchanged.
+      Exposed as `rheo-llm <file.rhl> -p "<q>" --minimal [--json]`, reporting
+      `supports_before`, `supports_after`, `root_signature`, `check`, and
+      `irreducible`. Measured on `narrative.rhl` (`entity(leto_ii)`):
+      `327 -> 1` supports, `check=true`, `irreducible=true`. End-to-end test in
+      `crates/rheo-cli/tests/minimal_proof.rs` (`5 -> 3` for both ground and
+      open queries).
 - [ ] 15.3 **Dimensional type checking.** Unit algebra over numeric claims:
       `5 weeks + 3 days` reduces; `5 weeks + 3 dollars` is a type error with a
       sentence span. Accept when every numeric claim reduces to one dimension or

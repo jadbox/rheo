@@ -129,6 +129,15 @@ impl RootEntry {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct MinimalProof {
+    pub graph: ProofGraph,
+    pub root: NodeId,
+    pub root_signature: u64,
+    pub supports_before: usize,
+    pub supports_after: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ProofGraph {
     pub nodes: Vec<ProofNode>,
@@ -382,6 +391,123 @@ impl ProofGraph {
         self.node_hashes().get(id).copied()
     }
 
+    /// Minimize the proof graph for `root` by deleting one support at a time,
+    /// re-verifying, and keeping a deletion only when `verify()` succeeds and
+    /// `root_signature` is unchanged.
+    pub fn minimal(&self, root: NodeId) -> Result<MinimalProof, String> {
+        self.verify()?;
+        let orig_sig = self
+            .root_signature(root)
+            .ok_or_else(|| format!("missing proof node {root}"))?;
+        let supports_before = self.nodes.len();
+        let root_node = &self.nodes[root];
+        let mut current = ProofGraph {
+            nodes: self.nodes.clone(),
+            roots: BTreeMap::from([(
+                Arc::clone(&root_node.atom),
+                RootEntry::One(root_node.interval.clone(), root),
+            )]),
+        };
+        let mut current_root = root;
+        loop {
+            let mut changed = false;
+            let mut index = 0usize;
+            while index < current.nodes.len() {
+                if index != current_root
+                    && let Some((candidate, next_root)) = current.without_node(index, current_root)
+                    && candidate.verify().is_ok()
+                    && candidate.root_signature(next_root) == Some(orig_sig)
+                {
+                    current = candidate;
+                    current_root = next_root;
+                    changed = true;
+                    continue;
+                }
+                index += 1;
+            }
+            if !changed {
+                break;
+            }
+        }
+        current.verify()?;
+        if current.root_signature(current_root) != Some(orig_sig) {
+            return Err("minimal proof changed root signature".to_string());
+        }
+        Ok(MinimalProof {
+            supports_after: current.nodes.len(),
+            supports_before,
+            root: current_root,
+            root_signature: orig_sig,
+            graph: current,
+        })
+    }
+
+    /// True when the graph verifies and no node other than `root` can be
+    /// deleted without breaking verification or changing `root_signature`.
+    pub fn is_irreducible(&self, root: NodeId) -> bool {
+        if self.verify().is_err() {
+            return false;
+        }
+        let Some(orig_sig) = self.root_signature(root) else {
+            return false;
+        };
+        for index in 0..self.nodes.len() {
+            if index == root {
+                continue;
+            }
+            if let Some((candidate, next_root)) = self.without_node(index, root)
+                && candidate.verify().is_ok()
+                && candidate.root_signature(next_root) == Some(orig_sig)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn without_node(&self, drop_id: NodeId, root: NodeId) -> Option<(ProofGraph, NodeId)> {
+        if drop_id == root || drop_id >= self.nodes.len() || root >= self.nodes.len() {
+            return None;
+        }
+        let remap = |id: NodeId| if id < drop_id { id } else { id - 1 };
+        let mut nodes = Vec::with_capacity(self.nodes.len() - 1);
+        for (id, node) in self.nodes.iter().enumerate() {
+            if id == drop_id {
+                continue;
+            }
+            let support = match &node.support {
+                Support::Fact(span) => Support::Fact(span.clone()),
+                Support::Rule {
+                    rule,
+                    premises,
+                    span,
+                } => {
+                    if premises.contains(&drop_id) {
+                        return None;
+                    }
+                    Support::Rule {
+                        rule: *rule,
+                        premises: premises.iter().map(|&p| remap(p)).collect(),
+                        span: span.clone(),
+                    }
+                }
+            };
+            nodes.push(ProofNode {
+                atom: Arc::clone(&node.atom),
+                support,
+                interval: node.interval.clone(),
+                tier: node.tier,
+            });
+        }
+        let next_root = remap(root);
+        let root_node = &nodes[next_root];
+        let roots = BTreeMap::from([(
+            Arc::clone(&root_node.atom),
+            RootEntry::One(root_node.interval.clone(), next_root),
+        )]);
+        Some((ProofGraph { nodes, roots }, next_root))
+    }
+
     /// Recompute rule-node tiers from the final support tiers. An alternate
     /// proof kept from before a premise upgrade must not claim a weaker tier
     /// than the same rule match would have now.
@@ -548,5 +674,34 @@ mod tests {
             Tier::Inferred,
         );
         assert!(graph.verify().is_err());
+    }
+
+    #[test]
+    fn minimal_proof_prunes_dead_supports_and_is_irreducible() {
+        let mut graph = ProofGraph::new();
+        let span = Span::new("test");
+        let iv = Interval::open(span.clone());
+        let p = graph.add_fact(atom("p"), span.clone(), iv.clone(), Tier::Observed);
+        let _dead1 = graph.add_fact(atom("dead1"), span.clone(), iv.clone(), Tier::Observed);
+        let _dead2 = graph.add_rule(
+            atom("dead2"),
+            1,
+            vec![_dead1],
+            span.clone(),
+            iv.clone(),
+            Tier::Inferred,
+        );
+        let q = graph.add_rule(atom("q"), 0, vec![p], span, iv, Tier::Inferred);
+
+        let minimal = graph.minimal(q).unwrap();
+        assert_eq!(minimal.supports_before, 4);
+        assert_eq!(minimal.supports_after, 2);
+        assert_eq!(
+            minimal.graph.root_signature(minimal.root),
+            graph.root_signature(q)
+        );
+        assert!(minimal.graph.verify().is_ok());
+        assert!(minimal.graph.is_irreducible(minimal.root));
+        assert!(!graph.is_irreducible(q));
     }
 }

@@ -159,6 +159,7 @@ fn run() -> Result<ExitCode, String> {
     let mut stats = false;
     let mut json = false;
     let mut proof = false;
+    let mut minimal = false;
     let mut say = false;
     let mut lexicon_path: Option<String> = None;
     let mut index = 0usize;
@@ -178,6 +179,11 @@ fn run() -> Result<ExitCode, String> {
             }
             "--proof" => {
                 proof = true;
+                index += 1;
+            }
+            "--minimal" => {
+                proof = true;
+                minimal = true;
                 index += 1;
             }
             "--say" => {
@@ -286,9 +292,21 @@ fn run() -> Result<ExitCode, String> {
             let (value, code) = match ground(query, &BTreeMap::new()) {
                 Some(grounded) => {
                     let answer = session.answer(&grounded, Some(as_of), proof);
-                    (answer.json, answer.exit)
+                    if minimal {
+                        (
+                            with_minimal_json(
+                                session.knowledge(),
+                                &grounded,
+                                as_of,
+                                answer.json,
+                            ),
+                            answer.exit,
+                        )
+                    } else {
+                        (answer.json, answer.exit)
+                    }
                 }
-                None => open_answer_json(session.knowledge(), query, as_of, proof),
+                None => open_answer_json(session.knowledge(), query, as_of, proof, minimal),
             };
             results.push(value);
             exit = exit.max(code);
@@ -320,7 +338,7 @@ fn run() -> Result<ExitCode, String> {
     let mut exit = 0u8;
     for query in &queries {
         let Some(grounded) = ground(query, &BTreeMap::new()) else {
-            exit = exit.max(print_open(session.knowledge(), query, as_of, proof));
+            exit = exit.max(print_open(session.knowledge(), query, as_of, proof, minimal));
             continue;
         };
         if let Some(lexicon) = &lexicon {
@@ -331,7 +349,7 @@ fn run() -> Result<ExitCode, String> {
                 as_of,
             )?);
         } else {
-            exit = exit.max(print_answer(session.knowledge(), &grounded, as_of));
+            exit = exit.max(print_answer(session.knowledge(), &grounded, as_of, minimal));
         }
     }
     Ok(ExitCode::from(exit))
@@ -445,7 +463,7 @@ fn open_key(atom: &Atom) -> String {
     format!("{}({args})", atom.pred)
 }
 
-fn print_open(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bool) -> u8 {
+fn print_open(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bool, minimal: bool) -> u8 {
     let key = open_key(query);
     let matches = match knowledge.query_at(query, as_of) {
         Ok(matches) => matches,
@@ -472,14 +490,22 @@ fn print_open(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bool) ->
             found.atom.key(),
             found.tier.label()
         );
-        if proof {
+        if minimal {
+            print_minimal_proof(&knowledge.proofs, found.root);
+        } else if proof {
             print!("{}", knowledge.proofs.render(found.root));
         }
     }
     0
 }
 
-fn open_answer_json(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bool) -> (Json, u8) {
+fn open_answer_json(
+    knowledge: &Knowledge,
+    query: &Atom,
+    as_of: usize,
+    proof: bool,
+    minimal: bool,
+) -> (Json, u8) {
     let key = open_key(query);
     let matches = match knowledge.query_at(query, as_of) {
         Ok(matches) => matches,
@@ -524,7 +550,17 @@ fn open_answer_json(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bo
                     ),
                 ));
             }
-            if proof {
+            if minimal {
+                match knowledge.proofs.minimal(found.root) {
+                    Ok(min) => {
+                        fields.push(("proof", Json::string(min.graph.render(min.root))));
+                        fields.push(("minimal", minimal_json(&min)));
+                    }
+                    Err(error) => {
+                        fields.push(("minimal_error", Json::string(error)));
+                    }
+                }
+            } else if proof {
                 fields.push(("proof", Json::string(knowledge.proofs.render(found.root))));
             }
             Json::object(fields)
@@ -540,11 +576,72 @@ fn open_answer_json(knowledge: &Knowledge, query: &Atom, as_of: usize, proof: bo
     )
 }
 
-fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize) -> u8 {
+fn print_minimal_proof(proofs: &rheo_reason::proof::ProofGraph, root: usize) {
+    match proofs.minimal(root) {
+        Ok(min) => {
+            print!("{}", min.graph.render(min.root));
+            let check = if min.graph.verify().is_ok() { "ok" } else { "err" };
+            let irreducible = min.graph.is_irreducible(min.root);
+            println!(
+                "  [minimal: supports {} -> {}, root_sig {:016x}, check {}, irreducible {}]",
+                min.supports_before, min.supports_after, min.root_signature, check, irreducible
+            );
+        }
+        Err(error) => {
+            print!("{}", proofs.render(root));
+            println!("  [minimal error: {error}]");
+        }
+    }
+}
+
+fn minimal_json(min: &rheo_reason::proof::MinimalProof) -> Json {
+    let check = min.graph.verify().is_ok();
+    let irreducible = min.graph.is_irreducible(min.root);
+    Json::object(vec![
+        ("supports_before", Json::number(min.supports_before)),
+        ("supports_after", Json::number(min.supports_after)),
+        (
+            "root_signature",
+            Json::string(format!("{:016x}", min.root_signature)),
+        ),
+        ("check", Json::Bool(check)),
+        ("irreducible", Json::Bool(irreducible)),
+    ])
+}
+
+fn with_minimal_json(
+    knowledge: &Knowledge,
+    query: &GroundAtom,
+    as_of: usize,
+    base: Json,
+) -> Json {
+    let Answer::Proven { tier: _, root } = knowledge.answer_at(query, as_of) else {
+        return base;
+    };
+    let Json::Object(mut fields) = base else {
+        return base;
+    };
+    match knowledge.proofs.minimal(root) {
+        Ok(min) => {
+            fields.insert("proof".to_string(), Json::string(min.graph.render(min.root)));
+            fields.insert("minimal".to_string(), minimal_json(&min));
+        }
+        Err(error) => {
+            fields.insert("minimal_error".to_string(), Json::string(error));
+        }
+    }
+    Json::Object(fields)
+}
+
+fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, minimal: bool) -> u8 {
     match knowledge.answer_at(query, as_of) {
         Answer::Proven { tier: _, root } => {
-            // The proof root already carries the atom, tier, and span.
-            print!("{}", knowledge.proofs.render(root));
+            if minimal {
+                print_minimal_proof(&knowledge.proofs, root);
+            } else {
+                // The proof root already carries the atom, tier, and span.
+                print!("{}", knowledge.proofs.render(root));
+            }
             0
         }
         Answer::Unknown { missing } => {
@@ -555,9 +652,17 @@ fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize) -> u8 {
         Answer::Contradiction { positive, negative } => {
             println!("{}  [contradiction]", query.key());
             println!("  positive:");
-            print!("{}", knowledge.proofs.render(positive));
+            if minimal {
+                print_minimal_proof(&knowledge.proofs, positive);
+            } else {
+                print!("{}", knowledge.proofs.render(positive));
+            }
             println!("  negative:");
-            print!("{}", knowledge.proofs.render(negative));
+            if minimal {
+                print_minimal_proof(&knowledge.proofs, negative);
+            } else {
+                print!("{}", knowledge.proofs.render(negative));
+            }
             2
         }
     }
@@ -708,7 +813,7 @@ fn branch_command(args: &[String]) -> Result<ExitCode, String> {
     }
 
     println!("branch: assume {} @src(\"{}\")", atom.key(), span_label);
-    let code = print_answer(&knowledge, &query, usize::MAX);
+    let code = print_answer(&knowledge, &query, usize::MAX, false);
     Ok(ExitCode::from(code))
 }
 
@@ -1165,7 +1270,7 @@ fn retract_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let code = query
         .as_ref()
-        .map(|query| print_answer(&knowledge, query, usize::MAX))
+        .map(|query| print_answer(&knowledge, query, usize::MAX, false))
         .unwrap_or(audit_code);
     Ok(ExitCode::from(code.max(audit_code)))
 }
@@ -1933,6 +2038,7 @@ Options:
   --allow-unsandboxed  run action commands without bwrap (explicit opt-out)
   --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
   --proof        include rendered proofs in JSON output
+  --minimal      minimize proofs by support deletion and verify irreducibility
   --say          emit a cited sentence from a proven atom
   --lexicon      phrase lexicon for --say (requires --say)
   --predicate    fold view: select a head predicate
