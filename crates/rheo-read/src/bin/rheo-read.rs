@@ -137,6 +137,176 @@ fn check_certificate(
     Ok(ExitCode::SUCCESS)
 }
 
+fn write_patterns(
+    text: Option<String>,
+    verbs_file: Option<String>,
+    out: Option<String>,
+) -> Result<ExitCode, String> {
+    let text = text.ok_or_else(|| "`--patterns` requires `--text`".to_string())?;
+    let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+    let mut verbs = std::collections::BTreeSet::new();
+    for seed in seed_verbs() {
+        for form in cues::forms(seed) {
+            verbs.insert(form);
+        }
+    }
+    if let Some(verbs_file) = verbs_file {
+        let input = std::fs::read_to_string(&verbs_file)
+            .map_err(|error| format!("{verbs_file}: {error}"))?;
+        for line in input.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            for form in cues::forms(line) {
+                verbs.insert(form);
+            }
+        }
+    }
+    let parses = patterns::parse_text(&text, &verbs);
+    let mut output = String::from(
+        "# page	pattern	subject	verb	object	negative	sentence
+",
+    );
+    for parse in &parses {
+        output.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            parse.page,
+            parse.pattern,
+            parse.subject,
+            parse.verb,
+            parse.object,
+            parse.negative,
+            parse.sentence.replace(['\t', '\n'], " ")
+        ));
+    }
+    if let Some(out) = out {
+        std::fs::write(&out, output).map_err(|error| format!("{out}: {error}"))?;
+    } else {
+        print!("{output}");
+    }
+    println!("patterns: parses={}", parses.len());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn write_cues(
+    seeds: String,
+    out: Option<String>,
+    wordnet: String,
+    verbnet: String,
+) -> Result<ExitCode, String> {
+    let out = out.ok_or_else(|| "`--seeds` requires `--out`".to_string())?;
+    let wordnet = WordNet::load(Path::new(&wordnet))?;
+    let verbnet = VerbNet::load(Path::new(&verbnet))?;
+    let seeds = cues::load_seeds(Path::new(&seeds))?;
+    let cues = cues::expand(&seeds, &wordnet, &verbnet);
+    cues::write(&cues, Path::new(&out))?;
+    println!(
+        "cues: relations={} seeds={} cues={}",
+        cues.iter()
+            .map(|cue| cue.relation.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        seeds.len(),
+        cues.len()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn write_review(
+    text: Option<String>,
+    roster: Option<String>,
+    out: Option<String>,
+    wordnet: Option<String>,
+    verbs_file: Option<String>,
+    decisions: Option<String>,
+    scenes: Option<String>,
+) -> Result<ExitCode, String> {
+    let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
+    let roster = roster.ok_or_else(|| "`--review` requires `--roster`".to_string())?;
+    let out = out.ok_or_else(|| "`--review` requires `--out`".to_string())?;
+    let wordnet = wordnet.ok_or_else(|| "`--review` requires `--wordnet`".to_string())?;
+    let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+    let roster = review::roster(Path::new(&roster))?;
+    let wordnet = WordNet::load(Path::new(&wordnet))?;
+    let mut verbs = std::collections::BTreeSet::new();
+    for seed in seed_verbs() {
+        for form in cues::forms(seed) {
+            verbs.insert(form);
+        }
+    }
+    if let Some(verbs_file) = verbs_file {
+        let input = std::fs::read_to_string(&verbs_file)
+            .map_err(|error| format!("{verbs_file}: {error}"))?;
+        for line in input.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            for form in cues::forms(line) {
+                verbs.insert(form);
+            }
+        }
+    }
+    let parses = patterns::parse_text(&text, &verbs);
+    let proposals = review::propose(&parses, &wordnet, &roster);
+    let decisions = match decisions {
+        Some(path) => review::decisions(Path::new(&path))?,
+        None => std::collections::BTreeMap::new(),
+    };
+    let rows = review::apply(&proposals, &decisions);
+    let page_scene = match scenes {
+        Some(path) => load_scenes(Path::new(&path))?,
+        None => std::collections::BTreeMap::new(),
+    };
+    review::write_with_scenes(&rows, Path::new(&out), &page_scene)?;
+    let (total, accepted, rejected, pending) = review::counts(&rows);
+    let pages = review::coverage(&rows).len();
+    println!(
+        "review: proposals={total} accepted={accepted} rejected={rejected} pending={pending} pages={pages} out={out}"
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn check_scope_cert(
+    path: String,
+    scope: Option<String>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    let certificate: serde_json::Value =
+        serde_json::from_str(&input).map_err(|error| format!("{path}: {error}"))?;
+    let sources = if let Some(scope) = scope.as_deref() {
+        let mut sources = Vec::new();
+        for document in resolve_scope_paths(scope)? {
+            if let Ok(text) = std::fs::read_to_string(&document) {
+                sources.push((document.display().to_string(), text));
+            }
+        }
+        Some(sources)
+    } else {
+        None
+    };
+    match query::multidoc::verify_certificate(&certificate, sources.as_deref()) {
+        Ok(()) => {
+            if json {
+                println!("{}", serde_json::json!({"ok": true}));
+            } else {
+                println!("scope certificate: ok");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            if json {
+                println!("{}", serde_json::json!({"ok": false, "error": error}));
+            } else {
+                eprintln!("scope certificate: {error}");
+            }
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options { suggest_limit: 5, ..Options::default() };
@@ -540,39 +710,9 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(path) = check_scope {
-        let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-        let certificate: serde_json::Value =
-            serde_json::from_str(&input).map_err(|error| format!("{path}: {error}"))?;
-        let sources = if let Some(scope) = scope.as_deref() {
-            let mut sources = Vec::new();
-            for document in resolve_scope_paths(scope)? {
-                if let Ok(text) = std::fs::read_to_string(&document) {
-                    sources.push((document.display().to_string(), text));
-                }
-            }
-            Some(sources)
-        } else {
-            None
-        };
-        return match query::multidoc::verify_certificate(&certificate, sources.as_deref()) {
-            Ok(()) => {
-                if options.json_mode {
-                    println!("{}", serde_json::json!({"ok": true}));
-                } else {
-                    println!("scope certificate: ok");
-                }
-                Ok(ExitCode::SUCCESS)
-            }
-            Err(error) => {
-                if options.json_mode {
-                    println!("{}", serde_json::json!({"ok": false, "error": error}));
-                } else {
-                    eprintln!("scope certificate: {error}");
-                }
-                Ok(ExitCode::from(1))
-            }
-        };
+        return check_scope_cert(path, scope, options.json_mode);
     }
+
 
     if options.branch_mode {
         let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
@@ -1053,118 +1193,19 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::from(reply.outcome().exit_code()));
     }
     if options.review_mode {
-        let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
-        let roster = roster.ok_or_else(|| "`--review` requires `--roster`".to_string())?;
-        let out = out.ok_or_else(|| "`--review` requires `--out`".to_string())?;
-        let wordnet = wordnet.ok_or_else(|| "`--review` requires `--wordnet`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster = review::roster(Path::new(&roster))?;
-        let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let mut verbs = std::collections::BTreeSet::new();
-        for seed in seed_verbs() {
-            for form in cues::forms(seed) {
-                verbs.insert(form);
-            }
-        }
-        if let Some(verbs_file) = verbs_file {
-            let input = std::fs::read_to_string(&verbs_file)
-                .map_err(|error| format!("{verbs_file}: {error}"))?;
-            for line in input.lines() {
-                let line = line.trim();
-                if line.is_empty() || line.starts_with('#') {
-                    continue;
-                }
-                for form in cues::forms(line) {
-                    verbs.insert(form);
-                }
-            }
-        }
-        let parses = patterns::parse_text(&text, &verbs);
-        let proposals = review::propose(&parses, &wordnet, &roster);
-        let decisions = match decisions {
-            Some(path) => review::decisions(Path::new(&path))?,
-            None => std::collections::BTreeMap::new(),
-        };
-        let rows = review::apply(&proposals, &decisions);
-        let page_scene = match scenes {
-            Some(path) => load_scenes(Path::new(&path))?,
-            None => std::collections::BTreeMap::new(),
-        };
-        review::write_with_scenes(&rows, Path::new(&out), &page_scene)?;
-        let (total, accepted, rejected, pending) = review::counts(&rows);
-        let pages = review::coverage(&rows).len();
-        println!(
-            "review: proposals={total} accepted={accepted} rejected={rejected} pending={pending} pages={pages} out={out}"
-        );
-        return Ok(ExitCode::SUCCESS);
+        return write_review(text, roster, out, wordnet, verbs_file, decisions, scenes);
     }
+
     if options.patterns_mode {
-        let text = text.ok_or_else(|| "`--patterns` requires `--text`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let mut verbs = std::collections::BTreeSet::new();
-        for seed in seed_verbs() {
-            for form in cues::forms(seed) {
-                verbs.insert(form);
-            }
-        }
-        if let Some(verbs_file) = verbs_file {
-            let input = std::fs::read_to_string(&verbs_file)
-                .map_err(|error| format!("{verbs_file}: {error}"))?;
-            for line in input.lines() {
-                let line = line.trim();
-                if line.is_empty() || line.starts_with('#') {
-                    continue;
-                }
-                for form in cues::forms(line) {
-                    verbs.insert(form);
-                }
-            }
-        }
-        let parses = patterns::parse_text(&text, &verbs);
-        let mut output = String::from(
-            "# page	pattern	subject	verb	object	negative	sentence
-",
-        );
-        for parse in &parses {
-            output.push_str(&format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                parse.page,
-                parse.pattern,
-                parse.subject,
-                parse.verb,
-                parse.object,
-                parse.negative,
-                parse.sentence.replace(['\t', '\n'], " ")
-            ));
-        }
-        if let Some(out) = out {
-            std::fs::write(&out, output).map_err(|error| format!("{out}: {error}"))?;
-        } else {
-            print!("{output}");
-        }
-        println!("patterns: parses={}", parses.len());
-        return Ok(ExitCode::SUCCESS);
+        return write_patterns(text, verbs_file, out);
     }
+
     let wordnet = wordnet.ok_or_else(|| "missing `--wordnet`".to_string())?;
     let verbnet = verbnet.ok_or_else(|| "missing `--verbnet`".to_string())?;
     if let Some(seeds) = seeds {
-        let out = out.ok_or_else(|| "`--seeds` requires `--out`".to_string())?;
-        let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let verbnet = VerbNet::load(Path::new(&verbnet))?;
-        let seeds = cues::load_seeds(Path::new(&seeds))?;
-        let cues = cues::expand(&seeds, &wordnet, &verbnet);
-        cues::write(&cues, Path::new(&out))?;
-        println!(
-            "cues: relations={} seeds={} cues={}",
-            cues.iter()
-                .map(|cue| cue.relation.as_str())
-                .collect::<std::collections::BTreeSet<_>>()
-                .len(),
-            seeds.len(),
-            cues.len()
-        );
-        return Ok(ExitCode::SUCCESS);
+        return write_cues(seeds, out, wordnet, verbnet);
     }
+
     let text = text.ok_or_else(|| "missing `--text`".to_string())?;
     let gold = gold.ok_or_else(|| "missing `--gold`".to_string())?;
     let gold = load_gold(Path::new(&gold))?;

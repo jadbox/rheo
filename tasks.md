@@ -446,8 +446,18 @@ order, each with a falsifier and a stop condition.
       the 76-line branch into a named function; `run` dispatches with
       `return check_certificate(...)`. No clone: the branch diverges, so the
       moves are legal on that path. Gate green, clippy clean.
-- [ ] Repeat for the remaining handler-shaped branches (`region`, `term`,
-      `index`, `graph`, `review`, `patterns`, `seeds`), one per gate.
+- [x] Five handlers extracted, each taking only what it uses: `check_certificate`
+      (4), `write_patterns` (3), `write_cues` (4), `write_review` (7),
+      `check_scope_cert` (3). `run` falls from 1171 to 954 lines; gate green,
+      clippy clean.
+- [x] The extractor must be string-aware. Counting braces per line over-extends
+      through format strings (`{}`) and swallows the following code; the first
+      attempt did exactly that. The fix is a character scan that skips
+      comments and literals, which is now the rule for any extraction.
+- [ ] Judgment: `region`, `term`, `index`, `graph` (12-19 lines) stay inline;
+      a function boundary does not pay below ~20 lines. `ask_mode` and
+      `branch_mode` are not handler-shaped (no tail `return`) and need a
+      different transform, not extraction.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
