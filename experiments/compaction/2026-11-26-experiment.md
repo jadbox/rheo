@@ -902,3 +902,38 @@ exit 0
 
 Unscoped violation count: **166 → 145** (the count rose by one when
 `States::same_group` landed; that function is covered).
+
+### 33. Natural-prose illogicality and the first measured gaps
+
+The consistency engine ran over the HTML5 reference, a natural technical book.
+The book is consistent, so positives are *derived* by negating a verbatim
+sentence; every case records its source line. Six non-contradictions and one
+claim-less list test the refusal direction.
+
+```text
+$ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_natural -- --nocapture
+illogicality-natural: positives=3 non-negatives=6 unprovable=1
+  precision=1.0000 recall=1.0000 refusal_rate=1.0000
+illogicality-natural-book: claims=1199 contradictions=0
+test result: ok. 2 passed
+```
+
+The whole 7,000-line book yields **1,199 attested claims and 0 contradictions**:
+no false positive at scale. Both spans are cited for each derived positive.
+
+Three gaps the natural sentences exposed, all fixed:
+
+1. **Version scope.** `This input type is not valid in HTML 4.01.` and
+   `This input type is valid.` were paired. They are not a contradiction: the
+   first is scoped. `Fact` now carries the qualifier after the state, and a
+   scoped claim is compared only with the same scope.
+2. **Conditional.** `The end tag is optional if the body is not followed by a
+   comment.` and `The end tag is not optional.` were paired. A conditional
+   contributes no fact; a rule is not an assertion.
+3. **Plural subject.** `video or audio elements are not permitted` did not
+   meet `Video elements are permitted`. A one-word left conjunct plus a
+   head-noun right side distributes (`video elements`, `audio elements`);
+   `cats and dogs` stays whole.
+
+Residual limit: the corpus has no natural contradiction, so recall is measured
+on derived positives. A natural contradictory source is still needed.

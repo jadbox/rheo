@@ -28,6 +28,10 @@ struct Fact {
     state: String,
     polarity: bool,
     year: Option<u32>,
+    /// A prepositional or version qualifier (`in HTML 4.01`, `in the body`).
+    /// A scoped claim is not compared with an unscoped or differently scoped
+    /// one: the qualifier may be the reason both hold.
+    scope: Option<String>,
     page: usize,
     sentence: String,
 }
@@ -274,6 +278,14 @@ fn read_sentence(
     roster: Option<&Roster>,
     reading: &mut Reading,
 ) {
+    // A conditional clause is not an assertion: `the end tag is optional if
+    // the body is not followed by a comment` cannot contradict `the end tag is
+    // not optional`. Refuse to read any fact or event from it rather than
+    // strip the condition.
+    if conditional_marker(sentence) {
+        return;
+    }
+
     // A contrast sentence often has an adjunct before the main clause
     // (`But then, without explanation, Betty marries Bob`); the final comma
     // clause is the claim, so its subject is attested.
@@ -298,19 +310,23 @@ fn read_sentence(
             && let Some(state) = object.split_whitespace().next()
         {
             let state = wordnet.states().canonical(state);
-            reading.claims.insert((
-                subject.clone(),
-                state.clone(),
-                year.map(|year| year.to_string()).unwrap_or_default(),
-            ));
-            reading.facts.push(Fact {
-                subject,
-                state,
-                polarity: !negative,
-                year,
-                page,
-                sentence: sentence.to_string(),
-            });
+            let scope = scope_of(sentence);
+            for subject in distribute_subject(&subject) {
+                reading.claims.insert((
+                    subject.clone(),
+                    state.clone(),
+                    year.map(|year| year.to_string()).unwrap_or_default(),
+                ));
+                reading.facts.push(Fact {
+                    subject,
+                    state: state.clone(),
+                    polarity: !negative,
+                    year,
+                    scope: scope.clone(),
+                    page,
+                    sentence: sentence.to_string(),
+                });
+            }
         }
     }
 
@@ -345,6 +361,7 @@ fn read_sentence(
             state,
             polarity: true,
             year,
+            scope: scope_of(sentence),
             page,
             sentence: sentence.to_string(),
         });
@@ -402,6 +419,7 @@ fn read_sentence(
             state: projection.state.clone(),
             polarity: true,
             year,
+            scope: scope_of(sentence),
             page,
             sentence: sentence.to_string(),
         });
@@ -419,6 +437,7 @@ fn read_sentence(
             state: projection.state,
             polarity: false,
             year,
+            scope: scope_of(sentence),
             page,
             sentence: sentence.to_string(),
         });
@@ -495,6 +514,76 @@ fn analyze(
     (pairs, temporal, contrasts)
 }
 
+/// Distribute a plural copular subject: `video or audio elements` asserts of
+/// `video elements` and `audio elements` when the right conjunct carries a
+/// head noun. A single-word right side (`cats and dogs`) is left whole, and a
+/// multi-word left side is not guessed.
+fn distribute_subject(subject: &str) -> Vec<String> {
+    let split = subject
+        .split_once(" or ")
+        .or_else(|| subject.split_once(" and "));
+    let Some((left, right)) = split else {
+        return vec![subject.to_string()];
+    };
+    let left_words: Vec<&str> = left.split_whitespace().collect();
+    let right_words: Vec<&str> = right.split_whitespace().collect();
+    if left_words.len() == 1 && right_words.len() >= 2 {
+        let head = right_words.last().expect("right side is non-empty");
+        return vec![format!("{} {}", left_words[0], head), right.to_string()];
+    }
+    vec![subject.to_string()]
+}
+
+/// Whether the sentence is governed by a condition. A conditional statement
+/// is evidence of a rule, not of the state it names, so it never contributes a
+/// fact. The markers are declared here, not inferred from punctuation.
+fn conditional_marker(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    if lower.starts_with("if ") || lower.starts_with("unless ") || lower.starts_with("when ") {
+        return true;
+    }
+    [
+        " if ",
+        " unless ",
+        " when ",
+        " whenever ",
+        " provided ",
+        " only if ",
+        " in case ",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+/// The qualifier after the state: `valid in HTML 4.01` is scoped to
+/// `html 4.01`. An unscoped claim and a scoped one are not compared, because
+/// the scope may be exactly why both hold. A qualifier over 40 characters is
+/// ignored as noise rather than guessed.
+fn scope_of(sentence: &str) -> Option<String> {
+    let lower = sentence.to_ascii_lowercase();
+    for marker in [" according to ", " in ", " under ", " within "] {
+        let Some(index) = lower.rfind(marker) else {
+            continue;
+        };
+        let tail = sentence[index + marker.len()..]
+            .trim()
+            .trim_end_matches(['.', ';', ',', '!', '?'])
+            .trim();
+        if !tail.is_empty() && tail.chars().count() <= 40 {
+            return Some(tail.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn same_scope(left: Option<&str>, right: Option<&str>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
 /// Two facts conflict when they attribute incompatible states over the same
 /// interval: an explicit negation, or two complementary antonymous states.
 /// A fact with a year is valid at that year; a fact without one is valid
@@ -521,7 +610,9 @@ fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
         let found = positives.iter().find_map(|&left| {
             negatives.iter().find_map(|&right| {
                 let (affirmed, denied) = (&facts[left], &facts[right]);
-                overlap(affirmed.year, denied.year).then_some((left, right))
+                (overlap(affirmed.year, denied.year)
+                    && same_scope(affirmed.scope.as_deref(), denied.scope.as_deref()))
+                .then_some((left, right))
             })
         });
         let Some((left, right)) = found else { continue };
@@ -545,6 +636,7 @@ fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
                     .complementary(&affirmed.state, &denied.state)
                     || wordnet.states().same_group(&affirmed.state, &denied.state))
                 || !overlap(affirmed.year, denied.year)
+                || !same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
             {
                 continue;
             }

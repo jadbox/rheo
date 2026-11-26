@@ -376,3 +376,36 @@ fn unresolved_pronoun_subjects_are_not_contradictions() {
         "expected abstention on unresolved pronouns, got: {text}"
     );
 }
+
+#[test]
+fn a_version_scope_blocks_a_negative_pair() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let scoped =
+        "=== page 1 ===\nThis input type is not valid in HTML 4.01.\nThis input type is valid.\n";
+    let logical = reply_with_states(scoped, "is this document logical?", "").expect("scoped");
+    assert!(
+        logical.contains("yes: no explicit contradiction"),
+        "{logical}"
+    );
+    let same = "=== page 1 ===\nThis input type is not valid in HTML 4.01.\nThis input type is valid in HTML 4.01.\n";
+    let logical = reply_with_states(same, "is this document logical?", "").expect("same scope");
+    assert!(logical.contains("no: 1 inconsistency"), "{logical}");
+    assert!(logical.contains("HTML 4.01"), "{logical}");
+}
+
+#[test]
+fn a_conditional_is_not_an_assertion() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let text = "=== page 1 ===\nThe end tag is optional if the body element is not immediately followed by a comment.\nThe end tag is not optional.\n";
+    let logical = reply_with_states(text, "is this document logical?", "").expect("conditional");
+    assert!(
+        logical.contains("yes: no explicit contradiction"),
+        "{logical}"
+    );
+}

@@ -899,7 +899,16 @@ consistency. The held-out set (`tests/gold/consistency-gold.jsonl`, 13
 documents) measures 5 contradictions, 8 non-contradictions, and 3 unprovable
 claims at precision = recall = refusal rate = 1.0; both sentences are cited,
 and an undeclared exclusive pair is answered “no explicit contradiction,” not
-guessed.
+guessed. On natural prose (`consistency-natural.jsonl`, passages from the HTML5
+reference) the same law scores 3/3 positives, 6/6 non-contradictions, and 1/1
+unprovable, and the whole book yields 1,199 claims with 0 contradictions.
+
+Three refusals keep that precision: a **version scope** (`valid in HTML 4.01`)
+is not compared with an unscoped or differently scoped claim; a **conditional**
+(`optional if …`) contributes no fact, because a rule is not an assertion; and
+a multi-word plural subject distributes only under a stated shape
+(`video or audio elements` asserts of `video elements`). A scoped claim and an
+unscoped one are not a contradiction, because the scope may be why both hold.
 
 Two declared lexicons refine the law without widening it. A `states.tsv`
 (profile) maps surface adjectives to canonical states and declares antonymy as

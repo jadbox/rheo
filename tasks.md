@@ -228,6 +228,20 @@ numeric question currently take different paths.
       claims). Every contradiction cites both sentences; **precision = recall =
       refusal rate = 1.0**. A state declared in two groups refuses at load.
       Test: `the_heldout_illogicality_gold_is_exact`.
+- [x] **Natural prose, measured:** the HTML5 reference supplies verbatim
+      passages and the whole book. Three derived positives (a verbatim claim
+      plus its explicit negation), six non-contradictions (version-scoped,
+      conditional, different elements, same polarity), one unprovable
+      (claim-less list): **positives 3/3, non-contradictions 6/6, unprovable
+      1/1, precision = recall = refusal rate = 1.0**, both spans cited. The
+      whole book: **1,199 attested claims, 0 contradictions** — no false
+      positive at scale. Two measured gaps were fixed: a version scope
+      (`valid in HTML 4.01` vs unscoped `valid`) is not compared, and a
+      conditional (`optional if ...`) contributes no fact. A plural copular
+      subject distributes (`video or audio elements` asserts of `video
+      elements`). Tests: `the_natural_prose_gold_is_exact`,
+      `the_whole_html5_book_has_no_false_contradiction`,
+      `a_version_scope_blocks_a_negative_pair`, `a_conditional_is_not_an_assertion`.
 - Acceptance: a document with `5 weeks + 3 dollars` answers `no: 1
   inconsistency` and names the `dimension_error`; the three existing consistency
   tests stay green.
