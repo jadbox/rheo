@@ -813,8 +813,29 @@ fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Resu
 /// Apply rust-analyzer's "Extract into function" to a line range. The action
 /// carries the full edit (signature, call site, and body), so it is applied as
 /// one step and gated like any other edit.
+/// Extraction cannot move an early `return`: the statement would return from
+/// the new function, not the enclosing one, and the result does not type-check.
+fn early_return(path: &Path, start: u32, end: u32) -> Result<bool, String> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(source
+        .lines()
+        .skip((start - 1) as usize)
+        .take((end - start + 1) as usize)
+        .any(|line| {
+            line.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|word| word == "return")
+        }))
+}
+
 fn plan_extract(session: &mut Session, clause: ExtractClause, root: &Path) -> Result<Plan, String> {
     let path = resolve_file(root, &clause.file)?;
+    if early_return(&path, clause.start, clause.end)? {
+        return Err(format!(
+            "extraction cannot move an early `return`; select a block without one ({})",
+            display_path(&path, root)
+        ));
+    }
     let range = Range {
         start: Position {
             line: clause.start - 1,
@@ -1832,6 +1853,19 @@ mod tests {
         assert!(!detects(
             "create a file named notes.txt with the text \"x\""
         ));
+    }
+
+    #[test]
+    fn extraction_refuses_a_block_with_an_early_return() {
+        let root = scratch("early-return");
+        let file = root.join("lib.rs");
+        std::fs::write(
+            &file,
+            "pub fn f(x: Option<i32>) -> i32 {\n    if let Some(x) = x {\n        return x;\n    }\n    0\n}\n",
+        )
+        .expect("lib");
+        assert!(early_return(&file, 2, 4).expect("read"));
+        assert!(!early_return(&file, 5, 5).expect("read"));
     }
 
     #[test]

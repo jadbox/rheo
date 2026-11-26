@@ -427,6 +427,13 @@ order, each with a falsifier and a stop condition.
 - [ ] Merge transform: the measurement confirms it would fire on trait-impl
       scaffolding, where a bare parameterized merge is wrong; a macro or blanket
       impl is the correct shape. Not built.
+- [x] Split is validated on real code and bounded. Extracting the 76-line
+      `--check-cert` branch from `rheo-read::run` produced code that did not
+      compile: the branch's early `return`s belong to `run`, not to the new
+      function. The gate caught it (`E0308`) and the tool stopped. `plan_extract`
+      now refuses a range containing `return` with a clear message, tested. Split
+      is valid for pure computation blocks, not dispatch branches; the latter
+      need a match-arm split, not extract-function.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
