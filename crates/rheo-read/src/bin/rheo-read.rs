@@ -52,6 +52,7 @@ struct Options {
     modality_mode: bool,
     policy_mode: bool,
     structural_mode: bool,
+    public_tested_mode: bool,
     json_mode: bool,
     explain_mode: bool,
     any_mode: bool,
@@ -450,6 +451,7 @@ enum Command {
         manifest: Option<String>,
         root: Option<String>,
         structural: bool,
+        public_tested: bool,
         json: bool,
     },
     Seeds {
@@ -603,6 +605,7 @@ impl Raw {
                 manifest: self.manifest.take(),
                 root: self.root.take(),
                 structural: self.options.structural_mode,
+                public_tested: self.options.public_tested_mode,
                 json: self.options.json_mode,
             });
         }
@@ -1017,6 +1020,10 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             }
             "--structural" => {
                 options.structural_mode = true;
+                index += 1;
+            }
+            "--public-tested" => {
+                options.public_tested_mode = true;
                 index += 1;
             }
             "--policy" => {
@@ -1818,12 +1825,13 @@ fn run_policy_check(
     manifest: Option<String>,
     root: Option<String>,
     structural: bool,
+    public_tested: bool,
     json: bool,
 ) -> Result<ExitCode, String> {
     let policy_path = PathBuf::from(policy.unwrap_or_else(|| "AGENTS.md".to_string()));
-    if structural {
+    if structural || public_tested {
         let root = PathBuf::from(root.unwrap_or_else(|| ".".to_string()));
-        let report = ops::check_structural(&policy_path, &root)?;
+        let report = ops::check_structural(&policy_path, &root, public_tested)?;
         if json {
             println!(
                 "{}",
@@ -1983,8 +1991,9 @@ fn run() -> Result<ExitCode, String> {
             manifest,
             root,
             structural,
+            public_tested,
             json,
-        } => run_policy_check(policy, manifest, root, structural, json),
+        } => run_policy_check(policy, manifest, root, structural, public_tested, json),
         Command::Seeds {
             seeds,
             out,

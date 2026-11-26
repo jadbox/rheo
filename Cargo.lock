@@ -589,6 +589,7 @@ dependencies = [
  "plugin-api",
  "plugin-calc",
  "plugin-lp",
+ "plugin-lsp",
  "rheo-math",
  "rheo-reason",
  "serde_json",

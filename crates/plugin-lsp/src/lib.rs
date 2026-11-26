@@ -14,6 +14,7 @@ mod merge;
 mod mutate;
 mod profile;
 mod search;
+mod tested;
 mod text;
 
 pub use api::{ApiCandidate, discover_api, discover_api_with};
@@ -34,6 +35,7 @@ pub use plugin_api::{
     StepOutcome, TextEdit, apply, apply_many, edit_plan, make_file_edit, one, position_of,
 };
 pub use search::{FunctionMatch, Located, find_functions};
+pub use tested::{TestedFunction, TestedReport, scan_file, scan_workspace};
 
 /// A read-only result: symbol lists, definitions, or formatting status.
 #[derive(Debug, Clone)]

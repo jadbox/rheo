@@ -989,7 +989,11 @@ impl StructuralReport {
 /// `core_cpu_only` (no `wgpu`/`bevy`/`rheo-dzog` dependency) and
 /// `default_members` (every workspace member is a default member). Each
 /// finding cites the policy line and the code line.
-pub fn check_structural(policy_path: &Path, root: &Path) -> Result<StructuralReport, String> {
+pub fn check_structural(
+    policy_path: &Path,
+    root: &Path,
+    public_tested: bool,
+) -> Result<StructuralReport, String> {
     let policy =
         fs::read_to_string(policy_path).map_err(|e| format!("{}: {e}", policy_path.display()))?;
     let root_manifest_path = root.join("Cargo.toml");
@@ -1093,6 +1097,62 @@ pub fn check_structural(policy_path: &Path, root: &Path) -> Result<StructuralRep
             "default_members".to_string(),
             "no `default-members`/`add` sentence in the policy".to_string(),
         ));
+    }
+
+    if public_tested {
+        let sentence = policy.lines().enumerate().find(|(_, line)| {
+            let lower = line.to_lowercase();
+            lower.contains("public function") && lower.contains("test")
+        });
+        if let Some((index, line)) = sentence {
+            let coverage = plugin_lsp::scan_workspace(root)?;
+            if coverage.untested.is_empty() {
+                findings.push(StructuralFinding {
+                    predicate: "public_tested".to_string(),
+                    policy_file: policy_path.display().to_string(),
+                    policy_line: index + 1,
+                    policy_sentence: clean_policy_line(line),
+                    code_file: root.display().to_string(),
+                    code_line: None,
+                    detail: format!(
+                        "all {} public functions are reachable from a #[test]",
+                        coverage.public.len()
+                    ),
+                    ok: true,
+                });
+            } else {
+                for function in &coverage.untested {
+                    let relative = function.file.strip_prefix(root).unwrap_or(&function.file);
+                    let relative_text = relative.to_string_lossy();
+                    let in_workspace = relative_text.starts_with("src/")
+                        || members.iter().any(|member| {
+                            member != "." && relative_text.starts_with(&format!("{member}/"))
+                        });
+                    if !in_workspace {
+                        continue;
+                    }
+                    let code_file = relative.display().to_string();
+                    findings.push(StructuralFinding {
+                        predicate: "public_tested".to_string(),
+                        policy_file: policy_path.display().to_string(),
+                        policy_line: index + 1,
+                        policy_sentence: clean_policy_line(line),
+                        code_file,
+                        code_line: Some(function.line as usize),
+                        detail: format!(
+                            "public function `{}` is not reachable from a #[test]",
+                            function.name
+                        ),
+                        ok: false,
+                    });
+                }
+            }
+        } else {
+            refused.push((
+                "public_tested".to_string(),
+                "no `public function`/`test` sentence in the policy".to_string(),
+            ));
+        }
     }
 
     Ok(StructuralReport {
@@ -2117,7 +2177,8 @@ mod tests {
         fs::write(
             dir.join("AGENTS.md"),
             "The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.\n\
-             package, add it to `default-members` too: a stale reader.\n",
+             package, add it to `default-members` too: a stale reader.\n\
+             Every public function must have a test.\n",
         )
         .unwrap();
         fs::write(
@@ -2133,7 +2194,7 @@ mod tests {
         fs::write(dir.join("crates/b/Cargo.toml"), "[package]\nname = \"b\"\n").unwrap();
 
         let policy = dir.join("AGENTS.md");
-        let report = check_structural(&policy, &dir).expect("structural");
+        let report = check_structural(&policy, &dir, false).expect("structural");
         assert_eq!(report.violations(), 2, "{report:?}");
         assert!(
             report.findings.iter().any(|finding| {
@@ -2157,9 +2218,36 @@ mod tests {
             "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\ndefault-members = [\"crates/a\", \"crates/b\"]\n",
         )
         .unwrap();
-        let clean = check_structural(&policy, &dir).expect("clean");
+        let clean = check_structural(&policy, &dir, false).expect("clean");
         assert_eq!(clean.violations(), 0, "{clean:?}");
         assert!(clean.refused.is_empty(), "{clean:?}");
+
+        // Public-function coverage: `crates/a/src/lib.rs` has one public
+        // function and no test, then a test that calls it.
+        fs::create_dir_all(dir.join("crates/a/src")).unwrap();
+        fs::write(dir.join("crates/a/src/lib.rs"), "pub fn untested() {}\n").unwrap();
+        let uncovered = check_structural(&policy, &dir, true).expect("public");
+        assert!(
+            uncovered.findings.iter().any(|finding| {
+                finding.predicate == "public_tested"
+                    && finding.code_file == "crates/a/src/lib.rs"
+                    && finding.code_line == Some(1)
+            }),
+            "{uncovered:?}"
+        );
+        fs::write(
+            dir.join("crates/a/src/lib.rs"),
+            "pub fn untested() {}\n\n#[test]\nfn checks() { untested(); }\n",
+        )
+        .unwrap();
+        let covered = check_structural(&policy, &dir, true).expect("covered");
+        assert!(
+            !covered
+                .findings
+                .iter()
+                .any(|finding| finding.predicate == "public_tested" && !finding.ok),
+            "{covered:?}"
+        );
 
         // A missing policy sentence refuses rather than guessing.
         fs::write(
@@ -2167,7 +2255,7 @@ mod tests {
             "Only the default-members sentence: add it.\n",
         )
         .unwrap();
-        let refused = check_structural(&policy, &dir).expect("refused");
+        let refused = check_structural(&policy, &dir, false).expect("refused");
         assert!(
             refused
                 .refused

@@ -302,6 +302,18 @@ namespace.
       refused, 0 violations, 17 manifests**. Falsifier: a temp crate with
       `bevy` and a non-default member reports both violations with code lines;
       a missing policy sentence refuses. Tests: `structural_policy_falsifiers`.
+- [x] **Public-function coverage:** `plugin_lsp::tested` extracts public `fn`
+      and `#[test]` functions and builds a call graph; a bare cross-file call
+      with several definitions is counted ambiguous and refused, not guessed.
+      Hand-checked gold on `crates/rheo-simplify/src/intent.rs`: **11 public,
+      8/8 tested, 3/3 untested**, precision = recall = 1.0, 0 ambiguous.
+      Falsifier workspace: a public helper reached by a test is tested; a
+      public function with no test is reported at `src/lib.rs:5`. The policy
+      run (`policy-check --structural --public-tested`) maps **3/3 predicates,
+      0 refused**, and reports **284 untested public functions** in this
+      repository with the policy line and each code line; the repository does
+      not satisfy the policy. The scanner also refuses a multi-byte fallback
+      slice (UTF-8 fix) instead of panicking.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

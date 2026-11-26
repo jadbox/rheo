@@ -460,3 +460,33 @@ The falsifier test creates a workspace with `bevy` in a member and a member
 missing from `default-members`; both violations are reported with the code
 `Cargo.toml:line`, and a missing policy sentence is refused. The proof contract
 is the same as the numeric join: a prose citation and a code citation.
+
+### 19. Public-function coverage: the first function-level code fact
+
+`plugin-lsp::tested` extracts public `fn` items and `#[test]` functions and
+builds a call graph. A public function is tested only when a test reaches it;
+a bare cross-file name with several definitions is ambiguous and refused.
+
+Hand-checked gold on `crates/rheo-simplify/src/intent.rs`:
+
+```text
+public-tested gold: public=11 tested=8/8 untested=3/3 precision=1.0000 recall=1.0000
+checked 17 functions: 11 public, 8 tested, 3 untested, 0 ambiguous calls
+```
+
+Falsifier workspace: `tested` and `via_helper` are tested; `untested` is
+reported at `src/lib.rs:5`. The policy run on this repository:
+
+```text
+structural policy: tests/gold/public-tested-policy.md ↔ .
+  ok: core_cpu_only ...
+  ok: default_members ...
+  violation: public_tested — public function `is_protected_intent_word` ... (crates/rheo-simplify/src/intent.rs:184)
+  ...
+3/3 predicates mapped; 0 refused; 17 manifests
+```
+
+284 public functions are untested: the repository does not satisfy the policy.
+The result is a real violation, not a silent pass. The scanner also had to be
+fixed for a multi-byte UTF-8 fallback: it now advances by a character, not a
+byte.

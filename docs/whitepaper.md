@@ -448,6 +448,14 @@ Current capabilities:
   `plugin-lp`, and `rheo-math`;
 - `reader 1` certificates and `--rebuild` authenticity checks.
 
+**Public-function coverage.** `plugin-lsp::tested` extracts public `fn` items
+and `#[test]` functions, builds a same-file/unique-name call graph, and marks a
+public function tested only when a test reaches it. A bare cross-file call with
+several definitions is ambiguous and refused, never resolved by coincidence.
+The policy check joins a prose obligation (“every public function must have a
+test”) to each untested function at `file:line`; a hand-checked gold on
+`rheo-simplify/intent.rs` is 11 public, 8/8 tested, 3/3 untested.
+
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
@@ -958,7 +966,7 @@ the host shell.
 | `simplify` | classify `.rhl` rules (`duplicate`/`redundant`/`unwitnessed`/`load-bearing`) or emit `-p` minimal query core |
 | `numbers` | numeric contradictions and dimensional type errors in a document |
 | `join` | compare document quantities to Rust constants through a declared `term<TAB>SYMBOL` map; cites both |
-| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check; `policy-check --structural` joins `core_cpu_only` and `default_members` prose obligations to `Cargo.toml:line` facts |
+| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check; `policy-check --structural` joins `core_cpu_only` and `default_members` prose obligations to `Cargo.toml:line` facts; `--public-tested` joins “every public function must have a test” to a source-level call graph and reports each untested function at `file:line` |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
 

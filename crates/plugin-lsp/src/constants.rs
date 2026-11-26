@@ -22,9 +22,9 @@ pub struct ConstItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Token {
-    text: String,
-    line: u32,
+pub(crate) struct Token {
+    pub(crate) text: String,
+    pub(crate) line: u32,
 }
 
 /// Extract every `const`/`static` item from Rust source. Nested functions and
@@ -189,7 +189,7 @@ fn split_suffix(digits: &str) -> (&str, &str) {
     (digits, "")
 }
 
-fn scan(source: &str) -> Vec<Token> {
+pub(crate) fn scan(source: &str) -> Vec<Token> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut index = 0usize;
@@ -345,7 +345,14 @@ fn scan(source: &str) -> Vec<Token> {
             continue;
         }
         let start = index;
-        index += 1;
+        // The fallback is a single character, not a byte: a multi-byte
+        // punctuation mark must not be sliced inside its UTF-8 sequence.
+        let width = source[index..]
+            .chars()
+            .next()
+            .map(char::len_utf8)
+            .unwrap_or(1);
+        index += width;
         tokens.push(Token {
             text: source[start..index].to_string(),
             line,
