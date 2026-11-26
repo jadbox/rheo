@@ -1226,9 +1226,9 @@ The next rung beyond function shape is the documented contract. Two laws:
 
 ```text
 $ cargo test -p rheo-reason --test contract_auto -- --nocapture
-contract-auto: pairs=335 heldout=170 satisfied=219 heldout_satisfied=117
-  violated=0 heldout_violated=0 refused=116 heldout_refused=53
-  precision=1.0000 recall=0.6537 refusal_rate=0.3463
+contract-auto: pairs=335 heldout=170 satisfied=230 heldout_satisfied=123
+  violated=0 heldout_violated=0 refused=105 heldout_refused=47
+  precision=1.0000 recall=0.6866 refusal_rate=0.3134
 ```
 
 The corpus is the repository and the toolchain's Rust source; the held-out half
@@ -1266,3 +1266,10 @@ but a **callback panic**: the comparator is supplied by the caller, so no body
 site exists. The check now refuses when the body passes a path value
 (`T::lt`) to a callee; the violation became a refusal and precision returned
 to 1.0.
+
+Qualified calls (a method through a field or a type-qualified path) now resolve
+by a unique workspace name, and `self.`/`Self::` still prefer the same file;
+witnesses resolve across files when the name is unique. Satisfied rose
+219 → 230, refusals 116 → 105, recall 0.654 → 0.687. The first attempt counted
+7 fewer because it treated `self.foo` as qualified; the receiver-aware rule
+restored them.

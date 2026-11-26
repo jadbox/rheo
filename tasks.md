@@ -625,16 +625,16 @@ Gate: **963 tests / 157 binaries**.
       `expect`, or an index). A body with no site but a callee refuses instead
       of claiming a violation.
 - [x] **Workspace call graph and witnesses:** `WorkspaceFacts` resolves a
-      call whose name is unique across the repository + toolchain source, adds
-      same-file `#[should_panic]` witnesses, and refuses a callback value
-      (`T::lt`) because the callback may panic. **335 pairs: 219 satisfied, 0
-      violated, 116 refused → precision 1.0, recall 0.654, refusal 0.346.**
-      Held-out: **170 pairs, 117 satisfied, 0 violated, 53 refused.** The
-      same-file graph alone was 213/1/121 (recall 0.636); the first cross-file
-      run caused 24 false violations until resolution became receiver-aware.
-- [x] **Remaining gap:** a panic through a user-supplied callback refuses; a
-      method through a field still refuses. `#[should_panic]` witnesses are
-      same-file only.
+      call whose name is unique across the repository + toolchain source,
+      including a method through a field or a type-qualified path, and accepts
+      `#[should_panic]` witnesses across files when the name is unique. `self.`
+      and `Self::` prefer the same file. A callback value (`T::lt`) refuses.
+      **335 pairs: 230 satisfied, 0 violated, 105 refused → precision 1.0,
+      recall 0.687, refusal 0.313.** Held-out: **170 pairs, 123 satisfied, 0
+      violated, 47 refused.** Progression: body-only 202/0/133 (0.603),
+      same-file 213/1/121 (0.636), unique cross-file 230/0/105 (0.687).
+- [x] **Remaining gap:** a method whose name is not unique needs type
+      information; a user callback still refuses.
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

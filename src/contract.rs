@@ -298,15 +298,20 @@ fn call_count(body: &str) -> usize {
     count
 }
 
+#[derive(Debug, Clone)]
+struct Call {
+    name: String,
+    /// A method through a field or a type-qualified path. It resolves only by
+    /// a unique workspace name, never by a same-file hint.
+    qualified: bool,
+}
+
 /// One parsed function in a file.
 #[derive(Debug, Clone)]
 struct FnFacts {
     unsafe_fn: bool,
     panic_site: bool,
-    calls: Vec<String>,
-    /// Calls through a receiver this file cannot resolve (a field, a
-    /// type-qualified path). They may panic in another file.
-    unresolved: usize,
+    calls: Vec<Call>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
     /// may panic.
     indirect: bool,
@@ -372,8 +377,7 @@ impl FileFacts {
             let entry = FnFacts {
                 unsafe_fn: header.contains("unsafe fn"),
                 panic_site: panic_site(body),
-                calls: call_names(body).0,
-                unresolved: call_names(body).1,
+                calls: call_names(body),
                 indirect: indirect_ref(body),
                 line: index + 1,
             };
@@ -428,15 +432,15 @@ impl FileFacts {
             return Reach::No(facts.line);
         }
         let mut via = Vec::new();
-        let mut unknown = facts.unresolved > 0;
+        let mut unknown = false;
         for call in &facts.calls {
-            if !self.functions.contains_key(call) {
+            if call.qualified || !self.functions.contains_key(&call.name) {
                 unknown = true;
                 continue;
             }
-            match self.visit(call, visiting) {
+            match self.visit(&call.name, visiting) {
                 Reach::Direct(_) | Reach::Via(_) => {
-                    via.push(call.clone());
+                    via.push(call.name.clone());
                     break;
                 }
                 Reach::Unknown(_) => unknown = true,
@@ -521,10 +525,9 @@ fn panic_site(body: &str) -> bool {
         || index_site(body)
 }
 
-fn call_names(body: &str) -> (Vec<String>, usize) {
+fn call_names(body: &str) -> Vec<Call> {
     let bytes = body.as_bytes();
     let mut out = Vec::new();
-    let mut unresolved = 0usize;
     let mut index = 0usize;
     while index < bytes.len() {
         let byte = bytes[index];
@@ -555,13 +558,13 @@ fn call_names(body: &str) -> (Vec<String>, usize) {
             {
                 continue;
             }
-            // A method call through a field or a type-qualified path may leave
-            // this file. Only `self.`/`Self::` and free calls are resolvable
-            // here.
+            // A method through a field or a type-qualified path may leave this
+            // file. It resolves only by a unique workspace name.
             let mut before = start;
             while before > 0 && bytes[before - 1].is_ascii_whitespace() {
                 before -= 1;
             }
+            let mut qualified = false;
             if before > 0 && bytes[before - 1] == b'.' {
                 let mut receiver_end = before - 1;
                 while receiver_end > 0 && bytes[receiver_end - 1].is_ascii_whitespace() {
@@ -572,151 +575,27 @@ fn call_names(body: &str) -> (Vec<String>, usize) {
                     .map(|at| at + 1)
                     .unwrap_or(0);
                 let receiver = &body[receiver_start..receiver_end];
-                if receiver != "self" && receiver != "Self" {
-                    unresolved += 1;
-                    continue;
-                }
+                qualified = receiver != "self" && receiver != "Self";
             } else if before >= 2 && bytes[before - 1] == b':' && bytes[before - 2] == b':' {
                 let type_end = before - 2;
                 let type_start = body[..type_end]
                     .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
                     .map(|at| at + 1)
                     .unwrap_or(0);
-                if &body[type_start..type_end] != "Self" {
-                    unresolved += 1;
-                    continue;
-                }
+                qualified = &body[type_start..type_end] != "Self";
             }
-            out.push(word.to_string());
+            out.push(Call {
+                name: word.to_string(),
+                qualified,
+            });
             continue;
         }
         index += 1;
     }
-    out.sort();
-    out.dedup();
-    (out, unresolved)
+    out.sort_by(|left, right| left.name.cmp(&right.name));
+    out.dedup_by(|left, right| left.name == right.name && left.qualified == right.qualified);
+    out
 }
-
-/// Every file in a workspace, with a unique-name cross-file call graph and
-/// same-file `#[should_panic]` witnesses.
-#[derive(Debug, Clone, Default)]
-pub struct WorkspaceFacts {
-    files: Vec<FileFacts>,
-    index: BTreeMap<std::path::PathBuf, usize>,
-    by_name: BTreeMap<String, Vec<usize>>,
-}
-
-impl WorkspaceFacts {
-    pub fn build(files: impl IntoIterator<Item = (std::path::PathBuf, String)>) -> Self {
-        let mut workspace = WorkspaceFacts::default();
-        for (path, source) in files {
-            let file = FileFacts::parse(&source);
-            let index = workspace.files.len();
-            for name in file.functions.keys() {
-                workspace
-                    .by_name
-                    .entry(name.clone())
-                    .or_default()
-                    .push(index);
-            }
-            workspace.index.insert(path, index);
-            workspace.files.push(file);
-        }
-        workspace
-    }
-
-    pub fn check(&self, path: &std::path::Path, doc: &str, name: &str, doc_span: &str) -> Verdict {
-        let contract = contract_from_doc(doc);
-        if !contract.panics && !contract.safety {
-            return Verdict::Refused("no # Panics or # Safety section".to_string());
-        }
-        let Some(&file) = self.index.get(path) else {
-            return Verdict::Refused("file not indexed".to_string());
-        };
-        let facts = &self.files[file];
-        if !facts.contains(name) {
-            return Verdict::Refused("no parsed function body (declaration only)".to_string());
-        }
-        if contract.safety && !facts.unsafe_fn(name) {
-            return Verdict::Violated {
-                law: "safety",
-                doc_span: doc_span.to_string(),
-                source_span: format!("line {}: fn {name} is safe", facts.line(name)),
-            };
-        }
-        if !contract.panics {
-            return Verdict::Satisfied;
-        }
-        if facts
-            .witnesses
-            .iter()
-            .any(|calls| calls.iter().any(|call| call == name))
-        {
-            return Verdict::Satisfied;
-        }
-        let mut visiting = BTreeSet::new();
-        match self.reach(file, name, &mut visiting) {
-            Reach::Direct(_) | Reach::Via(_) => Verdict::Satisfied,
-            Reach::No(line) => Verdict::Violated {
-                law: "panics",
-                doc_span: doc_span.to_string(),
-                source_span: format!("line {line}: no panic site in the body or callees"),
-            },
-            Reach::Unknown(line) => Verdict::Refused(format!(
-                "line {line}: the panic may be in an ambiguous or cross-file callee"
-            )),
-        }
-    }
-
-    fn reach(&self, file: usize, name: &str, visiting: &mut BTreeSet<(usize, String)>) -> Reach {
-        let facts = &self.files[file];
-        if facts.ambiguous.contains(name) {
-            return Reach::Unknown(0);
-        }
-        let Some(entry) = facts.functions.get(name) else {
-            return Reach::Unknown(0);
-        };
-        if entry.panic_site {
-            return Reach::Direct(entry.line);
-        }
-        if !visiting.insert((file, name.to_string())) {
-            return Reach::No(entry.line);
-        }
-        let mut via = Vec::new();
-        let mut unknown = entry.unresolved > 0;
-        for call in &entry.calls {
-            let target = if facts.functions.contains_key(call) {
-                Some(file)
-            } else {
-                match self.by_name.get(call) {
-                    Some(found) if found.len() == 1 => Some(found[0]),
-                    _ => None,
-                }
-            };
-            let Some(target) = target else {
-                unknown = true;
-                continue;
-            };
-            match self.reach(target, call, visiting) {
-                Reach::Direct(_) | Reach::Via(_) => {
-                    via.push(call.clone());
-                    break;
-                }
-                Reach::Unknown(_) => unknown = true,
-                Reach::No(_) => {}
-            }
-        }
-        visiting.remove(&(file, name.to_string()));
-        if !via.is_empty() {
-            Reach::Via(via)
-        } else if entry.indirect || unknown {
-            Reach::Unknown(entry.line)
-        } else {
-            Reach::No(entry.line)
-        }
-    }
-}
-
 /// Whether the body passes a path value (`T::lt`, `Self::cmp`) to another
 /// function. A callback may panic; the body scan cannot see it.
 fn indirect_ref(body: &str) -> bool {
@@ -775,6 +654,135 @@ fn test_calls(body: &str) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+/// Every file in a workspace, with a unique-name cross-file call graph and
+/// `#[should_panic]` witnesses.
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceFacts {
+    files: Vec<FileFacts>,
+    index: BTreeMap<std::path::PathBuf, usize>,
+    by_name: BTreeMap<String, Vec<usize>>,
+    /// Calls made by every `#[should_panic]` test in the workspace.
+    witness_calls: BTreeSet<String>,
+}
+
+impl WorkspaceFacts {
+    pub fn build(files: impl IntoIterator<Item = (std::path::PathBuf, String)>) -> Self {
+        let mut workspace = WorkspaceFacts::default();
+        for (path, source) in files {
+            let file = FileFacts::parse(&source);
+            let index = workspace.files.len();
+            for name in file.functions.keys() {
+                workspace
+                    .by_name
+                    .entry(name.clone())
+                    .or_default()
+                    .push(index);
+            }
+            for calls in &file.witnesses {
+                for call in calls {
+                    workspace.witness_calls.insert(call.clone());
+                }
+            }
+            workspace.index.insert(path, index);
+            workspace.files.push(file);
+        }
+        workspace
+    }
+
+    pub fn check(&self, path: &std::path::Path, doc: &str, name: &str, doc_span: &str) -> Verdict {
+        let contract = contract_from_doc(doc);
+        if !contract.panics && !contract.safety {
+            return Verdict::Refused("no # Panics or # Safety section".to_string());
+        }
+        let Some(&file) = self.index.get(path) else {
+            return Verdict::Refused("file not indexed".to_string());
+        };
+        let facts = &self.files[file];
+        if !facts.contains(name) {
+            return Verdict::Refused("no parsed function body (declaration only)".to_string());
+        }
+        if contract.safety && !facts.unsafe_fn(name) {
+            return Verdict::Violated {
+                law: "safety",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {}: fn {name} is safe", facts.line(name)),
+            };
+        }
+        if !contract.panics {
+            return Verdict::Satisfied;
+        }
+        let unique = self.by_name.get(name).is_some_and(|files| files.len() == 1);
+        if facts
+            .witnesses
+            .iter()
+            .any(|calls| calls.iter().any(|call| call == name))
+            || (unique && self.witness_calls.contains(name))
+        {
+            return Verdict::Satisfied;
+        }
+        let mut visiting = BTreeSet::new();
+        match self.reach(file, name, &mut visiting) {
+            Reach::Direct(_) | Reach::Via(_) => Verdict::Satisfied,
+            Reach::No(line) => Verdict::Violated {
+                law: "panics",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {line}: no panic site in the body or callees"),
+            },
+            Reach::Unknown(line) => Verdict::Refused(format!(
+                "line {line}: the panic may be in an ambiguous or cross-file callee"
+            )),
+        }
+    }
+
+    fn reach(&self, file: usize, name: &str, visiting: &mut BTreeSet<(usize, String)>) -> Reach {
+        let facts = &self.files[file];
+        if facts.ambiguous.contains(name) {
+            return Reach::Unknown(0);
+        }
+        let Some(entry) = facts.functions.get(name) else {
+            return Reach::Unknown(0);
+        };
+        if entry.panic_site {
+            return Reach::Direct(entry.line);
+        }
+        if !visiting.insert((file, name.to_string())) {
+            return Reach::No(entry.line);
+        }
+        let mut via = Vec::new();
+        let mut unknown = false;
+        for call in &entry.calls {
+            let target = if !call.qualified && facts.functions.contains_key(&call.name) {
+                Some(file)
+            } else {
+                match self.by_name.get(&call.name) {
+                    Some(found) if found.len() == 1 => Some(found[0]),
+                    _ => None,
+                }
+            };
+            let Some(target) = target else {
+                unknown = true;
+                continue;
+            };
+            match self.reach(target, &call.name, visiting) {
+                Reach::Direct(_) | Reach::Via(_) => {
+                    via.push(call.name.clone());
+                    break;
+                }
+                Reach::Unknown(_) => unknown = true,
+                Reach::No(_) => {}
+            }
+        }
+        visiting.remove(&(file, name.to_string()));
+        if !via.is_empty() {
+            Reach::Via(via)
+        } else if entry.indirect || unknown {
+            Reach::Unknown(entry.line)
+        } else {
+            Reach::No(entry.line)
+        }
+    }
 }
 
 #[cfg(test)]
