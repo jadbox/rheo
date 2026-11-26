@@ -458,4 +458,13 @@ mod tests {
         let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
         assert!(Value::parse(&deep).is_err());
     }
+
+    #[test]
+    fn accessors_return_typed_values_or_none() {
+        assert_eq!(Value::String("x".to_string()).as_str(), Some("x"));
+        assert_eq!(Value::Bool(true).as_str(), None);
+        assert_eq!(Value::Number(2.5).as_f64(), Some(2.5));
+        assert_eq!(Value::Number(2.9).as_i64(), Some(2));
+        assert_eq!(Value::Null.as_i64(), None);
+    }
 }

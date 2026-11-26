@@ -307,4 +307,25 @@ mod tests {
         assert_eq!(report.tested.len(), 1, "{report:?}");
         assert!(report.untested.is_empty(), "{report:?}");
     }
+
+    #[test]
+    fn a_report_projects_text_and_json() {
+        let report = TestedReport {
+            functions: 2,
+            public: Vec::new(),
+            tested: Vec::new(),
+            untested: vec![TestedFunction {
+                file: std::path::PathBuf::from("src/lib.rs"),
+                name: "f".to_string(),
+                line: 3,
+            }],
+            ambiguous_calls: 1,
+        };
+        let text = report.format_text("policy");
+        assert!(text.contains("policy: policy"), "{text}");
+        assert!(text.contains("untested: src/lib.rs:3 f"), "{text}");
+        let json = report.to_json("policy");
+        assert_eq!(json.get("functions").and_then(Value::as_f64), Some(2.0));
+        assert_eq!(json.get("ambiguous_calls").and_then(Value::as_i64), Some(1));
+    }
 }

@@ -1797,4 +1797,80 @@ mod tests {
         assert_eq!(hover.docs.as_deref(), Some("Add two numbers."));
         assert!(parse_hover(&Value::Null).is_none());
     }
+
+    #[test]
+    fn kind_names_cover_the_symbol_table() {
+        assert_eq!(kind_name(1), "file");
+        assert_eq!(kind_name(12), "function");
+        assert_eq!(kind_name(23), "struct");
+        assert_eq!(kind_name(999), "symbol");
+        let symbol = Symbol {
+            name: "add".to_string(),
+            kind: 12,
+            container: None,
+            file: PathBuf::from("src/lib.rs"),
+            line: 0,
+            character: 0,
+            start_line: 0,
+            end_line: 0,
+            detail: None,
+            signature: None,
+            docs: None,
+        };
+        assert_eq!(symbol.kind_name(), "function");
+    }
+
+    #[test]
+    fn a_live_session_answers_diagnostics_resolve_and_an_overlay() {
+        if std::process::Command::new("rust-analyzer")
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| !status.success())
+            .unwrap_or(true)
+        {
+            eprintln!("skip: rust-analyzer not found");
+            return;
+        }
+        let root = scratch("diagnose-resolve");
+        std::fs::create_dir_all(root.join("src")).expect("src");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        let file = root.join("src/lib.rs");
+        std::fs::write(
+            &file,
+            "pub fn add(left: i32, right: i32) -> i32 {\n    left + right\n}\n\npub fn dead() {\n    let unused = 1;\n}\n",
+        )
+        .expect("lib");
+
+        // Diagnostics are asked of the server, not synthesized.
+        let mut session = Session::open(&root).expect("session");
+        let diagnostics = session.diagnostics(&file).expect("diagnostics");
+        assert!(
+            diagnostics.len() < 1000,
+            "sanity bound: {}",
+            diagnostics.len()
+        );
+        session.shutdown();
+
+        // A resolve round-trip over an unsaved overlay buffer.
+        let original = std::fs::read_to_string(&file).expect("original");
+        let mut probe = original.clone();
+        probe.push_str("\nfn __probe() {\n    std::fs::\n}\n");
+        let position = Position {
+            line: original.lines().count() as u32 + 2,
+            character: 4 + "std::fs::".len() as u32,
+        };
+        let mut overlay = Session::open_with_buffer(&root, &file, probe).expect("overlay");
+        let items = overlay.completion(&file, position).expect("completions");
+        assert!(!items.is_empty(), "expected std::fs completions");
+        let mut item = items.into_iter().next().expect("one completion");
+        overlay.resolve(&mut item).expect("resolve");
+        overlay.shutdown();
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

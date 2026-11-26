@@ -332,7 +332,13 @@ namespace.
       `Source::text`, `StepOutcome::ok`, and `Diagnostic::summary`
       (`214 → 199`). `rheo-cli` added tests for `cargo_check` (a real temp
       crate with a type error) and `repair` (a machine-applicable suggestion
-      becomes one edit) (`199 → 197`). The scanner still refuses a multi-byte fallback slice
+      becomes one edit) (`199 → 197`). `plugin-lsp` added same-file tests for
+      `kind_name` (free and method), `ApiCandidate::summary`, the compact
+      `location`/`label`/`to_json`/`format_text`/`apply_edits_in_place`, JSON
+      `as_str`/`as_f64`/`as_i64`, and `TestedReport::format_text`/`to_json`;
+      the three session-bound functions (`diagnostics`, `resolve`,
+      `open_with_buffer`) are exercised by a live rust-analyzer test that skips
+      when the server is absent (`197 → 180`). The scanner still refuses a multi-byte fallback slice
       instead of panicking, and a cross-file call with two definitions is
       refused as ambiguous: the `is_text_path` test must live in `entry.rs`,
       the defining file.

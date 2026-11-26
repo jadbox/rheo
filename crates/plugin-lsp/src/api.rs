@@ -422,4 +422,24 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[line as usize], "    write");
     }
+
+    #[test]
+    fn a_candidate_summary_prefers_the_import_path() {
+        let candidate = ApiCandidate {
+            name: "write".to_string(),
+            kind: 12,
+            import_path: Some("std::fs::write".to_string()),
+            detail: Some("fn(&str)".to_string()),
+            docs: None,
+            import_edits: Vec::new(),
+            score: 0,
+        };
+        assert_eq!(candidate.summary(), "std::fs::write — fn(&str)");
+        let bare = ApiCandidate {
+            import_path: None,
+            detail: None,
+            ..candidate
+        };
+        assert_eq!(bare.summary(), "write — callable");
+    }
 }

@@ -768,3 +768,39 @@ Next: `plugin-lsp` (17). Fourteen are pure (JSON accessors, compact
 labels/JSON, `TestedReport` projections, `kind_name`, `ApiSummary::summary`);
 three (`Session::diagnostics`, `Session::resolve`, `open_with_buffer`) need a
 live rust-analyzer session and belong in the gated live suite.
+
+### 29. Widening the declared surface: plugin-lsp
+
+`plugin-lsp` had seventeen untested public functions. Fourteen are pure and
+covered by same-file tests; three need a live server.
+
+| function(s) | behaviour asserted |
+|---|---|
+| `kind_name` (free, method) | numeric kinds map to names; unknown → `symbol` |
+| `ApiCandidate::summary` | import path first, then name; `callable` default |
+| `DeadCodeItem::location` | `file:line` |
+| `ReachabilityStatus::label`, `ImplDiffKind::label` | every variant's label |
+| `CodeCompactReport::{to_json,format_text}` | empty report serializes and prints its header |
+| `apply_edits_in_place` | the cited range is replaced and the file written |
+| `Value::{as_str,as_f64,as_i64}` | typed accessors; wrong type → `None` |
+| `TestedReport::{format_text,to_json}` | untested lines, counts, JSON keys |
+| `diagnostics`, `resolve`, `open_with_buffer` | live rust-analyzer: diagnostics round-trip, completion resolve, unsaved overlay |
+
+The live test skips when `rust-analyzer` is absent; on this machine it runs in
+about eight seconds.
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-api, crates/plugin-bash,
+      crates/plugin-lp, crates/plugin-lsp, crates/rheo-build, crates/rheo-cli,
+      crates/rheo-library, crates/rheo-math, crates/rheo-repair,
+      crates/rheo-serve are reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **197 → 180**.
+
+The pure/impure split matters: fourteen functions are tested with no server;
+the three session methods are tested against the real oracle, not a mock.

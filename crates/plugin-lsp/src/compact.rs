@@ -1728,3 +1728,87 @@ fn ensure_ascii_span(text: &str, range: &Range) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugin_api::{Position, Range};
+
+    #[test]
+    fn dead_code_location_and_status_labels_are_stable() {
+        let item = DeadCodeItem {
+            code: "dead_code".to_string(),
+            message: "never used".to_string(),
+            file: PathBuf::from("src/lib.rs"),
+            line: 7,
+            column: 1,
+            fixes: Vec::new(),
+        };
+        assert_eq!(item.location(), "src/lib.rs:7");
+        assert_eq!(ReachabilityStatus::Reachable.label(), "reachable");
+        assert_eq!(ReachabilityStatus::TestOnly.label(), "test-only");
+        assert_eq!(ReachabilityStatus::Unreachable.label(), "unreachable");
+        assert_eq!(ReachabilityStatus::Unknown.label(), "unknown");
+        assert_eq!(ImplDiffKind::Identical.label(), "identical");
+        assert_eq!(ImplDiffKind::NamesOnly.label(), "names-only");
+        assert_eq!(ImplDiffKind::LiteralsOnly.label(), "literals-only");
+        assert_eq!(ImplDiffKind::NamesAndLiterals.label(), "names-and-literals");
+        assert_eq!(ImplDiffKind::Structure.label(), "structure");
+        assert_eq!(ImplDiffKind::PartialOverlap.label(), "partial-overlap");
+    }
+
+    #[test]
+    fn an_empty_report_serializes_and_formats() {
+        let report = CodeCompactReport {
+            root: PathBuf::from("/tmp/root"),
+            mode: "dead_code".to_string(),
+            lsp_used: false,
+            dead_code: Vec::new(),
+            compile_errors: Vec::new(),
+            pub_reachability: Vec::new(),
+            total_functions: 0,
+            skeletons: Vec::new(),
+            residual_functions: Vec::new(),
+            impl_groups: Vec::new(),
+            dispatch_functions: Vec::new(),
+            notes: Vec::new(),
+        };
+        let json = report.to_json();
+        assert!(json.contains("\"mode\":\"dead_code\""), "{json}");
+        assert!(json.contains("\"dead_code\":[]"), "{json}");
+        let text = report.format_text();
+        assert!(
+            text.contains("Code compaction (dead_code): /tmp/root"),
+            "{text}"
+        );
+        assert!(text.contains("dead_code: 0"), "{text}");
+    }
+
+    #[test]
+    fn edits_are_applied_in_place_at_the_cited_range() {
+        let dir = std::env::temp_dir().join(format!("rheo-compact-edit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "abc\n").unwrap();
+        let written = apply_edits_in_place(&[CodeEdit {
+            file: file.clone(),
+            code: "unused".to_string(),
+            message: "remove".to_string(),
+            range: Range {
+                start: Position {
+                    line: 0,
+                    character: 0,
+                },
+                end: Position {
+                    line: 0,
+                    character: 1,
+                },
+            },
+            replacement: "A".to_string(),
+        }])
+        .expect("apply");
+        assert_eq!(written, vec![file.clone()]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "Abc\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
