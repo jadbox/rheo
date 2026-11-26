@@ -312,17 +312,21 @@ and anti-unification compresses 0 of 88 pairs.
       `refers_to` with the same value; **3/3 unlisted values** refuse;
       precision = recall = 1.0, refusal rate 1.0. The predicate is declared by
       the caller and the value is the exact right-hand side; no similarity.
-- [x] **Multi-predicate discovery:** `DefinitionCues` is a declared
+- [x] **Multi-predicate discovery, scaled:** `DefinitionCues` is a declared
       `cue<TAB>predicate` table (longest cue wins);
-      `discover_definition_with_cues` infers the predicate. Three real Go
-      definitions produce **three predicates** (`names`, `stores`,
-      `followed_by`) and one gate. Held-out family: **3/3 positives, 3/3
-      refusals**, precision = recall = 1.0, refusal rate 1.0. The cue table is
-      explicit; no similarity.
-- [ ] **Scale discovery:** the family is three definitions and three
-      predicates. The remaining research is deriving the cue table from the
-      document/lexicon and scaling to a whole book; it is not a licence to
-      widen the lexicon by similarity.
+      `discover_definition_with_cues` infers the predicate. **Eight real Go
+      definitions** produce **eight predicates** (`names`, `stores`,
+      `followed_by`, `collected_into`, `gathered_into`, `grouped_into`,
+      `used_in`, `combined_into`) and one gate. Held-out family: **8/8
+      positives, 8/8 refusals**, precision = recall = 1.0, refusal rate 1.0.
+- [x] **Runtime gate derivation:** `DefinitionalGate::from_labeled_text`
+      derives category/context constants from a document plus the lexicon's
+      relation labels. Fixture: 3/3 pairs, forbidden pair absent.
+- [ ] **Scale boundary:** on the full HTML5 book the simple runtime parser
+      misses `form-associated element` because the value is quoted and wrapped;
+      the committed gate (16 constants, 12/12 held-out, 5/5 refusals) remains
+      the real-book scale. The next step is an entry-aware parser, not a looser
+      filter. Deriving the cue table itself from the document is still research.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 

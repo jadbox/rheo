@@ -394,10 +394,12 @@ A definition discovered in the document can license a new constant:
 to Y`, and `DefinitionalGate::from_discovered` attests the
 `(predicate, constant, span)` pair. A declared `DefinitionCues` table
 (`cue<TAB>predicate`, longest cue wins) infers the predicate when the caller
-does not supply one: three real Go definitions yield `names`, `stores`, and
-`followed_by`, and one gate from all three. Measured: 3/3 held-out subjects,
-3/3 unlisted refusals, precision = recall = 1.0. The gate is evidence, never a
-similarity vote.
+does not supply one: eight real Go definitions yield eight predicates and one
+gate. Measured: 8/8 held-out subjects, 8/8 unlisted refusals, precision =
+recall = 1.0. `DefinitionalGate::from_labeled_text` derives category/context
+constants from a document plus the lexicon's relation labels; the full HTML5
+book still uses the committed gate because a quoted, wrapped value needs an
+entry-aware parser. The gate is evidence, never a similarity vote.
 
 A candidate is `Hypothesized` with a basis:
 

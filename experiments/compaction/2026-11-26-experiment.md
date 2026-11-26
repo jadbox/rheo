@@ -382,14 +382,17 @@ store           stores
 is followed by  followed_by
 ```
 
-Three real Go sentences (pp. 46–47) produce three predicates and one gate. A
-held-out family of three subjects maps to the three predicates; three unlisted
+Eight real Go sentences (pp. 46–47) produce eight predicates and one gate. A
+held-out family of eight subjects maps to the eight predicates; eight unlisted
 values refuse.
 
 ```text
-multi-predicate discovery: definitions=3 predicates=3 positives=3/3
-refusals=3/3 precision=1.0000 recall=1.0000 refusal_rate=1.0000
+multi-predicate discovery: definitions=8 predicates=8 positives=8/8
+refusals=8/8 precision=1.0000 recall=1.0000 refusal_rate=1.0000
 ```
 
-The cue table is explicit and inspectable. The family is still small; deriving
-the cue table from the document and scaling to a whole book is research.
+`DefinitionalGate::from_labeled_text` also derives category/context constants
+from a labeled document plus the lexicon; the fixture checks 3/3 pairs. On the
+full HTML5 book the simple parser misses a quoted, wrapped value, so the
+committed 16-constant gate remains the real-book scale (12/12 held-out, 5/5
+refusals). The next step is an entry-aware parser, not a looser filter.

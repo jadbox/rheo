@@ -564,6 +564,80 @@ fn split_definition(sentence: &str) -> Option<(&str, &str)> {
 }
 
 impl DefinitionalGate {
+    /// Build a gate from a document's labeled definitional fields, using the
+    /// lexicon's relation labels as the cue table. This is the offline
+    /// derivation the HTML5 gate script performs, in Rust and at runtime.
+    /// Category and context fields are recognized; a value that does not fit
+    /// the declared shape is skipped, never guessed.
+    pub fn from_labeled_text(text: &str, lexicon: &Lexicon) -> Result<Self, String> {
+        let mut values = BTreeMap::new();
+        let lines: Vec<&str> = text.lines().collect();
+        let mut page = 1usize;
+        let mut index = 0usize;
+        while index < lines.len() {
+            let line = lines[index];
+            page += line.matches('\u{c}').count();
+            let lower = line.trim().to_lowercase();
+            for relation in &lexicon.relations {
+                if lower != format!("{}:", relation.label) {
+                    continue;
+                }
+                let mut value = String::new();
+                let mut cursor = index + 1;
+                while cursor < lines.len() {
+                    let next = lines[cursor].trim();
+                    if next.is_empty() {
+                        break;
+                    }
+                    if next.ends_with(':') && next.split_whitespace().count() <= 4 {
+                        break;
+                    }
+                    if next.starts_with("Usage") || next.starts_with("Attributes") {
+                        break;
+                    }
+                    value.push_str(next);
+                    value.push(' ');
+                    cursor += 1;
+                }
+                let value = value.trim();
+                if value.is_empty() {
+                    continue;
+                }
+                for part in value.split(',') {
+                    let part = part.trim();
+                    if part.is_empty()
+                        || part.contains(['"', '(', ')', ';', '\u{201c}', '\u{201d}'])
+                    {
+                        continue;
+                    }
+                    let valid = match relation.pred.as_str() {
+                        "category" => valid_category(part),
+                        "context" => valid_context(part),
+                        _ => false,
+                    };
+                    if !valid {
+                        continue;
+                    }
+                    let constant = if relation.pred == "context" {
+                        context_constant(part)
+                    } else {
+                        propose_constant(part)
+                    };
+                    if let Some(constant) = constant {
+                        values
+                            .entry((relation.pred.clone(), constant))
+                            .or_insert_with(|| format!("html5:p{page}:{}", relation.label));
+                    }
+                }
+            }
+            index += 1;
+        }
+        if values.is_empty() {
+            return Err("no labeled definitions found".to_string());
+        }
+        Ok(Self { values })
+    }
+
     /// Build a gate from document-declared definitions. Duplicates keep the
     /// first evidence; an empty set is refused, never treated as "allow all".
     pub fn from_discovered(
@@ -1277,6 +1351,49 @@ pub fn propose_constant(surface: &str) -> Option<String> {
     }
     let candidate = candidate.trim_matches('_').to_string();
     is_ident(&candidate).then_some(candidate)
+}
+
+/// `Where flow content is expected` becomes `flow_content_expected`, the
+/// constant shape the gate uses.
+fn context_constant(value: &str) -> Option<String> {
+    let lower = value.to_lowercase();
+    let inner = lower.strip_prefix("where ")?.strip_suffix(" is expected")?;
+    propose_constant(&format!("{inner} expected"))
+}
+
+fn valid_category(value: &str) -> bool {
+    let lower = value.to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    if words.is_empty() || words.len() > 3 {
+        return false;
+    }
+    if matches!(
+        words[0],
+        "then"
+            | "unless"
+            | "if"
+            | "when"
+            | "where"
+            | "but"
+            | "and"
+            | "or"
+            | "except"
+            | "with"
+            | "without"
+            | "for"
+            | "in"
+            | "as"
+    ) {
+        return false;
+    }
+    lower
+        .chars()
+        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == ' ' || ch == '-')
+}
+
+fn valid_context(value: &str) -> bool {
+    let lower = value.to_lowercase();
+    lower.starts_with("where ") && lower.ends_with(" is expected")
 }
 
 /// A conservative `.rhl` constant: lowercase letter first, then alphanumerics
