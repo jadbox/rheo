@@ -463,9 +463,14 @@ order, each with a falsifier and a stop condition.
       `write_cues`, `write_review` take `String` where the command guarantees
       it, so their internal validation is deleted. `region`, `term`, `index`,
       `graph` read the non-optional fields directly.
-- [ ] `Ask` and `Branch` still carry `Raw`; they need their own argument structs
-      (13 and 9 fields). The parse loop is still inside `run`; extracting
-      `parse_args` is the step that makes `run` thin.
+- [x] `parse_args` owns the 336-line argument loop and returns `Raw`. `AskArgs`
+      and `BranchArgs` replace the two `Raw` payloads (boxed, because their size
+      dominates the enum). `run_branch`, `run_ask`, and `run_reader` are named
+      functions, so `run` is **88 lines**: help, parse, and one match of twelve
+      one-line calls.
+- [ ] `run_ask` is still 415 lines inside. It is typed and named, but a second
+      split (index → scope → what-if → answer) is the next internal concern, not
+      part of the dispatch architecture.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
