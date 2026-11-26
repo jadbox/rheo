@@ -545,6 +545,7 @@ dependencies = [
  "rheo-build",
  "rheo-host",
  "rheo-library",
+ "rheo-read",
  "rheo-reason",
  "rheo-repair",
  "rheo-serve",

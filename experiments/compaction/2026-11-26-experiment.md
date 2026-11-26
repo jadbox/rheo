@@ -221,8 +221,26 @@ const A: u32 = 1 + 2;             -> opaque            (no guess)
 ```
 
 Comments, string bodies, and `const fn` are skipped; hex/octal/binary and type
-suffixes are canonicalized. This is the code half of the join; the prose
-quantity extractor and the declared namespace are next.
+suffixes are canonicalized. This is the code half of the join.
+
+The prose half is `rheo_read::quantities::quantity_claims`, and the map is a
+declared TSV. The first full join:
+
+```bash
+rheo-llm join doc.txt --constants consts.rs --map map.tsv
+```
+
+```text
+join: doc.txt ↔ consts.rs
+  agree: retry budget = 3  [p1 "The retry budget is three."] ↔ consts.rs:1 RETRY_BUDGET = 3
+  contradict: request timeout = 30 vs 60  [p1 "The request timeout is 30 seconds."] ↔ consts.rs:2 TIMEOUT_SECS
+  unmapped: `port` = 8080 [p1 "The port is 8080."]
+coverage: 2/2 mapped terms used; 3 constants
+```
+
+Exit 2 on the contradiction. An unmapped term, an opaque constant, or a
+conflicting map refuses. This is the first "learn from a book, check a program"
+capability: both citations are exact, and neither side guesses.
 
 ## Defects found and polished
 

@@ -249,15 +249,19 @@ namespace.
       `_` separators, and type suffixes; keeps quoted strings and booleans; and
       marks an expression value `opaque` rather than guessing. Every item carries
       a file and line. Tests: 4/4 in `constants.rs`.
-- [ ] **Prose side:** a `quantity(name, value, sentence, page)` extractor for
-      `the retry budget is three` / `RETRY_BUDGET is 3`, with the same exactness
-      rule: an unmapped or unparsable quantity refuses.
-- [ ] **Declared namespace:** a table mapping a prose term to a code symbol.
-      Without a declared entry the join refuses; no name similarity.
-- [ ] **Join query:** compare the canonical values and report agreement or a
-      contradiction citing the sentence and the line.
-- Falsifier: a code constant that differs from the prose and is not reported;
-      a prose term mapped by string similarity instead of a declaration.
+- [x] **Prose side:** `rheo_read::quantities::quantity_claims` extracts
+      `[the|a|an] <term> is|are|equals|= <number>` with page and sentence.
+      Hedges, bounds, ranges, negation, pronouns, and non-numeric values are
+      refused; `three` and `3` canonicalize to the same value. Tests: 3/3.
+- [x] **Declared namespace:** `--map <tsv>` is `term<TAB>SYMBOL`. A duplicate
+      term with a different symbol is refused; an unmapped term is reported.
+      No similarity, no stemming, no embedding.
+- [x] **Join query:** `rheo-llm join <doc> --constants <file.rs> --map <tsv>
+      [--json]` compares canonical values and cites the sentence and the line.
+      Exit 0 agree, 1 missing/unmapped/opaque/ambiguous, 2 contradiction.
+- [x] Falsifiers verified: a differing constant is reported with both
+      citations; an unmapped term and an opaque expression refuse; a
+      conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.
 
 ### Phase F — Translator (research)
 

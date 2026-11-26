@@ -30,6 +30,8 @@ mod check_ledger;
 mod cmd_help;
 #[path = "rheo-llm/fix.rs"]
 mod fix;
+#[path = "rheo-llm/join.rs"]
+mod join;
 #[path = "rheo-llm/ledger_io.rs"]
 mod ledger_io;
 #[path = "rheo-llm/library.rs"]
@@ -131,6 +133,7 @@ fn run() -> Result<ExitCode, String> {
         Some("fold") => return fold_command(&raw[1..]),
         Some("simplify") => return simplify_command(&raw[1..]),
         Some("numbers") => return numbers_command(&raw[1..]),
+        Some("join") => return join::join_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         Some("plan") => return plan_command(&raw[1..]),
         _ => {}
@@ -2108,6 +2111,7 @@ Usage:
   rheo-llm fold <file.rhl> [--predicate <pred>]
   rheo-llm simplify <file.rhl> [-p "<query>"] [--json]
   rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
+  rheo-llm join <document> --constants <file.rs> --map <file.tsv> [--json]
   rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
   rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
   rheo-llm policy-check [--policy <file>] [--manifest <file>] [--json]
@@ -2132,6 +2136,7 @@ Commands:
   fold        render the fold view
   simplify    classify .rhl rules or extract a minimal query-scoped core
   numbers     numeric contradictions in a document, and the sections that carry them
+  join        compare document quantities to Rust constants through a declared map
   serve       OpenAI-compatible chat + MCP tools/resources on a local port
 
 Plugins:

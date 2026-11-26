@@ -14,6 +14,7 @@ pub mod layout;
 pub mod ops;
 pub mod patterns;
 pub mod plugin;
+pub mod quantities;
 pub mod query;
 pub mod reader;
 pub mod review;
