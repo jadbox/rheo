@@ -29,6 +29,18 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def norm(text: str) -> str:
     text = text.lower().replace("\u2019", "'").replace("\u2018", "'")
     text = text.replace("\u201c", '"').replace("\u201d", '"')
+    # PDF extraction leaves common Latin ligatures; fold them so a gold quote
+    # written in ASCII matches the page.
+    for ligature, plain in {
+        "\ufb00": "ff",
+        "\ufb01": "fi",
+        "\ufb02": "fl",
+        "\ufb03": "ffi",
+        "\ufb04": "ffl",
+        "\ufb05": "ft",
+        "\ufb06": "st",
+    }.items():
+        text = text.replace(ligature, plain)
     text = re.sub(r"[^a-z0-9]+", " ", text)
     return " ".join(text.split())
 
