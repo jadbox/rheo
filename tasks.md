@@ -311,18 +311,23 @@ namespace.
       public function with no test is reported at `src/lib.rs:5`.
 - [x] **Declared API scope:** backticked crate names in the policy obligation
       declare its surface — “Every public function in `plugin-lp`,
-      `rheo-build`, `rheo-math`, and `rheo-serve` must have a test.” The
-      scoped run maps **3/3 predicates, 0 refused, 0 violations**, so the
-      declared surface is satisfied. An unresolvable name refuses instead of
-      silently widening the scope. Tests for the ten functions in that surface
-      (`answer`, `looks_like_optimization`, `remaining_text`, `render`,
-      `recognizes`, `source_path`, `exact`, `canonical_base`, `command`,
-      `cli_command`) plus the earlier intent tests took the unscoped count
-      from **281 to 233**; the remaining 233 are outside the declared surface.
-      The line counter was also fixed: a backslash-continued string advanced
-      the byte index over a newline without counting it, so every later
-      `#[test]` was invisible by up to 39 functions. The scanner still refuses
-      a multi-byte fallback slice instead of panicking.
+      `rheo-build`, `rheo-library`, `rheo-math`, and `rheo-serve` must have a
+      test.” The scoped run maps **3/3 predicates, 0 refused, 0 violations**,
+      so the declared surface is satisfied. An unresolvable name refuses
+      instead of silently widening the scope. Tests for the ten functions in
+      the first four crates (`answer`, `looks_like_optimization`,
+      `remaining_text`, `render`, `recognizes`, `source_path`, `exact`,
+      `canonical_base`, `command`, `cli_command`) took the unscoped count from
+      **281 to 233**. The fifth crate, `rheo-library`, added tests for
+      `is_text_path`, `forget_entry`, `forget_text`, `note_source`, and
+      `reindex` against an isolated ledger (`233 → 228`). The scanner still
+      refuses a multi-byte fallback slice instead of panicking, and a
+      cross-file call with two definitions is refused as ambiguous: the
+      `is_text_path` test must live in `entry.rs`, the defining file.
+- [x] **Line-counter fix:** a backslash-continued string advanced the byte
+      index over a newline without counting it, so every later `#[test]` was
+      invisible by up to 39 functions; guarded by
+      `a_continued_string_does_not_shift_line_numbers`.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

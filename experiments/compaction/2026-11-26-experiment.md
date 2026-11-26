@@ -595,3 +595,35 @@ values under each predicate refuse. A cupless frame refuses, and a value
 declared under two predicates refuses (`SynonymRefusal::Ambiguous`). The
 corpus, not the mechanism, is the limit: each book contributes one clean
 definition.
+
+### 24. Widening the declared surface: rheo-library
+
+The declared surface gains one crate at a time. `rheo-library` had five
+untested public functions; one isolated test closes all five:
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-lp, crates/rheo-build,
+      crates/rheo-library, crates/rheo-math, crates/rheo-serve are reachable
+      from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+| function | behaviour asserted |
+|---|---|
+| `is_text_path` | `.md`/`.markdown`/`.rhl` admitted; `.pdf` and no extension refused |
+| `forget_entry` | a folder name removes its subtree; an unrelated record survives |
+| `note_source` | provenance persists; an unknown key is a no-op |
+| `forget_text` | the mirror directory is deleted; `bad/name` is a no-op |
+| `reindex` | `full_reindex` is true and a record whose file is gone is dropped |
+
+Unscoped violation count: **233 → 228** (five functions covered; the remaining
+228 are outside the declared surface).
+
+One resolver lesson: `is_text_path` also exists in `crates/rheo-read/src/bin/`.
+The test first called it from `ops.rs`; the cross-file name had two
+definitions, so the edge was ambiguous and refused. Moving the assertions into
+`entry.rs`, the defining file, makes the edge same-file and exact. The
+conservative refusal is correct: a coincidence is not coverage.

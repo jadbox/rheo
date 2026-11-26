@@ -343,6 +343,15 @@ mod tests {
     }
 
     #[test]
+    fn is_text_path_admits_only_text_sources() {
+        assert!(is_text_path(Path::new("notes.MD")));
+        assert!(is_text_path(Path::new("book.rhl")));
+        assert!(is_text_path(Path::new("chapter.markdown")));
+        assert!(!is_text_path(Path::new("scan.pdf")));
+        assert!(!is_text_path(Path::new("no-extension")));
+    }
+
+    #[test]
     fn doc_relpath_joins_without_a_double_separator() {
         assert_eq!(doc_relpath("notes", Path::new("a.md")), "notes/a.md");
         assert_eq!(doc_relpath("notes", Path::new("")), "notes");

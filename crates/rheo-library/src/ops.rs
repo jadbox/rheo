@@ -478,4 +478,84 @@ mod tests {
         assert_eq!(pages_of("no marker"), 1);
         assert_eq!(pages_of("a\u{c}b\u{c}c"), 3);
     }
+
+    #[test]
+    fn forget_note_and_reindex_use_the_isolated_ledger() {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-library-ops-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let library = root.join("library");
+        let text = root.join("text");
+        fs::create_dir_all(&library).unwrap();
+        fs::create_dir_all(&text).unwrap();
+        // SAFETY: no other test in this binary reads these variables, and they
+        // are removed before the test ends.
+        unsafe {
+            std::env::set_var("RHEO_LIBRARY_DIR", &library);
+            std::env::set_var("RHEO_LEDGER_DIR", root.join("ledger"));
+            std::env::set_var("RHEO_TEXT_DIR", &text);
+        }
+
+        let record = |relpath: &str| LedgerRecord {
+            relpath: relpath.to_string(),
+            entry_name: relpath.to_string(),
+            abs_path: format!("/tmp/{relpath}"),
+            size: 1,
+            mtime_ns: 1,
+            source: String::new(),
+            pages: 1,
+            token_count: 1,
+            embedding: Vec::new(),
+            embedder_config: EmbedderConfig::default(),
+        };
+        let mut seeded = ledger::Ledger::default();
+        seeded
+            .records
+            .insert("shelf/a.txt".to_string(), record("shelf/a.txt"));
+        seeded
+            .records
+            .insert("note.txt".to_string(), record("note.txt"));
+        ledger::save_default(&seeded).unwrap();
+
+        // A folder name removes its subtree; an unrelated file survives.
+        assert_eq!(forget_entry("shelf").unwrap(), 1);
+        let after = ledger::load_default().unwrap();
+        assert!(!after.records.contains_key("shelf/a.txt"));
+        assert!(after.records.contains_key("note.txt"));
+
+        note_source("note.txt", "/src/note.txt").unwrap();
+        let noted = ledger::load_default().unwrap();
+        assert_eq!(noted.records["note.txt"].source, "/src/note.txt");
+        // An unknown key is a no-op, not an error.
+        note_source("missing.txt", "/src/missing.txt").unwrap();
+
+        // The text mirror of the removed entry is deleted; a path with a
+        // separator is refused as a no-op.
+        let mirror = text.join("shelf");
+        fs::create_dir_all(&mirror).unwrap();
+        fs::write(mirror.join("a.txt"), "text").unwrap();
+        forget_text("shelf").unwrap();
+        assert!(!mirror.exists());
+        forget_text("bad/name").unwrap();
+
+        // A forced reindex reports a full rebuild and drops records whose
+        // files are gone.
+        let outcome = reindex().unwrap();
+        assert!(outcome.full_reindex);
+        let rebuilt = ledger::load_default().unwrap();
+        assert!(!rebuilt.records.contains_key("shelf/a.txt"));
+
+        // SAFETY: same single-threaded ownership as the set above.
+        unsafe {
+            std::env::remove_var("RHEO_LIBRARY_DIR");
+            std::env::remove_var("RHEO_LEDGER_DIR");
+            std::env::remove_var("RHEO_TEXT_DIR");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 }
