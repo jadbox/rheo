@@ -479,6 +479,15 @@ still a definition. A cross-file call with two definitions is ambiguous and
 refused, so a test of a shared name lives in the file that defines it. The scanner counts a newline inside a backslash-continued string, so a
 later `#[test]` is never shifted out of view.
 
+**Essential signatures across prose and code.** A documentation sentence
+(`The first_word function takes a string and returns the first word`) and a
+source declaration (`fn first_word(s: &String) -> usize`) both state name,
+arity, and return kind. `signature::compare` derives both and reports a match,
+a field mismatch with two citations, or a refusal when a type is outside the
+declared kind table (`string`, `number`, `bool`). This is the smallest
+prose↔code correspondence: it reasons about the function's essential shape, not
+its body.
+
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an

@@ -1,0 +1,375 @@
+//! Essential function signatures across prose and code.
+//!
+//! A natural documentation sentence states a function's name, arity, and
+//! return kind. A source declaration states the same facts in code. The bridge
+//! is lexical and refusal-first: a type the table cannot classify refuses
+//! rather than guessing.
+//!
+//! The motivating case is the Rust book's `first_word`: the prose says it
+//! returns the first word, the early listing returns a `usize`, and the later
+//! listing returns a `&str`. That is a prose/code and edition mismatch with a
+//! citation on both sides.
+
+/// The return kind, not the exact type. A prose phrase maps to one kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReturnKind {
+    String,
+    Number,
+    Bool,
+    Unknown,
+}
+
+impl ReturnKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Number => "number",
+            Self::Bool => "bool",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signature {
+    pub name: String,
+    pub arity: usize,
+    pub ret: ReturnKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignatureRefusal {
+    NoName,
+    NoReturn,
+    UnknownType(String),
+    NoSource(String),
+}
+
+impl SignatureRefusal {
+    pub fn label(&self) -> String {
+        match self {
+            Self::NoName => "no name".to_string(),
+            Self::NoReturn => "no return phrase".to_string(),
+            Self::UnknownType(value) => format!("unknown type `{value}`"),
+            Self::NoSource(name) => format!("no source declaration for `{name}`"),
+        }
+    }
+}
+
+/// The comparison result. A mismatch cites the prose sentence and the source
+/// line; a refusal names the missing link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Match,
+    Mismatch {
+        field: &'static str,
+        doc: String,
+        source: String,
+        doc_span: String,
+        source_span: String,
+    },
+    Refusal(String),
+}
+
+/// Derive a signature from a natural documentation sentence.
+pub fn from_doc(sentence: &str) -> Result<Signature, SignatureRefusal> {
+    let name = doc_name(sentence).ok_or(SignatureRefusal::NoName)?;
+    let lower = sentence.to_lowercase();
+    let (arity, ret_phrase) = if let Some(index) = lower.find(" returns ") {
+        let head = &lower[..index];
+        let ret = &sentence[index + " returns ".len()..];
+        (arity_of(head).unwrap_or(0), ret)
+    } else if let Some(index) = lower.find(" takes ") {
+        let rest = &sentence[index + " takes ".len()..];
+        let split = rest
+            .to_lowercase()
+            .find(" and returns ")
+            .or_else(|| rest.to_lowercase().find(" and "));
+        match split {
+            Some(at) => (
+                arity_of(&rest[..at]).unwrap_or(1),
+                rest.get(at..).unwrap_or(rest),
+            ),
+            None => (arity_of(rest).unwrap_or(1), ""),
+        }
+    } else {
+        (0, "")
+    };
+    if ret_phrase.trim().is_empty() {
+        return Err(SignatureRefusal::NoReturn);
+    }
+    let ret = kind_of(ret_phrase);
+    if ret == ReturnKind::Unknown {
+        return Err(SignatureRefusal::UnknownType(
+            ret_phrase.trim().trim_end_matches('.').to_string(),
+        ));
+    }
+    Ok(Signature { name, arity, ret })
+}
+
+/// Derive a signature from a Rust source declaration. The line is 1-based.
+pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), SignatureRefusal> {
+    let needle = format!("fn {name}");
+    let at = source
+        .find(&needle)
+        .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
+    let line = source[..at].matches('\n').count() + 1;
+    let open = source[at..]
+        .find('(')
+        .map(|offset| at + offset)
+        .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
+    let mut depth = 0i32;
+    let mut close = open;
+    for (offset, ch) in source[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = open + offset;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let params = split_params(&source[open + 1..close]);
+    let arity = params.iter().filter(|param| !is_receiver(param)).count();
+    let header = &source[close + 1..];
+    let ret_text = header
+        .split('{')
+        .next()
+        .unwrap_or("")
+        .split("->")
+        .nth(1)
+        .unwrap_or("")
+        .trim();
+    let ret = if ret_text.is_empty() {
+        ReturnKind::Bool // Rust's unit return is not a value; treat as no data
+    } else {
+        kind_of_type(ret_text)
+    };
+    Ok((
+        Signature {
+            name: name.to_string(),
+            arity,
+            ret,
+        },
+        line,
+    ))
+}
+
+/// Compare a documentation sentence with a source declaration.
+pub fn compare(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
+    let doc_signature = match from_doc(doc) {
+        Ok(signature) => signature,
+        Err(reason) => return Verdict::Refusal(reason.label()),
+    };
+    let (source_signature, line) = match from_source(source, name) {
+        Ok(found) => found,
+        Err(reason) => return Verdict::Refusal(reason.label()),
+    };
+    if doc_signature.ret == ReturnKind::Unknown || source_signature.ret == ReturnKind::Unknown {
+        return Verdict::Refusal("a type is not in the kind table".to_string());
+    }
+    if doc_signature.arity != source_signature.arity {
+        return Verdict::Mismatch {
+            field: "arity",
+            doc: format!("{}", doc_signature.arity),
+            source: format!("{}", source_signature.arity),
+            doc_span: doc_span.to_string(),
+            source_span: format!("line {line}"),
+        };
+    }
+    if doc_signature.ret != source_signature.ret {
+        return Verdict::Mismatch {
+            field: "return",
+            doc: doc_signature.ret.label().to_string(),
+            source: source_signature.ret.label().to_string(),
+            doc_span: doc_span.to_string(),
+            source_span: format!("line {line}"),
+        };
+    }
+    Verdict::Match
+}
+
+fn doc_name(sentence: &str) -> Option<String> {
+    if let Some(start) = sentence.find('`')
+        && let Some(end) = sentence[start + 1..].find('`')
+    {
+        return Some(sentence[start + 1..start + 1 + end].trim().to_string());
+    }
+    let lower = sentence.to_lowercase();
+    let index = lower.find("function ")?;
+    let rest = &sentence[index + "function ".len()..];
+    let name = rest
+        .split_whitespace()
+        .next()?
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '_');
+    if name.is_empty()
+        || ["that", "which", "returns", "takes", "is", "a", "an", "the"].contains(&name)
+    {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+fn arity_of(phrase: &str) -> Option<usize> {
+    let lower = phrase.to_lowercase();
+    if lower.contains("no parameter") || lower.contains("no argument") {
+        return Some(0);
+    }
+    for (word, count) in [
+        ("two", 2),
+        ("three", 3),
+        ("four", 4),
+        ("five", 5),
+        ("one", 1),
+    ] {
+        if lower.split_whitespace().any(|token| token == word) {
+            return Some(count);
+        }
+    }
+    if let Some(digits) = lower
+        .split_whitespace()
+        .find_map(|token| token.parse::<usize>().ok())
+    {
+        return Some(digits);
+    }
+    if lower.contains("a ") || lower.contains("an ") || lower.contains("string") {
+        return Some(1);
+    }
+    None
+}
+
+fn kind_of(phrase: &str) -> ReturnKind {
+    let lower = phrase.to_lowercase();
+    if ["string", "word", "str", "text"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+    {
+        ReturnKind::String
+    } else if ["number", "integer", "index", "length", "count", "size"]
+        .iter()
+        .any(|cue| lower.contains(cue))
+    {
+        ReturnKind::Number
+    } else if lower.contains("bool") || lower.contains("true") || lower.contains("false") {
+        ReturnKind::Bool
+    } else {
+        ReturnKind::Unknown
+    }
+}
+
+fn kind_of_type(type_text: &str) -> ReturnKind {
+    let lower = type_text.to_lowercase();
+    if lower.contains("result") || lower.contains("option") {
+        return ReturnKind::Unknown;
+    }
+    if lower.contains("str") || lower.contains("string") {
+        ReturnKind::String
+    } else if [
+        "usize", "u32", "u64", "i32", "i64", "i128", "u128", "f32", "f64", "isize",
+    ]
+    .iter()
+    .any(|ty| lower.contains(ty))
+    {
+        ReturnKind::Number
+    } else if lower.contains("bool") {
+        ReturnKind::Bool
+    } else {
+        ReturnKind::Unknown
+    }
+}
+
+fn split_params(params: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut current = String::new();
+    for ch in params.chars() {
+        match ch {
+            '(' | '<' | '[' => {
+                depth += 1;
+                current.push(ch);
+            }
+            ')' | '>' | ']' => {
+                depth -= 1;
+                current.push(ch);
+            }
+            ',' if depth == 0 => {
+                out.push(current.trim().to_string());
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(current.trim().to_string());
+    }
+    out
+}
+
+fn is_receiver(param: &str) -> bool {
+    let param = param.trim();
+    param == "self" || param == "&self" || param == "&mut self"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prose_signature_is_derived() {
+        let signature = from_doc("The `add` function takes two numbers and returns a number.")
+            .expect("signature");
+        assert_eq!(signature.name, "add");
+        assert_eq!(signature.arity, 2);
+        assert_eq!(signature.ret, ReturnKind::Number);
+    }
+
+    #[test]
+    fn a_source_signature_is_derived_and_cited() {
+        let (signature, line) = from_source(
+            "\nfn first_word(s: &String) -> usize {\n    0\n}\n",
+            "first_word",
+        )
+        .expect("source");
+        assert_eq!(signature.arity, 1);
+        assert_eq!(signature.ret, ReturnKind::Number);
+        assert_eq!(line, 2);
+    }
+
+    #[test]
+    fn a_prose_code_mismatch_cites_both_sides() {
+        let verdict = compare(
+            "The `first_word` function takes a string and returns the first word.",
+            "fn first_word(s: &String) -> usize {\n    0\n}\n",
+            "first_word",
+            "rust-book:4264",
+        );
+        match verdict {
+            Verdict::Mismatch {
+                field,
+                doc_span,
+                source_span,
+                ..
+            } => {
+                assert_eq!(field, "return");
+                assert_eq!(doc_span, "rust-book:4264");
+                assert_eq!(source_span, "line 1");
+            }
+            other => panic!("expected mismatch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_unclassifiable_return_refuses() {
+        let verdict = compare(
+            "The `parse` function takes a string and returns a Result.",
+            "fn parse(s: &str) -> Result<i32, Error> {\n    todo!()\n}\n",
+            "parse",
+            "doc:1",
+        );
+        assert!(matches!(verdict, Verdict::Refusal(_)), "{verdict:?}");
+    }
+}

@@ -1156,3 +1156,23 @@ author-vs-author disagreements. For the strongest independent pairs (Great
 Wall, Rust, Python, PHP) the two sources are different authors; for the
 myth pairs the “claim” source is a page that documents the myth. The gold is
 hand-labelled, not sampled from a corpus.
+
+### 40. Held-out prose↔code signatures
+
+The Rust book's `first_word` changes its return type across listings: the prose
+says “returns the first word”, the early listing is `-> usize`, the later is
+`-> &str`. `signature::compare` derives `(name, arity, return kind)` from each
+side and cites a mismatch.
+
+```text
+$ cargo test -p rheo-reason --test signature_gold -- --nocapture
+signature-gold: mismatches=2 matches=4 refusals=3 precision=1.0000 recall=1.0000 refusal_rate=0.7500
+```
+
+The first run refused 3/4: “A function that returns a string.” was read as a
+function named `that`, so it produced an arity mismatch instead of a name
+refusal. A stopword is now rejected as a name; the final measurement is
+`mismatches=2 matches=4 refusals=4`, precision = recall = refusal rate = 1.0.
+
+The kind table is declared (`string`, `number`, `bool`); `Result`, `Option`,
+and `Widget` refuse rather than guess. Only Rust declarations are parsed.

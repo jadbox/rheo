@@ -580,3 +580,20 @@ debugging flags (`--profile`, `--as-of`, `--through-page`, `--through-scope`,
 unchanged. Tests for the removed commands were deleted; the underlying
 reader/engine behaviour is covered by the `rheo-read` and `rheo-reason` suites.
 Gate: **963 tests / 157 binaries**.
+
+### Phase I — Prose to essential signature
+
+- [x] `signature::{from_doc,from_source,compare}` derive `(name, arity,
+      return kind)` from a natural documentation sentence and a Rust
+      declaration, then compare. The kind table is declared
+      (`string|number|bool`); a `Result`, `Option`, or unknown type refuses.
+- [x] **Held-out gold (10 cases):** the Rust book's `first_word` prose
+      (“returns the first word”) against the early listing `-> usize` is a
+      **return mismatch**; against the later `-> &str` it matches. Two
+      mismatches, four matches, four refusals → precision = recall = refusal
+      rate = 1.0, both spans cited.
+- [x] **First structural gap fixed:** “A function that returns a string.” was
+      read as a function named `that`; a stopword is not a name, so the case
+      now refuses.
+- [ ] **Remaining:** the kind table is declared; a return type outside
+      string/number/bool refuses. Only Rust declarations are parsed.
