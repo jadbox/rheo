@@ -164,6 +164,76 @@ pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), Signa
     ))
 }
 
+/// What a real doc comment states: a name from the adjacent declaration, and
+/// only the fields the prose actually claims.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartialSignature {
+    pub name: String,
+    pub arity: Option<usize>,
+    pub ret: Option<ReturnKind>,
+}
+
+/// Derive the stated fields from a real documentation block. The name comes
+/// from the adjacent declaration; the prose supplies what it knows.
+pub fn from_doc_named(name: &str, text: &str) -> Result<PartialSignature, SignatureRefusal> {
+    let lower = text.to_lowercase();
+    let ret = lower.find("return").and_then(|index| {
+        let clause = &text[index..];
+        let kind = kind_of(clause);
+        (kind != ReturnKind::Unknown).then_some(kind)
+    });
+    let arity = lower
+        .find(" takes ")
+        .or_else(|| lower.find(" accepts "))
+        .and_then(|index| {
+            let rest = &text[index + 7..];
+            let head = rest.split(" and ").next().unwrap_or(rest);
+            arity_of(head)
+        });
+    if ret.is_none() && arity.is_none() {
+        return Err(SignatureRefusal::NoReturn);
+    }
+    Ok(PartialSignature {
+        name: name.to_string(),
+        arity,
+        ret,
+    })
+}
+
+/// Compare only the fields the prose states.
+pub fn compare_partial(doc: &PartialSignature, source: &str, doc_span: &str) -> Verdict {
+    let (source_signature, line) = match from_source(source, &doc.name) {
+        Ok(found) => found,
+        Err(reason) => return Verdict::Refusal(reason.label()),
+    };
+    if let Some(arity) = doc.arity
+        && arity != source_signature.arity
+    {
+        return Verdict::Mismatch {
+            field: "arity",
+            doc: format!("{arity}"),
+            source: format!("{}", source_signature.arity),
+            doc_span: doc_span.to_string(),
+            source_span: format!("line {line}"),
+        };
+    }
+    if let Some(ret) = doc.ret {
+        if source_signature.ret == ReturnKind::Unknown {
+            return Verdict::Refusal("the source type is not in the kind table".to_string());
+        }
+        if ret != source_signature.ret {
+            return Verdict::Mismatch {
+                field: "return",
+                doc: ret.label().to_string(),
+                source: source_signature.ret.label().to_string(),
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {line}"),
+            };
+        }
+    }
+    Verdict::Match
+}
+
 /// Compare a documentation sentence with a source declaration.
 pub fn compare(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
     let doc_signature = match from_doc(doc) {
@@ -252,14 +322,24 @@ fn arity_of(phrase: &str) -> Option<usize> {
 
 fn kind_of(phrase: &str) -> ReturnKind {
     let lower = phrase.to_lowercase();
+    // A tuple or pair is not one kind; refuse rather than pick a member.
+    if let (Some(open), Some(close)) = (lower.find('('), lower.rfind(')'))
+        && open < close
+        && lower[open..close].contains(',')
+    {
+        return ReturnKind::Unknown;
+    }
     if ["string", "word", "str", "text"]
         .iter()
         .any(|cue| lower.contains(cue))
     {
         ReturnKind::String
-    } else if ["number", "integer", "index", "length", "count", "size"]
-        .iter()
-        .any(|cue| lower.contains(cue))
+    } else if [
+        "number", "integer", "index", "length", "count", "size", "zero",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
+        || lower.chars().any(|ch| ch.is_ascii_digit())
     {
         ReturnKind::Number
     } else if lower.contains("bool") || lower.contains("true") || lower.contains("false") {
@@ -273,6 +353,9 @@ fn kind_of(phrase: &str) -> ReturnKind {
 
 fn kind_of_type(type_text: &str) -> ReturnKind {
     let lower = type_text.to_lowercase();
+    if lower.contains('(') && lower.contains(',') {
+        return ReturnKind::Unknown;
+    }
     if lower.contains("result") || lower.contains("option") {
         return ReturnKind::Unknown;
     }

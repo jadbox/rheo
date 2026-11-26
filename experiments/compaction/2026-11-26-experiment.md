@@ -1181,3 +1181,26 @@ a function named `that` (stopwords are now refused), and a unit return
 The kind table is declared (`string`, `number`, `bool`, `unit`); `Result`,
 `Option`, and `Widget` refuse rather than guess. Only Rust declarations are
 parsed.
+
+### 41. Automatic signatures from the repository's doc comments
+
+No hand-written doc sentences: `signature_auto` walks every `pub fn` with an
+adjacent `///` block, supplies the name from the declaration, and asks the
+prose only for the fields it states.
+
+```text
+signature-auto: pairs=391 stated=10 heldout=6 matches=3 mismatches=0
+  refusals=7 unstated=381 precision=1.0000 recall=0.3000 refusal_rate=0.9923
+```
+
+Most doc comments describe behaviour, not a return kind; 381 state nothing
+comparable and are counted as unstated. Of the 10 that state a field, 3 agree,
+0 disagree, 7 refuse (tuples, `Option`, `Result`, unit-vs-`Result`).
+
+The first real gap: two tuple returns (`(relpath, score)`, `(rewritten,
+count)`) were read as a member kind and produced false mismatches. A tuple or
+pair now refuses instead of picking a member. The fix took mismatches from 2 to
+0.
+
+The held-out split (stable hash of the name) is reported; with only 10 stated
+pairs, the split is a formality, not a meaningful generalisation measure.

@@ -1,0 +1,156 @@
+//! Automatic prose↔code signatures from the repository's own doc comments.
+//!
+//! No hand-written doc sentence: the name comes from the adjacent declaration,
+//! the prose supplies whatever return kind or arity it states, and pairs are
+//! split by a stable hash into dev and held-out halves.
+
+use rheo_reason::canonical::fnv1a64;
+use rheo_reason::signature::{Verdict, compare_partial, from_doc_named};
+use std::path::{Path, PathBuf};
+
+fn files() -> Vec<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut roots = vec![root.join("src")];
+    if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
+        for entry in entries.flatten() {
+            let src = entry.path().join("src");
+            if src.is_dir() {
+                roots.push(src);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        collect(&root, &mut out);
+    }
+    out.sort();
+    out
+}
+
+fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+struct Pair {
+    name: String,
+    source: String,
+    doc: String,
+    span: String,
+}
+
+fn pairs() -> Vec<Pair> {
+    let mut out = Vec::new();
+    for path in files() {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with("pub fn ") {
+                continue;
+            }
+            let Some(name) = trimmed
+                .strip_prefix("pub fn ")
+                .and_then(|rest| rest.split(['(', '<', ' ']).next())
+            else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let mut docs = Vec::new();
+            let mut cursor = index;
+            while cursor > 0 {
+                let previous = lines[cursor - 1].trim_start();
+                let Some(rest) = previous.strip_prefix("///") else {
+                    break;
+                };
+                docs.push(rest.trim());
+                cursor -= 1;
+            }
+            if docs.is_empty() {
+                continue;
+            }
+            docs.reverse();
+            let mut source = String::new();
+            for line in lines.iter().skip(index).take(8) {
+                source.push_str(line);
+                source.push('\n');
+                if line.contains('{') {
+                    break;
+                }
+            }
+            out.push(Pair {
+                name: name.to_string(),
+                source,
+                doc: docs.join(" "),
+                span: format!("{}:{}", path.display(), index + 1),
+            });
+        }
+    }
+    out
+}
+
+#[test]
+fn automatic_doc_comment_signatures_are_measured() {
+    let pairs = pairs();
+    assert!(pairs.len() >= 20, "only {} pairs", pairs.len());
+    let mut stated = 0usize;
+    let mut unstated = 0usize;
+    let mut matches = 0usize;
+    let mut mismatches = 0usize;
+    let mut refusals = 0usize;
+    let mut heldout = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    for pair in &pairs {
+        let is_heldout = fnv1a64(pair.name.as_bytes()).is_multiple_of(2);
+        let partial = match from_doc_named(&pair.name, &pair.doc) {
+            Ok(partial) => partial,
+            Err(_) => {
+                unstated += 1;
+                continue;
+            }
+        };
+        stated += 1;
+        if is_heldout {
+            heldout += 1;
+        }
+        match compare_partial(&partial, &pair.source, &pair.span) {
+            Verdict::Match => matches += 1,
+            Verdict::Mismatch { field, .. } => {
+                mismatches += 1;
+                failures.push(format!(
+                    "{} ({}) {}: doc {:?} vs source",
+                    pair.name, pair.span, field, pair.doc
+                ));
+            }
+            Verdict::Refusal(_) => refusals += 1,
+        }
+    }
+    let precision = matches as f64 / (matches + mismatches) as f64;
+    // Of the docs that stated a comparable field, how many did the source confirm?
+    let recall = matches as f64 / stated as f64;
+    let refusal_rate = (refusals + unstated) as f64 / pairs.len() as f64;
+    println!(
+        "signature-auto: pairs={} stated={} heldout={} matches={} mismatches={} refusals={} unstated={} precision={precision:.4} recall={recall:.4} refusal_rate={refusal_rate:.4}",
+        pairs.len(),
+        stated,
+        heldout,
+        matches,
+        mismatches,
+        refusals,
+        unstated
+    );
+    assert!(failures.is_empty(), "{failures:#?}");
+}

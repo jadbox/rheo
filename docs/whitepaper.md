@@ -485,7 +485,11 @@ source declaration (`fn first_word(s: &String) -> usize`) both state name,
 arity, and return kind. `signature::compare` derives both and reports a match,
 a field mismatch with two citations, or a refusal when a type is outside the
 declared kind table (`string`, `number`, `bool`, `unit`). A method receiver (`&self`) is not an
-argument, and `returns nothing` / `()` is the unit kind. This is the smallest
+argument, and `returns nothing` / `()` is the unit kind. A tuple or pair
+(`(relpath, score)`, `(rewritten, count)`) is not one kind and refuses. The
+same bridge runs over the repository's own doc comments: the name comes from
+the adjacent declaration, the prose supplies only the fields it states, and a
+stable hash splits the pairs. This is the smallest
 prose↔code correspondence: it reasons about the function's essential shape, not
 its body.
 
