@@ -169,20 +169,33 @@ design history.
 
 ### 11. Claim recall: the relation layer is not the lever
 
-The baseline on `experiments/extractor-gold/go-ch2.tsv` is
-`claim P=23/29 (79%), R=35/66 (53%), F1=64%`; 8/66 gold claims (12%) are
-outside `{definition, depends_on, has, requires, rule}`.
-
-Experiment: admit short active/passive relation parses as `rule` claims
-(subject ≤ 4 words, non-empty object, no light verb).
+First, seven gold rows were corrected from page 48 to page 47 (they sit before
+the page marker). The corrected baseline is:
 
 ```text
-claim  P=35/99 (35%), R=53/66 (80%), F1=49%
-claims 1,683 -> 7,732
+claim  P=25/29 (86%), R=37/66 (56%), F1=68%
 ```
 
-Recall rose, precision collapsed. **Refused.** The claim gate stays
-conservative; the next lever is a precise parser shape, not a looser gate.
+8/66 gold claims (12%) are outside `{definition, depends_on, has, requires,
+rule}`.
+
+**Conditional rule (kept).** `patterns::conditional_rule` emits one `rule` for
+`If <condition>, <consequence>` and `<main> if <condition>`:
+
+```text
+claim  P=26/31 (84%), R=38/66 (58%), F1=68%
+```
+
+**Relation-layer experiments (refused):**
+
+| Experiment | Precision | Recall | Verdict |
+|---|---|---|---|
+| passive-only promotion | 86% → 78% | 56% → 56% | refused |
+| active ≤ 4 words | 43% | 91% | refused |
+| active, one parse per sentence | 64% | 61% | refused |
+
+The claim gate stays conservative. The next lever is a precise **main-clause**
+shape (short active subjects, `there are`, `X has N`), never a looser gate.
 
 ## Defects found and polished
 

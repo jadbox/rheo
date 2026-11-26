@@ -345,6 +345,10 @@ fn rules(
     verbs: &BTreeSet<String>,
 ) -> Vec<PatternParse> {
     let mut out = Vec::new();
+    // 0. Conditional rule: `If <condition>, <consequence>` or `<main> if <condition>`.
+    if let Some(parse) = conditional_rule(sentence, page, tokens) {
+        return vec![parse];
+    }
     // 1. Modal rule: `<NP> must|should|may|can|cannot|can't|might [not] <verb/be> ...`
     if let Some(index) = tokens.iter().position(|token| {
         matches!(
@@ -467,6 +471,55 @@ fn rules(
         }
     }
     out
+}
+
+/// A conditional is one rule: condition -> consequence. A leading `if` splits
+/// at the first comma; a mid-sentence `if` splits at the token. The parse is
+/// precise enough to admit as a claim because the cue is explicit.
+fn conditional_rule(sentence: &str, page: usize, tokens: &[String]) -> Option<PatternParse> {
+    if matches!(tokens.first().map(String::as_str), Some("if" | "unless")) {
+        let (condition, consequence) = sentence.split_once(',')?;
+        let condition_tokens = tokenize(condition);
+        let consequence_tokens = tokenize(consequence);
+        let subject = phrase(condition_tokens.get(1..).unwrap_or(&[]), true);
+        let object = phrase(&consequence_tokens, false);
+        if subject.is_empty() || object.is_empty() {
+            return None;
+        }
+        return Some(PatternParse {
+            page,
+            sentence: sentence.to_string(),
+            pattern: "rule".to_string(),
+            subject,
+            verb: if tokens[0] == "unless" {
+                "unless-then".to_string()
+            } else {
+                "if-then".to_string()
+            },
+            object,
+            negative: tokens[0] == "unless",
+            roles: BTreeMap::new(),
+        });
+    }
+    let index = tokens.iter().position(|token| token == "if")?;
+    if index < 2 || index + 1 >= tokens.len() {
+        return None;
+    }
+    let subject = phrase(&tokens[..index], true);
+    let object = phrase(&tokens[index + 1..], false);
+    if subject.is_empty() || object.is_empty() {
+        return None;
+    }
+    Some(PatternParse {
+        page,
+        sentence: sentence.to_string(),
+        pattern: "rule".to_string(),
+        subject,
+        verb: "if-then".to_string(),
+        object,
+        negative: false,
+        roles: BTreeMap::new(),
+    })
 }
 
 fn push_definition(
