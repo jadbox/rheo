@@ -7,6 +7,7 @@
 
 mod api;
 mod client;
+pub mod compact;
 pub mod json;
 mod merge;
 mod mutate;
@@ -16,6 +17,11 @@ mod text;
 
 pub use api::{ApiCandidate, discover_api, discover_api_with};
 pub use client::{CodeAction, FUNCTION, METHOD, Session, Symbol, kind_name, uri_path};
+pub use compact::{
+    CodeCompactReport, DeadCodeItem, DispatchBranch, DispatchFunctionReport, FunctionRef,
+    ImplDiffKind, ImplGroup, PubReachabilityItem, ReachabilityStatus, SkeletonGroup, SuggestedFix,
+    compact_file, compact_workspace,
+};
 pub use merge::{bind_symbol, merge_patch};
 pub use profile::{GO, LanguageProfile, PYTHON, RUST, TYPESCRIPT, detect};
 use std::path::{Path, PathBuf};
@@ -154,7 +160,8 @@ pub fn detects(prompt: &str) -> bool {
 }
 
 pub fn detects_clause(clause: &str) -> bool {
-    parse_rename(clause).is_some() || parse_extract(clause).is_some()
+    parse_rename(clause).is_some()
+        || parse_extract(clause).is_some()
         || parse_list(clause).is_some()
         || parse_where(clause).is_some()
         || parse_describe(clause).is_some()
@@ -816,8 +823,8 @@ fn plan_rename(session: &mut Session, clause: RenameClause, root: &Path) -> Resu
 /// Extraction cannot move an early `return`: the statement would return from
 /// the new function, not the enclosing one, and the result does not type-check.
 fn early_return(path: &Path, start: u32, end: u32) -> Result<bool, String> {
-    let source = std::fs::read_to_string(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let source =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(source
         .lines()
         .skip((start - 1) as usize)
