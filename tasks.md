@@ -360,11 +360,17 @@ and anti-unification compresses 0 of 88 pairs.
       predicate: **5/5 positives, 5/5 unlisted refusals**, precision = recall =
       1.0, refusal rate 1.0. A **new value** refuses; the gate licenses the
       value, not a synonym of it.
+- [x] **Definition-licensed value synonyms:** `discover_value_synonym`
+      parses a real `X means Y` sentence and `Lexicon::add_constant_synonym`
+      adds `Y -> X` under a declared predicate — a **lexicon surface**, not a
+      gate row. On the real Dzogchen sentence “Tantra means continuum.”
+      (`dzogchen-introduction.txt:276`): **3/3 held-out positives, 3/3
+      unlisted refusals**, precision = recall = 1.0, refusal rate 1.0. A
+      surface already mapped to a different value refuses.
 - [ ] **Remaining research:** the relation labels (the cue table) are still
-      declared by the lexicon. Deriving the predicates/cues from the document
-      itself, extending the parser beyond category/context fields, and
-      licensing a value **synonym** through the lexicon (not the gate) are the
-      open steps.
+      declared by the lexicon; the synonym predicate is caller-declared and the
+      family is three subjects. Deriving the predicate from the document and
+      scaling the synonym family are the open steps.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 

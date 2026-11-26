@@ -490,3 +490,24 @@ structural policy: tests/gold/public-tested-policy.md ↔ .
 The result is a real violation, not a silent pass. The scanner also had to be
 fixed for a multi-byte UTF-8 fallback: it now advances by a character, not a
 byte.
+
+### 20. Definition-licensed value synonym: a lexicon surface, not a gate row
+
+The real sentence at `dzogchen-introduction.txt:276`:
+
+> “Tantra means continuum.”
+
+`discover_value_synonym("Tantra means continuum.", "is_a", "dzogchen:line276")`
+returns surface `continuum`, value `tantra`. `Lexicon::add_constant_synonym`
+adds `constant is_a "continuum" tantra`. The held-out family:
+
+```text
+value-synonym: definition="Tantra means continuum." surface=continuum value=tantra
+positives=3/3 refusals=3/3 precision=1.0000 recall=1.0000 refusal_rate=1.0000
+```
+
+Before the definition, `path is a continuum` refuses; after it, the same
+sentence maps to `is_a(path, tantra)`. Three unlisted values (`river`, `moment`,
+`vehicle`) still refuse. The synonym is a lexicon surface; the gate is not
+widened. The predicate (`is_a`) is caller-declared; deriving it from the
+document remains research.

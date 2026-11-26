@@ -397,13 +397,18 @@ to Y`, and `DefinitionalGate::from_discovered` attests the
 does not supply one: eight real Go definitions yield eight predicates and one
 gate; five real Rust definitions yield five predicates and one gate. Measured:
 8/8 and 5/5 held-out subjects, 8/8 and 5/5 unlisted refusals, precision =
-recall = 1.0. A definition licenses its value; a new value, or a synonym of
-the value, still refuses. `DefinitionalGate::from_labeled_text` derives category/context
-constants from a document plus the lexicon's relation labels. On the full
-HTML5 book it heals PDF line wraps and skips quoted/prose fields, reproducing
-exactly the committed 16 `(predicate, constant)` pairs; measured with the
-derived gate, 12/12 held-out positives and 5/5 undefined refusals. The gate is
-evidence, never a similarity vote.
+recall = 1.0. A definition licenses its value; a new value refuses. A **value
+synonym** is licensed by a separate lexicon row, not by the gate:
+`discover_value_synonym` parses `X means Y`, and
+`Lexicon::add_constant_synonym` maps `Y -> X` under a declared predicate. On
+the real sentence “Tantra means continuum.”, `continuum` becomes a surface for
+`tantra`; 3/3 held-out positives and 3/3 unlisted refusals. A surface already
+mapped to a different value refuses. `DefinitionalGate::from_labeled_text`
+derives category/context constants from a document plus the lexicon's relation
+labels. On the full HTML5 book it heals PDF line wraps and skips quoted/prose
+fields, reproducing exactly the committed 16 `(predicate, constant)` pairs;
+measured with the derived gate, 12/12 held-out positives and 5/5 undefined
+refusals. The gate is evidence, never a similarity vote.
 
 A candidate is `Hypothesized` with a basis:
 

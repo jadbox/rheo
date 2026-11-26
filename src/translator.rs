@@ -531,7 +531,101 @@ pub fn discover_definition_with_cues(
     })
 }
 
-/// Parse one declarative definition sentence./// Parse one declarative definition sentence. The cue is explicit; there is no
+/// A value synonym discovered in a document: `X means Y` licenses `Y` as a
+/// surface for the canonical value `X` under a declared predicate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredSynonym {
+    pub predicate: String,
+    pub surface: String,
+    pub value: String,
+    pub evidence: String,
+}
+
+pub fn discover_value_synonym(
+    sentence: &str,
+    predicate: &str,
+    evidence: &str,
+) -> Option<DiscoveredSynonym> {
+    let (left, right) = split_synonym(sentence)?;
+    let value = propose_constant(left)?;
+    let surface = right
+        .trim()
+        .trim_end_matches(['.', ';'])
+        .trim()
+        .to_lowercase();
+    if surface.is_empty() || !is_ident(predicate) {
+        return None;
+    }
+    Some(DiscoveredSynonym {
+        predicate: predicate.to_string(),
+        surface,
+        value,
+        evidence: evidence.to_string(),
+    })
+}
+
+fn split_synonym(sentence: &str) -> Option<(&str, &str)> {
+    for cue in [" means ", " is called ", " refers to "] {
+        if let Some((left, right)) = sentence.split_once(cue) {
+            let left = left.trim();
+            let right = right.trim();
+            if !left.is_empty() && !right.is_empty() {
+                return Some((left, right));
+            }
+        }
+    }
+    None
+}
+
+impl Lexicon {
+    /// The canonical value for an exact `(predicate, surface)` pair.
+    pub fn constant_for(&self, predicate: &str, surface: &str) -> Option<&str> {
+        let surface = normalize(surface);
+        self.constants
+            .iter()
+            .find(|constant| constant.pred == predicate && constant.surface == surface)
+            .map(|constant| constant.value.as_str())
+    }
+
+    /// Add a value synonym discovered in a document: `surface -> value` under
+    /// `predicate`. A surface already mapped to a different value refuses.
+    pub fn add_constant_synonym(
+        &mut self,
+        predicate: &str,
+        surface: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        if !is_ident(predicate) || !is_ident(value) {
+            return Err("synonym predicate and value must be identifiers".to_string());
+        }
+        let surface = normalize(surface);
+        if surface.is_empty() {
+            return Err("synonym surface is empty".to_string());
+        }
+        if let Some(existing) = self
+            .constants
+            .iter()
+            .find(|constant| constant.pred == predicate && constant.surface == surface)
+        {
+            return if existing.value == value {
+                Ok(())
+            } else {
+                Err(format!(
+                    "`{surface}` already maps to `{}` for `{predicate}`",
+                    existing.value
+                ))
+            };
+        }
+        self.constants.push(Constant {
+            pred: predicate.to_string(),
+            surface,
+            value: value.to_string(),
+        });
+        Ok(())
+    }
+}
+
+/// Parse one declarative definition sentence./// Parse one declarative definition sentence./// Parse one declarative definition sentence. The cue is explicit; there is no
 /// similarity or model. Returns `None` when the sentence has no definition cue
 /// or the value is not an identifier.
 pub fn discover_definition(
