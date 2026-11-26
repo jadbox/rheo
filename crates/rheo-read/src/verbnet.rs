@@ -113,3 +113,26 @@ fn attr_after(text: &str, pattern: &str) -> Option<String> {
     let end = rest.find('"')?;
     Some(rest[..end].to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_class_is_found_by_member_and_expands() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/verbnet-3.3/verbnet3.3");
+        if !dir.is_dir() {
+            eprintln!("skip: VerbNet not found");
+            return;
+        }
+        let verbnet = VerbNet::load(&dir).expect("verbnet");
+        assert!(verbnet.verbs > 0);
+        let classes = verbnet.classes_for("run");
+        assert!(!classes.is_empty(), "run has a class");
+        assert!(classes.iter().any(|class| !class.members.is_empty()));
+        let expanded = verbnet.expand(&["run"]);
+        assert!(!expanded.is_empty());
+        assert!(verbnet.classes_for("no-such-verb-9f3a").is_empty());
+    }
+}

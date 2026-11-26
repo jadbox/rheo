@@ -435,3 +435,38 @@ fn instantiate_template(
         Vec::new(),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::GraphReport;
+    use crate::index::IndexReport;
+
+    #[test]
+    fn an_empty_document_yields_no_suggestions() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let index = IndexReport {
+            document_hash: 0,
+            pages: 0,
+            sentences: 0,
+            entities: Vec::new(),
+            identity_candidates: Vec::new(),
+            terms: Vec::new(),
+            pronouns: Vec::new(),
+            structure: Vec::new(),
+        };
+        let graph = GraphReport {
+            document_hash: 0,
+            events: Vec::new(),
+            claims: Vec::new(),
+        };
+        assert!(queries(&index, &graph, &wordnet, "", 5).is_empty());
+    }
+}

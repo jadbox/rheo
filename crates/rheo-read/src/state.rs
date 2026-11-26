@@ -110,4 +110,21 @@ mod tests {
         assert_eq!(suppletive("work"), Some(("employed", Role::Subject)));
         assert_eq!(suppletive("kill"), Some(("dead", Role::Object)));
     }
+
+    #[test]
+    fn a_verb_projects_to_its_result_and_pre_state() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let projection = project("die", "", &wordnet).expect("die");
+        assert_eq!(projection.state, "dead");
+        assert_eq!(projection.role, Role::Subject);
+        assert_eq!(pre_state("dead", &wordnet).as_deref(), Some("alive"));
+        assert!(project("dance", "a jig", &wordnet).is_none());
+    }
 }

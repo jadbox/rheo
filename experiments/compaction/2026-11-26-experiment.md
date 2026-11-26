@@ -990,3 +990,36 @@ Unscoped violation count: **145 → 101**. `rheo-read` still has 49
 (`multidoc` projections, reader entry points, and the remaining report
 `to_json`/`format_text` families), so the declared surface is unchanged at
 twelve crates.
+
+### 36. `rheo-read` reaches zero: 101 → 52
+
+The rest of the reader is covered in its own modules, so a bare name resolves
+same-file instead of being refused as cross-file ambiguous.
+
+| module | covered |
+|---|---|
+| `query/numeric.rs` | `Fraction::{num,den}`, `Compare::holds`, `render` |
+| `structure.rs`, `scope.rs` | `DocScope::contains`, `intersect` |
+| `state.rs` | `project`, `pre_state` against WordNet |
+| `query/{measurement,suggest,clause}.rs` | `Measurement::display`, `queries`, `Unparsed::unknown`, `entity_mentions` |
+| `graph.rs`, `cues.rs` | `GraphReport::summary`; `cues::expand`, `cues::write` |
+| `wordnet.rs`, `verbnet.rs` | `antonym_of`, `is_antonym`, `states`; `VerbNet::{load,classes_for,expand}` |
+| `reader.rs` | `Reader::{read,wordnet,verbnet}`, `load_gold`, `evaluate` |
+| `plugin.rs` | `register_fallback`, `register_refine`, `resolve_fallback` |
+| `review.rs` | `roster`, `propose`, `apply`, `counts` |
+| `query/consistency.rs` | `check` on a small document |
+| `ops.rs` | `compact_prose` |
+| `query/mod.rs` | `ask`, `reply`, `reply_scoped` agree |
+| `query/multidoc.rs` | `ScopeReply::{coverage,status,outcome,reason_code,witnesses,json,certificate}`, `verify_certificate`, `Quantifier::label`, `Tier::label` |
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in ... crates/rheo-read ... are
+      reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **101 → 52**. `rheo-read` is zero and joins the
+declared surface: thirteen crates, exit 0. Only the root `src/` engine remains.

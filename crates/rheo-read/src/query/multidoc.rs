@@ -1094,7 +1094,7 @@ fn coverage_witness(document: &str, pages: usize) -> ScopeWitness {
 
 #[cfg(test)]
 mod tests {
-    use super::kind_rank;
+    use super::*;
 
     #[test]
     fn witness_kinds_rank_definition_before_evidence() {
@@ -1102,5 +1102,74 @@ mod tests {
         assert!(kind_rank("passage") < kind_rank("mention"));
         assert!(kind_rank("mention") < kind_rank("witness"));
         assert!(kind_rank("witness") < kind_rank("coverage"));
+    }
+
+    fn scope_witness(document: &str) -> ScopeWitness {
+        ScopeWitness {
+            document: document.to_string(),
+            page: 1,
+            range_end: 1,
+            sentence: "Alice is here.".to_string(),
+            proof: None,
+            tier: Tier::Observed,
+            kind: "witness",
+        }
+    }
+
+    fn scoped_reply(verdict: ScopeVerdict) -> ScopeReply {
+        ScopeReply {
+            question: "who opened the door".to_string(),
+            quantifier: Quantifier::Any,
+            scope: "a, b".to_string(),
+            members: vec![
+                ScopeMember {
+                    id: "a".to_string(),
+                    status: MemberStatus::Witness,
+                    pages: 2,
+                    witnesses: vec![scope_witness("a")],
+                    reason: None,
+                },
+                ScopeMember {
+                    id: "b".to_string(),
+                    status: MemberStatus::Unindexed,
+                    pages: 0,
+                    witnesses: Vec::new(),
+                    reason: Some("unindexed".to_string()),
+                },
+            ],
+            verdict,
+            answer_kind: Some("witness"),
+            answer_term: None,
+            assumption: None,
+        }
+    }
+
+    #[test]
+    fn a_scope_reply_projects_and_certifies_itself() {
+        let reply = scoped_reply(ScopeVerdict::Exists {
+            witnesses: vec![scope_witness("a")],
+        });
+        assert_eq!(reply.coverage(), (1, 2));
+        assert_eq!(reply.status(), "answer");
+        assert_eq!(reply.outcome(), Outcome::Answered);
+        assert_eq!(reply.reason_code(), "answered");
+        assert_eq!(reply.witnesses().len(), 1);
+        let json = reply.json();
+        assert_eq!(json["status"], "answer");
+        assert_eq!(json["coverage"]["total"], 2);
+        let certificate = reply.certificate("all");
+        verify_certificate(&certificate, None).expect("certificate verifies");
+        assert!(verify_certificate(&serde_json::json!({}), None).is_err());
+    }
+
+    #[test]
+    fn an_unknown_scope_reply_abstains() {
+        let reply = scoped_reply(ScopeVerdict::Unknown {
+            reason: "no member indexed".to_string(),
+        });
+        assert_eq!(reply.status(), "unknown");
+        assert_eq!(reply.outcome(), Outcome::Unknown);
+        assert_eq!(reply.reason_code(), "no_attested_answer");
+        assert!(reply.witnesses().is_empty());
     }
 }

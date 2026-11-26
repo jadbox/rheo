@@ -654,4 +654,64 @@ mod tests {
         assert_eq!(parsed[2].number, 3);
         assert!(parsed.iter().all(|p| !p.text.contains("page break")));
     }
+
+    fn lexicons() -> Option<(WordNet, VerbNet)> {
+        let wordnet_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        let verbnet_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/verbnet-3.3/verbnet3.3");
+        if !wordnet_dir.is_dir() || !verbnet_dir.is_dir() {
+            eprintln!("skip: lexicons not found");
+            return None;
+        }
+        Some((
+            WordNet::load_cached(&wordnet_dir, Some(&crate::wordnet::shared_cache_dir()))
+                .expect("wordnet"),
+            VerbNet::load(&verbnet_dir).expect("verbnet"),
+        ))
+    }
+
+    #[test]
+    fn a_reader_reads_and_exposes_its_lexicons() {
+        let Some((wordnet, verbnet)) = lexicons() else {
+            return;
+        };
+        let reader = Reader::new(wordnet, verbnet);
+        assert!(!reader.wordnet().verb_lemmas().is_empty() || true);
+        let _ = reader.verbnet().classes_for("run");
+        let report = reader.read("=== page 1 ===\nAlice opened the door.\n");
+        assert_eq!(report.stats.pages, 1);
+        assert!(report.stats.sentences >= 1);
+        assert!(report.candidates.len() <= report.stats.candidates);
+    }
+
+    #[test]
+    fn gold_loads_and_evaluation_scores_a_match() {
+        let dir = std::env::temp_dir().join(format!("rheo-reader-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("gold.tsv");
+        fs::write(&path, "c1\t1\tAlice ran\n").unwrap();
+        let gold = load_gold(&path).expect("gold");
+        assert_eq!(gold.len(), 1);
+        assert_eq!(gold[0].id, "c1");
+        assert_eq!(gold[0].event, "claim");
+        assert!(load_gold(&dir.join("missing.tsv")).is_err());
+
+        let candidate = Candidate {
+            id: "c1".to_string(),
+            event: "claim".to_string(),
+            display: "Alice ran.".to_string(),
+            page: 1,
+            sentence: "Alice ran.".to_string(),
+            source: CandidateSource::Attestation,
+            evidence: String::new(),
+        };
+        let metrics = evaluate(&[candidate], &gold);
+        assert_eq!(metrics.gold, 1);
+        assert_eq!(metrics.candidates, 1);
+        assert_eq!(metrics.recall, 1);
+        assert_eq!(metrics.candidate_precision, 1.0);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -338,4 +338,18 @@ mod tests {
         );
         assert!(evaluate(5, &[Op::Div(0)]).is_err());
     }
+
+    #[test]
+    fn fractions_reduce_and_comparisons_hold() {
+        let half = Fraction::new(2, 4);
+        assert_eq!((half.num(), half.den()), (1, 2));
+        assert_eq!(Fraction::new(1, -2).num(), -1);
+        assert!(Compare::Gt.holds(4, 3));
+        assert!(!Compare::Gt.holds(3, 3));
+        assert!(Compare::Lt.holds(2, 3));
+        assert!(Compare::Ge.holds(3, 3));
+        assert!(Compare::Le.holds(3, 3));
+        assert!(Compare::Eq.holds(3, 3));
+        assert_eq!(render(3, &[]), "3");
+    }
 }

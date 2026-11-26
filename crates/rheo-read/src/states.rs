@@ -234,4 +234,19 @@ mod tests {
         write(&path, "pure\tpure\timpure\tcomplementry\n");
         assert!(States::load(&path).is_err());
     }
+
+    #[test]
+    fn a_declared_surface_is_known_and_others_are_not() {
+        let states = States::default();
+        assert!(!states.declares("red"));
+        let dir = std::env::temp_dir().join(format!("rheo-states-declares-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("states.tsv");
+        write(&path, "red\tred\n");
+        let states = States::load(&path).expect("states");
+        assert!(states.declares("red"));
+        assert!(states.declares("RED"));
+        assert!(!states.declares("green"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

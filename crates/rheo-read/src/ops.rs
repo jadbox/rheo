@@ -2409,4 +2409,27 @@ mod tests {
         assert_eq!(SentenceClass::Scaffolding.label(), "scaffolding");
         assert_eq!(SentenceClass::Unparsed.label(), "unparsed");
     }
+
+    #[test]
+    fn compact_prose_classifies_every_sentence() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let text = "# Notes\nThe sprint takes 5 weeks.\nThe sprint takes 5 weeks.\n";
+        let report =
+            compact_prose(text, &wordnet, None, CompactOptions::default()).expect("compact");
+        assert!(report.total_sentences >= 1);
+        assert_eq!(
+            report.total_sentences,
+            report.essential_count
+                + report.duplicate_count
+                + report.scaffolding_count
+                + report.unparsed_count
+        );
+    }
 }

@@ -802,3 +802,24 @@ impl WordNet {
             .is_some_and(|antonyms| antonyms.contains(&b.to_lowercase()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antonyms_are_symmetric_and_states_are_declared_elsewhere() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet = WordNet::load_cached(&dir, Some(&shared_cache_dir())).expect("wordnet");
+        let antonyms = wordnet.antonym_of("open").expect("open has antonyms");
+        assert!(antonyms.iter().any(|antonym| antonym == "closed"));
+        assert!(wordnet.is_antonym("open", "closed"));
+        assert!(!wordnet.is_antonym("open", "open"));
+        assert_eq!(wordnet.states().loaded(), 0);
+    }
+}

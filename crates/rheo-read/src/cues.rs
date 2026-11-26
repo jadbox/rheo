@@ -224,4 +224,27 @@ mod tests {
         assert!(forms("pass away").contains("passed away"));
         assert!(forms("pass away").contains("passing away"));
     }
+
+    #[test]
+    fn empty_cues_expand_and_write_a_header() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let verbnet_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/verbnet-3.3/verbnet3.3");
+        let verbnet = VerbNet::load(&verbnet_dir).expect("verbnet");
+        assert!(expand(&[], &wordnet, &verbnet).is_empty());
+        let out = std::env::temp_dir().join(format!("rheo-cues-{}.tsv", std::process::id()));
+        write(&[], &out).expect("write");
+        assert_eq!(
+            fs::read_to_string(&out).expect("read"),
+            "# relation\tcue\tsource\n"
+        );
+        let _ = fs::remove_file(&out);
+    }
 }

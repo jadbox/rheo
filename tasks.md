@@ -249,15 +249,19 @@ numeric question currently take different paths.
       or conditional artifacts, not contradictions. A genuine contradictory
       source — two editions, errata, or two authors who disagree — is needed.
       Derived positives from a consistent book are not natural recall.
-- [x] **`rheo-read` sweep, part 1:** same-file tests for the reply
-      projections (`Outcome`, `Reply`, `Verdict`; 22 functions),
+- [x] **`rheo-read` sweep:** same-file tests for the reply projections
+      (`Outcome`, `Reply`, `Verdict`; 22 functions),
       `StructuralReport::{predicates,to_json,format_text}`,
-      `default_modality_map`/`load_modality_map`, `SentenceClass::label`, and
-      an index round-trip (`build`, `Roster::load`/`canonical`,
-      `IndexReport::{load,write,admitted,summary}`). Unscoped count **145 →
-      101**; `rheo-read` still has 49, so the crate is not yet in the declared
-      surface. The remaining functions are `multidoc` projections, reader
-      entry points, and the report `to_json`/`format_text` families.
+      `default_modality_map`/`load_modality_map`, `SentenceClass::label`, the
+      index round-trip (`build`, `Roster::load`/`canonical`,
+      `IndexReport::{load,write,admitted,summary}`), fractions and comparisons,
+      scope/structure/state projections, cue expansion, VerbNet classes, the
+      reader and its gold evaluation, the plugin fallback/refine hooks, the
+      review ledger, `consistency::check`, `compact_prose`, `ask`/`reply`/
+      `reply_scoped`, and the `ScopeReply` projections and certificate. Unscoped
+      count **145 → 52**; `rheo-read` reaches **0** and joins the declared
+      surface (**13 crates, exit 0**). The remaining 52 are the root `src/`
+      engine.
 - Acceptance: a document with `5 weeks + 3 dollars` answers `no: 1
   inconsistency` and names the `dimension_error`; the three existing consistency
   tests stay green.

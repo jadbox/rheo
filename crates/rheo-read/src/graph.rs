@@ -610,4 +610,17 @@ mod tests {
         );
         let _ = fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn an_empty_graph_summarizes_to_zero() {
+        let graph = GraphReport {
+            document_hash: 0,
+            events: Vec::new(),
+            claims: Vec::new(),
+        };
+        assert_eq!(
+            graph.summary(),
+            "graph: events=0 admitted=0 candidates=0 claims=0"
+        );
+    }
 }

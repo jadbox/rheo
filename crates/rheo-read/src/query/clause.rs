@@ -1178,4 +1178,19 @@ mod tests {
             .expect("a mention");
         assert_eq!(found.0, "stilgar");
     }
+
+    #[test]
+    fn unparsed_reasons_and_entity_mentions_are_stable() {
+        assert_eq!(
+            Unparsed::NoKind("death".to_string()).unknown(),
+            "no attested death event"
+        );
+        assert_eq!(
+            Unparsed::NoEntity("alice".to_string()).unknown(),
+            "no entity named `alice` in this document"
+        );
+        let aliases = vec![("alice".to_string(), vec!["alice".to_string()])];
+        let mentions = entity_mentions(&["alice".to_string(), "ran".to_string()], &aliases);
+        assert_eq!(mentions, vec![("alice".to_string(), 0)]);
+    }
 }

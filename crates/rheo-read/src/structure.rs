@@ -191,4 +191,19 @@ mod tests {
         let text = "=== page 1 ===\nJust prose.\n\n=== page 2 ===\nMore prose.\n";
         assert!(detect(text).is_empty());
     }
+
+    #[test]
+    fn a_scope_contains_its_page_range_only() {
+        let scope = DocScope {
+            level: "chapter".to_string(),
+            number: "5".to_string(),
+            title: "Methods".to_string(),
+            start: 2,
+            end: 4,
+        };
+        assert!(scope.contains(2));
+        assert!(scope.contains(4));
+        assert!(!scope.contains(1));
+        assert!(!scope.contains(5));
+    }
 }

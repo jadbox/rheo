@@ -947,3 +947,56 @@ fn clean(text: &str) -> String {
 fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wordnet() -> Option<WordNet> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return None;
+        }
+        Some(
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet"),
+        )
+    }
+
+    #[test]
+    fn roster_apply_and_counts_are_exact() {
+        let dir = std::env::temp_dir().join(format!("rheo-review-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("roster.tsv");
+        fs::write(&path, "alice\tAlice\tA. Smith\n").unwrap();
+        let map = roster(&path).expect("roster");
+        assert_eq!(map.get("alice").map(String::as_str), Some("alice"));
+        assert_eq!(map.get("a. smith").map(String::as_str), Some("alice"));
+        assert!(roster(&dir.join("missing.tsv")).is_err());
+
+        let proposal = Proposal {
+            id: "p1".to_string(),
+            relation: "opened".to_string(),
+            label: "Alice opened the door".to_string(),
+            cues: Vec::new(),
+            roles: BTreeMap::new(),
+            page: 1,
+            sentence: "Alice opened the door.".to_string(),
+            verb: "opened".to_string(),
+            voice: "active".to_string(),
+        };
+        let mut decisions = BTreeMap::new();
+        decisions.insert("p1".to_string(), true);
+        let rows = apply(&[proposal], &decisions);
+        assert_eq!(rows[0].status, "accepted");
+        assert_eq!(counts(&rows), (1, 1, 0, 0));
+
+        let Some(wordnet) = wordnet() else {
+            return;
+        };
+        assert!(propose(&[], &wordnet, &map).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

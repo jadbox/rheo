@@ -259,4 +259,16 @@ mod tests {
         let extracted = extract(&tokens("between pages 130-140 who died"));
         assert_eq!(extracted.cues, vec![Cue::Pages(130, 140)]);
     }
+
+    #[test]
+    fn intersecting_scopes_refuses_disagreement() {
+        assert!(intersect(&[]).is_err());
+        let merged = intersect(&[
+            (1, 5, "chapter 1".to_string()),
+            (3, 8, "chapter 2".to_string()),
+        ])
+        .expect("overlap");
+        assert_eq!(merged, (3, 5, "chapter 1, chapter 2".to_string()));
+        assert!(intersect(&[(1, 2, "a".to_string()), (5, 6, "b".to_string()),]).is_err());
+    }
 }

@@ -928,3 +928,48 @@ fn object_head(tokens: &[String]) -> String {
         .cloned()
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::query::reply::ConsistencyKind;
+
+    #[test]
+    fn a_small_document_is_checked_and_a_missing_one_abstains() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "whole document".to_string(),
+        };
+        let text = "=== page 1 ===\nThe door is open.\nThe door is not open.\n";
+        let reply = check(
+            "is this document logical?",
+            Some(text),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: 1 inconsistency"), "{rendered}");
+        let missing = check(
+            "is this document logical?",
+            None,
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("missing");
+        assert_eq!(missing.outcome(), crate::query::Outcome::Unknown);
+    }
+}

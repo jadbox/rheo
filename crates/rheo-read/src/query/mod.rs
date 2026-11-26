@@ -3546,4 +3546,33 @@ mod tests {
             Shape::Aggregate
         );
     }
+
+    fn entry_wordnet() -> Option<WordNet> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return None;
+        }
+        Some(
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet"),
+        )
+    }
+
+    #[test]
+    fn the_public_entry_points_agree_on_a_small_document() {
+        let Some(wordnet) = entry_wordnet() else {
+            return;
+        };
+        let text = "=== page 1 ===\nAlice opened the door.\n";
+        let index = crate::index::build(text, None);
+        let graph = crate::graph::build(text, &index, &wordnet);
+        let answered = reply("what is alice", &index, &graph, &wordnet).expect("reply");
+        assert!(answered.to_string().starts_with("unknown:"), "{answered}");
+        let scoped = reply_scoped("what is alice", &index, &graph, &wordnet, None).expect("scoped");
+        assert_eq!(answered.to_string(), scoped.to_string());
+        let asked = ask("what is alice", &index, &graph, &wordnet).expect("ask");
+        assert_eq!(asked, answered.to_string());
+        assert!(reply("who opened the door", &index, &graph, &wordnet).is_err());
+    }
 }

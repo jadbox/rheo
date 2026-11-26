@@ -185,4 +185,54 @@ mod tests {
             .is_none()
         );
     }
+
+    struct TestFallback;
+
+    impl Plugin for TestFallback {
+        fn name(&self) -> &'static str {
+            "test-fallback"
+        }
+    }
+
+    impl FallbackPlugin for TestFallback {
+        fn resolve_fallback(&self, _ctx: &FallbackContext<'_>) -> Option<FallbackOutput> {
+            None
+        }
+    }
+
+    struct TestRefine;
+
+    impl Plugin for TestRefine {
+        fn name(&self) -> &'static str {
+            "test-refine"
+        }
+    }
+
+    impl RefinePlugin for TestRefine {
+        type Answer = Reply;
+
+        fn refine_reply(&self, _question: &str, answer: &mut Reply, _document: Option<&str>) {
+            answer.notes.push("refined".to_string());
+        }
+    }
+
+    #[test]
+    fn fallback_and_refine_hooks_are_wired() {
+        let mut reg = Registry::new();
+        reg.register_fallback(Box::new(TestFallback));
+        reg.register_refine(Box::new(TestRefine));
+        assert!(reg.has("test-fallback"));
+        assert!(reg.has("test-refine"));
+        assert!(
+            reg.resolve_fallback(&FallbackContext {
+                question: "q",
+                document: None,
+                suggest: false,
+            })
+            .is_none()
+        );
+        let mut reply = Reply::unknown("q", "missing");
+        reg.refine_reply("q", &mut reply, None);
+        assert!(reply.notes.iter().any(|note| note == "refined"));
+    }
 }

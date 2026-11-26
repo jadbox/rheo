@@ -310,4 +310,16 @@ mod tests {
         assert_eq!(found.unit, "inches");
         assert_eq!(found.page, 1);
     }
+
+    #[test]
+    fn a_measurement_displays_value_and_unit() {
+        let measurement = Measurement {
+            subject: "shelf".to_string(),
+            value: "5".to_string(),
+            unit: "kg".to_string(),
+            page: 1,
+            sentence: "The shelf weighs 5 kg.".to_string(),
+        };
+        assert_eq!(measurement.display(), "5 kg");
+    }
 }
