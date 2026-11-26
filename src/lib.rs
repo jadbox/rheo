@@ -33,6 +33,7 @@ pub mod reason;
 pub mod retrieval;
 pub mod rheom;
 pub mod schema;
+pub mod simplify;
 pub mod support;
 pub mod syntax;
 pub mod table;
@@ -52,6 +53,10 @@ pub use reason::{
     Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,
     Stats, evaluate, evaluate_owned, evaluate_owned_with, evaluate_owned_with_plan, evaluate_with,
     evaluate_with_plan, strata,
+};
+pub use simplify::{
+    MinimalProgramReport, RuleClassification, RuleCounts, RuleState, SimplifyReport,
+    minimal_for_query, simplify_program,
 };
 pub use syntax::{
     Alias, Atom, ClosedDecl, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term,
