@@ -3416,6 +3416,10 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
     let mut corrections = Vec::new();
     let chars: Vec<(usize, char)> = question.char_indices().collect();
     let mut index = 0usize;
+    // The first word is the command or imperative (`describe`, `compact`,
+    // `explain`). Correcting it turns a request into a third-person statement;
+    // a typo there is better left for the user to see than silently rewritten.
+    let mut first_word = true;
     while index < chars.len() {
         let (start, ch) = chars[index];
         if !ch.is_alphabetic() {
@@ -3431,7 +3435,8 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
         let word = &question[start..stop];
         let lower = word.to_lowercase();
         let length = lower.chars().count();
-        if *word == lower
+        if !first_word
+            && *word == lower
             && length >= 5
             && !rheo_simplify::is_protected_intent_word(&lower)
             && !vocabulary.contains(&lower)
@@ -3442,6 +3447,7 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
         } else {
             out.push_str(word);
         }
+        first_word = false;
         index = end + 1;
     }
     (out, corrections)
@@ -4400,6 +4406,17 @@ Profiles:
 The answer is a cited table plus caveats. Entity rankings use the profile's
 declared salience proxy. Relation rows are admitted only by source
 attestation and carry their role bindings; absence is not evidence of absence.
+
+Compaction (one law across logic, code, and prose):
+  rheo-llm ask doc.md "summarize this file"        prose ledger-gated compaction
+  rheo-llm ask doc.md --chapter 15 "compact this"  prose, chapter-scoped
+  rheo-llm ask --root crates/foo "compact dead code"  Rust workspace audit
+  rheo-llm ask src/lib.rs "what complexity can be reduced?"  one source file
+  rheo-llm ask rules.rhl "simplify"                rule partition + condensed core
+  rheo-llm simplify rules.rhl [-p "<atom>"] [--json]
+  A code target never falls through to a book. `unparsed` prose and unwitnessed
+  rules are reported, never called dead. Prose compaction keeps the claim,
+  event, and numeric ledger unchanged; a cut without that witness is refused.
 
 A scope query folds one question over a folder, path glob, or library entry.
 The quantifier is usually already in the question; the flags force it when the

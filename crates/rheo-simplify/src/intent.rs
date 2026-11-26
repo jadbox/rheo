@@ -21,67 +21,137 @@ pub enum AskIntent {
 }
 
 /// Classify a prompt into `Compact`, `AuditLogic`, or `Query`.
+///
+/// A compaction request must *ask to compact*, not merely contain a word that
+/// happens to name an artifact (`compact disc`, `summary element`). The first
+/// content word after a polite prefix is the command; a strong phrase may
+/// override a question, but a bare noun never does.
 pub fn classify_intent(prompt: &str) -> AskIntent {
     let lower = prompt.to_lowercase();
-    if [
-        "compact",
-        "condense",
-        "condensed",
-        "condensing",
-        "distill",
-        "essential",
-        "dead code",
-        "dead prose",
-        "redundant",
-        "simplify",
-        "simplified",
-        "simply ",
-        "prune",
-        "boilerplate",
-        "reduce",
-        "reduced",
-        "complexity",
-        "abridge",
-        "abridged",
-    ]
-    .iter()
-    .any(|kw| lower.contains(kw))
-    {
+    let first = first_command_word(&lower);
+    let audit = AUDIT_CUES.iter().any(|cue| lower.contains(cue));
+    let compact = STRONG_COMPACT.iter().any(|cue| lower.contains(cue))
+        || first.is_some_and(|word| COMPACT_VERBS.contains(&word));
+    let interrogative = INTERROGATIVES
+        .iter()
+        .any(|cue| lower.starts_with(cue) && lower.as_bytes().get(cue.len()) == Some(&b' '));
+    let audit_verb = first.is_some_and(|word| AUDIT_VERBS.contains(&word));
+
+    if audit && (interrogative || audit_verb) {
+        return AskIntent::AuditLogic;
+    }
+    if first.is_some_and(|word| matches!(word, "audit" | "weed")) {
+        return AskIntent::AuditLogic;
+    }
+    if compact {
         return AskIntent::Compact;
     }
-    let interrogative = ["who ", "what ", "which ", "where ", "when ", "how "]
-        .iter()
-        .any(|q| lower.starts_with(q));
-    if !interrogative
-        && [
-            "summarize",
-            "summarized",
-            "summarizing",
-            "summarise",
-            "summarised",
-            "summary",
-            "overview",
-        ]
-        .iter()
-        .any(|kw| lower.contains(kw))
-    {
-        return AskIntent::Compact;
-    }
-    if [
-        "inconsistent",
-        "inconsistencies",
-        "contradiction",
-        "contradictions",
-        "illogical",
-        "logical",
-        "weed",
-    ]
-    .iter()
-    .any(|kw| lower.contains(kw))
-    {
+    if audit {
         return AskIntent::AuditLogic;
     }
     AskIntent::Query
+}
+
+const COMPACT_VERBS: &[&str] = &[
+    "compact",
+    "condense",
+    "condensed",
+    "condensing",
+    "distill",
+    "simplify",
+    "simplified",
+    "simply",
+    "prune",
+    "abridge",
+    "abridged",
+    "summarize",
+    "summarized",
+    "summarizing",
+    "summarise",
+    "summarised",
+    "trim",
+    "shorten",
+];
+
+/// Phrases that unambiguously ask for compaction without relying on the first
+/// word. A bare `compact` or `summary` is deliberately absent: `compact disc`
+/// and `summary element` are artifacts, not requests.
+const STRONG_COMPACT: &[&str] = &[
+    "dead code",
+    "dead prose",
+    "essential claims",
+    "essential functions",
+    "essential form",
+    "to its essence",
+    "to the essential",
+    "remove redundant",
+    "remove boilerplate",
+    "cut complexity",
+    "reduce complexity",
+    "complexity can be reduced",
+    "compact this",
+    "condense this",
+    "simplify this",
+    "summarize this",
+    "summarise this",
+    "summary of this",
+    "summary of the",
+    "condensed overview",
+    "condensed version",
+    "overview with page numbers",
+    "overview by page",
+];
+
+const AUDIT_CUES: &[&str] = &[
+    "inconsistent",
+    "inconsistencies",
+    "contradiction",
+    "contradictions",
+    "illogical",
+    "logical inconsistency",
+    "logical",
+    "weed",
+];
+
+const AUDIT_VERBS: &[&str] = &["weed", "audit", "check", "find", "scan"];
+
+const INTERROGATIVES: &[&str] = &[
+    "who", "what", "which", "where", "when", "how", "why", "does", "do", "did", "is", "are", "was",
+    "were", "can", "could", "should", "would",
+];
+
+const POLITE_PREFIXES: &[&str] = &[
+    "please ",
+    "can you ",
+    "could you ",
+    "would you ",
+    "will you ",
+    "i want you to ",
+    "i'd like you to ",
+    "help me ",
+    "let's ",
+    "lets ",
+    "go ahead and ",
+];
+
+fn first_command_word(lower: &str) -> Option<&str> {
+    let mut rest = lower.trim_start();
+    loop {
+        let mut changed = false;
+        for prefix in POLITE_PREFIXES {
+            if let Some(tail) = rest.strip_prefix(prefix) {
+                rest = tail.trim_start();
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    rest.split_whitespace()
+        .next()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
 }
 
 /// Words protected from edit-distance autocorrect so command vocabulary is
@@ -104,6 +174,13 @@ pub fn is_protected_intent_word(word: &str) -> bool {
             | "simply"
             | "abridge"
             | "abridged"
+            | "distill"
+            | "prune"
+            | "reduce"
+            | "complexity"
+            | "audit"
+            | "weed"
+            | "scan"
             | "dead"
             | "redundant"
             | "essential"
@@ -112,8 +189,6 @@ pub fn is_protected_intent_word(word: &str) -> bool {
             | "crate"
             | "module"
             | "function"
-            | "distill"
-            | "prune"
             | "boilerplate"
             | "logic"
             | "logical"
@@ -317,6 +392,35 @@ mod tests {
             AskIntent::AuditLogic
         );
         assert_eq!(classify_intent("who was possessed?"), AskIntent::Query);
+    }
+
+    #[test]
+    fn a_noun_that_names_an_artifact_is_not_a_compaction_request() {
+        for p in [
+            "what is a compact disc",
+            "describe the summary element",
+            "explain compact disc",
+            "find the summary element",
+        ] {
+            assert_eq!(classify_intent(p), AskIntent::Query, "{p}");
+        }
+        for p in [
+            "Summarize this file",
+            "Summarize",
+            "compact this prose",
+            "condense this to its essential claims",
+            "what dead code can be removed?",
+        ] {
+            assert_eq!(classify_intent(p), AskIntent::Compact, "{p}");
+        }
+        for p in [
+            "what is illogical or contradictory here?",
+            "weed out illogical problems",
+            "what logical inconsistencies or dead prose are in this document?",
+            "audit this module",
+        ] {
+            assert_eq!(classify_intent(p), AskIntent::AuditLogic, "{p}");
+        }
     }
 
     #[test]

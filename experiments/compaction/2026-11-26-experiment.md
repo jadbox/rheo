@@ -1,0 +1,142 @@
+# Compaction experiment — 2026-11-26
+
+One law, three artifacts. This note records the first end-to-end pass of the
+unified `rheo ask` compaction router against real code and real prose, the
+defects it exposed, and the polish applied.
+
+Binary: `target/debug/rheo-llm` at `9da89ef` plus the polish in this work.
+WordNet: `training/lexicons/wordnet-3.1/dict`.
+
+## Scenarios and observed results
+
+### 1. Prose compaction (book, page slice)
+
+```bash
+rheo ask corpora/text/dzogchen-introduction.txt --pages 14-15 "summarize"
+```
+
+```text
+compact: corpora/text/dzogchen-introduction.txt (pages 14-15)
+  sentences: 54 total (essential=18, duplicate=0, scaffolding=0, unparsed=36)
+  weed: 0 findings
+  invariance: claims 20->20, events 0->0, numbers 0->0 (sound)
+```
+
+The compacted text is reflowed into paragraphs; PDF hyphen wraps heal; page
+markers become clean headings. `unparsed=36` is reported, not called dead.
+
+### 2. Prose numeric weed (dimensional type error)
+
+```bash
+printf '=== page 1 ===\nPhase one takes 5 weeks + 3 dollars.\nA task is a unit of work.\n' > weed.txt
+rheo ask weed.txt "compact this prose and weed illogical parts"
+```
+
+```text
+  weed: 1 finding(s)
+    - [dimension_error] (preamble): `Phase one takes 5 weeks + 3 dollars` (weeks [Time] vs USD [Currency("USD")])
+  invariance: claims 1->1, events 0->0, numbers 1->1 (sound)
+```
+
+Exit is now `2` (contradiction) instead of `0`: a severe weed outranks a sound
+compaction, matching `rheo-llm numbers`.
+
+### 3. Code workspace
+
+```bash
+rheo ask --root crates/plugin-calc "compact dead code and simplify"
+```
+
+```text
+Code compaction (workspace): crates/plugin-calc
+  dead_code: 0 | compile_errors: 0 | pub_items: 2 (lsp=true) | functions: 9 (0 skeletons, 9 residual)
+Public item reachability:
+  - src/calculation.rs:10 `pub struct Calc` -> reachable (refs=8, 8 non-test reference(s))
+  - src/calculation.rs:22 `pub function parse` -> reachable (refs=15, 3 non-test reference(s))
+Handler-shaped dispatch functions:
+  - src/calculation.rs:parse — 4 branches, 3 handler-shaped
+  - src/calculation.rs:parse_unit_sum — 4 branches, 1 handler-shaped
+  - src/calculation.rs:normalize — 2 branches, 1 handler-shaped
+```
+
+No library fallback, no prose extraction.
+
+### 4. Code file
+
+```bash
+rheo ask crates/rheo-simplify/src/save.rs "what complexity can be reduced?"
+```
+
+```text
+Code compaction (file): crates/rheo-simplify/src/save.rs
+  dead_code: 0 | compile_errors: 0 | pub_items: 0 (lsp=false) | functions: 4 (0 skeletons, 4 residual)
+Handler-shaped dispatch functions:
+  - save.rs:offer_or_save_condensed — 6 branches, 4 handler-shaped
+```
+
+### 5. `.rhl` compaction and minimal core
+
+```bash
+rheo ask tests/gold/html5-paraphrase.rhl "compact redundant rules"
+rheo simplify tests/gold/html5-paraphrase.rhl -p "link_element(a)" --json
+```
+
+```text
+4 duplicate, 1 redundant, 3 unwitnessed, 0 load-bearing
+{"query":"link_element(a)","supports_before":10,"supports_after":3,
+ "kept_rules":1,"total_rules":8,"check":true,"irreducible":true}
+```
+
+### 6. Save flow
+
+```bash
+rheo ask weed-save.txt "compact this prose" --save-condensed
+```
+
+```text
+saved: /tmp/opencode/compaction/weed-save.condensed.txt
+```
+
+The file is written only when the 0-diff ledger invariance gate passes.
+
+### 7. False-positive guard
+
+```text
+rheo ask html5-book "describe the summary element"   -> query, not compaction
+rheo ask html5-book "explain compact disc"           -> query, not compaction
+```
+
+## Defects found and polished
+
+| Defect | Fix |
+|---|---|
+| `describe the summary element` and `explain compact disc` routed to compaction | Intent now requires a command verb after polite prefixes or a strong phrase (`dead code`, `essential claims`, `to its essence`, `summary of this`, `condensed overview`). Bare `compact` / `summary` no longer match. |
+| `what is redundant or illogical here?` produced a compacted dump instead of an audit | Audit cues (`illogical`, `inconsistent`, `contradiction`, `weed`) with an interrogative route to `AuditLogic`. Prose `AuditLogic` still defers to the reader's tested consistency handler; `Compact` on prose reports the weed and exits `2` on a severe finding. |
+| Autocorrect rewrote the first word (`describe -> describes`, `explain -> explains`) | The first word of a question is never autocorrected. |
+| Markdown headings, blockquotes, and table rows were joined into one paragraph | `format_compacted_display` preserves structural lines and code fences; only prose lines reflow. |
+| `.rhl` audit printed the condensed program | `AuditLogic` on `.rhl` prints the partition report only; `Compact` prints and offers to save the core. |
+| `rheo ask --help` did not mention compaction | Added the compaction examples and the refusal rule. |
+
+## Remaining gaps
+
+1. **One prose audit.** `is this document logical?` uses `consistency::check`;
+   `compact` uses `consistency::check + plugin_lp::prose`. A single audit that
+   returns symbolic contradictions *and* dimensional errors is the next
+   holistic step.
+2. **Code apply.** Code compaction is read-only. `--apply` for
+   compiler-attested, machine-applicable removals, gated by `cargo test` and
+   reversible with `rheo undo`, is not built.
+3. **Markdown fidelity.** Table rows split by the sentence reader are re-emitted
+   as fragments. Carrying original structural lines verbatim is a stronger
+   projection than reflowing sentence by sentence.
+4. **Claim recall.** Prose compaction is honest but thin: 53% recall / 79%
+   precision on `experiments/extractor-gold/go-ch2.tsv`. Rule and modal claim
+   shapes are the measured gap.
+5. **Cross-domain join.** A code constant and a prose quantity are still
+   different atoms. One declared namespace plus one extractor would let
+   "does the paper match the code?" cite both.
+
+## Gate
+
+`RHEO_REQUIRE_INPUTS=1 cargo test --workspace`: 877 tests / 157 binaries, 0
+failed. `cargo clippy --workspace --all-targets`: clean.

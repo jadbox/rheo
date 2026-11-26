@@ -1082,34 +1082,87 @@ fn format_compacted_display(compacted: &str) -> String {
         out.push_str(header);
         out.push('\n');
         let mut paragraph = String::new();
+        let mut in_fence = false;
         for raw in lines {
-            let line = raw.trim();
-            if line.is_empty() {
-                if !paragraph.is_empty() {
-                    out.push_str(&paragraph);
-                    out.push_str("\n\n");
-                    paragraph.clear();
+            let line = raw.trim_end();
+            let trimmed = line.trim();
+            if in_fence {
+                out.push_str(line);
+                out.push('\n');
+                if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                    in_fence = false;
                 }
                 continue;
             }
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                flush_paragraph(&mut out, &mut paragraph);
+                out.push_str(line);
+                out.push('\n');
+                in_fence = true;
+                continue;
+            }
+            if trimmed.is_empty() {
+                flush_paragraph(&mut out, &mut paragraph);
+                if !out.ends_with("\n\n") {
+                    out.push('\n');
+                }
+                continue;
+            }
+            if is_structural_line(trimmed) {
+                flush_paragraph(&mut out, &mut paragraph);
+                out.push_str(line);
+                out.push('\n');
+                continue;
+            }
+            // A PDF wraps a word across lines; heal only a lower-case continuation.
             if paragraph.ends_with('-')
-                && line.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && trimmed
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_lowercase())
             {
                 paragraph.pop();
-                paragraph.push_str(line);
+                paragraph.push_str(trimmed);
             } else {
                 if !paragraph.is_empty() {
                     paragraph.push(' ');
                 }
-                paragraph.push_str(line);
+                paragraph.push_str(trimmed);
             }
         }
-        if !paragraph.is_empty() {
-            out.push_str(&paragraph);
-            out.push('\n');
-        }
+        flush_paragraph(&mut out, &mut paragraph);
     }
     out
+}
+
+fn flush_paragraph(out: &mut String, paragraph: &mut String) {
+    if paragraph.is_empty() {
+        return;
+    }
+    out.push_str(paragraph);
+    out.push('\n');
+    paragraph.clear();
+}
+
+/// A line whose leading marker carries structure: a heading, blockquote, table
+/// row, list item, rule, page marker, or inline HTML. Joining it into a
+/// paragraph would destroy the document's form, so it stands alone.
+fn is_structural_line(line: &str) -> bool {
+    let Some(first) = line.chars().next() else {
+        return false;
+    };
+    if matches!(first, '#' | '>' | '|' | '<' | '=') {
+        return true;
+    }
+    if line.starts_with("---") || line.starts_with("***") || line.starts_with("___") {
+        return true;
+    }
+    if line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ ") {
+        return true;
+    }
+    // Ordered list: `1. `, `12) `.
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && (line[digits..].starts_with(". ") || line[digits..].starts_with(") "))
 }
 
 fn normalize_claim_term(term: &str) -> String {

@@ -1,7 +1,7 @@
 # Gold regression bank for Commander Data `rheo ask` compaction & audit routing.
 # Columns: id	target_kind	target	prompt	flags	expected_exit	expected_status	expected_intent	required_json_key	notes
 prose_compact_essential	prose_document	$PROSE_DOC	compact this prose to its essential claims	--json	0	ok	Compact	invariance.sound=true	Prose compaction keeps essential claims, flags scaffolding/duplicates, preserves unparsed
-prose_redundant_illogical	prose_document	$PROSE_WEED	what is redundant or illogical here?	--json	0	ok	Compact	weed.non_empty	Prose compaction + integrated illogicality weed catches dimensional error
+prose_weed_numeric	prose_document	$PROSE_WEED	compact this prose and weed illogical parts	--json	2	contradiction	Compact	weed.non_empty	Prose compaction integrates the dimensional weed; a severe finding exits 2
 prose_pronoun_falsifier	prose_document	$PROSE_PRONOUN	compact this prose to its essential claims	--json	0	ok	Compact	weed.empty	Unresolved expletive/pronoun subjects produce 0 false contradictions
 code_workspace_compact	code_workspace	crates/plugin-calc	compact dead code and simplify this crate	--lsp none --json	0	ok	Compact	summary.total_functions>0	CodeWorkspace routes to plugin_lsp::compact_workspace without library fallback
 code_workspace_query_refusal	code_workspace	crates/plugin-calc	who is the main character?	--json	1	refused	Query	reason	CodeWorkspace refuses non-compaction Query without prose/library fallback

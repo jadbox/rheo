@@ -49,6 +49,27 @@ fn rest_flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
         .map(|pair| pair[1].as_str())
 }
 
+fn weed_status(parsed: &Value) -> (&'static str, u8) {
+    let findings = parsed
+        .get("weed")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let severe = findings.iter().any(|finding| {
+        matches!(
+            finding.get("kind").and_then(Value::as_str),
+            Some("contradiction" | "temporal_conflict" | "dimension_error" | "overrun")
+        )
+    });
+    if severe {
+        ("contradiction", 2)
+    } else if findings.is_empty() {
+        ("ok", 0)
+    } else {
+        ("unknown", 1)
+    }
+}
+
 fn emit_routed_json(
     base_json: &str,
     status: &str,
@@ -218,15 +239,21 @@ pub fn execute(
                 )?;
             } else {
                 println!("{}", report.format_text());
-                print_condensed_block("condensed .rhl", &compacted);
-                let (saved_path, _) = offer_or_save_condensed(file, &compacted, req.rest, false)?;
-                if let Some(saved) = saved_path {
-                    println!("saved: {saved}");
+                if req.intent == AskIntent::Compact {
+                    print_condensed_block("condensed .rhl", &compacted);
+                    let (saved_path, _) =
+                        offer_or_save_condensed(file, &compacted, req.rest, false)?;
+                    if let Some(saved) = saved_path {
+                        println!("saved: {saved}");
+                    }
                 }
             }
             Ok(Some(ExitCode::SUCCESS))
         }
         TargetKind::ProseDocument => {
+            // Prose logic questions (`is this document logical?`) belong to the
+            // reader's consistency handler, which is the tested audit path.
+            // Compaction is the only intent this router owns for prose.
             if req.intent != AskIntent::Compact {
                 return Ok(None);
             }
@@ -267,6 +294,7 @@ pub fn execute(
                 .get("compacted_text")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
+            let (weed_label, weed_exit) = weed_status(&parsed);
             if req.json {
                 let (saved_path, save_options) = if sound && !compacted_text.is_empty() {
                     offer_or_save_condensed(&orig_path, compacted_text, req.rest, true)?
@@ -274,7 +302,13 @@ pub fn execute(
                     (None, Value::Null)
                 };
                 let _ = saved_path;
-                let status = if sound { "ok" } else { "refused" };
+                let status = if !sound {
+                    "refused"
+                } else if weed_exit == 2 {
+                    weed_label
+                } else {
+                    "ok"
+                };
                 let extra = if save_options.is_null() {
                     Vec::new()
                 } else {
@@ -296,7 +330,7 @@ pub fn execute(
                     }
                 }
             }
-            Ok(Some(ExitCode::from(code)))
+            Ok(Some(ExitCode::from(code.max(weed_exit))))
         }
     }
 }
