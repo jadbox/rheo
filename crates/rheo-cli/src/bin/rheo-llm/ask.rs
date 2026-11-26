@@ -69,6 +69,9 @@ struct Options {
     test: Option<String>,
     /// Write a checkable answer certificate.
     answer_cert: Option<String>,
+    /// Cross-domain join: the Rust source and the declared `term<TAB>SYMBOL` map.
+    constants: Option<String>,
+    map_path: Option<String>,
 }
 
 impl Options {
@@ -1090,6 +1093,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(code);
     }
     let mut options = parse_options(args)?;
+    if options.constants.is_some() || options.map_path.is_some() {
+        return Ok(ExitCode::from(ask_join(&options)?));
+    }
     // A directive in the prompt ("respond in json") is the same as `--json`.
     if options
         .questions
@@ -1333,6 +1339,65 @@ fn repair_prompt(args: &[String]) -> Option<String> {
         return None;
     }
     (!common.prompt.trim().is_empty()).then_some(common.prompt)
+}
+
+/// A join question compares the document to code. The explicit
+/// `--constants`/`--map` flags are the gate; without them this is a normal ask.
+fn is_join_question(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    let compares = [
+        "match",
+        "matches",
+        "agree",
+        "agrees",
+        "consistent",
+        "compare",
+        "contradict",
+        "check against",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    let code =
+        lower.contains("code") || lower.contains("constant") || lower.contains("implementation");
+    compares && code
+}
+
+/// Answer a join question through the shared join law.
+fn ask_join(options: &Options) -> Result<u8, String> {
+    let constants = options
+        .constants
+        .as_deref()
+        .ok_or_else(|| "`--constants` is required with `--map`".to_string())?;
+    let map = options
+        .map_path
+        .as_deref()
+        .ok_or_else(|| "`--map` is required with `--constants`".to_string())?;
+    if !is_join_question(options.question()) {
+        return Err(
+            "`--constants`/`--map` apply to a join question, e.g. \"does the document match the code?\""
+                .to_string(),
+        );
+    }
+    if options.document.to_lowercase().ends_with(".pdf") {
+        return Err(
+            "join needs extracted text; run `rheo-llm pdf` first or pass the .txt".to_string(),
+        );
+    }
+    let (report, _text, _source) = rheo_simplify::join::join_files(
+        std::path::Path::new(&options.document),
+        std::path::Path::new(constants),
+        std::path::Path::new(map),
+    )?;
+    if options.json {
+        let value = report.to_json(&options.document, constants, map);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+        );
+    } else {
+        print!("{}", report.format_text(&options.document, constants));
+    }
+    Ok(report.exit_code())
 }
 
 fn ask_one(options: &Options) -> Result<u8, String> {
@@ -1965,6 +2030,8 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut query_atom: Option<String> = None;
     let mut test: Option<String> = None;
     let mut answer_cert: Option<String> = None;
+    let mut constants: Option<String> = None;
+    let mut map_path: Option<String> = None;
     let mut top: Option<usize> = None;
     let rest = &common.rest;
     let mut index = 0usize;
@@ -1995,6 +2062,22 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                 cache_dir = Some(
                     rest.get(index + 1)
                         .ok_or_else(|| "`--cache-dir` requires a path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--constants" => {
+                constants = Some(
+                    rest.get(index + 1)
+                        .ok_or_else(|| "`--constants` requires a Rust source".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--map" => {
+                map_path = Some(
+                    rest.get(index + 1)
+                        .ok_or_else(|| "`--map` requires a term<TAB>SYMBOL file".to_string())?
                         .clone(),
                 );
                 index += 2;
@@ -2372,6 +2455,8 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
         query_atom,
         test,
         answer_cert,
+        constants,
+        map_path,
     })
 }
 
@@ -4428,6 +4513,8 @@ Options:
       --test support     Assert the profile answer's row support (always runs)
       --test FILE.json   Compare the answer against a golden JSON subset
       --answer-cert FILE Write a checkable answer certificate
+      --constants FILE   Rust source for a cross-domain join
+      --map FILE         `term<TAB>SYMBOL` map for a cross-domain join
       --allow-unsandboxed  Run without bwrap (explicit opt-out)
       --yes              Run an action plan without the [y/N] prompt
       --lexicon FILE     Lexicon for claims mode (.rhl input)
@@ -4473,6 +4560,8 @@ Compaction (one law across logic, code, and prose):
   rheo-llm ask --root crates/foo "compact dead code and save"  preview + save a copy
   rheo-llm ask --root crates/foo "compact dead code and overwrite"  apply + rheo undo
   rheo-llm ask src/lib.rs "what complexity can be reduced?"  one source file
+  rheo-llm ask doc.txt "does the document match the code?" \
+      --constants src/lib.rs --map map.tsv    join quantities to constants
   rheo-llm ask rules.rhl "simplify"                rule partition + condensed core
   rheo-llm simplify rules.rhl [-p "<atom>"] [--json]
   A code target never falls through to a book. `unparsed` prose and unwitnessed

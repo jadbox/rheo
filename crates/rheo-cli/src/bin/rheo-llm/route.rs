@@ -65,6 +65,8 @@ const VALUE_FLAGS: &[&str] = &[
     "--states",
     "--what-if",
     "--out",
+    "--constants",
+    "--map",
 ];
 
 /// The common repair/front-door flags. A handler that needs its own flags

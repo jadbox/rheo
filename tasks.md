@@ -285,6 +285,10 @@ namespace.
       `document`, `constants`, and `map`; canonicalized paths must stay inside
       the workspace root, and the report is the same JSON the CLI emits. The
       join law lives in `rheo_simplify::join`, shared by both surfaces.
+- [x] **Natural-language routing:** `rheo ask <doc> "does the document match
+      the code?" --constants <file.rs> --map <tsv>` detects the join question
+      and calls the same law. The flags are the gate; a non-join question with
+      the flags refuses. Tests: 6/6 in `crates/rheo-cli/tests/join.rs`.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

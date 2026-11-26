@@ -923,7 +923,7 @@ the host shell.
 | Surface | What it does |
 |---|---|
 | default `.rhl` query | answer ground queries with a proof or `Unknown` |
-| `ask` | cited questions over a document; profiles or discovery; `--what-if`; `--test proof/support`; `--answer-cert`; `compact`/`simplify` prompts route to the compaction projections instead of the library |
+| `ask` | cited questions over a document; profiles or discovery; `--what-if`; `--test proof/support`; `--answer-cert`; `compact`/`simplify` prompts route to the compaction projections; a join question with `--constants`/`--map` routes to the cross-domain join |
 | `add`/`ls`/`rm`/`ledger` | global library and BM25 index |
 | `pdf` | page-marked text extraction through poppler/Tesseract |
 | agent prompt | plan, approve, execute, verify |

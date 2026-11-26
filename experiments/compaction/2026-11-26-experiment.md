@@ -283,6 +283,16 @@ Exit 2 on the contradiction. An unmapped term, an opaque constant, or a
 conflicting map refuses. This is the first "learn from a book, check a program"
 capability: both citations are exact, and neither side guesses.
 
+The same law answers a natural question:
+
+```bash
+rheo ask doc.txt "does the document match the code?" \
+    --constants consts.rs --map map.tsv
+```
+
+The `--constants`/`--map` flags are the gate; a non-join question carrying them
+refuses instead of silently answering something else.
+
 ### 13. Translator: the paraphrase boundary
 
 `heldout_translator` (287 records, 113 held out) reports:

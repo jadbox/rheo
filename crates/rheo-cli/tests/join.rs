@@ -105,3 +105,58 @@ fn a_conflicting_map_declaration_is_refused() {
     assert!(stderr.contains("maps to both"), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn natural_language_join_routes_from_ask() {
+    let dir = fixture(
+        "ask",
+        "=== page 1 ===\nThe retry budget is three.\nThe request timeout is 30 seconds.\n",
+        "const RETRY_BUDGET: u32 = 3;\nconst TIMEOUT_SECS: u64 = 60;\n",
+        "retry budget\tRETRY_BUDGET\nrequest timeout\tTIMEOUT_SECS\n",
+    );
+    let output = Command::new(bin())
+        .args([
+            "ask",
+            dir.join("doc.txt").to_str().unwrap(),
+            "does the document match the code?",
+            "--constants",
+            dir.join("consts.rs").to_str().unwrap(),
+            "--map",
+            dir.join("map.tsv").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("ask join");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("json");
+    assert_eq!(parsed["agree"][0]["term"], "retry budget");
+    assert_eq!(parsed["contradict"][0]["term"], "request timeout");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn join_flags_on_a_non_join_question_are_refused() {
+    let dir = fixture(
+        "nonjoin",
+        "=== page 1 ===\nThe retry budget is three.\n",
+        "const RETRY_BUDGET: u32 = 3;\n",
+        "retry budget\tRETRY_BUDGET\n",
+    );
+    let output = Command::new(bin())
+        .args([
+            "ask",
+            dir.join("doc.txt").to_str().unwrap(),
+            "who wrote this?",
+            "--constants",
+            dir.join("consts.rs").to_str().unwrap(),
+            "--map",
+            dir.join("map.tsv").to_str().unwrap(),
+        ])
+        .output()
+        .expect("ask nonjoin");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_ne!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("apply to a join question"), "{stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}
