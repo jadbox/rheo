@@ -541,6 +541,50 @@ pub struct DiscoveredSynonym {
     pub evidence: String,
 }
 
+/// Why an automatic value-synonym discovery refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SynonymRefusal {
+    NoCue,
+    InvalidValue(String),
+    UnknownValue(String),
+    Ambiguous(String, Vec<String>),
+}
+
+/// Discover `X means Y` and infer the predicate from the lexicon: `X` must be a
+/// value under exactly one predicate. No value, several predicates, or no cue
+/// refuses rather than selecting.
+pub fn discover_value_synonym_auto(
+    sentence: &str,
+    lexicon: &Lexicon,
+    evidence: &str,
+) -> Result<DiscoveredSynonym, SynonymRefusal> {
+    let (left, right) = split_synonym(sentence).ok_or(SynonymRefusal::NoCue)?;
+    let value = propose_constant(left)
+        .ok_or_else(|| SynonymRefusal::InvalidValue(left.trim().to_string()))?;
+    let surface = right
+        .trim()
+        .trim_end_matches(['.', ';'])
+        .trim()
+        .to_lowercase();
+    if surface.is_empty() {
+        return Err(SynonymRefusal::InvalidValue(right.trim().to_string()));
+    }
+    let predicates = lexicon.predicates_for_value(&value);
+    match predicates.as_slice() {
+        [] => Err(SynonymRefusal::UnknownValue(value)),
+        [predicate] => Ok(DiscoveredSynonym {
+            predicate: predicate.to_string(),
+            surface,
+            value,
+            evidence: evidence.to_string(),
+        }),
+        many => Err(SynonymRefusal::Ambiguous(
+            value,
+            many.iter().map(|predicate| predicate.to_string()).collect(),
+        )),
+    }
+}
+
 pub fn discover_value_synonym(
     sentence: &str,
     predicate: &str,
@@ -578,6 +622,17 @@ fn split_synonym(sentence: &str) -> Option<(&str, &str)> {
 }
 
 impl Lexicon {
+    /// Every predicate under which `value` is already a canonical constant.
+    pub fn predicates_for_value(&self, value: &str) -> Vec<&str> {
+        let mut predicates: BTreeSet<&str> = BTreeSet::new();
+        for constant in &self.constants {
+            if constant.value == value {
+                predicates.insert(constant.pred.as_str());
+            }
+        }
+        predicates.into_iter().collect()
+    }
+
     /// The canonical value for an exact `(predicate, surface)` pair.
     pub fn constant_for(&self, predicate: &str, surface: &str) -> Option<&str> {
         let surface = normalize(surface);

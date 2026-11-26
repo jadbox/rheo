@@ -501,4 +501,17 @@ mod tests {
             "--- compacted ---\nChapter 1\n\nMore text.\n"
         );
     }
+
+    #[test]
+    fn edit_keywords_and_protected_words_are_recognized() {
+        assert!(wants_apply("compact dead code and save"));
+        assert!(wants_apply("apply this"));
+        assert!(!wants_apply("what is a summary element"));
+        assert!(wants_overwrite("compact and overwrite"));
+        assert!(wants_overwrite("in place"));
+        assert!(!wants_overwrite("save a copy"));
+        assert!(is_protected_intent_word("prose"));
+        assert!(is_protected_intent_word("simplify"));
+        assert!(!is_protected_intent_word("banana"));
+    }
 }

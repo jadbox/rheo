@@ -310,10 +310,13 @@ namespace.
       Falsifier workspace: a public helper reached by a test is tested; a
       public function with no test is reported at `src/lib.rs:5`. The policy
       run (`policy-check --structural --public-tested`) maps **3/3 predicates,
-      0 refused**, and reports **284 untested public functions** in this
+      0 refused**, and reports **281 untested public functions** in this
       repository with the policy line and each code line; the repository does
-      not satisfy the policy. The scanner also refuses a multi-byte fallback
-      slice (UTF-8 fix) instead of panicking.
+      not satisfy the policy. The first three intent functions (`wants_apply`,
+      `wants_overwrite`, `is_protected_intent_word`) now have tests, so the
+      hand gold is 11/11 tested and the count fell from 284 to 281. The
+      scanner also refuses a multi-byte fallback slice (UTF-8 fix) instead of
+      panicking.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

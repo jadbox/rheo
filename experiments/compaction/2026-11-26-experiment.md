@@ -511,3 +511,25 @@ sentence maps to `is_a(path, tantra)`. Three unlisted values (`river`, `moment`,
 `vehicle`) still refuse. The synonym is a lexicon surface; the gate is not
 widened. The predicate (`is_a`) is caller-declared; deriving it from the
 document remains research.
+
+### 21. Automatic synonym predicate and a larger family
+
+`discover_value_synonym_auto` infers the predicate from the lexicon: the
+canonical value must be a constant under exactly one predicate. On “Tantra
+means continuum.”, `is_a` is derived from `constant is_a "tantra" tantra`; no
+value, several predicates, or no cue refuses.
+
+```text
+value-synonym-auto: predicate=is_a positives=6/6 refusals=6/6
+precision=1.0000 recall=1.0000 refusal_rate=1.0000
+```
+
+The family scales from three to six subjects; six unlisted values refuse. The
+local corpora contain only one clean `X means Y` definition, so a
+multi-predicate synonym family is blocked by the corpus, not the mechanism.
+
+The public-tested policy now reports **281** untested public functions (down
+from 284): tests for `wants_apply`, `wants_overwrite`, and
+`is_protected_intent_word` make the `intent.rs` gold **11/11 tested, 0/0
+untested**. The blanket policy still fails; the remaining functions are mostly
+getters and methods, and a scoped policy is the next design decision.

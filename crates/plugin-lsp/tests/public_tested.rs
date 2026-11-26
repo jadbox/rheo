@@ -80,26 +80,25 @@ fn the_hand_checked_intent_gold_is_exact() {
         "extract_chapter_cue",
         "is_code_file_path",
         "is_code_workspace_dir",
+        "is_protected_intent_word",
         "strip_page_markers",
         "target_in_question",
+        "wants_apply",
+        "wants_overwrite",
         "wants_page_numbers",
     ]
     .into_iter()
     .map(String::from)
     .collect();
-    let expected_untested: BTreeSet<String> =
-        ["is_protected_intent_word", "wants_apply", "wants_overwrite"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+    let expected_untested: BTreeSet<String> = BTreeSet::new();
 
     assert_eq!(names(&report, true), expected_tested, "{report:?}");
     assert_eq!(names(&report, false), expected_untested, "{report:?}");
-    assert_eq!(report.tested.len(), 8);
-    assert_eq!(report.untested.len(), 3);
+    assert_eq!(report.tested.len(), 11);
+    assert_eq!(report.untested.len(), 0);
 
     println!(
-        "public-tested gold: public={} tested=8/8 untested=3/3 precision=1.0000 recall=1.0000",
+        "public-tested gold: public={} tested=11/11 untested=0/0 precision=1.0000 recall=1.0000",
         report.public.len()
     );
     print!(

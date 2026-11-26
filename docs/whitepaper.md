@@ -400,10 +400,13 @@ gate; five real Rust definitions yield five predicates and one gate. Measured:
 recall = 1.0. A definition licenses its value; a new value refuses. A **value
 synonym** is licensed by a separate lexicon row, not by the gate:
 `discover_value_synonym` parses `X means Y`, and
-`Lexicon::add_constant_synonym` maps `Y -> X` under a declared predicate. On
-the real sentence “Tantra means continuum.”, `continuum` becomes a surface for
-`tantra`; 3/3 held-out positives and 3/3 unlisted refusals. A surface already
-mapped to a different value refuses. `DefinitionalGate::from_labeled_text`
+`Lexicon::add_constant_synonym` maps `Y -> X` under a declared predicate.
+`discover_value_synonym_auto` infers that predicate from the lexicon: the
+canonical value must be a constant under exactly one predicate; no value,
+several predicates, or no cue refuses. On the real sentence “Tantra means
+continuum.”, `continuum` becomes a surface for `tantra` and `is_a` is derived
+from `constant is_a "tantra" tantra`; 6/6 held-out positives and 6/6 unlisted
+refusals. A surface already mapped to a different value refuses. `DefinitionalGate::from_labeled_text`
 derives category/context constants from a document plus the lexicon's relation
 labels. On the full HTML5 book it heals PDF line wraps and skips quoted/prose
 fields, reproducing exactly the committed 16 `(predicate, constant)` pairs;
