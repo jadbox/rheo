@@ -441,12 +441,13 @@ order, each with a falsifier and a stop condition.
 - [x] Dispatch switches bundled: `Options` holds the 15 mode/output switches
       and `run` reads `options.region_mode` and peers. No behavior change; gate
       green.
-- [ ] Data stays local by design. A handler should take only the values it uses
-      (`CertificateArgs { cert_path, text, wordnet, roster }`), not the whole
-      `Options`: one global struct would give every handler access to all locals
-      and recreate the coupling. Dispatch state is global; work state is local.
-      Next: extract `check_cert` with its own small struct, preserving its
-      returns; gate.
+- [x] First handler extracted: `check_certificate(cert_path, text, wordnet,
+      roster) -> Result<ExitCode, String>` keeps its internal `return`s and moves
+      the 76-line branch into a named function; `run` dispatches with
+      `return check_certificate(...)`. No clone: the branch diverges, so the
+      moves are legal on that path. Gate green, clippy clean.
+- [ ] Repeat for the remaining handler-shaped branches (`region`, `term`,
+      `index`, `graph`, `review`, `patterns`, `seeds`), one per gate.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit

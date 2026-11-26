@@ -55,6 +55,88 @@ struct Options {
     suggest_limit: usize,
 }
 
+fn check_certificate(
+    cert_path: String,
+    text: Option<String>,
+    wordnet: Option<String>,
+    roster: Option<String>,
+) -> Result<ExitCode, String> {
+    let text = text.ok_or_else(|| "`--check-cert` requires `--text`".to_string())?;
+    let wordnet = wordnet.ok_or_else(|| "`--check-cert` requires `--wordnet`".to_string())?;
+    let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+    let roster = match roster {
+        Some(path) => Some(index::Roster::load(Path::new(&path))?),
+        None => None,
+    };
+    let wordnet = WordNet::load(Path::new(&wordnet))?;
+    let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+    let graph = graph::build(&text, &report, &wordnet);
+    let input =
+        std::fs::read_to_string(&cert_path).map_err(|error| format!("{cert_path}: {error}"))?;
+    let certificate = rheo_reason::reader_cert::Certificate::parse(&input)?;
+    if certificate.kind != "discovery" {
+        return Err(format!(
+            "certificate kind `{}` is not a discovery certificate",
+            certificate.kind
+        ));
+    }
+    let page_pairs: Vec<(usize, String)> = rheo_read::reader::pages(&text)
+        .into_iter()
+        .map(|page| (page.number, page.text))
+        .collect();
+    certificate.verify(&text, &page_pairs)?;
+    let entities: std::collections::BTreeMap<String, String> = report
+        .admitted()
+        .map(|entity| (entity.id.clone(), entity.display.clone()))
+        .collect();
+    if certificate.entities != entities {
+        return Err("certificate entities differ from the rebuilt index".to_string());
+    }
+    let facts: std::collections::BTreeMap<
+        String,
+        (
+            String,
+            usize,
+            std::collections::BTreeMap<String, String>,
+            String,
+        ),
+    > = graph
+        .admitted()
+        .map(|event| {
+            (
+                event.id.clone(),
+                (
+                    event.kind.clone(),
+                    event.page,
+                    event.roles.clone(),
+                    event.sentence.clone(),
+                ),
+            )
+        })
+        .collect();
+    if certificate.facts.len() != facts.len() {
+        return Err("certificate fact count differs from the rebuilt graph".to_string());
+    }
+    for fact in &certificate.facts {
+        let Some(expected) = facts.get(&fact.id) else {
+            return Err(format!("fact `{}` is not in the rebuilt graph", fact.id));
+        };
+        if expected.0 != fact.kind
+            || expected.1 != fact.page
+            || expected.2 != fact.roles
+            || expected.3 != fact.quote
+        {
+            return Err(format!("fact `{}` differs from the rebuilt graph", fact.id));
+        }
+    }
+    println!(
+        "certificate: rebuilt ok ({} facts, text {:016x})",
+        certificate.facts.len(),
+        certificate.text_hash
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options { suggest_limit: 5, ..Options::default() };
@@ -420,80 +502,7 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::from(1));
     }
     if let Some(cert_path) = check_cert {
-        let text = text.ok_or_else(|| "`--check-cert` requires `--text`".to_string())?;
-        let wordnet = wordnet.ok_or_else(|| "`--check-cert` requires `--wordnet`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster = match roster {
-            Some(path) => Some(index::Roster::load(Path::new(&path))?),
-            None => None,
-        };
-        let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
-        let graph = graph::build(&text, &report, &wordnet);
-        let input =
-            std::fs::read_to_string(&cert_path).map_err(|error| format!("{cert_path}: {error}"))?;
-        let certificate = rheo_reason::reader_cert::Certificate::parse(&input)?;
-        if certificate.kind != "discovery" {
-            return Err(format!(
-                "certificate kind `{}` is not a discovery certificate",
-                certificate.kind
-            ));
-        }
-        let page_pairs: Vec<(usize, String)> = rheo_read::reader::pages(&text)
-            .into_iter()
-            .map(|page| (page.number, page.text))
-            .collect();
-        certificate.verify(&text, &page_pairs)?;
-        let entities: std::collections::BTreeMap<String, String> = report
-            .admitted()
-            .map(|entity| (entity.id.clone(), entity.display.clone()))
-            .collect();
-        if certificate.entities != entities {
-            return Err("certificate entities differ from the rebuilt index".to_string());
-        }
-        let facts: std::collections::BTreeMap<
-            String,
-            (
-                String,
-                usize,
-                std::collections::BTreeMap<String, String>,
-                String,
-            ),
-        > = graph
-            .admitted()
-            .map(|event| {
-                (
-                    event.id.clone(),
-                    (
-                        event.kind.clone(),
-                        event.page,
-                        event.roles.clone(),
-                        event.sentence.clone(),
-                    ),
-                )
-            })
-            .collect();
-        if certificate.facts.len() != facts.len() {
-            return Err("certificate fact count differs from the rebuilt graph".to_string());
-        }
-        for fact in &certificate.facts {
-            let Some(expected) = facts.get(&fact.id) else {
-                return Err(format!("fact `{}` is not in the rebuilt graph", fact.id));
-            };
-            if expected.0 != fact.kind
-                || expected.1 != fact.page
-                || expected.2 != fact.roles
-                || expected.3 != fact.quote
-            {
-                return Err(format!("fact `{}` differs from the rebuilt graph", fact.id));
-            }
-        }
-        println!(
-            "certificate: rebuilt ok ({} facts, text {:016x})",
-            certificate.facts.len(),
-            certificate.text_hash
-        );
-        return Ok(ExitCode::SUCCESS);
+        return check_certificate(cert_path, text, wordnet, roster);
     }
     if options.index_mode {
         let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
