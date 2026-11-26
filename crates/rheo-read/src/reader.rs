@@ -397,29 +397,61 @@ pub struct Page {
     pub text: String,
 }
 
+fn is_markdown_page_break(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.eq_ignore_ascii_case("<!-- page break -->")
+        || trimmed.eq_ignore_ascii_case("<!--page break-->")
+}
+
+fn split_markdown_page_breaks(text: &str) -> Vec<&str> {
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let line_no_nl = line
+            .strip_suffix('\n')
+            .unwrap_or(line)
+            .trim_end_matches('\r');
+        if is_markdown_page_break(line_no_nl) {
+            chunks.push(&text[start..offset]);
+            start = offset + line.len();
+        }
+        offset += line.len();
+    }
+    if start <= text.len() {
+        chunks.push(&text[start..]);
+    }
+    chunks
+}
+
 pub fn pages(text: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut next = 1usize;
-    for chunk in text.split('\u{c}') {
-        let chunk = chunk.trim_start_matches('\n');
-        let (number, body) = match chunk.strip_prefix("=== page ") {
-            Some(rest) => match rest.find(" ===") {
-                Some(end) => {
-                    let number = rest[..end].trim().parse().unwrap_or(next);
-                    (number, &rest[end + 4..])
-                }
+    for ff_chunk in text.split('\u{c}') {
+        for chunk in split_markdown_page_breaks(ff_chunk) {
+            let chunk = chunk.trim_start_matches('\n');
+            let (number, body) = match chunk.strip_prefix("=== page ") {
+                Some(rest) => match rest.find(" ===") {
+                    Some(end) => {
+                        let number = rest[..end].trim().parse().unwrap_or(next);
+                        (number, &rest[end + 4..])
+                    }
+                    None => (next, chunk),
+                },
                 None => (next, chunk),
-            },
-            None => (next, chunk),
-        };
-        let body = body
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("file:///"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !body.trim().is_empty() {
-            pages.push(Page { number, text: body });
-            next = number + 1;
+            };
+            let body = body
+                .lines()
+                .filter(|line| {
+                    let trimmed = line.trim();
+                    !trimmed.starts_with("file:///") && !is_markdown_page_break(trimmed)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !body.trim().is_empty() {
+                pages.push(Page { number, text: body });
+                next = number + 1;
+            }
         }
     }
     pages
@@ -598,5 +630,16 @@ mod tests {
             tokenize("Clifford-group, e21!"),
             vec!["clifford", "group", "e21"]
         );
+    }
+
+    #[test]
+    fn markdown_page_breaks_split_and_strip_comments() {
+        let doc = "Title page.\n<!-- page break -->\nChapter 1.\n<!-- page break -->\nChapter 2.\n";
+        let parsed = pages(doc);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].number, 1);
+        assert_eq!(parsed[1].number, 2);
+        assert_eq!(parsed[2].number, 3);
+        assert!(parsed.iter().all(|p| !p.text.contains("page break")));
     }
 }

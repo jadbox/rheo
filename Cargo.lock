@@ -548,6 +548,7 @@ dependencies = [
  "rheo-reason",
  "rheo-repair",
  "rheo-serve",
+ "rheo-simplify",
  "serde_json",
 ]
 
@@ -631,6 +632,16 @@ dependencies = [
  "rheo-build",
  "rheo-host",
  "rheo-library",
+ "rheo-reason",
+ "serde_json",
+]
+
+[[package]]
+name = "rheo-simplify"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
+ "plugin-lsp",
  "rheo-reason",
  "serde_json",
 ]

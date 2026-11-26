@@ -783,7 +783,11 @@ impl Session {
 
     /// Refactor actions at a range. There is no diagnostic, so the context
     /// carries an empty list; `only` narrows to `refactor`.
-    pub fn refactor_actions(&mut self, path: &Path, range: Range) -> Result<Vec<CodeAction>, String> {
+    pub fn refactor_actions(
+        &mut self,
+        path: &Path,
+        range: Range,
+    ) -> Result<Vec<CodeAction>, String> {
         self.open_document(path)?;
         let uri = file_uri(path)?;
         let result = self.request(
@@ -1689,7 +1693,10 @@ mod tests {
                     && action.title.eq_ignore_ascii_case("Extract into function")
             }),
             "expected extract-function among {:?}",
-            actions.iter().map(|action| &action.title).collect::<Vec<_>>()
+            actions
+                .iter()
+                .map(|action| &action.title)
+                .collect::<Vec<_>>()
         );
     }
 

@@ -72,7 +72,10 @@ fn contrary_antonyms_are_a_state_change_not_a_contradiction() {
     let states = "open\topen\tclosed\tcontrary\n";
     let logical =
         reply_with_states(STATE_CHANGE, "is this document logical?", states).expect("logical");
-    assert!(logical.contains("yes: no explicit contradiction"), "{logical}");
+    assert!(
+        logical.contains("yes: no explicit contradiction"),
+        "{logical}"
+    );
 }
 
 #[test]
@@ -84,7 +87,10 @@ fn canonical_synonyms_collapse_to_one_claim() {
     let states = "pristine\tpure\t\t\nunstained\tpure\t\t\n";
     let text = "The ground is pure.\nThe ground is pristine.\nThe ground is unstained.\n";
     let logical = reply_with_states(text, "is this document logical?", states).expect("logical");
-    assert!(logical.contains("yes: no explicit contradiction in 1"), "{logical}");
+    assert!(
+        logical.contains("yes: no explicit contradiction in 1"),
+        "{logical}"
+    );
 }
 
 fn reply_with_roster(text: &str, question: &str, roster_tsv: &str) -> Result<String, String> {
@@ -351,4 +357,22 @@ fn a_passive_projects_the_result_onto_the_patient() {
     assert!(text.contains("no: 1 inconsistency"), "{text}");
     assert!(text.contains("ends alive"), "{text}");
     assert!(text.contains("requires alive"), "{text}");
+}
+
+#[test]
+fn unresolved_pronoun_subjects_are_not_contradictions() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let doc = "=== page 1 ===\nIt is necessary.\nThis is valid.\n\x0c=== page 2 ===\nIt is not necessary.\nThis is not valid.\n";
+    let text = reply(doc, "what logical inconsistencies are in this document?").expect("pronouns");
+    assert!(
+        !text.contains("inconsistency(ies)") && !text.contains("contradicts"),
+        "expected no contradiction on unresolved pronouns, got: {text}"
+    );
+    assert!(
+        text.contains("unknown: no formalizable claims"),
+        "expected abstention on unresolved pronouns, got: {text}"
+    );
 }

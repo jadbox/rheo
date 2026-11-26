@@ -49,7 +49,6 @@ struct Options {
     patterns_mode: bool,
     rename_mode: bool,
     compact_mode: bool,
-    emit_mode: bool,
     modality_mode: bool,
     policy_mode: bool,
     json_mode: bool,
@@ -437,7 +436,6 @@ enum Command {
         pages: Option<(usize, usize)>,
         wordnet: Option<String>,
         roster: Option<String>,
-        emit: bool,
         json: bool,
     },
     ModalityCheck {
@@ -585,7 +583,6 @@ impl Raw {
                 pages: self.pages.take(),
                 wordnet: self.wordnet.take(),
                 roster: self.roster.take(),
-                emit: self.options.emit_mode,
                 json: self.options.json_mode,
             });
         }
@@ -971,10 +968,6 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             }
             "--compact" => {
                 options.compact_mode = true;
-                index += 1;
-            }
-            "--emit" => {
-                options.emit_mode = true;
                 index += 1;
             }
             "--substitute" => {
@@ -1751,7 +1744,6 @@ fn run_compact(
     pages: Option<(usize, usize)>,
     wordnet: Option<String>,
     roster: Option<String>,
-    emit: bool,
     json: bool,
 ) -> Result<ExitCode, String> {
     let text =
@@ -1767,11 +1759,7 @@ fn run_compact(
         &text,
         &wordnet,
         roster.as_ref(),
-        ops::CompactOptions {
-            chapter,
-            pages,
-            emit,
-        },
+        ops::CompactOptions { chapter, pages },
     )?;
     if json {
         println!(
@@ -1954,9 +1942,8 @@ fn run() -> Result<ExitCode, String> {
             pages,
             wordnet,
             roster,
-            emit,
             json,
-        } => run_compact(text, chapter, pages, wordnet, roster, emit, json),
+        } => run_compact(text, chapter, pages, wordnet, roster, json),
         Command::ModalityCheck {
             spec,
             map,
@@ -2489,7 +2476,7 @@ fn print_help() {
          --wordnet <dir> --out <dir> [--decisions <tsv>] [--verbs <file>] \
          [--scenes <scenes.tsv>]\n\
          or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
-         [--emit] [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
+         [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
 }

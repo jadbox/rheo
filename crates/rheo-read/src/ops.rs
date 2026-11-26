@@ -947,7 +947,6 @@ pub struct InvarianceCheck {
 pub struct CompactOptions {
     pub chapter: Option<usize>,
     pub pages: Option<(usize, usize)>,
-    pub emit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1060,13 +1059,57 @@ impl CompactReport {
         }
         if let Some(compacted) = &self.compacted_text {
             out.push_str("\n--- compacted ---\n");
-            out.push_str(compacted);
-            if !compacted.ends_with('\n') {
-                out.push('\n');
-            }
+            out.push_str(&format_compacted_display(compacted));
         }
         out
     }
+}
+
+fn format_compacted_display(compacted: &str) -> String {
+    let mut out = String::new();
+    for page_chunk in compacted.split('\u{c}') {
+        let mut lines = page_chunk.lines();
+        let Some(header) = lines.next() else {
+            continue;
+        };
+        let header = header.trim();
+        if header.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(header);
+        out.push('\n');
+        let mut paragraph = String::new();
+        for raw in lines {
+            let line = raw.trim();
+            if line.is_empty() {
+                if !paragraph.is_empty() {
+                    out.push_str(&paragraph);
+                    out.push_str("\n\n");
+                    paragraph.clear();
+                }
+                continue;
+            }
+            if paragraph.ends_with('-')
+                && line.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+            {
+                paragraph.pop();
+                paragraph.push_str(line);
+            } else {
+                if !paragraph.is_empty() {
+                    paragraph.push(' ');
+                }
+                paragraph.push_str(line);
+            }
+        }
+        if !paragraph.is_empty() {
+            out.push_str(&paragraph);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn normalize_claim_term(term: &str) -> String {
@@ -1584,79 +1627,60 @@ pub fn compact_prose(
         }
     }
 
-    let (invariance, compacted_text) = if opts.emit {
-        let build_emitted = |sents: &[CompactSentence]| {
-            let mut by_page: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
-            for s in sents {
-                if matches!(s.class, SentenceClass::Essential | SentenceClass::Unparsed) {
-                    by_page.entry(s.page).or_default().push(&s.sentence);
-                }
-            }
-            let mut emitted = String::new();
-            for (page_num, lines) in by_page {
-                if !emitted.is_empty() {
-                    emitted.push('\u{c}');
-                }
-                emitted.push_str(&format!("=== page {page_num} ===\n{}\n", lines.join("\n")));
-            }
-            emitted
-        };
-        let mut emitted = build_emitted(&sentences);
-        let mut inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
-        if !inv.sound && !inv.event_diff.is_empty() {
-            // Retain pruned sentences that supply entity mentions needed to keep
-            // attested event roles admitted in the rebuilt index.
-            let role_terms: BTreeSet<String> = slice_graph
-                .admitted()
-                .flat_map(|e| e.roles.values().map(|v| index::normalize(v)))
-                .filter(|t| !t.is_empty())
-                .collect();
-            let mut changed = false;
-            for s in &mut sentences {
-                if matches!(
-                    s.class,
-                    SentenceClass::Scaffolding | SentenceClass::Duplicate
-                ) && role_terms
-                    .iter()
-                    .any(|term| contains_word_ci(&s.sentence, term))
-                {
-                    match s.class {
-                        SentenceClass::Scaffolding => scaffolding_count -= 1,
-                        SentenceClass::Duplicate => duplicate_count -= 1,
-                        _ => {}
-                    }
-                    s.class = SentenceClass::Unparsed;
-                    s.first_page = None;
-                    s.reason = "kept to preserve entity admission".to_string();
-                    unparsed_count += 1;
-                    changed = true;
-                }
-            }
-            if changed {
-                emitted = build_emitted(&sentences);
-                inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+    let build_emitted = |sents: &[CompactSentence]| {
+        let mut by_page: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+        for s in sents {
+            if matches!(s.class, SentenceClass::Essential | SentenceClass::Unparsed) {
+                by_page.entry(s.page).or_default().push(&s.sentence);
             }
         }
-        let text_out = if inv.sound { Some(emitted) } else { None };
-        (inv, text_out)
-    } else {
-        (
-            InvarianceCheck {
-                checked: false,
-                claims_before: admitted_claim_keys(&slice_graph).len(),
-                claims_after: 0,
-                claim_diff: Vec::new(),
-                events_before: admitted_event_keys(&slice_graph).len(),
-                events_after: 0,
-                event_diff: Vec::new(),
-                numbers_before: numeric_claim_keys(&lp_audit).len(),
-                numbers_after: 0,
-                number_diff: Vec::new(),
-                sound: true,
-            },
-            None,
-        )
+        let mut emitted = String::new();
+        for (page_num, lines) in by_page {
+            if !emitted.is_empty() {
+                emitted.push('\u{c}');
+            }
+            emitted.push_str(&format!("=== page {page_num} ===\n{}\n", lines.join("\n")));
+        }
+        emitted
     };
+    let mut emitted = build_emitted(&sentences);
+    let mut inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+    if !inv.sound && !inv.event_diff.is_empty() {
+        // Retain pruned sentences that supply entity mentions needed to keep
+        // attested event roles admitted in the rebuilt index.
+        let role_terms: BTreeSet<String> = slice_graph
+            .admitted()
+            .flat_map(|e| e.roles.values().map(|v| index::normalize(v)))
+            .filter(|t| !t.is_empty())
+            .collect();
+        let mut changed = false;
+        for s in &mut sentences {
+            if matches!(
+                s.class,
+                SentenceClass::Scaffolding | SentenceClass::Duplicate
+            ) && role_terms
+                .iter()
+                .any(|term| contains_word_ci(&s.sentence, term))
+            {
+                match s.class {
+                    SentenceClass::Scaffolding => scaffolding_count -= 1,
+                    SentenceClass::Duplicate => duplicate_count -= 1,
+                    _ => {}
+                }
+                s.class = SentenceClass::Unparsed;
+                s.first_page = None;
+                s.reason = "kept to preserve entity admission".to_string();
+                unparsed_count += 1;
+                changed = true;
+            }
+        }
+        if changed {
+            emitted = build_emitted(&sentences);
+            inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+        }
+    }
+    let compacted_text = if inv.sound { Some(emitted) } else { None };
+    let invariance = inv;
 
     Ok(CompactReport {
         scope_label,

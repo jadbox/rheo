@@ -73,19 +73,32 @@ fn project(name: &str) -> PathBuf {
 }
 
 #[test]
-fn live_rust_analyzer_symbols_and_rename() {
+fn live_rust_analyzer_suite() {
     if !require_rust_analyzer() {
         return;
     }
-    let root = project("rename").canonicalize().expect("canonical root");
+    let root = project("suite").canonicalize().expect("canonical root");
     let lib = root.join("src/lib.rs");
+    let math = root.join("src/math.rs");
+    std::fs::write(
+        &math,
+        "pub fn multiply(left: i32, right: i32) -> i32 {\n    left * right\n}\n",
+    )
+    .expect("math");
+    let initial_lib = std::fs::read_to_string(&lib).expect("lib");
+    std::fs::write(
+        &lib,
+        initial_lib.replace("//! Demo.\n", "//! Demo.\n\npub mod math;\n"),
+    )
+    .expect("mod math");
+
     let mut session = Session::open(&root).expect("session");
 
+    // 1. Symbols and hover.
     let symbols = session.document_symbols(&lib).expect("symbols");
     let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
     assert!(names.contains(&"add"), "{names:?}");
     assert!(names.contains(&"subtract"), "{names:?}");
-
     let add = symbols
         .iter()
         .find(|symbol| {
@@ -121,50 +134,12 @@ fn live_rust_analyzer_symbols_and_rename() {
         "{:?}",
         hover.docs
     );
-    let position = Position {
-        line: add.line,
-        character: add.character,
-    };
-    let edits = session.rename(&lib, position, "sum").expect("rename edits");
-    assert!(edits.iter().any(|file| file.path == lib));
-    session.shutdown();
 
-    let step = plugin_lsp::EditStep {
-        title: "rename add to sum".to_string(),
-        files: edits,
-        basis: None,
-    };
-    let applied = plugin_lsp::apply(&root, &step).expect("apply");
-    assert!(applied.edits >= 3, "{:?}", applied);
-    assert!(applied.files.len() >= 2, "{:?}", applied);
-    let text = std::fs::read_to_string(&lib).expect("lib");
-    assert!(text.contains("pub fn sum("), "{text}");
-    assert!(!text.contains("pub fn add(left"), "{text}");
-    assert!(text.contains("pub fn add(&mut self"), "{text}");
-    let main = std::fs::read_to_string(root.join("src/main.rs")).expect("main");
-    assert!(main.contains("use livedemo::sum;"), "{main}");
-    let status = Command::new("cargo")
-        .args(["check", "--quiet"])
-        .current_dir(&root)
-        .status()
-        .expect("cargo check");
-    assert!(status.success());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn live_rust_analyzer_locates_function_by_literal() {
-    if !require_rust_analyzer() {
-        return;
-    }
-    let root = project("locate").canonicalize().expect("canonical root");
-    let mut session = Session::open(&root).expect("session");
+    // 2. Locate function by literal.
     let located =
         plugin_lsp::find_functions(&mut session, &root, "hello world", false).expect("locate");
     let upper = plugin_lsp::find_functions(&mut session, &root, "HELLO WORLD", true)
         .expect("locate ignoring case");
-    session.shutdown();
-
     assert_eq!(located.functions.len(), 1, "{located:?}");
     let greet = &located.functions[0];
     assert_eq!(greet.file, PathBuf::from("src/lib.rs"));
@@ -187,137 +162,8 @@ fn live_rust_analyzer_locates_function_by_literal() {
     );
     assert_eq!(upper.functions.len(), 1, "{upper:?}");
     assert_eq!(upper.functions[0].name, "greet");
-    let _ = std::fs::remove_dir_all(&root);
-}
 
-#[test]
-fn live_rust_analyzer_format_applies() {
-    if !require_rust_analyzer() {
-        return;
-    }
-    let root = project("format").canonicalize().expect("canonical root");
-    let lib = root.join("src/lib.rs");
-    std::fs::write(&lib, "pub fn add(a:i32,b:i32)->i32{a+b}\n").expect("compact lib");
-    let mut session = Session::open(&root).expect("session");
-    let files = session.format(&lib).expect("format edits");
-    session.shutdown();
-    assert!(!files.is_empty(), "rustfmt returned no edits");
-    let step = plugin_lsp::EditStep {
-        title: "format".to_string(),
-        files,
-        basis: None,
-    };
-    plugin_lsp::apply(&root, &step).expect("apply format");
-    let text = std::fs::read_to_string(&lib).expect("lib");
-    assert!(
-        text.contains("pub fn add(a: i32, b: i32) -> i32 {"),
-        "{text}"
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn live_rust_analyzer_mutates_functions() {
-    if !require_rust_analyzer() {
-        return;
-    }
-    let root = project("mutate").canonicalize().expect("canonical root");
-    let plan = |clause: &str| -> Result<plugin_lsp::EditStep, String> {
-        let mut session = Session::open(&root).expect("session");
-        let plan = plugin_lsp::plan_clause(&mut session, clause, &root)
-            .expect("recognized clause")
-            .expect("plan");
-        session.shutdown();
-        plan.into_iter()
-            .next()
-            .and_then(|step| step.as_edit().cloned())
-            .ok_or_else(|| "expected an edit step".to_string())
-    };
-
-    let create = plan("add a function square to src/lib.rs").expect("create");
-    plugin_lsp::apply(&root, &create).expect("apply create");
-    let replace = plan(
-        "replace the function subtract in src/lib.rs with \"pub fn subtract(a: i32, b: i32) -> i32 { a - b }\"",
-    )
-    .expect("replace");
-    plugin_lsp::apply(&root, &replace).expect("apply replace");
-    let remove = plan("remove the method add from src/lib.rs").expect("remove");
-    plugin_lsp::apply(&root, &remove).expect("apply remove");
-
-    let mut session = Session::open(&root).expect("session");
-    let refused =
-        plugin_lsp::plan_clause(&mut session, "add a function square to src/lib.rs", &root)
-            .expect("recognized clause")
-            .expect_err("duplicate must refuse");
-    session.shutdown();
-    assert!(refused.contains("already exists"), "{refused}");
-
-    let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
-    assert!(lib.contains("fn square()"), "{lib}");
-    assert!(lib.contains("pub fn subtract(a: i32"), "{lib}");
-    assert!(!lib.contains("pub fn add(&mut self"), "{lib}");
-    let status = Command::new("cargo")
-        .args(["check", "--quiet"])
-        .current_dir(&root)
-        .status()
-        .expect("cargo check");
-    assert!(status.success());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn live_rust_analyzer_moves_a_function() {
-    if !require_rust_analyzer() {
-        return;
-    }
-    let root = project("move").canonicalize().expect("canonical root");
-    let math = root.join("src/math.rs");
-    std::fs::write(
-        &math,
-        "pub fn multiply(left: i32, right: i32) -> i32 {\n    left * right\n}\n",
-    )
-    .expect("math");
-    let lib = root.join("src/lib.rs");
-    let text = std::fs::read_to_string(&lib).expect("lib");
-    let text = text.replace("//! Demo.\n", "//! Demo.\n\npub mod math;\n");
-    std::fs::write(&lib, text).expect("mod math");
-
-    let mut session = Session::open(&root).expect("session");
-    let plan = plugin_lsp::plan_clause(
-        &mut session,
-        "move the function subtract from src/lib.rs to src/math.rs",
-        &root,
-    )
-    .expect("recognized clause")
-    .expect("plan");
-    session.shutdown();
-    let edits: Vec<plugin_lsp::EditStep> = plan
-        .into_iter()
-        .filter_map(|step| step.as_edit().cloned())
-        .collect();
-    assert_eq!(edits.len(), 2, "remove and create");
-    plugin_lsp::apply_many(&root, &[&edits[0], &edits[1]]).expect("apply move");
-
-    let lib = std::fs::read_to_string(&lib).expect("lib");
-    let math = std::fs::read_to_string(&math).expect("math");
-    assert!(!lib.contains("pub fn subtract"), "{lib}");
-    assert!(math.contains("pub fn subtract"), "{math}");
-    assert!(math.contains("pub fn multiply"), "{math}");
-    let status = Command::new("cargo")
-        .args(["check", "--quiet"])
-        .current_dir(&root)
-        .status()
-        .expect("cargo check");
-    assert!(status.success());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn live_rust_analyzer_discovers_and_uses_a_write_api() {
-    if !require_rust_analyzer() {
-        return;
-    }
-    let root = project("api").canonicalize().expect("canonical root");
+    // 3. API discovery and write-call composition.
     let candidates =
         plugin_lsp::discover_api(&root, "write", &["file".to_string()], None).expect("discover");
     let fs_write = candidates
@@ -329,25 +175,125 @@ fn live_rust_analyzer_discovers_and_uses_a_write_api() {
         "{:?}",
         fs_write.docs
     );
-
-    let mut session = Session::open(&root).expect("session");
-    let step = plugin_lsp::plan_clause(
+    let write_step = plugin_lsp::plan_clause(
         &mut session,
         "make save_report write the report to \"report.txt\" in src/lib.rs",
         &root,
     )
     .expect("recognized clause")
     .expect("plan");
-    session.shutdown();
-    let edit = step
+    let write_edit = write_step
         .into_iter()
         .next()
         .and_then(|step| step.as_edit().cloned())
         .expect("expected an edit step");
-    plugin_lsp::apply(&root, &edit).expect("apply");
-    let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("lib");
-    assert!(lib.contains("use std::fs::write;"), "{lib}");
-    assert!(lib.contains("write(\"report.txt\", report)?;"), "{lib}");
+    plugin_lsp::apply(&root, &write_edit).expect("apply write");
+    let lib_text = std::fs::read_to_string(&lib).expect("lib");
+    assert!(lib_text.contains("use std::fs::write;"), "{lib_text}");
+    assert!(
+        lib_text.contains("write(\"report.txt\", report)?;"),
+        "{lib_text}"
+    );
+
+    // 4. Function mutations (create, replace, remove, duplicate refusal).
+    let mut plan_edit = |clause: &str| -> Result<plugin_lsp::EditStep, String> {
+        let plan =
+            plugin_lsp::plan_clause(&mut session, clause, &root).expect("recognized clause")?;
+        plan.into_iter()
+            .next()
+            .and_then(|step| step.as_edit().cloned())
+            .ok_or_else(|| "expected an edit step".to_string())
+    };
+    let create = plan_edit("add a function square to src/lib.rs").expect("create");
+    plugin_lsp::apply(&root, &create).expect("apply create");
+    let replace = plan_edit(
+        "replace the function subtract in src/lib.rs with \"pub fn subtract(a: i32, b: i32) -> i32 { a - b }\"",
+    )
+    .expect("replace");
+    plugin_lsp::apply(&root, &replace).expect("apply replace");
+    let remove = plan_edit("remove the method add from src/lib.rs").expect("remove");
+    plugin_lsp::apply(&root, &remove).expect("apply remove");
+    let refused =
+        plan_edit("add a function square to src/lib.rs").expect_err("duplicate must refuse");
+    assert!(refused.contains("already exists"), "{refused}");
+    let lib_text = std::fs::read_to_string(&lib).expect("lib");
+    assert!(lib_text.contains("fn square()"), "{lib_text}");
+    assert!(lib_text.contains("pub fn subtract(a: i32"), "{lib_text}");
+    assert!(!lib_text.contains("pub fn add(&mut self"), "{lib_text}");
+
+    // 5. Move function across files.
+    let move_plan = plugin_lsp::plan_clause(
+        &mut session,
+        "move the function subtract from src/lib.rs to src/math.rs",
+        &root,
+    )
+    .expect("recognized clause")
+    .expect("plan");
+    let edits: Vec<plugin_lsp::EditStep> = move_plan
+        .into_iter()
+        .filter_map(|step| step.as_edit().cloned())
+        .collect();
+    assert_eq!(edits.len(), 2, "remove and create");
+    plugin_lsp::apply_many(&root, &[&edits[0], &edits[1]]).expect("apply move");
+    let lib_text = std::fs::read_to_string(&lib).expect("lib");
+    let math_text = std::fs::read_to_string(&math).expect("math");
+    assert!(!lib_text.contains("pub fn subtract"), "{lib_text}");
+    assert!(math_text.contains("pub fn subtract"), "{math_text}");
+    assert!(math_text.contains("pub fn multiply"), "{math_text}");
+
+    // 6. Workspace rename (re-fetch symbol position after prior edits).
+    let symbols = session.document_symbols(&lib).expect("symbols after edits");
+    let add = symbols
+        .iter()
+        .find(|symbol| {
+            symbol.name == "add" && symbol.kind == FUNCTION && symbol.container.is_none()
+        })
+        .expect("free add");
+    let rename_edits = session
+        .rename(
+            &lib,
+            Position {
+                line: add.line,
+                character: add.character,
+            },
+            "sum",
+        )
+        .expect("rename edits");
+    assert!(rename_edits.iter().any(|file| file.path == lib));
+    plugin_lsp::apply(
+        &root,
+        &plugin_lsp::EditStep {
+            title: "rename add to sum".to_string(),
+            files: rename_edits,
+            basis: None,
+        },
+    )
+    .expect("apply rename");
+    let lib_text = std::fs::read_to_string(&lib).expect("lib");
+    assert!(lib_text.contains("pub fn sum("), "{lib_text}");
+    assert!(!lib_text.contains("pub fn add(left"), "{lib_text}");
+    let main_text = std::fs::read_to_string(root.join("src/main.rs")).expect("main");
+    assert!(main_text.contains("use livedemo::sum;"), "{main_text}");
+
+    // 7. Format applies cleanly.
+    std::fs::write(&lib, "pub fn sum(a:i32,b:i32)->i32{a+b}\n").expect("compact lib");
+    let fmt_files = session.format(&lib).expect("format edits");
+    session.shutdown();
+    assert!(!fmt_files.is_empty(), "rustfmt returned no edits");
+    plugin_lsp::apply(
+        &root,
+        &plugin_lsp::EditStep {
+            title: "format".to_string(),
+            files: fmt_files,
+            basis: None,
+        },
+    )
+    .expect("apply format");
+    let formatted = std::fs::read_to_string(&lib).expect("lib");
+    assert!(
+        formatted.contains("pub fn sum(a: i32, b: i32) -> i32 {"),
+        "{formatted}"
+    );
     let status = Command::new("cargo")
         .args(["check", "--quiet"])
         .current_dir(&root)

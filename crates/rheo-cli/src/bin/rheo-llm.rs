@@ -14,6 +14,9 @@
 //!   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
 //!   rheo-llm fold <file.rhl> [--predicate <pred>]
 //!   rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
+//!   rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
+//!   rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
+//!   rheo-llm policy-check [--policy <file>] [--manifest <file>] [--json]
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
@@ -119,10 +122,14 @@ fn run() -> Result<ExitCode, String> {
         Some("check-reader") => return ask::check_reader_command(&raw[1..]),
         Some("check-answer") => return ask::check_answer_command(&raw[1..]),
         Some("check-scope") => return ask::check_scope_command(&raw[1..]),
+        Some("prose-rename") => return ask::prose_rename_command(&raw[1..]),
+        Some("modality-check") => return ask::modality_check_command(&raw[1..]),
+        Some("policy-check") => return ask::policy_check_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),
         Some("check-ledger") => return check_ledger::command(&raw[1..]),
         Some("branch-report") => return ask::branch_report_command(&raw[1..]),
         Some("fold") => return fold_command(&raw[1..]),
+        Some("simplify") => return simplify_command(&raw[1..]),
         Some("numbers") => return numbers_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         Some("plan") => return plan_command(&raw[1..]),
@@ -391,10 +398,10 @@ fn routes_to_ask(args: &[String]) -> bool {
         match args[index].as_str() {
             "-p" | "--question" => {
                 has_question = true;
-                if args
-                    .get(index + 1)
-                    .is_some_and(|question| ask::document_in_question(question).is_some())
-                {
+                if args.get(index + 1).is_some_and(|question| {
+                    ask::document_in_question(question).is_some()
+                        || ask::prompt_has_compaction_target(question)
+                }) {
                     return true;
                 }
                 index += 2;
@@ -1473,6 +1480,86 @@ fn fold_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn simplify_command(args: &[String]) -> Result<ExitCode, String> {
+    let mut path: Option<String> = None;
+    let mut query: Option<String> = None;
+    let mut json = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                println!("usage: rheo-llm simplify <file.rhl> [-p \"<query>\"] [--json]");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "-p" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`-p` requires a query".to_string())?;
+                query = Some(value.clone());
+                index += 2;
+            }
+            "--json" => {
+                json = true;
+                index += 1;
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("unknown option `{value}`"));
+            }
+            value => {
+                if path.is_some() {
+                    return Err("`simplify` accepts one input file".to_string());
+                }
+                path = Some(value.to_string());
+                index += 1;
+            }
+        }
+    }
+    let path = path.ok_or_else(|| "`simplify` requires a file".to_string())?;
+    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    if let Some(query) = query {
+        let min = rheo_reason::simplify::minimal_for_query(&input, &query)?;
+        if json {
+            println!("{}", min.to_json().render());
+        } else {
+            println!("query: {}", min.query);
+            println!(
+                "supports: {} -> {}, kept_rules: {}/{}, check: {}, irreducible: {}, root_signature: {:016x}",
+                min.supports_before,
+                min.supports_after,
+                min.kept_rules,
+                min.total_rules,
+                min.verified,
+                min.irreducible,
+                min.root_signature
+            );
+            let core = min.core_program.trim();
+            if !core.is_empty() {
+                println!("\n--- minimal .rhl ---");
+                println!("{core}");
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let report = rheo_reason::simplify::simplify_program(&input)?;
+    let compacted = report.render_compacted()?;
+    if json {
+        let mut rendered = report.to_json();
+        if let Json::Object(ref mut fields) = rendered {
+            fields.insert("compacted_program".to_string(), Json::string(compacted));
+        }
+        println!("{}", rendered.render());
+    } else {
+        println!("{}", report.format_text());
+        let trimmed = compacted.trim();
+        if !trimmed.is_empty() {
+            println!("\n--- condensed .rhl ---");
+            println!("{trimmed}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn check_command(args: &[String]) -> Result<ExitCode, String> {
     let mut json = false;
     let mut path: Option<String> = None;
@@ -1658,6 +1745,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         "check" => check_command(&help),
         "plan" => plan_command(&help),
         "fold" => fold_command(&help),
+        "simplify" => simplify_command(&help),
         "serve" => rheo_serve::cli_command(&help),
         other => Err(format!("unknown command `{other}`; see --help")),
     }
@@ -2018,7 +2106,11 @@ Usage:
   rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
   rheo-llm fold <file.rhl> [--predicate <pred>]
+  rheo-llm simplify <file.rhl> [-p "<query>"] [--json]
   rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
+  rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
+  rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
+  rheo-llm policy-check [--policy <file>] [--manifest <file>] [--json]
   rheo-llm serve <start|stop|status|run> [--bind ADDR] [--root DIR]
   rheo-llm help [command]
   rheo-llm --version
@@ -2038,6 +2130,7 @@ Commands:
   check       verify a .rheom certificate independently
   plan        plan actions from a catalog
   fold        render the fold view
+  simplify    classify .rhl rules or extract a minimal query-scoped core
   numbers     numeric contradictions in a document, and the sections that carry them
   serve       OpenAI-compatible chat + MCP tools/resources on a local port
 

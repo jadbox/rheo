@@ -10,10 +10,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::index::Roster;
 use crate::query::reply::{
     ConsistencyKind, Contrast, Evidence, Inconsistency, Reply, Scope, TemporalConflict, Verdict,
 };
-use crate::index::Roster;
 use crate::state;
 use crate::wordnet::WordNet;
 
@@ -98,7 +98,14 @@ pub fn check(
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
-            read_sentence(&sentence, page.number, &verbs, wordnet, roster, &mut reading);
+            read_sentence(
+                &sentence,
+                page.number,
+                &verbs,
+                wordnet,
+                roster,
+                &mut reading,
+            );
         }
     }
 
@@ -177,6 +184,28 @@ fn document_scope(document: &str, scope: &Scope) -> Scope {
     }
 }
 
+fn is_unresolved_pronoun(subject: &str) -> bool {
+    matches!(
+        subject,
+        "it" | "this"
+            | "that"
+            | "there"
+            | "they"
+            | "these"
+            | "those"
+            | "we"
+            | "you"
+            | "i"
+            | "here"
+            | "he"
+            | "she"
+            | "someone"
+            | "something"
+            | "anyone"
+            | "anything"
+    )
+}
+
 fn read_sentence(
     sentence: &str,
     page: usize,
@@ -205,6 +234,7 @@ fn read_sentence(
             None => normalize(&subject),
         };
         if !subject.is_empty()
+            && !is_unresolved_pronoun(&subject)
             && let Some(state) = object.split_whitespace().next()
         {
             let state = wordnet.states().canonical(state);
@@ -266,7 +296,7 @@ fn read_sentence(
         return;
     };
     let subject = normalize(&subject_phrase(&tokens[..index]));
-    if subject.is_empty() {
+    if subject.is_empty() || is_unresolved_pronoun(&subject) {
         return;
     }
     let object = object_head(&tokens[index + 1..]);

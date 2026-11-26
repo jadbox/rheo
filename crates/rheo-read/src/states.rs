@@ -33,8 +33,8 @@ pub struct States {
 
 impl States {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let input = fs::read_to_string(path)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let input =
+            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
         let mut states = States::default();
         for (index, raw) in input.lines().enumerate() {
             let line = raw.trim();
@@ -59,7 +59,9 @@ impl States {
                 ));
             }
             states.canonical.insert(surface, canonical.clone());
-            let antonym = fields.get(2).map(|field| crate::index::normalize(field.trim()));
+            let antonym = fields
+                .get(2)
+                .map(|field| crate::index::normalize(field.trim()));
             let kind = fields.get(3).map(|field| field.trim()).unwrap_or("");
             match kind {
                 "" => {}
@@ -93,7 +95,8 @@ impl States {
     /// Whether the adjective is a declared state. Only declared states feed the
     /// contradiction law; every other adjective is a colour or a compound noun.
     pub fn declares(&self, surface: &str) -> bool {
-        self.canonical.contains_key(&crate::index::normalize(surface))
+        self.canonical
+            .contains_key(&crate::index::normalize(surface))
     }
 
     /// The canonical form of a surface adjective, or the surface itself when
@@ -142,7 +145,10 @@ mod tests {
     fn canonical_maps_synonyms_and_complementary_fires() {
         let dir = std::env::temp_dir();
         let path = dir.join("rheo-states-canonical.tsv");
-        write(&path, "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n");
+        write(
+            &path,
+            "pure\tpure\timpure\tcomplementary\npristine\tpure\t\t\n",
+        );
         let states = States::load(&path).expect("load");
         assert_eq!(states.canonical("pristine"), "pure");
         assert_eq!(states.canonical("pure"), "pure");

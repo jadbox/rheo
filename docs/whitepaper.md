@@ -395,14 +395,26 @@ unattested guess.
 
 Programming lends prose its transformations and its gate. An operation is
 admissible only when it changes the text and leaves the claim ledger unchanged;
-the ledger is the compiler. Two operations are exact today:
+the ledger is the compiler. The reader extracts declarative claims across
+`definition`, `requires`, `depends_on`, `has`, and `rule` (modal obligations/permissions
+and present-tense passive rules, with clause-level negation so a negated
+secondary clause does not erase a positive main claim). Five operations are
+exact in Rust today:
 
-- **Rename.** A substitution is *declared* (`OLD=NEW`), the text is rewritten,
-  and the reader re-extracts. The gate applies the same substitution to the
-  original claim, event, and admitted-entity atoms and compares. Equality means
-  the edit changed the text but not the claims; a difference is refused with
-  the differing atoms named. A term that occurs in no claim is reported
-  **vacuous**, because the gate then proves nothing.
+- **Rename (`rheo-llm prose-rename`, `rheo-read --rename`).** A substitution is
+  *declared* (`OLD=NEW`), the text is rewritten in memory, and the reader
+  re-extracts. The gate applies the same substitution to the original claim,
+  event, and admitted-entity atoms and compares. Equality means the edit changed
+  the text but not the claims; a difference is refused with the differing atoms
+  named. A term that occurs in no claim is reported **vacuous**, because the
+  gate then proves nothing.
+- **Modality bridge (`rheo-llm modality-check`, `rheo-read --modality-check`).**
+  Extracts `must`/`should`/`may` sentences from a specification and checks them
+  against Rust tests and non-test source (stopping at `#[cfg(test)]`) through a
+  declared, inspectable term map; unmapped modals are refused and counted.
+- **Policy check (`rheo-llm policy-check`, `rheo-read --policy-check`).** Joins
+  a declared structural obligation in a document (`AGENTS.md`) with workspace
+  manifest facts (`Cargo.toml` `members ⊆ default-members`), citing both lines.
 - **Arithmetic folding and dimensional type checking.** The numeric grammar
   reduces adjacent same-dimension sums (`5 weeks + 3 days` → `38/7 weeks`)
   and rejects mixed-dimension sums (`5 weeks + 3 dollars`) as a
@@ -412,12 +424,35 @@ the ledger is the compiler. Two operations are exact today:
   time until fixed point, keeping a deletion only when `verify()` passes and
   `root_signature` is unchanged, and `is_irreducible` verifies no further
   deletion is possible. Exposed via `rheo-llm <file.rhl> -p "<q>" --minimal`.
+- **Compaction projections (`rheo-llm ask`, `rheo-read --compact`,
+  `rheo-llm simplify`).** One `TargetKind × AskIntent` router dispatches
+  compaction and logic-audit prompts without library/prose fallback on code
+  targets:
+  - *Prose (`crates/rheo-read/src/ops.rs::compact_prose`):* classifies sentences
+    into `essential`, `duplicate`, `scaffolding`, and `unparsed` (never
+    labelled dead), runs `consistency::check` (abstaining on unresolved
+    expletive/pronoun subjects) plus `plugin_lp::prose` dimensional weeding,
+    and gates `--emit` on zero diff across claims, events, and numeric
+    constraints.
+  - *Code (`crates/plugin-lsp/src/compact.rs`):* `compact_workspace` and
+    `compact_file` collect compiler-attested dead lints, workspace-wide `pub`
+    reachability via LSP (or `unknown` when LSP is unavailable), and
+    token-normalized function skeletons / dispatch branches while refusing
+    `literals-only` parameterization.
+  - *Logic (`src/simplify.rs`):* `simplify_program` partitions `.rhl` rules
+    into `duplicate`, `redundant`, `unwitnessed` (refused for deletion), and
+    `load-bearing` by `pointwise_hash` equality; `minimal_for_query` pairs
+    `ProofGraph::minimal` with rule/fact filtering to emit an irreducible core.
 
-Measured: `primordial -> original` on a real book, 39 replacements and five
-claim atoms touched, zero diff. `O'Reilly Media -> O'Reilly` on a reference
-book is vacuous for claims; without a roster the rename merges four entity
-atoms and the gate refuses, and with the roster declaring the alias it passes.
-That is the falsifier.
+Measured: on *The Go Programming Language* Ch. 2 (pp. 46–49, 66 gold claims),
+`claims.tsv` reaches **P=23/29 (79%), R=35/66 (53%), F1=64%** (up from 0/66),
+and `rheo-llm prose-rename --substitute declaration=binding` makes 11
+replacements across 29 claims with zero diff and zero vacuous terms.
+`primordial -> original` on a real book makes 39 replacements and five claim
+atoms touched, zero diff. `O'Reilly Media -> O'Reilly` on a reference book is
+vacuous for claims; without a roster the rename merges four entity atoms and
+the gate refuses, and with the roster declaring the alias it passes. That is
+the falsifier.
 
 Semantic equivalence is refused. "This paragraph says the same as that one" is
 paraphrase, and paraphrase is cross-structure; it needs the translator, not an
@@ -852,6 +887,9 @@ the host shell.
 | `check-answer` | verify an answer certificate's hashes, quotes, and support without rerunning the reader |
 | `plan` | plan actions from an engine catalog |
 | `fold` | read-only rule-schema fold view |
+| `simplify` | classify `.rhl` rules (`duplicate`/`redundant`/`unwitnessed`/`load-bearing`) or emit `-p` minimal query core |
+| `numbers` | numeric contradictions and dimensional type errors in a document |
+| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
 

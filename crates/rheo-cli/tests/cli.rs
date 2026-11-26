@@ -677,6 +677,18 @@ fn require_rust_analyzer() -> bool {
     false
 }
 
+/// Redundant CLI->LSP duplicates already covered directly in `plugin-lsp/tests/live.rs`
+/// run only when `RHEO_LIVE_TESTS=1` is explicitly requested.
+fn require_full_live_rust_analyzer() -> bool {
+    if std::env::var_os("RHEO_LIVE_TESTS").is_none() {
+        eprintln!(
+            "skip: redundant CLI live LSP test (covered by plugin-lsp::live; set RHEO_LIVE_TESTS=1)"
+        );
+        return false;
+    }
+    require_rust_analyzer()
+}
+
 fn rust_project(name: &str) -> PathBuf {
     let dir = root()
         .join("tmpagent")
@@ -703,7 +715,7 @@ fn rust_project(name: &str) -> PathBuf {
 
 #[test]
 fn agent_lsp_reads_signatures_and_docs() {
-    if !require_rust_analyzer() {
+    if !require_full_live_rust_analyzer() {
         return;
     }
     let dir = rust_project("read");
@@ -781,7 +793,7 @@ fn agent_lsp_reads_signatures_and_docs() {
 
 #[test]
 fn agent_lsp_mutates_functions() {
-    if !require_rust_analyzer() {
+    if !require_full_live_rust_analyzer() {
         return;
     }
     let dir = rust_project("mutate");
@@ -893,7 +905,7 @@ fn agent_repairs_compiler_errors() {
 
 #[test]
 fn agent_lsp_discovers_and_uses_a_write_api() {
-    if !require_rust_analyzer() {
+    if !require_full_live_rust_analyzer() {
         return;
     }
     let dir = rust_project("api");
@@ -962,7 +974,7 @@ fn agent_lsp_renames_and_compiles() {
 
 #[test]
 fn agent_lsp_moves_a_function() {
-    if !require_rust_analyzer() {
+    if !require_full_live_rust_analyzer() {
         return;
     }
     let dir = rust_project("move");

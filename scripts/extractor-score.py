@@ -142,7 +142,7 @@ def binding(matched: list[dict]) -> tuple[int, int]:
     return subject_hits, object_hits
 
 
-CLAIM_SHAPES = {"definition", "has", "requires", "depends_on"}
+CLAIM_SHAPES = {"definition", "has", "requires", "depends_on", "rule"}
 
 
 def report(name: str, gold: list[dict], candidates: list[dict]) -> dict:

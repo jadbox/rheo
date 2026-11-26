@@ -1086,6 +1086,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::agent::maybe_run(args)? {
         return Ok(code);
     }
+    if let Some(code) = maybe_route_target(args)? {
+        return Ok(code);
+    }
     let mut options = parse_options(args)?;
     // A directive in the prompt ("respond in json") is the same as `--json`.
     if options
@@ -1146,6 +1149,109 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::from(u8::from(failed)))
 }
 
+pub(crate) fn prompt_has_compaction_target(prompt: &str) -> bool {
+    rheo_simplify::classify_intent(prompt) == rheo_simplify::AskIntent::Compact
+        && (document_in_question(prompt).is_some()
+            || rheo_simplify::target_in_question(prompt).is_some())
+}
+
+struct CliProseRunner;
+
+impl rheo_simplify::ProseRunner for CliProseRunner {
+    fn compact_prose(
+        &self,
+        doc_path: &str,
+        rest: &[String],
+    ) -> Result<(u8, String, String), String> {
+        let rest_flag = |flag: &str| {
+            rest.windows(2)
+                .find(|pair| pair[0] == flag)
+                .map(|pair| pair[1].as_str())
+        };
+        let cache = rest_flag("--cache-dir").or_else(|| rest_flag("--cache"));
+        let refresh = rest.iter().any(|a| a == "--refresh");
+        let text_path = if doc_path.to_lowercase().ends_with(".pdf") {
+            let text = load_document(doc_path, cache, refresh)?;
+            discovery_text(&text, cache)?
+        } else {
+            doc_path.to_string()
+        };
+        let reader = reader_binary().ok_or_else(|| {
+            "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+        })?;
+        let build_cmd = |json_mode: bool| {
+            let mut cmd = Command::new(&reader);
+            cmd.arg("--compact").arg("--text").arg(&text_path);
+            for flag in ["--chapter", "--pages", "--roster"] {
+                if let Some(val) = rest_flag(flag) {
+                    cmd.arg(flag).arg(val);
+                }
+            }
+            if let Some(wn) = rest_flag("--wordnet") {
+                cmd.arg("--wordnet").arg(wn);
+            } else if let Some((wordnet, _)) = find_lexicons() {
+                cmd.arg("--wordnet").arg(wordnet);
+            }
+            if json_mode {
+                cmd.arg("--json");
+            }
+            cmd
+        };
+        let json_out = build_cmd(true)
+            .output()
+            .map_err(|error| format!("rheo-read: {error}"))?;
+        if !json_out.status.success() && json_out.stdout.is_empty() {
+            let stderr = String::from_utf8_lossy(&json_out.stderr);
+            return Err(format!("rheo-read --compact failed: {}", stderr.trim()));
+        }
+        let text_out = build_cmd(false)
+            .output()
+            .map_err(|error| format!("rheo-read: {error}"))?;
+        Ok((
+            json_out.status.code().unwrap_or(3) as u8,
+            String::from_utf8_lossy(&json_out.stdout).into_owned(),
+            String::from_utf8_lossy(&text_out.stdout).into_owned(),
+        ))
+    }
+}
+
+fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let Some(common) = crate::route::parse_common(args).ok().flatten() else {
+        return Ok(None);
+    };
+    let prompt = if !common.prompts.is_empty() {
+        common.prompts.join(" ")
+    } else if common.positionals.len() >= 2 {
+        common
+            .positionals
+            .iter()
+            .skip(1)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else if !common.prompt.trim().is_empty() {
+        common.prompt.clone()
+    } else {
+        common.positionals.join(" ")
+    };
+    let target =
+        rheo_simplify::detect_target_kind(common.root.as_deref(), &common.positionals, &prompt);
+    let intent = rheo_simplify::classify_intent(&prompt);
+    let prose_doc_path = document_in_question(&prompt).map(|(path, _)| path.display().to_string());
+    let req = rheo_simplify::SimplifyRequest {
+        target,
+        intent,
+        prompt: &prompt,
+        prompts: &common.prompts,
+        positionals: &common.positionals,
+        rest: &common.rest,
+        lsp: common.lsp.as_deref(),
+        json: common.json,
+        prose_doc_path,
+    };
+    rheo_simplify::execute(&req, &CliProseRunner)
+}
+
 /// A project prompt with a repair keyword is a repair request, not a document
 /// question. `ask` only classifies; `fix` is the single parser for repair
 /// options and reproduction discovery.
@@ -1189,10 +1295,14 @@ fn ask_one(options: &Options) -> Result<u8, String> {
     }
     // A claims question names the claims ledger, not a profile or a ledger of
     // mentions. `what does it say about X` is a mention query and is not this.
-    if matches!(
-        parse_claims_intent(options.question()),
-        Ok(ClaimsIntent::All)
-    ) {
+    // Compaction prompts on prose documents (`compact ... essential claims`)
+    // belong to prose compaction, not the `.rhl`-only claims guard.
+    if rheo_simplify::classify_intent(options.question()) != rheo_simplify::AskIntent::Compact
+        && matches!(
+            parse_claims_intent(options.question()),
+            Ok(ClaimsIntent::All)
+        )
+    {
         return Ok(refuse(
             options,
             "claims need a `.rhl` ledger: ask <book.rhl> \"<claim question>\" --lexicon <file.lex>",
@@ -3323,6 +3433,7 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
         let length = lower.chars().count();
         if *word == lower
             && length >= 5
+            && !rheo_simplify::is_protected_intent_word(&lower)
             && !vocabulary.contains(&lower)
             && let Some(replacement) = closest(&lower, vocabulary)
         {
@@ -3990,11 +4101,27 @@ pub(crate) fn branch_report_command(args: &[String]) -> Result<ExitCode, String>
 /// through the reader binary. The CLI does not link the reader; the check runs
 /// where the certificate was made.
 pub(crate) fn check_scope_command(args: &[String]) -> Result<ExitCode, String> {
+    delegate_reader_op("--check-scope", args)
+}
+
+pub(crate) fn prose_rename_command(args: &[String]) -> Result<ExitCode, String> {
+    delegate_reader_op("--rename", args)
+}
+
+pub(crate) fn modality_check_command(args: &[String]) -> Result<ExitCode, String> {
+    delegate_reader_op("--modality-check", args)
+}
+
+pub(crate) fn policy_check_command(args: &[String]) -> Result<ExitCode, String> {
+    delegate_reader_op("--policy-check", args)
+}
+
+fn delegate_reader_op(mode_flag: &str, args: &[String]) -> Result<ExitCode, String> {
     let reader = reader_binary().ok_or_else(|| {
         "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
     })?;
     let mut command = Command::new(reader);
-    command.arg("--check-scope").args(args);
+    command.arg(mode_flag).args(args);
     let output = command
         .output()
         .map_err(|error| format!("rheo-read: {error}"))?;
@@ -4594,29 +4721,61 @@ fn pdf_script_path() -> PathBuf {
         .unwrap_or_else(|| crate::workspace_root().join("scripts/pdf-to-text.sh"))
 }
 
+fn is_markdown_page_break(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.eq_ignore_ascii_case("<!-- page break -->")
+        || trimmed.eq_ignore_ascii_case("<!--page break-->")
+}
+
+fn split_markdown_page_breaks(text: &str) -> Vec<&str> {
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let line_no_nl = line
+            .strip_suffix('\n')
+            .unwrap_or(line)
+            .trim_end_matches('\r');
+        if is_markdown_page_break(line_no_nl) {
+            chunks.push(&text[start..offset]);
+            start = offset + line.len();
+        }
+        offset += line.len();
+    }
+    if start <= text.len() {
+        chunks.push(&text[start..]);
+    }
+    chunks
+}
+
 pub(crate) fn parse_pages(text: &str) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut next = 1usize;
-    for chunk in text.split('\u{c}') {
-        let chunk = chunk.trim_start_matches('\n');
-        let (number, body) = match chunk.strip_prefix("=== page ") {
-            Some(rest) => match rest.find(" ===") {
-                Some(end) => {
-                    let number = rest[..end].trim().parse().unwrap_or(next);
-                    (number, &rest[end + 4..])
-                }
+    for ff_chunk in text.split('\u{c}') {
+        for chunk in split_markdown_page_breaks(ff_chunk) {
+            let chunk = chunk.trim_start_matches('\n');
+            let (number, body) = match chunk.strip_prefix("=== page ") {
+                Some(rest) => match rest.find(" ===") {
+                    Some(end) => {
+                        let number = rest[..end].trim().parse().unwrap_or(next);
+                        (number, &rest[end + 4..])
+                    }
+                    None => (next, chunk),
+                },
                 None => (next, chunk),
-            },
-            None => (next, chunk),
-        };
-        let body = body
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("file:///"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !body.trim().is_empty() {
-            pages.push(Page { number, text: body });
-            next = number + 1;
+            };
+            let body = body
+                .lines()
+                .filter(|line| {
+                    let trimmed = line.trim();
+                    !trimmed.starts_with("file:///") && !is_markdown_page_break(trimmed)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !body.trim().is_empty() {
+                pages.push(Page { number, text: body });
+                next = number + 1;
+            }
         }
     }
     pages

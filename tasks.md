@@ -197,6 +197,28 @@ false answers, a faster gate, or lower review cost.
       strong-definition marker rule, dropping mention rows beside a supported
       definition, and defining `observation` in the whitepaper. No unknown and
       no false answer remains.
+- [x] **Unified compaction engine (`docs/smartplan.md`, Phases 0–4).**
+      - *Phase 0:* Markdown `<!-- page break -->` splitting and furniture
+        stripping (`crates/rheo-read/src/reader.rs`); unresolved expletive/pronoun
+        abstention in `consistency::check` (9/9 false pronoun contradictions on
+        `The_Undivided_universe.md` eliminated); intent-word protection from
+        autocorrect and `TargetKind` detection before library fallback in `ask.rs`.
+      - *Phase 1:* `compact_prose` (`crates/rheo-read/src/ops.rs`) and
+        `rheo-read --compact` classify `essential`, `duplicate`, `scaffolding`,
+        and `unparsed` (never called dead), run integrated consistency +
+        dimensional weeding, and gate `--emit` on 0 diff in claims/events/numbers.
+      - *Phase 2:* `compact_workspace` and `compact_file`
+        (`crates/plugin-lsp/src/compact.rs`) collect compiler-attested dead
+        lints, LSP `pub` reachability (`unknown` when LSP unavailable), and
+        skeleton/dispatch analysis (refusing `literals-only` parameterization).
+      - *Phase 3:* `simplify_program` and `minimal_for_query`
+        (`src/simplify.rs`) partition `.rhl` rules into `duplicate`,
+        `redundant`, `unwitnessed` (refused), and `load-bearing`, and emit
+        verified irreducible query cores.
+      - *Phase 4:* Unified `TargetKind × AskIntent` routing in `ask.rs`,
+        `rheo-llm simplify <file.rhl> [-p "<query>"] [--emit] [--json]` in
+        `rheo-llm.rs`, and gold regression bank `tests/gold/compaction-prompts.tsv`
+        + `crates/rheo-cli/tests/compaction_prompts.rs`.
 - [ ] Gate wall time and flake rate.
 - [x] First review-cost record: the approval probe added 1 file / 2 lines,
       ran 5 tests, and took 1.37 s. That is gate time, not review time.
@@ -548,18 +570,36 @@ is useful to a programmer.
 
 - [x] 15.1 **Extractor gold.** `experiments/extractor-gold/go-ch2.tsv` (66 claims
       on *The Go Programming Language* pp. 46–49, authored before running the
-      extractor), scored by `scripts/extractor-score.py`:
-      - `parse` (`--patterns`): 29 candidates, P=18/29 (62%), R=29/66 (44%),
-        F1=51%; binding 17/29 subject, 17/29 object; 11 extras (e.g. keyword
-        list).
-      - `claim` (`--graph`): **0 candidates, R=0/66 (0%), F1=0%**. Every
-        `definition` parse on pp. 46–49 was rejected as passive or verb-containing
-        once WordNet's full verb inventory ran; negations were dropped.
-      - **Grammar gap: 41/66 (62%)** of gold claims (`rule`, `convention`,
-        `instance`) are outside `{definition, depends_on, has, requires}`.
-      This confirms the diagnosis: the claim grammar is too narrow and too
-      brittle for real technical prose, and prose operations over `claims.tsv`
-      are gated on fixing this.
+      extractor), scored by `scripts/extractor-score.py` and gated in Rust by
+      `crates/rheo-read/tests/extractor_gold.rs`:
+      - Baseline (before `rule` and copula fix): `parse` P=18/29 (62%),
+        R=29/66 (44%), F1=51%; `claim` (`--graph`): **0/66 (0%)**.
+      - After adding modal + present-tense passive `rule` patterns, clause-level
+        negation splitting, and replacing the WordNet verb-in-subject filter
+        with syntactic clause/participle checks (`READER_VERSION=26`):
+        - `parse` (`--patterns`): 44 candidates, P=24/44 (55%), R=40/66 (61%),
+          F1=57%.
+        - `claim` (`--graph`, `claims.tsv`): **29 candidates, P=23/29 (79%),
+          R=35/66 (53%), F1=64%** (`definition` 12/21, `has` 2/4, `rule` 20/33,
+          `instance` 1/4). Grammar gap drops from 41/66 (62%) to 8/66 (12%).
+          All existing reader golds (`pattern-gold` 1.00/1.00, `definition_holdout`
+          20/20, `prompts_holdout` 46/46, `bohm_gold` 21/21) stay green.
+- [x] 15.5 **Promoted prose operations in Rust.** `crates/rheo-read/src/ops.rs`,
+      `rheo-read --rename|--modality-check|--policy-check`, and `rheo-llm
+      prose-rename|modality-check|policy-check [--json]`:
+      - `prose-rename`: in-memory ledger-gated rename with occurrence and vacuity
+        checks. Measured on *The Go Programming Language* pp. 46–49
+        (`declaration=binding`): 11 replacements, 29 -> 29 claims, 0 diff,
+        0 vacuous.
+      - `modality-check`: spec `must`/`should`/`may` checked against Rust tests
+        and non-test source (stopping at `#[cfg(test)]`), with declared map and
+        unmapped refusal rate. Measured on `docs/whitepaper.md`: 21 modals,
+        7 mapped, 14 refused (67%), 0 violations.
+      - `policy-check`: `AGENTS.md` `default-members` obligation checked against
+        `Cargo.toml` workspace manifest (15/15 ok; missing-member falsifier
+        exits 1).
+      - Unit falsifiers in `crates/rheo-read/src/ops.rs` and end-to-end CLI
+        tests in `crates/rheo-cli/tests/prose_ops.rs`.
 - [x] 15.2 **Minimal proof.** `ProofGraph::minimal(root)` and `is_irreducible` in
       `src/proof.rs` delete one support at a time until fixed point, keeping a
       deletion only when `verify()` succeeds and `root_signature` is unchanged.

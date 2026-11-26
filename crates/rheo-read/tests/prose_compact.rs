@@ -104,7 +104,6 @@ The sprint takes 5 weeks + 3 dollars.\n";
         CompactOptions {
             chapter: None,
             pages: None,
-            emit: true,
         },
     )
     .expect("compact_prose");
@@ -179,7 +178,6 @@ Keywords must not be used as names.
         CompactOptions {
             chapter: None,
             pages: None,
-            emit: true,
         },
     )
     .expect("compact_prose");
@@ -227,7 +225,6 @@ A declaration is a binding of a name.\n",
             wn.to_str().unwrap(),
             "--pages",
             "1-2",
-            "--emit",
             "--json",
         ])
         .output()
@@ -276,7 +273,6 @@ fn go_ch2_slice_compacts_with_zero_ledger_diff() {
         CompactOptions {
             chapter: None,
             pages: Some((46, 49)),
-            emit: true,
         },
     )
     .expect("compact Go ch2");
@@ -329,7 +325,6 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
             CompactOptions {
                 chapter: None,
                 pages: None,
-                emit: true,
             },
         )
         .expect("compact Undivided Universe slice");
@@ -343,7 +338,6 @@ fn undivided_universe_ch15_compacts_without_false_pronoun_contradictions() {
         CompactOptions {
             chapter: Some(15),
             pages: None,
-            emit: true,
         },
     )
     .expect("compact Undivided Universe ch15");

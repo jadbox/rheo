@@ -1,0 +1,11 @@
+# Gold regression bank for Commander Data `rheo ask` compaction & audit routing.
+# Columns: id	target_kind	target	prompt	flags	expected_exit	expected_status	expected_intent	required_json_key	notes
+prose_compact_essential	prose_document	$PROSE_DOC	compact this prose to its essential claims	--json	0	ok	Compact	invariance.sound=true	Prose compaction keeps essential claims, flags scaffolding/duplicates, preserves unparsed
+prose_redundant_illogical	prose_document	$PROSE_WEED	what is redundant or illogical here?	--json	0	ok	Compact	weed.non_empty	Prose compaction + integrated illogicality weed catches dimensional error
+prose_pronoun_falsifier	prose_document	$PROSE_PRONOUN	compact this prose to its essential claims	--json	0	ok	Compact	weed.empty	Unresolved expletive/pronoun subjects produce 0 false contradictions
+code_workspace_compact	code_workspace	crates/plugin-calc	compact dead code and simplify this crate	--lsp none --json	0	ok	Compact	summary.total_functions>0	CodeWorkspace routes to plugin_lsp::compact_workspace without library fallback
+code_workspace_query_refusal	code_workspace	crates/plugin-calc	who is the main character?	--json	1	refused	Query	reason	CodeWorkspace refuses non-compaction Query without prose/library fallback
+code_file_compact	code_file	crates/rheo-read/src/ops.rs	what complexity can be reduced?	--json	0	ok	Compact	summary.total_functions>0	CodeFile routes to plugin_lsp::compact_file without prose extraction
+code_file_query_refusal	code_file	crates/rheo-read/src/ops.rs	who died?	--json	1	refused	Query	reason	CodeFile refuses non-compaction Query without prose extraction
+rhl_compact_rules	rhl_program	$RHL_DOC	compact redundant rules	--json	0	ok	Compact	totals.unwitnessed=1	RhlProgram routes to rheo_reason::simplify and preserves unwitnessed rules
+rhl_audit_logic	rhl_program	$RHL_DOC	find any logical redundancy here	--json	0	ok	AuditLogic	totals.load-bearing=2	RhlProgram AuditLogic routes to rheo_reason::simplify

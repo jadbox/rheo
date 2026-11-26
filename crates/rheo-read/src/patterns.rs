@@ -29,19 +29,72 @@ pub fn parse_text(text: &str, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
 }
 
 pub fn parse_sentence(sentence: &str, page: usize, verbs: &BTreeSet<String>) -> Vec<PatternParse> {
-    let tokens = tokenize(sentence);
+    let clauses = split_clauses(sentence);
+    if clauses.len() > 1 {
+        let mut out = Vec::new();
+        for clause in clauses {
+            out.extend(parse_clause(sentence, &clause, page, verbs));
+        }
+        return out;
+    }
+    parse_clause(sentence, sentence, page, verbs)
+}
+
+fn parse_clause(
+    sentence: &str,
+    clause: &str,
+    page: usize,
+    verbs: &BTreeSet<String>,
+) -> Vec<PatternParse> {
+    let tokens = tokenize(clause);
     if tokens.is_empty() {
         return Vec::new();
     }
     let lower: Vec<String> = tokens.iter().map(|token| token.to_lowercase()).collect();
     if has_negation(&lower) {
-        return negation_parse(sentence, page, &lower, verbs)
-            .into_iter()
-            .collect();
+        let mut out = rules(sentence, page, &lower, verbs);
+        if out.is_empty() {
+            out.extend(negation_parse(sentence, page, &lower, verbs));
+        }
+        return out;
     }
     let mut out = definitions(sentence, page, &lower, verbs);
+    out.extend(rules(sentence, page, &lower, verbs));
     out.extend(relations(sentence, page, &lower, verbs));
     out
+}
+
+fn split_clauses(sentence: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    for segment in sentence.split(';') {
+        let trimmed = segment.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // Split on explicit coordinating clause boundaries `, whereas ` / `, but ` / `, so `
+        // when both sides have enough words to be independent clauses.
+        let mut rest = trimmed;
+        loop {
+            let split_at = [", whereas ", ", but ", ", so "]
+                .iter()
+                .filter_map(|sep| rest.find(sep).map(|idx| (idx, sep.len())))
+                .min_by_key(|(idx, _)| *idx);
+            let Some((idx, sep_len)) = split_at else {
+                parts.push(rest.trim().to_string());
+                break;
+            };
+            let left = rest[..idx].trim();
+            let right = rest[idx + sep_len..].trim();
+            if left.split_whitespace().count() >= 3 && right.split_whitespace().count() >= 3 {
+                parts.push(left.to_string());
+                rest = right;
+            } else {
+                parts.push(rest.trim().to_string());
+                break;
+            }
+        }
+    }
+    parts
 }
 
 fn has_negation(tokens: &[String]) -> bool {
@@ -157,17 +210,23 @@ fn definitions(
             )
         });
         let repeated = words.len() >= 2 && words[words.len() - 1] == words[words.len() - 2];
-        // A multi-word subject that contains a verb is a clause: `text asserts
-        // that process` is not a definiendum. A single word may be a noun whose
-        // form coincides with a verb (`closures`).
-        let verb_in_subject = words.len() > 1 && words.iter().any(|word| verbs.contains(*word));
-        let passive = tokens
-            .get(index + 1)
-            .is_some_and(|token| verbs.contains(token));
+        // A multi-word subject that contains a clause boundary or reporting verb
+        // is a clause, not a definiendum (`text asserts that process`).
+        // Avoid rejecting nouns that also appear in WordNet's verb inventory
+        // (`constant`, `type`, `name`, `value`, `package`, `function`).
+        let verb_in_subject = words.len() > 1
+            && words
+                .iter()
+                .any(|word| is_clause_marker(word) || is_reporting_verb(word));
+        let object_head = tokens.get(index + 1);
+        let article = object_head.is_some_and(|token| matches!(token.as_str(), "a" | "an" | "the"));
+        let passive = !article
+            && tokens
+                .get(index + 1)
+                .is_some_and(|token| is_past_participle(token, verbs));
         // A singular definition is a noun phrase: `is a set of rules`. A plural
         // one may omit the article (`are anonymous functions`) but not be an
         // adverb + adjective or an adjective + preposition.
-        let object_head = tokens.get(index + 1);
         let object_second = tokens.get(index + 2);
         let adverb = object_head.is_some_and(|token| token.ends_with("ly"));
         let preposition = object_second.is_some_and(|token| {
@@ -180,7 +239,6 @@ fn definitions(
             && object.split_whitespace().count() >= 2
             && !adverb
             && !preposition;
-        let article = object_head.is_some_and(|token| matches!(token.as_str(), "a" | "an" | "the"));
         if words.len() <= 4
             && !clause
             && !repeated
@@ -254,11 +312,16 @@ fn definitions(
     if let Some(index) = tokens
         .iter()
         .position(|token| token == "has" || token == "have" || token == "had")
-        && tokens.get(index + 1).is_some_and(|token| token != "been")
+        && tokens
+            .get(index + 1)
+            .is_some_and(|token| token != "been" && !is_past_participle(token, verbs))
     {
         let subject = phrase(&tokens[..index], true);
         let object = phrase(&tokens[index + 1..], false);
-        if subject.split_whitespace().count() <= 5 && object.split_whitespace().count() <= 5 {
+        if !is_discourse_subject(&subject)
+            && subject.split_whitespace().count() <= 8
+            && !object.is_empty()
+        {
             push_definition(
                 &mut out,
                 sentence,
@@ -270,7 +333,139 @@ fn definitions(
             );
         }
     }
-    let _ = verbs;
+    out
+}
+
+/// Declarative rules: modal obligations/permissions (`must`/`should`/`may`/`can`)
+/// and present-tense passive rules (`is/are [adv] <past-participle>`).
+fn rules(
+    sentence: &str,
+    page: usize,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+) -> Vec<PatternParse> {
+    let mut out = Vec::new();
+    // 1. Modal rule: `<NP> must|should|may|can|cannot|can't|might [not] <verb/be> ...`
+    if let Some(index) = tokens.iter().position(|token| {
+        matches!(
+            token.as_str(),
+            "must" | "should" | "may" | "can" | "cannot" | "can't" | "might"
+        )
+    }) {
+        let modal = tokens[index].as_str();
+        let subject = phrase(&tokens[..index], true);
+        if !subject.is_empty() && !is_discourse_subject(&subject) {
+            let mut neg = matches!(modal, "cannot" | "can't");
+            let mut cur = index + 1;
+            while let Some(tok) = tokens.get(cur) {
+                if matches!(tok.as_str(), "not" | "never") {
+                    neg = true;
+                    cur += 1;
+                } else if matches!(
+                    tok.as_str(),
+                    "also" | "only" | "always" | "often" | "still" | "then" | "nevertheless"
+                ) {
+                    cur += 1;
+                } else {
+                    break;
+                }
+            }
+            if let Some(head) = tokens.get(cur) {
+                let is_verb_head = matches!(head.as_str(), "be" | "have") || verbs.contains(head);
+                if is_verb_head {
+                    let neg_part = if neg && !matches!(modal, "cannot" | "can't") {
+                        " not"
+                    } else {
+                        ""
+                    };
+                    let (verb, obj_start) = if head == "be"
+                        && tokens
+                            .get(cur + 1)
+                            .is_some_and(|next| is_past_participle(next, verbs))
+                    {
+                        (format!("{modal}{neg_part} be {}", tokens[cur + 1]), cur + 2)
+                    } else {
+                        (format!("{modal}{neg_part} {head}"), cur + 1)
+                    };
+                    let object = phrase(&tokens[obj_start..], false);
+                    let passive_modal = head == "be" && obj_start == cur + 2;
+                    if !object.is_empty() || passive_modal {
+                        out.push(PatternParse {
+                            page,
+                            sentence: sentence.to_string(),
+                            pattern: "rule".to_string(),
+                            subject,
+                            verb,
+                            object,
+                            negative: neg,
+                            roles: BTreeMap::new(),
+                        });
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Present-tense passive rule: `<NP> is|are [adv/not] <past-participle> ...`
+    // Excludes `is/are defined as` (handled by `definitions`).
+    if window(tokens, &["is", "defined", "as"]).is_none()
+        && window(tokens, &["are", "defined", "as"]).is_none()
+        && let Some(index) = tokens
+            .iter()
+            .position(|token| token == "is" || token == "are")
+    {
+        let subject = phrase(&tokens[..index], true);
+        if !subject.is_empty() && !is_discourse_subject(&subject) {
+            let mut neg = false;
+            let mut cur = index + 1;
+            while let Some(tok) = tokens.get(cur) {
+                if matches!(tok.as_str(), "not" | "never") {
+                    neg = true;
+                    cur += 1;
+                } else if matches!(
+                    tok.as_str(),
+                    "always"
+                        | "often"
+                        | "usually"
+                        | "only"
+                        | "then"
+                        | "also"
+                        | "generally"
+                        | "typically"
+                        | "normally"
+                        | "frequently"
+                        | "automatically"
+                        | "implicitly"
+                        | "explicitly"
+                ) {
+                    cur += 1;
+                } else {
+                    break;
+                }
+            }
+            if let Some(participle) = tokens.get(cur)
+                && is_past_participle(participle, verbs)
+            {
+                let verb = if neg {
+                    format!("{} not {participle}", tokens[index])
+                } else {
+                    format!("{} {participle}", tokens[index])
+                };
+                let object = phrase(&tokens[cur + 1..], false);
+                out.push(PatternParse {
+                    page,
+                    sentence: sentence.to_string(),
+                    pattern: "rule".to_string(),
+                    subject,
+                    verb,
+                    object,
+                    negative: neg,
+                    roles: BTreeMap::new(),
+                });
+            }
+        }
+    }
     out
 }
 
@@ -490,6 +685,99 @@ fn is_preposition(token: &str) -> bool {
     )
 }
 
+fn is_clause_marker(token: &str) -> bool {
+    matches!(
+        token,
+        "that"
+            | "which"
+            | "who"
+            | "whom"
+            | "whose"
+            | "where"
+            | "when"
+            | "while"
+            | "because"
+            | "although"
+            | "though"
+            | "since"
+            | "if"
+            | "whether"
+            | "unless"
+    )
+}
+
+fn is_reporting_verb(token: &str) -> bool {
+    matches!(
+        token,
+        "asserts" | "assert" | "says" | "say" | "claims" | "claim" | "states" | "state"
+    )
+}
+
+fn is_discourse_subject(subject: &str) -> bool {
+    matches!(
+        subject,
+        "i" | "we" | "you" | "we'll" | "we've" | "you'll" | "you've" | "i'll" | "i've" | "let's"
+    ) || subject.starts_with("we'll ")
+        || subject.starts_with("we've ")
+        || subject.starts_with("you'll ")
+        || subject.starts_with("we ")
+        || subject.starts_with("you ")
+}
+
+fn is_past_participle(token: &str, verbs: &BTreeSet<String>) -> bool {
+    if !verbs.contains(token) {
+        return false;
+    }
+    if token.len() >= 4
+        && token.ends_with("ed")
+        && !matches!(
+            token,
+            "need" | "seed" | "feed" | "weed" | "bleed" | "speed" | "breed"
+        )
+    {
+        return true;
+    }
+    matches!(
+        token,
+        "built"
+            | "made"
+            | "set"
+            | "put"
+            | "run"
+            | "known"
+            | "shown"
+            | "given"
+            | "taken"
+            | "written"
+            | "read"
+            | "found"
+            | "bound"
+            | "held"
+            | "kept"
+            | "sent"
+            | "left"
+            | "lost"
+            | "seen"
+            | "done"
+            | "gone"
+            | "begun"
+            | "drawn"
+            | "grown"
+            | "thrown"
+            | "chosen"
+            | "broken"
+            | "spoken"
+            | "driven"
+            | "hidden"
+            | "forbidden"
+            | "forgotten"
+            | "split"
+            | "cut"
+            | "hit"
+            | "cast"
+    )
+}
+
 fn is_definition_verb(token: &str) -> bool {
     matches!(
         token,
@@ -675,5 +963,52 @@ mod tests {
         assert_eq!(parses[0].subject, "process");
         assert_eq!(parses[0].object, "primitive notion");
         assert_eq!(parses[0].page, 1);
+    }
+
+    #[test]
+    fn modal_and_passive_rules_extract_cleanly() {
+        let mut v = verbs();
+        for extra in ["stay", "omitted", "used", "collected", "reserved", "store"] {
+            v.insert(extra.to_string());
+        }
+        let modal = parse_sentence("Values must stay in one sort.", 2, &v);
+        assert!(
+            modal.iter().any(|p| p.pattern == "rule"
+                && p.subject == "values"
+                && p.verb == "must stay"
+                && !p.negative),
+            "{modal:?}"
+        );
+        let neg_modal = parse_sentence("Keywords can't be used as names.", 2, &v);
+        assert!(
+            neg_modal
+                .iter()
+                .any(|p| p.pattern == "rule" && p.subject == "keywords" && p.negative),
+            "{neg_modal:?}"
+        );
+        let passive = parse_sentence("Basic types are collected into aggregates.", 2, &v);
+        assert!(
+            passive.iter().any(|p| p.pattern == "rule"
+                && p.subject == "basic types"
+                && p.verb == "are collected"),
+            "{passive:?}"
+        );
+        // Compound sentence with negation in second clause preserves first clause.
+        let compound = parse_sentence(
+            "Go has 25 keywords that may be used only where syntax permits; keywords can't be used as names.",
+            2,
+            &v,
+        );
+        assert!(compound.iter().any(|p| p.pattern == "has"), "{compound:?}");
+        assert!(
+            compound.iter().any(|p| p.pattern == "rule" && p.negative),
+            "{compound:?}"
+        );
+        // Discourse subjects are excluded from rules.
+        let discourse = parse_sentence("We may see this later.", 2, &v);
+        assert!(
+            discourse.iter().all(|p| p.pattern != "rule"),
+            "{discourse:?}"
+        );
     }
 }

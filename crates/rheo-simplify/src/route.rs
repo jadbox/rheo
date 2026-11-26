@@ -1,0 +1,285 @@
+//! Unified execution router for `TargetKind × AskIntent`.
+
+use crate::intent::{AskIntent, TargetKind};
+use crate::save::offer_or_save_condensed;
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// Host-supplied prose compaction runner (keeps `rheo-simplify` decoupled from
+/// `rheo-read`'s WordNet/reader dependencies and PDF cache).
+pub trait ProseRunner {
+    /// Run prose compaction for `doc_path` with `rest` flags (`--chapter`,
+    /// `--pages`, `--roster`, `--wordnet`, `--cache-dir`, `--refresh`).
+    /// Must return `(exit_code, json_stdout, human_text_stdout)`.
+    fn compact_prose(
+        &self,
+        doc_path: &str,
+        rest: &[String],
+    ) -> Result<(u8, String, String), String>;
+}
+
+/// Request payload passed from `rheo-cli` into `rheo_simplify::execute`.
+pub struct SimplifyRequest<'a> {
+    pub target: TargetKind,
+    pub intent: AskIntent,
+    pub prompt: &'a str,
+    pub prompts: &'a [String],
+    pub positionals: &'a [String],
+    pub rest: &'a [String],
+    pub lsp: Option<&'a str>,
+    pub json: bool,
+    pub prose_doc_path: Option<String>,
+}
+
+fn print_condensed_block(label: &str, content: &str) {
+    let clean = content.replace('\u{c}', "\n");
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    println!("\n--- {label} ---");
+    println!("{trimmed}");
+}
+
+fn rest_flag_value<'a>(rest: &'a [String], flag: &str) -> Option<&'a str> {
+    rest.windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].as_str())
+}
+
+fn emit_routed_json(
+    base_json: &str,
+    status: &str,
+    target_kind: &str,
+    intent: AskIntent,
+    extra: Vec<(&str, Value)>,
+) -> Result<(), String> {
+    let mut val: Value =
+        serde_json::from_str(base_json).map_err(|e| format!("invalid report json: {e}"))?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("status".to_string(), Value::String(status.to_string()));
+        obj.insert(
+            "target_kind".to_string(),
+            Value::String(target_kind.to_string()),
+        );
+        obj.insert("intent".to_string(), Value::String(format!("{intent:?}")));
+        for (k, v) in extra {
+            obj.insert(k.to_string(), v);
+        }
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&val).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
+fn refuse_code_query(
+    target_kind: &str,
+    target_str: &str,
+    intent: AskIntent,
+    json: bool,
+) -> ExitCode {
+    let message = format!(
+        "refused: `{target_str}` is a {target_kind} (intent: {intent:?}); use a compaction or audit prompt (no prose/library fallback)"
+    );
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "refused",
+                "target_kind": target_kind,
+                "target": target_str,
+                "intent": format!("{intent:?}"),
+                "reason": message,
+            })
+        );
+    } else {
+        println!("{message}");
+    }
+    ExitCode::from(1)
+}
+
+/// Execute a routed simplify/condense or code-audit request.
+/// Returns `Ok(None)` when the request belongs to the standard `ask` query path.
+pub fn execute(
+    req: &SimplifyRequest<'_>,
+    prose_runner: &dyn ProseRunner,
+) -> Result<Option<ExitCode>, String> {
+    match &req.target {
+        TargetKind::CodeWorkspace(root) => {
+            let kind_label = "code_workspace";
+            let target_str = root.display().to_string();
+            if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
+                return Ok(Some(refuse_code_query(
+                    kind_label,
+                    &target_str,
+                    req.intent,
+                    req.json,
+                )));
+            }
+            let use_lsp = req.lsp != Some("none");
+            let report = plugin_lsp::compact::compact_workspace(root, use_lsp)?;
+            let status = if report.compile_errors.is_empty() {
+                "ok"
+            } else {
+                "compile_error"
+            };
+            if req.json {
+                emit_routed_json(
+                    &report.to_json(),
+                    status,
+                    kind_label,
+                    req.intent,
+                    Vec::new(),
+                )?;
+            } else {
+                println!("{}", report.format_text());
+            }
+            let exit = if report.compile_errors.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            };
+            Ok(Some(exit))
+        }
+        TargetKind::CodeFile(file) => {
+            let kind_label = "code_file";
+            let target_str = file.display().to_string();
+            if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
+                return Ok(Some(refuse_code_query(
+                    kind_label,
+                    &target_str,
+                    req.intent,
+                    req.json,
+                )));
+            }
+            let report = plugin_lsp::compact::compact_file(file)?;
+            if req.json {
+                emit_routed_json(&report.to_json(), "ok", kind_label, req.intent, Vec::new())?;
+            } else {
+                println!("{}", report.format_text());
+            }
+            Ok(Some(ExitCode::SUCCESS))
+        }
+        TargetKind::RhlProgram(file) => {
+            if !matches!(req.intent, AskIntent::Compact | AskIntent::AuditLogic) {
+                return Ok(None);
+            }
+            let source =
+                fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            if let Some(query) = req
+                .prompts
+                .iter()
+                .find(|q| rheo_reason::parse_atom(q).is_ok())
+            {
+                let min = rheo_reason::simplify::minimal_for_query(&source, query)?;
+                if req.json {
+                    emit_routed_json(
+                        &min.to_json().render(),
+                        "ok",
+                        "rhl_program",
+                        req.intent,
+                        vec![("file", Value::String(file.display().to_string()))],
+                    )?;
+                } else {
+                    println!("query: {}", min.query);
+                    println!(
+                        "supports: {} -> {}, kept_rules: {}/{}, check: {}, irreducible: {}",
+                        min.supports_before,
+                        min.supports_after,
+                        min.kept_rules,
+                        min.total_rules,
+                        min.verified,
+                        min.irreducible
+                    );
+                    print_condensed_block("minimal .rhl", &min.core_program);
+                }
+                return Ok(Some(ExitCode::SUCCESS));
+            }
+            let report = rheo_reason::simplify::simplify_program(&source)?;
+            let compacted = report.render_compacted()?;
+            if req.json {
+                let (saved_path, save_options) =
+                    offer_or_save_condensed(file, &compacted, req.rest, true)?;
+                let _ = saved_path;
+                emit_routed_json(
+                    &report.to_json().render(),
+                    "ok",
+                    "rhl_program",
+                    req.intent,
+                    vec![
+                        ("file", Value::String(file.display().to_string())),
+                        ("compacted_program", Value::String(compacted)),
+                        ("save_options", save_options),
+                    ],
+                )?;
+            } else {
+                println!("{}", report.format_text());
+                print_condensed_block("condensed .rhl", &compacted);
+                let (saved_path, _) = offer_or_save_condensed(file, &compacted, req.rest, false)?;
+                if let Some(saved) = saved_path {
+                    println!("saved: {saved}");
+                }
+            }
+            Ok(Some(ExitCode::SUCCESS))
+        }
+        TargetKind::ProseDocument => {
+            if req.intent != AskIntent::Compact {
+                return Ok(None);
+            }
+            let doc_arg = rest_flag_value(req.rest, "--document")
+                .map(str::to_string)
+                .or_else(|| {
+                    req.positionals
+                        .iter()
+                        .find(|p| Path::new(p).is_file())
+                        .cloned()
+                })
+                .or_else(|| req.prose_doc_path.clone());
+            let Some(doc_path) = doc_arg else {
+                return Ok(None);
+            };
+            let orig_path = PathBuf::from(&doc_path);
+            let (code, json_out, text_out) = prose_runner.compact_prose(&doc_path, req.rest)?;
+            let parsed: Value = serde_json::from_str(&json_out)
+                .map_err(|e| format!("invalid rheo-read --compact json: {e}"))?;
+            let sound = parsed
+                .get("invariance")
+                .and_then(|i| i.get("sound"))
+                .and_then(|s| s.as_bool())
+                .unwrap_or(false);
+            let compacted_text = parsed
+                .get("compacted_text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if req.json {
+                let (saved_path, save_options) = if sound && !compacted_text.is_empty() {
+                    offer_or_save_condensed(&orig_path, compacted_text, req.rest, true)?
+                } else {
+                    (None, Value::Null)
+                };
+                let _ = saved_path;
+                let status = if sound { "ok" } else { "refused" };
+                let extra = if save_options.is_null() {
+                    Vec::new()
+                } else {
+                    vec![("save_options", save_options)]
+                };
+                emit_routed_json(&json_out, status, "prose_document", req.intent, extra)?;
+            } else {
+                print!("{text_out}");
+                if sound && !compacted_text.is_empty() {
+                    let (saved_path, _) =
+                        offer_or_save_condensed(&orig_path, compacted_text, req.rest, false)?;
+                    if let Some(saved) = saved_path {
+                        println!("saved: {saved}");
+                    }
+                }
+            }
+            Ok(Some(ExitCode::from(code)))
+        }
+    }
+}

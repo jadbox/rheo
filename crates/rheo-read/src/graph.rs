@@ -341,12 +341,11 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
 
     let mut claims = Vec::new();
     for (index, parse) in parses.iter().enumerate() {
-        if parse.negative
-            || !matches!(
-                parse.pattern.as_str(),
-                "definition" | "requires" | "depends_on" | "has"
-            )
-        {
+        let admitted_shape = matches!(
+            parse.pattern.as_str(),
+            "definition" | "requires" | "depends_on" | "has" | "rule"
+        );
+        if !admitted_shape || (parse.negative && parse.pattern != "rule") {
             continue;
         }
         claims.push(ClaimRow {
