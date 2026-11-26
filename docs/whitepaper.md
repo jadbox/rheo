@@ -958,7 +958,7 @@ the host shell.
 | `simplify` | classify `.rhl` rules (`duplicate`/`redundant`/`unwitnessed`/`load-bearing`) or emit `-p` minimal query core |
 | `numbers` | numeric contradictions and dimensional type errors in a document |
 | `join` | compare document quantities to Rust constants through a declared `term<TAB>SYMBOL` map; cites both |
-| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check |
+| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check; `policy-check --structural` joins `core_cpu_only` and `default_members` prose obligations to `Cargo.toml:line` facts |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
 

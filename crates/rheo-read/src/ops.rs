@@ -890,6 +890,253 @@ pub fn check_policy(policy_path: &Path, manifest_path: &Path) -> Result<PolicyRe
     })
 }
 
+/// One structural predicate checked against the workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructuralFinding {
+    pub predicate: String,
+    pub policy_file: String,
+    pub policy_line: usize,
+    pub policy_sentence: String,
+    pub code_file: String,
+    pub code_line: Option<usize>,
+    pub detail: String,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructuralReport {
+    pub policy_file: String,
+    pub root: String,
+    pub checked_manifests: usize,
+    pub findings: Vec<StructuralFinding>,
+    /// `(predicate, reason)` for a policy sentence that could not be mapped.
+    pub refused: Vec<(String, String)>,
+}
+
+impl StructuralReport {
+    pub fn violations(&self) -> usize {
+        self.findings.iter().filter(|finding| !finding.ok).count()
+    }
+
+    pub fn predicates(&self) -> usize {
+        let found: BTreeSet<&str> = self
+            .findings
+            .iter()
+            .map(|finding| finding.predicate.as_str())
+            .collect();
+        found.len() + self.refused.len()
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "policy_file": self.policy_file,
+            "root": self.root,
+            "checked_manifests": self.checked_manifests,
+            "predicates": self.predicates(),
+            "violations": self.violations(),
+            "ok": self.violations() == 0 && self.refused.is_empty(),
+            "refused": self.refused.iter().map(|(predicate, reason)| json!({
+                "predicate": predicate,
+                "reason": reason,
+            })).collect::<Vec<_>>(),
+            "findings": self.findings.iter().map(|finding| json!({
+                "predicate": finding.predicate,
+                "policy_file": finding.policy_file,
+                "policy_line": finding.policy_line,
+                "policy_sentence": finding.policy_sentence,
+                "code_file": finding.code_file,
+                "code_line": finding.code_line,
+                "detail": finding.detail,
+                "ok": finding.ok,
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    pub fn format_text(&self) -> String {
+        let mut out = format!("structural policy: {} ↔ {}\n", self.policy_file, self.root);
+        for finding in &self.findings {
+            let code = finding
+                .code_line
+                .map(|line| format!("{}:{line}", finding.code_file))
+                .unwrap_or_else(|| finding.code_file.clone());
+            if finding.ok {
+                out.push_str(&format!(
+                    "  ok: {} — {} ({code}) [{}:{}]\n",
+                    finding.predicate, finding.detail, finding.policy_file, finding.policy_line
+                ));
+            } else {
+                out.push_str(&format!(
+                    "  violation: {} — {} ({code}) [{}:{}]\n",
+                    finding.predicate, finding.detail, finding.policy_file, finding.policy_line
+                ));
+            }
+        }
+        for (predicate, reason) in &self.refused {
+            out.push_str(&format!("  refused: {predicate} — {reason}\n"));
+        }
+        out.push_str(&format!(
+            "{}/{} predicates mapped; {} refused; {} manifests\n",
+            self.predicates() - self.refused.len(),
+            self.predicates(),
+            self.refused.len(),
+            self.checked_manifests
+        ));
+        out
+    }
+}
+
+/// Check the declared structural policies in `policy_path` against `root`:
+/// `core_cpu_only` (no `wgpu`/`bevy`/`rheo-dzog` dependency) and
+/// `default_members` (every workspace member is a default member). Each
+/// finding cites the policy line and the code line.
+pub fn check_structural(policy_path: &Path, root: &Path) -> Result<StructuralReport, String> {
+    let policy =
+        fs::read_to_string(policy_path).map_err(|e| format!("{}: {e}", policy_path.display()))?;
+    let root_manifest_path = root.join("Cargo.toml");
+    let root_manifest = fs::read_to_string(&root_manifest_path)
+        .map_err(|e| format!("{}: {e}", root_manifest_path.display()))?;
+    let members = parse_workspace_array(&root_manifest, "members")?;
+    let defaults: BTreeSet<String> = parse_workspace_array(&root_manifest, "default-members")?
+        .into_iter()
+        .collect();
+    let mut manifests = vec![("Cargo.toml".to_string(), root_manifest.clone())];
+    for member in &members {
+        let relative = format!("{member}/Cargo.toml");
+        let path = root.join(&relative);
+        if let Ok(text) = fs::read_to_string(&path) {
+            manifests.push((relative, text));
+        }
+    }
+
+    let mut findings = Vec::new();
+    let mut refused = Vec::new();
+
+    let cpu_sentence = policy.lines().enumerate().find(|(_, line)| {
+        line.contains("no `wgpu`") || line.contains("no `bevy`") || line.contains("no `rheo-dzog`")
+    });
+    if let Some((index, line)) = cpu_sentence {
+        let mut violations = 0usize;
+        for (file, text) in &manifests {
+            for (code_line, dependency) in forbidden_dependencies(text) {
+                violations += 1;
+                findings.push(StructuralFinding {
+                    predicate: "core_cpu_only".to_string(),
+                    policy_file: policy_path.display().to_string(),
+                    policy_line: index + 1,
+                    policy_sentence: clean_policy_line(line),
+                    code_file: file.clone(),
+                    code_line: Some(code_line),
+                    detail: format!("forbidden dependency `{dependency}`"),
+                    ok: false,
+                });
+            }
+        }
+        if violations == 0 {
+            findings.push(StructuralFinding {
+                predicate: "core_cpu_only".to_string(),
+                policy_file: policy_path.display().to_string(),
+                policy_line: index + 1,
+                policy_sentence: clean_policy_line(line),
+                code_file: "Cargo.toml".to_string(),
+                code_line: None,
+                detail: format!("no forbidden dependency in {} manifests", manifests.len()),
+                ok: true,
+            });
+        }
+    } else {
+        refused.push((
+            "core_cpu_only".to_string(),
+            "no `wgpu`/`bevy`/`rheo-dzog` sentence in the policy".to_string(),
+        ));
+    }
+
+    let default_sentence = policy
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("default-members") && line.contains("add"));
+    if let Some((index, line)) = default_sentence {
+        let mut violations = 0usize;
+        for member in &members {
+            if defaults.contains(member) {
+                continue;
+            }
+            violations += 1;
+            let code_line = root_manifest
+                .lines()
+                .enumerate()
+                .find_map(|(line_index, source)| source.contains(member).then_some(line_index + 1));
+            findings.push(StructuralFinding {
+                predicate: "default_members".to_string(),
+                policy_file: policy_path.display().to_string(),
+                policy_line: index + 1,
+                policy_sentence: clean_policy_line(line),
+                code_file: "Cargo.toml".to_string(),
+                code_line,
+                detail: format!("`{member}` is a member but not a default member"),
+                ok: false,
+            });
+        }
+        if violations == 0 {
+            findings.push(StructuralFinding {
+                predicate: "default_members".to_string(),
+                policy_file: policy_path.display().to_string(),
+                policy_line: index + 1,
+                policy_sentence: clean_policy_line(line),
+                code_file: "Cargo.toml".to_string(),
+                code_line: None,
+                detail: format!("all {} members are default members", members.len()),
+                ok: true,
+            });
+        }
+    } else {
+        refused.push((
+            "default_members".to_string(),
+            "no `default-members`/`add` sentence in the policy".to_string(),
+        ));
+    }
+
+    Ok(StructuralReport {
+        policy_file: policy_path.display().to_string(),
+        root: root.display().to_string(),
+        checked_manifests: manifests.len(),
+        findings,
+        refused,
+    })
+}
+
+fn clean_policy_line(line: &str) -> String {
+    line.trim()
+        .trim_start_matches('>')
+        .trim()
+        .trim_start_matches('-')
+        .trim()
+        .trim_matches('*')
+        .trim()
+        .to_string()
+}
+
+/// Dependency lines in a manifest section whose header contains
+/// `dependencies`; the package name is before `=` or `.`.
+fn forbidden_dependencies(manifest: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut in_dependencies = false;
+    for (index, raw) in manifest.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            in_dependencies = line.contains("dependencies");
+            continue;
+        }
+        if !in_dependencies || line.is_empty() {
+            continue;
+        }
+        let name = line.split(['=', '.']).next().unwrap_or("").trim();
+        if name == "wgpu" || name == "rheo-dzog" || name == "bevy" || name.starts_with("bevy_") {
+            out.push((index + 1, name.to_string()));
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------
 // 4. Prose compaction projection
 // ---------------------------------------------------------------------------
@@ -1859,5 +2106,76 @@ mod tests {
             None,
         );
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn structural_policy_falsifiers() {
+        let dir = std::env::temp_dir().join(format!("rheo-structural-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("crates/a")).unwrap();
+        fs::create_dir_all(dir.join("crates/b")).unwrap();
+        fs::write(
+            dir.join("AGENTS.md"),
+            "The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.\n\
+             package, add it to `default-members` too: a stale reader.\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\ndefault-members = [\"crates/a\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("crates/a/Cargo.toml"),
+            "[package]\nname = \"a\"\n\n[dependencies]\nbevy = \"0.14\"\n",
+        )
+        .unwrap();
+        fs::write(dir.join("crates/b/Cargo.toml"), "[package]\nname = \"b\"\n").unwrap();
+
+        let policy = dir.join("AGENTS.md");
+        let report = check_structural(&policy, &dir).expect("structural");
+        assert_eq!(report.violations(), 2, "{report:?}");
+        assert!(
+            report.findings.iter().any(|finding| {
+                finding.predicate == "core_cpu_only"
+                    && finding.code_file == "crates/a/Cargo.toml"
+                    && finding.code_line == Some(5)
+            }),
+            "{report:?}"
+        );
+        assert!(
+            report.findings.iter().any(|finding| {
+                finding.predicate == "default_members" && finding.detail.contains("crates/b")
+            }),
+            "{report:?}"
+        );
+
+        // Clean: no forbidden dependency, both members defaulted.
+        fs::write(dir.join("crates/a/Cargo.toml"), "[package]\nname = \"a\"\n").unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\ndefault-members = [\"crates/a\", \"crates/b\"]\n",
+        )
+        .unwrap();
+        let clean = check_structural(&policy, &dir).expect("clean");
+        assert_eq!(clean.violations(), 0, "{clean:?}");
+        assert!(clean.refused.is_empty(), "{clean:?}");
+
+        // A missing policy sentence refuses rather than guessing.
+        fs::write(
+            dir.join("AGENTS.md"),
+            "Only the default-members sentence: add it.\n",
+        )
+        .unwrap();
+        let refused = check_structural(&policy, &dir).expect("refused");
+        assert!(
+            refused
+                .refused
+                .iter()
+                .any(|(predicate, _)| predicate == "core_cpu_only"),
+            "{refused:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

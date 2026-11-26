@@ -16,7 +16,7 @@
 //!   rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
 //!   rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
 //!   rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
-//!   rheo-llm policy-check [--policy <file>] [--manifest <file>] [--json]
+//!   rheo-llm policy-check [--policy <file>] [--manifest <file>] [--root <dir>] [--structural] [--json]
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
@@ -2114,7 +2114,7 @@ Usage:
   rheo-llm join <document> --constants <file.rs> --map <file.tsv> [--json]
   rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
   rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
-  rheo-llm policy-check [--policy <file>] [--manifest <file>] [--json]
+  rheo-llm policy-check [--policy <file>] [--root <dir>] [--structural] [--json]
   rheo-llm serve <start|stop|status|run> [--bind ADDR] [--root DIR]
   rheo-llm help [command]
   rheo-llm --version

@@ -294,6 +294,14 @@ namespace.
       the code?" --constants <file.rs> --map <tsv>` detects the join question
       and calls the same law. The flags are the gate; a non-join question with
       the flags refuses. Tests: 6/6 in `crates/rheo-cli/tests/join.rs`.
+- [x] **Structural predicate join:** `rheo-llm policy-check --structural`
+      checks `core_cpu_only` (AGENTS.md:38, no `wgpu`/`bevy`/`rheo-dzog`
+      dependency) and `default_members` (AGENTS.md:134, members ⊆ default
+      members). Every finding cites the policy line and the code
+      `Cargo.toml:line`. On this repository: **2/2 predicates mapped, 0
+      refused, 0 violations, 17 manifests**. Falsifier: a temp crate with
+      `bevy` and a non-default member reports both violations with code lines;
+      a missing policy sentence refuses. Tests: `structural_policy_falsifiers`.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

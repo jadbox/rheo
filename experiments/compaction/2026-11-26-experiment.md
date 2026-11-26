@@ -436,3 +436,27 @@ refusals=5/5 precision=1.0000 recall=1.0000 refusal_rate=1.0000
 The definition licenses the **value**. It does not license a synonym of the
 value; that is a lexicon mapping, not a gate row. The cue table is still
 declared.
+
+### 18. Structural predicate join: AGENTS.md ↔ Cargo.toml
+
+The cross-domain join now covers a non-numeric predicate. `rheo-llm
+policy-check --structural` joins two declared obligations:
+
+- `core_cpu_only` (AGENTS.md:38): no `wgpu`, `bevy`, or `rheo-dzog`
+  dependency in any workspace manifest.
+- `default_members` (AGENTS.md:134): every workspace member is a default
+  member.
+
+On this repository:
+
+```text
+structural policy: AGENTS.md ↔ .
+  ok: core_cpu_only — no forbidden dependency in 17 manifests (Cargo.toml) [AGENTS.md:38]
+  ok: default_members — all 16 members are default members (Cargo.toml) [AGENTS.md:134]
+2/2 predicates mapped; 0 refused; 17 manifests
+```
+
+The falsifier test creates a workspace with `bevy` in a member and a member
+missing from `default-members`; both violations are reported with the code
+`Cargo.toml:line`, and a missing policy sentence is refused. The proof contract
+is the same as the numeric join: a prose citation and a code citation.

@@ -51,6 +51,7 @@ struct Options {
     compact_mode: bool,
     modality_mode: bool,
     policy_mode: bool,
+    structural_mode: bool,
     json_mode: bool,
     explain_mode: bool,
     any_mode: bool,
@@ -447,6 +448,8 @@ enum Command {
     PolicyCheck {
         policy: Option<String>,
         manifest: Option<String>,
+        root: Option<String>,
+        structural: bool,
         json: bool,
     },
     Seeds {
@@ -598,6 +601,8 @@ impl Raw {
             return Ok(Command::PolicyCheck {
                 policy: self.policy.take(),
                 manifest: self.manifest.take(),
+                root: self.root.take(),
+                structural: self.options.structural_mode,
                 json: self.options.json_mode,
             });
         }
@@ -1008,6 +1013,10 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
             }
             "--policy-check" => {
                 options.policy_mode = true;
+                index += 1;
+            }
+            "--structural" => {
+                options.structural_mode = true;
                 index += 1;
             }
             "--policy" => {
@@ -1807,9 +1816,28 @@ fn run_modality_check(
 fn run_policy_check(
     policy: Option<String>,
     manifest: Option<String>,
+    root: Option<String>,
+    structural: bool,
     json: bool,
 ) -> Result<ExitCode, String> {
     let policy_path = PathBuf::from(policy.unwrap_or_else(|| "AGENTS.md".to_string()));
+    if structural {
+        let root = PathBuf::from(root.unwrap_or_else(|| ".".to_string()));
+        let report = ops::check_structural(&policy_path, &root)?;
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report.to_json()).map_err(|e| e.to_string())?
+            );
+        } else {
+            print!("{}", report.format_text());
+        }
+        return Ok(if report.violations() == 0 && report.refused.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        });
+    }
     let manifest_path = PathBuf::from(manifest.unwrap_or_else(|| "Cargo.toml".to_string()));
     let report = ops::check_policy(&policy_path, &manifest_path)?;
     if json {
@@ -1953,8 +1981,10 @@ fn run() -> Result<ExitCode, String> {
         Command::PolicyCheck {
             policy,
             manifest,
+            root,
+            structural,
             json,
-        } => run_policy_check(policy, manifest, json),
+        } => run_policy_check(policy, manifest, root, structural, json),
         Command::Seeds {
             seeds,
             out,
