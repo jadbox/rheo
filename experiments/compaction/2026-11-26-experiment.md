@@ -218,6 +218,20 @@ The C gate is met on `go-ch2.tsv`. Scorer semantics were corrected too: one
 sentence can state several claims, so a candidate supports every gold claim
 whose quote it contains; it is not consumed one-to-one.
 
+**Second book (honest negative).** 34 claims from *The Rust Programming
+Language*, "Variables and Mutability" (pp. 46–50):
+
+```text
+claim  P=14/27 (52%), R=18/34 (53%), F1=52%
+grammar gap 3/34 (9%)
+```
+
+The Go reference result does not generalize to tutorial prose. Instructional
+and first-person sentences dominate both the misses and the extras; the claim
+grammar is conservative by design. The next step is a declared `instruction`
+class (kept, not counted as a claim) and adjudication of extras, not a looser
+gate.
+
 The next lever remains a precise **main-clause** shape (short active subjects),
 never a looser gate.
 

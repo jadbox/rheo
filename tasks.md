@@ -91,8 +91,14 @@ outside `{definition, has, requires, depends_on}`.
       per sentence, no admitted shape, not furniture/meta). Measured alone at
       P=64% / R=61%, below the precision gate; revisit only with the furniture
       and meta-discourse filters shared with `ops`.
-- [ ] Re-run `scripts/extractor-score.py` on a second book before widening
-      further; the current gate is met on `go-ch2.tsv`.
+- [x] **Second book:** 34 hand-authored claims from *The Rust Programming
+      Language*, "Variables and Mutability" (pp. 46–50). Claim **P=14/27 (52%),
+      R=18/34 (53%), F1=52%**; grammar gap 9%. The Go reference result does
+      **not** generalize to tutorial prose: instructional and first-person
+      sentences dominate the misses and extras. The gate is met on `go-ch2.tsv`
+      only; do not widen the claim gate. The next step is a declared
+      `instruction` class (kept, not counted as a claim) and an adjudication
+      pass for extras, not a looser gate.
 - Falsifier: a precision drop below 79%, or a rule claim with no span.
 
 ### 3.3 Code apply
