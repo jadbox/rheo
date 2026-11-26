@@ -1165,6 +1165,43 @@ fn is_structural_line(line: &str) -> bool {
     digits > 0 && (line[digits..].starts_with(". ") || line[digits..].starts_with(") "))
 }
 
+/// A page with Markdown structure must be redacted, not reflowed: joining its
+/// lines would destroy headings, tables, blockquotes, and fences.
+fn is_markdown_page(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with('#')
+            || line.starts_with('|')
+            || line.starts_with('>')
+            || line.starts_with("```")
+            || line.starts_with("~~~")
+    })
+}
+
+/// Remove the cut spans and keep every other byte. The text outside a cut is
+/// untouched, so the document's form survives.
+fn redact_spans(text: &str, cuts: &[(usize, usize)]) -> String {
+    if cuts.is_empty() {
+        return text.to_string();
+    }
+    let mut sorted = cuts.to_vec();
+    sorted.sort_unstable();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (start, end) in sorted {
+        if start < cursor || end > text.len() {
+            continue;
+        }
+        out.push_str(&text[cursor..start]);
+        cursor = end;
+    }
+    out.push_str(&text[cursor..]);
+    out.lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn normalize_claim_term(term: &str) -> String {
     let norm = index::normalize(term);
     for prefix in ["a ", "an "] {
@@ -1487,9 +1524,12 @@ pub fn compact_prose(
     let mut unparsed_count = 0usize;
 
     let mut kept_by_page: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let mut span_index: Vec<(usize, (usize, usize), SentenceClass)> = Vec::new();
 
     for page in reader::pages(&slice_text) {
-        for sent in reader::sentences(&page.text) {
+        let page_spans = reader::sentence_spans(&page.text);
+        let page_sentences = reader::sentences(&page.text);
+        for ((start, end), sent) in page_spans.into_iter().zip(page_sentences) {
             let key = (page.number, sent.clone());
             let span_claims = claims_by_span
                 .get(&key)
@@ -1599,6 +1639,11 @@ pub fn compact_prose(
                     reason: "outside extractor grammar; kept intact".to_string(),
                 });
             }
+            let class = sentences
+                .last()
+                .map(|sentence| sentence.class)
+                .unwrap_or(SentenceClass::Unparsed);
+            span_index.push((page.number, (start, end), class));
         }
     }
 
@@ -1680,23 +1725,51 @@ pub fn compact_prose(
         }
     }
 
-    let build_emitted = |sents: &[CompactSentence]| {
-        let mut by_page: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
-        for s in sents {
-            if matches!(s.class, SentenceClass::Essential | SentenceClass::Unparsed) {
-                by_page.entry(s.page).or_default().push(&s.sentence);
-            }
-        }
+    let build_emitted = |sents: &[CompactSentence],
+                         spans: &[(usize, (usize, usize), SentenceClass)]| {
         let mut emitted = String::new();
-        for (page_num, lines) in by_page {
+        for page in reader::pages(&slice_text) {
+            let body = if is_markdown_page(&page.text) {
+                let cuts: Vec<(usize, usize)> = spans
+                    .iter()
+                    .filter(|(number, _, class)| {
+                        *number == page.number
+                            && matches!(
+                                class,
+                                SentenceClass::Scaffolding | SentenceClass::Duplicate
+                            )
+                    })
+                    .map(|(_, span, _)| *span)
+                    .collect();
+                redact_spans(&page.text, &cuts)
+            } else {
+                let lines: Vec<&str> = sents
+                    .iter()
+                    .filter(|sentence| {
+                        sentence.page == page.number
+                            && matches!(
+                                sentence.class,
+                                SentenceClass::Essential | SentenceClass::Unparsed
+                            )
+                    })
+                    .map(|sentence| sentence.sentence.as_str())
+                    .collect();
+                if lines.is_empty() {
+                    continue;
+                }
+                lines.join("\n")
+            };
+            if body.trim().is_empty() {
+                continue;
+            }
             if !emitted.is_empty() {
                 emitted.push('\u{c}');
             }
-            emitted.push_str(&format!("=== page {page_num} ===\n{}\n", lines.join("\n")));
+            emitted.push_str(&format!("=== page {} ===\n{}\n", page.number, body));
         }
         emitted
     };
-    let mut emitted = build_emitted(&sentences);
+    let mut emitted = build_emitted(&sentences, &span_index);
     let mut inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
     if !inv.sound && !inv.event_diff.is_empty() {
         // Retain pruned sentences that supply entity mentions needed to keep
@@ -1707,7 +1780,7 @@ pub fn compact_prose(
             .filter(|t| !t.is_empty())
             .collect();
         let mut changed = false;
-        for s in &mut sentences {
+        for (index, s) in sentences.iter_mut().enumerate() {
             if matches!(
                 s.class,
                 SentenceClass::Scaffolding | SentenceClass::Duplicate
@@ -1721,6 +1794,7 @@ pub fn compact_prose(
                     _ => {}
                 }
                 s.class = SentenceClass::Unparsed;
+                span_index[index].2 = SentenceClass::Unparsed;
                 s.first_page = None;
                 s.reason = "kept to preserve entity admission".to_string();
                 unparsed_count += 1;
@@ -1728,7 +1802,7 @@ pub fn compact_prose(
             }
         }
         if changed {
-            emitted = build_emitted(&sentences);
+            emitted = build_emitted(&sentences, &span_index);
             inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
         }
     }

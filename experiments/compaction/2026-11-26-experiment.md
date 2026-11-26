@@ -146,6 +146,27 @@ no: 1 inconsistency(ies) in 1 attested claims
 strips page markers before reading, so the same sentence is audited by every
 path.
 
+### 10. Markdown fidelity by redaction
+
+```bash
+rheo ask docs/smartplan.md "condense this to its essential claims"
+```
+
+```text
+  invariance: claims 15->15, events 1->1, numbers 0->0 (sound)
+--- compacted ---
+# SmartPlan: Evolving `rheo ask` into a Logical Compaction Engine for Code and Prose
+> **One complex, one order, one ledger — now projected onto compaction.**
+| Probe | Command | Observed Result | Root Cause |
+|---|---|---|---|
+```
+
+A Markdown page is emitted as its original bytes minus the proven
+`scaffolding`/`duplicate` spans; headings, blockquotes, tables, and fences
+survive. A prose page keeps the reflow emitter. The earlier atomic-block
+attempt was refused by the gate (`claims 15->13`) and is recorded in the
+design history.
+
 ## Defects found and polished
 
 | Defect | Fix |

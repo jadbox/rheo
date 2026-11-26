@@ -458,6 +458,15 @@ pub fn pages(text: &str) -> Vec<Page> {
 }
 
 pub(crate) fn sentences(text: &str) -> Vec<String> {
+    sentence_spans(text)
+        .into_iter()
+        .map(|(start, end)| text[start..end].to_string())
+        .collect()
+}
+
+/// Byte spans of the same sentences `sentences` returns. Redaction needs the
+/// exact range, not a copy, so the original bytes survive outside a cut.
+pub(crate) fn sentence_spans(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = 0usize;
     for (index, ch) in text.char_indices() {
@@ -474,18 +483,21 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
         }
         let next = text[end..].chars().next();
         if next.is_none() || next.is_some_and(char::is_whitespace) {
-            let sentence = text[start..end].trim();
-            if !sentence.is_empty() {
-                out.push(sentence.to_string());
-            }
+            push_trimmed_span(&mut out, text, start, end);
             start = end;
         }
     }
-    let tail = text[start..].trim();
-    if !tail.is_empty() {
-        out.push(tail.to_string());
-    }
+    push_trimmed_span(&mut out, text, start, text.len());
     out
+}
+
+fn push_trimmed_span(out: &mut Vec<(usize, usize)>, text: &str, start: usize, end: usize) {
+    let slice = &text[start..end];
+    let lead = slice.len() - slice.trim_start().len();
+    let trail = slice.trim_end().len();
+    if trail > lead {
+        out.push((start + lead, start + trail));
+    }
 }
 
 pub(crate) fn tokenize(text: &str) -> Vec<String> {

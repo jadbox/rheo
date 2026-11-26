@@ -94,17 +94,17 @@ The sentence reader splits a table row at its periods; the display then emits
 fragments. Reflowing sentence by sentence is the wrong projection for
 structured Markdown.
 
-- [ ] First attempt: replace the sentence split with atomic structural blocks
-      (headings, table rows, fences). The invariance gate **refused** it
-      (`claims 15→13`) because block-level keys no longer match the claim spans.
-      Keep sentence-level classification; the next design must carry structural
-      lines verbatim *alongside* the sentences, not replace them.
-- [ ] Carry original structural lines (headings, table rows, blockquotes, code
-      fences, list items) verbatim, and compact only prose blocks.
-- [ ] Gate on `docs/smartplan.md`: every table row and heading survives intact,
-      and the claim ledger stays 0-diff.
+- [x] First attempt: replace the sentence split with atomic structural blocks.
+      The invariance gate **refused** it (`claims 15→13`); recorded as a
+      negative result.
+- [x] Second design: **redaction, not reflow.** `reader::sentence_spans` gives
+      the exact byte range of every sentence; a Markdown page emits the original
+      bytes minus the proven `scaffolding`/`duplicate` spans. Prose pages keep
+      the reflow emitter.
+- [x] Gate on `docs/smartplan.md`: headings, blockquotes, and table rows survive
+      intact; the ledger is `claims 15→15, events 1→1, numbers 0→0 (sound)`.
 - Falsifier: a table row split across two lines, a code fence altered, or a
-      claim lost from the ledger.
+      claim lost from the ledger — none observed.
 
 ## 4. The Data doctrine
 
