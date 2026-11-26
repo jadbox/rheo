@@ -334,7 +334,7 @@ struct FnFacts {
     /// The enclosing impl is `impl Trait for Type`.
     trait_impl: bool,
     /// Parameters and `let` bindings, with a declared base type when known.
-    locals: BTreeMap<String, Option<String>>,
+    locals: BTreeMap<String, Option<LocalKind>>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
     /// may panic.
     indirect: bool,
@@ -422,7 +422,15 @@ fn is_word(byte: u8) -> bool {
 
 /// Parameters and `let` bindings of a function, with a declared base type when
 /// the syntax states one. A closure or a function value has no type here.
-fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<String>> {
+/// Where a local's type comes from when the syntax states it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LocalKind {
+    Type(String),
+    /// `let x = &self.field`: the type is the owner's field type.
+    Field(String),
+}
+
+fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<LocalKind>> {
     let mut out = BTreeMap::new();
     if let Some(open) = header.find('(')
         && let Some(close) = header[open..].find(')').map(|offset| open + offset)
@@ -437,7 +445,7 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<String>> {
                 continue;
             }
             if let Some(name) = identifier(left) {
-                out.insert(name, base_type(right));
+                out.insert(name, base_type(right).map(LocalKind::Type));
             }
         }
     }
@@ -465,17 +473,17 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<String>> {
                 while rest < bytes.len() && bytes[rest].is_ascii_whitespace() {
                     rest += 1;
                 }
-                let ty = if bytes.get(rest) == Some(&b':') {
+                let kind = if bytes.get(rest) == Some(&b':') {
                     let type_start = rest + 1;
                     let mut end = type_start;
                     while end < bytes.len() && bytes[end] != b'=' && bytes[end] != b';' {
                         end += 1;
                     }
-                    base_type(&body[type_start..end])
+                    base_type(&body[type_start..end]).map(LocalKind::Type)
                 } else {
-                    None
+                    self_field_initializer(body, rest)
                 };
-                out.insert(name.to_string(), ty);
+                out.insert(name.to_string(), kind);
                 index = cursor;
                 continue;
             }
@@ -495,6 +503,40 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<String>> {
         index += 1;
     }
     out
+}
+
+/// `let x = &self.field` (or `self.field`) names the owner's field type.
+fn self_field_initializer(body: &str, mut cursor: usize) -> Option<LocalKind> {
+    let bytes = body.as_bytes();
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    if bytes.get(cursor) != Some(&b'=') {
+        return None;
+    }
+    cursor += 1;
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    if bytes.get(cursor) == Some(&b'&') {
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if bytes[cursor..].starts_with(b"mut ") {
+            cursor += 4;
+        }
+    }
+    let rest = &body[cursor..];
+    let rest = rest.strip_prefix("self.")?;
+    let field: String = rest
+        .chars()
+        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect();
+    if field.is_empty() {
+        return None;
+    }
+    Some(LocalKind::Field(field))
 }
 
 fn split_top_level(text: &str) -> Vec<&str> {
@@ -543,10 +585,13 @@ fn base_type(ty: &str) -> Option<String> {
         break;
     }
     let head = text.split('<').next().unwrap_or(text).trim();
+    if head.starts_with('[') {
+        // `[T]` and `[T; N]`: methods live in `impl<T> [T]`.
+        return Some("slice".to_string());
+    }
     if head.contains("::<")
         || head.starts_with("Self::")
         || head.starts_with("fn(")
-        || head.starts_with('[')
         || head.starts_with('(')
     {
         return None;
@@ -675,7 +720,11 @@ impl FileFacts {
                 .trim();
             let head = raw.split('<').next().unwrap_or(raw).trim();
             let last = head.rsplit("::").next().unwrap_or(head).trim();
-            let type_name = identifier(last);
+            let type_name = if head.starts_with('[') {
+                Some("slice".to_string())
+            } else {
+                identifier(last)
+            };
             let Some(type_name) = type_name else {
                 continue;
             };
@@ -702,7 +751,7 @@ impl FileFacts {
                 }
             }
         }
-        // Struct fields: `field: Type,` inside a `struct` body.
+        // Struct fields: a named body, a tuple body, or a unit declaration.
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
             let Some(at) = trimmed.find("struct ") else {
@@ -712,13 +761,44 @@ impl FileFacts {
             let Some(name) = identifier(after) else {
                 continue;
             };
-            let line_start = offsets[index];
-            let Some(open) = source[line_start..]
-                .find('{')
-                .map(|offset| line_start + offset)
-            else {
+            let indent = line.len() - trimmed.len();
+            let mut cursor = offsets[index] + indent + at + "struct ".len();
+            cursor += source[cursor..].len() - source[cursor..].trim_start().len();
+            cursor += name.len();
+            // Skip the generic list, which may contain `Fn(..)` bounds.
+            let rest = &source[cursor..];
+            let rest = rest.trim_start();
+            cursor = source.len() - rest.len();
+            if let Some(inner) = rest.strip_prefix('<') {
+                let after = strip_generics(inner);
+                if after.len() < inner.len() {
+                    cursor += rest.len() - after.len();
+                }
+            }
+            let tail = source[cursor..].trim_start();
+            cursor = source.len() - tail.len();
+            if tail.starts_with('(') {
+                let Some(close) = source[cursor..].find(')').map(|offset| cursor + offset) else {
+                    continue;
+                };
+                let mut fields = BTreeMap::new();
+                for (slot, part) in split_top_level(&source[cursor + 1..close])
+                    .into_iter()
+                    .enumerate()
+                {
+                    if let Some(base) = base_type(part.trim()) {
+                        fields.insert(slot.to_string(), base);
+                    }
+                }
+                if !fields.is_empty() {
+                    self.fields.insert(name, fields);
+                }
                 continue;
-            };
+            }
+            if !tail.starts_with('{') {
+                continue;
+            }
+            let open = cursor;
             let Some(close) = matching_brace(source, open) else {
                 continue;
             };
@@ -1458,7 +1538,7 @@ impl WorkspaceFacts {
         &self,
         file: usize,
         owner: Option<&str>,
-        locals: &BTreeMap<String, Option<String>>,
+        locals: &BTreeMap<String, Option<LocalKind>>,
         call: &Call,
     ) -> Vec<Node> {
         let facts = &self.files[file];
@@ -1534,8 +1614,17 @@ impl WorkspaceFacts {
                 }
                 self.workspace_methods(&call.name)
             }
-            Receiver::Local(name) => match locals.get(name).and_then(|ty| ty.as_ref()) {
-                Some(ty) => self.method(&self.canonical(ty), &call.name, true),
+            Receiver::Local(name) => match locals.get(name).and_then(|kind| kind.as_ref()) {
+                Some(LocalKind::Type(ty)) => self.method(&self.canonical(ty), &call.name, true),
+                Some(LocalKind::Field(field)) => {
+                    let ty = owner
+                        .and_then(|owner| self.structs.get(owner))
+                        .and_then(|fields| fields.get(field));
+                    match ty {
+                        Some(ty) => self.method(&self.canonical(ty), &call.name, true),
+                        None => Vec::new(),
+                    }
+                }
                 None => Vec::new(),
             },
             Receiver::Unknown => Vec::new(),
@@ -1788,6 +1877,79 @@ mod tests {
             ),
             Verdict::Satisfied
         );
+    }
+
+    #[test]
+    fn a_local_field_initializer_infers_the_field_type() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct S {\n    inner: Inner,\n}\nimpl S {\n    pub fn run(&mut self) {\n        let inner = &mut self.inner;\n        inner.reserve();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub struct Inner;\nimpl Inner {\n    pub fn reserve(&mut self) {\n        panic!(\"capacity\");\n    }\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics if capacity overflows.",
+                "run",
+                "a.rs:4"
+            ),
+            Verdict::Satisfied
+        );
+    }
+
+    #[test]
+    fn a_tuple_struct_field_has_a_type() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct Wrapper(Inner);\nimpl Wrapper {\n    pub fn run(&mut self) {\n        self.0.reserve();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub struct Inner;\nimpl Inner {\n    pub fn reserve(&mut self) {\n        panic!(\"capacity\");\n    }\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics if capacity overflows.",
+                "run",
+                "a.rs:2"
+            ),
+            Verdict::Satisfied
+        );
+    }
+
+    #[test]
+    fn a_slice_receiver_resolves_slice_methods() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct S {\n    buf: &'static [u8],\n}\nimpl S {\n    pub fn run(&self) {\n        self.buf.iter();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "impl<T> [T] {\n    pub fn iter(&self) {}\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        // The slice method is quiet, so the documented panic is not witnessed.
+        assert!(matches!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics.",
+                "run",
+                "a.rs:4"
+            ),
+            Verdict::Violated { law: "panics", .. }
+        ));
     }
 
     #[test]

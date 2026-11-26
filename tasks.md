@@ -638,6 +638,15 @@ Gate: **963 tests / 157 binaries**.
       recall 0.7731, refusal 0.2269.** Held-out: **170 pairs, 135 satisfied, 0
       violated, 35 refused.** Refusal causes: 44 ambiguous name, 16 unresolved
       callee, 10 declaration-only, 6 callback.
+- [x] **Local type inference, tuple structs, slices:** `let x = &self.field`
+      takes the field's type; `let x: T` takes `T`; parameters take their
+      written type; a destructuring binds names. A tuple-struct body yields
+      fields `0`, `1`, …; `[T]`/`&[T]` map to the `slice` owner; the struct's
+      generic list is skipped before the delimiter (a `Fn(..)` bound had been
+      read as a tuple field). **335 pairs: 263 satisfied, 0 violated, 72
+      refused → precision 1.0, recall 0.7851, refusal 0.2149.** Held-out:
+      **170 pairs, 136 satisfied, 0 violated, 34 refused.** Refusal causes: 41
+      ambiguous name, 16 unresolved callee, 10 declaration-only, 5 callback.
 - [x] **Receiver census (why trait bounds would not move the 45):** traced 42
       of the ambiguous refusals: **23 field receivers, 15 free calls, 5 type
       receivers**. The fields are locals/parameters (`Vec.other`, `String.string`),
@@ -661,9 +670,10 @@ Gate: **963 tests / 157 binaries**.
       unique cross-file 230/0/105 (0.687), typed 240/0/95 (0.716), typed +
       causes 241/0/94 (0.7194), overload law + aliases 255/0/80 (0.7612),
       provenance + method scope 257/0/78 (0.7672).
-- [ ] **Remaining gap:** 45 refusals are a method call whose receiver type is
-      a path, a generic parameter, or an associated type; only trait-bound and
-      module resolution can remove them.
+- [ ] **Remaining gap:** 41 refusals are a receiver typed by a `sys::`/external
+      path, a `#[cfg]`-selected duplicate, or a callback value. The next lever
+      is cfg-aware module identity, not trait bounds (the census found zero
+      generic-parameter receivers).
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

@@ -1328,3 +1328,20 @@ destructuring binds each name; a lowercase `Type::` receiver is a module call.
 Satisfied 257 → 259, refused 78 → 76, recall 0.7672 → 0.7731, precision 1.0;
 held-out 170/135/0/35. The remaining refusals are correct: a callback panic, a
 cfg-selected platform type, or a local whose type the syntax does not state.
+
+Local type inference closed the classes the census named. `let x = &self.field`
+copies the owning struct's field type; a tuple-struct body defines fields
+`0`, `1`, …; `[T]` and `&[T]` resolve to the `slice` owner, so `other.iter()`
+is a real slice method instead of a workspace-wide name. Parameters and typed
+locals were already in place from the scope fix.
+
+The first run dropped recall to 0.7522 (252/83) because the new struct parser
+chose the body delimiter by the first `{`, `(`, or `;` after the name: a
+generic bound like `Fn(..)` was read as a tuple field and the named body was
+lost. Skipping the generic list first restored and improved the result:
+satisfied 259 → 263, refused 76 → 72, recall 0.7731 → 0.7851, precision 1.0,
+held-out 170/136/0/34. The four new satisfactions are slice-receiver calls
+(`extend_from_slice` → `other.iter()`, then `spec_extend`'s reserve panics).
+
+The remaining 72 refusals are `sys::`/external paths, `#[cfg]`-selected
+duplicates, and callback values; cfg-aware module identity is the next lever.

@@ -533,7 +533,12 @@ written type (`buf: Buffer`, `let inner: Buffer`) resolves that type's method,
 and a tuple destructuring binds each name. A lowercase `receiver::name(..)`
 is a module call, not a type call, and resolves to a free function; a
 `workspace_name` node keeps its `impl` owner so its own `self.` calls still
-resolve. A `#[should_panic]` test is a witness, across
+resolve. Three receiver forms are typed without a written declaration:
+`let x = &self.field` takes the owning struct's field type, so the local's
+methods resolve; a tuple-struct body gives fields `0`, `1`, …; and `[T]` /
+`&[T]` map to the `slice` owner, the type whose `impl<T> [T]` block holds the
+method. A struct's generic list is skipped before the body delimiter, so an
+`Fn(..)` bound is not read as a tuple field. A `#[should_panic]` test is a witness, across
 files when the name is unique. An unresolved field type, a callback value passed
 to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
 informational, not contracts. The law is lexical and sound: it witnesses that a
