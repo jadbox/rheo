@@ -298,12 +298,19 @@ fn call_count(body: &str) -> usize {
     count
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Receiver {
+    Free,
+    SelfType,
+    Field(String),
+    Type(String),
+    Unknown,
+}
+
 #[derive(Debug, Clone)]
 struct Call {
     name: String,
-    /// A method through a field or a type-qualified path. It resolves only by
-    /// a unique workspace name, never by a same-file hint.
-    qualified: bool,
+    receiver: Receiver,
 }
 
 /// One parsed function in a file.
@@ -312,6 +319,8 @@ struct FnFacts {
     unsafe_fn: bool,
     panic_site: bool,
     calls: Vec<Call>,
+    /// The type whose `impl` contains this function, when there is one.
+    impl_type: Option<String>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
     /// may panic.
     indirect: bool,
@@ -323,7 +332,10 @@ struct FnFacts {
 #[derive(Debug, Clone, Default)]
 pub struct FileFacts {
     functions: BTreeMap<String, FnFacts>,
+    methods: BTreeMap<(String, String), FnFacts>,
     ambiguous: BTreeSet<String>,
+    ambiguous_methods: BTreeSet<(String, String)>,
+    fields: BTreeMap<String, BTreeMap<String, String>>,
     /// Calls in each `#[should_panic]` test in this file.
     witnesses: Vec<Vec<String>>,
 }
@@ -334,6 +346,56 @@ pub enum Reach {
     Via(Vec<String>),
     No(usize),
     Unknown(usize),
+}
+
+fn identifier(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let name: String = text
+        .chars()
+        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+        .collect();
+    if name.is_empty() || name.chars().next()?.is_ascii_digit() {
+        return None;
+    }
+    Some(name)
+}
+
+fn strip_generics(text: &str) -> &str {
+    let mut depth = 1i32;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '<' => depth += 1,
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[index + 1..];
+                }
+            }
+            _ => {}
+        }
+    }
+    text
+}
+
+fn base_type(ty: &str) -> Option<String> {
+    let mut text = ty.trim();
+    loop {
+        text = text.trim();
+        if let Some(rest) = text.strip_prefix('&') {
+            text = rest;
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("mut ") {
+            text = rest;
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("pub ") {
+            text = rest;
+            continue;
+        }
+        break;
+    }
+    identifier(text)
 }
 
 impl FileFacts {
@@ -378,11 +440,21 @@ impl FileFacts {
                 unsafe_fn: header.contains("unsafe fn"),
                 panic_site: panic_site(body),
                 calls: call_names(body),
+                impl_type: None,
                 indirect: indirect_ref(body),
                 line: index + 1,
             };
             if facts.functions.insert(name.clone(), entry).is_some() {
                 facts.ambiguous.insert(name);
+            }
+        }
+        facts.parse_types(source, &lines, &offsets);
+        for (name, entry) in facts.functions.clone() {
+            if let Some(owner) = &entry.impl_type {
+                let key = (owner.clone(), name.clone());
+                if facts.methods.insert(key.clone(), entry).is_some() {
+                    facts.ambiguous_methods.insert(key);
+                }
             }
         }
         for (index, line) in lines.iter().enumerate() {
@@ -413,6 +485,87 @@ impl FileFacts {
         facts
     }
 
+    fn parse_types(&mut self, source: &str, lines: &[&str], offsets: &[usize]) {
+        let mut impls: Vec<(String, usize, usize)> = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            if !(trimmed.starts_with("impl") || trimmed.contains(" impl ")) {
+                continue;
+            }
+            let Some(at) = trimmed.find("impl") else {
+                continue;
+            };
+            let rest = &trimmed[at + 4..];
+            let type_name = if let Some((_, after)) = rest.split_once(" for ") {
+                identifier(after)
+            } else {
+                let rest = rest.trim_start();
+                let rest = rest.strip_prefix('<').map(strip_generics).unwrap_or(rest);
+                identifier(rest)
+            };
+            let Some(type_name) = type_name else {
+                continue;
+            };
+            let line_start = offsets[index];
+            let Some(open) = source[line_start..]
+                .find('{')
+                .map(|offset| line_start + offset)
+            else {
+                continue;
+            };
+            let Some(close) = matching_brace(source, open) else {
+                continue;
+            };
+            let end_line = source[..close].matches('\n').count();
+            impls.push((type_name, index + 1, end_line + 1));
+        }
+        for (owner, start, end) in &impls {
+            for (index, entry) in &mut self.functions {
+                let _ = index;
+                if entry.line >= *start && entry.line <= *end {
+                    entry.impl_type.get_or_insert_with(|| owner.clone());
+                }
+            }
+        }
+        // Struct fields: `field: Type,` inside a `struct` body.
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            let Some(after) = trimmed.strip_prefix("struct ") else {
+                continue;
+            };
+            let Some(name) = identifier(after) else {
+                continue;
+            };
+            let line_start = offsets[index];
+            let Some(open) = source[line_start..]
+                .find('{')
+                .map(|offset| line_start + offset)
+            else {
+                continue;
+            };
+            let Some(close) = matching_brace(source, open) else {
+                continue;
+            };
+            let mut fields = BTreeMap::new();
+            for part in source[open + 1..close].split(['\n', ',']) {
+                let part = part.trim();
+                let Some((field, ty)) = part.split_once(':') else {
+                    continue;
+                };
+                let field = field.trim().trim_start_matches("pub ").trim();
+                if !field.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+                    continue;
+                }
+                if let Some(base) = base_type(ty) {
+                    fields.insert(field.to_string(), base);
+                }
+            }
+            if !fields.is_empty() {
+                self.fields.insert(name, fields);
+            }
+        }
+    }
+
     pub fn panics(&self, name: &str) -> Reach {
         let mut visiting = BTreeSet::new();
         self.visit(name, &mut visiting)
@@ -434,7 +587,11 @@ impl FileFacts {
         let mut via = Vec::new();
         let mut unknown = false;
         for call in &facts.calls {
-            if call.qualified || !self.functions.contains_key(&call.name) {
+            if call.receiver != Receiver::Free && call.receiver != Receiver::SelfType {
+                unknown = true;
+                continue;
+            }
+            if !self.functions.contains_key(&call.name) {
                 unknown = true;
                 continue;
             }
@@ -564,8 +721,7 @@ fn call_names(body: &str) -> Vec<Call> {
             while before > 0 && bytes[before - 1].is_ascii_whitespace() {
                 before -= 1;
             }
-            let mut qualified = false;
-            if before > 0 && bytes[before - 1] == b'.' {
+            let receiver = if before > 0 && bytes[before - 1] == b'.' {
                 let mut receiver_end = before - 1;
                 while receiver_end > 0 && bytes[receiver_end - 1].is_ascii_whitespace() {
                     receiver_end -= 1;
@@ -575,25 +731,42 @@ fn call_names(body: &str) -> Vec<Call> {
                     .map(|at| at + 1)
                     .unwrap_or(0);
                 let receiver = &body[receiver_start..receiver_end];
-                qualified = receiver != "self" && receiver != "Self";
+                if receiver == "self" || receiver == "Self" {
+                    Receiver::SelfType
+                } else if !receiver.is_empty()
+                    && receiver.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                {
+                    Receiver::Field(receiver.to_string())
+                } else {
+                    Receiver::Unknown
+                }
             } else if before >= 2 && bytes[before - 1] == b':' && bytes[before - 2] == b':' {
                 let type_end = before - 2;
                 let type_start = body[..type_end]
                     .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
                     .map(|at| at + 1)
                     .unwrap_or(0);
-                qualified = &body[type_start..type_end] != "Self";
-            }
+                let owner = &body[type_start..type_end];
+                if owner == "Self" {
+                    Receiver::SelfType
+                } else if !owner.is_empty() {
+                    Receiver::Type(owner.to_string())
+                } else {
+                    Receiver::Unknown
+                }
+            } else {
+                Receiver::Free
+            };
             out.push(Call {
                 name: word.to_string(),
-                qualified,
+                receiver,
             });
             continue;
         }
         index += 1;
     }
     out.sort_by(|left, right| left.name.cmp(&right.name));
-    out.dedup_by(|left, right| left.name == right.name && left.qualified == right.qualified);
+    out.dedup_by(|left, right| left.name == right.name && left.receiver == right.receiver);
     out
 }
 /// Whether the body passes a path value (`T::lt`, `Self::cmp`) to another
@@ -663,8 +836,26 @@ pub struct WorkspaceFacts {
     files: Vec<FileFacts>,
     index: BTreeMap<std::path::PathBuf, usize>,
     by_name: BTreeMap<String, Vec<usize>>,
+    by_type_method: BTreeMap<(String, String), Vec<usize>>,
+    structs: BTreeMap<String, BTreeMap<String, String>>,
     /// Calls made by every `#[should_panic]` test in the workspace.
     witness_calls: BTreeSet<String>,
+}
+
+fn unique_by_name(
+    workspace: &WorkspaceFacts,
+    name: &str,
+) -> Option<(usize, Option<String>, String)> {
+    let found = workspace.by_name.get(name)?;
+    if found.len() != 1 {
+        return None;
+    }
+    let target = found[0];
+    let ty = workspace.files[target]
+        .functions
+        .get(name)
+        .and_then(|entry| entry.impl_type.clone());
+    Some((target, ty, name.to_string()))
 }
 
 impl WorkspaceFacts {
@@ -723,7 +914,11 @@ impl WorkspaceFacts {
             return Verdict::Satisfied;
         }
         let mut visiting = BTreeSet::new();
-        match self.reach(file, name, &mut visiting) {
+        let owner = facts
+            .functions
+            .get(name)
+            .and_then(|entry| entry.impl_type.clone());
+        match self.reach(file, owner.as_deref(), name, &mut visiting) {
             Reach::Direct(_) | Reach::Via(_) => Verdict::Satisfied,
             Reach::No(line) => Verdict::Violated {
                 law: "panics",
@@ -736,51 +931,139 @@ impl WorkspaceFacts {
         }
     }
 
-    fn reach(&self, file: usize, name: &str, visiting: &mut BTreeSet<(usize, String)>) -> Reach {
+    fn reach(
+        &self,
+        file: usize,
+        type_name: Option<&str>,
+        name: &str,
+        visiting: &mut BTreeSet<(usize, String, String)>,
+    ) -> Reach {
         let facts = &self.files[file];
-        if facts.ambiguous.contains(name) {
+        let ambiguous = match type_name {
+            Some(owner) => facts
+                .ambiguous_methods
+                .contains(&(owner.to_string(), name.to_string())),
+            None => facts.ambiguous.contains(name),
+        };
+        if ambiguous {
             return Reach::Unknown(0);
         }
-        let Some(entry) = facts.functions.get(name) else {
+        let entry = match type_name {
+            Some(owner) => facts.methods.get(&(owner.to_string(), name.to_string())),
+            None => facts.functions.get(name),
+        };
+        let Some(entry) = entry else {
             return Reach::Unknown(0);
         };
         if entry.panic_site {
             return Reach::Direct(entry.line);
         }
-        if !visiting.insert((file, name.to_string())) {
+        let key = (file, type_name.unwrap_or("").to_string(), name.to_string());
+        if !visiting.insert(key.clone()) {
             return Reach::No(entry.line);
         }
         let mut via = Vec::new();
         let mut unknown = false;
         for call in &entry.calls {
-            let target = if !call.qualified && facts.functions.contains_key(&call.name) {
-                Some(file)
-            } else {
-                match self.by_name.get(&call.name) {
-                    Some(found) if found.len() == 1 => Some(found[0]),
-                    _ => None,
-                }
-            };
-            let Some(target) = target else {
+            let Some((target_file, target_type, target_name)) = self.resolve(file, type_name, call)
+            else {
                 unknown = true;
                 continue;
             };
-            match self.reach(target, &call.name, visiting) {
+            match self.reach(target_file, target_type.as_deref(), &target_name, visiting) {
                 Reach::Direct(_) | Reach::Via(_) => {
-                    via.push(call.name.clone());
+                    via.push(target_name);
                     break;
                 }
                 Reach::Unknown(_) => unknown = true,
                 Reach::No(_) => {}
             }
         }
-        visiting.remove(&(file, name.to_string()));
+        visiting.remove(&key);
         if !via.is_empty() {
             Reach::Via(via)
         } else if entry.indirect || unknown {
             Reach::Unknown(entry.line)
         } else {
             Reach::No(entry.line)
+        }
+    }
+
+    fn resolve(
+        &self,
+        file: usize,
+        owner: Option<&str>,
+        call: &Call,
+    ) -> Option<(usize, Option<String>, String)> {
+        let facts = &self.files[file];
+        match &call.receiver {
+            Receiver::Free => {
+                if facts.functions.contains_key(&call.name) {
+                    let ty = facts
+                        .functions
+                        .get(&call.name)
+                        .and_then(|entry| entry.impl_type.clone());
+                    Some((file, ty, call.name.clone()))
+                } else {
+                    let found = self.by_name.get(&call.name)?;
+                    if found.len() != 1 {
+                        return None;
+                    }
+                    let target = found[0];
+                    let ty = self.files[target]
+                        .functions
+                        .get(&call.name)
+                        .and_then(|entry| entry.impl_type.clone());
+                    Some((target, ty, call.name.clone()))
+                }
+            }
+            Receiver::SelfType => {
+                if let Some(owner) = owner
+                    && let Some(found) = self
+                        .by_type_method
+                        .get(&(owner.to_string(), call.name.clone()))
+                    && found.len() == 1
+                {
+                    return Some((found[0], Some(owner.to_string()), call.name.clone()));
+                }
+                if facts.functions.contains_key(&call.name) {
+                    let ty = facts
+                        .functions
+                        .get(&call.name)
+                        .and_then(|entry| entry.impl_type.clone());
+                    return Some((file, ty, call.name.clone()));
+                }
+                let found = self.by_name.get(&call.name)?;
+                if found.len() != 1 {
+                    return None;
+                }
+                let ty = self.files[found[0]]
+                    .functions
+                    .get(&call.name)
+                    .and_then(|entry| entry.impl_type.clone());
+                Some((found[0], ty, call.name.clone()))
+            }
+            Receiver::Field(field) => {
+                if let Some(owner) = owner
+                    && let Some(field_type) = self.structs.get(owner).and_then(|f| f.get(field))
+                    && let Some(found) = self
+                        .by_type_method
+                        .get(&(field_type.clone(), call.name.clone()))
+                    && found.len() == 1
+                {
+                    return Some((found[0], Some(field_type.clone()), call.name.clone()));
+                }
+                unique_by_name(self, &call.name)
+            }
+            Receiver::Type(ty) => {
+                if let Some(found) = self.by_type_method.get(&(ty.clone(), call.name.clone()))
+                    && found.len() == 1
+                {
+                    return Some((found[0], Some(ty.clone()), call.name.clone()));
+                }
+                unique_by_name(self, &call.name)
+            }
+            Receiver::Unknown => None,
         }
     }
 }

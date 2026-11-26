@@ -624,17 +624,18 @@ Gate: **963 tests / 157 binaries**.
       `unsafe fn`; `# Panics` needs a panic site (a macro call, `unwrap`/
       `expect`, or an index). A body with no site but a callee refuses instead
       of claiming a violation.
-- [x] **Workspace call graph and witnesses:** `WorkspaceFacts` resolves a
-      call whose name is unique across the repository + toolchain source,
-      including a method through a field or a type-qualified path, and accepts
-      `#[should_panic]` witnesses across files when the name is unique. `self.`
-      and `Self::` prefer the same file. A callback value (`T::lt`) refuses.
-      **335 pairs: 230 satisfied, 0 violated, 105 refused → precision 1.0,
-      recall 0.687, refusal 0.313.** Held-out: **170 pairs, 123 satisfied, 0
-      violated, 47 refused.** Progression: body-only 202/0/133 (0.603),
-      same-file 213/1/121 (0.636), unique cross-file 230/0/105 (0.687).
-- [x] **Remaining gap:** a method whose name is not unique needs type
-      information; a user callback still refuses.
+- [x] **Typed receiver map:** `FileFacts` parses `struct` fields and `impl`
+      headers; a field call (`self.data.reserve`) resolves the field's base type
+      in the owning struct, then `impl Type { fn name }` in the workspace.
+      `Self::`/`self.` prefer the type's impl, then fall back to the same-file
+      name. A type-qualified call resolves by `(type, name)`, then a unique
+      name. **335 pairs: 240 satisfied, 0 violated, 95 refused → precision 1.0,
+      recall 0.716, refusal 0.284.** Held-out: **170 pairs, 127 satisfied, 0
+      violated, 43 refused.** Progression: body 202/0/133 (0.603), same-file
+      213/1/121 (0.636), unique cross-file 230/0/105 (0.687), typed 240/0/95
+      (0.716).
+- [x] **Remaining gap:** a field whose type is not declared in a parsed struct,
+      a method on a generic parameter, and a user callback still refuse.
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

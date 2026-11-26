@@ -503,9 +503,11 @@ pre/postconditions. `# Safety` (an exact heading that states an obligation:
 requires a panic-capable site in the body — a macro (`panic!`, `assert!`), a
 failing `unwrap`/`expect`, or an index — or a callee that does. A
 same-file call resolves directly; `self.`/`Self::` prefer the file; a call
-whose name is unique across the workspace resolves cross-file, including a
-method through a field or a type-qualified path; a `#[should_panic]` test is a
-witness, across files when the name is unique. A method through a field, an ambiguous name, a callback value passed
+whose name is unique across the workspace resolves cross-file; a struct-field
+call (`self.data.reserve`) resolves the field's base type from the owning
+`struct`, then `impl Type { fn name }`; a type-qualified call resolves by
+`(type, name)`. A `#[should_panic]` test is a witness, across files when the
+name is unique. An unresolved field type, an ambiguous name, a callback value passed
 to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
 informational, not contracts. The law is lexical and sound: it witnesses that a
 documented failure shape exists, not that its condition is the one that fires.

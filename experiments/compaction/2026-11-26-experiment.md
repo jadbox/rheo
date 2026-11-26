@@ -1226,9 +1226,9 @@ The next rung beyond function shape is the documented contract. Two laws:
 
 ```text
 $ cargo test -p rheo-reason --test contract_auto -- --nocapture
-contract-auto: pairs=335 heldout=170 satisfied=230 heldout_satisfied=123
-  violated=0 heldout_violated=0 refused=105 heldout_refused=47
-  precision=1.0000 recall=0.6866 refusal_rate=0.3134
+contract-auto: pairs=335 heldout=170 satisfied=240 heldout_satisfied=127
+  violated=0 heldout_violated=0 refused=95 heldout_refused=43
+  precision=1.0000 recall=0.7164 refusal_rate=0.2836
 ```
 
 The corpus is the repository and the toolchain's Rust source; the held-out half
@@ -1273,3 +1273,12 @@ witnesses resolve across files when the name is unique. Satisfied rose
 219 → 230, refusals 116 → 105, recall 0.654 → 0.687. The first attempt counted
 7 fewer because it treated `self.foo` as qualified; the receiver-aware rule
 restored them.
+
+The typed receiver map parses `struct` fields and `impl` headers: a call on
+`self.data` finds `data: Vec<T>` in the owning struct and resolves
+`Vec::reserve` by `(type, name)`. `self.`/`Self::` prefer the type's impl and
+fall back to the same-file name; a type-qualified call falls back to a unique
+name. Satisfied 230 → 240, refusals 105 → 95, recall 0.687 → 0.716.
+
+The first typed build dropped to 198 because it removed the name-based
+fallback; restoring it (typed first, name second) produced the gain.

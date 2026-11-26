@@ -165,10 +165,13 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
                     pair.doc.chars().take(120).collect::<String>()
                 ));
             }
-            Verdict::Refused(_) => {
+            Verdict::Refused(reason) => {
                 refused += 1;
                 if is_heldout {
                     heldout_refused += 1;
+                }
+                if failures.len() < 8 {
+                    failures.push(format!("REFUSED {} ({}) {reason}", pair.name, pair.span));
                 }
             }
         }
@@ -181,7 +184,7 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
         "contract-auto: pairs={stated} heldout={heldout} satisfied={satisfied} heldout_satisfied={heldout_satisfied} violated={violated} heldout_violated={heldout_violated} refused={refused} heldout_refused={heldout_refused} precision={precision:.4} recall={recall:.4} refusal_rate={refusal_rate:.4}"
     );
     for failure in failures.iter().take(10) {
-        println!("violation: {failure}");
+        println!("note: {failure}");
     }
     assert!(
         precision >= 0.9,
