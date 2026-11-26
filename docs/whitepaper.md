@@ -395,8 +395,10 @@ to Y`, and `DefinitionalGate::from_discovered` attests the
 `(predicate, constant, span)` pair. A declared `DefinitionCues` table
 (`cue<TAB>predicate`, longest cue wins) infers the predicate when the caller
 does not supply one: eight real Go definitions yield eight predicates and one
-gate. Measured: 8/8 held-out subjects, 8/8 unlisted refusals, precision =
-recall = 1.0. `DefinitionalGate::from_labeled_text` derives category/context
+gate; five real Rust definitions yield five predicates and one gate. Measured:
+8/8 and 5/5 held-out subjects, 8/8 and 5/5 unlisted refusals, precision =
+recall = 1.0. A definition licenses its value; a new value, or a synonym of
+the value, still refuses. `DefinitionalGate::from_labeled_text` derives category/context
 constants from a document plus the lexicon's relation labels. On the full
 HTML5 book it heals PDF line wraps and skips quoted/prose fields, reproducing
 exactly the committed 16 `(predicate, constant)` pairs; measured with the

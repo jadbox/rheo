@@ -333,10 +333,18 @@ and anti-unification compresses 0 of 88 pairs.
       from the HTML5 book plus the lexicon, with no extras. Measured with the
       **derived** gate: **12/12 held-out positives, 5/5 undefined refusals**.
       The committed TSV is now a gold fixture, not the runtime authority.
+- [x] **Second real book:** five definitions from *The Rust Programming
+      Language* (ch. 3) yield five predicates (`is_state`, `is_a`,
+      `shadowed_by`, `differs_from`, `overshadows`) and one gate. An unseen
+      sentence with a **new subject** and the definition's value maps to each
+      predicate: **5/5 positives, 5/5 unlisted refusals**, precision = recall =
+      1.0, refusal rate 1.0. A **new value** refuses; the gate licenses the
+      value, not a synonym of it.
 - [ ] **Remaining research:** the relation labels (the cue table) are still
       declared by the lexicon. Deriving the predicates/cues from the document
-      itself, and extending the parser beyond category/context fields, is the
-      open step.
+      itself, extending the parser beyond category/context fields, and
+      licensing a value **synonym** through the lexicon (not the gate) are the
+      open steps.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 

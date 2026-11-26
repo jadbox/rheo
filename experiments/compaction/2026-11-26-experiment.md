@@ -420,3 +420,19 @@ Rust: P=21/34 (62%), R=27/34 (79%)   (was P=62/R=76)
 Go precision stays above 79% and Rust recall rises without a raw-precision
 drop. The relation layer alone (no filters) still collapses precision; the
 filters are the law, not the raw parse.
+
+### 17. Second real book: Rust definitions, unseen subjects
+
+Five definitions from *The Rust Programming Language*, ch. 3, build one gate
+across five predicates (`is_state`, `is_a`, `shadowed_by`, `differs_from`,
+`overshadows`). A held-out sentence with a new subject and the definition's
+value maps to each predicate; a new value refuses.
+
+```text
+second-book discovery: definitions=5 predicates=5 positives=5/5
+refusals=5/5 precision=1.0000 recall=1.0000 refusal_rate=1.0000
+```
+
+The definition licenses the **value**. It does not license a synonym of the
+value; that is a lexicon mapping, not a gate row. The cue table is still
+declared.
