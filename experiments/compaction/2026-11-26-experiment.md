@@ -370,3 +370,26 @@ precision=1.0000 recall=1.0000 refusal_rate=1.0000 evidence=html5:p163
 The predicate is declared by the caller and the value is the exact right-hand
 side. This is the first document-declared definition; scaling to automatic
 predicate discovery across a document remains research.
+
+### 15. Multi-predicate definition discovery
+
+A declared cue table selects the predicate; one gate holds several definitions:
+
+```text
+cue             predicate
+names           names
+store           stores
+is followed by  followed_by
+```
+
+Three real Go sentences (pp. 46–47) produce three predicates and one gate. A
+held-out family of three subjects maps to the three predicates; three unlisted
+values refuse.
+
+```text
+multi-predicate discovery: definitions=3 predicates=3 positives=3/3
+refusals=3/3 precision=1.0000 recall=1.0000 refusal_rate=1.0000
+```
+
+The cue table is explicit and inspectable. The family is still small; deriving
+the cue table from the document and scaling to a whole book is research.

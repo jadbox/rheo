@@ -443,7 +443,87 @@ pub struct DiscoveredDefinition {
     pub evidence: String,
 }
 
-/// Parse one declarative definition sentence. The cue is explicit; there is no
+/// A declared cue table: the surface cue selects the predicate. This is not
+/// inference by similarity; it is the same explicit mapping the lexicon uses.
+#[derive(Debug, Clone, Default)]
+pub struct DefinitionCues {
+    /// `(cue, predicate)`, longest cue first.
+    cues: Vec<(String, String)>,
+}
+
+impl DefinitionCues {
+    /// Parse `cue<TAB>predicate` lines. The longest cue wins, so
+    /// `is defined as` is tried before `is`.
+    pub fn parse(input: &str) -> Result<Self, String> {
+        let mut cues = Vec::new();
+        for (index, raw) in input.lines().enumerate() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (cue, predicate) = line.split_once('\t').ok_or_else(|| {
+                format!(
+                    "definition cue line {}: expected `cue<TAB>predicate`",
+                    index + 1
+                )
+            })?;
+            let cue = cue.trim().to_lowercase();
+            let predicate = predicate.trim();
+            if cue.is_empty() || !is_ident(predicate) {
+                return Err(format!(
+                    "definition cue line {}: empty cue or invalid predicate",
+                    index + 1
+                ));
+            }
+            cues.push((format!(" {cue} "), predicate.to_string()));
+        }
+        cues.sort_by_key(|(cue, _)| std::cmp::Reverse(cue.len()));
+        cues.dedup_by(|left, right| left.0 == right.0);
+        if cues.is_empty() {
+            return Err("definition cue table is empty".to_string());
+        }
+        Ok(Self { cues })
+    }
+
+    /// The predicate, left side, and right side for the longest matching cue.
+    pub fn infer(&self, sentence: &str) -> Option<(String, String, String)> {
+        let lower = sentence.to_lowercase();
+        self.cues.iter().find_map(|(cue, predicate)| {
+            let (left, right) = lower.split_once(cue.as_str())?;
+            let left = left.trim();
+            let right = right.trim();
+            (!left.is_empty() && !right.is_empty())
+                .then(|| (predicate.clone(), left.to_string(), right.to_string()))
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.cues.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cues.is_empty()
+    }
+}
+
+/// Discover a definition and infer its predicate from the declared cue table.
+pub fn discover_definition_with_cues(
+    sentence: &str,
+    cues: &DefinitionCues,
+    evidence: &str,
+) -> Option<DiscoveredDefinition> {
+    let (predicate, _, value) = cues.infer(sentence)?;
+    let surface = value.trim_end_matches(['.', ';']).trim().to_string();
+    let constant = propose_constant(&surface)?;
+    Some(DiscoveredDefinition {
+        predicate,
+        constant,
+        surface,
+        evidence: evidence.to_string(),
+    })
+}
+
+/// Parse one declarative definition sentence./// Parse one declarative definition sentence. The cue is explicit; there is no
 /// similarity or model. Returns `None` when the sentence has no definition cue
 /// or the value is not an identifier.
 pub fn discover_definition(

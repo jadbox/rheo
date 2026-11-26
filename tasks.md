@@ -312,10 +312,17 @@ and anti-unification compresses 0 of 88 pairs.
       `refers_to` with the same value; **3/3 unlisted values** refuse;
       precision = recall = 1.0, refusal rate 1.0. The predicate is declared by
       the caller and the value is the exact right-hand side; no similarity.
-- [ ] **Scale discovery:** one definition/predicate is measured. A document
-      pipeline must find the predicate and the sentence automatically, and the
-      family must span more than one predicate. That is the remaining research;
-      it is not a licence to widen the lexicon by similarity.
+- [x] **Multi-predicate discovery:** `DefinitionCues` is a declared
+      `cue<TAB>predicate` table (longest cue wins);
+      `discover_definition_with_cues` infers the predicate. Three real Go
+      definitions produce **three predicates** (`names`, `stores`,
+      `followed_by`) and one gate. Held-out family: **3/3 positives, 3/3
+      refusals**, precision = recall = 1.0, refusal rate 1.0. The cue table is
+      explicit; no similarity.
+- [ ] **Scale discovery:** the family is three definitions and three
+      predicates. The remaining research is deriving the cue table from the
+      document/lexicon and scaling to a whole book; it is not a licence to
+      widen the lexicon by similarity.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 

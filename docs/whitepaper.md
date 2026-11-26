@@ -392,10 +392,12 @@ embedding fallback.
 A definition discovered in the document can license a new constant:
 `discover_definition(sentence, predicate, evidence)` parses `X is/means/refers
 to Y`, and `DefinitionalGate::from_discovered` attests the
-`(predicate, constant, span)` pair. The predicate is declared by the caller;
-the right-hand side is the exact value. Measured on a real HTML5 definition
-(p163): 3/3 held-out subjects map to one predicate and 3/3 unlisted values
-refuse. The gate is evidence, never a similarity vote.
+`(predicate, constant, span)` pair. A declared `DefinitionCues` table
+(`cue<TAB>predicate`, longest cue wins) infers the predicate when the caller
+does not supply one: three real Go definitions yield `names`, `stores`, and
+`followed_by`, and one gate from all three. Measured: 3/3 held-out subjects,
+3/3 unlisted refusals, precision = recall = 1.0. The gate is evidence, never a
+similarity vote.
 
 A candidate is `Hypothesized` with a basis:
 
