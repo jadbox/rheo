@@ -35,14 +35,32 @@ fn main() -> ExitCode {
     }
 }
 
+/// The dispatch switches: parsed once, read by every handler.
+#[derive(Default)]
+struct Options {
+    region_mode: bool,
+    term_mode: bool,
+    index_mode: bool,
+    graph_mode: bool,
+    branch_mode: bool,
+    ask_mode: bool,
+    review_mode: bool,
+    patterns_mode: bool,
+    json_mode: bool,
+    explain_mode: bool,
+    any_mode: bool,
+    all_mode: bool,
+    overview_mode: bool,
+    suggest_mode: bool,
+    suggest_limit: usize,
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut options = Options { suggest_limit: 5, ..Options::default() };
     let mut text = None;
     let mut scope: Option<String> = None;
     let mut scope_texts: Vec<String> = Vec::new();
-    let mut any_mode = false;
-    let mut all_mode = false;
-    let mut branch_mode = false;
     let mut retract: Option<String> = None;
     let mut query_atom: Option<String> = None;
     let mut check_scope: Option<String> = None;
@@ -50,28 +68,16 @@ fn run() -> Result<ExitCode, String> {
     let mut wordnet = None;
     let mut verbnet = None;
     let mut seeds = None;
-    let mut index_mode = false;
-    let mut graph_mode = false;
-    let mut ask_mode = false;
-    let mut region_mode = false;
-    let mut term_mode = false;
     let mut layout: Option<String> = None;
     let mut source: Option<String> = None;
-    let mut overview_mode = false;
-    let mut suggest_mode = false;
-    let mut suggest_limit: usize = 5;
     let mut chapter: Option<usize> = None;
     let mut section: Option<String> = None;
     let mut pages: Option<(usize, usize)> = None;
-    let mut json_mode = false;
-    let mut explain_mode = false;
     let mut why = false;
     let mut question = None;
     let mut what_if: Option<String> = None;
     let mut cache = None;
     let mut support_profile = Some(SupportProfile::english());
-    let mut patterns_mode = false;
-    let mut review_mode = false;
     let mut roster = None;
     let mut states = None;
     let mut decisions = None;
@@ -120,7 +126,7 @@ fn run() -> Result<ExitCode, String> {
                 index += 2;
             }
             "--branch" => {
-                branch_mode = true;
+                options.branch_mode = true;
                 index += 1;
             }
             "--retract" => {
@@ -140,11 +146,11 @@ fn run() -> Result<ExitCode, String> {
                 index += 2;
             }
             "--any" => {
-                any_mode = true;
+                options.any_mode = true;
                 index += 1;
             }
             "--all" => {
-                all_mode = true;
+                options.all_mode = true;
                 index += 1;
             }
             "--gold" => {
@@ -172,23 +178,23 @@ fn run() -> Result<ExitCode, String> {
                 index += 2;
             }
             "--index" => {
-                index_mode = true;
+                options.index_mode = true;
                 index += 1;
             }
             "--graph" => {
-                graph_mode = true;
+                options.graph_mode = true;
                 index += 1;
             }
             "--ask" => {
-                ask_mode = true;
+                options.ask_mode = true;
                 index += 1;
             }
             "--region" => {
-                region_mode = true;
+                options.region_mode = true;
                 index += 1;
             }
             "--term" => {
-                term_mode = true;
+                options.term_mode = true;
                 index += 1;
             }
             "--layout" => {
@@ -208,20 +214,20 @@ fn run() -> Result<ExitCode, String> {
                 index += 2;
             }
             "--overview" => {
-                ask_mode = true;
-                overview_mode = true;
+                options.ask_mode = true;
+                options.overview_mode = true;
                 index += 1;
             }
             "--suggest" => {
-                ask_mode = true;
-                suggest_mode = true;
+                options.ask_mode = true;
+                options.suggest_mode = true;
                 index += 1;
             }
             "--limit" => {
                 let value = args
                     .get(index + 1)
                     .ok_or_else(|| "`--limit` requires a number".to_string())?;
-                suggest_limit = value
+                options.suggest_limit = value
                     .parse::<usize>()
                     .ok()
                     .filter(|n| *n > 0)
@@ -259,11 +265,11 @@ fn run() -> Result<ExitCode, String> {
                 index += 1;
             }
             "--json" => {
-                json_mode = true;
+                options.json_mode = true;
                 index += 1;
             }
             "--explain" => {
-                explain_mode = true;
+                options.explain_mode = true;
                 index += 1;
             }
             "--question" => {
@@ -320,11 +326,11 @@ fn run() -> Result<ExitCode, String> {
                 index += 2;
             }
             "--patterns" => {
-                patterns_mode = true;
+                options.patterns_mode = true;
                 index += 1;
             }
             "--review" => {
-                review_mode = true;
+                options.review_mode = true;
                 index += 1;
             }
             "--roster" => {
@@ -389,7 +395,7 @@ fn run() -> Result<ExitCode, String> {
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
     }
-    if region_mode {
+    if options.region_mode {
         let path = layout.ok_or_else(|| "`--region` requires `--layout`".to_string())?;
         let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
         let question = question.ok_or_else(|| "`--region` requires `--question`".to_string())?;
@@ -401,7 +407,7 @@ fn run() -> Result<ExitCode, String> {
         println!("unknown: no region named in the question");
         return Ok(ExitCode::from(1));
     }
-    if term_mode {
+    if options.term_mode {
         let path = layout.ok_or_else(|| "`--term` requires `--layout`".to_string())?;
         let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
         let question = question.ok_or_else(|| "`--term` requires `--question`".to_string())?;
@@ -489,7 +495,7 @@ fn run() -> Result<ExitCode, String> {
         );
         return Ok(ExitCode::SUCCESS);
     }
-    if index_mode {
+    if options.index_mode {
         let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
         let out = out.ok_or_else(|| "`--index` requires `--out`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
@@ -506,7 +512,7 @@ fn run() -> Result<ExitCode, String> {
         println!("{} out={out}", report.summary());
         return Ok(ExitCode::SUCCESS);
     }
-    if graph_mode {
+    if options.graph_mode {
         let text = text.ok_or_else(|| "`--graph` requires `--text`".to_string())?;
         let out = out.ok_or_else(|| "`--graph` requires `--out`".to_string())?;
         let wordnet = wordnet.ok_or_else(|| "`--graph` requires `--wordnet`".to_string())?;
@@ -541,7 +547,7 @@ fn run() -> Result<ExitCode, String> {
         };
         return match query::multidoc::verify_certificate(&certificate, sources.as_deref()) {
             Ok(()) => {
-                if json_mode {
+                if options.json_mode {
                     println!("{}", serde_json::json!({"ok": true}));
                 } else {
                     println!("scope certificate: ok");
@@ -549,7 +555,7 @@ fn run() -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             Err(error) => {
-                if json_mode {
+                if options.json_mode {
                     println!("{}", serde_json::json!({"ok": false, "error": error}));
                 } else {
                     eprintln!("scope certificate: {error}");
@@ -559,16 +565,16 @@ fn run() -> Result<ExitCode, String> {
         };
     }
 
-    if branch_mode {
+    if options.branch_mode {
         let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
         let query_atom =
             query_atom.ok_or_else(|| "`--branch` requires `--query-atom`".to_string())?;
         let wordnet = wordnet.ok_or_else(|| "`--branch` requires `--wordnet`".to_string())?;
         if scope.is_some() || !scope_texts.is_empty() {
-            if any_mode == all_mode {
+            if options.any_mode == options.all_mode {
                 return Err("a scoped branch needs exactly one of `--any` or `--all`".to_string());
             }
-            let quantifier = if any_mode {
+            let quantifier = if options.any_mode {
                 query::multidoc::Quantifier::Any
             } else {
                 query::multidoc::Quantifier::All
@@ -583,7 +589,7 @@ fn run() -> Result<ExitCode, String> {
                 roster.as_deref(),
                 cert.as_deref(),
                 cache.as_deref(),
-                json_mode,
+                options.json_mode,
                 why,
             );
         }
@@ -605,7 +611,7 @@ fn run() -> Result<ExitCode, String> {
                 branch.certificate.len()
             );
         }
-        if json_mode {
+        if options.json_mode {
             println!(
                 "{}",
                 serde_json::json!({
@@ -624,21 +630,21 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    if ask_mode {
+    if options.ask_mode {
         let question = match question {
             Some(question) => question,
-            None if overview_mode || suggest_mode => String::new(),
+            None if options.overview_mode || options.suggest_mode => String::new(),
             None => return Err("`--ask` requires `--question`".to_string()),
         };
         let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
         if scope.is_some() || !scope_texts.is_empty() {
-            if any_mode == all_mode {
+            if options.any_mode == options.all_mode {
                 return Err("a scope query needs exactly one of `--any` or `--all`".to_string());
             }
-            if overview_mode || suggest_mode {
+            if options.overview_mode || options.suggest_mode {
                 return Err("`--overview`/`--suggest` are not scope queries".to_string());
             }
-            let quantifier = if any_mode {
+            let quantifier = if options.any_mode {
                 query::multidoc::Quantifier::Any
             } else {
                 query::multidoc::Quantifier::All
@@ -652,7 +658,7 @@ fn run() -> Result<ExitCode, String> {
                 roster.as_deref(),
                 cert.as_deref(),
                 cache.as_deref(),
-                json_mode,
+                options.json_mode,
                 why,
             );
         }
@@ -701,7 +707,7 @@ fn run() -> Result<ExitCode, String> {
             }
         };
         let (report, graph) = if let Some(cached) = cached {
-            if explain_mode {
+            if options.explain_mode {
                 eprintln!("ledger: cached {}", ledger_dir.display());
             }
             cached
@@ -736,14 +742,14 @@ fn run() -> Result<ExitCode, String> {
                 certificate.render().len()
             );
         }
-        if overview_mode {
+        if options.overview_mode {
             print!("{}", query::overview(&report, &graph));
             return Ok(ExitCode::SUCCESS);
         }
-        if suggest_mode && question.is_empty() {
+        if options.suggest_mode && question.is_empty() {
             let suggestions =
-                query::suggest::queries(&report, &graph, &wordnet, &text, suggest_limit);
-            if json_mode {
+                query::suggest::queries(&report, &graph, &wordnet, &text, options.suggest_limit);
+            if options.json_mode {
                 println!(
                     "{}",
                     serde_json::json!({
@@ -761,7 +767,7 @@ fn run() -> Result<ExitCode, String> {
         let scope = match resolve_scope(&report, chapter, section, pages) {
             Ok(scope) => scope,
             Err(message) => {
-                if json_mode {
+                if options.json_mode {
                     println!(
                         "{}",
                         serde_json::json!({
@@ -788,7 +794,7 @@ fn run() -> Result<ExitCode, String> {
                     &text,
                 ) {
                     Ok(Some(report)) => {
-                        print_what_if(&report, json_mode, document_hash);
+                        print_what_if(&report, options.json_mode, document_hash);
                         return Ok(if report.after.status == "answer" {
                             ExitCode::SUCCESS
                         } else {
@@ -801,7 +807,7 @@ fn run() -> Result<ExitCode, String> {
                         );
                     }
                     Err(message) => {
-                        if json_mode {
+                        if options.json_mode {
                             println!(
                                 "{}",
                                 serde_json::json!({
@@ -827,7 +833,7 @@ fn run() -> Result<ExitCode, String> {
                 &text,
                 assumption,
             )?;
-            print_what_if(&report, json_mode, document_hash);
+            print_what_if(&report, options.json_mode, document_hash);
             return Ok(if report.after.status == "answer" {
                 ExitCode::SUCCESS
             } else {
@@ -836,7 +842,7 @@ fn run() -> Result<ExitCode, String> {
         }
         match query::what_if_prompt(&question, &report, &graph, &wordnet, scope.clone(), &text) {
             Ok(Some(report)) => {
-                print_what_if(&report, json_mode, document_hash);
+                print_what_if(&report, options.json_mode, document_hash);
                 return Ok(if report.after.status == "answer" {
                     ExitCode::SUCCESS
                 } else {
@@ -845,7 +851,7 @@ fn run() -> Result<ExitCode, String> {
             }
             Ok(None) => {}
             Err(message) => {
-                if json_mode {
+                if options.json_mode {
                     println!(
                         "{}",
                         serde_json::json!({
@@ -902,13 +908,13 @@ fn run() -> Result<ExitCode, String> {
         let answer = reply.to_string();
         // Only answers are cached: a refusal is cheap to recompute and would
         // go stale the moment the grammar or the hint changes.
-        if explain_mode {
+        if options.explain_mode {
             eprintln!("explain: {}", report.summary());
             eprintln!("explain: {}", graph.summary());
             eprintln!("explain: ledger={}", ledger_dir.display());
             eprintln!("explain: plan/proof is in the answer");
         }
-        if json_mode {
+        if options.json_mode {
             // Rows are fields, not prose: an agent must never parse `answer` to
             // find a page. `rows` is empty unless the status is `answer`.
             let rows = reply
@@ -1005,7 +1011,7 @@ fn run() -> Result<ExitCode, String> {
                     "holds": compare.holds(attested, limit),
                 });
             }
-            if suggest_mode {
+            if options.suggest_mode {
                 let suggestions = query::suggest::for_reply(
                     &question,
                     &reply,
@@ -1013,14 +1019,14 @@ fn run() -> Result<ExitCode, String> {
                     &graph,
                     &wordnet,
                     &text,
-                    suggest_limit,
+                    options.suggest_limit,
                 );
                 fields["suggestions"] = serde_json::json!(suggestions_json(&suggestions));
             }
             println!("{fields}");
         } else {
             print!("{answer}");
-            if suggest_mode {
+            if options.suggest_mode {
                 let suggestions = query::suggest::for_reply(
                     &question,
                     &reply,
@@ -1028,7 +1034,7 @@ fn run() -> Result<ExitCode, String> {
                     &graph,
                     &wordnet,
                     &text,
-                    suggest_limit,
+                    options.suggest_limit,
                 );
                 if !suggestions.is_empty() {
                     print_suggestions("suggestions (suggested, not observed):", &suggestions);
@@ -1037,7 +1043,7 @@ fn run() -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::from(reply.outcome().exit_code()));
     }
-    if review_mode {
+    if options.review_mode {
         let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
         let roster = roster.ok_or_else(|| "`--review` requires `--roster`".to_string())?;
         let out = out.ok_or_else(|| "`--review` requires `--out`".to_string())?;
@@ -1083,7 +1089,7 @@ fn run() -> Result<ExitCode, String> {
         );
         return Ok(ExitCode::SUCCESS);
     }
-    if patterns_mode {
+    if options.patterns_mode {
         let text = text.ok_or_else(|| "`--patterns` requires `--text`".to_string())?;
         let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
         let mut verbs = std::collections::BTreeSet::new();

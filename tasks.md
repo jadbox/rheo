@@ -438,11 +438,15 @@ order, each with a falsifier and a stop condition.
       of a dispatch function and whether it is handler-shaped (its body ends
       with `return`, so it is already a function with the enclosing return
       type). `rheo-read::run`: **12 branches, 9 handler-shaped**. `--selftest`.
-- [ ] The transform, and the unity it reveals: `run` holds ~40 `let mut` locals,
-      so an extracted handler would take eight arguments and the debt would be
-      multiplied by twelve. Bundle the locals into one `Options` first, then each
-      handler takes `&Options` and the branch becomes `return handle(&options)?`.
-      Multi-step; gate between steps.
+- [x] Dispatch switches bundled: `Options` holds the 15 mode/output switches
+      and `run` reads `options.region_mode` and peers. No behavior change; gate
+      green.
+- [ ] Data stays local by design. A handler should take only the values it uses
+      (`CertificateArgs { cert_path, text, wordnet, roster }`), not the whole
+      `Options`: one global struct would give every handler access to all locals
+      and recreate the coupling. Dispatch state is global; work state is local.
+      Next: extract `check_cert` with its own small struct, preserving its
+      returns; gate.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
