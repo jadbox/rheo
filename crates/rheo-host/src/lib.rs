@@ -171,3 +171,50 @@ impl Host {
         documents::load_layout_document(path, Some(&self.cache_dir), &self.pdf_script, refresh)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_keeps_its_root_and_a_certificate_checks_its_source() {
+        let root = std::env::temp_dir().join(format!("rheo-host-cert-{}", std::process::id()));
+        let host = Host::new(HostOptions {
+            root: root.clone(),
+            cache_dir: root.join("cache"),
+            pdf_script: root.join("pdf.sh"),
+            library: false,
+        });
+        assert_eq!(host.root(), root);
+        assert!(!host.library_enabled());
+
+        let source = plugin_bash::Source::new(
+            "book",
+            "=== page 1 ===\nhello\n\u{c}=== page 2 ===\nworld\n",
+        );
+        let steps = vec![PlanStep {
+            command: "echo hi".to_string(),
+            basis: Some(("p1".to_string(), "hello".to_string())),
+        }];
+        let certificate = PlanCertificate::new(&source, &steps, &[]);
+        assert_eq!(certificate.source, "book");
+        assert_eq!(certificate.hash, source.hash_hex());
+        assert_eq!(certificate.steps.len(), 1);
+        assert_eq!(certificate.steps[0].page, Some(1));
+        certificate.check(&source).expect("certificate checks");
+
+        let mut tampered = certificate.clone();
+        tampered.hash = "0".repeat(16);
+        assert!(tampered.check(&source).is_err());
+
+        let missing = PlanCertificate::new(
+            &source,
+            &[PlanStep {
+                command: "echo".to_string(),
+                basis: Some(("p2".to_string(), "absent".to_string())),
+            }],
+            &[],
+        );
+        assert!(missing.check(&source).is_err());
+    }
+}

@@ -288,4 +288,32 @@ mod tests {
         assert_eq!(uri, "rheo:///a%20b/c.rhl");
         assert_eq!(uri_path(&uri).as_deref(), Some("a b/c.rhl"));
     }
+
+    #[test]
+    fn a_workspace_resource_is_listed_read_and_checked() {
+        let root = std::env::temp_dir().join(format!("rheo-host-res-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("sub/notes.txt"), "body\n").unwrap();
+        fs::write(root.join("program.rhl"), "sort a.\n").unwrap();
+        fs::write(root.join("bad.rheom"), "not a certificate\n").unwrap();
+        let host = Host::new(crate::HostOptions {
+            root: root.clone(),
+            cache_dir: root.join("cache"),
+            pdf_script: root.join("pdf.sh"),
+            library: false,
+        });
+        let resources = host.resources().expect("resources");
+        let uris: Vec<&str> = resources.iter().map(|item| item.uri.as_str()).collect();
+        assert!(uris.contains(&"rheo:///sub/notes.txt"), "{uris:?}");
+        assert!(uris.contains(&"rheo:///program.rhl"), "{uris:?}");
+        let document = host.read_resource("rheo:///sub/notes.txt").expect("read");
+        assert_eq!(document.text, "body\n");
+        assert_eq!(document.name, "sub/notes.txt");
+        let direct = host.document("sub/notes.txt").expect("document");
+        assert_eq!(direct.text, "body\n");
+        assert!(host.check("bad.rheom").is_err());
+        assert!(host.document("../escape.txt").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
 }

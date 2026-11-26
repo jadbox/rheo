@@ -869,3 +869,36 @@ two groups fails at load rather than picking one.
 
 The limit remains the declaration: the reader learns `red`/`green` are
 exclusive only from the profile. It does not derive that from the document.
+
+### 32. Widening the declared surface: rheo-host
+
+`rheo-host` had twenty-one untested public functions; seven tests close them.
+
+| function(s) | behaviour asserted |
+|---|---|
+| `load_document` | a text file loads verbatim; a missing path refuses |
+| `fetch_sub`, `lookup_command_flags` | a declared probe command yields its subcommand and `--release`; an absent command is `None` |
+| `Host::new`, `Host::root` | the root and library flag are kept |
+| `PlanCertificate::new`, `check` | hash and page/quote citations verify; a tampered hash or absent quote fails |
+| `QuerySession::{program,knowledge,queries,span_order,answer}` | a `.rhl` program loads; `parent(a)` is proven, `parent(b)` unknown, `span_order` resolves and refuses |
+| `load`, `query`, `answer`, `Host::load`, `Host::query` | the one-shot and session paths agree; an unknown span and a variable query refuse |
+| `resources`, `read_resource`, `document`, `check` | a workspace is listed, read, and a malformed `.rheom` refuses |
+
+The command-help test writes its own executable probe under a temp directory
+and prepends it to `PATH`, restoring the original afterwards; no real tool's
+help text is trusted.
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-api, crates/plugin-bash,
+      crates/plugin-lp, crates/plugin-lsp, crates/rheo-build, crates/rheo-cli,
+      crates/rheo-host, crates/rheo-library, crates/rheo-math,
+      crates/rheo-repair, crates/rheo-riddle, crates/rheo-serve are reachable
+      from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **166 → 145** (the count rose by one when
+`States::same_group` landed; that function is covered).

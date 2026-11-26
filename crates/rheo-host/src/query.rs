@@ -146,3 +146,61 @@ impl Host {
         crate::query::query(program, query, as_of, proof)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROGRAM: &str =
+        "sort thing.\npred parent(thing).\nfact @src(\"p1\") parent(a).\nquery parent(a).\n";
+
+    #[test]
+    fn a_program_loads_and_answers_a_ground_query() {
+        let session = load(PROGRAM, "probe.rhl").expect("load");
+        assert_eq!(session.program().queries.len(), 1);
+        assert_eq!(session.queries().len(), 1);
+        assert!(session.knowledge().complex.contradictions().is_empty());
+        assert_eq!(session.span_order("p1"), Some(0));
+        assert_eq!(session.span_order("absent"), None);
+        let atom = parse_atom("parent(a)").expect("atom");
+        let ground_atom = ground(&atom, &BTreeMap::new()).expect("ground");
+        let proven = session.answer(&ground_atom, None, true);
+        assert_eq!(proven.exit, 0);
+        let rendered = proven.json.render();
+        assert!(rendered.contains("\"status\":\"proven\""), "{rendered}");
+
+        let missing = session.answer(
+            &GroundAtom::new("parent", vec!["b".to_string()]),
+            None,
+            false,
+        );
+        assert_eq!(missing.exit, 1);
+        let rendered = missing.json.render();
+        assert!(rendered.contains("\"status\":\"unknown\""), "{rendered}");
+    }
+
+    #[test]
+    fn the_one_shot_query_and_host_wrapper_agree() {
+        let proven = query(PROGRAM, "parent(a)", None, false).expect("query");
+        assert_eq!(proven.exit, 0);
+        let as_of = query(PROGRAM, "parent(a)", Some("p1"), false).expect("as of");
+        assert_eq!(as_of.exit, 0);
+        assert!(query(PROGRAM, "parent(a)", Some("absent"), false).is_err());
+        assert!(query(PROGRAM, "parent(?x)", None, false).is_err());
+        assert!(query(PROGRAM, "parent(a)", None, false).is_ok());
+
+        let root = std::env::temp_dir().join(format!("rheo-host-query-{}", std::process::id()));
+        let host = crate::Host::new(crate::HostOptions {
+            root,
+            cache_dir: std::env::temp_dir().join("cache"),
+            pdf_script: std::path::PathBuf::from("pdf.sh"),
+            library: false,
+        });
+        let session = host.load(PROGRAM, "host.rhl").expect("host load");
+        assert_eq!(session.queries().len(), 1);
+        let answer = host
+            .query(PROGRAM, "parent(a)", None, false)
+            .expect("host query");
+        assert_eq!(answer.exit, 0);
+    }
+}

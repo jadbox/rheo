@@ -278,4 +278,31 @@ mod tests {
         assert!(!cache.join("old.txt").exists(), "oldest goes first");
         let _ = fs::remove_dir_all(cache);
     }
+
+    #[test]
+    fn a_text_document_loads_directly_and_a_missing_path_refuses() {
+        let dir = std::env::temp_dir().join(format!("rheo-host-doc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.txt");
+        fs::write(&path, "hello\n").unwrap();
+        let text = load_document(
+            path.to_str().unwrap(),
+            None,
+            Path::new("/nonexistent/pdf.sh"),
+            false,
+        )
+        .expect("text document");
+        assert_eq!(text, "hello\n");
+        assert!(
+            load_document(
+                dir.join("missing.txt").to_str().unwrap(),
+                None,
+                Path::new("/nonexistent/pdf.sh"),
+                false,
+            )
+            .is_err()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -470,8 +470,8 @@ test”) to each untested function at `file:line`; a hand-checked gold on
 `rheo-simplify/intent.rs` is 11 public, 11/11 tested. Backticked crate names in
 the obligation declare its API surface: “Every public function in `plugin-api`,
 `plugin-bash`, `plugin-lp`, `plugin-lsp`, `rheo-build`, `rheo-cli`,
-`rheo-library`, `rheo-math`, `rheo-repair`, `rheo-riddle`, and `rheo-serve`
-must have a test” is satisfied with 0 violations, while an unresolvable name refuses rather than widening the scope.
+`rheo-host`, `rheo-library`, `rheo-math`, `rheo-repair`, `rheo-riddle`, and
+`rheo-serve` must have a test” is satisfied with 0 violations, while an unresolvable name refuses rather than widening the scope.
 The call extractor no longer skips lowercase `ok`/`err`/`some`/`vec`; macros
 are skipped by the `!` rule, and a function that shares a constructor's name is
 still a definition. A cross-file call with two definitions is ambiguous and

@@ -352,7 +352,12 @@ namespace.
       `Binding::report`, `Effect::name`, `Metrics::precision`/`coverage`/
       `report`, `default_corpus`, `load_corpus`, `run_dev`, `ledger::build`/
       `check`/`pack`, `Oewn::verb_sense`, `render`/`plan` refusal paths, and
-      `VerbNet::slug` (`180 → 165`). The scanner still refuses a multi-byte fallback slice
+      `VerbNet::slug` (`180 → 165`). `rheo-host` added tests for
+      `load_document`, `fetch_sub`/`lookup_command_flags` (a declared probe
+      command on `PATH`), `Host::new`/`root`, `PlanCertificate::new`/`check`
+      (hash and quote tampering), `QuerySession` accessors and `answer`, the
+      one-shot `query`, `Host::load`/`query`, and the resource list/read/check
+      path (`165 → 145`). The scanner still refuses a multi-byte fallback slice
       instead of panicking, and a cross-file call with two definitions is
       refused as ambiguous: the `is_text_path` test must live in `entry.rs`,
       the defining file.

@@ -1011,4 +1011,52 @@ mod tests {
             "{created:?}"
         );
     }
+
+    #[test]
+    fn a_declared_probe_command_yields_a_subcommand_and_its_flags() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rheo-host-help-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("rheo-help-probe");
+        fs::write(
+            &bin,
+            "#!/bin/sh\ncat <<'EOF'\nUsage: rheo-help-probe\n\nCommands:\n    build    Compile the project\n\nOptions:\n    -r, --release    Build with optimizations\nEOF\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&bin).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&bin, permissions).unwrap();
+
+        let original = std::env::var_os("PATH").unwrap_or_default();
+        let mut paths = vec![dir.clone()];
+        paths.extend(std::env::split_paths(&original));
+        let joined = std::env::join_paths(paths).unwrap();
+        // SAFETY: the probe directory is prepended, so every existing command
+        // stays resolvable, and the original PATH is restored below.
+        unsafe { std::env::set_var("PATH", &joined) };
+
+        let doc = fetch_sub("rheo-help-probe", "build").expect("probe help");
+        assert_eq!(doc.command, "rheo-help-probe build");
+        assert_eq!(doc.source, "rheo-help-probe build --help");
+        assert!(
+            doc.options
+                .iter()
+                .any(|option| option.long.as_deref() == Some("--release")),
+            "{:?}",
+            doc.options
+        );
+        let (source, flags) = lookup_command_flags("rheo-help-probe", "release").expect("flags");
+        assert_eq!(source, "rheo-help-probe --help");
+        assert!(
+            flags.iter().any(|(flag, _)| flag.contains("release")),
+            "{flags:?}"
+        );
+        assert!(fetch_sub("rheo-no-such-command-9f3a", "x").is_none());
+
+        // SAFETY: same single-threaded ownership as the set above.
+        unsafe { std::env::set_var("PATH", &original) };
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
