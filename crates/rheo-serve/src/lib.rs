@@ -2662,9 +2662,21 @@ impl Server {
         }
         let tokens: Vec<String> = prompt
             .split_whitespace()
-            .map(|t| t.trim_matches(|c: char| matches!(c, ',' | ';' | '"' | '\'' | '`')))
-            .filter(|t| !t.is_empty())
-            .map(str::to_string)
+            .flat_map(|t| {
+                // Extract target from markdown links like `[label](path)` as well as plain tokens.
+                let mut out = Vec::new();
+                if let Some(start) = t.find("](")
+                    && let Some(end) = t[start + 2..].find(')')
+                {
+                    out.push(t[start + 2..start + 2 + end].to_string());
+                }
+                let trimmed =
+                    t.trim_matches(|c: char| matches!(c, ',' | ';' | '"' | '\'' | '`' | '(' | ')'));
+                if !trimmed.is_empty() {
+                    out.push(trimmed.to_string());
+                }
+                out
+            })
             .collect();
 
         // 1. Look for a `.rhl` or prose file token in the prompt (workspace-relative or absolute).
@@ -2717,6 +2729,19 @@ impl Server {
             None
         };
         if let Some((path, is_workspace_file)) = doc_target {
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("rhl"))
+            {
+                return Some(simplify_rhl_file(
+                    is_workspace_file.then(|| path.clone()),
+                    (!is_workspace_file)
+                        .then(|| fs::read_to_string(&path).ok())
+                        .flatten(),
+                    prompt,
+                ));
+            }
             return Some(self.compact_prose_for_chat(&path, is_workspace_file, &tokens));
         }
         None
@@ -3017,6 +3042,21 @@ mod tests {
         let saved_body = fs::read_to_string(&condensed).unwrap();
         assert!(saved_body.contains("r1"), "{saved_body}");
         assert!(!saved_body.contains("r2"), "{saved_body}");
+
+        // 3. "Summarize this file" with an attached document also routes to simplify.
+        let attached = json!({
+            "model": "rheo",
+            "messages": [
+                {"role": "system", "content": "pred p(item).\npred q(item).\nfact @src(\"f1\") p(a).\nrule @src(\"r1\") q(?x) :- p(?x).\nrule @src(\"r2\") q(?y) :- p(?y)."},
+                {"role": "user", "content": "Summarize this file"}
+            ]
+        });
+        let sum_reply = call_chat(&attached);
+        let sum_text = sum_reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("summary content");
+        assert!(sum_text.contains("--- condensed .rhl ---"), "{sum_text}");
+        assert!(sum_text.contains("rule @src(\"r1\")"), "{sum_text}");
 
         let _ = fs::remove_dir_all(&dir);
     }

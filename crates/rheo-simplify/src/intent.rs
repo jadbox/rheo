@@ -49,6 +49,23 @@ pub fn classify_intent(prompt: &str) -> AskIntent {
     {
         return AskIntent::Compact;
     }
+    let interrogative = ["who ", "what ", "which ", "where ", "when ", "how "]
+        .iter()
+        .any(|q| lower.starts_with(q));
+    if !interrogative
+        && [
+            "summarize",
+            "summarized",
+            "summarizing",
+            "summarise",
+            "summarised",
+            "summary",
+        ]
+        .iter()
+        .any(|kw| lower.contains(kw))
+    {
+        return AskIntent::Compact;
+    }
     if [
         "inconsistent",
         "inconsistencies",
@@ -79,6 +96,10 @@ pub fn is_protected_intent_word(word: &str) -> bool {
             | "overview"
             | "simplify"
             | "simplified"
+            | "summarize"
+            | "summarized"
+            | "summary"
+            | "summarise"
             | "simply"
             | "abridge"
             | "abridged"
