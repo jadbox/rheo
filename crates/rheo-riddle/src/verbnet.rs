@@ -318,4 +318,11 @@ mod tests {
             .expect("effects");
         assert_eq!(effects.creates, vec!["holding({agent},{tool})"]);
     }
+
+    #[test]
+    fn slugs_keep_word_characters_and_flatten_the_rest() {
+        assert_eq!(VerbNet::slug("other_cos-45.4"), "other_cos_45.4");
+        assert_eq!(VerbNet::slug("-- spaced name --"), "spaced_name");
+        assert_eq!(VerbNet::slug("a/b:c"), "a_b_c");
+    }
 }

@@ -167,3 +167,68 @@ impl RuleVerifier for PlanComplete {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::{Info, Rendered, Scenario};
+    use rheo_reason::plan::PlanStep;
+
+    fn item() -> Item {
+        Item {
+            id: "r1".to_string(),
+            text: "use a broom".to_string(),
+            scenario: Scenario::Tool {
+                kind: "broom".to_string(),
+                task: "sweep".to_string(),
+                place: "here".to_string(),
+                liquid: false,
+            },
+            options: vec!["broom".to_string()],
+            answer: "broom".to_string(),
+            spans: None,
+            context: Vec::new(),
+        }
+    }
+
+    fn rendered() -> Rendered {
+        Rendered {
+            catalog: String::new(),
+            info: Info {
+                capability: None,
+                vehicle: None,
+            },
+            goal: "target".to_string(),
+        }
+    }
+
+    fn plan() -> Plan {
+        Plan {
+            goal: "target".to_string(),
+            steps: vec![PlanStep {
+                action: "sweep".to_string(),
+                command: "sweep --now".to_string(),
+                requires: Vec::new(),
+                creates: Vec::new(),
+                deletes: Vec::new(),
+                span: "text:0-4".to_string(),
+            }],
+        }
+    }
+
+    #[test]
+    fn pack_verifies_a_built_ledger() {
+        let pack = pack().expect("pack");
+        let ledger = build(&item(), &rendered(), &plan());
+        assert_eq!(ledger.semantics, "riddle/v1");
+        assert_eq!(ledger.claim.pred, "reaches");
+        assert!(pack.verify(&ledger).is_ok());
+    }
+
+    #[test]
+    fn check_builds_and_verifies_the_plan() {
+        let ledger = check(&item(), &rendered(), &plan()).expect("check");
+        assert_eq!(ledger.steps.len(), 2);
+        assert_eq!(ledger.root, 1);
+    }
+}

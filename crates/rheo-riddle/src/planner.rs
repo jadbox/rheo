@@ -603,3 +603,55 @@ fn dedupe_facts(facts: Vec<(String, String)>) -> Vec<(String, String)> {
         .filter(|(fact, _)| seen.insert(fact.clone()))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool_item(kind: &str) -> Item {
+        Item {
+            id: "r1".to_string(),
+            text: "use a broom".to_string(),
+            scenario: Scenario::Tool {
+                kind: kind.to_string(),
+                task: "sweep".to_string(),
+                place: "here".to_string(),
+                liquid: false,
+            },
+            options: vec!["broom".to_string()],
+            answer: "broom".to_string(),
+            spans: None,
+            context: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn render_refuses_an_unknown_capability() {
+        let result = render(
+            &tool_item("rodent"),
+            &Oewn::default(),
+            &VerbNet::new("/nonexistent/verbnet"),
+            true,
+            false,
+        );
+        assert!(result.is_err(), "{:?}", result.map(|_| ()));
+        let error = result.err().unwrap();
+        assert!(
+            error.contains("capability") || error.contains("rodent"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn plan_refuses_a_bad_catalog() {
+        let rendered = Rendered {
+            catalog: "this is not a program".to_string(),
+            info: Info {
+                capability: None,
+                vehicle: None,
+            },
+            goal: "target".to_string(),
+        };
+        assert!(plan(&rendered).is_err());
+    }
+}

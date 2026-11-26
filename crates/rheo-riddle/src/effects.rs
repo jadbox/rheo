@@ -127,4 +127,12 @@ mod tests {
         assert!(Effect::from_gloss("an opener for removing caps").contains(&Effect::RemovesClosure));
         assert_eq!(Effect::for_goal("open"), Some(Effect::RemovesClosure));
     }
+
+    #[test]
+    fn every_effect_has_a_stable_name() {
+        assert_eq!(Effect::MovesAir.name(), "moves_air");
+        assert_eq!(Effect::Heats.name(), "heats");
+        assert_eq!(Effect::EmitsLight.name(), "emits_light");
+        assert_eq!(Effect::RemovesClosure.name(), "removes_closure");
+    }
 }

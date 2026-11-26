@@ -338,7 +338,11 @@ namespace.
       `as_str`/`as_f64`/`as_i64`, and `TestedReport::format_text`/`to_json`;
       the three session-bound functions (`diagnostics`, `resolve`,
       `open_with_buffer`) are exercised by a live rust-analyzer test that skips
-      when the server is absent (`197 → 180`). The scanner still refuses a multi-byte fallback slice
+      when the server is absent (`197 → 180`). `rheo-riddle` added tests for
+      `Binding::report`, `Effect::name`, `Metrics::precision`/`coverage`/
+      `report`, `default_corpus`, `load_corpus`, `run_dev`, `ledger::build`/
+      `check`/`pack`, `Oewn::verb_sense`, `render`/`plan` refusal paths, and
+      `VerbNet::slug` (`180 → 165`). The scanner still refuses a multi-byte fallback slice
       instead of panicking, and a cross-file call with two definitions is
       refused as ambiguous: the `is_text_path` test must live in `entry.rs`,
       the defining file.

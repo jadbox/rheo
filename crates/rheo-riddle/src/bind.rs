@@ -491,7 +491,7 @@ fn take_pattern() -> &'static Regex {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind, same_binding, Family};
+    use super::{bind, report, same_binding, Binding, Bound, Family};
     use crate::oewn::Oewn;
     use std::path::PathBuf;
 
@@ -587,5 +587,32 @@ mod tests {
             &oewn
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_binding_report_cites_every_bound_span() {
+        let bound = |value: &str, text: &str, span: (usize, usize)| Bound {
+            value: value.to_string(),
+            text: text.to_string(),
+            span,
+        };
+        let binding = Binding {
+            family: Family::Tool,
+            kind: bound("broom", "broom", (4, 9)),
+            options: vec![bound("broom", "broom", (4, 9))],
+            task: Some("sweep".to_string()),
+            place: None,
+            cargo: Some(bound("water", "water", (12, 17))),
+            to: None,
+            from: None,
+            vehicle: None,
+            goal: None,
+            liquid: None,
+            context: Vec::new(),
+        };
+        assert_eq!(
+            report(&binding),
+            "tool  kind=broom@4-9  opt=broom@4-9  cargo=water@12-17"
+        );
     }
 }

@@ -804,3 +804,36 @@ Unscoped violation count: **197 → 180**.
 
 The pure/impure split matters: fourteen functions are tested with no server;
 the three session methods are tested against the real oracle, not a mock.
+
+### 30. Widening the declared surface: rheo-riddle
+
+`rheo-riddle` had fifteen untested public functions; eleven tests close them.
+
+| function(s) | behaviour asserted |
+|---|---|
+| `Binding::report` | family, kind, options and cargo cite their spans |
+| `Effect::name` | all four effects keep stable names |
+| `Metrics::{precision,coverage,report}` | zero-answer precision is 1.0, zero-total coverage 0.0; ratios and text |
+| `default_corpus` | path under `experiments/riddles/corpus.jsonl` |
+| `load_corpus` | a real JSONL line becomes an `Item`; malformed JSON refuses |
+| `run_dev` | an empty corpus is a zero-metric run |
+| `ledger::{build,check,pack}` | one plan step verifies `reaches(goal)`; root/premise shape |
+| `Oewn::verb_sense` | an empty lexicon refuses an unknown lemma |
+| `render`, `plan` | unknown capability and a malformed catalog refuse |
+| `VerbNet::slug` | word characters kept, others flattened and trimmed |
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-api, crates/plugin-bash,
+      crates/plugin-lp, crates/plugin-lsp, crates/rheo-build, crates/rheo-cli,
+      crates/rheo-library, crates/rheo-math, crates/rheo-repair,
+      crates/rheo-riddle, crates/rheo-serve are reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **180 → 165**.
+
+The refusals are real assertions, not smoke tests: an empty lexicon must not
+invent a verb sense, and a malformed catalog must not produce a plan.

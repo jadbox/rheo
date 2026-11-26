@@ -756,4 +756,11 @@ mod tests {
         assert!(oewn.vessel("basket").is_none());
         assert!(oewn.liquid("water").is_some());
     }
+
+    #[test]
+    fn verb_sense_refuses_an_unknown_lemma() {
+        let oewn = Oewn::default();
+        assert_eq!(oewn.verb_sense("broom", "sweep"), None);
+        assert_eq!(oewn.verb_sense("", ""), None);
+    }
 }

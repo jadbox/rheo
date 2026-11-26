@@ -461,3 +461,87 @@ pub fn run_paraphrases(
     }
     Ok(ParaphraseReport { metrics, lines })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-riddle-harness-{label}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn metrics_ratio_edges_and_report() {
+        let empty = Metrics::default();
+        assert_eq!(empty.precision(), 1.0);
+        assert_eq!(empty.coverage(), 0.0);
+        let metrics = Metrics {
+            total: 4,
+            answered: 2,
+            correct: 1,
+            wrong: 1,
+            unknown: 2,
+        };
+        assert_eq!(metrics.precision(), 0.5);
+        assert_eq!(metrics.coverage(), 0.5);
+        let text = metrics.report();
+        assert!(
+            text.contains("items 4  answered 2  correct 1  wrong 1  unknown 2"),
+            "{text}"
+        );
+        assert!(text.contains("precision 0.500  coverage 0.500"), "{text}");
+    }
+
+    #[test]
+    fn the_default_corpus_is_under_experiments() {
+        assert!(
+            default_corpus().ends_with("experiments/riddles/corpus.jsonl"),
+            "{}",
+            default_corpus().display()
+        );
+    }
+
+    #[test]
+    fn a_corpus_line_loads_and_malformed_json_refuses() {
+        let dir = scratch("load");
+        let file = dir.join("corpus.jsonl");
+        fs::write(
+            &file,
+            "{\"id\":\"r1\",\"text\":\"use a broom\",\"family\":\"tool\",\"kind\":\"broom\",\"task\":\"sweep\",\"options\":[\"broom\"],\"answer\":\"broom\"}\n",
+        )
+        .unwrap();
+        let items = load_corpus(&file).expect("load");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "r1");
+        assert_eq!(items[0].answer, "broom");
+        fs::write(&file, "{not json}\n").unwrap();
+        assert!(load_corpus(&file).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_empty_corpus_runs_dev_with_zero_metrics() {
+        let dir = scratch("run-dev");
+        let file = dir.join("empty.jsonl");
+        fs::write(&file, "").unwrap();
+        let report = run_dev(
+            &file,
+            &Oewn::default(),
+            &VerbNet::new(dir.join("no-verbnet")),
+            true,
+            false,
+            None,
+        )
+        .expect("run_dev");
+        assert_eq!(report.metrics.total, 0);
+        assert_eq!(report.metrics.coverage(), 0.0);
+        assert!(report.lines.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
