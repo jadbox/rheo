@@ -344,3 +344,29 @@ the text, not accepting a similar surface.
 
 `RHEO_REQUIRE_INPUTS=1 cargo test --workspace`: 877 tests / 157 binaries, 0
 failed. `cargo clippy --workspace --all-targets`: clean.
+
+### 14. Document-declared definition discovery
+
+The translator's gate can be built from a real definition sentence, not only a
+field table:
+
+```rust
+let definition = discover_definition(
+    "A Numeric Character Reference refers to a character by its Unicode code point ...",
+    "refers_to",
+    "html5:p163",
+)?;
+let gate = DefinitionalGate::from_discovered([definition])?;
+```
+
+A held-out subject (`ncr`, `numeric_char_ref`) with the same value maps to
+`refers_to`; an unlisted value refuses.
+
+```text
+definition discovery: 3/3 positive, 3/3 refusals,
+precision=1.0000 recall=1.0000 refusal_rate=1.0000 evidence=html5:p163
+```
+
+The predicate is declared by the caller and the value is the exact right-hand
+side. This is the first document-declared definition; scaling to automatic
+predicate discovery across a document remains research.

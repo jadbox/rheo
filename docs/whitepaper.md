@@ -389,6 +389,14 @@ a paraphrase maps to the same predicate only when the definition matches,
 otherwise the translator refuses. There is no string similarity, stemming, or
 embedding fallback.
 
+A definition discovered in the document can license a new constant:
+`discover_definition(sentence, predicate, evidence)` parses `X is/means/refers
+to Y`, and `DefinitionalGate::from_discovered` attests the
+`(predicate, constant, span)` pair. The predicate is declared by the caller;
+the right-hand side is the exact value. Measured on a real HTML5 definition
+(p163): 3/3 held-out subjects map to one predicate and 3/3 unlisted values
+refuse. The gate is evidence, never a similarity vote.
+
 A candidate is `Hypothesized` with a basis:
 
 ```text

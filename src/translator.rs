@@ -432,6 +432,85 @@ impl DefinitionalGate {
     }
 }
 
+/// A definition discovered in a document: `X is Y`, `X means Y`, or
+/// `X refers to Y`. The predicate is declared by the caller; the right-hand
+/// side is the value the gate will attest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredDefinition {
+    pub predicate: String,
+    pub constant: String,
+    pub surface: String,
+    pub evidence: String,
+}
+
+/// Parse one declarative definition sentence. The cue is explicit; there is no
+/// similarity or model. Returns `None` when the sentence has no definition cue
+/// or the value is not an identifier.
+pub fn discover_definition(
+    sentence: &str,
+    predicate: &str,
+    evidence: &str,
+) -> Option<DiscoveredDefinition> {
+    let (_, value) = split_definition(sentence)?;
+    let surface = value.trim().trim_end_matches(['.', ';']).trim().to_string();
+    let constant = propose_constant(&surface)?;
+    is_ident(predicate).then_some(DiscoveredDefinition {
+        predicate: predicate.to_string(),
+        constant,
+        surface,
+        evidence: evidence.to_string(),
+    })
+}
+
+fn split_definition(sentence: &str) -> Option<(&str, &str)> {
+    for cue in [
+        " refers to ",
+        " is defined as ",
+        " means ",
+        " is a ",
+        " is an ",
+        " are ",
+        " is ",
+    ] {
+        if let Some((left, right)) = sentence.split_once(cue) {
+            let left = left.trim();
+            let right = right.trim();
+            if !left.is_empty() && !right.is_empty() {
+                return Some((left, right));
+            }
+        }
+    }
+    None
+}
+
+impl DefinitionalGate {
+    /// Build a gate from document-declared definitions. Duplicates keep the
+    /// first evidence; an empty set is refused, never treated as "allow all".
+    pub fn from_discovered(
+        definitions: impl IntoIterator<Item = DiscoveredDefinition>,
+    ) -> Result<Self, String> {
+        let mut values = BTreeMap::new();
+        for definition in definitions {
+            if !is_ident(&definition.predicate)
+                || !is_ident(&definition.constant)
+                || definition.evidence.is_empty()
+            {
+                return Err(
+                    "discovered definition has an invalid predicate, constant, or evidence"
+                        .to_string(),
+                );
+            }
+            values
+                .entry((definition.predicate, definition.constant))
+                .or_insert(definition.evidence);
+        }
+        if values.is_empty() {
+            return Err("discovered definition gate is empty".to_string());
+        }
+        Ok(Self { values })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefusalReason {
     MissingSpan,

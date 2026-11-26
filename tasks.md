@@ -304,10 +304,18 @@ and anti-unification compresses 0 of 88 pairs.
 - [x] **Unseen paraphrases refuse by design.** Four unlisted surfaces
       (`A div holds flow content`, `Flow content is allowed inside a div`, ...)
       all return `Translation::Refusal`; no similarity fallback.
-- [ ] **Discovery (research):** derive a definition from the document's own
-      text and feed it to the `DefinitionalGate`, so a declared `X means Y`
-      licenses the surface `Y` for the predicate of `X`. That is the remaining
-      step; it is not a licence to widen the lexicon by similarity.
+- [x] **Document-declared discovery:** `discover_definition` parses a real
+      `X is/means/refers to Y` sentence and returns a
+      `DiscoveredDefinition { predicate, constant, surface, evidence }`;
+      `DefinitionalGate::from_discovered` builds the gate from those records.
+      Measured on the HTML5 sentence at p163: **3/3 held-out subjects** map to
+      `refers_to` with the same value; **3/3 unlisted values** refuse;
+      precision = recall = 1.0, refusal rate 1.0. The predicate is declared by
+      the caller and the value is the exact right-hand side; no similarity.
+- [ ] **Scale discovery:** one definition/predicate is measured. A document
+      pipeline must find the predicate and the sentence automatically, and the
+      family must span more than one predicate. That is the remaining research;
+      it is not a licence to widen the lexicon by similarity.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 
