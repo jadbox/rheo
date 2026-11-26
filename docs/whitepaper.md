@@ -4,7 +4,8 @@
 > A fact is a distinction; a rule is its flux; a query is an observer
 > idempotent; a proof is the shadow it casts.
 > Form, not magnitude. Observed never upgrades; inference is labelled; unknown
-> abstains.
+> abstains. A compaction is the form that remains when every witness still
+> stands.
 
 `rheo-reason` is an exact, provenance-native engine over discourse. It reads a
 source into one canonical complex of typed facts, rules, intervals, and proofs,
@@ -23,6 +24,47 @@ the proof speaks. The engine is CPU-only and executes no process — the CLI is 
 impure boundary that reads documents, approves plans, runs commands in a sandbox,
 and observes effects.
 
+## The law of exact compaction
+
+Rheo performs one act across three kinds of artifact: it finds the form the
+artifact must keep and names what it may lose. The artifact is logic, code, or
+prose; the act is the same.
+
+Given an artifact `A` with an inspectable projection `Π(A)` — the pointwise
+closure for `.rhl`, the compiler and test contract for source, the
+claim/event/numeric ledger for prose — every unit of `A` belongs to exactly one
+partition:
+
+| Partition | `.rhl` | Code | Prose | Action |
+|---|---|---|---|---|
+| **Load-bearing** | facts and rules in the proof or closure | reachable, tested, unique logic | admitted claims, attested events, numeric constraints | **keep**, cited |
+| **Duplicate / subsumed** | canonical duplicate or subsumed rule | compiler-attested unused items; identical token skeletons | restatements of an existing canonical claim | **compact**, all spans retained |
+| **Dead / scaffolding** | rule whose deletion preserves `pointwise_hash` | `dead_code`, `unreachable_code` | page furniture and meta-discourse with zero claims | **prune**, with an invariance witness |
+| **Illogical / unwitnessed** | contradiction, zero-firing rule | compile error, policy/modality violation | interval contradiction, dimension error, unparsed declarative | **weed**, or **refuse** |
+
+The partitions are the whole philosophy:
+
+- **Compaction is not summarization.** The essential form is the minimal subset
+  that preserves the closure; a summary is a new artifact, not a projection of
+  this one.
+- **Unparsed is not dead.** A sentence outside the extractor's grammar is
+  `Unknown`, labelled `unparsed`, and kept. Only proven scaffolding or proven
+  duplicates are candidate cuts.
+- **Unwitnessed is not redundant.** A rule that never fires, or a `pub` item
+  without whole-workspace reachability, is refused for deletion.
+- **Every compaction is gated by invariance.** Prose re-extracts the ledger and
+  demands zero diff; code demands a green compiler and tests; logic demands an
+  unchanged `pointwise_hash` and a verified proof. A cut without a witness is
+  not a compaction.
+
+The router is one decision, `TargetKind × AskIntent`, made before autocorrect
+and before any library fallback: a code target never falls through to a book,
+and a compaction intent never becomes a query. Every projection answers in the
+same shape — what is kept, what may be compacted, what conflicts, and what
+refuses — while naming its own partitions: `essential` / `duplicate` /
+`scaffolding` / `unparsed` for prose, `load-bearing` / `duplicate` / `redundant`
+/ `unwitnessed` for logic, and compiler lints plus reachability for code.
+
 ## Unique capabilities
 
 | Capability | What it means |
@@ -33,6 +75,7 @@ and observes effects.
 | **State as an interval** | Change is not contradiction: `--as-of` decides the state; a later death does not contradict an earlier life. |
 | **Unknown abstains** | A well-formed question the ledger cannot settle is `Unknown`, with a hint at what it does hold — never a guess, never a zero. |
 | **One law, many projections** | The engine is the symbolic stratum (`Q = 0`); the geometric reading (`Q = g`) is justified and measured, not on the default path. |
+| **Exact compaction** | An artifact's essential form is the minimal subset that preserves its closure or contract; every cut carries a witness, and unparsed or unwitnessed input refuses. |
 | **Corpus-driven code** | A construction request resolves its book from the library and replays the book's own code and commands; rheo names no language. A compound request composes artifacts — the program and the template it cites — not one replay. |
 
 ## 1. Purpose and boundary
@@ -278,8 +321,9 @@ observed.
 
 ## 7. Architecture today
 
-The workspace is split so the engine stays a library and the CLI is the only
-composition root:
+The workspace is split so the engine stays a library and the CLI is the primary
+composition root; the service and the simplification router are the other
+impure boundaries.
 
 | Package | Role | Depends on |
 |---|---|---|
@@ -287,6 +331,7 @@ composition root:
 | `rheo-host` | query sessions, answers, documents/resources, certificates, command help, bash plans | engine, library, plugin-bash |
 | `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | none |
 | `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
+| `rheo-simplify` | `TargetKind × AskIntent` router, compaction projections, and safe save | engine, `plugin-api`, `plugin-lsp` |
 | `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary; rows carry a support tier | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
@@ -299,8 +344,8 @@ composition root:
 
 ```text
 rheo-reason  ←  rheo-host  ←  rheo-cli  →  plugin-*  →  plugin-api
-     ↑              ↑  ↖
-  rheo-algebra   rheo-read  rheo-serve (HTTP/OpenAI/MCP)
+     ↑              ↑  ↖          ↘
+  rheo-algebra   rheo-read  rheo-serve   rheo-simplify
 ```
 
 The dependency rule is strict: **the engine does not link a plugin.** The CLI
@@ -315,6 +360,7 @@ text ── translator (lexicon + candidates + gate) ── .rhl
 document ── CLI extraction ── rheo-read (profiles/discovery) ── typed Reply + row support
 prompt ── CLI plugin host ── Claim/Plan ── approval ── StepHost sandbox ── verifier
 OpenAI/MCP client ── `rheo-llm serve` ── engine query or workspace resource
+artifact + prompt ── rheo-simplify (TargetKind × AskIntent) ── projection ── invariance gate ── keep / compact / prune / refuse
 ```
 
 **One contract, two answer projections.** The CLI and reader share `plugin-api`
@@ -432,7 +478,7 @@ exact in Rust today:
     into `essential`, `duplicate`, `scaffolding`, and `unparsed` (never
     labelled dead), runs `consistency::check` (abstaining on unresolved
     expletive/pronoun subjects) plus `plugin_lp::prose` dimensional weeding,
-    and gates `--emit` on zero diff across claims, events, and numeric
+    and gates emission on zero diff across claims, events, and numeric
     constraints.
   - *Code (`crates/plugin-lsp/src/compact.rs`):* `compact_workspace` and
     `compact_file` collect compiler-attested dead lints, workspace-wide `pub`
@@ -877,7 +923,7 @@ the host shell.
 | Surface | What it does |
 |---|---|
 | default `.rhl` query | answer ground queries with a proof or `Unknown` |
-| `ask` | cited questions over a document; profiles or discovery; `--what-if`; `--test proof/support`; `--answer-cert` |
+| `ask` | cited questions over a document; profiles or discovery; `--what-if`; `--test proof/support`; `--answer-cert`; `compact`/`simplify` prompts route to the compaction projections instead of the library |
 | `add`/`ls`/`rm`/`ledger` | global library and BM25 index |
 | `pdf` | page-marked text extraction through poppler/Tesseract |
 | agent prompt | plan, approve, execute, verify |
