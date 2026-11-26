@@ -600,13 +600,18 @@ Gate: **963 tests / 157 binaries**.
       classified as bool. Names now reject stopwords, and `ReturnKind::Unit`
       covers `returns nothing` / `()`.
 - [x] **Automatic corpus extraction:** `signature_auto` walks the repository's
-      own `pub fn` declarations and adjacent `///` blocks (no hand-written doc
-      sentence), derives whatever return kind/arity the prose states, and splits
-      pairs by a stable hash. **391 pairs: 10 state a comparable field, 3 match,
-      0 mismatch, 7 refuse, 381 state nothing** → precision 1.0, recall
-      (matched/stated) 0.30, refusal rate 0.9923.
-- [x] **First structural gap fixed:** structured returns (`Returns
-      "(relpath, score)"`, `(rewritten, count)` / tuple types) were read as one
-      member kind, producing two false mismatches. A tuple now refuses.
+      `pub fn` declarations plus the toolchain's Rust source (`core`, `alloc`,
+      `std`) and their adjacent `///` blocks (no hand-written doc sentence).
+      **2,642 pairs: 326 state a comparable return kind, 256 match, 10 mismatch,
+      60 refuse, 2,316 state nothing** → precision 0.9624, recall
+      (matched/stated) 0.7853, refusal rate 0.8993. Held-out (hash split):
+      **164 stated, 131 match, 5 mismatch, 28 refuse**.
+- [x] **Structural gaps fixed:** a lowercase “returns” inside a behaviour
+      clause or example is not the return kind (only a capitalized
+      `Returns`/`Return` starts one, cut at the sentence break); kind cues are
+      token matches, so “strong” is not `str`; `Option`/`Result` wrappers agree
+      with a prose summary that names the payload; a tuple is a structural
+      kind, not a member; a source declaration with no closing `)` refuses
+      instead of panicking. Precision moved 0.245 → 0.962.
 - [ ] **Remaining:** the kind table is declared; a return type outside
       string/number/bool/unit refuses. Only Rust declarations are parsed.

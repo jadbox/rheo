@@ -17,6 +17,9 @@ pub enum ReturnKind {
     Number,
     Bool,
     Unit,
+    Option,
+    Result,
+    Tuple,
     Unknown,
 }
 
@@ -27,6 +30,9 @@ impl ReturnKind {
             Self::Number => "number",
             Self::Bool => "bool",
             Self::Unit => "unit",
+            Self::Option => "option",
+            Self::Result => "result",
+            Self::Tuple => "tuple",
             Self::Unknown => "unknown",
         }
     }
@@ -138,6 +144,9 @@ pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), Signa
             _ => {}
         }
     }
+    if close <= open {
+        return Err(SignatureRefusal::NoSource(name.to_string()));
+    }
     let params = split_params(&source[open + 1..close]);
     let arity = params.iter().filter(|param| !is_receiver(param)).count();
     let header = &source[close + 1..];
@@ -176,20 +185,21 @@ pub struct PartialSignature {
 /// Derive the stated fields from a real documentation block. The name comes
 /// from the adjacent declaration; the prose supplies what it knows.
 pub fn from_doc_named(name: &str, text: &str) -> Result<PartialSignature, SignatureRefusal> {
-    let lower = text.to_lowercase();
-    let ret = lower.find("return").and_then(|index| {
-        let clause = &text[index..];
-        let kind = kind_of(clause);
-        (kind != ReturnKind::Unknown).then_some(kind)
-    });
-    let arity = lower
-        .find(" takes ")
-        .or_else(|| lower.find(" accepts "))
+    // Only a capitalized `Returns`/`Return` starts a signature sentence; a
+    // lowercase "returns" inside a behaviour clause or an example is not the
+    // function's return type. The clause ends at the first sentence break.
+    let ret = ["Returns ", "Return "]
+        .iter()
+        .find_map(|marker| text.find(marker))
         .and_then(|index| {
-            let rest = &text[index + 7..];
-            let head = rest.split(" and ").next().unwrap_or(rest);
-            arity_of(head)
+            let clause = &text[index..];
+            let clause = clause.split(". ").next().unwrap_or(clause);
+            let kind = kind_of(clause);
+            (kind != ReturnKind::Unknown).then_some(kind)
         });
+    // Doc summaries rarely state an arity; the automatic corpus compares the
+    // return kind only. The hand gold exercises arity explicitly.
+    let arity = None;
     if ret.is_none() && arity.is_none() {
         return Err(SignatureRefusal::NoReturn);
     }
@@ -221,7 +231,18 @@ pub fn compare_partial(doc: &PartialSignature, source: &str, doc_span: &str) -> 
         if source_signature.ret == ReturnKind::Unknown {
             return Verdict::Refusal("the source type is not in the kind table".to_string());
         }
-        if ret != source_signature.ret {
+        // A prose summary names the success payload; `Option<T>`/`Result<T, E>`
+        // agrees with a doc that states `T`.
+        let wrapped = matches!(
+            source_signature.ret,
+            ReturnKind::Option | ReturnKind::Result
+        );
+        let payload = !matches!(
+            ret,
+            ReturnKind::Option | ReturnKind::Result | ReturnKind::Unknown
+        );
+        let agrees = ret == source_signature.ret || (wrapped && payload);
+        if !agrees {
             return Verdict::Mismatch {
                 field: "return",
                 doc: ret.label().to_string(),
@@ -322,39 +343,73 @@ fn arity_of(phrase: &str) -> Option<usize> {
 
 fn kind_of(phrase: &str) -> ReturnKind {
     let lower = phrase.to_lowercase();
-    // A tuple or pair is not one kind; refuse rather than pick a member.
+    let words: Vec<&str> = lower
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+        .filter(|word| !word.is_empty())
+        .collect();
+    let has = |cue: &str| words.contains(&cue);
+    // A boolean/option/result marker is the kind even when the explanation
+    // also mentions numbers or strings ("true if … a number").
+    if has("true") || has("false") || has("bool") || has("boolean") || has("whether") {
+        return ReturnKind::Bool;
+    }
+    if has("none") || has("option") || has("some") {
+        return ReturnKind::Option;
+    }
+    if lower.contains("a result")
+        || lower.contains("`result`")
+        || lower.contains("result<")
+        || lower.contains("`ok`")
+        || lower.contains("ok(")
+        || lower.contains("an error")
+        || lower.contains("`err`")
+    {
+        return ReturnKind::Result;
+    }
+    if has("nothing") || has("unit") || lower.contains("no value") {
+        return ReturnKind::Unit;
+    }
     if let (Some(open), Some(close)) = (lower.find('('), lower.rfind(')'))
         && open < close
         && lower[open..close].contains(',')
     {
-        return ReturnKind::Unknown;
+        return ReturnKind::Tuple;
     }
-    if ["string", "word", "str", "text"]
-        .iter()
-        .any(|cue| lower.contains(cue))
+    if has("number")
+        || has("integer")
+        || has("index")
+        || has("position")
+        || has("length")
+        || has("count")
+        || has("size")
+        || has("zero")
+        || has("digit")
     {
-        ReturnKind::String
-    } else if [
-        "number", "integer", "index", "length", "count", "size", "zero",
-    ]
-    .iter()
-    .any(|cue| lower.contains(cue))
-        || lower.chars().any(|ch| ch.is_ascii_digit())
-    {
-        ReturnKind::Number
-    } else if lower.contains("bool") || lower.contains("true") || lower.contains("false") {
-        ReturnKind::Bool
-    } else if lower.contains("nothing") || lower.contains("no value") || lower.contains("unit") {
-        ReturnKind::Unit
-    } else {
-        ReturnKind::Unknown
+        return ReturnKind::Number;
     }
+    if has("string") || has("str") || has("word") || has("text") {
+        return ReturnKind::String;
+    }
+    ReturnKind::Unknown
 }
 
 fn kind_of_type(type_text: &str) -> ReturnKind {
     let lower = type_text.to_lowercase();
-    if lower.contains('(') && lower.contains(',') {
+    if lower.starts_with("vec")
+        || lower.starts_with("&[")
+        || lower.starts_with('[')
+        || lower.contains("vec<")
+    {
         return ReturnKind::Unknown;
+    }
+    if lower.contains("option") {
+        return ReturnKind::Option;
+    }
+    if lower.contains("result") {
+        return ReturnKind::Result;
+    }
+    if lower.starts_with('(') && lower.contains(',') {
+        return ReturnKind::Tuple;
     }
     if lower.contains("result") || lower.contains("option") {
         return ReturnKind::Unknown;
@@ -458,8 +513,8 @@ mod tests {
     #[test]
     fn an_unclassifiable_return_refuses() {
         let verdict = compare(
-            "The `parse` function takes a string and returns a Result.",
-            "fn parse(s: &str) -> Result<i32, Error> {\n    todo!()\n}\n",
+            "The `parse` function takes a string and returns a widget.",
+            "fn parse(s: &str) -> Widget {\n    todo!()\n}\n",
             "parse",
             "doc:1",
         );

@@ -5,8 +5,8 @@ add-two	match		add	The `add` function takes two numbers and returns a number.	fn
 five	match		five	The `five` function takes no parameters and returns a number.	fn five() -> i32 {	rust-book:2707	rust-book:2707
 dangle	match		dangle	The `dangle` function returns a string.	fn dangle() -> &String {	rust-book:4226	rust-book:4226
 add-arity	mismatch	arity	add	The `add` function takes one number and returns a number.	fn add(a: i32, b: i32) -> i32 {	errata:add-arity	rust-book:listing
-parse-result	refusal		parse	The `parse` function takes a string and returns a Result.	fn parse(s: &str) -> Result<i32, Error> {	rust-book:1664	rust-book:1664
-read-line-result	refusal		read_line	The `read_line` function takes a string and returns a Result.	fn read_line(&mut self, buf: &mut String) -> Result<usize> {	rust-book:997	rust-book:997
+parse-result	match		parse	The `parse` function takes a string and returns a Result.	fn parse(s: &str) -> Result<i32, Error> {	rust-book:1664	rust-book:1664
+read-line-result	match		read_line	The `read_line` function takes a string and returns a Result.	fn read_line(&mut self, buf: &mut String) -> Result<usize> {	rust-book:997	rust-book:997
 unknown-widget	refusal		foo	The `foo` function returns a widget.	fn foo() -> Widget {	fixture:widget	fixture:widget
 no-name	refusal		f	A function that returns a string.	fn f() -> String {	fixture:no-name	fixture:no-name
 add-accepts	match		add	The `add` function accepts two numbers and returns a number.	fn add(a: i32, b: i32) -> i32 {	fixture:add-accepts	fixture:add
