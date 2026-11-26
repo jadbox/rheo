@@ -4133,4 +4133,115 @@ mod tests {
             vec!["rand".to_string(), "fmt".to_string(), "chalk".to_string()]
         );
     }
+
+    fn temp_root(label: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-bash-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&root).expect("root");
+        root
+    }
+
+    #[test]
+    fn the_public_planner_compiles_one_clause() {
+        let root = PathBuf::from("/tmp/rheo-clause-test");
+        let mut planner = Planner::new(&root);
+        let steps = planner
+            .clause(
+                "create a file named notes.txt with the text \"ok\"",
+                &root,
+                &[],
+                &|_, _| None,
+            )
+            .expect("clause");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].command, "printf '%s\\n' 'ok' > notes.txt");
+    }
+
+    #[test]
+    fn execute_with_no_steps_is_a_green_empty_run() {
+        let root = PathBuf::from("/tmp/rheo-execute-test");
+        let execution = execute(&root, &[]).expect("execute");
+        assert_eq!(execution.exit, 0);
+        assert!(execution.verified);
+        assert!(execution.stdout.is_empty());
+        assert!(execution.stderr.is_empty());
+        assert!(execution.checks.is_empty());
+    }
+
+    #[test]
+    fn run_step_observes_exit_and_file_checks() {
+        let root = temp_root("run-step");
+        let mut executor = Executor::with_policy(&root, SandboxPolicy::None);
+        let step = Step {
+            command: "printf 'hi' > out.txt".to_string(),
+            basis: None,
+            checks: vec![Check::FileContains {
+                path: PathBuf::from("out.txt"),
+                text: Some("hi".to_string()),
+            }],
+        };
+        executor.run_step(&root, &step).expect("step");
+        assert_eq!(executor.exit, 0);
+        assert!(executor.verified);
+        assert!(executor.checks[0].ok);
+        let execution = executor.into_execution();
+        assert!(execution.verified);
+        assert_eq!(execution.checks.len(), 1);
+
+        let mut failing = Executor::with_policy(&root, SandboxPolicy::None);
+        failing
+            .run_step(
+                &root,
+                &Step {
+                    command: "false".to_string(),
+                    basis: None,
+                    checks: Vec::new(),
+                },
+            )
+            .expect("step");
+        assert_ne!(failing.exit, 0);
+        assert!(!failing.verified);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compact_quote_collapses_whitespace_and_truncates() {
+        assert_eq!(compact_quote("  one \n two\tthree "), "one two three");
+        let long = "word ".repeat(30);
+        let compact = compact_quote(&long);
+        assert_eq!(compact.chars().count(), 78);
+        assert!(compact.ends_with('…'));
+    }
+
+    #[test]
+    fn recognizes_bash_clauses_and_paths() {
+        assert!(recognizes("list files in the folder"));
+        assert!(recognizes("run printf hello"));
+        assert!(!recognizes("sing a song"));
+        assert!(command_on_path("sh"));
+        assert!(!command_on_path("rheo-no-such-command-9f3a"));
+    }
+
+    #[test]
+    fn starts_action_reads_the_first_word() {
+        assert!(starts_action("create a file"));
+        assert!(starts_action("  Move it"));
+        assert!(!starts_action("banana"));
+    }
+
+    #[test]
+    fn require_sandbox_refuses_a_missing_binary() {
+        assert!(require_sandbox(SandboxPolicy::None).is_ok());
+        if Path::new(BWRAP).is_file() {
+            assert!(require_sandbox(SandboxPolicy::Bwrap).is_ok());
+        } else {
+            assert!(require_sandbox(SandboxPolicy::Bwrap).is_err());
+        }
+    }
 }

@@ -400,6 +400,11 @@ and anti-unification compresses 0 of 88 pairs.
       positives, 6/6 unlisted refusals**, precision = recall = 1.0, refusal
       rate 1.0. Falsifier: a cupless frame refuses; a value under two
       predicates refuses.
+- [ ] **Third real definition:** blocked by the corpus. A search of every
+      local text for a clean `X means Y` form (`means <term>.`) finds exactly
+      two: `dzogchen-introduction.txt:276` and `implicate.txt:674`. A third
+      book or a user-supplied definition is required; synthesizing one would be
+      fabrication, not discovery.
 - [ ] **Remaining research:** the relation labels (the cue table) and the
       definition frames are still declared; each book contributes one clean
       definition. Scaling to many definitions per document is the open step.

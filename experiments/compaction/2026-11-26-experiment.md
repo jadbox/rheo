@@ -654,3 +654,48 @@ exit 0
 `suggestions` is tested by feeding a canned compiler JSON through
 `SandboxPolicy::None` (`bash -c printf ...`); the parser, not rustc, is under
 test. Unscoped violation count: **228 → 223**.
+
+### 26. Widening the declared surface: plugin-bash
+
+`plugin-bash` had nine untested public functions; seven tests close them:
+
+| function | behaviour asserted |
+|---|---|
+| `clause` | the public planner compiles one clause to `printf ... > notes.txt` |
+| `execute` | an empty step list is a green empty run |
+| `run_step` | a file check passes; a nonzero exit clears `verified` |
+| `into_execution` | the observed state is returned unchanged |
+| `compact_quote` | whitespace collapses; 78 characters plus `…` for a long quote |
+| `recognizes` | list/run clauses detected, a song is not; `command_on_path` finds `sh` |
+| `starts_action` | first word decides; `banana` is not an action |
+| `require_sandbox` | `None` always ok; `Bwrap` follows binary presence |
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-bash, crates/plugin-lp,
+      crates/rheo-build, crates/rheo-library, crates/rheo-math, crates/rheo-repair,
+      crates/rheo-serve are reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **223 → 214**.
+
+### Third definition: blocked by the corpus, not the mechanism
+
+The instruction asked for a third real `X means Y` definition. A search of every
+local text for a clean form finds exactly two:
+
+```text
+$ grep -inE " means [a-z][a-z-]*[.,]" corpora/text/*.txt \
+    /mnt/storage/opencode/rheo-llm/{undivided,go,rust}/*.txt
+corpora/text/dzogchen-introduction.txt:276:“Tantra means continuum.
+
+$ grep -inE "(word [a-z-]+ means|means ‘|means \"|means ')" ... 
+/mnt/storage/opencode/rheo-llm/undivided/implicate.txt:674:basic root of the word implicit means ‘enfolded’. ...
+```
+
+The other `means` hits are explanatory clauses (`means that ...`, `which
+means ...`), not term definitions. A third definition requires another book or
+a user-supplied sentence; inventing one would fake the evidence.

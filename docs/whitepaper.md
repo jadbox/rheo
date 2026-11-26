@@ -468,10 +468,10 @@ several definitions is ambiguous and refused, never resolved by coincidence.
 The policy check joins a prose obligation (“every public function must have a
 test”) to each untested function at `file:line`; a hand-checked gold on
 `rheo-simplify/intent.rs` is 11 public, 11/11 tested. Backticked crate names in
-the obligation declare its API surface: “Every public function in `plugin-lp`,
-`rheo-build`, `rheo-library`, `rheo-math`, `rheo-repair`, and `rheo-serve`
-must have a test” is satisfied with 0 violations, while an unresolvable name
-refuses rather than widening the scope. A cross-file call with two definitions is ambiguous and
+the obligation declare its API surface: “Every public function in `plugin-bash`,
+`plugin-lp`, `rheo-build`, `rheo-library`, `rheo-math`, `rheo-repair`, and
+`rheo-serve` must have a test” is satisfied with 0 violations, while an
+unresolvable name refuses rather than widening the scope. A cross-file call with two definitions is ambiguous and
 refused, so a test of a shared name lives in the file that defines it. The scanner counts a newline inside a backslash-continued string, so a
 later `#[test]` is never shifted out of view.
 
