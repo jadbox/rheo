@@ -167,6 +167,23 @@ survive. A prose page keeps the reflow emitter. The earlier atomic-block
 attempt was refused by the gate (`claims 15->13`) and is recorded in the
 design history.
 
+### 11. Claim recall: the relation layer is not the lever
+
+The baseline on `experiments/extractor-gold/go-ch2.tsv` is
+`claim P=23/29 (79%), R=35/66 (53%), F1=64%`; 8/66 gold claims (12%) are
+outside `{definition, depends_on, has, requires, rule}`.
+
+Experiment: admit short active/passive relation parses as `rule` claims
+(subject ≤ 4 words, non-empty object, no light verb).
+
+```text
+claim  P=35/99 (35%), R=53/66 (80%), F1=49%
+claims 1,683 -> 7,732
+```
+
+Recall rose, precision collapsed. **Refused.** The claim gate stays
+conservative; the next lever is a precise parser shape, not a looser gate.
+
 ## Defects found and polished
 
 | Defect | Fix |

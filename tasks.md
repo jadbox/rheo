@@ -69,10 +69,16 @@ The compaction is honest but thin: prose claim extraction reaches **53% recall
 / 79% precision** on `experiments/extractor-gold/go-ch2.tsv`, and **62%** of
 gold claims are outside `{definition, has, requires, depends_on}`.
 
-- [ ] Add explicit `rule` and modal claim shapes to `patterns.rs`; keep every
-      clause span-attested.
-- [ ] Re-run `scripts/extractor-score.py`; accept only if precision does not
-      fall below 79% and recall rises above 65%.
+- [x] **Negative result:** admitting short `relation_active`/`relation_passive`
+      parses as `rule` claims raised recall **53% → 80%** but dropped precision
+      **79% → 35%** (claims 1,683 → 7,732). Refused by the precision gate. The
+      claim layer stays conservative; widening the raw relation layer is not the
+      move.
+- [ ] Widen the **parser**, not the gate: add a precise `rule`/modal shape in
+      `patterns.rs` (conditionals, `must`/`should`/`may`), with a span on every
+      clause.
+- [ ] Re-run `scripts/extractor-score.py`; accept only if precision stays at or
+      above 79% and recall rises above 65%.
 - Falsifier: a precision drop on the gold set, or a rule claim with no span.
 
 ### 3.3 Code apply
@@ -126,6 +132,42 @@ must be able to make and cite:
 The roadmap is ordered by which move is currently weakest.
 
 ## 5. Larger feature plan
+
+### Strategy for the remaining phases
+
+Order by which Data move is weakest, never by ambition:
+
+1. **C (claim recall)** next. Every prose operation — compaction, audit, rename,
+   modality, and the cross-domain join — is gated on the claim set. A rule the
+   reader cannot state cannot be cut, checked, or applied.
+2. **E (cross-domain join)** after C. The join is narrow and exact: quantities
+   and constants only, through one declared namespace. It is the first real
+   "learn from a book, apply to a program" capability.
+3. **F (translator)** last. Paraphrase is research; it cannot substitute for a
+   sound claim layer.
+
+Design rules for all three:
+
+- **One law, one projection.** No new engine, no second algebra, no parallel
+  fact store. A new capability is a new view over the same complex.
+- **Declared, inspectable maps.** Synonyms, constants, and obligations live in
+  tables, not in heuristics. An unmapped term refuses.
+- **A refusal is a result.** `Unknown` and "unparsed" are first-class and
+  counted; they are never silently promoted.
+- **Every step carries a falsifier and a measured gate.** A change that cannot
+  name the observation that would refute it does not land.
+- **Prefer extension and redaction over replacement.** Phase D's blocked
+  rewrite and its successful redaction are the model: keep the original form,
+  remove only what a witness proves, never regenerate the artifact.
+- **The invariant gate is the compiler.** A nicer output that changes the
+  ledger is refused, not explained away.
+
+The Data test for each phase:
+
+- **C:** can Data read a rule from prose and state it as one claim, with a span?
+- **E:** can Data compare what a book says to what a program does, and cite both?
+- **F:** can Data recognize two phrasings as one rule, or refuse the family?
+
 
 ### Phase A — One prose audit (highest value, smallest)
 
