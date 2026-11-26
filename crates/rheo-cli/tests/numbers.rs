@@ -22,7 +22,10 @@ fn a_phase_sum_past_the_deadline_is_a_contradiction() {
         .expect("numbers runs");
     assert_eq!(output.status.code(), Some(2));
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("contradiction: 15 weeks exceeds 12 weeks"), "{stdout}");
+    assert!(
+        stdout.contains("contradiction: 15 weeks exceeds 12 weeks"),
+        "{stdout}"
+    );
     assert!(stdout.contains("§Proposal"), "{stdout}");
     assert!(stdout.contains("cut: §Proposal"), "{stdout}");
     assert!(!stdout.contains("§Delivery —"), "{stdout}");

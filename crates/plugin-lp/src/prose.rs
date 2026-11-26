@@ -295,10 +295,12 @@ fn looks_like_prose(sentence: &str) -> bool {
         if word.chars().any(|c| c.is_alphabetic()) {
             letters += 1;
         }
-        if word
-            .chars()
-            .any(|c| matches!(c, '=' | '(' | ')' | '[' | ']' | '{' | '}' | '∫' | '∑' | '√' | '^' | '~' | '≈'))
-        {
+        if word.chars().any(|c| {
+            matches!(
+                c,
+                '=' | '(' | ')' | '[' | ']' | '{' | '}' | '∫' | '∑' | '√' | '^' | '~' | '≈'
+            )
+        }) {
             return false;
         }
     }
@@ -399,7 +401,10 @@ fn read(
         // `a week` is one week when the next word is a unit.
         if matches!(word.as_str(), "a" | "an")
             && role.is_some()
-            && words.get(index + 1).and_then(|next| unit_of(next)).is_some()
+            && words
+                .get(index + 1)
+                .and_then(|next| unit_of(next))
+                .is_some()
         {
             run = Some(Exact::from_integer(1.into()));
             continue;
@@ -416,9 +421,7 @@ fn read(
             pending_sum = false;
             continue;
         };
-        if pending_sum
-            && let Some((prev_unit, prev_claimed)) = last_qty.take()
-        {
+        if pending_sum && let Some((prev_unit, prev_claimed)) = last_qty.take() {
             pending_sum = false;
             if prev_unit.dimension == unit.dimension {
                 if prev_claimed
@@ -479,7 +482,10 @@ fn findings(claims: &[Claim]) -> Vec<Finding> {
         if claim.role != Role::Bound {
             continue;
         }
-        match bounds.iter_mut().find(|(dimension, _)| *dimension == claim.dimension) {
+        match bounds
+            .iter_mut()
+            .find(|(dimension, _)| *dimension == claim.dimension)
+        {
             Some((_, list)) => list.push(index),
             None => bounds.push((claim.dimension.clone(), vec![index])),
         }
@@ -604,7 +610,9 @@ fn sections(text: &str) -> Vec<(String, String)> {
     out
 }
 
-const ABBREVIATIONS: &[&str] = &["e.g", "i.e", "etc", "vs", "fig", "sec", "no", "dr", "mr", "ms"];
+const ABBREVIATIONS: &[&str] = &[
+    "e.g", "i.e", "etc", "vs", "fig", "sec", "no", "dr", "mr", "ms",
+];
 
 fn sentences(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
@@ -720,7 +728,8 @@ mod tests {
 
     #[test]
     fn mixed_time_units_convert_before_summing() {
-        let text = "Phase one takes 10 days. Phase two takes 3 weeks.\nThe project ships in 4 weeks.\n";
+        let text =
+            "Phase one takes 10 days. Phase two takes 3 weeks.\nThe project ships in 4 weeks.\n";
         let found = audit(text);
         let found_overruns = overruns(&found);
         assert_eq!(found_overruns.len(), 1);
@@ -739,7 +748,9 @@ mod tests {
 
     #[test]
     fn a_single_letter_is_not_cast_to_a_number() {
-        let found = audit("Phase one takes a week. Phase two takes 6 weeks.\nThe project ships in 12 weeks.\n");
+        let found = audit(
+            "Phase one takes a week. Phase two takes 6 weeks.\nThe project ships in 12 weeks.\n",
+        );
         assert_eq!(found.claims.len(), 3);
         assert!(overruns(&found).is_empty());
     }
@@ -767,9 +778,11 @@ mod tests {
 
     #[test]
     fn an_equation_line_is_not_a_claim() {
-        let found = audit("The form is 12 2 L/ 2 and 3 inches.
+        let found = audit(
+            "The form is 12 2 L/ 2 and 3 inches.
 The project ships in 12 weeks.
-");
+",
+        );
         assert_eq!(found.claims.len(), 1);
     }
 

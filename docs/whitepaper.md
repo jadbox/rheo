@@ -403,9 +403,15 @@ the ledger is the compiler. Two operations are exact today:
   the edit changed the text but not the claims; a difference is refused with
   the differing atoms named. A term that occurs in no claim is reported
   **vacuous**, because the gate then proves nothing.
-- **Arithmetic folding.** The numeric grammar already reads `5+6+4 weeks`; the
-  inverse edit (`15 weeks`) is exact by construction, and the folded claim must
-  equal the unfolded claim.
+- **Arithmetic folding and dimensional type checking.** The numeric grammar
+  reduces adjacent same-dimension sums (`5 weeks + 3 days` → `38/7 weeks`)
+  and rejects mixed-dimension sums (`5 weeks + 3 dollars`) as a
+  `DimensionError` citing the section and sentence span. Separate-verb clauses
+  (`takes 5 weeks and costs 3 dollars`) remain distinct.
+- **Minimal proof.** `ProofGraph::minimal(root)` deletes one support at a
+  time until fixed point, keeping a deletion only when `verify()` passes and
+  `root_signature` is unchanged, and `is_irreducible` verifies no further
+  deletion is possible. Exposed via `rheo-llm <file.rhl> -p "<q>" --minimal`.
 
 Measured: `primordial -> original` on a real book, 39 replacements and five
 claim atoms touched, zero diff. `O'Reilly Media -> O'Reilly` on a reference

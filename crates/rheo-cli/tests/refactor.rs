@@ -79,7 +79,10 @@ fn rename_updates_the_definition_and_every_reference() {
     let source = std::fs::read_to_string(dir.join("src/lib.rs")).expect("lib");
     assert!(source.contains("pub fn sum(a: i32, b: i32)"), "{source}");
     assert!(!source.contains("add(1, 2)"), "{source}");
-    assert!(source.contains("sum(1, 2)") && source.contains("sum(x, 3)"), "{source}");
+    assert!(
+        source.contains("sum(1, 2)") && source.contains("sum(x, 3)"),
+        "{source}"
+    );
     assert!(check(&dir), "renamed crate must compile");
     let _ = std::fs::remove_dir_all(&dir);
 }

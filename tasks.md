@@ -576,11 +576,14 @@ is useful to a programmer.
       (exit 2). Separate-verb clauses (`takes 5 weeks and costs 3 dollars`)
       stay distinct. Tests in `crates/plugin-lp/src/prose.rs` (35/35) and
       `crates/rheo-cli/tests/numbers.rs` (4/4).
-- [ ] 15.4 **Modality bridge.** A document's `must` / `should` / `may` mapped to
-      code facts: a `must` needs a test or assertion that names the same term; a
-      `may` must not be enforced. Cite the sentence and the line; count refusals.
-      Accept when the mapping is declared and inspectable. Falsifier: a `must`
-      with no test is reported, and a `may` that is enforced is reported.
+- [x] 15.4 **Modality bridge.** `scripts/modality-bridge.py` maps a
+      specification's `must` / `should` / `may` sentences through a declared
+      term map (`--map <tsv>` or default): `must`/`should` requires a test
+      naming the term; `may` must not be hard-rejected in non-test source;
+      unmapped modals are refused and counted. Measured on `docs/whitepaper.md`:
+      22 modals, 7 mapped, 15 refused (68%), 0 violations, citing spec lines
+      and test lines (`aliases.rs:5`, `ask.rs:1539`). `--selftest` verifies both
+      falsifiers (`must` without test flagged, enforced `may` flagged).
 
 ## First experiments
 
@@ -591,7 +594,7 @@ is useful to a programmer.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 842 tests / 148
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 847 tests / 149
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;

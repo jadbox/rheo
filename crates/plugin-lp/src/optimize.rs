@@ -665,8 +665,7 @@ fn compile_prose(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
                             if list.is_empty() && !activity.consumes.is_empty() {
                                 return Outcome::Refused(format!(
                                     "dimension mismatch: `{}` is not `{}`",
-                                    global.quantity.resource,
-                                    activity.consumes[0].resource
+                                    global.quantity.resource, activity.consumes[0].resource
                                 ));
                             }
                         }
@@ -683,8 +682,7 @@ fn compile_prose(prompt: &str, measurer: Option<&dyn Measurer>) -> Outcome {
                             if list.is_empty() && !activity.produces.is_empty() {
                                 return Outcome::Refused(format!(
                                     "dimension mismatch: `{}` is not `{}`",
-                                    global.quantity.resource,
-                                    activity.produces[0].resource
+                                    global.quantity.resource, activity.produces[0].resource
                                 ));
                             }
                         }

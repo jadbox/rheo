@@ -294,12 +294,7 @@ fn run() -> Result<ExitCode, String> {
                     let answer = session.answer(&grounded, Some(as_of), proof);
                     if minimal {
                         (
-                            with_minimal_json(
-                                session.knowledge(),
-                                &grounded,
-                                as_of,
-                                answer.json,
-                            ),
+                            with_minimal_json(session.knowledge(), &grounded, as_of, answer.json),
                             answer.exit,
                         )
                     } else {
@@ -338,7 +333,13 @@ fn run() -> Result<ExitCode, String> {
     let mut exit = 0u8;
     for query in &queries {
         let Some(grounded) = ground(query, &BTreeMap::new()) else {
-            exit = exit.max(print_open(session.knowledge(), query, as_of, proof, minimal));
+            exit = exit.max(print_open(
+                session.knowledge(),
+                query,
+                as_of,
+                proof,
+                minimal,
+            ));
             continue;
         };
         if let Some(lexicon) = &lexicon {
@@ -580,7 +581,11 @@ fn print_minimal_proof(proofs: &rheo_reason::proof::ProofGraph, root: usize) {
     match proofs.minimal(root) {
         Ok(min) => {
             print!("{}", min.graph.render(min.root));
-            let check = if min.graph.verify().is_ok() { "ok" } else { "err" };
+            let check = if min.graph.verify().is_ok() {
+                "ok"
+            } else {
+                "err"
+            };
             let irreducible = min.graph.is_irreducible(min.root);
             println!(
                 "  [minimal: supports {} -> {}, root_sig {:016x}, check {}, irreducible {}]",
@@ -609,12 +614,7 @@ fn minimal_json(min: &rheo_reason::proof::MinimalProof) -> Json {
     ])
 }
 
-fn with_minimal_json(
-    knowledge: &Knowledge,
-    query: &GroundAtom,
-    as_of: usize,
-    base: Json,
-) -> Json {
+fn with_minimal_json(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, base: Json) -> Json {
     let Answer::Proven { tier: _, root } = knowledge.answer_at(query, as_of) else {
         return base;
     };
@@ -623,7 +623,10 @@ fn with_minimal_json(
     };
     match knowledge.proofs.minimal(root) {
         Ok(min) => {
-            fields.insert("proof".to_string(), Json::string(min.graph.render(min.root)));
+            fields.insert(
+                "proof".to_string(),
+                Json::string(min.graph.render(min.root)),
+            );
             fields.insert("minimal".to_string(), minimal_json(&min));
         }
         Err(error) => {
@@ -900,9 +903,15 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
                 ("section", Json::string(section)),
                 ("sentence", Json::string(sentence)),
                 ("left_unit", Json::string(left_unit)),
-                ("left_dimension", Json::string(format!("{left_dimension:?}"))),
+                (
+                    "left_dimension",
+                    Json::string(format!("{left_dimension:?}")),
+                ),
                 ("right_unit", Json::string(right_unit)),
-                ("right_dimension", Json::string(format!("{right_dimension:?}"))),
+                (
+                    "right_dimension",
+                    Json::string(format!("{right_dimension:?}")),
+                ),
             ]),
             Finding::Overrun(overrun) => Json::object(vec![
                 ("kind", Json::string("overrun")),
@@ -985,9 +994,7 @@ pub(crate) fn numeric_questions(args: &[String]) -> Result<Option<ExitCode>, Str
         return Ok(None);
     }
     let Some(path) = args.iter().find(|arg| {
-        !arg.starts_with('-')
-            && std::path::Path::new(arg).is_file()
-            && !arg.ends_with(".rhl")
+        !arg.starts_with('-') && std::path::Path::new(arg).is_file() && !arg.ends_with(".rhl")
     }) else {
         return Ok(None);
     };
@@ -1002,9 +1009,7 @@ pub(crate) fn numeric_questions(args: &[String]) -> Result<Option<ExitCode>, Str
     let (out, exit) = render_audit(&audit, json);
     print!("{out}");
     if !json {
-        println!(
-            "scope: numeric claims only; non-numeric contradictions are not checked"
-        );
+        println!("scope: numeric claims only; non-numeric contradictions are not checked");
     }
     Ok(Some(ExitCode::from(exit)))
 }
