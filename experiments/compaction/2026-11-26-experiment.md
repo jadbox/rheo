@@ -392,7 +392,14 @@ refusals=8/8 precision=1.0000 recall=1.0000 refusal_rate=1.0000
 ```
 
 `DefinitionalGate::from_labeled_text` also derives category/context constants
-from a labeled document plus the lexicon; the fixture checks 3/3 pairs. On the
-full HTML5 book the simple parser misses a quoted, wrapped value, so the
-committed 16-constant gate remains the real-book scale (12/12 held-out, 5/5
-refusals). The next step is an entry-aware parser, not a looser filter.
+from a labeled document plus the lexicon. On the full HTML5 book it heals PDF
+line wraps and skips quoted/prose fields, reproducing **exactly the committed
+16 pairs**; measured with the derived gate:
+
+```text
+derived gate: constants=16 uncovered=12/12 undefined_refused=5/5
+```
+
+The committed TSV is now a gold fixture, not the runtime authority. The relation
+labels (the cue table) are still declared by the lexicon; deriving them from the
+document is the open step.

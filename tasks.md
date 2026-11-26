@@ -322,11 +322,16 @@ and anti-unification compresses 0 of 88 pairs.
 - [x] **Runtime gate derivation:** `DefinitionalGate::from_labeled_text`
       derives category/context constants from a document plus the lexicon's
       relation labels. Fixture: 3/3 pairs, forbidden pair absent.
-- [ ] **Scale boundary:** on the full HTML5 book the simple runtime parser
-      misses `form-associated element` because the value is quoted and wrapped;
-      the committed gate (16 constants, 12/12 held-out, 5/5 refusals) remains
-      the real-book scale. The next step is an entry-aware parser, not a looser
-      filter. Deriving the cue table itself from the document is still research.
+- [x] **Runtime gate on the full book:** `from_labeled_text` now heals PDF
+      line wraps (`form-as-` + `sociated`) and skips quoted/prose fields. It
+      derives **exactly the committed 16** `(category|context, constant)` pairs
+      from the HTML5 book plus the lexicon, with no extras. Measured with the
+      **derived** gate: **12/12 held-out positives, 5/5 undefined refusals**.
+      The committed TSV is now a gold fixture, not the runtime authority.
+- [ ] **Remaining research:** the relation labels (the cue table) are still
+      declared by the lexicon. Deriving the predicates/cues from the document
+      itself, and extending the parser beyond category/context fields, is the
+      open step.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 

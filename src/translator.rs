@@ -417,6 +417,14 @@ impl DefinitionalGate {
             .contains_key(&(pred.to_string(), constant.to_string()))
     }
 
+    /// Every attested `(predicate, constant)` pair, sorted. Diagnostics only;
+    /// admission still goes through `supports`.
+    pub fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.values
+            .keys()
+            .map(|(predicate, constant)| (predicate.as_str(), constant.as_str()))
+    }
+
     pub fn evidence(&self, pred: &str, constant: &str) -> Option<&str> {
         self.values
             .get(&(pred.to_string(), constant.to_string()))
@@ -583,6 +591,7 @@ impl DefinitionalGate {
                     continue;
                 }
                 let mut value = String::new();
+                let mut quoted = false;
                 let mut cursor = index + 1;
                 while cursor < lines.len() {
                     let next = lines[cursor].trim();
@@ -595,12 +604,29 @@ impl DefinitionalGate {
                     if next.starts_with("Usage") || next.starts_with("Attributes") {
                         break;
                     }
-                    value.push_str(next);
-                    value.push(' ');
+                    if next.contains(['"', '\u{201c}', '\u{201d}']) {
+                        quoted = true;
+                    }
+                    // Heal a PDF line wrap: `form-as-` + `sociated` is
+                    // `form-associated`, not `form-as- sociated`.
+                    if value.ends_with('-')
+                        && next
+                            .chars()
+                            .next()
+                            .is_some_and(|ch| ch.is_ascii_lowercase())
+                    {
+                        value.pop();
+                        value.push_str(next);
+                    } else {
+                        if !value.is_empty() {
+                            value.push(' ');
+                        }
+                        value.push_str(next);
+                    }
                     cursor += 1;
                 }
                 let value = value.trim();
-                if value.is_empty() {
+                if quoted || value.is_empty() {
                     continue;
                 }
                 for part in value.split(',') {

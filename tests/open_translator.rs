@@ -314,3 +314,102 @@ fn open_translator_covers_definitional_constants_and_refuses_undefined_terms() {
     assert_eq!(held_false_accepts, 0);
     assert_eq!(spans, clauses);
 }
+
+#[test]
+fn the_gate_is_derived_from_the_book_and_the_lexicon() {
+    let source = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("corpora/text/html5-pocket-reference.txt"),
+    )
+    .ok();
+    let Some(source) = source else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing local HTML5 text; RHEO_REQUIRE_INPUTS is set");
+        }
+        eprintln!("skip: local HTML5 text not present");
+        return;
+    };
+    let lexicon = Lexicon::parse(LEXICON).expect("lexicon parses");
+    let gate = DefinitionalGate::from_labeled_text(&source, &lexicon).expect("derived gate");
+    for (pred, constant) in [
+        ("category", "sectioning_content"),
+        ("category", "heading_content"),
+        ("category", "form_associated_element"),
+        ("category", "labelable_element"),
+        ("category", "metadata_content"),
+        ("context", "metadata_or_phrasing_content_expected"),
+    ] {
+        assert!(
+            gate.supports(pred, constant),
+            "derived gate misses {pred}:{constant}"
+        );
+    }
+    for (pred, constant) in [("category", "luminous"), ("context", "whimsy")] {
+        assert!(
+            !gate.supports(pred, constant),
+            "derived gate leaked {pred}:{constant}"
+        );
+    }
+
+    let committed = DefinitionalGate::parse(GATE).expect("committed gate");
+    for (pred, constant) in gate.pairs() {
+        if !committed.supports(pred, constant) {
+            println!("derived extra: {pred}:{constant}");
+        }
+    }
+    for (pred, constant) in committed.pairs() {
+        assert!(
+            gate.supports(pred, constant),
+            "derived gate misses committed pair {pred}:{constant}"
+        );
+    }
+
+    let records = load_gold();
+    let values = dev_values(&records);
+    let lexicon = dev_lexicon(&values);
+    let schema = Schema::html5();
+    let mut uncovered = 0usize;
+    let mut exact = 0usize;
+    for record in records
+        .iter()
+        .filter(|record| record.coverage == "uncovered")
+    {
+        uncovered += 1;
+        let translation = translate_open(
+            &schema,
+            &lexicon,
+            &gate,
+            record.subject.as_deref(),
+            &record.surface,
+            &record.span,
+        );
+        let actual = translation.clauses().unwrap_or(&[]);
+        if keys(actual) == keys(&record.expected) {
+            exact += 1;
+        }
+    }
+    let mut undefined = 0usize;
+    let mut refused = 0usize;
+    for record in records.iter().filter(|record| record.kind == "undefined") {
+        undefined += 1;
+        let translation = translate_open(
+            &schema,
+            &lexicon,
+            &gate,
+            record.subject.as_deref(),
+            &record.surface,
+            &record.span,
+        );
+        if translation.is_refusal() {
+            refused += 1;
+        }
+    }
+    println!(
+        "derived gate: constants={} uncovered={exact}/{uncovered} undefined_refused={refused}/{undefined}",
+        gate.len()
+    );
+    assert_eq!(uncovered, 12);
+    assert_eq!(exact, uncovered);
+    assert_eq!(undefined, 5);
+    assert_eq!(refused, undefined);
+}

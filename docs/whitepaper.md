@@ -397,9 +397,11 @@ to Y`, and `DefinitionalGate::from_discovered` attests the
 does not supply one: eight real Go definitions yield eight predicates and one
 gate. Measured: 8/8 held-out subjects, 8/8 unlisted refusals, precision =
 recall = 1.0. `DefinitionalGate::from_labeled_text` derives category/context
-constants from a document plus the lexicon's relation labels; the full HTML5
-book still uses the committed gate because a quoted, wrapped value needs an
-entry-aware parser. The gate is evidence, never a similarity vote.
+constants from a document plus the lexicon's relation labels. On the full
+HTML5 book it heals PDF line wraps and skips quoted/prose fields, reproducing
+exactly the committed 16 `(predicate, constant)` pairs; measured with the
+derived gate, 12/12 held-out positives and 5/5 undefined refusals. The gate is
+evidence, never a similarity vote.
 
 A candidate is `Hypothesized` with a basis:
 
