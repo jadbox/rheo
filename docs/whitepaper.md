@@ -1101,6 +1101,8 @@ the graphics workspace. A needed algebra change is proposed and measured in
 | [`0135`](./decisions/0135-composed-construction.md) | a construction is a composition of artifacts |
 | [`0136`](./decisions/0136-form-oracle-offline.md) | the form oracle is offline, not a service |
 | [`0137`](./decisions/0137-support-obligation.md) | support is a checked obligation, not a score |
+| [`0138`](./decisions/0138-cross-domain-join.md) | one quantity, two artifacts |
+| [`0139`](./decisions/0139-exact-compaction.md) | the form that remains |
 
 The testing method is [`testing.md`](./testing.md). The inherited ontology is
 [`philosophy.md`](./philosophy.md). The measured corpus, gate, and open work
