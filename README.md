@@ -338,27 +338,28 @@ See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and
 
 ```text
 rheo-llm ask <document> "<question>"   cited answer over a document
-rheo-llm add <file|folder> [--name <alias>]  save a file or link a folder
-rheo-llm ls [--index] / rm <name>        list / reindex / remove library entries
-rheo-llm ledger [add <name>|reindex]     build or refresh the BM25 ledger cache
-rheo-llm plugins                         list compiled-in static plugins (`plugins.rs`)
-rheo-llm <document.pdf> -p "<question>"  same as ask; extracts once, then caches
-rheo-llm -p "<question> ./book.pdf"    a document named in the prompt
-rheo-llm check-reader <cert> --text    verify a reader certificate
-rheo-llm check-answer <answer.json> --source <doc> --profile DIR  verify an answer certificate
-rheo-llm pdf <document>                page-marked text (poppler, Tesseract)
+rheo-llm -p "<question>" [<document>]  the same ask path, question first
 rheo-llm <file.rhl> -p "<query>"       query with a proof; `?var` binds
-rheo-llm rheom / check                 write and verify a certificate
-rheo-llm branch / retract / audit      hypothesis, retraction, proof audit
-rheo-llm plan / fold                   action planning, fold view
+
+rheo-llm add <file|folder> [--name <alias>]  save a file or link a folder
+rheo-llm ls [--index] / rm <name>      list / reindex / remove library entries
+rheo-llm ledger [add <name>|reindex]   build or refresh the BM25 ledger cache
+rheo-llm serve <start|stop|status|run> local service
+rheo-llm undo [--session ID]           restore the latest plan in the session
+rheo-llm help / --version
+```
+
+The ask surface covers the former query subcommands (`numbers`, `audit`,
+`branch`, `fold`, `simplify`, `join`, `plan`, `check*`, `pdf`): ask a question
+and read the cited answer, or `--json` for the machine projection. Action and
+code prompts stay on the same path:
+```text
 rheo-llm -p "describe add" --root <crate>        rust-analyzer signature and docs
 rheo-llm -p "rename add to sum in src/lib.rs"    workspace edit (approval required)
 rheo-llm -p "show the function that prints 'hello'"  function file, lines, docs, source
 rheo-llm -p "add a function square to src/lib.rs"    insert, replace, or remove a function
 rheo-llm -p "make a web server" --test "cargo test"  behavior test; failure = counterexample
-rheo-llm undo [--session ID]            restore the latest plan in the session
-rheo-llm check-ledger --root DIR --plan ID  verify a persisted evidence ledger
-rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-]  red -> action -> green
+rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-]
 rheo-llm -p "find an API to write a file"           discover an API and its import
 rheo-llm -p "make save_report write the report to \"out.txt\" in src/lib.rs"
 ```

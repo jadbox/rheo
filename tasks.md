@@ -494,3 +494,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 A step that cannot state its falsifier does not land in `tasks.md`.
+
+### Phase G — CLI surface
+
+The CLI is now one query path: `rheo ask <source> "<question>"` and the
+equivalent `rheo -p "<question>" [<source>]`. The former query subcommands
+(`numbers`, `audit`, `branch`, `retract`, `rheom`, `check*`, `branch-report`,
+`plan`, `fold`, `simplify`, `join`, `pdf`, `prose-rename`, `modality-check`,
+`policy-check`, `plugins`) were removed; invoking one prints a one-line
+migration message to `ask`. `add`, `ls`, `rm`, `ledger`, `serve`, and `undo`
+remain because they are not questions. The help lists only the essential
+debugging flags (`--profile`, `--as-of`, `--through-page`, `--through-scope`,
+`--limit`, `--against`, `--timeout`, `--constants`, `--map`, `--json`,
+`--explain`, `--why`); internal flags remain accepted so the fix pipeline is
+unchanged. Tests for the removed commands were deleted; the underlying
+reader/engine behaviour is covered by the `rheo-read` and `rheo-reason` suites.
+Gate: **963 tests / 157 binaries**.

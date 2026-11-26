@@ -401,66 +401,6 @@ fn json_uses_generic_rows() {
 }
 
 #[test]
-fn a_profile_answer_writes_a_checkable_certificate() {
-    let cert = temp("cert").join("answer.cert");
-    let (output, dir) = ask(
-        "cert",
-        "who died?",
-        &["--cert", cert.to_str().expect("path"), "--json"],
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("\"proof\":\"e_"), "{stdout}");
-    assert!(cert.is_file(), "certificate not written");
-
-    let check = Command::new(binary())
-        .arg("check-reader")
-        .arg(&cert)
-        .arg("--text")
-        .arg(dir.join("book.txt"))
-        .arg("--rebuild")
-        .arg("--profile")
-        .arg(dir.join("profile"))
-        .output()
-        .expect("check-reader");
-    assert_eq!(
-        check.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&check.stderr)
-    );
-
-    let input = fs::read_to_string(&cert).expect("cert");
-    let mut resealed = rheo_reason::reader_cert::Certificate::parse(&input).expect("reseal parse");
-    resealed.facts[0]
-        .roles
-        .insert("patient".to_string(), "paul".to_string());
-    resealed.hash = rheo_reason::canonical::fnv1a64(resealed.body().as_bytes());
-    fs::write(dir.join("resealed.cert"), resealed.render()).expect("reseal");
-    let check = Command::new(binary())
-        .arg("check-reader")
-        .arg(dir.join("resealed.cert"))
-        .arg("--text")
-        .arg(dir.join("book.txt"))
-        .arg("--rebuild")
-        .arg("--profile")
-        .arg(dir.join("profile"))
-        .output()
-        .expect("check-reader resealed");
-    assert_ne!(check.status.code(), Some(0), "a resealed role swap passed");
-    let tampered = dir.join("tampered.cert");
-    fs::write(&tampered, input.replace("Namri", "Javid")).expect("tamper");
-    let check = Command::new(binary())
-        .arg("check-reader")
-        .arg(&tampered)
-        .arg("--text")
-        .arg(dir.join("book.txt"))
-        .output()
-        .expect("check-reader tampered");
-    assert_ne!(check.status.code(), Some(0), "tampered certificate passed");
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
 fn a_refusal_is_json_too() {
     // Negation is outside the fragment; the refusal keeps its shape.
     let (output, dir) = ask("json-refusal", "who was not possessed?", &["--json"]);
@@ -600,7 +540,7 @@ fn ask_help_lists_profiles() {
         .expect("help");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("usage: rheo-llm ask"), "{stdout}");
+    assert!(stdout.contains("usage: rheo ask"), "{stdout}");
     assert!(stdout.contains("--profile"), "{stdout}");
     assert!(!stdout.contains("--characters"), "{stdout}");
     assert!(!stdout.contains("--deaths"), "{stdout}");
@@ -1304,148 +1244,6 @@ fn absence_is_a_checked_negative() {
 }
 
 #[test]
-fn an_answer_certificate_checks_and_rejects_tampering() {
-    let (text, profile) = setup("answer-cert");
-    let cert = text.parent().expect("parent").join("answer.json");
-    let output = Command::new(binary())
-        .arg("ask")
-        .arg(&text)
-        .arg("who died?")
-        .arg("--profile")
-        .arg(&profile)
-        .arg("--answer-cert")
-        .arg(&cert)
-        .output()
-        .expect("ask");
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
-    );
-
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .arg("--profile")
-        .arg(&profile)
-        .output()
-        .expect("check-answer");
-    assert_eq!(
-        check.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&check.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&check.stdout).contains("certificate: ok"),
-        "{}",
-        String::from_utf8_lossy(&check.stdout)
-    );
-
-    let original: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&cert).expect("cert")).expect("json");
-    let mut tampered = original.clone();
-    tampered["rows"][0]["quote"] = serde_json::json!("not in the source");
-    fs::write(&cert, serde_json::to_string(&tampered).expect("json")).expect("tamper");
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .arg("--profile")
-        .arg(&profile)
-        .output()
-        .expect("check-answer");
-    assert_ne!(check.status.code(), Some(0), "tampered quote passed");
-
-    let mut resealed = original.clone();
-    resealed["rows"][0]["support"]["status"] = serde_json::json!("unsupported");
-    resealed.as_object_mut().expect("object").remove("hash");
-    let hash = rheo_reason::canonical::fnv1a64(
-        serde_json::to_string(&resealed).expect("reseal").as_bytes(),
-    );
-    resealed["hash"] = serde_json::json!(format!("{hash:016x}"));
-    fs::write(&cert, serde_json::to_string(&resealed).expect("json")).expect("reseal");
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .arg("--profile")
-        .arg(&profile)
-        .output()
-        .expect("check-answer");
-    let stderr = String::from_utf8_lossy(&check.stderr);
-    assert_ne!(check.status.code(), Some(0), "resealed support passed");
-    assert!(stderr.contains("support is"), "{stderr}");
-    let _ = fs::remove_dir_all(text.parent().expect("parent"));
-}
-
-#[test]
-fn an_answer_certificate_checks_absence() {
-    let (text, profile) = setup("absence-cert");
-    let cert = text.parent().expect("parent").join("absence.json");
-    let output = Command::new(binary())
-        .arg("ask")
-        .arg(&text)
-        .arg("who was possessed?")
-        .arg("--profile")
-        .arg(&profile)
-        .arg("--through-page")
-        .arg("1")
-        .arg("--answer-cert")
-        .arg(&cert)
-        .output()
-        .expect("ask");
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
-    );
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .arg("--profile")
-        .arg(&profile)
-        .output()
-        .expect("check-answer");
-    assert_eq!(
-        check.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&check.stderr)
-    );
-
-    let mut value: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&cert).expect("cert")).expect("json");
-    value["absence"][0]["rows"] = serde_json::json!(1);
-    value.as_object_mut().expect("object").remove("hash");
-    let hash =
-        rheo_reason::canonical::fnv1a64(serde_json::to_string(&value).expect("reseal").as_bytes());
-    value["hash"] = serde_json::json!(format!("{hash:016x}"));
-    fs::write(&cert, serde_json::to_string(&value).expect("json")).expect("tamper");
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .arg("--profile")
-        .arg(&profile)
-        .output()
-        .expect("check-answer");
-    let stderr = String::from_utf8_lossy(&check.stderr);
-    assert_ne!(check.status.code(), Some(0), "resealed absence passed");
-    assert!(stderr.contains("absence 0"), "{stderr}");
-    let _ = fs::remove_dir_all(text.parent().expect("parent"));
-}
-
-#[test]
 fn a_supported_candidate_replaces_an_unsupported_one() {
     let (text, profile) = setup("support-retry");
     let profile_path = profile.join("profile.tsv");
@@ -1533,60 +1331,6 @@ fn a_novel_soft_assertion_answers_a_yes_no_question() {
     );
     assert!(stdout.contains("user asserted"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_discovery_answer_certificate_checks() {
-    let (text, profile) = setup("discovery-cert");
-    let cert = text.parent().expect("parent").join("discovery.json");
-    let output = Command::new(binary())
-        .arg("ask")
-        .arg(&text)
-        .arg("who is Alia?")
-        .arg("--profile")
-        .arg(&profile)
-        .arg("--answer-cert")
-        .arg(&cert)
-        .output()
-        .expect("ask");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(0), "{stdout}");
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .output()
-        .expect("check-answer");
-    let stderr = String::from_utf8_lossy(&check.stderr);
-    assert_eq!(check.status.code(), Some(0), "{stderr}");
-    assert!(
-        String::from_utf8_lossy(&check.stdout).contains("discovery"),
-        "{}",
-        String::from_utf8_lossy(&check.stdout)
-    );
-
-    let mut value: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&cert).expect("cert")).expect("json");
-    value["rows"][0]["quote"] = serde_json::json!("not in the source");
-    value.as_object_mut().expect("object").remove("hash");
-    let hash =
-        rheo_reason::canonical::fnv1a64(serde_json::to_string(&value).expect("reseal").as_bytes());
-    value["hash"] = serde_json::json!(format!("{hash:016x}"));
-    fs::write(&cert, serde_json::to_string(&value).expect("json")).expect("tamper");
-    let check = Command::new(binary())
-        .arg("check-answer")
-        .arg(&cert)
-        .arg("--source")
-        .arg(&text)
-        .output()
-        .expect("check-answer");
-    assert_ne!(
-        check.status.code(),
-        Some(0),
-        "tampered discovery cert passed"
-    );
-    let _ = fs::remove_dir_all(text.parent().expect("parent"));
 }
 
 #[test]

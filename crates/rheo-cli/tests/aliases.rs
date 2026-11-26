@@ -1,5 +1,4 @@
 use rheo_reason::{Answer, GroundAtom, evaluate, parse_program};
-use std::process::Command;
 
 const BASE: &str = r#"
     sort agent.
@@ -98,29 +97,6 @@ fn rule_constants_are_substituted() {
         knowledge.answer(&GroundAtom::new("q", vec!["bob".to_string()])),
         Answer::Proven { .. }
     ));
-}
-
-#[test]
-fn audit_prints_alias_provenance() {
-    let path = std::env::temp_dir().join(format!(
-        "rheo-llm-alias-{}-{}.rhl",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, ALIASED).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rheo-llm"))
-        .arg("audit")
-        .arg(&path)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("aliases: 1 (merged terms 1)"));
-    assert!(stdout.contains("alias: bob ~ robert  [@src(\"x\")]"));
-    let _ = std::fs::remove_file(path);
 }
 
 const CROSS_SORT: &str = include_str!("../../../tests/gold/alias-cross-sort.rhl");

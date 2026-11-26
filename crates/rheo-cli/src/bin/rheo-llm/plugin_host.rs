@@ -135,6 +135,7 @@ impl CliRegistry {
         !self.fallback.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.order.clone()
     }

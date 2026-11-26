@@ -1,22 +1,12 @@
 //! `rheo-llm` CLI.
 //!
 //! v0.1:
-//!   rheo-llm <file.rhl> -p "sign(bob, treaty)"
-//!   rheo-llm <file.rhl> -p "unsigned(treaty)" --as-of ch1:p14
-//!   rheo-llm <file.rhl> --stats [--json]
-//!   rheo-llm <file.rhl>            # answers the `query` lines
-//!   rheo-llm audit <file.rhl> [--json]
-//!   rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
-//!   rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
-//!   rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
-//!   rheo-llm check <file.rheom> [--json]
-//!   rheo-llm check-reader <reader.cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
-//!   rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
-//!   rheo-llm fold <file.rhl> [--predicate <pred>]
-//!   rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
-//!   rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
-//!   rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
-//!   rheo-llm policy-check [--policy <file>] [--manifest <file>] [--root <dir>] [--structural] [--json]
+//!   rheo-llm ask <document> "<question>"
+//!   rheo-llm -p "<question>" [<document>]
+//!   rheo-llm <file.rhl> -p "<query>"
+//!   rheo-llm add / ls / rm / ledger
+//!   rheo-llm serve <start|stop|status|run>
+//!   rheo-llm undo
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
@@ -24,22 +14,16 @@
 mod agent;
 #[path = "rheo-llm/ask.rs"]
 mod ask;
-#[path = "rheo-llm/check_ledger.rs"]
-mod check_ledger;
 #[path = "rheo-llm/cmd_help.rs"]
 mod cmd_help;
 #[path = "rheo-llm/fix.rs"]
 mod fix;
-#[path = "rheo-llm/join.rs"]
-mod join;
 #[path = "rheo-llm/ledger_io.rs"]
 mod ledger_io;
 #[path = "rheo-llm/library.rs"]
 mod library;
 #[path = "rheo-llm/plugin_host.rs"]
 mod plugin_host;
-#[path = "../../plugins.rs"]
-mod plugins;
 #[path = "rheo-llm/project.rs"]
 mod project;
 #[path = "rheo-llm/repair.rs"]
@@ -54,16 +38,13 @@ mod sarif;
 #[path = "rheo-llm/undo.rs"]
 mod undo;
 
-use rheo_reason::fold::FoldView;
+#[path = "../../plugins.rs"]
+mod plugins;
+
 use rheo_reason::json::Json;
-use rheo_reason::plan::Catalog;
 use rheo_reason::realize::realize_answer;
-use rheo_reason::rheom::{parse_rheom, write_rheom};
 use rheo_reason::translator::Lexicon;
-use rheo_reason::{
-    Answer, Atom, BranchDelta, GroundAtom, Knowledge, Term, evaluate, ground, parse_atom,
-    parse_program,
-};
+use rheo_reason::{Answer, Atom, GroundAtom, Knowledge, Term, ground, parse_atom};
 use std::collections::BTreeMap;
 /// The checkout root. The CLI lives in `crates/rheo-cli`; corpora, examples,
 /// and scripts stay at the workspace root.
@@ -75,10 +56,8 @@ pub(crate) fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::ExitCode;
 
 fn main() -> ExitCode {
     match run() {
@@ -106,36 +85,24 @@ fn run() -> Result<ExitCode, String> {
                     .to_string(),
             );
         }
-        Some("plugins") => {
-            let registry = plugin_host::CliRegistry::load();
-            println!("plugins (static): {}", registry.names().join(", "));
-            return Ok(ExitCode::SUCCESS);
-        }
         Some("version") | Some("--version") | Some("-V") => {
             print_version();
             return Ok(ExitCode::SUCCESS);
         }
-        Some("pdf") => return pdf_command(&raw[1..]),
-        Some("audit") => return audit_command(&raw[1..]),
-        Some("branch") => return branch_command(&raw[1..]),
-        Some("retract") => return retract_command(&raw[1..]),
-        Some("rheom") => return rheom_command(&raw[1..]),
-        Some("check") => return check_command(&raw[1..]),
-        Some("check-reader") => return ask::check_reader_command(&raw[1..]),
-        Some("check-answer") => return ask::check_answer_command(&raw[1..]),
-        Some("check-scope") => return ask::check_scope_command(&raw[1..]),
-        Some("prose-rename") => return ask::prose_rename_command(&raw[1..]),
-        Some("modality-check") => return ask::modality_check_command(&raw[1..]),
-        Some("policy-check") => return ask::policy_check_command(&raw[1..]),
+        Some(
+            "numbers" | "audit" | "branch" | "retract" | "rheom" | "check" | "check-reader"
+            | "check-answer" | "check-scope" | "check-ledger" | "branch-report" | "plan" | "fold"
+            | "simplify" | "join" | "pdf" | "prose-rename" | "modality-check" | "policy-check"
+            | "plugins",
+        ) => {
+            let name = raw.first().map(String::as_str).unwrap_or("command");
+            return Err(format!(
+                "`rheo {name}` was removed; ask the question directly: \
+                 rheo ask <source> \"<question>\""
+            ));
+        }
         Some("undo") => return undo::undo_command(&raw[1..]),
-        Some("check-ledger") => return check_ledger::command(&raw[1..]),
-        Some("branch-report") => return ask::branch_report_command(&raw[1..]),
-        Some("fold") => return fold_command(&raw[1..]),
-        Some("simplify") => return simplify_command(&raw[1..]),
-        Some("numbers") => return numbers_command(&raw[1..]),
-        Some("join") => return join::join_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
-        Some("plan") => return plan_command(&raw[1..]),
         _ => {}
     }
     if raw.is_empty() {
@@ -681,11 +648,6 @@ fn print_answer(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, minimal
     }
 }
 
-fn answer_json(knowledge: &Knowledge, query: &GroundAtom, as_of: usize, proof: bool) -> (Json, u8) {
-    let answer = rheo_host::answer(knowledge, query, Some(as_of), proof);
-    (answer.json, answer.exit)
-}
-
 fn stats_json(knowledge: &Knowledge) -> Json {
     let stats = &knowledge.stats;
     Json::object(vec![
@@ -726,144 +688,6 @@ fn stats_json(knowledge: &Knowledge) -> Json {
             Json::string(format!("{:016x}", knowledge.proof_hash())),
         ),
     ])
-}
-
-fn branch_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut json = false;
-    let mut proof = false;
-    let mut path: Option<String> = None;
-    let mut assume: Option<String> = None;
-    let mut span_label = "branch".to_string();
-    let mut query: Option<String> = None;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                println!(
-                    "usage: rheo-llm branch <file.rhl> --assume \"<atom>\" \
-                     [--span <src>] -p \"<query>\" [--json] [--proof]"
-                );
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            "--proof" => {
-                proof = true;
-                index += 1;
-            }
-            "--assume" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--assume` requires a ground atom".to_string())?;
-                assume = Some(value.clone());
-                index += 2;
-            }
-            "--span" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--span` requires a source label".to_string())?;
-                span_label = value.clone();
-                index += 2;
-            }
-            "-p" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`-p` requires a query".to_string())?;
-                query = Some(value.clone());
-                index += 2;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`branch` accepts one file".to_string());
-                }
-                path = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`branch` requires a file".to_string())?;
-    let assume = assume.ok_or_else(|| "`branch` requires `--assume`".to_string())?;
-    let query = query.ok_or_else(|| "`branch` requires `-p`".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let base = evaluate(&program)?;
-    let atom = ground_query(&assume)?;
-    let span = base.fresh_span(span_label.clone());
-    let knowledge = base.branch(&BranchDelta::new().assume(atom.clone(), span))?;
-    let query = ground_query(&query)?;
-
-    if json {
-        let (value, code) = answer_json(&knowledge, &query, usize::MAX, proof);
-        println!(
-            "{}",
-            Json::object(vec![
-                ("mode", Json::string("branch")),
-                ("file", Json::string(&path)),
-                ("assume", Json::string(atom.key())),
-                ("span", Json::string(&span_label)),
-                (
-                    "base_state_hash",
-                    Json::string(format!("{:016x}", base.state_hash()))
-                ),
-                (
-                    "branch_state_hash",
-                    Json::string(format!("{:016x}", knowledge.state_hash()))
-                ),
-                (
-                    "branch_proof_hash",
-                    Json::string(format!("{:016x}", knowledge.proof_hash()))
-                ),
-                ("results", Json::Array(vec![value])),
-            ])
-            .render()
-        );
-        return Ok(ExitCode::from(code));
-    }
-
-    println!("branch: assume {} @src(\"{}\")", atom.key(), span_label);
-    let code = print_answer(&knowledge, &query, usize::MAX, false);
-    Ok(ExitCode::from(code))
-}
-
-/// Numeric consistency over a document: parts accrue, deadlines bound them.
-fn numbers_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut json = false;
-    let mut path: Option<String> = None;
-    for value in args {
-        match value.as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm numbers <document> [--json]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--json" => json = true,
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`numbers` accepts one document".to_string());
-                }
-                path = Some(value.to_string());
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`numbers` requires a document".to_string())?;
-    let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let (out, exit) = numeric_report(&text, json);
-    print!("{out}");
-    Ok(ExitCode::from(exit))
-}
-
-/// Render an audit as text or JSON. Exit 1 when a contradiction exists, so a
-/// caller can gate on the question rather than parse prose.
-pub(crate) fn numeric_report(text: &str, json: bool) -> (String, u8) {
-    let audit = plugin_lp::prose::audit(text);
-    render_audit(&audit, json)
 }
 
 fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
@@ -1024,651 +848,6 @@ pub(crate) fn numeric_questions(args: &[String]) -> Result<Option<ExitCode>, Str
     Ok(Some(ExitCode::from(exit)))
 }
 
-fn audit_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut json = false;
-    let mut path: Option<String> = None;
-    for value in args {
-        match value.as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm audit <file.rhl> [--json]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--json" => json = true,
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`audit` accepts one file".to_string());
-                }
-                path = Some(value.to_string());
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`audit` requires a file".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let knowledge = evaluate(&program)?;
-    if let Err(error) = knowledge.proofs.verify() {
-        let message = format!("proof audit failed: {error}");
-        if json {
-            println!(
-                "{}",
-                Json::object(vec![
-                    ("ok", Json::Bool(false)),
-                    ("file", Json::string(&path)),
-                    ("error", Json::string(message)),
-                ])
-                .render()
-            );
-            return Ok(ExitCode::from(3));
-        }
-        return Err(message);
-    }
-    let contradictions = knowledge.complex.contradictions();
-
-    if json {
-        let contradiction_json = contradictions
-            .iter()
-            .map(|contradiction| {
-                Json::object(vec![
-                    ("atom", Json::string(contradiction.atom.key())),
-                    ("positive", Json::string(contradiction.positive.to_string())),
-                    ("negative", Json::string(contradiction.negative.to_string())),
-                ])
-            })
-            .collect();
-        println!(
-            "{}",
-            Json::object(vec![
-                ("ok", Json::Bool(contradictions.is_empty())),
-                ("file", Json::string(&path)),
-                ("facts", Json::number(knowledge.stats.facts)),
-                ("observed", Json::number(knowledge.stats.observed)),
-                ("inferred", Json::number(knowledge.stats.inferred)),
-                ("predicted", Json::number(knowledge.stats.predicted)),
-                ("hypothesized", Json::number(knowledge.stats.hypothesized)),
-                ("hypothetical", Json::number(knowledge.stats.hypothetical)),
-                ("rules", Json::number(knowledge.stats.rules)),
-                ("proof_nodes", Json::number(knowledge.proofs.len())),
-                ("aliases", Json::number(knowledge.stats.alias_edges)),
-                ("merged_terms", Json::number(knowledge.stats.merged_terms)),
-                ("contradictions", Json::Array(contradiction_json)),
-            ])
-            .render()
-        );
-        return Ok(if contradictions.is_empty() {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::from(2)
-        });
-    }
-
-    println!("audit: {path}");
-    println!(
-        "facts: {} (observed {}, inferred {}, predicted {}, hypothesized {}, hypothetical {})",
-        knowledge.stats.facts,
-        knowledge.stats.observed,
-        knowledge.stats.inferred,
-        knowledge.stats.predicted,
-        knowledge.stats.hypothesized,
-        knowledge.stats.hypothetical
-    );
-    println!("rules: {}", knowledge.stats.rules);
-    println!("proof nodes: {}", knowledge.proofs.len());
-    println!("proof verify: ok");
-    println!(
-        "aliases: {} (merged terms {})",
-        knowledge.stats.alias_edges, knowledge.stats.merged_terms
-    );
-    for alias in knowledge.aliases.edges() {
-        println!("alias: {} ~ {}  [{}]", alias.left, alias.right, alias.span);
-    }
-    println!("contradictions: {}", contradictions.len());
-    for contradiction in &contradictions {
-        println!(
-            "contradiction: {}  positive {}  negative {}",
-            contradiction.atom.key(),
-            contradiction.positive,
-            contradiction.negative
-        );
-        if let Some(root) = knowledge
-            .proofs
-            .root(&contradiction.atom, &contradiction.positive)
-        {
-            print!("{}", knowledge.proofs.render(root));
-        }
-        if let Some(root) = knowledge
-            .proofs
-            .root(&contradiction.atom.negated(), &contradiction.negative)
-        {
-            print!("{}", knowledge.proofs.render(root));
-        }
-    }
-
-    if contradictions.is_empty() {
-        Ok(ExitCode::SUCCESS)
-    } else {
-        Ok(ExitCode::from(2))
-    }
-}
-
-fn retract_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut json = false;
-    let mut proof = false;
-    let mut audit = false;
-    let mut path: Option<String> = None;
-    let mut span: Option<String> = None;
-    let mut query: Option<String> = None;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                println!(
-                    "usage: rheo-llm retract <file.rhl> --span <src> \
-                     [-p \"<query>\"] [--audit] [--json] [--proof]"
-                );
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            "--proof" => {
-                proof = true;
-                index += 1;
-            }
-            "--audit" => {
-                audit = true;
-                index += 1;
-            }
-            "--span" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--span` requires a source label".to_string())?;
-                span = Some(value.clone());
-                index += 2;
-            }
-            "-p" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`-p` requires a query".to_string())?;
-                query = Some(value.clone());
-                index += 2;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`retract` accepts one file".to_string());
-                }
-                path = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`retract` requires a file".to_string())?;
-    let span = span.ok_or_else(|| "`retract` requires `--span`".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let mut knowledge = evaluate(&program)?;
-    let retraction = knowledge.retract_span(&span)?;
-    let query = query.map(|query| ground_query(&query)).transpose()?;
-    let contradictions = if audit {
-        knowledge
-            .proofs
-            .verify()
-            .map_err(|error| format!("proof audit failed: {error}"))?;
-        knowledge.complex.contradictions().len()
-    } else {
-        0
-    };
-    let audit_code = if audit && contradictions > 0 { 2 } else { 0 };
-
-    if json {
-        let mut fields = vec![
-            ("ok", Json::Bool(true)),
-            ("file", Json::string(&path)),
-            ("span", Json::string(&span)),
-            ("retracted", Json::number(retraction.retracted)),
-            (
-                "affected_predicates",
-                Json::Array(
-                    retraction
-                        .affected_predicates
-                        .iter()
-                        .map(Json::string)
-                        .collect(),
-                ),
-            ),
-            (
-                "deleted_inferred",
-                Json::number(retraction.deleted_inferred),
-            ),
-            ("facts", Json::number(knowledge.stats.facts)),
-            ("observed", Json::number(knowledge.stats.observed)),
-            ("inferred", Json::number(knowledge.stats.inferred)),
-            ("predicted", Json::number(knowledge.stats.predicted)),
-            ("hypothesized", Json::number(knowledge.stats.hypothesized)),
-            ("hypothetical", Json::number(knowledge.stats.hypothetical)),
-            (
-                "state_hash",
-                Json::string(format!("{:016x}", knowledge.state_hash())),
-            ),
-            (
-                "pointwise_hash",
-                Json::string(format!("{:016x}", knowledge.pointwise_hash())),
-            ),
-            ("elapsed_ms", Json::float(retraction.elapsed_ms)),
-        ];
-        if audit {
-            fields.push(("proof_verify", Json::Bool(true)));
-            fields.push(("contradictions", Json::number(contradictions)));
-        }
-        let mut code = audit_code;
-        if let Some(query) = &query {
-            let (value, answer_code) = answer_json(&knowledge, query, usize::MAX, proof);
-            fields.push(("results", Json::Array(vec![value])));
-            code = answer_code;
-        }
-        println!("{}", Json::object(fields).render());
-        return Ok(ExitCode::from(code));
-    }
-
-    println!("retract: {path} @src(\"{span}\")");
-    println!("retracted: {}", retraction.retracted);
-    println!(
-        "affected predicates: {}",
-        retraction.affected_predicates.join(", ")
-    );
-    println!("deleted inferred: {}", retraction.deleted_inferred);
-    println!(
-        "facts: {} (observed {}, inferred {}, predicted {}, hypothesized {}, hypothetical {})",
-        knowledge.stats.facts,
-        knowledge.stats.observed,
-        knowledge.stats.inferred,
-        knowledge.stats.predicted,
-        knowledge.stats.hypothesized,
-        knowledge.stats.hypothetical
-    );
-    println!("state hash: {:016x}", knowledge.state_hash());
-    println!("pointwise hash: {:016x}", knowledge.pointwise_hash());
-    println!("retraction: {:.2} ms", retraction.elapsed_ms);
-    if audit {
-        println!("proof verify: ok");
-        println!("contradictions: {contradictions}");
-    }
-    let code = query
-        .as_ref()
-        .map(|query| print_answer(&knowledge, query, usize::MAX, false))
-        .unwrap_or(audit_code);
-    Ok(ExitCode::from(code.max(audit_code)))
-}
-
-fn rheom_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut json = false;
-    let mut path: Option<String> = None;
-    let mut output: Option<String> = None;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            "-o" | "--output" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`-o` requires a path".to_string())?;
-                output = Some(value.clone());
-                index += 2;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`rheom` accepts one input file".to_string());
-                }
-                path = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`rheom` requires a file".to_string())?;
-    if json && output.is_none() {
-        return Err("`rheom --json` requires `-o`".to_string());
-    }
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let knowledge = evaluate(&program)?;
-    let encoded = write_rheom(&knowledge)?;
-    if let Some(output) = output {
-        std::fs::write(&output, &encoded).map_err(|error| format!("{output}: {error}"))?;
-        if json {
-            println!(
-                "{}",
-                Json::object(vec![
-                    ("ok", Json::Bool(true)),
-                    ("file", Json::string(&path)),
-                    ("output", Json::string(&output)),
-                    ("bytes", Json::number(encoded.len())),
-                    ("facts", Json::number(knowledge.stats.facts)),
-                    ("proof_nodes", Json::number(knowledge.proofs.len())),
-                    (
-                        "state_hash",
-                        Json::string(format!("{:016x}", knowledge.state_hash()))
-                    ),
-                    (
-                        "proof_hash",
-                        Json::string(format!("{:016x}", knowledge.proof_hash()))
-                    ),
-                ])
-                .render()
-            );
-        } else {
-            println!(
-                "rheom: {path} -> {output} ({} bytes, {} facts, {} proof nodes)",
-                encoded.len(),
-                knowledge.stats.facts,
-                knowledge.proofs.len()
-            );
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-    print!("{encoded}");
-    Ok(ExitCode::SUCCESS)
-}
-
-fn plan_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut path: Option<String> = None;
-    let mut goal: Option<String> = None;
-    let mut max_depth = 6usize;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--goal" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--goal` requires a name".to_string())?;
-                goal = Some(value.clone());
-                index += 2;
-            }
-            "--max-depth" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--max-depth` requires a number".to_string())?;
-                max_depth = value
-                    .parse()
-                    .map_err(|_| "`--max-depth` requires a number".to_string())?;
-                index += 2;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`plan` accepts one input file".to_string());
-                }
-                path = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`plan` requires a file".to_string())?;
-    let goal = goal.ok_or_else(|| "`plan` requires `--goal`".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let knowledge = evaluate(&program)?;
-    let catalog = Catalog::from_knowledge(&knowledge).map_err(|error| error.to_string())?;
-    let plan = catalog
-        .plan(&goal, max_depth)
-        .map_err(|error| error.to_string())?;
-    print!("{}", plan.render());
-    Ok(ExitCode::SUCCESS)
-}
-
-fn fold_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut path: Option<String> = None;
-    let mut predicate: Option<String> = None;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm fold <file.rhl> [--predicate <pred>]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--predicate" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--predicate` requires a name".to_string())?;
-                predicate = Some(value.clone());
-                index += 2;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`fold` accepts one input file".to_string());
-                }
-                path = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`fold` requires a file".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    let program = parse_program(&input).map_err(|error| format!("{path}: {error}"))?;
-    let knowledge = evaluate(&program)?;
-    let view = FoldView::build(&knowledge).map_err(|error| error.to_string())?;
-    match predicate {
-        Some(predicate) => {
-            let cut = view
-                .cut_by_predicate(&knowledge, &predicate)
-                .map_err(|error| error.to_string())?;
-            print!("{}", cut.render());
-        }
-        None => print!("{}", view.render()),
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn simplify_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut path: Option<String> = None;
-    let mut query: Option<String> = None;
-    let mut json = false;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm simplify <file.rhl> [-p \"<query>\"] [--json]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "-p" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`-p` requires a query".to_string())?;
-                query = Some(value.clone());
-                index += 2;
-            }
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`simplify` accepts one input file".to_string());
-                }
-                path = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`simplify` requires a file".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    if let Some(query) = query {
-        let min = rheo_reason::simplify::minimal_for_query(&input, &query)?;
-        if json {
-            println!("{}", min.to_json().render());
-        } else {
-            println!("query: {}", min.query);
-            println!(
-                "supports: {} -> {}, kept_rules: {}/{}, check: {}, irreducible: {}, root_signature: {:016x}",
-                min.supports_before,
-                min.supports_after,
-                min.kept_rules,
-                min.total_rules,
-                min.verified,
-                min.irreducible,
-                min.root_signature
-            );
-            let core = min.core_program.trim();
-            if !core.is_empty() {
-                println!("\n--- minimal .rhl ---");
-                println!("{core}");
-            }
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-
-    let report = rheo_reason::simplify::simplify_program(&input)?;
-    let compacted = report.render_compacted()?;
-    if json {
-        let mut rendered = report.to_json();
-        if let Json::Object(ref mut fields) = rendered {
-            fields.insert("compacted_program".to_string(), Json::string(compacted));
-        }
-        println!("{}", rendered.render());
-    } else {
-        println!("{}", report.format_text());
-        let trimmed = compacted.trim();
-        if !trimmed.is_empty() {
-            println!("\n--- condensed .rhl ---");
-            println!("{trimmed}");
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn check_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut json = false;
-    let mut path: Option<String> = None;
-    for value in args {
-        match value.as_str() {
-            "-h" | "--help" => {
-                println!("usage: rheo-llm check <file.rheom> [--json]");
-                return Ok(ExitCode::SUCCESS);
-            }
-            "--json" => json = true,
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if path.is_some() {
-                    return Err("`check` accepts one file".to_string());
-                }
-                path = Some(value.to_string());
-            }
-        }
-    }
-    let path = path.ok_or_else(|| "`check` requires a file".to_string())?;
-    let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-    match parse_rheom(&input) {
-        Ok(rheom) => match rheom.verify() {
-            Ok(()) => {
-                if json {
-                    println!(
-                        "{}",
-                        Json::object(vec![
-                            ("ok", Json::Bool(true)),
-                            ("file", Json::string(&path)),
-                            ("facts", Json::number(rheom.knowledge.stats.facts)),
-                            ("proof_nodes", Json::number(rheom.knowledge.proofs.len())),
-                            (
-                                "state_hash",
-                                Json::string(format!("{:016x}", rheom.state_hash))
-                            ),
-                            (
-                                "pointwise_hash",
-                                Json::string(format!("{:016x}", rheom.pointwise_hash))
-                            ),
-                            (
-                                "proof_hash",
-                                Json::string(format!("{:016x}", rheom.proof_hash))
-                            ),
-                        ])
-                        .render()
-                    );
-                } else {
-                    println!("check: {path}");
-                    println!("format: {}", rheo_reason::rheom::FORMAT);
-                    println!("facts: {}", rheom.knowledge.stats.facts);
-                    println!("proof nodes: {}", rheom.knowledge.proofs.len());
-                    println!("state hash: {:016x}", rheom.state_hash);
-                    println!("pointwise hash: {:016x}", rheom.pointwise_hash);
-                    println!("proof hash: {:016x}", rheom.proof_hash);
-                    println!("proof verify: ok");
-                    println!("certificate: ok");
-                }
-                Ok(ExitCode::SUCCESS)
-            }
-            Err(error) => {
-                if json {
-                    println!(
-                        "{}",
-                        Json::object(vec![
-                            ("ok", Json::Bool(false)),
-                            ("file", Json::string(&path)),
-                            ("error", Json::string(error)),
-                        ])
-                        .render()
-                    );
-                } else {
-                    eprintln!("check: {error}");
-                }
-                Ok(ExitCode::from(3))
-            }
-        },
-        Err(error) => {
-            if json {
-                println!(
-                    "{}",
-                    Json::object(vec![
-                        ("ok", Json::Bool(false)),
-                        ("file", Json::string(&path)),
-                        ("error", Json::string(error)),
-                    ])
-                    .render()
-                );
-            } else {
-                eprintln!("check: {error}");
-            }
-            Ok(ExitCode::from(3))
-        }
-    }
-}
-
-fn ground_query(input: &str) -> Result<GroundAtom, String> {
-    let atom = parse_atom(input).map_err(|error| error.to_string())?;
-    if atom.args.iter().any(Term::is_var) {
-        return Err("query must be ground in v0.1".to_string());
-    }
-    ground(&atom, &BTreeMap::new()).ok_or_else(|| "query must be ground in v0.1".to_string())
-}
-
 fn print_stats(knowledge: &Knowledge) {
     let stats = &knowledge.stats;
     println!(
@@ -1735,344 +914,14 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "ask" => ask::ask_command(&help),
-        "suggest" => Err("`suggest` is a flag now: `rheo ask <document> --suggest`".to_string()),
         "add" => library::add_command(&help),
         "ls" => library::ls_command(&help),
         "rm" => library::rm_command(&help),
         "ledger" => library::ledger_command(&help),
-        "pdf" => pdf_command(&help),
-        "audit" => audit_command(&help),
-        "branch" => branch_command(&help),
-        "retract" => retract_command(&help),
-        "rheom" => rheom_command(&help),
-        "check" => check_command(&help),
-        "plan" => plan_command(&help),
-        "fold" => fold_command(&help),
-        "simplify" => simplify_command(&help),
         "serve" => rheo_serve::cli_command(&help),
+        "undo" => undo::undo_command(&help),
         other => Err(format!("unknown command `{other}`; see --help")),
     }
-}
-
-fn positive_number(value: &str, option: &str) -> Result<u32, String> {
-    let number: u32 = value
-        .parse()
-        .map_err(|_| format!("`{option}` requires a positive number"))?;
-    if number == 0 {
-        return Err(format!("`{option}` requires a positive number"));
-    }
-    Ok(number)
-}
-
-fn default_text_path(input: &str) -> PathBuf {
-    let path = Path::new(input);
-    if path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
-    {
-        path.with_extension("txt")
-    } else {
-        PathBuf::from(format!("{input}.txt"))
-    }
-}
-
-fn temp_text_path() -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    std::env::temp_dir().join(format!("rheo-llm-pdf-{}-{nanos}.txt", std::process::id()))
-}
-
-fn pdf_command(args: &[String]) -> Result<ExitCode, String> {
-    let mut input: Option<String> = None;
-    let mut output: Option<String> = None;
-    let mut first: Option<u32> = None;
-    let mut last: Option<u32> = None;
-    let mut engine = "auto".to_string();
-    let mut dpi: Option<u32> = None;
-    let mut lang: Option<String> = None;
-    let mut psm: Option<u32> = None;
-    let mut force_ocr = false;
-    let mut json = false;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_pdf_help();
-                return Ok(ExitCode::SUCCESS);
-            }
-            "-o" | "--out" => {
-                output = Some(
-                    args.get(index + 1)
-                        .ok_or_else(|| "`--out` requires a path".to_string())?
-                        .clone(),
-                );
-                index += 2;
-            }
-            "--first" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--first` requires a page number".to_string())?;
-                first = Some(positive_number(value, "--first")?);
-                index += 2;
-            }
-            "--last" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--last` requires a page number".to_string())?;
-                last = Some(positive_number(value, "--last")?);
-                index += 2;
-            }
-            "--engine" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--engine` requires a name".to_string())?;
-                if !matches!(value.as_str(), "auto" | "text" | "tesseract" | "easyocr") {
-                    return Err(format!(
-                        "unknown engine `{value}`; expected auto, text, tesseract, or easyocr"
-                    ));
-                }
-                engine = value.clone();
-                index += 2;
-            }
-            "--dpi" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--dpi` requires a number".to_string())?;
-                dpi = Some(positive_number(value, "--dpi")?);
-                index += 2;
-            }
-            "--lang" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--lang` requires a language".to_string())?;
-                if value.is_empty() {
-                    return Err("`--lang` requires a language".to_string());
-                }
-                lang = Some(value.clone());
-                index += 2;
-            }
-            "--psm" => {
-                let value = args
-                    .get(index + 1)
-                    .ok_or_else(|| "`--psm` requires a number".to_string())?;
-                psm = Some(
-                    value
-                        .parse()
-                        .map_err(|_| "`--psm` requires a number".to_string())?,
-                );
-                index += 2;
-            }
-            "--force-ocr" => {
-                force_ocr = true;
-                index += 1;
-            }
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            "--" => {
-                for value in args.iter().skip(index + 1) {
-                    if input.is_some() {
-                        return Err("`pdf` accepts one input file".to_string());
-                    }
-                    input = Some(value.clone());
-                }
-                break;
-            }
-            value if value.starts_with('-') => {
-                return Err(format!("unknown option `{value}`"));
-            }
-            value => {
-                if input.is_some() {
-                    return Err("`pdf` accepts one input file".to_string());
-                }
-                input = Some(value.to_string());
-                index += 1;
-            }
-        }
-    }
-    let input = input.ok_or_else(|| "`pdf` requires an input PDF; see --help".to_string())?;
-    if !Path::new(&input).is_file() {
-        return Err(format!("{input}: not a file"));
-    }
-    if first.is_some() && last.is_some() && last < first {
-        return Err("`--last` must not be before `--first`".to_string());
-    }
-    let output = output.unwrap_or_else(|| default_text_path(&input).to_string_lossy().into_owned());
-    if output != "-" && Path::new(&output) == Path::new(&input) {
-        return Err("output would overwrite the input".to_string());
-    }
-    if json && output == "-" {
-        return Err("`--json` cannot be used with `--out -`".to_string());
-    }
-    let to_stdout = output == "-";
-    let target = if to_stdout {
-        temp_text_path()
-    } else {
-        PathBuf::from(&output)
-    };
-    let script = std::env::var_os("RHEO_PDF_SCRIPT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| workspace_root().join("scripts/pdf-to-text.sh"));
-    if !script.is_file() {
-        return Err(format!(
-            "PDF script not found: {} (set RHEO_PDF_SCRIPT)",
-            script.display()
-        ));
-    }
-    let target_existed = target.exists();
-
-    let mut command = Command::new("bash");
-    command
-        .arg(&script)
-        .arg("--output")
-        .arg(&target)
-        .stderr(Stdio::inherit());
-    if let Some(first) = first {
-        command.arg("--first").arg(first.to_string());
-    }
-    if let Some(last) = last {
-        command.arg("--last").arg(last.to_string());
-    }
-    command.arg("--engine").arg(&engine);
-    if let Some(dpi) = dpi {
-        command.arg("--dpi").arg(dpi.to_string());
-    }
-    if let Some(lang) = &lang {
-        command.arg("--lang").arg(lang);
-    }
-    if let Some(psm) = psm {
-        command.arg("--psm").arg(psm.to_string());
-    }
-    if force_ocr {
-        command.arg("--force-ocr");
-    }
-    command.arg(&input);
-
-    if to_stdout {
-        command.stdout(Stdio::null());
-        let status = command
-            .status()
-            .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
-        if !status.success() {
-            let _ = std::fs::remove_file(&target);
-            return Err(format!("pdf-to-text.sh failed with {status}"));
-        }
-        let bytes = match std::fs::read(&target) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let _ = std::fs::remove_file(&target);
-                return Err(format!("{}: {error}", target.display()));
-            }
-        };
-        let _ = std::fs::remove_file(&target);
-        let mut stdout = std::io::stdout().lock();
-        stdout
-            .write_all(&bytes)
-            .map_err(|error| format!("stdout: {error}"))?;
-        stdout.flush().map_err(|error| format!("stdout: {error}"))?;
-        return Ok(ExitCode::SUCCESS);
-    }
-
-    if json {
-        command.stdout(Stdio::piped());
-        let result = command
-            .output()
-            .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
-        if !result.status.success() {
-            let error = format!("pdf-to-text.sh failed with {}", result.status);
-            if !target_existed {
-                let _ = std::fs::remove_file(&target);
-            }
-            println!(
-                "{}",
-                Json::object(vec![
-                    ("ok", Json::Bool(false)),
-                    ("input", Json::string(&input)),
-                    ("error", Json::string(error)),
-                ])
-                .render()
-            );
-            return Ok(ExitCode::from(3));
-        }
-        if !target.exists() {
-            return Err(format!(
-                "pdf-to-text.sh reported success but wrote no output: {}",
-                target.display()
-            ));
-        }
-        let report = String::from_utf8_lossy(&result.stdout).trim().to_string();
-        let bytes = std::fs::metadata(&target)
-            .map(|metadata| metadata.len())
-            .unwrap_or(0);
-        println!(
-            "{}",
-            Json::object(vec![
-                ("ok", Json::Bool(true)),
-                ("input", Json::string(&input)),
-                ("output", Json::string(&output)),
-                ("bytes", Json::number(bytes)),
-                ("first", first.map_or(Json::Null, Json::number)),
-                ("last", last.map_or(Json::Null, Json::number)),
-                ("engine", Json::string(&engine)),
-                ("report", Json::string(report)),
-            ])
-            .render()
-        );
-        return Ok(ExitCode::SUCCESS);
-    }
-
-    let status = command
-        .status()
-        .map_err(|error| format!("pdf-to-text.sh: {error}"))?;
-    if !status.success() {
-        if !target_existed {
-            let _ = std::fs::remove_file(&target);
-        }
-        return Err(format!("pdf-to-text.sh failed with {status}"));
-    }
-    if !target.exists() {
-        return Err(format!(
-            "pdf-to-text.sh reported success but wrote no output: {}",
-            target.display()
-        ));
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn print_pdf_help() {
-    print!(
-        r#"usage: rheo-llm pdf <file.pdf> [options]
-
-Extract page-marked text with scripts/pdf-to-text.sh. A PDF with a text layer
-uses pdftotext; an image-only scan uses Tesseract.
-
-options:
-  -o, --out FILE   Output text (default: <input>.txt); `-` prints to stdout
-      --first N     First PDF page, 1-based
-      --last N      Last PDF page, 1-based
-      --engine E    auto | text | tesseract | easyocr (default: auto)
-      --dpi N       OCR render resolution (default: 300)
-      --lang L      OCR language (default: eng)
-      --psm N       Tesseract page segmentation mode (default: 3)
-      --force-ocr   Ignore an existing text layer
-      --json        Report output path, bytes, and script summary
-  -h, --help        Show this help
-
-environment:
-  RHEO_PDF_SCRIPT   Alternate pdf-to-text.sh
-
-dependencies:
-  poppler (pdfinfo, pdftotext, pdftoppm), tesseract + tesseract-data-eng;
-  easyocr is optional.
-
-The output is page-marked text, not .rhl. Encode the relevant pages with a
-lexicon and schema before querying.
-"#
-    );
 }
 
 fn print_help() {
@@ -2083,160 +932,43 @@ fn print_help() {
     print!(
         r#"
 Usage:
-  rheo-llm <file.rhl> -p "<query>" [-p "<query>" ...] [--json] [--proof]
-  rheo-llm <file.rhl> --stats [--json]
-  rheo-llm <file.rhl>
-  rheo-llm ask <document> "<question>" [-p "<question>" ...] [options]
-  rheo-llm add <file|folder> [--name <alias>]  add a file or link a folder
-  rheo-llm ls [--index] [--json]           list the library; --index rebuilds the ledger
-  rheo-llm rm <name>                       remove an entry (folder contents untouched)
-  rheo-llm ledger [add <name>|reindex]     build/refresh the BM25 ledger cache
-  rheo-llm -p "create a folder called test ..."  action plan; approve, then run
-  rheo-llm <document.pdf> -p "<question>"   same as ask; extracts and caches
-  rheo-llm -p "<question> ./book.pdf"       a document named in the prompt
-  rheo-llm pdf <file.pdf> [options]
-  rheo-llm audit <file.rhl> [--json]
-  rheo-llm branch <file.rhl> --assume "<atom>" [--span <src>] -p "<query>"
-  rheo-llm retract <file.rhl> --span <src> [-p "<query>"] [--audit] [--json]
-  rheo-llm rheom <file.rhl> [-o <file.rheom>] [--json]
-  rheo-llm check <file.rheom> [--json]
-  rheo-llm check-reader <cert> --text <document> [--rebuild [--profile DIR] [--wordnet DIR] [--roster TSV]] [--json]
-  rheo-llm check-answer <answer.json> --source <document> --profile DIR [--cache-dir DIR] [--json]
-  rheo-llm undo [--root DIR] [--session ID] [--json]
-  rheo-llm check-ledger --root DIR --plan ID
-  rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-] [--trace FILE] [--session ID]
-  rheo-llm check-scope <cert> [--scope <dir|glob>] [--json]
-  rheo-llm branch-report <document> --retract <atom> --query-atom <atom> [--out <file>] [--yes]
-  rheo-llm plan <file.rhl> --goal <name> [--max-depth <n>]
-  rheo-llm fold <file.rhl> [--predicate <pred>]
-  rheo-llm simplify <file.rhl> [-p "<query>"] [--json]
-  rheo-llm numbers <document> [--json]      numeric contradictions, sections that carry them
-  rheo-llm join <document> --constants <file.rs> --map <file.tsv> [--json]
-  rheo-llm prose-rename --text <doc> --substitute OLD=NEW [--roster TSV] [--json]
-  rheo-llm modality-check [--spec <file>] [--map <tsv>] [--root <dir>] [--json]
-  rheo-llm policy-check [--policy <file>] [--manifest <file>] [--root <dir>] [--structural] [--public-tested] [--json]
-  rheo-llm serve <start|stop|status|run> [--bind ADDR] [--root DIR]
-  rheo-llm help [command]
-  rheo-llm --version
+  rheo ask <source> "<question>" [-p "<question>" ...] [options]
+  rheo -p "<question>" [<source>] [options]
+  rheo <file.rhl> -p "<query>" [--json] [--proof]
 
-Commands:
-  (default)   answer queries from a .rhl program; variables bind in one scan
-  ask         cited questions over a document: rows and proof, or unknown
-  add         add a file or link a folder into the global library
-  ls          list the global library; --index rebuilds the BM25 ledger
-  rm          remove a library entry (folder contents stay untouched)
-  ledger      build or refresh the global BM25 ledger cache
-  pdf         extract page-marked text from a PDF (poppler/tesseract)
-  audit       verify the proof DAG and scan contradictions
-  branch      answer under a hypothesis
-  retract     remove a source span and re-derive
-  rheom       write a .rheom certificate
-  check       verify a .rheom certificate independently
-  plan        plan actions from a catalog
-  fold        render the fold view
-  simplify    classify .rhl rules or extract a minimal query-scoped core
-  numbers     numeric contradictions in a document, and the sections that carry them
-  join        compare document quantities to Rust constants through a declared map
-  serve       OpenAI-compatible chat + MCP tools/resources on a local port
+Library:
+  rheo add <file|folder> [--name <alias>]
+  rheo ls [--index] [--json]
+  rheo rm <name>
+  rheo ledger [add <name>|reindex]
 
-Plugins:
-  calc        exact arithmetic and unit conversion
-  math-lp     exact arithmetic, units, and LP (rheo-read)
-  lsp         rust-analyzer symbols, docs, rename, and formatting
-  agent       action plans (approve sequential bash) + bash --help/man lookup
+Service and recovery:
+  rheo serve <start|stop|status|run> [--bind ADDR] [--root DIR]
+  rheo undo [--root DIR] [--session ID] [--json]
 
-Options:
-  -p <query>     answer a query; `?var` binds in one indexed scan; repeatable
-  --document <file>  the one document in scope for an unnamed construction source
-  --as-of <span> answer at a discourse span
-  --stats        print fact, rule, timing, and hash counts
-  --json         machine-readable output; ask emits status, reason, and rows
-  --no-verify    skip the post-edit `cargo check` gate
-  --test <cmd>   run a behavior test after the plan; a failure is a counterexample
-  --session ID   plan/undo session (default `RHEO_SESSION` or `default`)
-  --allow-unsandboxed  run action commands without bwrap (explicit opt-out)
-  --what-if A    ask: retract `<event-id>=false` or derive `auto` from a prompt
-  --proof        include rendered proofs in JSON output
-  --minimal      minimize proofs by support deletion and verify irreducibility
-  --say          emit a cited sentence from a proven atom
-  --lexicon      phrase lexicon for --say (requires --say)
-  --predicate    fold view: select a head predicate
-  --goal         plan goal name
-  --max-depth    plan search bound
-  --assume       branch assumption (ground atom)
-  --span         source label for the assumption or retraction
-  -o <path>      write the .rheom snapshot or PDF text
-  --             end options for the default and pdf commands
-  -h, --help     show this help
-  --version      print version
+Other:
+  rheo help [command]
+  rheo --version
 
-`rheo` is the short alias for `rheo-llm`, from the same checkout.
+Ask options (debugging essentials):
+      --profile DIR      Profile directory (default: auto-detect by title)
+      --as-of N          Answer a state relation at page N
+      --through-page N   Scope events through this page
+      --through-scope ID Scope events through this profile scope
+      --limit N          Entity proxy size
+      --against FILE     Validate the answer against a narrative .rhl
+      --timeout SECS     Wall-clock budget for a repair
+      --constants FILE   Rust source for a cross-domain join
+      --map FILE         `term<TAB>SYMBOL` map for the join
+      --json             Machine-readable answer: status, reason, rows
+      --explain          Show profile, method, gate counts, refused candidates
+      --why              Show why the first witness won
+  -p, --question Q       Ask another question in the same invocation
+  -h, --help             Show this help
 
-Examples:
-  ./rheo-llm tests/gold/dzogchen-inner.rhl \
-      -p "holds(s_inner, c_ati_quintessence)"
-  ./rheo-llm tests/gold/dzogchen-inner.rhl \
-      -p "holds(s_inner, c_ati_quintessence)" --json --proof
-  ./rheo-llm examples/sign.rhl -p "sign(bob, treaty)" -p "sign(alice, treaty)"
-  ./rheo-llm examples/sign.rhl --stats
-  ./rheo-llm rheom examples/sign.rhl -o /tmp/sign.rheom
-  ./rheo-llm check /tmp/sign.rheom --json
-  ./rheo-llm ask book.pdf "who are the main characters and who died by the end?"
-  ./rheo-llm -p "who died by the end?" book.pdf   # ask, extracting once
-  ./rheo-llm -p "./book.pdf who was luke?"         # document in the prompt
-  ./rheo-llm ask book.txt "If Mipham had not summarized X, who would summarize it?"
-  ./rheo-llm pdf book.pdf --first 14 --last 26 --out book.txt
-  ./rheo-llm pdf book.pdf --first 1 --last 1 --out -   # text to stdout
-
-PDF:
-  A `.pdf` argument, or a document path inside the prompt (`./book.pdf who was
-  luke?` or `Use the file: book.pdf`), is routed to `ask`, which extracts
-  page-marked text once into the cache and then answers; `--refresh`
-  re-extracts. `pdf` alone delegates to scripts/pdf-to-text.sh and prints
-  page-marked text, not .rhl. Encode the relevant pages with a lexicon and
-  schema before querying. A missing script or OCR dependency is an explicit
-  error.
-
-Environment:
-  RHEO_LLM_BIN       run this binary instead of cargo
-  RHEO_LLM_RELEASE   set to 1 to build and run with --release
-  RHEO_PDF_SCRIPT    alternate pdf-to-text.sh
-
-Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
+A source is a document, folder, path glob, or library entry. The document
+profile defines relations, cues, roles, entities, and labels; the CLI
+hard-codes none of them. The answer is proven rows with citations, or unknown.
 "#
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::routes_to_ask;
-
-    #[test]
-    fn a_document_argument_is_a_reading_task_not_a_program() {
-        let path = std::env::temp_dir().join(format!("rheo-pdf-{}.pdf", std::process::id()));
-        std::fs::write(&path, b"%PDF-1.4").expect("write");
-        assert!(routes_to_ask(&[path.display().to_string()]));
-        assert!(!routes_to_ask(&["who died.pdf".to_string()]));
-        assert!(!routes_to_ask(&["book.rhl".to_string()]));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn a_prompt_can_name_its_document() {
-        let path = std::env::temp_dir().join(format!("rheo-docq-{}.txt", std::process::id()));
-        std::fs::write(&path, "text").expect("write");
-        let bare = format!("{} who was luke?", path.display());
-        assert!(routes_to_ask(&["-p".to_string(), bare]));
-        let marked = format!("who was luke? Use the file: {}", path.display());
-        assert!(routes_to_ask(&["-p".to_string(), marked]));
-        // With no document, routing depends on whether the global library has
-        // entries; only assert the empty-library case.
-        if !crate::library::has_books() {
-            assert!(!routes_to_ask(&[
-                "-p".to_string(),
-                "who was luke?".to_string()
-            ]));
-        }
-        let _ = std::fs::remove_file(path);
-    }
 }
