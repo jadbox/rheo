@@ -307,6 +307,95 @@ fn check_scope_cert(
     }
 }
 
+/// The parsed surface: every flag and value, before precedence is applied.
+struct Raw {
+    options: Options,
+    text: Option<String>,
+    scope: Option<String>,
+    scope_texts: Vec<String>,
+    retract: Option<String>,
+    query_atom: Option<String>,
+    check_scope: Option<String>,
+    gold: Option<String>,
+    wordnet: Option<String>,
+    verbnet: Option<String>,
+    seeds: Option<String>,
+    layout: Option<String>,
+    source: Option<String>,
+    chapter: Option<usize>,
+    section: Option<String>,
+    pages: Option<(usize, usize)>,
+    question: Option<String>,
+    what_if: Option<String>,
+    cache: Option<String>,
+    support_profile: Option<SupportProfile>,
+    roster: Option<String>,
+    decisions: Option<String>,
+    verbs_file: Option<String>,
+    scenes: Option<String>,
+    out: Option<String>,
+    cert: Option<String>,
+    check_cert: Option<String>,
+}
+
+/// The validated intent: one variant, so illegal flag combinations cannot exist.
+enum Command {
+    Region { layout: Option<String>, question: Option<String>, source: Option<String> },
+    Term { layout: Option<String>, question: Option<String>, source: Option<String> },
+    CheckCert { cert: String, text: Option<String>, wordnet: Option<String>, roster: Option<String> },
+    Index { text: Option<String>, out: Option<String>, roster: Option<String>, wordnet: Option<String> },
+    Graph { text: Option<String>, out: Option<String>, wordnet: Option<String>, roster: Option<String> },
+    CheckScope { cert: String, scope: Option<String>, json: bool },
+    Branch(Raw),
+    Ask(Raw),
+    Review { text: Option<String>, roster: Option<String>, out: Option<String>, wordnet: Option<String>, verbs_file: Option<String>, decisions: Option<String>, scenes: Option<String> },
+    Patterns { text: Option<String>, verbs_file: Option<String>, out: Option<String> },
+    Seeds { seeds: String, out: Option<String>, wordnet: String, verbnet: String },
+    Reader(Raw),
+}
+
+impl Raw {
+    /// Precedence, in one place. The first matching mode wins.
+    fn into_command(mut self) -> Result<Command, String> {
+        if self.options.region_mode {
+            return Ok(Command::Region { layout: self.layout, question: self.question, source: self.source });
+        }
+        if self.options.term_mode {
+            return Ok(Command::Term { layout: self.layout, question: self.question, source: self.source });
+        }
+        if let Some(cert) = self.check_cert.take() {
+            return Ok(Command::CheckCert { cert, text: self.text, wordnet: self.wordnet, roster: self.roster });
+        }
+        if self.options.index_mode {
+            return Ok(Command::Index { text: self.text, out: self.out, roster: self.roster, wordnet: self.wordnet });
+        }
+        if self.options.graph_mode {
+            return Ok(Command::Graph { text: self.text, out: self.out, wordnet: self.wordnet, roster: self.roster });
+        }
+        if let Some(cert) = self.check_scope.take() {
+            return Ok(Command::CheckScope { cert, scope: self.scope, json: self.options.json_mode });
+        }
+        if self.options.branch_mode {
+            return Ok(Command::Branch(self));
+        }
+        if self.options.ask_mode {
+            return Ok(Command::Ask(self));
+        }
+        if self.options.review_mode {
+            return Ok(Command::Review { text: self.text, roster: self.roster, out: self.out, wordnet: self.wordnet, verbs_file: self.verbs_file, decisions: self.decisions, scenes: self.scenes });
+        }
+        if self.options.patterns_mode {
+            return Ok(Command::Patterns { text: self.text, verbs_file: self.verbs_file, out: self.out });
+        }
+        if let Some(seeds) = self.seeds.take() {
+            let wordnet = self.wordnet.take().ok_or_else(|| "missing `--wordnet`".to_string())?;
+            let verbnet = self.verbnet.take().ok_or_else(|| "missing `--verbnet`".to_string())?;
+            return Ok(Command::Seeds { seeds, out: self.out, wordnet, verbnet });
+        }
+        Ok(Command::Reader(self))
+    }
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options { suggest_limit: 5, ..Options::default() };
@@ -647,350 +736,362 @@ fn run() -> Result<ExitCode, String> {
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
     }
-    if options.region_mode {
-        let path = layout.ok_or_else(|| "`--region` requires `--layout`".to_string())?;
-        let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-        let question = question.ok_or_else(|| "`--region` requires `--question`".to_string())?;
-        let source = source.unwrap_or_else(|| path.clone());
-        if let Some(view) = rheo_read::layout::region_view(&text, &question, &source) {
-            println!("{view}");
-            return Ok(ExitCode::SUCCESS);
-        }
-        println!("unknown: no region named in the question");
-        return Ok(ExitCode::from(1));
-    }
-    if options.term_mode {
-        let path = layout.ok_or_else(|| "`--term` requires `--layout`".to_string())?;
-        let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-        let question = question.ok_or_else(|| "`--term` requires `--question`".to_string())?;
-        let source = source.unwrap_or_else(|| path.clone());
-        if let Some(view) = rheo_read::layout::term_view(&text, &question, &source) {
-            println!("{view}");
-            return Ok(ExitCode::SUCCESS);
-        }
-        println!("unknown: no occurrence in the layout");
-        return Ok(ExitCode::from(1));
-    }
-    if let Some(cert_path) = check_cert {
-        return check_certificate(cert_path, text, wordnet, roster);
-    }
-    if options.index_mode {
-        let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
-        let out = out.ok_or_else(|| "`--index` requires `--out`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster = match roster {
-            Some(path) => Some(index::Roster::load(Path::new(&path))?),
-            None => None,
-        };
-        let wordnet = match wordnet {
-            Some(path) => Some(WordNet::load(Path::new(&path))?),
-            None => None,
-        };
-        let report = index::build_filtered(&text, roster.as_ref(), wordnet.as_ref());
-        report.write(Path::new(&out))?;
-        println!("{} out={out}", report.summary());
-        return Ok(ExitCode::SUCCESS);
-    }
-    if options.graph_mode {
-        let text = text.ok_or_else(|| "`--graph` requires `--text`".to_string())?;
-        let out = out.ok_or_else(|| "`--graph` requires `--out`".to_string())?;
-        let wordnet = wordnet.ok_or_else(|| "`--graph` requires `--wordnet`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster = match roster {
-            Some(path) => Some(index::Roster::load(Path::new(&path))?),
-            None => None,
-        };
-        let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
-        report.write(Path::new(&out))?;
-        let graph = graph::build(&text, &report, &wordnet);
-        graph.write(Path::new(&out))?;
-        println!("{} out={out}", report.summary());
-        println!("{}", graph.summary());
-        return Ok(ExitCode::SUCCESS);
-    }
-    if let Some(path) = check_scope {
-        return check_scope_cert(path, scope, options.json_mode);
-    }
+    let raw = Raw { options, text, scope, scope_texts, retract, query_atom, check_scope, gold, wordnet, verbnet, seeds, layout, source, chapter, section, pages, question, what_if, cache, support_profile, roster, decisions, verbs_file, scenes, out, cert, check_cert };
+    match raw.into_command()? {
+        Command::Region { layout, question, source } => {
 
-
-    if options.branch_mode {
-        let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
-        let query_atom =
-            query_atom.ok_or_else(|| "`--branch` requires `--query-atom`".to_string())?;
-        let wordnet = wordnet.ok_or_else(|| "`--branch` requires `--wordnet`".to_string())?;
-        if scope.is_some() || !scope_texts.is_empty() {
-            if options.any_mode == options.all_mode {
-                return Err("a scoped branch needs exactly one of `--any` or `--all`".to_string());
+            let path = layout.ok_or_else(|| "`--region` requires `--layout`".to_string())?;
+            let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+            let question = question.ok_or_else(|| "`--region` requires `--question`".to_string())?;
+            let source = source.unwrap_or_else(|| path.clone());
+            if let Some(view) = rheo_read::layout::region_view(&text, &question, &source) {
+                println!("{view}");
+                return Ok(ExitCode::SUCCESS);
             }
-            let quantifier = if options.any_mode {
-                query::multidoc::Quantifier::Any
-            } else {
-                query::multidoc::Quantifier::All
+            println!("unknown: no region named in the question");
+            Ok(ExitCode::from(1))
+            }
+        Command::Term { layout, question, source } => {
+
+            let path = layout.ok_or_else(|| "`--term` requires `--layout`".to_string())?;
+            let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+            let question = question.ok_or_else(|| "`--term` requires `--question`".to_string())?;
+            let source = source.unwrap_or_else(|| path.clone());
+            if let Some(view) = rheo_read::layout::term_view(&text, &question, &source) {
+                println!("{view}");
+                return Ok(ExitCode::SUCCESS);
+            }
+            println!("unknown: no occurrence in the layout");
+            Ok(ExitCode::from(1))
+            }
+        Command::CheckCert { cert, text, wordnet, roster } => {
+
+            check_certificate(cert, text, wordnet, roster)
+            }
+        Command::Index { text, out, roster, wordnet } => {
+
+            let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
+            let out = out.ok_or_else(|| "`--index` requires `--out`".to_string())?;
+            let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+            let roster = match roster {
+                Some(path) => Some(index::Roster::load(Path::new(&path))?),
+                None => None,
             };
-            return run_scope_branch(
-                &query_atom,
-                &retract,
-                scope.as_deref(),
-                &scope_texts,
-                quantifier,
-                &wordnet,
-                roster.as_deref(),
-                cert.as_deref(),
-                cache.as_deref(),
-                options.json_mode,
-                why,
-            );
-        }
-        let text = text.ok_or_else(|| "`--branch` requires `--text` or `--scope`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster = match roster {
-            Some(path) => Some(index::Roster::load(Path::new(&path))?),
-            None => None,
-        };
-        let wordnet = WordNet::load_ask(Path::new(&wordnet), None)?;
-        let report = index::build(&text, roster.as_ref());
-        let graph = graph::build(&text, &report, &wordnet);
-        let branch = branch::branch_graph(&graph, &retract, &query_atom)?;
-        if let Some(path) = &cert {
-            std::fs::write(path, &branch.certificate)
-                .map_err(|error| format!("{path}: {error}"))?;
-            eprintln!(
-                "branch certificate: {} bytes -> {path}",
-                branch.certificate.len()
-            );
-        }
-        if options.json_mode {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "assumption": branch.assumption,
-                    "query": branch.query,
-                    "before": branch.before,
-                    "after": branch.after,
-                    "changed": branch.changed,
-                    "branch": branch.state_hash,
-                    "certificate_bytes": branch.certificate.len(),
-                })
-            );
-        } else {
-            println!("{branch}");
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-
-    if options.ask_mode {
-        let question = match question {
-            Some(question) => question,
-            None if options.overview_mode || options.suggest_mode => String::new(),
-            None => return Err("`--ask` requires `--question`".to_string()),
-        };
-        let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
-        if scope.is_some() || !scope_texts.is_empty() {
-            if options.any_mode == options.all_mode {
-                return Err("a scope query needs exactly one of `--any` or `--all`".to_string());
-            }
-            if options.overview_mode || options.suggest_mode {
-                return Err("`--overview`/`--suggest` are not scope queries".to_string());
-            }
-            let quantifier = if options.any_mode {
-                query::multidoc::Quantifier::Any
-            } else {
-                query::multidoc::Quantifier::All
+            let wordnet = match wordnet {
+                Some(path) => Some(WordNet::load(Path::new(&path))?),
+                None => None,
             };
-            return run_scope(
-                &question,
-                scope.as_deref(),
-                &scope_texts,
-                quantifier,
-                &wordnet,
-                roster.as_deref(),
-                cert.as_deref(),
-                cache.as_deref(),
-                options.json_mode,
-                why,
-            );
-        }
-        let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
-        let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-        let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
-        let cache_dir = cache
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var("HOME")
-                    .ok()
-                    .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
-            })
-            .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
-        let document_hash = index::document_hash(&text);
-        let roster = match roster {
-            Some(path) => Some(index::Roster::load(Path::new(&path))?),
-            None => None,
-        };
-        let wordnet = match &states {
-            Some(path) => {
-                WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?
-                    .with_states(rheo_read::states::States::load(Path::new(path))?)
+            let report = index::build_filtered(&text, roster.as_ref(), wordnet.as_ref());
+            report.write(Path::new(&out))?;
+            println!("{} out={out}", report.summary());
+            Ok(ExitCode::SUCCESS)
             }
-            None => WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?,
-        };
-        let ledger_dir = cache_dir.join(format!(
-            "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
-        ));
-        let cached = match (
-            index::IndexReport::load(&ledger_dir),
-            graph::GraphReport::load(&ledger_dir),
-        ) {
-            (Ok(index), Ok(graph))
-                if index.document_hash == document_hash && graph.document_hash == document_hash =>
-            {
-                Some((index, graph))
-            }
-            (index, graph) => {
-                let reason = match (index, graph) {
-                    (Err(error), _) | (_, Err(error)) => error,
-                    _ => "document hash changed".to_string(),
-                };
-                eprintln!("ledger: rebuild ({reason})");
-                None
-            }
-        };
-        let (report, graph) = if let Some(cached) = cached {
-            if options.explain_mode {
-                eprintln!("ledger: cached {}", ledger_dir.display());
-            }
-            cached
-        } else {
+        Command::Graph { text, out, wordnet, roster } => {
+
+            let text = text.ok_or_else(|| "`--graph` requires `--text`".to_string())?;
+            let out = out.ok_or_else(|| "`--graph` requires `--out`".to_string())?;
+            let wordnet = wordnet.ok_or_else(|| "`--graph` requires `--wordnet`".to_string())?;
+            let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+            let roster = match roster {
+                Some(path) => Some(index::Roster::load(Path::new(&path))?),
+                None => None,
+            };
+            let wordnet = WordNet::load(Path::new(&wordnet))?;
             let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
-            eprintln!("{}", report.summary());
+            report.write(Path::new(&out))?;
             let graph = graph::build(&text, &report, &wordnet);
-            eprintln!("{}", graph.summary());
-            report.write(&ledger_dir)?;
-            graph.write(&ledger_dir)?;
-            (report, graph)
-        };
-        if let Some(path) = &cert {
-            let facts = graph
-                .admitted()
-                .map(|event| rheo_reason::reader_cert::Fact {
-                    id: event.id.clone(),
-                    kind: event.kind.clone(),
-                    page: event.page,
-                    roles: event.roles.clone(),
-                    quote: event.sentence.clone(),
-                });
-            let entities = report
-                .admitted()
-                .map(|entity| (entity.id.clone(), entity.display.clone()));
-            let certificate =
-                rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
-            certificate.write(std::path::Path::new(path))?;
-            eprintln!(
-                "certificate: {} facts, {} bytes -> {path}",
-                certificate.facts.len(),
-                certificate.render().len()
-            );
-        }
-        if options.overview_mode {
-            print!("{}", query::overview(&report, &graph));
-            return Ok(ExitCode::SUCCESS);
-        }
-        if options.suggest_mode && question.is_empty() {
-            let suggestions =
-                query::suggest::queries(&report, &graph, &wordnet, &text, options.suggest_limit);
+            graph.write(Path::new(&out))?;
+            println!("{} out={out}", report.summary());
+            println!("{}", graph.summary());
+            Ok(ExitCode::SUCCESS)
+            }
+        Command::CheckScope { cert, scope, json } => {
+
+            check_scope_cert(cert, scope, json)
+            }
+        Command::Review { text, roster, out, wordnet, verbs_file, decisions, scenes } => {
+
+            write_review(text, roster, out, wordnet, verbs_file, decisions, scenes)
+            }
+        Command::Patterns { text, verbs_file, out } => {
+
+            write_patterns(text, verbs_file, out)
+            }
+        Command::Seeds { seeds, out, wordnet, verbnet } => {
+
+            write_cues(seeds, out, wordnet, verbnet)
+            }
+        Command::Branch(raw) => {
+            let Raw { options, text, scope, scope_texts, retract, query_atom, wordnet, cache, roster, cert, .. } = raw;
+
+            let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
+            let query_atom =
+                query_atom.ok_or_else(|| "`--branch` requires `--query-atom`".to_string())?;
+            let wordnet = wordnet.ok_or_else(|| "`--branch` requires `--wordnet`".to_string())?;
+            if scope.is_some() || !scope_texts.is_empty() {
+                if options.any_mode == options.all_mode {
+                    return Err("a scoped branch needs exactly one of `--any` or `--all`".to_string());
+                }
+                let quantifier = if options.any_mode {
+                    query::multidoc::Quantifier::Any
+                } else {
+                    query::multidoc::Quantifier::All
+                };
+                return run_scope_branch(
+                    &query_atom,
+                    &retract,
+                    scope.as_deref(),
+                    &scope_texts,
+                    quantifier,
+                    &wordnet,
+                    roster.as_deref(),
+                    cert.as_deref(),
+                    cache.as_deref(),
+                    options.json_mode,
+                    why,
+                );
+            }
+            let text = text.ok_or_else(|| "`--branch` requires `--text` or `--scope`".to_string())?;
+            let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+            let roster = match roster {
+                Some(path) => Some(index::Roster::load(Path::new(&path))?),
+                None => None,
+            };
+            let wordnet = WordNet::load_ask(Path::new(&wordnet), None)?;
+            let report = index::build(&text, roster.as_ref());
+            let graph = graph::build(&text, &report, &wordnet);
+            let branch = branch::branch_graph(&graph, &retract, &query_atom)?;
+            if let Some(path) = &cert {
+                std::fs::write(path, &branch.certificate)
+                    .map_err(|error| format!("{path}: {error}"))?;
+                eprintln!(
+                    "branch certificate: {} bytes -> {path}",
+                    branch.certificate.len()
+                );
+            }
             if options.json_mode {
                 println!(
                     "{}",
                     serde_json::json!({
-                        "status": "suggested",
-                        "suggested_not_observed": true,
-                        "document_hash": format!("{:016x}", document_hash),
-                        "suggestions": suggestions_json(&suggestions),
+                        "assumption": branch.assumption,
+                        "query": branch.query,
+                        "before": branch.before,
+                        "after": branch.after,
+                        "changed": branch.changed,
+                        "branch": branch.state_hash,
+                        "certificate_bytes": branch.certificate.len(),
                     })
                 );
             } else {
-                print_suggestions("suggestions (suggested, not observed):", &suggestions);
+                println!("{branch}");
             }
-            return Ok(ExitCode::SUCCESS);
-        }
-        let scope = match resolve_scope(&report, chapter, section, pages) {
-            Ok(scope) => scope,
-            Err(message) => {
+            Ok(ExitCode::SUCCESS)
+            }
+        Command::Ask(raw) => {
+            let Raw { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, cert, .. } = raw;
+
+            let question = match question {
+                Some(question) => question,
+                None if options.overview_mode || options.suggest_mode => String::new(),
+                None => return Err("`--ask` requires `--question`".to_string()),
+            };
+            let wordnet = wordnet.ok_or_else(|| "`--ask` requires `--wordnet`".to_string())?;
+            if scope.is_some() || !scope_texts.is_empty() {
+                if options.any_mode == options.all_mode {
+                    return Err("a scope query needs exactly one of `--any` or `--all`".to_string());
+                }
+                if options.overview_mode || options.suggest_mode {
+                    return Err("`--overview`/`--suggest` are not scope queries".to_string());
+                }
+                let quantifier = if options.any_mode {
+                    query::multidoc::Quantifier::Any
+                } else {
+                    query::multidoc::Quantifier::All
+                };
+                return run_scope(
+                    &question,
+                    scope.as_deref(),
+                    &scope_texts,
+                    quantifier,
+                    &wordnet,
+                    roster.as_deref(),
+                    cert.as_deref(),
+                    cache.as_deref(),
+                    options.json_mode,
+                    why,
+                );
+            }
+            let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
+            let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+            let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
+            let cache_dir = cache
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var("HOME")
+                        .ok()
+                        .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
+                })
+                .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+            let document_hash = index::document_hash(&text);
+            let roster = match roster {
+                Some(path) => Some(index::Roster::load(Path::new(&path))?),
+                None => None,
+            };
+            let wordnet = match &states {
+                Some(path) => {
+                    WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?
+                        .with_states(rheo_read::states::States::load(Path::new(path))?)
+                }
+                None => WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?,
+            };
+            let ledger_dir = cache_dir.join(format!(
+                "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
+            ));
+            let cached = match (
+                index::IndexReport::load(&ledger_dir),
+                graph::GraphReport::load(&ledger_dir),
+            ) {
+                (Ok(index), Ok(graph))
+                    if index.document_hash == document_hash && graph.document_hash == document_hash =>
+                {
+                    Some((index, graph))
+                }
+                (index, graph) => {
+                    let reason = match (index, graph) {
+                        (Err(error), _) | (_, Err(error)) => error,
+                        _ => "document hash changed".to_string(),
+                    };
+                    eprintln!("ledger: rebuild ({reason})");
+                    None
+                }
+            };
+            let (report, graph) = if let Some(cached) = cached {
+                if options.explain_mode {
+                    eprintln!("ledger: cached {}", ledger_dir.display());
+                }
+                cached
+            } else {
+                let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+                eprintln!("{}", report.summary());
+                let graph = graph::build(&text, &report, &wordnet);
+                eprintln!("{}", graph.summary());
+                report.write(&ledger_dir)?;
+                graph.write(&ledger_dir)?;
+                (report, graph)
+            };
+            if let Some(path) = &cert {
+                let facts = graph
+                    .admitted()
+                    .map(|event| rheo_reason::reader_cert::Fact {
+                        id: event.id.clone(),
+                        kind: event.kind.clone(),
+                        page: event.page,
+                        roles: event.roles.clone(),
+                        quote: event.sentence.clone(),
+                    });
+                let entities = report
+                    .admitted()
+                    .map(|entity| (entity.id.clone(), entity.display.clone()));
+                let certificate =
+                    rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
+                certificate.write(std::path::Path::new(path))?;
+                eprintln!(
+                    "certificate: {} facts, {} bytes -> {path}",
+                    certificate.facts.len(),
+                    certificate.render().len()
+                );
+            }
+            if options.overview_mode {
+                print!("{}", query::overview(&report, &graph));
+                return Ok(ExitCode::SUCCESS);
+            }
+            if options.suggest_mode && question.is_empty() {
+                let suggestions =
+                    query::suggest::queries(&report, &graph, &wordnet, &text, options.suggest_limit);
                 if options.json_mode {
                     println!(
                         "{}",
                         serde_json::json!({
-                            "question": question,
-                            "status": "refused",
-                            "reason": message,
-                            "rows": [],
+                            "status": "suggested",
+                            "suggested_not_observed": true,
+                            "document_hash": format!("{:016x}", document_hash),
+                            "suggestions": suggestions_json(&suggestions),
                         })
                     );
                 } else {
-                    println!("refused: {message}");
+                    print_suggestions("suggestions (suggested, not observed):", &suggestions);
                 }
-                return Ok(ExitCode::from(1));
+                return Ok(ExitCode::SUCCESS);
             }
-        };
-        if let Some(assumption) = &what_if {
-            if assumption == "auto" {
-                match query::what_if_prompt(
+            let scope = match resolve_scope(&report, chapter, section, pages) {
+                Ok(scope) => scope,
+                Err(message) => {
+                    if options.json_mode {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "question": question,
+                                "status": "refused",
+                                "reason": message,
+                                "rows": [],
+                            })
+                        );
+                    } else {
+                        println!("refused: {message}");
+                    }
+                    return Ok(ExitCode::from(1));
+                }
+            };
+            if let Some(assumption) = &what_if {
+                if assumption == "auto" {
+                    match query::what_if_prompt(
+                        &question,
+                        &report,
+                        &graph,
+                        &wordnet,
+                        scope.clone(),
+                        &text,
+                    ) {
+                        Ok(Some(report)) => {
+                            print_what_if(&report, options.json_mode, document_hash);
+                            return Ok(if report.after.status == "answer" {
+                                ExitCode::SUCCESS
+                            } else {
+                                ExitCode::from(1)
+                            });
+                        }
+                        Ok(None) => {
+                            return Err(
+                                "`--what-if auto` found no counterfactual in the prompt".to_string()
+                            );
+                        }
+                        Err(message) => {
+                            if options.json_mode {
+                                println!(
+                                    "{}",
+                                    serde_json::json!({
+                                        "question": question,
+                                        "status": "unknown",
+                                        "reason": message,
+                                        "rows": [],
+                                    })
+                                );
+                            } else {
+                                println!("unknown: {message}");
+                            }
+                            return Ok(ExitCode::from(1));
+                        }
+                    }
+                }
+                let report = query::what_if_with_text(
                     &question,
                     &report,
                     &graph,
                     &wordnet,
                     scope.clone(),
                     &text,
-                ) {
-                    Ok(Some(report)) => {
-                        print_what_if(&report, options.json_mode, document_hash);
-                        return Ok(if report.after.status == "answer" {
-                            ExitCode::SUCCESS
-                        } else {
-                            ExitCode::from(1)
-                        });
-                    }
-                    Ok(None) => {
-                        return Err(
-                            "`--what-if auto` found no counterfactual in the prompt".to_string()
-                        );
-                    }
-                    Err(message) => {
-                        if options.json_mode {
-                            println!(
-                                "{}",
-                                serde_json::json!({
-                                    "question": question,
-                                    "status": "unknown",
-                                    "reason": message,
-                                    "rows": [],
-                                })
-                            );
-                        } else {
-                            println!("unknown: {message}");
-                        }
-                        return Ok(ExitCode::from(1));
-                    }
-                }
-            }
-            let report = query::what_if_with_text(
-                &question,
-                &report,
-                &graph,
-                &wordnet,
-                scope.clone(),
-                &text,
-                assumption,
-            )?;
-            print_what_if(&report, options.json_mode, document_hash);
-            return Ok(if report.after.status == "answer" {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            });
-        }
-        match query::what_if_prompt(&question, &report, &graph, &wordnet, scope.clone(), &text) {
-            Ok(Some(report)) => {
+                    assumption,
+                )?;
                 print_what_if(&report, options.json_mode, document_hash);
                 return Ok(if report.after.status == "answer" {
                     ExitCode::SUCCESS
@@ -998,267 +1099,270 @@ fn run() -> Result<ExitCode, String> {
                     ExitCode::from(1)
                 });
             }
-            Ok(None) => {}
-            Err(message) => {
-                if options.json_mode {
-                    println!(
-                        "{}",
-                        serde_json::json!({
-                            "question": question,
-                            "status": "unknown",
-                            "reason": message,
-                            "rows": [],
-                        })
-                    );
-                } else {
-                    println!("unknown: {message}");
+            match query::what_if_prompt(&question, &report, &graph, &wordnet, scope.clone(), &text) {
+                Ok(Some(report)) => {
+                    print_what_if(&report, options.json_mode, document_hash);
+                    return Ok(if report.after.status == "answer" {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    });
                 }
-                return Ok(ExitCode::from(1));
+                Ok(None) => {}
+                Err(message) => {
+                    if options.json_mode {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "question": question,
+                                "status": "unknown",
+                                "reason": message,
+                                "rows": [],
+                            })
+                        );
+                    } else {
+                        println!("unknown: {message}");
+                    }
+                    return Ok(ExitCode::from(1));
+                }
             }
-        }
-        let registry = rheo_read::plugin::Registry::with_defaults();
-        let context = query::ReaderContext {
-            index: &report,
-            graph: &graph,
-            wordnet: &wordnet,
-            registry: &registry,
-            roster: roster.as_ref(),
-        };
-        let mut reply = match query::reply_with_plugins(&question, &context, scope.clone(), Some(&text)) {
-            Ok(reply) => reply,
-            Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
-        };
-        if let Some(profile) = support_profile.clone() {
-            reply = reply.with_support_profile(profile);
-        }
-        reply.retry_support();
-        if why {
-            let rows = reply.rows();
-            eprintln!(
-                "why: outcome={}; status={}; reason_code={}; rows={}; scope={}",
-                reply.outcome().label(),
-                reply.verdict.status(),
-                reply.reason_code(),
-                rows.len(),
-                reply
-                    .scope
-                    .as_ref()
-                    .map(|scope| scope.label.as_str())
-                    .unwrap_or("whole document")
-            );
-            if let Some(row) = rows.first() {
+            let registry = rheo_read::plugin::Registry::with_defaults();
+            let context = query::ReaderContext {
+                index: &report,
+                graph: &graph,
+                wordnet: &wordnet,
+                registry: &registry,
+                roster: roster.as_ref(),
+            };
+            let mut reply = match query::reply_with_plugins(&question, &context, scope.clone(), Some(&text)) {
+                Ok(reply) => reply,
+                Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
+            };
+            if let Some(profile) = support_profile.clone() {
+                reply = reply.with_support_profile(profile);
+            }
+            reply.retry_support();
+            if why {
+                let rows = reply.rows();
                 eprintln!(
-                    "why: first p{} support={}",
-                    row.page,
-                    row.support.status.label()
+                    "why: outcome={}; status={}; reason_code={}; rows={}; scope={}",
+                    reply.outcome().label(),
+                    reply.verdict.status(),
+                    reply.reason_code(),
+                    rows.len(),
+                    reply
+                        .scope
+                        .as_ref()
+                        .map(|scope| scope.label.as_str())
+                        .unwrap_or("whole document")
                 );
-            }
-        }
-        let answer = reply.to_string();
-        // Only answers are cached: a refusal is cheap to recompute and would
-        // go stale the moment the grammar or the hint changes.
-        if options.explain_mode {
-            eprintln!("explain: {}", report.summary());
-            eprintln!("explain: {}", graph.summary());
-            eprintln!("explain: ledger={}", ledger_dir.display());
-            eprintln!("explain: plan/proof is in the answer");
-        }
-        if options.json_mode {
-            // Rows are fields, not prose: an agent must never parse `answer` to
-            // find a page. `rows` is empty unless the status is `answer`.
-            let rows = reply
-                .rows()
-                .into_iter()
-                .map(|row| {
-                    serde_json::json!({
-                        "page": row.page,
-                        "quote": row.quote,
-                        "id": row.id,
-                        "proof": row.proof,
-                        "support": {
-                            "status": row.support.status.label(),
-                            "detail": row.support.detail,
-                        },
-                    })
-                })
-                .collect::<Vec<_>>();
-            let mut fields = serde_json::json!({
-                "question": question,
-                "status": reply.verdict.status(),
-                "outcome": reply.outcome().label(),
-                "reason_code": reply.reason_code(),
-                "reason": reply.reason(),
-                "answer": answer,
-                "count": reply.verdict.count(),
-                "rows": rows,
-                "retries": reply.retries,
-                "scope": reply.scope.as_ref().map(|scope| {
-                    serde_json::json!({
-                        "start": scope.start,
-                        "end": scope.end,
-                        "label": scope.label,
-                    })
-                }),
-                "hint": reply.hint,
-                "notes": reply.notes,
-                "document_hash": format!("{:016x}", document_hash),
-                "roster": roster_hash != 0,
-            });
-            if let Some(opt) = reply.optimized() {
-                let values: serde_json::Map<String, serde_json::Value> = opt
-                    .values
-                    .iter()
-                    .map(|(name, value, _)| (name.clone(), serde_json::json!(value)))
-                    .collect();
-                fields["optimization"] = serde_json::json!({
-                    "sense": opt.sense,
-                    "objective_label": opt.objective_label,
-                    "objective_unit": opt.objective_unit,
-                    "objective": opt.objective,
-                    "values": values,
-                    "integer": opt.integer,
-                    "robust": opt.robust,
-                    "tolerance": opt.tolerance,
-                    "conversions": opt.conversions,
-                    "certificate": opt.certificate,
-                });
-            }
-            if let Some((value, unit, page, sentence)) = reply.measured() {
-                fields["measurement"] = serde_json::json!({
-                    "value": value,
-                    "unit": unit,
-                    "page": page,
-                    "sentence": sentence,
-                });
-            }
-            if let Some((expression, exact, proof)) = reply.calculated() {
-                fields["calculation"] = serde_json::json!({
-                    "expression": expression,
-                    "exact": exact,
-                    "proof": proof,
-                });
-            }
-            if let Some(value) = reply.value() {
-                fields["value"] = serde_json::json!({
-                    "expression": value.expression,
-                    "num": value.fraction.num(),
-                    "den": value.fraction.den(),
-                });
-            }
-            if let Some((left, right, shared, same)) = reply.comparison() {
-                fields["comparison"] = serde_json::json!({
-                    "left": {"start": left.start, "end": left.end, "label": left.label},
-                    "right": {"start": right.start, "end": right.end, "label": right.label},
-                    "shared": shared,
-                    "same": same,
-                });
-            }
-            if let Some((compare, limit, attested)) = reply.threshold() {
-                fields["threshold"] = serde_json::json!({
-                    "compare": compare.to_string(),
-                    "limit": limit,
-                    "holds": compare.holds(attested, limit),
-                });
-            }
-            if options.suggest_mode {
-                let suggestions = query::suggest::for_reply(
-                    &question,
-                    &reply,
-                    &report,
-                    &graph,
-                    &wordnet,
-                    &text,
-                    options.suggest_limit,
-                );
-                fields["suggestions"] = serde_json::json!(suggestions_json(&suggestions));
-            }
-            println!("{fields}");
-        } else {
-            print!("{answer}");
-            if options.suggest_mode {
-                let suggestions = query::suggest::for_reply(
-                    &question,
-                    &reply,
-                    &report,
-                    &graph,
-                    &wordnet,
-                    &text,
-                    options.suggest_limit,
-                );
-                if !suggestions.is_empty() {
-                    print_suggestions("suggestions (suggested, not observed):", &suggestions);
+                if let Some(row) = rows.first() {
+                    eprintln!(
+                        "why: first p{} support={}",
+                        row.page,
+                        row.support.status.label()
+                    );
                 }
             }
+            let answer = reply.to_string();
+            // Only answers are cached: a refusal is cheap to recompute and would
+            // go stale the moment the grammar or the hint changes.
+            if options.explain_mode {
+                eprintln!("explain: {}", report.summary());
+                eprintln!("explain: {}", graph.summary());
+                eprintln!("explain: ledger={}", ledger_dir.display());
+                eprintln!("explain: plan/proof is in the answer");
+            }
+            if options.json_mode {
+                // Rows are fields, not prose: an agent must never parse `answer` to
+                // find a page. `rows` is empty unless the status is `answer`.
+                let rows = reply
+                    .rows()
+                    .into_iter()
+                    .map(|row| {
+                        serde_json::json!({
+                            "page": row.page,
+                            "quote": row.quote,
+                            "id": row.id,
+                            "proof": row.proof,
+                            "support": {
+                                "status": row.support.status.label(),
+                                "detail": row.support.detail,
+                            },
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut fields = serde_json::json!({
+                    "question": question,
+                    "status": reply.verdict.status(),
+                    "outcome": reply.outcome().label(),
+                    "reason_code": reply.reason_code(),
+                    "reason": reply.reason(),
+                    "answer": answer,
+                    "count": reply.verdict.count(),
+                    "rows": rows,
+                    "retries": reply.retries,
+                    "scope": reply.scope.as_ref().map(|scope| {
+                        serde_json::json!({
+                            "start": scope.start,
+                            "end": scope.end,
+                            "label": scope.label,
+                        })
+                    }),
+                    "hint": reply.hint,
+                    "notes": reply.notes,
+                    "document_hash": format!("{:016x}", document_hash),
+                    "roster": roster_hash != 0,
+                });
+                if let Some(opt) = reply.optimized() {
+                    let values: serde_json::Map<String, serde_json::Value> = opt
+                        .values
+                        .iter()
+                        .map(|(name, value, _)| (name.clone(), serde_json::json!(value)))
+                        .collect();
+                    fields["optimization"] = serde_json::json!({
+                        "sense": opt.sense,
+                        "objective_label": opt.objective_label,
+                        "objective_unit": opt.objective_unit,
+                        "objective": opt.objective,
+                        "values": values,
+                        "integer": opt.integer,
+                        "robust": opt.robust,
+                        "tolerance": opt.tolerance,
+                        "conversions": opt.conversions,
+                        "certificate": opt.certificate,
+                    });
+                }
+                if let Some((value, unit, page, sentence)) = reply.measured() {
+                    fields["measurement"] = serde_json::json!({
+                        "value": value,
+                        "unit": unit,
+                        "page": page,
+                        "sentence": sentence,
+                    });
+                }
+                if let Some((expression, exact, proof)) = reply.calculated() {
+                    fields["calculation"] = serde_json::json!({
+                        "expression": expression,
+                        "exact": exact,
+                        "proof": proof,
+                    });
+                }
+                if let Some(value) = reply.value() {
+                    fields["value"] = serde_json::json!({
+                        "expression": value.expression,
+                        "num": value.fraction.num(),
+                        "den": value.fraction.den(),
+                    });
+                }
+                if let Some((left, right, shared, same)) = reply.comparison() {
+                    fields["comparison"] = serde_json::json!({
+                        "left": {"start": left.start, "end": left.end, "label": left.label},
+                        "right": {"start": right.start, "end": right.end, "label": right.label},
+                        "shared": shared,
+                        "same": same,
+                    });
+                }
+                if let Some((compare, limit, attested)) = reply.threshold() {
+                    fields["threshold"] = serde_json::json!({
+                        "compare": compare.to_string(),
+                        "limit": limit,
+                        "holds": compare.holds(attested, limit),
+                    });
+                }
+                if options.suggest_mode {
+                    let suggestions = query::suggest::for_reply(
+                        &question,
+                        &reply,
+                        &report,
+                        &graph,
+                        &wordnet,
+                        &text,
+                        options.suggest_limit,
+                    );
+                    fields["suggestions"] = serde_json::json!(suggestions_json(&suggestions));
+                }
+                println!("{fields}");
+            } else {
+                print!("{answer}");
+                if options.suggest_mode {
+                    let suggestions = query::suggest::for_reply(
+                        &question,
+                        &reply,
+                        &report,
+                        &graph,
+                        &wordnet,
+                        &text,
+                        options.suggest_limit,
+                    );
+                    if !suggestions.is_empty() {
+                        print_suggestions("suggestions (suggested, not observed):", &suggestions);
+                    }
+                }
+            }
+            Ok(ExitCode::from(reply.outcome().exit_code()))
+            }
+        Command::Reader(raw) => {
+            let Raw { options: _, text, gold, wordnet, verbnet, .. } = raw;
+            let wordnet = wordnet.ok_or_else(|| "missing `--wordnet`".to_string())?;
+            let verbnet = verbnet.ok_or_else(|| "missing `--verbnet`".to_string())?;
+
+
+        let text = text.ok_or_else(|| "missing `--text`".to_string())?;
+        let gold = gold.ok_or_else(|| "missing `--gold`".to_string())?;
+        let gold = load_gold(Path::new(&gold))?;
+        let wordnet = WordNet::load(Path::new(&wordnet))?;
+        let verbnet = VerbNet::load(Path::new(&verbnet))?;
+        let reader = Reader::new(wordnet, verbnet);
+        let report = reader.read(&text);
+        let metrics = evaluate(&report.candidates, &gold);
+        println!(
+            "hiley reader: pages={} sentences={} gold={} candidates={} recall={}/{} \
+             candidate_matches={} candidate_precision={:.4} admitted_candidates={} \
+             admitted_claims={} admission_precision={:.4} spans={}/{} span_coverage={:.4}",
+            report.stats.pages,
+            report.stats.sentences,
+            metrics.gold,
+            metrics.candidates,
+            metrics.recall,
+            metrics.gold,
+            metrics.candidate_matches,
+            metrics.candidate_precision,
+            metrics.admitted_candidates,
+            metrics.admitted,
+            metrics.admission_precision,
+            metrics.spans,
+            metrics.admitted_candidates,
+            metrics.span_coverage
+        );
+        println!(
+            "wordnet: lemmas={} noun_synsets={} verb_synsets={} cues={}",
+            reader.wordnet().lemma_count,
+            reader.wordnet().noun_synsets,
+            reader.wordnet().verb_synsets,
+            report.stats.wordnet_cues
+        );
+        println!(
+            "verbnet: classes={} verbs={} cues={}",
+            reader.verbnet().classes.len(),
+            reader.verbnet().verbs,
+            report.stats.verbnet_cues
+        );
+        println!(
+            "sources: pattern={} wordnet={} verbnet={}",
+            report.stats.pattern_candidates,
+            report.stats.wordnet_candidates,
+            report.stats.verbnet_candidates
+        );
+        if metrics.recall == metrics.gold
+            && metrics.admission_precision == 1.0
+            && metrics.span_coverage == 1.0
+        {
+            Ok(ExitCode::SUCCESS)
+        } else {
+            Ok(ExitCode::from(1))
         }
-        return Ok(ExitCode::from(reply.outcome().exit_code()));
-    }
-    if options.review_mode {
-        return write_review(text, roster, out, wordnet, verbs_file, decisions, scenes);
-    }
-
-    if options.patterns_mode {
-        return write_patterns(text, verbs_file, out);
-    }
-
-    let wordnet = wordnet.ok_or_else(|| "missing `--wordnet`".to_string())?;
-    let verbnet = verbnet.ok_or_else(|| "missing `--verbnet`".to_string())?;
-    if let Some(seeds) = seeds {
-        return write_cues(seeds, out, wordnet, verbnet);
-    }
-
-    let text = text.ok_or_else(|| "missing `--text`".to_string())?;
-    let gold = gold.ok_or_else(|| "missing `--gold`".to_string())?;
-    let gold = load_gold(Path::new(&gold))?;
-    let wordnet = WordNet::load(Path::new(&wordnet))?;
-    let verbnet = VerbNet::load(Path::new(&verbnet))?;
-    let reader = Reader::new(wordnet, verbnet);
-    let report = reader.read(&text);
-    let metrics = evaluate(&report.candidates, &gold);
-    println!(
-        "hiley reader: pages={} sentences={} gold={} candidates={} recall={}/{} \
-         candidate_matches={} candidate_precision={:.4} admitted_candidates={} \
-         admitted_claims={} admission_precision={:.4} spans={}/{} span_coverage={:.4}",
-        report.stats.pages,
-        report.stats.sentences,
-        metrics.gold,
-        metrics.candidates,
-        metrics.recall,
-        metrics.gold,
-        metrics.candidate_matches,
-        metrics.candidate_precision,
-        metrics.admitted_candidates,
-        metrics.admitted,
-        metrics.admission_precision,
-        metrics.spans,
-        metrics.admitted_candidates,
-        metrics.span_coverage
-    );
-    println!(
-        "wordnet: lemmas={} noun_synsets={} verb_synsets={} cues={}",
-        reader.wordnet().lemma_count,
-        reader.wordnet().noun_synsets,
-        reader.wordnet().verb_synsets,
-        report.stats.wordnet_cues
-    );
-    println!(
-        "verbnet: classes={} verbs={} cues={}",
-        reader.verbnet().classes.len(),
-        reader.verbnet().verbs,
-        report.stats.verbnet_cues
-    );
-    println!(
-        "sources: pattern={} wordnet={} verbnet={}",
-        report.stats.pattern_candidates,
-        report.stats.wordnet_candidates,
-        report.stats.verbnet_candidates
-    );
-    if metrics.recall == metrics.gold
-        && metrics.admission_precision == 1.0
-        && metrics.span_coverage == 1.0
-    {
-        Ok(ExitCode::SUCCESS)
-    } else {
-        Ok(ExitCode::from(1))
+        }
     }
 }
 
