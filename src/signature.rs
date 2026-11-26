@@ -16,6 +16,7 @@ pub enum ReturnKind {
     String,
     Number,
     Bool,
+    Unit,
     Unknown,
 }
 
@@ -25,6 +26,7 @@ impl ReturnKind {
             Self::String => "string",
             Self::Number => "number",
             Self::Bool => "bool",
+            Self::Unit => "unit",
             Self::Unknown => "unknown",
         }
     }
@@ -79,8 +81,11 @@ pub fn from_doc(sentence: &str) -> Result<Signature, SignatureRefusal> {
         let head = &lower[..index];
         let ret = &sentence[index + " returns ".len()..];
         (arity_of(head).unwrap_or(0), ret)
-    } else if let Some(index) = lower.find(" takes ") {
-        let rest = &sentence[index + " takes ".len()..];
+    } else if let Some((index, marker)) = [" takes ", " accepts "]
+        .iter()
+        .find_map(|marker| lower.find(marker).map(|index| (index, *marker)))
+    {
+        let rest = &sentence[index + marker.len()..];
         let split = rest
             .to_lowercase()
             .find(" and returns ")
@@ -144,8 +149,8 @@ pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), Signa
         .nth(1)
         .unwrap_or("")
         .trim();
-    let ret = if ret_text.is_empty() {
-        ReturnKind::Bool // Rust's unit return is not a value; treat as no data
+    let ret = if ret_text.is_empty() || ret_text == "()" {
+        ReturnKind::Unit
     } else {
         kind_of_type(ret_text)
     };
@@ -219,6 +224,9 @@ fn arity_of(phrase: &str) -> Option<usize> {
     if lower.contains("no parameter") || lower.contains("no argument") {
         return Some(0);
     }
+    if lower.contains("self") && !lower.contains(" and ") {
+        return Some(0);
+    }
     for (word, count) in [
         ("two", 2),
         ("three", 3),
@@ -256,6 +264,8 @@ fn kind_of(phrase: &str) -> ReturnKind {
         ReturnKind::Number
     } else if lower.contains("bool") || lower.contains("true") || lower.contains("false") {
         ReturnKind::Bool
+    } else if lower.contains("nothing") || lower.contains("no value") || lower.contains("unit") {
+        ReturnKind::Unit
     } else {
         ReturnKind::Unknown
     }

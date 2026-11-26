@@ -1166,13 +1166,18 @@ side and cites a mismatch.
 
 ```text
 $ cargo test -p rheo-reason --test signature_gold -- --nocapture
-signature-gold: mismatches=2 matches=4 refusals=3 precision=1.0000 recall=1.0000 refusal_rate=0.7500
+signature-gold: mismatches=4 matches=12 refusals=4 precision=1.0000 recall=1.0000 refusal_rate=1.0000
 ```
 
-The first run refused 3/4: “A function that returns a string.” was read as a
-function named `that`, so it produced an arity mismatch instead of a name
-refusal. A stopword is now rejected as a name; the final measurement is
-`mismatches=2 matches=4 refusals=4`, precision = recall = refusal rate = 1.0.
+The set now has 20 cases across `takes`/`accepts`, methods with `&self`, unit
+returns, and the string/number/bool kinds, drawn from the Rust book and real
+repository declarations. Four mismatches, twelve matches, four refusals.
 
-The kind table is declared (`string`, `number`, `bool`); `Result`, `Option`,
-and `Widget` refuse rather than guess. Only Rust declarations are parsed.
+Two structural gaps were fixed: “A function that returns a string.” was read as
+a function named `that` (stopwords are now refused), and a unit return
+(`fn main()`) was classified as bool (`ReturnKind::Unit` now covers
+`returns nothing` / `()`).
+
+The kind table is declared (`string`, `number`, `bool`, `unit`); `Result`,
+`Option`, and `Widget` refuse rather than guess. Only Rust declarations are
+parsed.

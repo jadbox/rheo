@@ -9,3 +9,13 @@ parse-result	refusal		parse	The `parse` function takes a string and returns a Re
 read-line-result	refusal		read_line	The `read_line` function takes a string and returns a Result.	fn read_line(&mut self, buf: &mut String) -> Result<usize> {	rust-book:997	rust-book:997
 unknown-widget	refusal		foo	The `foo` function returns a widget.	fn foo() -> Widget {	fixture:widget	fixture:widget
 no-name	refusal		f	A function that returns a string.	fn f() -> String {	fixture:no-name	fixture:no-name
+add-accepts	match		add	The `add` function accepts two numbers and returns a number.	fn add(a: i32, b: i32) -> i32 {	fixture:add-accepts	fixture:add
+greet	match		greet	The `greet` function takes a name and returns a string.	fn greet(name: &str) -> String {	fixture:greet	fixture:greet
+is-even	match		is_even	The `is_even` function takes a number and returns a bool.	fn is_even(n: u32) -> bool {	fixture:is-even	fixture:is-even
+compact-quote	match		compact_quote	The `compact_quote` function takes a quote and returns a string.	pub fn compact_quote(quote: &str) -> String {	crates/plugin-api/src/lib.rs:164	crates/plugin-api/src/lib.rs:164
+looks-like	match		looks_like_optimization	The `looks_like_optimization` function takes a prompt and returns a bool.	pub fn looks_like_optimization(prompt: &str) -> bool {	crates/plugin-lp/src/optimize.rs:71	crates/plugin-lp/src/optimize.rs:71
+len-method	match		len	The `len` method takes no arguments and returns a number.	pub fn len(&self) -> usize {	src/aliases.rs:121	src/aliases.rs:121
+print-version	match		print_version	The `print_version` function takes no parameters and returns nothing.	fn print_version() {	crates/rheo-cli/src/bin/rheo-llm.rs:897	crates/rheo-cli/src/bin/rheo-llm.rs:897
+main-unit	match		main	The `main` function takes no parameters and returns nothing.	fn main() {	fixture:main	fixture:main
+add-bool	mismatch	return	add	The `add` function takes two numbers and returns a bool.	fn add(a: i32, b: i32) -> i32 {	errata:add-bool	fixture:add
+greet-arity	mismatch	arity	greet	The `greet` function takes two names and returns a string.	fn greet(name: &str) -> String {	errata:greet-arity	fixture:greet
