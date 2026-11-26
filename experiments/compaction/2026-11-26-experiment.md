@@ -1081,7 +1081,7 @@ The local books are consistent. Two web sources disagree on one copular claim:
 
 ```text
 $ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_claims -- --nocapture
-illogicality-claims: positives=6 non-negatives=10 unprovable=3 known_gaps=1
+illogicality-claims: positives=7 non-negatives=12 unprovable=3 known_gaps=0
   precision=1.0000 recall=1.0000 refusal_rate=1.0000
 test result: ok. 1 passed
 ```
@@ -1097,7 +1097,13 @@ must be promoted.
 
 The measurement law is deliberately narrow: same subject, same unit, same
 property, different value. `1082 feet` and `300 metres wide` are not conflicts,
-and `330` twice is a repetition, not a contradiction.
+and `330` twice is a repetition, not a contradiction. Values are exact
+(`rheo_math::Exact`), so `330.0` equals `330`.
+
+The functional-relation law closes the last known gap: a declared functional
+noun in `the <noun> of <entity>` has one value (`Sydney`/`Canberra`), while
+`the friend of Alice` does not. The set is lexical, not derived; the interval
+law is shared.
 
 The positive cites both sentences. The near-miss is the qualified Wikipedia
 sentence (“visible from the lower part of low Earth orbit, but only under very

@@ -514,9 +514,16 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       copular measurements of one subject with the same unit and the same
       property conflict (330 vs 300 metres tall). Different units, different
       properties, and equal values are near-misses. `eiffel-height` is now a
-      positive. Gold: **6 positives, 10 non-contradictions, 3 unprovable, 1
-      known gap** (two values of a definite relation, Sydney/Canberra) →
-      precision = recall = refusal rate = 1.0 on the supported set.
+      positive.
+- [x] **Functional relation:** a declared functional noun (`capital`,
+      `currency`, `population`, `height`, …) in `the <noun> of <entity>` has
+      one value; `Sydney`/`Canberra` now conflict. `the friend of Alice` is not
+      functional and stays consistent.
+- [x] **Exact measurement:** the value is `rheo_math::Exact`, not `f64`;
+      `330.0 metres` and `330 metres` are the same value, while `330`/`300`
+      conflict.
+- [x] Gold: **7 positives, 12 non-contradictions, 3 unprovable, 0 known gaps
+      → precision = recall = refusal rate = 1.0**.
 - [x] **First measured gaps fixed:** a qualifier (`but only`, `only under`,
       `under … conditions`) now refuses the fact; a scope comparison is
       version/edition-only (`HTML 4.01`), so locative adjuncts (`in low-earth

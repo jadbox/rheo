@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::functions;
 use crate::index::Roster;
 use crate::query::reply::{
     ConsistencyKind, Contrast, Evidence, Inconsistency, NumericConflict, Reply, Scope,
@@ -41,7 +42,7 @@ struct Fact {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Measurement {
-    value: f64,
+    value: rheo_math::exact::Exact,
     unit: String,
     /// The word after the unit (`tall`, `wide`), empty when absent.
     property: String,
@@ -616,7 +617,7 @@ fn parse_measurement(object: &str) -> Option<Measurement> {
     if value.is_empty() || !value.chars().any(|ch| ch.is_ascii_digit()) {
         return None;
     }
-    let value: f64 = value.parse().ok()?;
+    let value = rheo_math::exact::parse(&value).ok()?;
     let unit = words.next()?.to_lowercase();
     if !unit.chars().all(char::is_alphabetic) {
         return None;
@@ -752,6 +753,53 @@ fn polarity_pairs(
             }
         }
     }
+    // A definite functional relation has one value: `the capital of
+    // Australia` cannot be both Sydney and Canberra. Complementary/group
+    // states were already emitted above; measurements have their own law.
+    let mut relations: BTreeSet<(String, String, String)> = BTreeSet::new();
+    for left in 0..facts.len() {
+        for right in left + 1..facts.len() {
+            let (first, second) = (&facts[left], &facts[right]);
+            if !first.polarity
+                || !second.polarity
+                || first.subject != second.subject
+                || first.state == second.state
+                || !functions::functional_subject(&first.subject)
+                || !overlap(first.year, second.year)
+                || (first.measurement.is_some() && second.measurement.is_some())
+            {
+                continue;
+            }
+            let already = wordnet.states().complementary(&first.state, &second.state)
+                || wordnet.states().same_group(&first.state, &second.state)
+                || groups
+                    .iter()
+                    .any(|group| group.contains(&first.state, &second.state));
+            if already {
+                continue;
+            }
+            let key = if first.state <= second.state {
+                (
+                    first.subject.clone(),
+                    first.state.clone(),
+                    second.state.clone(),
+                )
+            } else {
+                (
+                    first.subject.clone(),
+                    second.state.clone(),
+                    first.state.clone(),
+                )
+            };
+            if relations.insert(key) {
+                pairs.push(Inconsistency {
+                    positive: evidence(first.page, &first.sentence),
+                    negative: evidence(second.page, &second.sentence),
+                });
+            }
+        }
+    }
+
     // Two positive measurements of one subject, in the same unit and of the
     // same property, cannot hold different values.
     let mut measured: BTreeSet<(String, String, String, String, String)> = BTreeSet::new();
@@ -767,12 +815,17 @@ fn polarity_pairs(
             if a.unit != b.unit || a.property != b.property || a.value == b.value {
                 continue;
             }
+            let (low, high) = if a.value <= b.value {
+                (&a.value, &b.value)
+            } else {
+                (&b.value, &a.value)
+            };
             let pair = (
                 first.subject.clone(),
                 a.unit.clone(),
                 a.property.clone(),
-                format!("{}", a.value.min(b.value)),
-                format!("{}", a.value.max(b.value)),
+                rheo_math::exact::format_exact(low),
+                rheo_math::exact::format_exact(high),
             );
             if measured.insert(pair) {
                 pairs.push(Inconsistency {
