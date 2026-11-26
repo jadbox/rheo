@@ -75,6 +75,8 @@ def last_statement_is_return(body: list[shape.Token]) -> bool:
             depth += 1
         elif token == ("punct", "}"):
             depth -= 1
+            if depth == 0 and index != last:
+                start = index + 1
         elif token == ("punct", ";") and depth == 0 and index != last:
             start = index + 1
     statement = body[start:last]
