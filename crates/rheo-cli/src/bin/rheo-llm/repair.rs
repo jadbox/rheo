@@ -550,4 +550,73 @@ mod tests {
         let text = "warning: something\n{\"reason\":\"compiler-message\",\"message\":{\"level\":\"warning\"}}\nnot json";
         assert!(parse_diagnostics(text).is_empty());
     }
+
+    fn temp_root(label: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-repair-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        root
+    }
+
+    #[test]
+    fn cargo_check_observes_an_error_and_its_diagnostics() {
+        let root = temp_root("cargo-check");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"rheo-check-probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() { let x: u32 = \"x\"; }\n",
+        )
+        .unwrap();
+        let check = cargo_check(&root, SandboxPolicy::None).expect("cargo check");
+        assert!(!check.ok, "{check:?}");
+        assert!(!check.diagnostics.is_empty(), "{check:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_machine_applicable_suggestion_becomes_one_edit() {
+        let root = temp_root("repair-edit");
+        std::fs::write(root.join("src/main.rs"), "let x = 1;\n").unwrap();
+        let file = PathBuf::from("src/main.rs");
+        let check = CheckResult {
+            label: "cargo check".to_string(),
+            ok: false,
+            diagnostics: vec![Diagnostic {
+                message: "mismatched types".to_string(),
+                code: Some("E0308".to_string()),
+                file: Some(file.clone()),
+                line: Some(1),
+                column: Some(9),
+                byte_start: Some(8),
+                byte_end: Some(9),
+                suggestions: vec![Suggestion {
+                    file,
+                    byte_start: 8,
+                    byte_end: 9,
+                    replacement: "2".to_string(),
+                    applicability: Some("MachineApplicable".to_string()),
+                    level: "error".to_string(),
+                }],
+            }],
+        };
+        let step = repair(&root, &check).expect("repair").expect("one edit");
+        assert_eq!(step.title, "fix 1 compiler error");
+        assert_eq!(
+            step.basis.as_ref().map(|basis| basis.0.as_str()),
+            Some("rustc")
+        );
+        assert_eq!(step.files.len(), 1);
+        assert_eq!(step.files[0].edits[0].new_text, "2");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -736,3 +736,35 @@ constructors — but the token text is case-sensitive, so the blacklist never
 matched the capitalized forms; it only hid real functions named `ok`, `err`,
 `some`, or `vec`. The blacklist is removed. Macros are still skipped by the
 `!` rule. Regression: `a_function_named_ok_is_not_skipped_as_a_constructor`.
+
+### 28. Widening the declared surface: rheo-cli
+
+`rheo-cli` had two untested public functions in the repair bridge:
+
+| function | behaviour asserted |
+|---|---|
+| `cargo_check` | a temp crate with `let x: u32 = "x"` returns `ok = false` with at least one diagnostic |
+| `repair` | a `MachineApplicable` suggestion becomes one `EditStep` titled `fix 1 compiler error`, basis `rustc`, replacement text preserved |
+
+`cargo_check` runs the real `cargo check --message-format=json` through
+`SandboxPolicy::None`; the test takes about four seconds. `repair` is fed a
+synthetic `CheckResult`, so the edit builder is tested without depending on the
+rustc version's suggestion shape.
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-api, crates/plugin-bash,
+      crates/plugin-lp, crates/rheo-build, crates/rheo-cli, crates/rheo-library,
+      crates/rheo-math, crates/rheo-repair, and crates/rheo-serve are reachable
+      from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **199 → 197**.
+
+Next: `plugin-lsp` (17). Fourteen are pure (JSON accessors, compact
+labels/JSON, `TestedReport` projections, `kind_name`, `ApiSummary::summary`);
+three (`Session::diagnostics`, `Session::resolve`, `open_with_buffer`) need a
+live rust-analyzer session and belong in the gated live suite.

@@ -330,7 +330,9 @@ namespace.
       `split_clauses`, `edit_plan`, `PlanFailure::message`, the six `Json`
       constructors, `SandboxPolicy::label`, `compact_quote`, `Source::name`,
       `Source::text`, `StepOutcome::ok`, and `Diagnostic::summary`
-      (`214 → 199`). The scanner still refuses a multi-byte fallback slice
+      (`214 → 199`). `rheo-cli` added tests for `cargo_check` (a real temp
+      crate with a type error) and `repair` (a machine-applicable suggestion
+      becomes one edit) (`199 → 197`). The scanner still refuses a multi-byte fallback slice
       instead of panicking, and a cross-file call with two definitions is
       refused as ambiguous: the `is_text_path` test must live in `entry.rs`,
       the defining file.
