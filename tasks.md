@@ -487,6 +487,24 @@ order, each with a falsifier and a stop condition.
       skipped. Sound and near-silent; no false positive on real prose. The
       check is for plans, budgets, and schedules, not philosophy or physics.
 
+## 13. Policy bridge
+
+`docs/brainstorming/2026-11-25-policy-bridge.md`. A document states an
+obligation; code facts decide it; the answer cites both.
+
+- [x] First instance, from `AGENTS.md:134` ("add it to `default-members` too"):
+      `scripts/policy-check.py` maps the sentence to `members ⊆
+      default-members`, extracts the manifest, and cites both. It found a real
+      violation: `rheo-riddle` and `rheo-repair` were members but not default
+      members. Both are added; the check passes 15/15. Falsifier: a manifest
+      missing one default member is flagged.
+- [ ] Predicates: `public`, `tested`, `documented`, `bounded`, each with a
+      code-fact extractor over the LSP symbols.
+- [ ] Claim grammar: obligation / universal / definition, each with a span and a
+      refusal path; report mapped and refused counts.
+- [ ] Product path: a CLI command with `--json`, run on an external document,
+      reporting the refusal rate.
+
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
