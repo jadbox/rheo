@@ -21,4 +21,5 @@ rheo-build = { path = "../rheo-build" }
 rheo-host = { path = "../rheo-host" }
 rheo-library = { path = "../rheo-library" }
 rheo-reason = { path = "../.." }
+rheo-simplify = { path = "../rheo-simplify" }
 serde_json = "1"

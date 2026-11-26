@@ -806,6 +806,19 @@ impl Server {
         documents: &[Document],
     ) -> Result<Intent, String> {
         if let Some(content) = last_tool_content(messages) {
+            if last_tool_call_name(messages)
+                .as_deref()
+                .is_some_and(is_ask_user_tool_name)
+                && let Some(user_prompt) = last_user_content(messages)
+                && let Some(outcome) = self.simplify_for_chat(
+                    &user_prompt,
+                    system_program(messages).as_deref(),
+                    documents,
+                )
+            {
+                let outcome = outcome?;
+                return Ok(Intent::Observed(apply_save_choice(outcome, &content)?));
+            }
             return Ok(Intent::Observed(content));
         }
         let user = last_user_content(messages).unwrap_or_default();
@@ -895,6 +908,24 @@ impl Server {
             return Ok(Intent::Final(
                 rheo_host::improve::improve(&sentence).to_string(),
             ));
+        }
+        if let Some(outcome) = self.simplify_for_chat(&user, system_program.as_deref(), documents) {
+            let outcome = outcome?;
+            if let Some(saved_text) = outcome.try_explicit_save(&user)? {
+                return Ok(Intent::Observed(saved_text));
+            }
+            if let Some(orig_path) = outcome.orig_path.as_ref()
+                && allow_tools
+                && outcome.sound
+                && !outcome.compacted.is_empty()
+                && let Some(ask_tool) = ask_user_tool(tools)
+            {
+                return Ok(Intent::ToolCall {
+                    name: ask_tool.to_string(),
+                    arguments: ask_user_save_arguments(orig_path),
+                });
+            }
+            return Ok(Intent::Observed(outcome.format_with_save_options()));
         }
         // A layout region is a document view, not the prose reader: it works
         // for an attached PDF even without `--reader`.
@@ -2465,6 +2496,353 @@ fn is_document_name(value: &str) -> bool {
     )
 }
 
+struct SimplifyOutcome {
+    text: String,
+    compacted: String,
+    orig_path: Option<PathBuf>,
+    sound: bool,
+}
+
+impl SimplifyOutcome {
+    fn try_explicit_save(&self, prompt: &str) -> Result<Option<String>, String> {
+        let Some(orig_path) = self.orig_path.as_ref() else {
+            return Ok(None);
+        };
+        if !self.sound || self.compacted.is_empty() {
+            return Ok(None);
+        }
+        let tokens: Vec<String> = prompt.split_whitespace().map(str::to_string).collect();
+        let low = prompt.to_lowercase();
+        let mut synthetic = Vec::new();
+        if tokens.iter().any(|t| t == "--overwrite") || low.contains("overwrite") {
+            synthetic.push("--overwrite".to_string());
+        } else if tokens.iter().any(|t| t == "--save-condensed")
+            || low.contains("save as new file")
+            || low.contains("save condensed")
+        {
+            synthetic.push("--save-condensed".to_string());
+        } else if let Some(pair) = tokens.windows(2).find(|w| w[0] == "--out") {
+            synthetic.push("--out".to_string());
+            synthetic.push(pair[1].clone());
+        } else {
+            return Ok(None);
+        }
+        let (saved, _) =
+            rheo_simplify::offer_or_save_condensed(orig_path, &self.compacted, &synthetic, false)?;
+        let mut out = self.text.clone();
+        if let Some(path) = saved {
+            out.push_str(&format!("\nsaved: {path}\n"));
+        }
+        Ok(Some(out))
+    }
+
+    fn format_with_save_options(&self) -> String {
+        let mut out = self.text.clone();
+        if let Some(orig_path) = self.orig_path.as_ref()
+            && self.sound
+            && !self.compacted.is_empty()
+        {
+            let condensed = rheo_simplify::condensed_output_path(orig_path);
+            out.push_str(&format!(
+                "\nsave options: overwrite {} | save as {} (re-run with --overwrite, --save-condensed, or --out <file>)\n",
+                orig_path.display(),
+                condensed.display()
+            ));
+        }
+        out
+    }
+}
+
+fn is_ask_user_tool_name(name: &str) -> bool {
+    let low = name.to_lowercase();
+    low == "ask_user_question"
+        || low.ends_with("_ask_user_question")
+        || low == "ask_user"
+        || low.ends_with("_ask_user")
+}
+
+fn ask_user_tool(tools: &[String]) -> Option<&str> {
+    tools
+        .iter()
+        .map(String::as_str)
+        .find(|name| is_ask_user_tool_name(name))
+}
+
+fn last_tool_call_name(messages: &[Value]) -> Option<String> {
+    messages
+        .iter()
+        .rev()
+        .find(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
+        .and_then(|message| message.get("tool_calls"))
+        .and_then(Value::as_array)
+        .and_then(|calls| calls.first())
+        .and_then(|call| call.get("function"))
+        .and_then(|func| func.get("name"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn ask_user_save_arguments(orig_path: &Path) -> Value {
+    let condensed = rheo_simplify::condensed_output_path(orig_path);
+    let condensed_name = condensed
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("condensed");
+    let orig_name = orig_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("original");
+    json!({
+        "questions": [{
+            "header": "Save condensed output",
+            "question": format!("How would you like to save the condensed output for `{}`?", orig_path.display()),
+            "options": [
+                {
+                    "label": format!("Save as {condensed_name}"),
+                    "description": format!("Write to {} without overwriting the original", condensed.display())
+                },
+                {
+                    "label": format!("Overwrite {orig_name}"),
+                    "description": format!("Replace {} in place", orig_path.display())
+                },
+                {
+                    "label": "Do not save",
+                    "description": "Return the condensed output in chat only"
+                }
+            ]
+        }]
+    })
+}
+
+fn apply_save_choice(outcome: SimplifyOutcome, choice: &str) -> Result<String, String> {
+    let Some(orig_path) = outcome.orig_path.as_ref() else {
+        return Ok(outcome.text);
+    };
+    let low = choice.to_lowercase();
+    let flag = if low.contains("overwrite") {
+        Some("--overwrite")
+    } else if low.contains("save as") || low.contains("condensed") || low.contains("new file") {
+        Some("--save-condensed")
+    } else {
+        None
+    };
+    let mut out = outcome.text;
+    if let Some(flag) = flag
+        && outcome.sound
+        && !outcome.compacted.is_empty()
+    {
+        let (saved, _) = rheo_simplify::offer_or_save_condensed(
+            orig_path,
+            &outcome.compacted,
+            &[flag.to_string()],
+            false,
+        )?;
+        if let Some(path) = saved {
+            out.push_str(&format!("\nsaved: {path}\n"));
+        }
+    } else {
+        out.push_str("\nnot saved (view only)\n");
+    }
+    Ok(out)
+}
+
+impl Server {
+    fn simplify_for_chat(
+        &self,
+        prompt: &str,
+        system_program: Option<&str>,
+        documents: &[Document],
+    ) -> Option<Result<SimplifyOutcome, String>> {
+        let intent = rheo_simplify::classify_intent(prompt);
+        if !matches!(
+            intent,
+            rheo_simplify::AskIntent::Compact | rheo_simplify::AskIntent::AuditLogic
+        ) {
+            return None;
+        }
+        let tokens: Vec<String> = prompt
+            .split_whitespace()
+            .map(|t| t.trim_matches(|c: char| matches!(c, ',' | ';' | '"' | '\'' | '`')))
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .collect();
+
+        // 1. Look for a `.rhl` or prose file token in the prompt (workspace-relative or absolute).
+        let mut rhl_path: Option<PathBuf> = None;
+        let mut prose_path: Option<PathBuf> = None;
+        for tok in &tokens {
+            if tok.starts_with('-') {
+                continue;
+            }
+            let candidate = Path::new(tok);
+            let resolved = if candidate.is_absolute() || candidate.exists() {
+                candidate.to_path_buf()
+            } else {
+                self.host.root().join(candidate)
+            };
+            if !resolved.is_file() {
+                continue;
+            }
+            let ext = resolved
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if ext == "rhl" {
+                rhl_path = Some(resolved);
+                break;
+            } else if matches!(ext.as_str(), "txt" | "md" | "pdf") {
+                prose_path = Some(resolved);
+                break;
+            }
+        }
+
+        // 2. `.rhl` file or inline `system_program`.
+        if let Some(path) = rhl_path {
+            return Some(simplify_rhl_file(Some(path), None, prompt));
+        }
+        if let Some(program) = system_program {
+            return Some(simplify_rhl_file(None, Some(program.to_string()), prompt));
+        }
+
+        // 3. Prose file or uploaded document.
+        let doc_target = if let Some(path) = prose_path {
+            Some((path, true))
+        } else if !documents.is_empty() {
+            match self.upload_paths(documents) {
+                Ok(mut paths) => paths.pop().map(|p| (p, false)),
+                Err(e) => return Some(Err(e)),
+            }
+        } else {
+            None
+        };
+        if let Some((path, is_workspace_file)) = doc_target {
+            return Some(self.compact_prose_for_chat(&path, is_workspace_file, &tokens));
+        }
+        None
+    }
+
+    fn compact_prose_for_chat(
+        &self,
+        path: &Path,
+        is_workspace_file: bool,
+        tokens: &[String],
+    ) -> Result<SimplifyOutcome, String> {
+        let reader = reader_binary().ok_or_else(|| {
+            "cannot find `rheo-read`; build the workspace or set RHEO_READ_BIN".to_string()
+        })?;
+        let (wordnet, _) =
+            find_lexicons().ok_or_else(|| "no WordNet found; set RHEO_LEXICONS".to_string())?;
+        let _guard = self
+            .reader_lock
+            .lock()
+            .map_err(|_| "reader lock poisoned".to_string())?;
+        let build_cmd = |json: bool| {
+            let mut cmd = Command::new(&reader);
+            cmd.arg("--compact")
+                .arg("--text")
+                .arg(path)
+                .arg("--wordnet")
+                .arg(&wordnet);
+            for flag in ["--chapter", "--pages", "--roster"] {
+                if let Some(pair) = tokens.windows(2).find(|w| w[0] == flag) {
+                    cmd.arg(flag).arg(&pair[1]);
+                }
+            }
+            if json {
+                cmd.arg("--json");
+            }
+            cmd
+        };
+        let json_out = build_cmd(true)
+            .output()
+            .map_err(|e| format!("rheo-read: {e}"))?;
+        let text_out = build_cmd(false)
+            .output()
+            .map_err(|e| format!("rheo-read: {e}"))?;
+        drop(_guard);
+        let json_str = String::from_utf8_lossy(&json_out.stdout);
+        let parsed: Value = serde_json::from_str(&json_str)
+            .map_err(|e| format!("invalid rheo-read --compact json: {e}"))?;
+        let sound = parsed
+            .get("invariance")
+            .and_then(|v| v.get("sound"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let compacted = parsed
+            .get("compacted_text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let text = String::from_utf8_lossy(&text_out.stdout).into_owned();
+        Ok(SimplifyOutcome {
+            text,
+            compacted,
+            orig_path: is_workspace_file.then(|| path.to_path_buf()),
+            sound,
+        })
+    }
+}
+
+fn simplify_rhl_file(
+    path: Option<PathBuf>,
+    inline: Option<String>,
+    prompt: &str,
+) -> Result<SimplifyOutcome, String> {
+    let source = match (&path, inline) {
+        (Some(p), _) => fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?,
+        (None, Some(s)) => s,
+        (None, None) => return Err("no .rhl source".to_string()),
+    };
+    if let Some(pair) = prompt
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|w| w[0] == "-p")
+        && parse_atom(pair[1]).is_ok()
+    {
+        let min = rheo_reason::simplify::minimal_for_query(&source, pair[1])?;
+        let mut text = format!(
+            "query: {}\nsupports: {} -> {}, kept_rules: {}/{}, check: {}, irreducible: {}\n",
+            min.query,
+            min.supports_before,
+            min.supports_after,
+            min.kept_rules,
+            min.total_rules,
+            min.verified,
+            min.irreducible
+        );
+        let core = min.core_program.trim();
+        if !core.is_empty() {
+            text.push_str("\n--- minimal .rhl ---\n");
+            text.push_str(core);
+            text.push('\n');
+        }
+        return Ok(SimplifyOutcome {
+            text,
+            compacted: min.core_program,
+            orig_path: path,
+            sound: min.verified,
+        });
+    }
+    let report = rheo_reason::simplify::simplify_program(&source)?;
+    let compacted = report.render_compacted()?;
+    let mut text = report.format_text();
+    text.push('\n');
+    let trimmed = compacted.trim();
+    if !trimmed.is_empty() {
+        text.push_str("\n--- condensed .rhl ---\n");
+        text.push_str(trimmed);
+        text.push('\n');
+    }
+    Ok(SimplifyOutcome {
+        text,
+        compacted,
+        orig_path: path,
+        sound: true,
+    })
+}
+
 fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     let mut output = Vec::with_capacity(input.len() * 3 / 4);
     let mut buffer = 0u32;
@@ -2541,5 +2919,105 @@ mod tests {
         );
         let structured = Completion::text(r#"{"status":"ok"}"#.to_string()).into_json();
         assert_eq!(structured.content.as_deref(), Some(r#"{"status":"ok"}"#));
+    }
+
+    #[test]
+    fn simplify_prompt_in_chat_returns_full_text_and_ask_user_save_flow() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-simplify-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let rhl = dir.join("logic.rhl");
+        fs::write(
+            &rhl,
+            "sort item.\n\
+             pred p(item).\n\
+             pred q(item).\n\
+             fact @src(\"f1\") p(a).\n\
+             rule @src(\"r1\") q(?x) :- p(?x).\n\
+             rule @src(\"r2\") q(?y) :- p(?y).\n",
+        )
+        .unwrap();
+
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            counter: AtomicU64::new(1),
+        };
+        let call_chat = |payload: &Value| -> Value {
+            let req = Request {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                body: serde_json::to_vec(payload).unwrap(),
+            };
+            let Reply::Json(200, reply) = service.chat(&req) else {
+                panic!("expected 200 json");
+            };
+            reply
+        };
+
+        // 1. Without ask_user_question tool: returns full compacted .rhl + save options.
+        let body = json!({
+            "model": "rheo",
+            "messages": [{"role": "user", "content": format!("simplify {}", rhl.display())}]
+        });
+        let reply = call_chat(&body);
+        let text = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(text.contains("--- condensed .rhl ---"), "{text}");
+        assert!(text.contains("rule @src(\"r1\")"), "{text}");
+        assert!(text.contains("save options:"), "{text}");
+
+        // 2. With ask_user_question declared: pauses with tool_call, then resumes to save.
+        let tools = json!([{
+            "type": "function",
+            "function": {
+                "name": "ask_user_question",
+                "description": "Ask user",
+                "parameters": {"type": "object"}
+            }
+        }]);
+        let body2 = json!({
+            "model": "rheo",
+            "tools": tools,
+            "messages": [{"role": "user", "content": format!("simplify {}", rhl.display())}]
+        });
+        let call_reply = call_chat(&body2);
+        let tool_call = &call_reply["choices"][0]["message"]["tool_calls"][0];
+        assert_eq!(tool_call["function"]["name"], "ask_user_question");
+        let call_id = tool_call["id"].as_str().unwrap().to_string();
+
+        let resumed = json!({
+            "model": "rheo",
+            "tools": tools,
+            "messages": [
+                {"role": "user", "content": format!("simplify {}", rhl.display())},
+                call_reply["choices"][0]["message"].clone(),
+                {"role": "tool", "tool_call_id": call_id, "content": "Save as logic.condensed.rhl"}
+            ]
+        });
+        let final_reply = call_chat(&resumed);
+        let final_text = final_reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("final content");
+        assert!(
+            final_text.contains("--- condensed .rhl ---"),
+            "{final_text}"
+        );
+        assert!(final_text.contains("saved:"), "{final_text}");
+        let condensed = dir.join("logic.condensed.rhl");
+        assert!(condensed.is_file(), "condensed file should be written");
+        let saved_body = fs::read_to_string(&condensed).unwrap();
+        assert!(saved_body.contains("r1"), "{saved_body}");
+        assert!(!saved_body.contains("r2"), "{saved_body}");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
