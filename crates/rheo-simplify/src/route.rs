@@ -21,6 +21,33 @@ pub trait ProseRunner {
     ) -> Result<(u8, String, String), String>;
 }
 
+/// Host-supplied in-place editor. The host owns the undo snapshot; the router
+/// only asks for the write. A host without undo support refuses.
+pub trait EditApplier {
+    /// Apply machine-applicable edits in place and return the files written.
+    fn apply_in_place(
+        &self,
+        root: &Path,
+        edits: &[plugin_lsp::CodeEdit],
+    ) -> Result<Vec<PathBuf>, String>;
+}
+
+/// The default applier: in-place writes are refused, copies still work.
+pub struct NoEditApplier;
+
+impl EditApplier for NoEditApplier {
+    fn apply_in_place(
+        &self,
+        _root: &Path,
+        _edits: &[plugin_lsp::CodeEdit],
+    ) -> Result<Vec<PathBuf>, String> {
+        Err(
+            "in-place apply requires a host undo snapshot; save a copy with \"and save\""
+                .to_string(),
+        )
+    }
+}
+
 /// Request payload passed from `rheo-cli` into `rheo_simplify::execute`.
 pub struct SimplifyRequest<'a> {
     pub target: TargetKind,
@@ -55,12 +82,14 @@ fn finish_code_report(
     kind_label: &str,
     req: &SimplifyRequest<'_>,
     status: &str,
+    edit_applier: &dyn EditApplier,
 ) -> Result<(), String> {
     let edits = plugin_lsp::proposed_edits(report);
-    let apply =
-        crate::intent::wants_apply(req.prompt) || req.rest.iter().any(|arg| arg == "--apply");
     let overwrite = crate::intent::wants_overwrite(req.prompt)
         || req.rest.iter().any(|arg| arg == "--overwrite");
+    let apply = overwrite
+        || crate::intent::wants_apply(req.prompt)
+        || req.rest.iter().any(|arg| arg == "--apply");
 
     if req.json {
         let mut extra: Vec<(&str, Value)> = Vec::new();
@@ -70,29 +99,24 @@ fn finish_code_report(
                 extra.push(("preview", Value::String(preview)));
             }
             if apply {
-                if overwrite {
-                    extra.push((
-                        "apply_error",
-                        Value::String(
-                            "in-place apply requires `rheo undo`; save a copy with \"and save\""
-                                .to_string(),
-                        ),
-                    ));
+                let applied = if overwrite {
+                    edit_applier.apply_in_place(&report.root, &edits)
                 } else {
-                    match plugin_lsp::apply_edits_to_copy(&edits) {
-                        Ok(paths) => {
-                            extra.push((
-                                "saved",
-                                Value::Array(
-                                    paths
-                                        .iter()
-                                        .map(|path| Value::String(path.display().to_string()))
-                                        .collect(),
-                                ),
-                            ));
-                        }
-                        Err(error) => extra.push(("apply_error", Value::String(error))),
+                    plugin_lsp::apply_edits_to_copy(&edits)
+                };
+                match applied {
+                    Ok(paths) => {
+                        extra.push((
+                            "saved",
+                            Value::Array(
+                                paths
+                                    .iter()
+                                    .map(|path| Value::String(path.display().to_string()))
+                                    .collect(),
+                            ),
+                        ));
                     }
+                    Err(error) => extra.push(("apply_error", Value::String(error))),
                 }
             }
         }
@@ -109,13 +133,17 @@ fn finish_code_report(
     println!("{}", plugin_lsp::preview_edits(&edits)?);
 
     if apply {
-        if overwrite {
-            return Err(
-                "in-place apply requires `rheo undo`; save a copy with \"and save\"".to_string(),
+        let applied = if overwrite {
+            edit_applier.apply_in_place(&report.root, &edits)?
+        } else {
+            plugin_lsp::apply_edits_to_copy(&edits)?
+        };
+        for path in applied {
+            println!(
+                "{}: {}",
+                if overwrite { "applied" } else { "saved copy" },
+                path.display()
             );
-        }
-        for path in plugin_lsp::apply_edits_to_copy(&edits)? {
-            println!("saved copy: {}", path.display());
         }
         return Ok(());
     }
@@ -231,6 +259,7 @@ fn refuse_code_query(
 pub fn execute(
     req: &SimplifyRequest<'_>,
     prose_runner: &dyn ProseRunner,
+    edit_applier: &dyn EditApplier,
 ) -> Result<Option<ExitCode>, String> {
     match &req.target {
         TargetKind::CodeWorkspace(root) => {
@@ -251,7 +280,7 @@ pub fn execute(
             } else {
                 "compile_error"
             };
-            finish_code_report(&report, kind_label, req, status)?;
+            finish_code_report(&report, kind_label, req, status, edit_applier)?;
             let exit = if report.compile_errors.is_empty() {
                 ExitCode::SUCCESS
             } else {
@@ -271,7 +300,7 @@ pub fn execute(
                 )));
             }
             let report = plugin_lsp::compact::compact_file(file)?;
-            finish_code_report(&report, kind_label, req, "ok")?;
+            finish_code_report(&report, kind_label, req, "ok", edit_applier)?;
             Ok(Some(ExitCode::SUCCESS))
         }
         TargetKind::RhlProgram(file) => {

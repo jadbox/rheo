@@ -214,11 +214,14 @@ Promote the read-only code report to an opt-in edit loop.
 - [x] Save a copy: `compact dead code and save` (or `--apply`) writes
       `<stem>.condensed.rs`; the original is byte-identical. `--json` reports
       `proposed_edits`, `preview`, and `saved`.
-- [ ] In-place apply is refused until a `rheo undo` snapshot can be shared with
-      the router; the safe default is a copy.
-- Acceptance: a scratch crate with one unused import is previewed, then a copy
-  without the import is written; `code_apply.rs` proves the original is
-  unchanged and the JSON names the edit.
+- [x] In-place apply through the `rheo_simplify::EditApplier` trait: the CLI
+      captures an `undo::Backup` before writing, calls
+      `plugin_lsp::apply_edits_in_place`, and `finish`es the manifest. On a
+      write error it restores. `compact dead code and overwrite` (or
+      `--overwrite`) applies; `rheo undo --root <crate>` restores the original
+      bytes.
+- Acceptance met: `code_apply.rs` proves preview, copy, overwrite, and undo
+  round-trip. The original is byte-identical after `undo`.
 - Falsifier: a cross-crate `pub` item classified `reachable` is never removed;
   a `literals-only` trait impl is never parameterized.
 

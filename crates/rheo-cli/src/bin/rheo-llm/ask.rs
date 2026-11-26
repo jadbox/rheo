@@ -1155,6 +1155,37 @@ pub(crate) fn prompt_has_compaction_target(prompt: &str) -> bool {
             || rheo_simplify::target_in_question(prompt).is_some())
 }
 
+struct CliEditApplier;
+
+impl rheo_simplify::EditApplier for CliEditApplier {
+    fn apply_in_place(
+        &self,
+        root: &std::path::Path,
+        edits: &[plugin_lsp::CodeEdit],
+    ) -> Result<Vec<std::path::PathBuf>, String> {
+        let mut paths: Vec<std::path::PathBuf> =
+            edits.iter().map(|edit| edit.file.clone()).collect();
+        paths.sort();
+        paths.dedup();
+        if paths.is_empty() {
+            return Err("no edits to apply".to_string());
+        }
+        let session = crate::undo::session_id(None);
+        let plan = crate::undo::plan_id();
+        let mut backup = crate::undo::Backup::capture(root, &session, &plan, &paths, false)?;
+        match plugin_lsp::apply_edits_in_place(edits) {
+            Ok(written) => {
+                backup.finish(root)?;
+                Ok(written)
+            }
+            Err(error) => {
+                let _ = backup.restore(root);
+                Err(error)
+            }
+        }
+    }
+}
+
 struct CliProseRunner;
 
 impl rheo_simplify::ProseRunner for CliProseRunner {
@@ -1249,7 +1280,7 @@ fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
         json: common.json,
         prose_doc_path,
     };
-    rheo_simplify::execute(&req, &CliProseRunner)
+    rheo_simplify::execute(&req, &CliProseRunner, &CliEditApplier)
 }
 
 /// A project prompt with a repair keyword is a repair request, not a document
@@ -4412,6 +4443,7 @@ Compaction (one law across logic, code, and prose):
   rheo-llm ask doc.md --chapter 15 "compact this"  prose, chapter-scoped
   rheo-llm ask --root crates/foo "compact dead code"  Rust workspace audit
   rheo-llm ask --root crates/foo "compact dead code and save"  preview + save a copy
+  rheo-llm ask --root crates/foo "compact dead code and overwrite"  apply + rheo undo
   rheo-llm ask src/lib.rs "what complexity can be reduced?"  one source file
   rheo-llm ask rules.rhl "simplify"                rule partition + condensed core
   rheo-llm simplify rules.rhl [-p "<atom>"] [--json]

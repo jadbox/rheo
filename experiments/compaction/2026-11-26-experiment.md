@@ -127,8 +127,20 @@ saved copy: /tmp/scratch/src/lib.condensed.rs
 ```
 
 The original stays byte-identical; the copy is `<stem>.condensed.rs`. A TTY is
-asked `[c]opy / [n]o`; a pipe gets the options. In-place apply is refused until
-the router can take a `rheo undo` snapshot.
+asked `[c]opy / [n]o`; a pipe gets the options.
+
+In-place apply is now reversible:
+
+```bash
+rheo ask --root /tmp/scratch "compact dead code and overwrite"
+# applied: /tmp/scratch/src/lib.rs
+rheo undo --root /tmp/scratch
+# restored
+```
+
+The CLI captures an `undo::Backup` before writing, applies
+`plugin_lsp::apply_edits_in_place`, and finishes the manifest. `cargo test`
+stays green and the original is restored byte-for-byte.
 
 ### 9. One prose audit
 

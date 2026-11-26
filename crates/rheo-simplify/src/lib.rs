@@ -12,5 +12,5 @@ pub use intent::{
     target_in_question, wants_apply, wants_overwrite, wants_page_numbers,
 };
 pub use plugin::SimplifyPlugin;
-pub use route::{ProseRunner, SimplifyRequest, execute};
+pub use route::{EditApplier, NoEditApplier, ProseRunner, SimplifyRequest, execute};
 pub use save::{condensed_output_path, offer_or_save_condensed};

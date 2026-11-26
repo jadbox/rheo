@@ -77,6 +77,48 @@ fn code_compaction_previews_then_saves_a_copy() {
 }
 
 #[test]
+fn code_compaction_overwrite_is_reversible_with_undo() {
+    if Command::new("cargo").arg("--version").output().is_err() {
+        eprintln!("skip: cargo not found");
+        return;
+    }
+    let dir = temp_crate("overwrite");
+    let original = dir.join("src/lib.rs");
+    let before = fs::read_to_string(&original).unwrap();
+
+    let applied = Command::new(bin())
+        .args([
+            "ask",
+            "--root",
+            dir.to_str().unwrap(),
+            "compact dead code and overwrite",
+        ])
+        .output()
+        .expect("overwrite");
+    let stdout = String::from_utf8_lossy(&applied.stdout);
+    assert!(applied.status.success(), "{stdout}");
+    assert!(stdout.contains("applied:"), "{stdout}");
+    let after = fs::read_to_string(&original).unwrap();
+    assert!(!after.contains("use std::collections::HashMap;"), "{after}");
+
+    let undo = Command::new(bin())
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().unwrap(),
+            "--session",
+            "default",
+        ])
+        .output()
+        .expect("undo");
+    let undo_out = String::from_utf8_lossy(&undo.stdout);
+    assert!(undo.status.success(), "{undo_out}");
+    assert_eq!(fs::read_to_string(&original).unwrap(), before);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn code_compaction_json_reports_the_proposed_edits() {
     if Command::new("cargo").arg("--version").output().is_err() {
         eprintln!("skip: cargo not found");
