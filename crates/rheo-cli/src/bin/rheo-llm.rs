@@ -888,6 +888,22 @@ fn render_audit(audit: &plugin_lp::prose::Audit, json: bool) -> (String, u8) {
         .findings
         .iter()
         .map(|finding| match finding {
+            Finding::DimensionError {
+                section,
+                sentence,
+                left_unit,
+                left_dimension,
+                right_unit,
+                right_dimension,
+            } => Json::object(vec![
+                ("kind", Json::string("dimension_error")),
+                ("section", Json::string(section)),
+                ("sentence", Json::string(sentence)),
+                ("left_unit", Json::string(left_unit)),
+                ("left_dimension", Json::string(format!("{left_dimension:?}"))),
+                ("right_unit", Json::string(right_unit)),
+                ("right_dimension", Json::string(format!("{right_dimension:?}"))),
+            ]),
             Finding::Overrun(overrun) => Json::object(vec![
                 ("kind", Json::string("overrun")),
                 ("unit", Json::string(&overrun.unit)),

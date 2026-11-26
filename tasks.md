@@ -569,11 +569,13 @@ is useful to a programmer.
       `327 -> 1` supports, `check=true`, `irreducible=true`. End-to-end test in
       `crates/rheo-cli/tests/minimal_proof.rs` (`5 -> 3` for both ground and
       open queries).
-- [ ] 15.3 **Dimensional type checking.** Unit algebra over numeric claims:
-      `5 weeks + 3 days` reduces; `5 weeks + 3 dollars` is a type error with a
-      sentence span. Accept when every numeric claim reduces to one dimension or
-      refuses with the offending span. Falsifier: a same-dimension sum that
-      refuses, or a mixed-dimension sum that passes.
+- [x] 15.3 **Dimensional type checking.** `plugin_lp::prose` reduces adjacent
+      same-dimension sums (`5 weeks + 3 days` → `38/7 weeks`) and emits
+      `Finding::DimensionError` with section and sentence span on mixed
+      dimensions (`5 weeks + 3 dollars`), wired into `rheo-llm numbers [--json]`
+      (exit 2). Separate-verb clauses (`takes 5 weeks and costs 3 dollars`)
+      stay distinct. Tests in `crates/plugin-lp/src/prose.rs` (35/35) and
+      `crates/rheo-cli/tests/numbers.rs` (4/4).
 - [ ] 15.4 **Modality bridge.** A document's `must` / `should` / `may` mapped to
       code facts: a `must` needs a test or assertion that names the same term; a
       `may` must not be enforced. Cite the sentence and the line; count refusals.

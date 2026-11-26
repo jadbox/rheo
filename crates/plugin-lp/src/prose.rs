@@ -149,6 +149,15 @@ pub enum Finding {
     Overrun(Overrun),
     /// More than one upper bound in one dimension: the parts cannot be assigned.
     Unattributed { unit: String, bounds: Vec<usize> },
+    /// Two adjacent quantities joined by `+`, `plus`, or `and` have incompatible dimensions.
+    DimensionError {
+        section: String,
+        sentence: String,
+        left_unit: String,
+        left_dimension: Dimension,
+        right_unit: String,
+        right_dimension: Dimension,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -165,11 +174,14 @@ impl Audit {
         self.findings.is_empty()
     }
 
-    /// A real overrun, as opposed to an unattributed bound.
+    /// A real overrun or dimension error, as opposed to an unattributed bound.
     pub fn contradicts(&self) -> bool {
-        self.findings
-            .iter()
-            .any(|finding| matches!(finding, Finding::Overrun(_)))
+        self.findings.iter().any(|finding| {
+            matches!(
+                finding,
+                Finding::Overrun(_) | Finding::DimensionError { .. }
+            )
+        })
     }
 
     pub fn render(&self) -> String {
@@ -198,6 +210,22 @@ impl Audit {
                         .collect();
                     out.push_str(&names.join(", "));
                     out.push_str(")\n");
+                }
+                Finding::DimensionError {
+                    section,
+                    sentence,
+                    left_unit,
+                    left_dimension,
+                    right_unit,
+                    right_dimension,
+                } => {
+                    out.push_str(&format!(
+                        "dimension error: cannot add {left_unit} ({left_dimension:?}) and {right_unit} ({right_dimension:?})\n"
+                    ));
+                    out.push_str(&format!("  §{section:<20} {sentence}\n"));
+                    if !sections.contains(&section.as_str()) {
+                        sections.push(section);
+                    }
                 }
                 Finding::Overrun(overrun) => {
                     out.push_str(&format!(
@@ -248,12 +276,13 @@ pub fn audit(text: &str) -> Audit {
             }
             let words = tokens(&sentence);
             let lower = bound_is_lower(&words);
-            let (claims, skipped) = read(&words, &sentence, &section, lower);
+            let (claims, skipped, dim_errors) = read(&words, &sentence, &section, lower);
             found.claims.extend(claims);
             found.skipped += skipped;
+            found.findings.extend(dim_errors);
         }
     }
-    found.findings = findings(&found.claims);
+    found.findings.extend(findings(&found.claims));
     found
 }
 
@@ -314,18 +343,23 @@ fn unit_of(word: &str) -> Option<units::Unit> {
 }
 
 /// One forward pass: role verbs set the role, numbers accumulate into a run,
-/// and a unit closes the run.
+/// and a unit closes the run. Adjacent sums (`+`, `plus`, or `and` in a role
+/// clause) reduce when dimensions match and emit `DimensionError` when they
+/// differ.
 fn read(
     words: &[String],
     sentence: &str,
     section: &str,
     lower_bound: bool,
-) -> (Vec<Claim>, usize) {
-    let mut claims = Vec::new();
+) -> (Vec<Claim>, usize, Vec<Finding>) {
+    let mut claims: Vec<Claim> = Vec::new();
     let mut skipped = 0;
+    let mut dim_errors = Vec::new();
     let mut role: Option<Role> = None;
     let mut run: Option<Exact> = None;
     let mut hedged = false;
+    let mut last_qty: Option<(units::Unit, bool)> = None;
+    let mut pending_sum = false;
     for (index, word) in words.iter().enumerate() {
         if let Some(value) = number(word) {
             run = Some(match run {
@@ -334,7 +368,19 @@ fn read(
             });
             continue;
         }
-        if matches!(word.as_str(), "," | "and" | "&") {
+        if matches!(word.as_str(), "+" | "plus") {
+            if last_qty.is_some() {
+                pending_sum = true;
+            }
+            continue;
+        }
+        if word == "and" {
+            if role.is_some() && last_qty.is_some() && run.is_none() {
+                pending_sum = true;
+            }
+            continue;
+        }
+        if matches!(word.as_str(), "," | "&") {
             continue;
         }
         if HEDGE.contains(&word.as_str()) {
@@ -345,6 +391,8 @@ fn read(
             // A verb opens a new clause: a number before it belongs to the
             // previous one (`phase one` is a label, not a quantity).
             run = None;
+            last_qty = None;
+            pending_sum = false;
             role = Some(found);
             continue;
         }
@@ -359,9 +407,44 @@ fn read(
         let Some(unit) = unit_of(word) else {
             // Any other word closes the run: `12 sections` is not a quantity.
             run = None;
+            last_qty = None;
+            pending_sum = false;
             continue;
         };
-        let Some(value) = run.take() else { continue };
+        let Some(value) = run.take() else {
+            last_qty = None;
+            pending_sum = false;
+            continue;
+        };
+        if pending_sum
+            && let Some((prev_unit, prev_claimed)) = last_qty.take()
+        {
+            pending_sum = false;
+            if prev_unit.dimension == unit.dimension {
+                if prev_claimed
+                    && let Some(last) = claims.last_mut()
+                    && let Ok((converted, _)) = units::convert(&value, &unit, &prev_unit)
+                {
+                    last.value += converted;
+                    last_qty = Some((prev_unit, true));
+                } else {
+                    last_qty = Some((prev_unit, false));
+                }
+                hedged = false;
+                continue;
+            }
+            dim_errors.push(Finding::DimensionError {
+                section: section.to_string(),
+                sentence: sentence.to_string(),
+                left_unit: prev_unit.name,
+                left_dimension: prev_unit.dimension,
+                right_unit: unit.name,
+                right_dimension: unit.dimension,
+            });
+            hedged = false;
+            continue;
+        }
+        pending_sum = false;
         let placeable = match role {
             Some(Role::Part) => !hedged,
             Some(Role::Bound) => !lower_bound,
@@ -376,15 +459,17 @@ fn read(
                 value,
                 role: role.unwrap_or(Role::Part),
             });
+            last_qty = Some((unit, true));
         } else {
             skipped += 1;
+            last_qty = Some((unit, false));
         }
         hedged = false;
     }
     if run.is_some() {
         skipped += 1;
     }
-    (claims, skipped)
+    (claims, skipped, dim_errors)
 }
 
 fn findings(claims: &[Claim]) -> Vec<Finding> {
@@ -556,6 +641,7 @@ fn tokens(sentence: &str) -> Vec<String> {
     sentence
         .to_lowercase()
         .replace(',', " , ")
+        .replace('+', " + ")
         .split_whitespace()
         .map(|token| {
             token
@@ -576,7 +662,7 @@ mod tests {
             .iter()
             .filter_map(|finding| match finding {
                 Finding::Overrun(overrun) => Some(overrun),
-                Finding::Unattributed { .. } => None,
+                Finding::Unattributed { .. } | Finding::DimensionError { .. } => None,
             })
             .collect()
     }
@@ -701,5 +787,40 @@ The project ships in 12 weeks.
         assert_eq!(found.sections, 2);
         assert_eq!(found.claims[0].section, "(preamble)");
         assert_eq!(found.claims[1].section, "page 2");
+    }
+
+    #[test]
+    fn same_dimension_sum_reduces() {
+        let text = "# Plan\nThe sprint takes 5 weeks + 3 days.\nThe project ships in 6 weeks.\n";
+        let found = audit(text);
+        assert!(found.clean(), "expected clean, got {:?}", found.findings);
+        assert_eq!(found.claims.len(), 2);
+        assert_eq!(found.claims[0].unit, "weeks");
+        assert_eq!(found.claims[0].value_text(), "38/7");
+    }
+
+    #[test]
+    fn mixed_dimension_sum_is_a_type_error() {
+        let text = "# Budget\nThe sprint takes 5 weeks + 3 dollars.\n";
+        let found = audit(text);
+        assert!(found.contradicts());
+        assert!(matches!(
+            found.findings.as_slice(),
+            [Finding::DimensionError {
+                section,
+                sentence,
+                left_dimension: Dimension::Time,
+                right_dimension: Dimension::Currency(_),
+                ..
+            }] if section == "Budget" && sentence.contains("5 weeks + 3 dollars")
+        ));
+    }
+
+    #[test]
+    fn separate_verb_clauses_do_not_mix_dimensions() {
+        let text = "# Plan\nPhase one takes 5 weeks and costs 3 dollars.\n";
+        let found = audit(text);
+        assert!(found.clean(), "unexpected error: {:?}", found.findings);
+        assert_eq!(found.claims.len(), 2);
     }
 }
