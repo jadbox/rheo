@@ -94,10 +94,17 @@ The sentence reader splits a table row at its periods; the display then emits
 fragments. Reflowing sentence by sentence is the wrong projection for
 structured Markdown.
 
+- [ ] First attempt: replace the sentence split with atomic structural blocks
+      (headings, table rows, fences). The invariance gate **refused** it
+      (`claims 15→13`) because block-level keys no longer match the claim spans.
+      Keep sentence-level classification; the next design must carry structural
+      lines verbatim *alongside* the sentences, not replace them.
 - [ ] Carry original structural lines (headings, table rows, blockquotes, code
       fences, list items) verbatim, and compact only prose blocks.
-- [ ] Gate on `docs/smartplan.md`: every table row and heading survives intact.
-- Falsifier: a table row split across two lines, or a code fence altered.
+- [ ] Gate on `docs/smartplan.md`: every table row and heading survives intact,
+      and the claim ledger stays 0-diff.
+- Falsifier: a table row split across two lines, a code fence altered, or a
+      claim lost from the ledger.
 
 ## 4. The Data doctrine
 
@@ -126,9 +133,17 @@ Unify consistency and numeric weed behind one `audit` intent and one exit
 contract. This closes the gap the experiment exposed: a logical question and a
 numeric question currently take different paths.
 
-- Acceptance: `ask doc "is this logical?"` and `ask doc "compact and weed"`
-  report the same symbolic contradictions; the numeric finding appears in both.
-- Measure: number of distinct audit paths in the CLI (target: one).
+- [x] `Verdict::Consistency` carries `numeric: Vec<NumericConflict>`.
+- [x] `consistency::check` audits the scoped document with `plugin_lp::prose`, so
+      `is this document logical?` reports dimensional type errors and numeric
+      overruns alongside symbolic contradictions.
+- [x] `plugin_lp::prose::sections` strips `=== page N ===` and `<!-- ... -->`
+      markers before sentence reading; `numbers`, `compact`, and the consistency
+      audit now see the same text.
+- Acceptance: a document with `5 weeks + 3 dollars` answers `no: 1
+  inconsistency` and names the `dimension_error`; the three existing consistency
+  tests stay green.
+- Measure: distinct audit paths in the CLI (target: one).
 
 ### Phase B — Code apply with a reversible gate
 

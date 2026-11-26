@@ -541,6 +541,16 @@ pub struct Inconsistency {
     pub negative: Evidence,
 }
 
+/// A numeric or dimensional finding that is a logical inconsistency: a sum of
+/// incompatible dimensions, an overrun, or an unattributable bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumericConflict {
+    pub kind: String,
+    pub section: String,
+    pub sentence: String,
+    pub detail: String,
+}
+
 /// A temporal conflict under the declared profile: a later event requires a
 /// state that an earlier event ended, with no restart between them.
 #[derive(Debug, Clone)]
@@ -641,6 +651,7 @@ pub enum Verdict {
         pairs: Vec<Inconsistency>,
         temporal: Vec<TemporalConflict>,
         contrasts: Vec<Contrast>,
+        numeric: Vec<NumericConflict>,
     },
     /// No answer, with the reason.
     Unknown(String),
@@ -1071,8 +1082,9 @@ impl fmt::Display for Verdict {
                 pairs,
                 temporal,
                 contrasts,
+                numeric,
             } => {
-                let hard = pairs.len() + temporal.len();
+                let hard = pairs.len() + temporal.len() + numeric.len();
                 let lead = match (kind, hard) {
                     (ConsistencyKind::Logical, 0) => {
                         format!("yes: no explicit contradiction in {checked} attested claims")
@@ -1130,6 +1142,14 @@ impl fmt::Display for Verdict {
                         contrast.second.page,
                         contrast.second.quote
                     )?;
+                }
+                for conflict in numeric {
+                    writeln!(
+                        formatter,
+                        "  - [{}] {}: {}",
+                        conflict.kind, conflict.section, conflict.detail
+                    )?;
+                    writeln!(formatter, "    \"{}\"", conflict.sentence)?;
                 }
                 Ok(())
             }

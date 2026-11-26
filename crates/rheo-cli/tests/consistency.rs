@@ -128,6 +128,25 @@ fn temporal_conflicts_and_contrasts_are_labelled() {
 }
 
 #[test]
+fn a_dimensional_type_error_is_a_logical_inconsistency() {
+    if !wordnet_available() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    let dimension = fixture(
+        "dimension",
+        "=== page 1 ===\nPhase one takes 5 weeks + 3 dollars.\nA task is a unit of work.\n",
+    );
+    let out = ask(&dimension, "is this document logical?");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("no: 1 inconsistency"), "{stdout}");
+    assert!(stdout.contains("dimension_error"), "{stdout}");
+    assert!(stdout.contains("5 weeks + 3 dollars"), "{stdout}");
+    let _ = fs::remove_dir_all(dimension.parent().expect("parent"));
+}
+
+#[test]
 fn a_negated_status_conflicts_with_an_affirmed_status() {
     if !wordnet_available() {
         eprintln!("skip: WordNet not found");

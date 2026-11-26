@@ -130,6 +130,22 @@ The original stays byte-identical; the copy is `<stem>.condensed.rs`. A TTY is
 asked `[c]opy / [n]o`; a pipe gets the options. In-place apply is refused until
 the router can take a `rheo undo` snapshot.
 
+### 9. One prose audit
+
+```bash
+rheo ask weed.txt "is this document logical?"
+```
+
+```text
+no: 1 inconsistency(ies) in 1 attested claims
+  - [dimension_error] (preamble): cannot add weeks (Time) and USD (Currency("USD"))
+    "Phase one takes 5 weeks + 3 dollars"
+```
+
+`rheo-llm numbers` and `ask "compact..."` now agree: `plugin_lp::prose::sections`
+strips page markers before reading, so the same sentence is audited by every
+path.
+
 ## Defects found and polished
 
 | Defect | Fix |

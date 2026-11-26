@@ -582,6 +582,15 @@ fn sections(text: &str) -> Vec<(String, String)> {
                 heading = format!("page {page}");
             }
             let trimmed = segment.trim();
+            // A page marker is form, not content: keeping it in the body would
+            // glue it to the next sentence and make `looks_like_prose` reject
+            // the whole sentence (an `=` anywhere rejects the line).
+            if trimmed.starts_with("=== page ") && trimmed.ends_with(" ===") {
+                continue;
+            }
+            if trimmed.starts_with("<!--") && trimmed.ends_with("-->") {
+                continue;
+            }
             if let Some(rest) = trimmed.strip_prefix('#') {
                 let title = rest.trim_start_matches('#').trim();
                 let plausible = !title.is_empty()

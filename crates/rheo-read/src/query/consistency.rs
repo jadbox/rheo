@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::index::Roster;
 use crate::query::reply::{
-    ConsistencyKind, Contrast, Evidence, Inconsistency, Reply, Scope, TemporalConflict, Verdict,
+    ConsistencyKind, Contrast, Evidence, Inconsistency, NumericConflict, Reply, Scope,
+    TemporalConflict, Verdict,
 };
 use crate::state;
 use crate::wordnet::WordNet;
@@ -121,7 +122,9 @@ pub fn check(
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
     let contrast_count = contrasts.len();
-    let hard = pair_count + temporal_count;
+    let numeric = numeric_conflicts(document, &scope);
+    let numeric_count = numeric.len();
+    let hard = pair_count + temporal_count + numeric_count;
     let mut reply = Reply::new(
         question,
         Verdict::Consistency {
@@ -130,6 +133,7 @@ pub fn check(
             pairs,
             temporal,
             contrasts,
+            numeric,
         },
     );
     if hard == 0 {
@@ -146,7 +150,7 @@ pub fn check(
         );
     } else {
         reply.notes.push(format!(
-            "{pair_count} explicit pair(s), {temporal_count} temporal conflict(s)"
+            "{pair_count} explicit pair(s), {temporal_count} temporal conflict(s), {numeric_count} numeric conflict(s)"
         ));
         reply.notes.push(
             "temporal conflicts are inferred under the declared state profile, not observed"
@@ -159,6 +163,62 @@ pub fn check(
         ));
     }
     Ok(reply.at(scope.clone()))
+}
+
+fn numeric_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+    let text = scoped_text(document, scope);
+    let audit = plugin_lp::prose::audit(&text);
+    let mut out = Vec::new();
+    for finding in audit.findings {
+        match finding {
+            plugin_lp::prose::Finding::DimensionError {
+                section,
+                sentence,
+                left_unit,
+                left_dimension,
+                right_unit,
+                right_dimension,
+            } => out.push(NumericConflict {
+                kind: "dimension_error".to_string(),
+                section,
+                sentence,
+                detail: format!(
+                    "cannot add {left_unit} ({left_dimension:?}) and {right_unit} ({right_dimension:?})"
+                ),
+            }),
+            plugin_lp::prose::Finding::Overrun(overrun) => out.push(NumericConflict {
+                kind: "overrun".to_string(),
+                section: overrun.unit.clone(),
+                sentence: String::new(),
+                detail: format!(
+                    "total {} exceeds limit {}",
+                    overrun.total_text(),
+                    overrun.limit_text()
+                ),
+            }),
+            plugin_lp::prose::Finding::Unattributed { unit, bounds } => out.push(NumericConflict {
+                kind: "unattributed_bound".to_string(),
+                section: unit,
+                sentence: String::new(),
+                detail: format!("{} competing bounds", bounds.len()),
+            }),
+        }
+    }
+    out
+}
+
+fn scoped_text(document: &str, scope: &Scope) -> String {
+    let mut out = String::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\u{c}');
+        }
+        out.push_str(&format!("=== page {} ===\n{}\n", page.number, page.text));
+    }
+    out
 }
 
 fn verb_set(wordnet: &WordNet) -> BTreeSet<String> {
