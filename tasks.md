@@ -93,14 +93,19 @@ outside `{definition, has, requires, depends_on}`.
       candidate is evidence for every gold claim whose quote it contains; it is
       not consumed one-to-one. Precision counts a candidate as correct when it
       supports at least one gold row.
-- [x] **Negative results (relation layer is not the lever):**
+- [x] **Negative results (the raw relation layer is not the lever):**
       passive-only promotion (P 86→78, R 56→56); active ≤4 words (P 43, R 91);
-      active with one parse per sentence (P 64, R 61). All refused by the
-      precision gate. The claim layer stays conservative.
-- [ ] Optional next shape: main-clause active rules (short subject, one parse
-      per sentence, no admitted shape, not furniture/meta). Measured alone at
-      P=64% / R=61%, below the precision gate; revisit only with the furniture
-      and meta-discourse filters shared with `ops`.
+      active with one parse per sentence but no structural filters (P 64,
+      R 61). All refused by the precision gate.
+- [x] **Active-rule v2, accepted.** The filters are shared through
+      `prose_filters` (`is_page_furniture`, `is_meta_discourse`); an active
+      relation is a claim only when it is the sentence’s single active parse,
+      the subject is ≤4 words and non-discourse, the sentence has no admitted
+      shape, and it is not furniture/meta. Contracted copulas (`aren’t`) and
+      `just`/`merely`/`simply` adverbs extend the adjective rule. Measured:
+      **Go P=37/46 (80%), R=48/66 (73%)** (from 97/68); **Rust P=21/34 (62%),
+      R=27/34 (79%)** (from 62/76). Go precision stays above 79%, Rust recall
+      rises without a raw-precision drop. Accepted.
 - [x] **Second book:** 34 hand-authored claims from *The Rust Programming
       Language*, "Variables and Mutability" (pp. 46–50). After folding PDF
       ligatures and adding the adjective rule: **P=20/32 (62%), R=26/34 (76%),

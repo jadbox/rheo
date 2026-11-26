@@ -1,0 +1,93 @@
+//! Shared prose filters: page furniture and meta-discourse.
+//!
+//! These are structural predicates over a sentence, not claims. The compaction
+//! layer uses them to label scaffolding; the claim layer uses them to keep a
+//! running header or a "we'll see" sentence out of the rule ledger. One law,
+//! two callers.
+
+pub(crate) fn is_page_furniture(sentence: &str) -> bool {
+    let trimmed = sentence.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("<!--") && lower.ends_with("-->") {
+        return true;
+    }
+    if lower.starts_with("=== page ") && lower.ends_with("===") {
+        return true;
+    }
+    // Standalone page numbers like "46", "46.", "p. 46", "page 46", "- 46 -".
+    let stripped = lower
+        .trim_end_matches('.')
+        .trim_start_matches("page ")
+        .trim_start_matches("p.")
+        .trim_matches(|c: char| c == '-' || c.is_whitespace());
+    if !stripped.is_empty() && stripped.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    // Running header/footer: e.g. "46 CHAPTER 2 PROGRAM STRUCTURE" or "2.1 NAMES 47"
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() >= 2 && words.len() <= 10 {
+        let has_edge_number = words
+            .first()
+            .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()))
+            || words
+                .last()
+                .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()));
+        let mostly_upper = words
+            .iter()
+            .filter(|w| w.chars().any(|c| c.is_ascii_alphabetic()))
+            .all(|w| {
+                w.chars()
+                    .filter(|c| c.is_ascii_alphabetic())
+                    .all(|c| c.is_ascii_uppercase())
+            });
+        if has_edge_number && mostly_upper {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn is_meta_discourse(sentence: &str) -> bool {
+    let lower = sentence
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let has_first_second = [
+        "we ", "we'll", "we've", "we're", "we’ll", "we’ve", "we’re", "our ", "us ", "you ",
+        "you'll", "you’ll", "your ", "i ", "i'll", "let's", "let’s", "let us ",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p) || lower.contains(&format!(" {p}")));
+
+    let has_meta_cue = [
+        "we'll see",
+        "we’ll see",
+        "we will see",
+        "we shall see",
+        "we've seen",
+        "we’ve seen",
+        "we saw",
+        "as we saw",
+        "as we'll see",
+        "as we’ll see",
+        "in this chapter",
+        "in the next chapter",
+        "in the previous chapter",
+        "in this section",
+        "in the next section",
+        "in this book",
+        "this is a sketch",
+        "as noted above",
+        "as mentioned earlier",
+        "you will see",
+        "you can see",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+
+    has_first_second && has_meta_cue
+}

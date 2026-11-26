@@ -441,13 +441,10 @@ fn rules(
     // Excludes `is/are defined as` (handled by `definitions`).
     if window(tokens, &["is", "defined", "as"]).is_none()
         && window(tokens, &["are", "defined", "as"]).is_none()
-        && let Some(index) = tokens
-            .iter()
-            .position(|token| token == "is" || token == "are")
+        && let Some((index, mut neg)) = copula(tokens)
     {
         let subject = phrase(&tokens[..index], true);
         if !subject.is_empty() && !is_discourse_subject(&subject) {
-            let mut neg = false;
             let mut cur = index + 1;
             while let Some(tok) = tokens.get(cur) {
                 if matches!(tok.as_str(), "not" | "never") {
@@ -503,13 +500,10 @@ fn rules(
     if out.is_empty()
         && window(tokens, &["is", "defined", "as"]).is_none()
         && window(tokens, &["are", "defined", "as"]).is_none()
-        && let Some(index) = tokens
-            .iter()
-            .position(|token| token == "is" || token == "are")
+        && let Some((index, mut neg)) = copula(tokens)
     {
         let subject = phrase(&tokens[..index], true);
         if !subject.is_empty() && !is_discourse_subject(&subject) {
-            let mut neg = false;
             let mut cur = index + 1;
             while let Some(token) = tokens.get(cur) {
                 if matches!(token.as_str(), "not" | "never") {
@@ -517,7 +511,16 @@ fn rules(
                     cur += 1;
                 } else if matches!(
                     token.as_str(),
-                    "thus" | "therefore" | "also" | "still" | "always" | "often" | "only"
+                    "thus"
+                        | "therefore"
+                        | "also"
+                        | "still"
+                        | "always"
+                        | "often"
+                        | "only"
+                        | "just"
+                        | "merely"
+                        | "simply"
                 ) {
                     cur += 1;
                 } else {
@@ -541,6 +544,20 @@ fn rules(
         }
     }
     out
+}
+
+/// The copula, including its contracted negative forms. The bool is the
+/// initial negation, so `aren't just immutable` behaves like `are not just
+/// immutable`.
+fn copula(tokens: &[String]) -> Option<(usize, bool)> {
+    tokens
+        .iter()
+        .enumerate()
+        .find_map(|(index, token)| match token.as_str() {
+            "is" | "are" => Some((index, false)),
+            "isn't" | "aren't" => Some((index, true)),
+            _ => None,
+        })
 }
 
 fn is_article(token: &str) -> bool {

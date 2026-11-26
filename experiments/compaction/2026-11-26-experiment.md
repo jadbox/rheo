@@ -403,3 +403,20 @@ derived gate: constants=16 uncovered=12/12 undefined_refused=5/5
 The committed TSV is now a gold fixture, not the runtime authority. The relation
 labels (the cue table) are still declared by the lexicon; deriving them from the
 document is the open step.
+
+### 16. Active-rule v2: shared filters, accepted
+
+The claim layer now shares `is_page_furniture` and `is_meta_discourse` with
+compaction. An active relation becomes a claim only when it is the sentence's
+single active parse, the subject is ≤4 words and non-discourse, the sentence
+has no admitted shape, and it is not furniture/meta. Contracted copulas and
+`just`/`merely`/`simply` extend the adjective rule.
+
+```text
+Go:   P=37/46 (80%), R=48/66 (73%)   (was P=97/R=68)
+Rust: P=21/34 (62%), R=27/34 (79%)   (was P=62/R=76)
+```
+
+Go precision stays above 79% and Rust recall rises without a raw-precision
+drop. The relation layer alone (no filters) still collapses precision; the
+filters are the law, not the raw parse.

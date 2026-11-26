@@ -48,6 +48,7 @@ fn compaction_prompts_gold_table_passes() {
             "We will see how names work in this chapter.\n",
             "A declaration is a binding of a name.\n",
             "The rain fell softly on the roof.\n",
+            "Softly, the rain.\n",
         ),
     )
     .unwrap();

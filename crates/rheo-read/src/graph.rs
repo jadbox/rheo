@@ -6,6 +6,7 @@
 use crate::cues;
 use crate::index::{self, IndexReport};
 use crate::patterns;
+use crate::prose_filters::{is_meta_discourse, is_page_furniture};
 use crate::review;
 use crate::wordnet::WordNet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -339,18 +340,42 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
             .then_with(|| left.id.cmp(&right.id))
     });
 
+    let mut admitted_sentences: BTreeSet<(usize, String)> = BTreeSet::new();
+    let mut active_counts: BTreeMap<(usize, String), usize> = BTreeMap::new();
+    for parse in &parses {
+        let key = (parse.page, parse.sentence.clone());
+        if matches!(
+            parse.pattern.as_str(),
+            "definition" | "requires" | "depends_on" | "has" | "rule"
+        ) {
+            admitted_sentences.insert(key.clone());
+        }
+        if parse.pattern == "relation_active" {
+            *active_counts.entry(key).or_default() += 1;
+        }
+    }
     let mut claims = Vec::new();
     for (index, parse) in parses.iter().enumerate() {
         let admitted_shape = matches!(
             parse.pattern.as_str(),
             "definition" | "requires" | "depends_on" | "has" | "rule"
         );
-        if !admitted_shape || (parse.negative && parse.pattern != "rule") {
+        let key = (parse.page, parse.sentence.clone());
+        let active_rule = !admitted_shape
+            && is_active_rule(parse)
+            && active_counts.get(&key) == Some(&1)
+            && !admitted_sentences.contains(&key);
+        if (!admitted_shape && !active_rule) || (parse.negative && parse.pattern != "rule") {
             continue;
         }
+        let pattern = if admitted_shape {
+            parse.pattern.clone()
+        } else {
+            "rule".to_string()
+        };
         claims.push(ClaimRow {
             id: format!("c_{}", index + 1),
-            pattern: parse.pattern.clone(),
+            pattern,
             subject: parse.subject.clone(),
             verb: parse.verb.clone(),
             object: parse.object.clone(),
@@ -370,6 +395,56 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         events,
         claims,
     }
+}
+
+/// A short active relation is a claim only when it is the sentence's single
+/// active parse, the sentence has no admitted shape, and the sentence is not
+/// page furniture or meta-discourse. The filters are shared with compaction.
+fn is_active_rule(parse: &patterns::PatternParse) -> bool {
+    if parse.pattern != "relation_active"
+        || parse.subject.trim().is_empty()
+        || parse.object.trim().is_empty()
+        || parse.subject.split_whitespace().count() > 4
+    {
+        return false;
+    }
+    if !parse
+        .subject
+        .chars()
+        .any(|ch| ch.is_alphabetic() && ch.is_ascii_lowercase())
+    {
+        return false;
+    }
+    let first = parse
+        .subject
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    if matches!(
+        first.as_str(),
+        "we" | "we'll"
+            | "we've"
+            | "we're"
+            | "you"
+            | "i"
+            | "this"
+            | "that"
+            | "there"
+            | "they"
+            | "these"
+            | "those"
+            | "it"
+    ) {
+        return false;
+    }
+    if is_page_furniture(&parse.sentence) || is_meta_discourse(&parse.sentence) {
+        return false;
+    }
+    !matches!(
+        parse.verb.as_str(),
+        "be" | "have" | "do" | "say" | "see" | "make" | "get"
+    )
 }
 
 fn manifest(path: std::path::PathBuf) -> Result<BTreeMap<String, String>, String> {

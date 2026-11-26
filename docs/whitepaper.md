@@ -514,6 +514,12 @@ vacuous for claims; without a roster the rename merges four entity atoms and
 the gate refuses, and with the roster declaring the alias it passes. That is
 the falsifier.
 
+Active rules are admitted only when they are the sentence's single active
+parse, the subject is short and non-discourse, the sentence has no admitted
+shape, and the sentence is not page furniture or meta-discourse; the filters
+are shared with compaction (`prose_filters`). Contracted copulas (`aren't`)
+and `just`/`merely`/`simply` extend the adjective rule.
+
 Semantic equivalence is refused. "This paragraph says the same as that one" is
 paraphrase, and paraphrase is cross-structure; it needs the translator, not an
 operation on the ledger.
