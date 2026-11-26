@@ -498,10 +498,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
 ### Phase H — Derived exclusivity
 
 - [x] `reader::exclusive::discover` derives an exclusive group from a
-      document's own partition sentence: `one of N <kind>: A or B` (shared head
-      nouns stripped). On the Rust book, **2 groups**: `binary`/`library`
-      (`rust_book.txt:6393`) and `null`/`not-null` (`:5809`); both cite their
-      sentence. A colon without a kind word derives nothing.
+      document's own partition sentence: `N <kind>: A, B, and C` (with or
+      without `one of`), plus `fall into`/`divide into`/`classify as`. Shared
+      and asymmetric head nouns are stripped (`binary crate`/`library crate` ->
+      `binary`/`library`; `unit tests`/`integration tests` -> `unit`/
+      `integration`). On the Rust book, **10 groups**; on the Go book, **5
+      groups** — all hand-checked partitions (chapters, scalar types, loops,
+      errors, tests, capture modes, declarations, type categories, tokens).
+      Code blocks, long values, clause breaks, and a colon without a kind word
+      derive nothing.
 - [x] Wired into `consistency::check`: two positive facts whose states share a
       derived group conflict without any declared table. Held-out:
       “A crate can come in one of two forms: a binary crate or a library

@@ -920,10 +920,12 @@ both hold, so `red`/`green` conflict when the group is declared and an
 undeclared pair does not. This is the multi-valued form of the same law. A
 group is declared, or derived from the document's own partition sentence:
 `one of two forms: a binary crate or a library crate` licenses
-`binary`/`library`, and `one of two states: null or not-null` licenses
-`null`/`not-null` (a shared head noun is stripped; a colon without a declared
-kind word derives nothing). The derivation is narrow and cites its sentence;
-it never guesses a partition from commas or a single negated claim.
+`binary`/`library`, and `two major categories: recoverable and unrecoverable
+errors` licenses `recoverable`/`unrecoverable` (shared and asymmetric head
+nouns are stripped; a colon without a declared kind word derives nothing).
+`falls into`/`divided into`/`classified as` are the same shape. The derivation
+is narrow and cites its sentence; it refuses code, long values, clause breaks,
+and never guesses a partition from commas or a single negated claim.
 A `roster.tsv` canonicalizes the subject before attribution. The contradiction
 law is one interval law: two facts conflict when their states are incompatible
 (a negation, or complementary antonyms) **and** their validity intervals

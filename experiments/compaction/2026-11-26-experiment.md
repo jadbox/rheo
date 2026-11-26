@@ -1030,19 +1030,27 @@ The exclusive-group law was declared (`red`/`green` in `color`). It now also
 reads the document's own partition sentence:
 
 ```text
-$ grep -n "one of two forms" /mnt/storage/opencode/rheo-llm/rust/rust_book.txt
-6393:A crate can come in one of two forms: a binary crate or a library crate.
-
 $ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test exclusive_natural -- --nocapture
-exclusive-natural: groups=2
-  ["not-null", "null"] <- "In languages with\nnull, variables can always be in one of two states: null or not-null."
-  ["binary", "library"] <- "A crate can come in one of two forms: a binary crate or a library crate."
-test result: ok. 1 passed
+exclusive-natural: groups=10
+  ["concept", "project"] <- "two kinds of chapters in this book: concept chapters and project chapters."
+  ["booleans", "characters", "integers", "floating-point"] <- "four primary scalar types: ..."
+  ["for", "loop", "while"] <- "three kinds of loops: loop, while, and for."
+  ["binary", "library"] <- "A crate can come in one of two forms: ..."
+  ["recoverable", "unrecoverable"] <- "Rust groups errors into two major categories: ..."
+  ["integration", "unit"] <- "two main categories: unit tests and integration tests."
+exclusive-go: groups=5
+  ["const", "func", "type", "var"] <- "four major kinds of declarations: ..."
+  ["aggregate", "basic", "interface", "reference"] <- "types fall into four categories: ..."
+  ["benchmarks", "examples", "tests"] <- "three kinds of functions are treated specially : ..."
+test result: ok. 2 passed
 ```
 
-Both groups are genuine; each cites the sentence. The derivation strips a
-shared head noun (`binary crate`/`library crate` -> `binary`/`library`) and
-refuses a colon without a declared kind word.
+15 groups across two books, all hand-checked partitions (chapters, scalar
+types, loops, error kinds, tests, capture modes, declarations, type
+categories, token kinds). The derivation strips shared and asymmetric head
+nouns (`binary crate`/`library crate` -> `binary`/`library`;
+`unit tests`/`integration tests` -> `unit`/`integration`) and refuses code
+blocks, long values, clause breaks, and a colon without a kind word.
 
 Wired into the reader, no `states.tsv` participates:
 

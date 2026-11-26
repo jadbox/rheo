@@ -44,35 +44,11 @@ pub fn discover(text: &str) -> Vec<ExclusiveGroup> {
 }
 
 fn from_sentence(sentence: &str) -> Option<ExclusiveGroup> {
-    let lower = sentence.to_lowercase();
-    let marker = lower.find(" one of ")?;
-    let colon = lower[marker..].find(':')? + marker;
-    let head = &lower[marker..colon];
-    // The kind word is what makes the list a partition, not a random colon.
-    let partitioned = [
-        "state",
-        "states",
-        "form",
-        "forms",
-        "kind",
-        "kinds",
-        "type",
-        "types",
-        "way",
-        "ways",
-        "behavior",
-        "behaviors",
-        "behaviour",
-        "behaviours",
-        "case",
-        "cases",
-    ]
-    .iter()
-    .any(|cue| head.contains(cue));
-    if !partitioned {
-        return None;
-    }
-    let tail = sentence[colon + 1..].trim();
+    // PDF line wraps are layout, not sentence structure.
+    let flat = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = flat.to_lowercase();
+    let (start, end) = list_region(&lower)?;
+    let tail = flat[end..].trim();
     let tail = tail.trim_end_matches(['.', ';', '!', '?']).trim();
     let mut values: Vec<String> = tail
         .split([',', ';'])
@@ -108,13 +84,135 @@ fn from_sentence(sentence: &str) -> Option<ExclusiveGroup> {
             values.dedup();
         }
     }
-    if !(2..=6).contains(&values.len()) {
+    // `recoverable and unrecoverable errors` names the head once; move it.
+    if values.len() >= 2 {
+        let multi: Vec<usize> = values
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| value.split_whitespace().count() > 1)
+            .map(|(index, _)| index)
+            .collect();
+        if multi.len() == 1
+            && let Some((head, _)) = values[multi[0]].rsplit_once(' ')
+        {
+            values[multi[0]] = head.to_string();
+            values.sort();
+            values.dedup();
+        }
+    }
+    if !(2..=8).contains(&values.len()) {
         return None;
     }
-    Some(ExclusiveGroup {
-        values,
-        evidence: sentence.to_string(),
-    })
+    let _ = start;
+    let evidence = sentence.to_string();
+    Some(ExclusiveGroup { values, evidence })
+}
+
+/// The colon (or partition verb) that introduces a list, and the byte offset
+/// just after it. A number word (`two`..`six`) must precede a kind noun before
+/// the colon; a colon after an unrelated clause refuses.
+fn list_region(lower: &str) -> Option<(usize, usize)> {
+    for verb in [
+        " divided into ",
+        " split into ",
+        " classified as ",
+        " falls into ",
+        " fall into ",
+    ] {
+        if let Some(index) = lower.find(verb)
+            && looks_like_list(&lower[index + verb.len()..])
+        {
+            return Some((index, index + verb.len()));
+        }
+    }
+    let colon = lower.find(':')?;
+    let head = &lower[..colon];
+    let kinds = [
+        "state",
+        "states",
+        "form",
+        "forms",
+        "kind",
+        "kinds",
+        "type",
+        "types",
+        "way",
+        "ways",
+        "behavior",
+        "behaviors",
+        "behaviour",
+        "behaviours",
+        "case",
+        "cases",
+        "category",
+        "categories",
+        "class",
+        "classes",
+        "group",
+        "groups",
+        "representation",
+        "representations",
+        "variant",
+        "variants",
+    ];
+    let (kind_at, kind) = kinds
+        .iter()
+        .filter_map(|cue| head.rfind(cue).map(|at| (at, *cue)))
+        .max_by_key(|(at, _)| *at)?;
+    let kind_end = kind_at + kind.len();
+    // The colon must follow the kind phrase closely, with no clause break.
+    let gap = &head[kind_end..];
+    if gap.chars().count() > 45 || gap.contains(['\n', '.', ';', '{', '}']) {
+        return None;
+    }
+    let before_kind = &head[..kind_at];
+    let number_at = ["one", "two", "three", "four", "five", "six"]
+        .iter()
+        .filter_map(|word| before_kind.rfind(word))
+        .max()?;
+    // The number and the kind must be one phrase.
+    if before_kind[number_at..].chars().count() > 20
+        || before_kind[number_at..].contains(['\n', '.', ','])
+    {
+        return None;
+    }
+    if !looks_like_list(&lower[colon + 1..]) {
+        return None;
+    }
+    Some((number_at, colon + 1))
+}
+
+/// A short prose list. Code, a clause break, or long values are refused; the
+/// derivation is deliberately narrower than "any colon after a number".
+fn looks_like_list(tail: &str) -> bool {
+    let tail = tail.trim();
+    if tail.is_empty() || tail.chars().count() > 120 {
+        return false;
+    }
+    if tail.contains([
+        '\n', '{', '}', '(', ')', '=', '/', '_', '[', ']', '<', '>', ';', ':',
+    ]) {
+        return false;
+    }
+    let mut values = 0usize;
+    for part in tail
+        .split([',', ';'])
+        .flat_map(|part| part.split(" and "))
+        .flat_map(|part| part.split(" or "))
+    {
+        let part = part.trim().trim_end_matches('.');
+        if part.is_empty() {
+            continue;
+        }
+        if part.chars().count() > 40 || part.contains(" is ") || part.contains(" are ") {
+            return false;
+        }
+        if part.split_whitespace().count() > 4 {
+            return false;
+        }
+        values += 1;
+    }
+    (2..=6).contains(&values)
 }
 
 fn key(value: &str) -> String {
