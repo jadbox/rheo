@@ -27,6 +27,9 @@ pub struct States {
     canonical: BTreeMap<String, String>,
     /// Canonical state → its complementary antonym, symmetric.
     complementary: BTreeMap<String, String>,
+    /// Canonical state → its declared exclusive group: two states in one group
+    /// cannot both hold. Unlike antonymy, a group is multi-valued.
+    group: BTreeMap<String, String>,
     /// Lines accepted, for the caller to report.
     loaded: usize,
 }
@@ -59,6 +62,22 @@ impl States {
                 ));
             }
             states.canonical.insert(surface, canonical.clone());
+            let group = fields
+                .get(4)
+                .map(|field| crate::index::normalize(field.trim()))
+                .unwrap_or_default();
+            if !group.is_empty() {
+                if let Some(existing) = states.group.get(&canonical)
+                    && existing != &group
+                {
+                    return Err(format!(
+                        "{}:{}: `{canonical}` is already in exclusive group `{existing}`",
+                        path.display(),
+                        index + 1
+                    ));
+                }
+                states.group.insert(canonical.clone(), group);
+            }
             let antonym = fields
                 .get(2)
                 .map(|field| crate::index::normalize(field.trim()));
@@ -121,6 +140,20 @@ impl States {
             .is_some_and(|antonym| *antonym == right)
     }
 
+    /// Whether two adjectives are declared members of one exclusive group:
+    /// they are alternatives and cannot both hold.
+    pub fn same_group(&self, left: &str, right: &str) -> bool {
+        if left == right {
+            return false;
+        }
+        let left = self.canonical(left);
+        let right = self.canonical(right);
+        let (Some(left), Some(right)) = (self.group.get(&left), self.group.get(&right)) else {
+            return false;
+        };
+        left == right
+    }
+
     pub fn loaded(&self) -> usize {
         self.loaded
     }
@@ -132,6 +165,33 @@ mod tests {
 
     fn write(path: &Path, text: &str) {
         fs::write(path, text).expect("write");
+    }
+
+    #[test]
+    fn a_declared_group_is_multi_valued_and_exclusive() {
+        let dir = std::env::temp_dir().join(format!("rheo-states-group-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("states.tsv");
+        write(
+            &path,
+            "red\tred\t\t\tcolor\ngreen\tgreen\t\t\tcolor\nblue\tblue\t\t\tcolor\nround\tround\t\t\n",
+        );
+        let states = States::load(&path).expect("states");
+        assert!(states.same_group("red", "green"));
+        assert!(states.same_group("green", "blue"));
+        assert!(!states.same_group("red", "round"));
+        assert!(!states.same_group("red", "red"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_state_cannot_belong_to_two_groups() {
+        let dir = std::env::temp_dir().join(format!("rheo-states-conflict-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("states.tsv");
+        write(&path, "red\tred\t\t\tcolor\nred\tred\t\t\tsize\n");
+        assert!(States::load(&path).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

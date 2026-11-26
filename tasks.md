@@ -218,6 +218,16 @@ numeric question currently take different paths.
 - [x] `plugin_lp::prose::sections` strips `=== page N ===` and `<!-- ... -->`
       markers before sentence reading; `numbers`, `compact`, and the consistency
       audit now see the same text.
+- [x] **Non-numeric illogicality, held out:** `states.tsv` gains an optional
+      exclusive group (fifth column); `States::same_group` makes two positive
+      facts in one group conflict, the multi-valued form of the same interval
+      law. `tests/gold/consistency-gold.jsonl` holds 13 documents fixed before
+      the run: 5 contradictions (negation, complementary antonym, cross-page,
+      colour negation, declared `red`/`green` group), 8 non-contradictions, and
+      3 unprovable (undeclared exclusivity, modal hedge, no formalizable
+      claims). Every contradiction cites both sentences; **precision = recall =
+      refusal rate = 1.0**. A state declared in two groups refuses at load.
+      Test: `the_heldout_illogicality_gold_is_exact`.
 - Acceptance: a document with `5 weeks + 3 dollars` answers `no: 1
   inconsistency` and names the `dimension_error`; the three existing consistency
   tests stay green.

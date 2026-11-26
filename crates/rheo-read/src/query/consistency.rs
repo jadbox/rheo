@@ -540,9 +540,10 @@ fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
             if !affirmed.polarity
                 || !denied.polarity
                 || affirmed.subject != denied.subject
-                || !wordnet
+                || !(wordnet
                     .states()
                     .complementary(&affirmed.state, &denied.state)
+                    || wordnet.states().same_group(&affirmed.state, &denied.state))
                 || !overlap(affirmed.year, denied.year)
             {
                 continue;

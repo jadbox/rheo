@@ -895,12 +895,20 @@ A document-level consistency question answers from explicit attested claims:
 The result cites both pages and quotes; a state change is not a contradiction,
 and a document with no formalizable claims is `Unknown`, not “logical”. A `yes`
 means “no explicit contradiction in the checked claims”, never a proof of global
-consistency.
+consistency. The held-out set (`tests/gold/consistency-gold.jsonl`, 13
+documents) measures 5 contradictions, 8 non-contradictions, and 3 unprovable
+claims at precision = recall = refusal rate = 1.0; both sentences are cited,
+and an undeclared exclusive pair is answered “no explicit contradiction,” not
+guessed.
 
 Two declared lexicons refine the law without widening it. A `states.tsv`
 (profile) maps surface adjectives to canonical states and declares antonymy as
 complementary (`pure`/`impure`, cannot both hold) or contrary (`open`/`closed`,
 can change); only complementary pairs conflict, so rule 7 holds by declaration.
+A fifth column names an **exclusive group**: two members of one group cannot
+both hold, so `red`/`green` conflict when the group is declared and an
+undeclared pair does not. This is the multi-valued form of the same law, still
+declared, never inferred.
 A `roster.tsv` canonicalizes the subject before attribution. The contradiction
 law is one interval law: two facts conflict when their states are incompatible
 (a negation, or complementary antonyms) **and** their validity intervals

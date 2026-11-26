@@ -837,3 +837,35 @@ Unscoped violation count: **180 → 165**.
 
 The refusals are real assertions, not smoke tests: an empty lexicon must not
 invent a verb sense, and a malformed catalog must not produce a plan.
+
+### 31. Held-out non-numeric illogicality
+
+The reader's contradiction law now has a multi-valued declaration: a
+`states.tsv` fifth column names an exclusive group. Two positive facts whose
+states share a declared group conflict over overlapping intervals; the same
+pair without the declaration is a state change, not a contradiction. This is
+the non-numeric weed in its structural form.
+
+Held-out set (`tests/gold/consistency-gold.jsonl`, 13 documents fixed before
+the run):
+
+| category | cases |
+|---|---|
+| contradiction | explicit negation, complementary antonym, cross-page negation, colour negation, declared `red`/`green` group |
+| non-contradiction | different predicates, contrary state change, repeated claim, different subject, undeclared exclusivity, modal hedge, narrative contrast |
+| unprovable | undeclared exclusivity, modal hedge, no formalizable claims |
+
+```text
+$ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_gold -- --nocapture
+illogicality-gold: contradictions=5 consistent=8 unprovable=3
+  precision=1.0000 recall=1.0000 refusal_rate=1.0000
+test result: ok. 1 passed
+```
+
+Both sentences are cited (`p1 "..." contradicts p2 "..."`). The refusal
+direction is explicit: an undeclared exclusive pair is answered “no explicit
+contradiction”, and a claim-less document is `Unknown`. A state declared in
+two groups fails at load rather than picking one.
+
+The limit remains the declaration: the reader learns `red`/`green` are
+exclusive only from the profile. It does not derive that from the document.

@@ -1,0 +1,13 @@
+{"id":"negation","category":"contradiction","expected":"contradiction","first":"The door is open.","second":"The door is not open.","text":"=== page 1 ===\nThe door is open.\nThe door is not open.\n"}
+{"id":"complementary","category":"contradiction","expected":"contradiction","first":"The ground is pure.","second":"The ground is impure.","text":"=== page 1 ===\nThe ground is pure.\nThe ground is impure.\n"}
+{"id":"cross-page","category":"contradiction","expected":"contradiction","first":"The reactor is safe.","second":"The reactor is not safe.","text":"=== page 1 ===\nThe reactor is safe.\n\f=== page 2 ===\nThe reactor is not safe.\n"}
+{"id":"colour-negation","category":"contradiction","expected":"contradiction","first":"The sky is blue.","second":"The sky is not blue.","text":"=== page 1 ===\nThe sky is blue.\nThe sky is not blue.\n"}
+{"id":"declared-group","category":"contradiction","expected":"contradiction","first":"The ball is red.","second":"The ball is green.","text":"=== page 1 ===\nThe ball is red.\nThe ball is green.\n"}
+{"id":"different-predicates","category":"consistent","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nThe door is open.\nThe sky is blue.\n"}
+{"id":"contrary-change","category":"consistent","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nThe door is open.\nThe door is closed.\n"}
+{"id":"repeated","category":"consistent","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nThe door is open.\nThe door is open.\n"}
+{"id":"different-subject","category":"consistent","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nThe ground is pure.\nThe water is impure.\n"}
+{"id":"undeclared-exclusivity","category":"unprovable","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nThe ball is round.\nThe ball is square.\n"}
+{"id":"hedged","category":"unprovable","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nThe door might be open.\nThe door is not open.\n"}
+{"id":"contrast","category":"consistent","expected":"consistent","first":null,"second":null,"text":"=== page 1 ===\nBetty loves Tom for many reasons.\n\f=== page 2 ===\nBut then, without explanation, Betty marries Bob.\n"}
+{"id":"no-claims","category":"unprovable","expected":"unknown","first":null,"second":null,"text":"=== page 1 ===\nContents\n1. Introduction\n2. Methods\n"}

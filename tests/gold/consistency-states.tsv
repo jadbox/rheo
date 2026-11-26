@@ -1,0 +1,12 @@
+# surface	canonical	antonym	kind	group
+pure	pure	impure	complementary
+impure	impure	pure	complementary
+open	open	closed	contrary
+closed	closed	open	contrary
+safe	safe	unsafe	complementary
+unsafe	unsafe	safe	complementary
+alive	alive	dead	complementary
+dead	dead	alive	complementary
+red	red			color
+green	green			color
+blue	blue			color
