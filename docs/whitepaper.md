@@ -391,6 +391,32 @@ event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
 unattested guess.
 
+### Prose operations
+
+Programming lends prose its transformations and its gate. An operation is
+admissible only when it changes the text and leaves the claim ledger unchanged;
+the ledger is the compiler. Two operations are exact today:
+
+- **Rename.** A substitution is *declared* (`OLD=NEW`), the text is rewritten,
+  and the reader re-extracts. The gate applies the same substitution to the
+  original claim, event, and admitted-entity atoms and compares. Equality means
+  the edit changed the text but not the claims; a difference is refused with
+  the differing atoms named. A term that occurs in no claim is reported
+  **vacuous**, because the gate then proves nothing.
+- **Arithmetic folding.** The numeric grammar already reads `5+6+4 weeks`; the
+  inverse edit (`15 weeks`) is exact by construction, and the folded claim must
+  equal the unfolded claim.
+
+Measured: `primordial -> original` on a real book, 39 replacements and five
+claim atoms touched, zero diff. `O'Reilly Media -> O'Reilly` on a reference
+book is vacuous for claims; without a roster the rename merges four entity
+atoms and the gate refuses, and with the roster declaring the alias it passes.
+That is the falsifier.
+
+Semantic equivalence is refused. "This paragraph says the same as that one" is
+paraphrase, and paraphrase is cross-structure; it needs the translator, not an
+operation on the ledger.
+
 ## 10. Agent and plugin capabilities
 
 The CLI is one surface: `rheo` / `rheo-llm`. The `agent` plugin is the action

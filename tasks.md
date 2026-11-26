@@ -512,6 +512,33 @@ obligation; code facts decide it; the answer cites both.
 - [ ] 13.3 Product path: a `policy` CLI command with `--json`, run on an
       external document, reporting the refusal rate.
 
+## 14. Prose operations
+
+Programming supplies a vocabulary of transformations with a compiler as the
+gate. Prose has neither. Lend it the vocabulary: an operation is admissible
+only when it changes the text and leaves the claim ledger unchanged. The ledger
+is the compiler.
+
+- [x] `scripts/prose-rename.py`: apply a **declared** substitution (`OLD=NEW`),
+      re-extract, and compare claim, event, and admitted-entity atoms after the
+      same substitution is applied to the original atoms. Two honesty checks:
+      a term that occurs in no claim is reported **vacuous**, and a term absent
+      from the text is refused.
+- [x] Measured on a real book, `dzogchen-introduction.txt` (not authored here):
+      `primordial -> original`, 39 replacements, 5 claim atoms contain the term,
+      **0 diff** in claims, events, or entities. The rename is sound and
+      non-vacuous.
+- [x] Measured on a real reference book, `html5-pocket-reference.txt`:
+      `O'Reilly Media -> O'Reilly`, 3 replacements, **vacuous for claims** (the
+      name never enters a claim atom). Without a roster the rename merges four
+      entity atoms and the gate **refuses**; with the roster declaring the alias
+      it passes. This is the falsifier: the gate has teeth on the entity set.
+- [ ] Arithmetic folding: the numeric grammar already reads `5+6+4 weeks`;
+      the inverse edit (`15 weeks`) is exact by construction. Gate it the same
+      way: the folded claim must equal the unfolded claim.
+- [ ] Refuse semantic equivalence. "This paragraph says the same as that one"
+      needs the translator; the measurements say the translator is the wall.
+
 ## First experiments
 
 - [x] Baseline audit: run `scripts/self-audit.py`, record findings.
@@ -521,7 +548,7 @@ obligation; code facts decide it; the answer cites both.
 
 ## Gate
 
-- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 807 tests / 146
+- [x] `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 842 tests / 148
       binaries, 0 failed.
 - [x] clippy clean.
 - [x] Self-improve audit baseline: 22 observations ranked by impact/cost;
