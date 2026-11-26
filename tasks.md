@@ -242,6 +242,13 @@ numeric question currently take different paths.
       elements`). Tests: `the_natural_prose_gold_is_exact`,
       `the_whole_html5_book_has_no_false_contradiction`,
       `a_version_scope_blocks_a_negative_pair`, `a_conditional_is_not_an_assertion`.
+- [ ] **Cross-source natural positives:** blocked on the corpus. A scan of the
+      two independent HTML books (pocket reference, cookbook), two Dzogchen
+      texts, and Bohm for the same `(subject, state)` with opposite polarity
+      finds **0 cross-source candidates**; the 3 same-source hits are pronoun
+      or conditional artifacts, not contradictions. A genuine contradictory
+      source — two editions, errata, or two authors who disagree — is needed.
+      Derived positives from a consistent book are not natural recall.
 - Acceptance: a document with `5 weeks + 3 dollars` answers `no: 1
   inconsistency` and names the `dimension_error`; the three existing consistency
   tests stay green.

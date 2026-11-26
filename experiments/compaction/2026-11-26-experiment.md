@@ -937,3 +937,32 @@ Three gaps the natural sentences exposed, all fixed:
 
 Residual limit: the corpus has no natural contradiction, so recall is measured
 on derived positives. A natural contradictory source is still needed.
+
+### 34. Cross-source natural positives: the corpus is the blocker
+
+A natural positive must be a genuine disagreement between two independent
+sources, not a negation we wrote. The local sources were scanned for the same
+`(subject, state)` asserted with both polarities.
+
+```text
+same-source opposite-polarity candidates: 3
+  html5: 'it' 'required' pos=1 neg=2
+  html5: 'when the audio element' 'supported' pos=3 neg=1
+  html5: 'where the update' 'announced' pos=2 neg=1
+cross-source opposite-polarity candidates: 0
+```
+
+The three same-source hits are not contradictions: a pronoun, a conditional
+(`when the audio element is supported`), and a relative clause
+(`where the update is announced`). The two HTML books, the two Dzogchen texts,
+and Bohm do not disagree on any shared copular claim at this surface.
+
+Therefore a true natural-recall measurement is blocked: the local corpus has
+no positives. The next step needs one of:
+
+1. a contradictory source (two editions, errata, two authors who disagree);
+2. a decision to treat derived positives as the recall set (already measured:
+   3/3, precision and refusal 1.0);
+3. a different task where the corpus supplies the ground truth.
+
+Fabricating a contradiction and calling it natural would corrupt the evidence.
