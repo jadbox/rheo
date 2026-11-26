@@ -243,7 +243,19 @@ pub fn execute(
                 return Ok(None);
             };
             let orig_path = PathBuf::from(&doc_path);
-            let (code, json_out, text_out) = prose_runner.compact_prose(&doc_path, req.rest)?;
+            let has_scope_flag = req.rest.iter().any(|a| {
+                a == "--chapter"
+                    || a == "--pages"
+                    || a.starts_with("--chapter=")
+                    || a.starts_with("--pages=")
+            });
+            let mut effective_rest: Vec<String> = req.rest.to_vec();
+            if !has_scope_flag && let Some(ch) = crate::intent::extract_chapter_cue(req.prompt) {
+                effective_rest.push("--chapter".to_string());
+                effective_rest.push(ch);
+            }
+            let (code, json_out, text_out) =
+                prose_runner.compact_prose(&doc_path, &effective_rest)?;
             let parsed: Value = serde_json::from_str(&json_out)
                 .map_err(|e| format!("invalid rheo-read --compact json: {e}"))?;
             let sound = parsed

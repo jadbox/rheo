@@ -238,6 +238,28 @@ pub fn detect_target_kind(root: Option<&Path>, positionals: &[String], prompt: &
     TargetKind::ProseDocument
 }
 
+/// Extract an explicit positive integer chapter number from prompts like
+/// `"simplify chapter 15"` or `"condense ch. 3"`.
+pub fn extract_chapter_cue(prompt: &str) -> Option<String> {
+    let tokens: Vec<&str> = prompt.split_whitespace().collect();
+    for pair in tokens.windows(2) {
+        let head = pair[0]
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric())
+            .to_ascii_lowercase();
+        if !matches!(head.as_str(), "chapter" | "ch") {
+            continue;
+        }
+        let num = pair[1].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if !num.is_empty()
+            && num.bytes().all(|b| b.is_ascii_digit())
+            && num.parse::<usize>().is_ok_and(|n| n > 0)
+        {
+            return Some(num.to_string());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +298,20 @@ mod tests {
             TargetKind::RhlProgram(rhl)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_chapter_cue_finds_explicit_chapter_numbers_only() {
+        assert_eq!(
+            extract_chapter_cue("simplify chapter 15").as_deref(),
+            Some("15")
+        );
+        assert_eq!(
+            extract_chapter_cue("Give me a condensed overview of Ch. 3, please.").as_deref(),
+            Some("3")
+        );
+        assert_eq!(extract_chapter_cue("simplify pages 10-20"), None);
+        assert_eq!(extract_chapter_cue("give me top 5 takeaways"), None);
+        assert_eq!(extract_chapter_cue("simplify chapter 0"), None);
     }
 }

@@ -274,14 +274,52 @@ All examples below were run against the built workspace (`./target/debug/rheo-ll
 
 ### 1. Condense a book chapter (prose + invariance + save options)
 
+Natural chapter cue inside the prompt (automatically scopes to chapter 15):
+
 ```bash
-rheo ask ../The_Undivided_universe.md --chapter 15 "Give me a condensed overview of this chapter"
+rheo ask /home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md "simplify chapter 15"
 ```
 
 ```text
-compact: ../The_Undivided_universe.md (chapter 15)
+compact: /home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md (chapter 15)
   sentences: 1052 total (essential=180, duplicate=0, scaffolding=24, unparsed=848)
   weed: 0 findings
+  invariance: claims 185->185, events 7->7, numbers 0->0 (sound)
+
+--- compacted ---
+=== page 358 ===
+Chapter 15 Quantum theory and the implicate order
+
+15.1 Introduction
+
+Throughout this book we have thus far been concerned mainly with showing
+that a consistent ontological interpretation of the quantum theory as it now
+stands is possible.
+...
+save options: overwrite `/home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md` (--overwrite) | save condensed `/home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.condensed.md` (--save-condensed)
+```
+
+Explicit `--chapter 15` flag with a general overview prompt (plus `--save-condensed` or `--json` for non-interactive runs):
+
+```bash
+rheo ask /home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md --chapter 15 "Give me a condensed overview of this chapter"
+```
+
+```text
+compact: /home/jdunlap/github/jadbox/implicate_order/The_Undivided_universe.md (chapter 15)
+  sentences: 1052 total (essential=180, duplicate=0, scaffolding=24, unparsed=848)
+  weed: 0 findings
+
+┌─ condensed prose (2712 lines) ─
+│ === page 358 ===
+│ Chapter 15
+│ Quantum theory and the implicate order
+│ 15.1 Introduction
+│ Throughout this book we have thus far been concerned mainly with showing
+│ that a consistent ontological interpretation of the quantum theory as it now
+│ stands is possible.
+│ ... (2696 more lines; pass --emit for full output)
+└────────────────────────────────────────
 save options: overwrite `../The_Undivided_universe.md` (--overwrite) | save condensed `../The_Undivided_universe.condensed.md` (--save-condensed)
 ```
 

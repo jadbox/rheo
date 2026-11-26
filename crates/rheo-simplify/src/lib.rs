@@ -7,8 +7,8 @@ pub mod route;
 pub mod save;
 
 pub use intent::{
-    AskIntent, TargetKind, classify_intent, detect_target_kind, is_code_file_path,
-    is_code_workspace_dir, is_protected_intent_word, target_in_question,
+    AskIntent, TargetKind, classify_intent, detect_target_kind, extract_chapter_cue,
+    is_code_file_path, is_code_workspace_dir, is_protected_intent_word, target_in_question,
 };
 pub use plugin::SimplifyPlugin;
 pub use route::{ProseRunner, SimplifyRequest, execute};

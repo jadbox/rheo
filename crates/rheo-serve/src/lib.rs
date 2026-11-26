@@ -2742,7 +2742,18 @@ impl Server {
                     prompt,
                 ));
             }
-            return Some(self.compact_prose_for_chat(&path, is_workspace_file, &tokens));
+            let mut effective_tokens = tokens;
+            let has_scope_flag = effective_tokens.iter().any(|a| {
+                a == "--chapter"
+                    || a == "--pages"
+                    || a.starts_with("--chapter=")
+                    || a.starts_with("--pages=")
+            });
+            if !has_scope_flag && let Some(ch) = rheo_simplify::extract_chapter_cue(prompt) {
+                effective_tokens.push("--chapter".to_string());
+                effective_tokens.push(ch);
+            }
+            return Some(self.compact_prose_for_chat(&path, is_workspace_file, &effective_tokens));
         }
         None
     }
