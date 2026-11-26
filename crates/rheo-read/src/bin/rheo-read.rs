@@ -913,6 +913,119 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A loaded ask document: the ledger, lexicon, and roster it needs.
+struct AskDocument {
+    report: index::IndexReport,
+    graph: graph::GraphReport,
+    wordnet: WordNet,
+    roster: Option<index::Roster>,
+    text: String,
+    document_hash: u64,
+    roster_hash: u64,
+    ledger_dir: std::path::PathBuf,
+}
+
+fn load_ask_document(
+    text: Option<&str>,
+    roster: Option<&str>,
+    cache: Option<&str>,
+    states: Option<&str>,
+    cert: Option<&str>,
+    wordnet: &str,
+    explain: bool,
+) -> Result<AskDocument, String> {
+let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
+let text = std::fs::read_to_string(text).map_err(|error| format!("{text}: {error}"))?;
+let roster_hash = roster.map(fnv).unwrap_or(0);
+let cache_dir = cache
+    .map(std::path::PathBuf::from)
+    .or_else(|| {
+        std::env::var("HOME")
+            .ok()
+            .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
+    })
+    .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+let document_hash = index::document_hash(&text);
+let roster = match roster {
+    Some(path) => Some(index::Roster::load(Path::new(&path))?),
+    None => None,
+};
+let wordnet = match states {
+    Some(path) => {
+        WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?
+            .with_states(rheo_read::states::States::load(Path::new(path))?)
+    }
+    None => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?,
+};
+let ledger_dir = cache_dir.join(format!(
+    "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
+));
+let cached = match (
+    index::IndexReport::load(&ledger_dir),
+    graph::GraphReport::load(&ledger_dir),
+) {
+    (Ok(index), Ok(graph))
+        if index.document_hash == document_hash && graph.document_hash == document_hash =>
+    {
+        Some((index, graph))
+    }
+    (index, graph) => {
+        let reason = match (index, graph) {
+            (Err(error), _) | (_, Err(error)) => error,
+            _ => "document hash changed".to_string(),
+        };
+        eprintln!("ledger: rebuild ({reason})");
+        None
+    }
+};
+let (report, graph) = if let Some(cached) = cached {
+    if explain {
+        eprintln!("ledger: cached {}", ledger_dir.display());
+    }
+    cached
+} else {
+    let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+    eprintln!("{}", report.summary());
+    let graph = graph::build(&text, &report, &wordnet);
+    eprintln!("{}", graph.summary());
+    report.write(&ledger_dir)?;
+    graph.write(&ledger_dir)?;
+    (report, graph)
+};
+if let Some(path) = cert {
+    let facts = graph
+        .admitted()
+        .map(|event| rheo_reason::reader_cert::Fact {
+            id: event.id.clone(),
+            kind: event.kind.clone(),
+            page: event.page,
+            roles: event.roles.clone(),
+            quote: event.sentence.clone(),
+        });
+    let entities = report
+        .admitted()
+        .map(|entity| (entity.id.clone(), entity.display.clone()));
+    let certificate =
+        rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
+    certificate.write(std::path::Path::new(path))?;
+    eprintln!(
+        "certificate: {} facts, {} bytes -> {path}",
+        certificate.facts.len(),
+        certificate.render().len()
+    );
+}
+    Ok(AskDocument {
+        report,
+        graph,
+        wordnet,
+        roster,
+        text,
+        document_hash,
+        roster_hash,
+        ledger_dir,
+    })
+}
+
 fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
     let AskArgs { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, states, cert } = *args;
 
@@ -947,86 +1060,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             options.why,
         );
     }
-    let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
-    let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
-    let roster_hash = roster.as_deref().map(fnv).unwrap_or(0);
-    let cache_dir = cache
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
-        })
-        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
-    let document_hash = index::document_hash(&text);
-    let roster = match roster {
-        Some(path) => Some(index::Roster::load(Path::new(&path))?),
-        None => None,
-    };
-    let wordnet = match &states {
-        Some(path) => {
-            WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?
-                .with_states(rheo_read::states::States::load(Path::new(path))?)
-        }
-        None => WordNet::load_ask(Path::new(&wordnet), Some(&cache_dir))?,
-    };
-    let ledger_dir = cache_dir.join(format!(
-        "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
-    ));
-    let cached = match (
-        index::IndexReport::load(&ledger_dir),
-        graph::GraphReport::load(&ledger_dir),
-    ) {
-        (Ok(index), Ok(graph))
-            if index.document_hash == document_hash && graph.document_hash == document_hash =>
-        {
-            Some((index, graph))
-        }
-        (index, graph) => {
-            let reason = match (index, graph) {
-                (Err(error), _) | (_, Err(error)) => error,
-                _ => "document hash changed".to_string(),
-            };
-            eprintln!("ledger: rebuild ({reason})");
-            None
-        }
-    };
-    let (report, graph) = if let Some(cached) = cached {
-        if options.explain_mode {
-            eprintln!("ledger: cached {}", ledger_dir.display());
-        }
-        cached
-    } else {
-        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
-        eprintln!("{}", report.summary());
-        let graph = graph::build(&text, &report, &wordnet);
-        eprintln!("{}", graph.summary());
-        report.write(&ledger_dir)?;
-        graph.write(&ledger_dir)?;
-        (report, graph)
-    };
-    if let Some(path) = &cert {
-        let facts = graph
-            .admitted()
-            .map(|event| rheo_reason::reader_cert::Fact {
-                id: event.id.clone(),
-                kind: event.kind.clone(),
-                page: event.page,
-                roles: event.roles.clone(),
-                quote: event.sentence.clone(),
-            });
-        let entities = report
-            .admitted()
-            .map(|entity| (entity.id.clone(), entity.display.clone()));
-        let certificate =
-            rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
-        certificate.write(std::path::Path::new(path))?;
-        eprintln!(
-            "certificate: {} facts, {} bytes -> {path}",
-            certificate.facts.len(),
-            certificate.render().len()
-        );
-    }
+    let AskDocument { report, graph, wordnet, roster, text, document_hash, roster_hash, ledger_dir } = load_ask_document(text.as_deref(), roster.as_deref(), cache.as_deref(), states.as_deref(), cert.as_deref(), &wordnet, options.explain_mode)?;
     if options.overview_mode {
         print!("{}", query::overview(&report, &graph));
         return Ok(ExitCode::SUCCESS);

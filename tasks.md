@@ -468,9 +468,13 @@ order, each with a falsifier and a stop condition.
       dominates the enum). `run_branch`, `run_ask`, and `run_reader` are named
       functions, so `run` is **88 lines**: help, parse, and one match of twelve
       one-line calls.
-- [ ] `run_ask` is still 415 lines inside. It is typed and named, but a second
-      split (index → scope → what-if → answer) is the next internal concern, not
-      part of the dispatch architecture.
+- [x] `load_ask_document` isolates the ledger phase (read, roster, wordnet,
+      cache, certificate), so `run_ask` falls from 415 to 336 lines and the
+      answer pipeline is one responsibility.
+- [x] Stop here. The dispatch architecture is complete; `run_ask` at 336 is a
+      linear pipeline, and splitting it further would add structs and clones
+      without removing a decision. Remaining work is product-facing, not
+      structural.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
