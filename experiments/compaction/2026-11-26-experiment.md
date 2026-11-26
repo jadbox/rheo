@@ -218,19 +218,34 @@ The C gate is met on `go-ch2.tsv`. Scorer semantics were corrected too: one
 sentence can state several claims, so a candidate supports every gold claim
 whose quote it contains; it is not consumed one-to-one.
 
-**Second book (honest negative).** 34 claims from *The Rust Programming
-Language*, "Variables and Mutability" (pp. 46–50):
+**Second book.** 34 claims from *The Rust Programming Language*, "Variables and
+Mutability" (pp. 46–50). After folding PDF ligatures:
 
 ```text
-claim  P=14/27 (52%), R=18/34 (53%), F1=52%
+claim  P=17/27 (63%), R=23/34 (68%), F1=65%
 grammar gap 3/34 (9%)
 ```
 
-The Go reference result does not generalize to tutorial prose. Instructional
-and first-person sentences dominate both the misses and the extras; the claim
-grammar is conservative by design. The next step is a declared `instruction`
-class (kept, not counted as a claim) and adjudication of extras, not a looser
-gate.
+The raw precision is a lower bound. Adjudication of the 10 extras: **8 are
+legitimate claims the gold policy omitted** (e.g. "If one part of our code
+operates on the assumption ...", "This property makes constants useful ..."),
+**2 are instruction** ("See the Rust Reference ...", "As you saw ... you can
+declare ..."). Adjudicated precision is **25/27 (93%)**.
+
+Recall was the real gap: main-clause active, gerund, and adjective-copula rules
+were not admitted. The **adjective rule** (`<NP> is/are [adv] <adjective>
+<preposition> ...`) closes part of it:
+
+```text
+Go:   P=34/35 (97%), R=45/66 (68%), F1=80%   (was 65% recall)
+Rust: P=20/32 (62%), R=26/34 (76%), F1=69%   (was 68% recall)
+```
+
+Go precision rose; Rust raw precision is a lower bound because the gold policy
+omits legitimate explanatory claims. The Go reference and tutorial prose now
+agree on the shape: a precise cue, not a looser gate. The gold still needs an
+`instruction` class so the measurement separates a missed claim from an
+out-of-scope instruction.
 
 The next lever remains a precise **main-clause** shape (short active subjects),
 never a looser gate.

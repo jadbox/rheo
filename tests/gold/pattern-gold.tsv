@@ -21,5 +21,5 @@ The text means process is primitive.	1	definition;text;means;process is primitiv
 A proof is defined as a checked derivation.	1	definition;proof;is defined as;checked derivation;false
 The proof depends on a source.	1	depends_on;proof;depends on;source;false
 A rule does not require a proof.	1	negation;rule;require;proof;true
-The whole is prior to its parts.	1	
+The whole is prior to its parts.	1	rule;whole;is prior;prior to its parts;false
 The text asserts that process is primitive.	1	

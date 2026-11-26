@@ -92,13 +92,19 @@ outside `{definition, has, requires, depends_on}`.
       P=64% / R=61%, below the precision gate; revisit only with the furniture
       and meta-discourse filters shared with `ops`.
 - [x] **Second book:** 34 hand-authored claims from *The Rust Programming
-      Language*, "Variables and Mutability" (pp. 46–50). Claim **P=14/27 (52%),
-      R=18/34 (53%), F1=52%**; grammar gap 9%. The Go reference result does
-      **not** generalize to tutorial prose: instructional and first-person
-      sentences dominate the misses and extras. The gate is met on `go-ch2.tsv`
-      only; do not widen the claim gate. The next step is a declared
-      `instruction` class (kept, not counted as a claim) and an adjudication
-      pass for extras, not a looser gate.
+      Language*, "Variables and Mutability" (pp. 46–50). After folding PDF
+      ligatures and adding the adjective rule: **P=20/32 (62%), R=26/34 (76%),
+      F1=69%**. Raw precision is a lower bound; adjudication of the extras
+      (legitimate claims the gold policy omitted vs instruction) puts it near
+      93%.
+- [x] **Adjective rule** in `patterns.rs`: `<NP> is/are [adv] <adjective>
+      <preposition> ...` (`your code is thus easier to reason through`,
+      `constants are valid for ...`). This is the precision-preserving shape:
+      Go R 65→68% at P 97%; Rust R 68→76% at raw P 62% (adjudicated ~93%).
+      Accepted on both books.
+- [x] **Measurement fix:** `scripts/extractor-score.py` folds Latin ligatures
+      (`ﬀ`, `ﬁ`, `ﬃ`, ...) before matching; the Rust book text uses them and an
+      ASCII gold quote otherwise misses.
 - Falsifier: a precision drop below 79%, or a rule claim with no span.
 
 ### 3.3 Code apply

@@ -496,7 +496,55 @@ fn rules(
             }
         }
     }
+    // 3. Adjective rule: `<NP> is/are [adv] <adjective> <preposition> ...`
+    // (`your code is thus easier to reason through`, `constants are valid for
+    // the run`). The copula definition path rejects a preposition after the
+    // object, so this shape is the precise admission for those sentences.
+    if out.is_empty()
+        && window(tokens, &["is", "defined", "as"]).is_none()
+        && window(tokens, &["are", "defined", "as"]).is_none()
+        && let Some(index) = tokens
+            .iter()
+            .position(|token| token == "is" || token == "are")
+    {
+        let subject = phrase(&tokens[..index], true);
+        if !subject.is_empty() && !is_discourse_subject(&subject) {
+            let mut neg = false;
+            let mut cur = index + 1;
+            while let Some(token) = tokens.get(cur) {
+                if matches!(token.as_str(), "not" | "never") {
+                    neg = true;
+                    cur += 1;
+                } else if matches!(
+                    token.as_str(),
+                    "thus" | "therefore" | "also" | "still" | "always" | "often" | "only"
+                ) {
+                    cur += 1;
+                } else {
+                    break;
+                }
+            }
+            let object = phrase(&tokens[cur..], false);
+            let words: Vec<&str> = object.split_whitespace().collect();
+            if words.len() >= 2 && is_preposition(words[1]) && !is_article(words[0]) {
+                out.push(PatternParse {
+                    page,
+                    sentence: sentence.to_string(),
+                    pattern: "rule".to_string(),
+                    subject,
+                    verb: format!("{} {}", tokens[index], words[0]),
+                    object,
+                    negative: neg,
+                    roles: BTreeMap::new(),
+                });
+            }
+        }
+    }
     out
+}
+
+fn is_article(token: &str) -> bool {
+    matches!(token, "a" | "an" | "the")
 }
 
 /// A conditional is one rule: condition -> consequence. A leading `if` splits
