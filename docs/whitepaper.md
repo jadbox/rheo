@@ -907,9 +907,9 @@ unprovable, and the whole book yields 1,199 claims with 0 contradictions.
 Three refusals keep that precision: a **version scope** (`valid in HTML 4.01`)
 is not compared with an unscoped or differently scoped claim; a **conditional**
 (`optional if …`) contributes no fact, because a rule is not an assertion; a
-**qualified claim** (`visible … but only under very favorable conditions`)
-contributes no fact either, because the qualifier may be exactly why both
-hold; and
+**qualified claim** (`visible … but only under very favorable conditions`,
+`good for you in moderation`, `bad for most people`) contributes no fact
+either, because the qualifier may be exactly why both hold; and
 a multi-word plural subject distributes only under a stated shape
 (`video or audio elements` asserts of `video elements`). A scoped claim and an
 unscoped one are not a contradiction, because the scope may be why both hold.

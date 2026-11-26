@@ -81,6 +81,7 @@ fn the_two_source_gold_is_exact() {
     let mut false_positives = 0usize;
     let mut unprovable = 0usize;
     let mut refusals = 0usize;
+    let mut known_gaps = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for case in &cases {
         let id = case["id"].as_str().expect("id");
@@ -89,6 +90,15 @@ fn the_two_source_gold_is_exact() {
         let rendered = reply(text, &wordnet);
         let observed = observe(&rendered);
         if expected == "contradiction" {
+            if case["known_gap"].as_bool().unwrap_or(false) {
+                known_gaps += 1;
+                assert_ne!(
+                    observed,
+                    Observed::Contradiction,
+                    "`{id}` is no longer a gap; promote it to a positive"
+                );
+                continue;
+            }
             if observed == Observed::Contradiction {
                 positives += 1;
                 for key in ["first", "second"] {
@@ -124,8 +134,8 @@ fn the_two_source_gold_is_exact() {
     };
     println!(
         "illogicality-claims: positives={positives} non-negatives={non_negatives} \
-         unprovable={unprovable} precision={precision:.4} recall={recall:.4} \
-         refusal_rate={refusal_rate:.4}"
+         unprovable={unprovable} known_gaps={known_gaps} precision={precision:.4} \
+         recall={recall:.4} refusal_rate={refusal_rate:.4}"
     );
     assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -555,6 +555,13 @@ fn qualified_marker(sentence: &str) -> bool {
         "under certain",
         "under the right conditions",
         "if one knows exactly",
+        "in moderation",
+        "in small amounts",
+        "at low doses",
+        "for most people",
+        "for adults",
+        "for children",
+        "in general",
     ]
     .iter()
     .any(|marker| lower.contains(marker))

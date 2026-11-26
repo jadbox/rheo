@@ -1081,14 +1081,18 @@ The local books are consistent. Two web sources disagree on one copular claim:
 
 ```text
 $ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test consistency_claims -- --nocapture
-illogicality-claims: positives=4 non-negatives=5 unprovable=2
+illogicality-claims: positives=5 non-negatives=7 unprovable=3 known_gaps=2
   precision=1.0000 recall=1.0000 refusal_rate=1.0000
 test result: ok. 1 passed
 ```
 
-The gold has four genuine pairs (Great Wall, bats, dogs, MSG), two qualified
-near-misses (Great Wall conditions; “not fully colorblind”), a lone-claim
-control, and two claim-less dispute sentences.
+The gold has five supported pairs (Great Wall, bats, dogs, MSG, capital of
+Australia with an explicit negation), a relational scoped near-miss (“Coffee
+is good for you in moderation” vs the unscoped negation), a lone-claim
+control, three claim-less disputes, and two **known gaps** asserted to be
+missed: two values of a definite relation (Sydney/Canberra) and two
+measurements (330/300 metres). A known gap that starts being detected fails the
+test and must be promoted.
 
 The positive cites both sentences. The near-miss is the qualified Wikipedia
 sentence (“visible from the lower part of low Earth orbit, but only under very

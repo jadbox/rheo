@@ -506,10 +506,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
 - [x] **Near-miss and control:** the qualified Wikipedia sentence (“visible …
       but only under very favorable conditions”) does **not** pair with the
       unqualified negation; “not fully colorblind” does not pair with
-      “colorblind”; a lone claim is consistent; two dispute sentences with no
-      formalizable claim are `Unknown`. Gold: **4 positives, 5
-      non-contradictions, 2 unprovable → precision = recall = refusal rate =
-      1.0**.
+      “colorblind”; a scoped claim (“Coffee is good for you **in
+      moderation**”) does not pair with the unscoped negation; a lone claim is
+      consistent; three dispute sentences with no formalizable claim are
+      `Unknown`. Added a relational positive (“The capital of Australia is
+      Sydney.” / “is not Sydney.”) and two **known gaps** that the engine
+      correctly does *not* guess: two values of a definite relation
+      (Sydney/Canberra) and two measurements (330/300 metres). Gold: **5
+      positives, 7 non-contradictions, 3 unprovable, 2 known gaps →
+      precision = recall = refusal rate = 1.0** on the supported set.
 - [x] **First measured gaps fixed:** a qualifier (`but only`, `only under`,
       `under … conditions`) now refuses the fact; a scope comparison is
       version/edition-only (`HTML 4.01`), so locative adjuncts (`in low-earth
