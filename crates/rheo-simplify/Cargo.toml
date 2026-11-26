@@ -9,5 +9,6 @@ description = "Unified condense/simplify routing and ledger-gated persistence ac
 [dependencies]
 plugin-api = { path = "../plugin-api" }
 plugin-lsp = { path = "../plugin-lsp" }
+rheo-read = { path = "../rheo-read" }
 rheo-reason = { path = "../.." }
 serde_json = "1"

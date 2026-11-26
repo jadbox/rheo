@@ -935,6 +935,7 @@ the host shell.
 | `fold` | read-only rule-schema fold view |
 | `simplify` | classify `.rhl` rules (`duplicate`/`redundant`/`unwitnessed`/`load-bearing`) or emit `-p` minimal query core |
 | `numbers` | numeric contradictions and dimensional type errors in a document |
+| `join` | compare document quantities to Rust constants through a declared `term<TAB>SYMBOL` map; cites both |
 | `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
@@ -948,8 +949,8 @@ contradiction, `3` error.
 OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
 a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
 and `resources/read`. Tools are `rheo_query`, `rheo_check`,
-`rheo_read_resource`, `rheo_list_resources`, `rheo_help`, `rheo_build`, and
-`rheo_plan`; resources are
+`rheo_read_resource`, `rheo_list_resources`, `rheo_help`, `rheo_build`,
+`rheo_join`, and `rheo_plan`; resources are
 workspace `rheo:///` URIs plus the global library `rheo-library:///` (enabled by
 default, `--no-library` disables). File and path attachments are read through
 the shared document loader and exposed as `uploads/` resources; an attached

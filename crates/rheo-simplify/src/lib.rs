@@ -2,6 +2,7 @@
 //! `.rhl` logic, source code, and prose documents.
 
 pub mod intent;
+pub mod join;
 pub mod plugin;
 pub mod route;
 pub mod save;
@@ -11,6 +12,7 @@ pub use intent::{
     is_code_file_path, is_code_workspace_dir, is_protected_intent_word, strip_page_markers,
     target_in_question, wants_apply, wants_overwrite, wants_page_numbers,
 };
+pub use join::{JoinMap, JoinReport, join_files, join_quantities};
 pub use plugin::SimplifyPlugin;
 pub use route::{EditApplier, NoEditApplier, ProseRunner, SimplifyRequest, execute};
 pub use save::{condensed_output_path, offer_or_save_condensed};

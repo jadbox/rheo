@@ -259,6 +259,10 @@ namespace.
 - [x] **Join query:** `rheo-llm join <doc> --constants <file.rs> --map <tsv>
       [--json]` compares canonical values and cites the sentence and the line.
       Exit 0 agree, 1 missing/unmapped/opaque/ambiguous, 2 contradiction.
+- [x] **Service surface:** the `rheo_join` MCP tool takes workspace-relative
+      `document`, `constants`, and `map`; canonicalized paths must stay inside
+      the workspace root, and the report is the same JSON the CLI emits. The
+      join law lives in `rheo_simplify::join`, shared by both surfaces.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

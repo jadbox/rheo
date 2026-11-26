@@ -39,6 +39,7 @@ const TOOL_LIST: &str = "rheo_list_resources";
 const TOOL_PLAN: &str = "rheo_plan";
 const TOOL_HELP: &str = "rheo_help";
 const TOOL_BUILD: &str = "rheo_build";
+const TOOL_JOIN: &str = "rheo_join";
 
 pub fn command(args: &[String]) -> Result<ExitCode, String> {
     dispatch(args, &[])
@@ -1752,6 +1753,20 @@ impl Server {
         Ok(paths)
     }
 
+    fn workspace_path(&self, root: &Path, relative: &str) -> Result<PathBuf, (i32, String)> {
+        let root = root
+            .canonicalize()
+            .map_err(|error| (-32603, format!("{}: {error}", root.display())))?;
+        let candidate = root.join(relative);
+        let path = candidate
+            .canonicalize()
+            .map_err(|error| (-32602, format!("{relative}: {error}")))?;
+        if !path.starts_with(&root) {
+            return Err((-32602, format!("`{relative}` escapes the workspace root")));
+        }
+        Ok(path)
+    }
+
     fn upload_paths(&self, documents: &[Document]) -> Result<Vec<PathBuf>, String> {
         let dir = self.host.cache_dir().join("reader");
         fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -1914,6 +1929,31 @@ impl Server {
                         })
                     })
                     .map_err(|error| (-32603, error))
+            }
+            TOOL_JOIN => {
+                let document = args
+                    .get("document")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "document is required".to_string()))?;
+                let constants = args
+                    .get("constants")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "constants is required".to_string()))?;
+                let map = args
+                    .get("map")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "map is required".to_string()))?;
+                let root = self.host.root();
+                let document_path = self.workspace_path(root, document)?;
+                let constants_path = self.workspace_path(root, constants)?;
+                let map_path = self.workspace_path(root, map)?;
+                let (report, _text, _source) =
+                    rheo_simplify::join::join_files(&document_path, &constants_path, &map_path)
+                        .map_err(|error| (-32603, error))?;
+                Ok(json!({
+                    "exit": report.exit_code(),
+                    "report": report.to_json(document, constants, map),
+                }))
             }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
@@ -2140,6 +2180,8 @@ fn tool_base(name: &str) -> &'static str {
         TOOL_HELP
     } else if name.ends_with(TOOL_BUILD) {
         TOOL_BUILD
+    } else if name.ends_with(TOOL_JOIN) {
+        TOOL_JOIN
     } else {
         ""
     }
@@ -2210,6 +2252,19 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {"prompt": {"type":"string"}},
                 "required": ["prompt"]
+            }
+        },
+        {
+            "name": TOOL_JOIN,
+            "description": "Join named quantities in a workspace document to Rust constants through a declared map (term<TAB>SYMBOL). Refuses unmapped terms and opaque values.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "document": {"type":"string", "description":"workspace-relative document path"},
+                    "constants": {"type":"string", "description":"workspace-relative Rust source path"},
+                    "map": {"type":"string", "description":"workspace-relative term<TAB>SYMBOL map"}
+                },
+                "required": ["document", "constants", "map"]
             }
         },
         {
@@ -3064,7 +3119,8 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_BUILD, TOOL_HELP, TOOL_PLAN, TOOL_LIST
+                TOOL_QUERY, TOOL_CHECK, TOOL_READ, TOOL_BUILD, TOOL_HELP, TOOL_PLAN, TOOL_JOIN,
+                TOOL_LIST
             ]
         );
     }
@@ -3099,6 +3155,56 @@ mod tests {
         );
         let structured = Completion::text(r#"{"status":"ok"}"#.to_string()).into_json();
         assert_eq!(structured.content.as_deref(), Some(r#"{"status":"ok"}"#));
+    }
+
+    #[test]
+    fn join_tool_cites_a_document_quantity_and_a_constant() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-join-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("doc.txt"),
+            "=== page 1 ===\nThe retry budget is three.\nThe request timeout is 30 seconds.\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("consts.rs"),
+            "const RETRY_BUDGET: u32 = 3;\nconst TIMEOUT_SECS: u64 = 60;\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("map.tsv"),
+            "retry budget\tRETRY_BUDGET\nrequest timeout\tTIMEOUT_SECS\n",
+        )
+        .unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            counter: AtomicU64::new(1),
+        };
+        let result = service
+            .call_tool(&json!({
+                "name": "rheo_join",
+                "arguments": {
+                    "document": "doc.txt",
+                    "constants": "consts.rs",
+                    "map": "map.tsv"
+                }
+            }))
+            .expect("join tool");
+        let text = result["content"][0]["text"].as_str().expect("text");
+        let parsed: Value = serde_json::from_str(text).expect("json");
+        assert_eq!(parsed["exit"], 2);
+        assert_eq!(parsed["report"]["agree"][0]["term"], "retry budget");
+        assert_eq!(parsed["report"]["contradict"][0]["term"], "request timeout");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

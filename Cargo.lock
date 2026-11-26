@@ -644,6 +644,7 @@ version = "0.1.0"
 dependencies = [
  "plugin-api",
  "plugin-lsp",
+ "rheo-read",
  "rheo-reason",
  "serde_json",
 ]
