@@ -57,12 +57,10 @@ struct Options {
 
 fn check_certificate(
     cert_path: String,
-    text: Option<String>,
-    wordnet: Option<String>,
+    text: String,
+    wordnet: String,
     roster: Option<String>,
 ) -> Result<ExitCode, String> {
-    let text = text.ok_or_else(|| "`--check-cert` requires `--text`".to_string())?;
-    let wordnet = wordnet.ok_or_else(|| "`--check-cert` requires `--wordnet`".to_string())?;
     let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
     let roster = match roster {
         Some(path) => Some(index::Roster::load(Path::new(&path))?),
@@ -138,11 +136,10 @@ fn check_certificate(
 }
 
 fn write_patterns(
-    text: Option<String>,
+    text: String,
     verbs_file: Option<String>,
     out: Option<String>,
 ) -> Result<ExitCode, String> {
-    let text = text.ok_or_else(|| "`--patterns` requires `--text`".to_string())?;
     let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
     let mut verbs = std::collections::BTreeSet::new();
     for seed in seed_verbs() {
@@ -191,11 +188,10 @@ fn write_patterns(
 
 fn write_cues(
     seeds: String,
-    out: Option<String>,
+    out: String,
     wordnet: String,
     verbnet: String,
 ) -> Result<ExitCode, String> {
-    let out = out.ok_or_else(|| "`--seeds` requires `--out`".to_string())?;
     let wordnet = WordNet::load(Path::new(&wordnet))?;
     let verbnet = VerbNet::load(Path::new(&verbnet))?;
     let seeds = cues::load_seeds(Path::new(&seeds))?;
@@ -214,18 +210,14 @@ fn write_cues(
 }
 
 fn write_review(
-    text: Option<String>,
-    roster: Option<String>,
-    out: Option<String>,
-    wordnet: Option<String>,
+    text: String,
+    roster: String,
+    out: String,
+    wordnet: String,
     verbs_file: Option<String>,
     decisions: Option<String>,
     scenes: Option<String>,
 ) -> Result<ExitCode, String> {
-    let text = text.ok_or_else(|| "`--review` requires `--text`".to_string())?;
-    let roster = roster.ok_or_else(|| "`--review` requires `--roster`".to_string())?;
-    let out = out.ok_or_else(|| "`--review` requires `--out`".to_string())?;
-    let wordnet = wordnet.ok_or_else(|| "`--review` requires `--wordnet`".to_string())?;
     let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
     let roster = review::roster(Path::new(&roster))?;
     let wordnet = WordNet::load(Path::new(&wordnet))?;
@@ -330,6 +322,7 @@ struct Raw {
     cache: Option<String>,
     support_profile: Option<SupportProfile>,
     roster: Option<String>,
+    states: Option<String>,
     decisions: Option<String>,
     verbs_file: Option<String>,
     scenes: Option<String>,
@@ -340,40 +333,72 @@ struct Raw {
 
 /// The validated intent: one variant, so illegal flag combinations cannot exist.
 enum Command {
-    Region { layout: Option<String>, question: Option<String>, source: Option<String> },
-    Term { layout: Option<String>, question: Option<String>, source: Option<String> },
-    CheckCert { cert: String, text: Option<String>, wordnet: Option<String>, roster: Option<String> },
-    Index { text: Option<String>, out: Option<String>, roster: Option<String>, wordnet: Option<String> },
-    Graph { text: Option<String>, out: Option<String>, wordnet: Option<String>, roster: Option<String> },
+    Region { layout: String, question: String, source: Option<String> },
+    Term { layout: String, question: String, source: Option<String> },
+    CheckCert { cert: String, text: String, wordnet: String, roster: Option<String> },
+    Index { text: String, out: String, roster: Option<String>, wordnet: Option<String> },
+    Graph { text: String, out: String, wordnet: String, roster: Option<String> },
     CheckScope { cert: String, scope: Option<String>, json: bool },
     Branch(Raw),
     Ask(Raw),
-    Review { text: Option<String>, roster: Option<String>, out: Option<String>, wordnet: Option<String>, verbs_file: Option<String>, decisions: Option<String>, scenes: Option<String> },
-    Patterns { text: Option<String>, verbs_file: Option<String>, out: Option<String> },
-    Seeds { seeds: String, out: Option<String>, wordnet: String, verbnet: String },
-    Reader(Raw),
+    Review { text: String, roster: String, out: String, wordnet: String, verbs_file: Option<String>, decisions: Option<String>, scenes: Option<String> },
+    Patterns { text: String, verbs_file: Option<String>, out: Option<String> },
+    Seeds { seeds: String, out: String, wordnet: String, verbnet: String },
+    Reader { text: String, gold: String, wordnet: String, verbnet: String },
+}
+
+fn require(value: Option<String>, message: &str) -> Result<String, String> {
+    value.ok_or_else(|| message.to_string())
 }
 
 impl Raw {
-    /// Precedence, in one place. The first matching mode wins.
+    /// Precedence, in one place. The first matching mode wins, and its required
+    /// values become non-optional at construction, so no handler re-checks them.
     fn into_command(mut self) -> Result<Command, String> {
         if self.options.region_mode {
-            return Ok(Command::Region { layout: self.layout, question: self.question, source: self.source });
+            return Ok(Command::Region {
+                layout: require(self.layout.take(), "`--region` requires `--layout`")?,
+                question: require(self.question.take(), "`--region` requires `--question`")?,
+                source: self.source.take(),
+            });
         }
         if self.options.term_mode {
-            return Ok(Command::Term { layout: self.layout, question: self.question, source: self.source });
+            return Ok(Command::Term {
+                layout: require(self.layout.take(), "`--term` requires `--layout`")?,
+                question: require(self.question.take(), "`--term` requires `--question`")?,
+                source: self.source.take(),
+            });
         }
         if let Some(cert) = self.check_cert.take() {
-            return Ok(Command::CheckCert { cert, text: self.text, wordnet: self.wordnet, roster: self.roster });
+            return Ok(Command::CheckCert {
+                cert,
+                text: require(self.text.take(), "`--check-cert` requires `--text`")?,
+                wordnet: require(self.wordnet.take(), "`--check-cert` requires `--wordnet`")?,
+                roster: self.roster.take(),
+            });
         }
         if self.options.index_mode {
-            return Ok(Command::Index { text: self.text, out: self.out, roster: self.roster, wordnet: self.wordnet });
+            return Ok(Command::Index {
+                text: require(self.text.take(), "`--index` requires `--text`")?,
+                out: require(self.out.take(), "`--index` requires `--out`")?,
+                roster: self.roster.take(),
+                wordnet: self.wordnet.take(),
+            });
         }
         if self.options.graph_mode {
-            return Ok(Command::Graph { text: self.text, out: self.out, wordnet: self.wordnet, roster: self.roster });
+            return Ok(Command::Graph {
+                text: require(self.text.take(), "`--graph` requires `--text`")?,
+                out: require(self.out.take(), "`--graph` requires `--out`")?,
+                wordnet: require(self.wordnet.take(), "`--graph` requires `--wordnet`")?,
+                roster: self.roster.take(),
+            });
         }
         if let Some(cert) = self.check_scope.take() {
-            return Ok(Command::CheckScope { cert, scope: self.scope, json: self.options.json_mode });
+            return Ok(Command::CheckScope {
+                cert,
+                scope: self.scope.take(),
+                json: self.options.json_mode,
+            });
         }
         if self.options.branch_mode {
             return Ok(Command::Branch(self));
@@ -382,17 +407,44 @@ impl Raw {
             return Ok(Command::Ask(self));
         }
         if self.options.review_mode {
-            return Ok(Command::Review { text: self.text, roster: self.roster, out: self.out, wordnet: self.wordnet, verbs_file: self.verbs_file, decisions: self.decisions, scenes: self.scenes });
+            return Ok(Command::Review {
+                text: require(self.text.take(), "`--review` requires `--text`")?,
+                roster: require(self.roster.take(), "`--review` requires `--roster`")?,
+                out: require(self.out.take(), "`--review` requires `--out`")?,
+                wordnet: require(self.wordnet.take(), "`--review` requires `--wordnet`")?,
+                verbs_file: self.verbs_file.take(),
+                decisions: self.decisions.take(),
+                scenes: self.scenes.take(),
+            });
         }
         if self.options.patterns_mode {
-            return Ok(Command::Patterns { text: self.text, verbs_file: self.verbs_file, out: self.out });
+            return Ok(Command::Patterns {
+                text: require(self.text.take(), "`--patterns` requires `--text`")?,
+                verbs_file: self.verbs_file.take(),
+                out: self.out.take(),
+            });
         }
         if let Some(seeds) = self.seeds.take() {
-            let wordnet = self.wordnet.take().ok_or_else(|| "missing `--wordnet`".to_string())?;
-            let verbnet = self.verbnet.take().ok_or_else(|| "missing `--verbnet`".to_string())?;
-            return Ok(Command::Seeds { seeds, out: self.out, wordnet, verbnet });
+            let wordnet = require(self.wordnet.take(), "missing `--wordnet`")?;
+            let verbnet = require(self.verbnet.take(), "missing `--verbnet`")?;
+            let out = require(self.out.take(), "`--seeds` requires `--out`")?;
+            return Ok(Command::Seeds {
+                seeds,
+                out,
+                wordnet,
+                verbnet,
+            });
         }
-        Ok(Command::Reader(self))
+        let wordnet = require(self.wordnet.take(), "missing `--wordnet`")?;
+        let verbnet = require(self.verbnet.take(), "missing `--verbnet`")?;
+        let text = require(self.text.take(), "missing `--text`")?;
+        let gold = require(self.gold.take(), "missing `--gold`")?;
+        Ok(Command::Reader {
+            text,
+            gold,
+            wordnet,
+            verbnet,
+        })
     }
 }
 
@@ -736,13 +788,12 @@ fn run() -> Result<ExitCode, String> {
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
     }
-    let raw = Raw { options, text, scope, scope_texts, retract, query_atom, check_scope, gold, wordnet, verbnet, seeds, layout, source, chapter, section, pages, question, what_if, cache, support_profile, roster, decisions, verbs_file, scenes, out, cert, check_cert };
+    let raw = Raw { options, text, scope, scope_texts, retract, query_atom, check_scope, gold, wordnet, verbnet, seeds, layout, source, chapter, section, pages, question, what_if, cache, support_profile, roster, states, decisions, verbs_file, scenes, out, cert, check_cert };
     match raw.into_command()? {
         Command::Region { layout, question, source } => {
 
-            let path = layout.ok_or_else(|| "`--region` requires `--layout`".to_string())?;
+            let path = layout;
             let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-            let question = question.ok_or_else(|| "`--region` requires `--question`".to_string())?;
             let source = source.unwrap_or_else(|| path.clone());
             if let Some(view) = rheo_read::layout::region_view(&text, &question, &source) {
                 println!("{view}");
@@ -753,9 +804,8 @@ fn run() -> Result<ExitCode, String> {
             }
         Command::Term { layout, question, source } => {
 
-            let path = layout.ok_or_else(|| "`--term` requires `--layout`".to_string())?;
+            let path = layout;
             let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
-            let question = question.ok_or_else(|| "`--term` requires `--question`".to_string())?;
             let source = source.unwrap_or_else(|| path.clone());
             if let Some(view) = rheo_read::layout::term_view(&text, &question, &source) {
                 println!("{view}");
@@ -770,8 +820,6 @@ fn run() -> Result<ExitCode, String> {
             }
         Command::Index { text, out, roster, wordnet } => {
 
-            let text = text.ok_or_else(|| "`--index` requires `--text`".to_string())?;
-            let out = out.ok_or_else(|| "`--index` requires `--out`".to_string())?;
             let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
             let roster = match roster {
                 Some(path) => Some(index::Roster::load(Path::new(&path))?),
@@ -788,9 +836,6 @@ fn run() -> Result<ExitCode, String> {
             }
         Command::Graph { text, out, wordnet, roster } => {
 
-            let text = text.ok_or_else(|| "`--graph` requires `--text`".to_string())?;
-            let out = out.ok_or_else(|| "`--graph` requires `--out`".to_string())?;
-            let wordnet = wordnet.ok_or_else(|| "`--graph` requires `--wordnet`".to_string())?;
             let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
             let roster = match roster {
                 Some(path) => Some(index::Roster::load(Path::new(&path))?),
@@ -888,7 +933,7 @@ fn run() -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
             }
         Command::Ask(raw) => {
-            let Raw { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, cert, .. } = raw;
+            let Raw { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, states, cert, .. } = raw;
 
             let question = match question {
                 Some(question) => question,
@@ -1302,66 +1347,59 @@ fn run() -> Result<ExitCode, String> {
             }
             Ok(ExitCode::from(reply.outcome().exit_code()))
             }
-        Command::Reader(raw) => {
-            let Raw { options: _, text, gold, wordnet, verbnet, .. } = raw;
-            let wordnet = wordnet.ok_or_else(|| "missing `--wordnet`".to_string())?;
-            let verbnet = verbnet.ok_or_else(|| "missing `--verbnet`".to_string())?;
-
-
-        let text = text.ok_or_else(|| "missing `--text`".to_string())?;
-        let gold = gold.ok_or_else(|| "missing `--gold`".to_string())?;
-        let gold = load_gold(Path::new(&gold))?;
-        let wordnet = WordNet::load(Path::new(&wordnet))?;
-        let verbnet = VerbNet::load(Path::new(&verbnet))?;
-        let reader = Reader::new(wordnet, verbnet);
-        let report = reader.read(&text);
-        let metrics = evaluate(&report.candidates, &gold);
-        println!(
-            "hiley reader: pages={} sentences={} gold={} candidates={} recall={}/{} \
-             candidate_matches={} candidate_precision={:.4} admitted_candidates={} \
-             admitted_claims={} admission_precision={:.4} spans={}/{} span_coverage={:.4}",
-            report.stats.pages,
-            report.stats.sentences,
-            metrics.gold,
-            metrics.candidates,
-            metrics.recall,
-            metrics.gold,
-            metrics.candidate_matches,
-            metrics.candidate_precision,
-            metrics.admitted_candidates,
-            metrics.admitted,
-            metrics.admission_precision,
-            metrics.spans,
-            metrics.admitted_candidates,
-            metrics.span_coverage
-        );
-        println!(
-            "wordnet: lemmas={} noun_synsets={} verb_synsets={} cues={}",
-            reader.wordnet().lemma_count,
-            reader.wordnet().noun_synsets,
-            reader.wordnet().verb_synsets,
-            report.stats.wordnet_cues
-        );
-        println!(
-            "verbnet: classes={} verbs={} cues={}",
-            reader.verbnet().classes.len(),
-            reader.verbnet().verbs,
-            report.stats.verbnet_cues
-        );
-        println!(
-            "sources: pattern={} wordnet={} verbnet={}",
-            report.stats.pattern_candidates,
-            report.stats.wordnet_candidates,
-            report.stats.verbnet_candidates
-        );
-        if metrics.recall == metrics.gold
-            && metrics.admission_precision == 1.0
-            && metrics.span_coverage == 1.0
-        {
-            Ok(ExitCode::SUCCESS)
-        } else {
-            Ok(ExitCode::from(1))
-        }
+        Command::Reader { text, gold, wordnet, verbnet } => {
+            let gold = load_gold(Path::new(&gold))?;
+            let wordnet = WordNet::load(Path::new(&wordnet))?;
+            let verbnet = VerbNet::load(Path::new(&verbnet))?;
+            let reader = Reader::new(wordnet, verbnet);
+            let report = reader.read(&text);
+            let metrics = evaluate(&report.candidates, &gold);
+            println!(
+                "hiley reader: pages={} sentences={} gold={} candidates={} recall={}/{} \
+                 candidate_matches={} candidate_precision={:.4} admitted_candidates={} \
+                 admitted_claims={} admission_precision={:.4} spans={}/{} span_coverage={:.4}",
+                report.stats.pages,
+                report.stats.sentences,
+                metrics.gold,
+                metrics.candidates,
+                metrics.recall,
+                metrics.gold,
+                metrics.candidate_matches,
+                metrics.candidate_precision,
+                metrics.admitted_candidates,
+                metrics.admitted,
+                metrics.admission_precision,
+                metrics.spans,
+                metrics.admitted_candidates,
+                metrics.span_coverage
+            );
+            println!(
+                "wordnet: lemmas={} noun_synsets={} verb_synsets={} cues={}",
+                reader.wordnet().lemma_count,
+                reader.wordnet().noun_synsets,
+                reader.wordnet().verb_synsets,
+                report.stats.wordnet_cues
+            );
+            println!(
+                "verbnet: classes={} verbs={} cues={}",
+                reader.verbnet().classes.len(),
+                reader.verbnet().verbs,
+                report.stats.verbnet_cues
+            );
+            println!(
+                "sources: pattern={} wordnet={} verbnet={}",
+                report.stats.pattern_candidates,
+                report.stats.wordnet_candidates,
+                report.stats.verbnet_candidates
+            );
+            if metrics.recall == metrics.gold
+                && metrics.admission_precision == 1.0
+                && metrics.span_coverage == 1.0
+            {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::from(1))
+            }
         }
     }
 }

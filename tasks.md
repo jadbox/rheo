@@ -454,10 +454,18 @@ order, each with a falsifier and a stop condition.
       through format strings (`{}`) and swallows the following code; the first
       attempt did exactly that. The fix is a character scan that skips
       comments and literals, which is now the rule for any extraction.
-- [ ] Judgment: `region`, `term`, `index`, `graph` (12-19 lines) stay inline;
-      a function boundary does not pay below ~20 lines. `ask_mode` and
-      `branch_mode` are not handler-shaped (no tail `return`) and need a
-      different transform, not extraction.
+- [x] Sum-type dispatch: `Raw` holds the parsed surface; `into_command` applies
+      precedence in one place and returns a `Command` whose required values are
+      non-optional. The `if` chain is gone; the match is exhaustive, so a new
+      mode fails to compile until handled, and "requires X" checks exist once,
+      at construction.
+- [x] Handler signatures narrowed: `check_certificate`, `write_patterns`,
+      `write_cues`, `write_review` take `String` where the command guarantees
+      it, so their internal validation is deleted. `region`, `term`, `index`,
+      `graph` read the non-optional fields directly.
+- [ ] `Ask` and `Branch` still carry `Raw`; they need their own argument structs
+      (13 and 9 fields). The parse loop is still inside `run`; extracting
+      `parse_args` is the step that makes `run` thin.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
