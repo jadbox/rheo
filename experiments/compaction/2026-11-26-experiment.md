@@ -1023,3 +1023,40 @@ exit 0
 
 Unscoped violation count: **101 → 52**. `rheo-read` is zero and joins the
 declared surface: thirteen crates, exit 0. Only the root `src/` engine remains.
+
+### 37. Exclusivity derived from the document
+
+The exclusive-group law was declared (`red`/`green` in `color`). It now also
+reads the document's own partition sentence:
+
+```text
+$ grep -n "one of two forms" /mnt/storage/opencode/rheo-llm/rust/rust_book.txt
+6393:A crate can come in one of two forms: a binary crate or a library crate.
+
+$ RHEO_REQUIRE_INPUTS=1 cargo test -p rheo-read --test exclusive_natural -- --nocapture
+exclusive-natural: groups=2
+  ["not-null", "null"] <- "In languages with\nnull, variables can always be in one of two states: null or not-null."
+  ["binary", "library"] <- "A crate can come in one of two forms: a binary crate or a library crate."
+test result: ok. 1 passed
+```
+
+Both groups are genuine; each cites the sentence. The derivation strips a
+shared head noun (`binary crate`/`library crate` -> `binary`/`library`) and
+refuses a colon without a declared kind word.
+
+Wired into the reader, no `states.tsv` participates:
+
+```text
+A crate can come in one of two forms: a binary crate or a library crate.
+The crate is binary.
+The crate is library.
+-> no: 1 inconsistency
+
+The crate is binary.
+The crate is library.
+-> yes: no explicit contradiction
+```
+
+The control is the falsifier: the same two facts without the definition are a
+caution, not a contradiction. The limit is the sentence shape: a partition
+implied by a table, a category list, or a negated claim is still not derived.

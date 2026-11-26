@@ -121,8 +121,14 @@ pub fn check(
         )
         .at(scope.clone()));
     }
-    let (pairs, temporal, contrasts) =
-        analyze(&reading.facts, &reading.events, &reading.relations, wordnet);
+    let groups = crate::exclusive::discover(document);
+    let (pairs, temporal, contrasts) = analyze(
+        &reading.facts,
+        &reading.events,
+        &reading.relations,
+        wordnet,
+        &groups,
+    );
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
     let contrast_count = contrasts.len();
@@ -507,8 +513,9 @@ fn analyze(
     events: &[Event],
     relations: &[Relation],
     wordnet: &WordNet,
+    groups: &[crate::exclusive::ExclusiveGroup],
 ) -> (Vec<Inconsistency>, Vec<TemporalConflict>, Vec<Contrast>) {
-    let pairs = polarity_pairs(facts, wordnet);
+    let pairs = polarity_pairs(facts, wordnet, groups);
     let temporal = requirement_conflicts(facts, events, wordnet);
     let contrasts = narrative_contrasts(relations);
     (pairs, temporal, contrasts)
@@ -589,7 +596,11 @@ fn same_scope(left: Option<&str>, right: Option<&str>) -> bool {
 /// A fact with a year is valid at that year; a fact without one is valid
 /// throughout. Disjoint years are a state change, not a contradiction. Duplicate
 /// readings of one sentence (copula and projection) collapse to one pair.
-fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
+fn polarity_pairs(
+    facts: &[Fact],
+    wordnet: &WordNet,
+    groups: &[crate::exclusive::ExclusiveGroup],
+) -> Vec<Inconsistency> {
     let overlap =
         |left: Option<u32>, right: Option<u32>| left.is_none() || right.is_none() || left == right;
     let mut positive: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
@@ -634,7 +645,10 @@ fn polarity_pairs(facts: &[Fact], wordnet: &WordNet) -> Vec<Inconsistency> {
                 || !(wordnet
                     .states()
                     .complementary(&affirmed.state, &denied.state)
-                    || wordnet.states().same_group(&affirmed.state, &denied.state))
+                    || wordnet.states().same_group(&affirmed.state, &denied.state)
+                    || groups
+                        .iter()
+                        .any(|group| group.contains(&affirmed.state, &denied.state)))
                 || !overlap(affirmed.year, denied.year)
                 || !same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
             {

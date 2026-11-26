@@ -409,3 +409,27 @@ fn a_conditional_is_not_an_assertion() {
         "{logical}"
     );
 }
+
+#[test]
+fn an_exclusive_definition_conflicts_without_a_declared_group() {
+    if wordnet_dir().is_none() {
+        eprintln!("skip: WordNet not found");
+        return;
+    }
+    // Verbatim definition from *The Rust Programming Language*: a crate is
+    // one of two forms. No states.tsv participates.
+    let definition = "A crate can come in one of two forms: a binary crate or a library crate.\n";
+    let text = format!("=== page 1 ===\n{definition}The crate is binary.\nThe crate is library.\n");
+    let logical = reply_with_states(&text, "is this document logical?", "").expect("derived");
+    assert!(logical.contains("no: 1 inconsistency"), "{logical}");
+    assert!(logical.contains("binary"), "{logical}");
+    assert!(logical.contains("library"), "{logical}");
+
+    // Without the definition the same pair is a caution, not a contradiction.
+    let control = "=== page 1 ===\nThe crate is binary.\nThe crate is library.\n";
+    let logical = reply_with_states(control, "is this document logical?", "").expect("control");
+    assert!(
+        logical.contains("yes: no explicit contradiction"),
+        "{logical}"
+    );
+}

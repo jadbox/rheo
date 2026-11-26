@@ -495,6 +495,24 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 A step that cannot state its falsifier does not land in `tasks.md`.
 
+### Phase H — Derived exclusivity
+
+- [x] `reader::exclusive::discover` derives an exclusive group from a
+      document's own partition sentence: `one of N <kind>: A or B` (shared head
+      nouns stripped). On the Rust book, **2 groups**: `binary`/`library`
+      (`rust_book.txt:6393`) and `null`/`not-null` (`:5809`); both cite their
+      sentence. A colon without a kind word derives nothing.
+- [x] Wired into `consistency::check`: two positive facts whose states share a
+      derived group conflict without any declared table. Held-out:
+      “A crate can come in one of two forms: a binary crate or a library
+      crate.” + “The crate is binary.” + “The crate is library.” answers
+      `no: 1 inconsistency`; without the definition the same pair is
+      `yes: no explicit contradiction`. Tests: `the_rust_book_partitions_are_derived`,
+      `an_exclusive_definition_conflicts_without_a_declared_group`.
+- [ ] **Remaining:** derivation is one sentence shape; a partition implied by a
+      table or a category list is not derived. `binary`/`library` is a
+      type-level alternative, not a temporal state.
+
 ### Phase G — CLI surface
 
 The CLI is now one query path: `rheo ask <source> "<question>"` and the
