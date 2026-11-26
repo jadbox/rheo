@@ -434,6 +434,15 @@ order, each with a falsifier and a stop condition.
       now refuses a range containing `return` with a clear message, tested. Split
       is valid for pure computation blocks, not dispatch branches; the latter
       need a match-arm split, not extract-function.
+- [x] Handler analysis: `scripts/dispatch-shape.py` names each top-level branch
+      of a dispatch function and whether it is handler-shaped (its body ends
+      with `return`, so it is already a function with the enclosing return
+      type). `rheo-read::run`: **12 branches, 9 handler-shaped**. `--selftest`.
+- [ ] The transform, and the unity it reveals: `run` holds ~40 `let mut` locals,
+      so an extracted handler would take eight arguments and the debt would be
+      multiplied by twelve. Bundle the locals into one `Options` first, then each
+      handler takes `&Options` and the branch becomes `return handle(&options)?`.
+      Multi-step; gate between steps.
 - [ ] Rename a public symbol whose references span the workspace.
 
 ## 12. Foundation and domain fit
