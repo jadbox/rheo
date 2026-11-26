@@ -510,4 +510,18 @@ mod tests {
         );
         assert_eq!(resolve("boxes").dimension, Dimension::Named("box".into()));
     }
+
+    #[test]
+    fn canonical_bases_are_stable() {
+        assert_eq!(Unit::canonical_base(&Dimension::Length), "m");
+        assert_eq!(Unit::canonical_base(&Dimension::Mass), "g");
+        assert_eq!(
+            Unit::canonical_base(&Dimension::Currency("AUD")),
+            "currency"
+        );
+        assert_eq!(
+            Unit::canonical_base(&Dimension::Named("bolt".to_string())),
+            "unit"
+        );
+    }
 }

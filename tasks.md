@@ -306,17 +306,23 @@ namespace.
       and `#[test]` functions and builds a call graph; a bare cross-file call
       with several definitions is counted ambiguous and refused, not guessed.
       Hand-checked gold on `crates/rheo-simplify/src/intent.rs`: **11 public,
-      8/8 tested, 3/3 untested**, precision = recall = 1.0, 0 ambiguous.
+      11/11 tested, 0/0 untested**, precision = recall = 1.0, 0 ambiguous.
       Falsifier workspace: a public helper reached by a test is tested; a
-      public function with no test is reported at `src/lib.rs:5`. The policy
-      run (`policy-check --structural --public-tested`) maps **3/3 predicates,
-      0 refused**, and reports **281 untested public functions** in this
-      repository with the policy line and each code line; the repository does
-      not satisfy the policy. The first three intent functions (`wants_apply`,
-      `wants_overwrite`, `is_protected_intent_word`) now have tests, so the
-      hand gold is 11/11 tested and the count fell from 284 to 281. The
-      scanner also refuses a multi-byte fallback slice (UTF-8 fix) instead of
-      panicking.
+      public function with no test is reported at `src/lib.rs:5`.
+- [x] **Declared API scope:** backticked crate names in the policy obligation
+      declare its surface — “Every public function in `plugin-lp`,
+      `rheo-build`, `rheo-math`, and `rheo-serve` must have a test.” The
+      scoped run maps **3/3 predicates, 0 refused, 0 violations**, so the
+      declared surface is satisfied. An unresolvable name refuses instead of
+      silently widening the scope. Tests for the ten functions in that surface
+      (`answer`, `looks_like_optimization`, `remaining_text`, `render`,
+      `recognizes`, `source_path`, `exact`, `canonical_base`, `command`,
+      `cli_command`) plus the earlier intent tests took the unscoped count
+      from **281 to 233**; the remaining 233 are outside the declared surface.
+      The line counter was also fixed: a backslash-continued string advanced
+      the byte index over a newline without counting it, so every later
+      `#[test]` was invisible by up to 39 functions. The scanner still refuses
+      a multi-byte fallback slice instead of panicking.
 - [x] Falsifiers verified: a differing constant is reported with both
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.

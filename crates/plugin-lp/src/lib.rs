@@ -78,3 +78,16 @@ pub fn answer(question: &str, measurer: Option<&dyn Measurer>) -> Answer {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_non_math_question_falls_through() {
+        assert!(matches!(
+            answer("Who wrote this chapter?", None),
+            Answer::NotMath
+        ));
+    }
+}

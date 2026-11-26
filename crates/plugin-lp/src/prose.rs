@@ -845,4 +845,18 @@ The project ships in 12 weeks.
         assert!(found.clean(), "unexpected error: {:?}", found.findings);
         assert_eq!(found.claims.len(), 2);
     }
+
+    #[test]
+    fn cut_and_audit_render_their_measurements() {
+        let cut = Cut {
+            section: "Plan".to_string(),
+            sentence: "Phase one takes 5 weeks.".to_string(),
+            remaining: rheo_math::exact::parse("6").unwrap(),
+        };
+        assert_eq!(cut.remaining_text(), "6");
+        let clean = audit("# Plan\nThe sprint takes 5 weeks.\n");
+        assert!(clean.render().contains("no numeric contradiction"));
+        let conflicting = audit("# Budget\nThe sprint takes 5 weeks + 3 dollars.\n");
+        assert!(conflicting.render().contains("dimension"));
+    }
 }

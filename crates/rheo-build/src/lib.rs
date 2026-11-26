@@ -1361,4 +1361,17 @@ mod tests {
         let error = parse("make an html frobnicate with children a, b").unwrap_err();
         assert!(error.contains("not a valid html tag"), "{error}");
     }
+
+    #[test]
+    fn recognizes_construction_prompts_and_extracts_the_source() {
+        assert!(recognizes(
+            "make an html list with items cat, dog, fish in list.html"
+        ));
+        assert!(!recognizes("who wrote this chapter?"));
+        assert_eq!(
+            source_path("make a markdown file from pages 14-26 of book.pdf in notes.md"),
+            Some("book.pdf".to_string())
+        );
+        assert_eq!(source_path("who wrote this chapter?"), None);
+    }
 }

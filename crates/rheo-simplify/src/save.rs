@@ -129,4 +129,25 @@ mod tests {
             PathBuf::from("README.condensed")
         );
     }
+
+    #[test]
+    fn a_save_copy_option_writes_the_condensed_file() {
+        let dir = std::env::temp_dir().join(format!("rheo-save-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("doc.txt");
+        fs::write(&source, "original\n").unwrap();
+        let (saved, options) = offer_or_save_condensed(
+            &source,
+            "condensed\n",
+            &["--save-condensed".to_string()],
+            true,
+        )
+        .expect("save");
+        let saved = saved.expect("path");
+        assert_eq!(fs::read_to_string(&saved).unwrap(), "condensed\n");
+        assert_eq!(fs::read_to_string(&source).unwrap(), "original\n");
+        assert!(options["saved"].as_str().is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

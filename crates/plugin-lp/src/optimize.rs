@@ -1691,4 +1691,16 @@ mod tests {
             Outcome::NotOptimization
         ));
     }
+
+    #[test]
+    fn the_optimization_gate_admits_goals_and_rejects_document_queries() {
+        assert!(looks_like_optimization(
+            "maximize 3x + 2y subject to x + y <= 4"
+        ));
+        assert!(looks_like_optimization(
+            "I have 12 feet of lumber. How many shelves can I make?"
+        ));
+        assert!(!looks_like_optimization("Who is possessed most?"));
+        assert!(!looks_like_optimization("How many times did Duncan die?"));
+    }
 }

@@ -453,3 +453,44 @@ pub fn execute(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    struct NoProse;
+
+    impl ProseRunner for NoProse {
+        fn compact_prose(&self, _: &str, _: &[String]) -> Result<(u8, String, String), String> {
+            Err("no prose".to_string())
+        }
+    }
+
+    #[test]
+    fn execute_simplifies_an_rhl_program() {
+        let dir = std::env::temp_dir().join(format!("rheo-execute-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("program.rhl");
+        fs::write(
+            &path,
+            "sort item.\npred p(item).\nfact @src(\"a\") p(a).\nrule @src(\"r\") p(?x) :- p(?x).\n",
+        )
+        .unwrap();
+        let request = SimplifyRequest {
+            target: TargetKind::RhlProgram(path),
+            intent: AskIntent::Compact,
+            prompt: "compact",
+            prompts: &[],
+            positionals: &[],
+            rest: &[],
+            lsp: None,
+            json: true,
+            prose_doc_path: None,
+        };
+        let code = execute(&request, &NoProse, &NoEditApplier).expect("execute");
+        assert_eq!(code, Some(ExitCode::SUCCESS));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

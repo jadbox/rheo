@@ -299,3 +299,16 @@ fn is_ident(value: &str) -> bool {
     matches!(chars.next(), Some(c) if c.is_alphabetic() || c == '_')
         && chars.all(|c| c.is_alphanumeric() || c == '_')
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_continued_string_does_not_shift_line_numbers() {
+        let source = "const A: &str = \"one \\\n two\";\n\npub fn real() {}\n";
+        let report = scan_file(Path::new("x.rs"), source);
+        assert_eq!(report.public.len(), 1);
+        assert_eq!(report.public[0].line, 4);
+    }
+}

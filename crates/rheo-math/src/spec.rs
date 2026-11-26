@@ -566,4 +566,11 @@ mod tests {
         };
         assert!(matches!(spec.solve(), Err(SpecError::IntervalEquality(_))));
     }
+
+    #[test]
+    fn exact_keeps_the_value_exact() {
+        let spec = ValueSpec::exact(parse("7/3").unwrap());
+        assert_eq!(format_exact(spec.lo()), "7/3");
+        assert!(!spec.is_interval());
+    }
 }

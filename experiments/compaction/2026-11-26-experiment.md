@@ -533,3 +533,34 @@ from 284): tests for `wants_apply`, `wants_overwrite`, and
 `is_protected_intent_word` make the `intent.rs` gold **11/11 tested, 0/0
 untested**. The blanket policy still fails; the remaining functions are mostly
 getters and methods, and a scoped policy is the next design decision.
+
+### 22. A declared API surface makes the coverage policy satisfiable
+
+The unscoped obligation “every public function must have a test” reports
+**233** untested functions on this repository; it is a real violation, not a
+silent pass. Backticked crate names in the obligation now declare the surface:
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: core_cpu_only — no forbidden dependency in 17 manifests
+  ok: default_members — all 16 members are default members
+  ok: public_tested — all public functions in crates/plugin-lp, crates/rheo-build,
+      crates/rheo-math, crates/rheo-serve are reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+The ten functions in that surface now have tests: `answer`,
+`looks_like_optimization`, `remaining_text`, `render` (plugin-lp);
+`recognizes`, `source_path` (rheo-build); `exact`, `canonical_base`
+(rheo-math); `command`, `cli_command` (rheo-serve).
+
+Two honest corrections:
+
+1. The unscoped count fell 272 → 233 because the scanner did not count a
+   newline inside a backslash-continued string. Every `#[test]` after such a
+   string was invisible; the line number drifted by 16 in `rheo-serve/lib.rs`.
+   The fix is guarded by `a_continued_string_does_not_shift_line_numbers`.
+2. An unresolvable scope names a member that does not exist and must refuse
+   (`scope `nowhere` is not a workspace member`), never widen to everything.

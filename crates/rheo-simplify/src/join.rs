@@ -375,4 +375,18 @@ mod tests {
     fn a_conflicting_map_is_refused() {
         assert!(JoinMap::parse("term\tA\nterm\tB\n", "map").is_err());
     }
+
+    #[test]
+    fn report_json_and_text_cite_both_sides() {
+        let map = JoinMap::parse("retry budget\tRETRY_BUDGET\n", "map").unwrap();
+        let claims = vec![claim("retry budget", "3")];
+        let items = vec![item("RETRY_BUDGET", "3", 1)];
+        let report = join_quantities(&claims, &items, &map);
+        let json = report.to_json("doc.txt", "consts.rs", "map.tsv");
+        assert_eq!(json["agree"][0]["term"], "retry budget");
+        assert_eq!(json["agree"][0]["code_value"], "3");
+        let text = report.format_text("doc.txt", "consts.rs");
+        assert!(text.contains("agree: retry budget = 3"), "{text}");
+        assert!(text.contains("consts.rs:1"), "{text}");
+    }
 }

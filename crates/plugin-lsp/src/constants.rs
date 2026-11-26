@@ -235,6 +235,11 @@ pub(crate) fn scan(source: &str) -> Vec<Token> {
             index += 1;
             while index < bytes.len() {
                 if bytes[index] == b'\\' {
+                    // A backslash at end of line continues the string; the
+                    // newline still advances the source line.
+                    if bytes.get(index + 1) == Some(&b'\n') {
+                        line += 1;
+                    }
                     index += 2;
                     continue;
                 }

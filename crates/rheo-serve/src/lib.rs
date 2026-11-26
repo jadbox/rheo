@@ -3337,4 +3337,13 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn both_entry_points_dispatch_help_without_binding() {
+        assert_eq!(command(&["--help".to_string()]).unwrap(), ExitCode::SUCCESS);
+        assert_eq!(
+            cli_command(&["--help".to_string()]).unwrap(),
+            ExitCode::SUCCESS
+        );
+    }
 }
