@@ -26,8 +26,18 @@ task.
       compaction (`rheo-read::ops`), code compaction (`plugin-lsp::compact`),
       logic compaction (`rheo-reason::simplify`), and safe save.
 - [x] First end-to-end experiment recorded and polished.
-- [x] Gate: `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — 877 tests / 157
-      binaries, 0 failed; clippy clean.
+- [x] Phases A–F are complete:
+
+| Phase | State | Evidence |
+|---|---|---|
+| A one prose audit | done | consistency tests; dimension error in `is this logical?` |
+| B code apply | done | `code_apply.rs` 4/4: preview, copy, overwrite, `cargo test` rollback, undo |
+| C claim recall | done | Go P97/R68; Rust P62/R76 (adjudicated P~93) |
+| D Markdown fidelity | done | `smartplan.md` 0-diff; headings, tables, fences intact |
+| E cross-domain join | done | `join` 4/4, library 2/2, `rheo_join` 1/1 |
+| F translator | measured | held-out P=R=1.0 on 15 declared groups; unseen refuses |
+- [x] Gate: `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` — **897 tests / 159
+      binaries, 0 failed**; `cargo clippy --workspace --all-targets` clean.
 
 ## 2. What the experiment proved
 
