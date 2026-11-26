@@ -510,11 +510,13 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       moderation**”) does not pair with the unscoped negation; a lone claim is
       consistent; three dispute sentences with no formalizable claim are
       `Unknown`. Added a relational positive (“The capital of Australia is
-      Sydney.” / “is not Sydney.”) and two **known gaps** that the engine
-      correctly does *not* guess: two values of a definite relation
-      (Sydney/Canberra) and two measurements (330/300 metres). Gold: **5
-      positives, 7 non-contradictions, 3 unprovable, 2 known gaps →
-      precision = recall = refusal rate = 1.0** on the supported set.
+      Sydney.” / “is not Sydney.”) and a **measurement law**: two positive
+      copular measurements of one subject with the same unit and the same
+      property conflict (330 vs 300 metres tall). Different units, different
+      properties, and equal values are near-misses. `eiffel-height` is now a
+      positive. Gold: **6 positives, 10 non-contradictions, 3 unprovable, 1
+      known gap** (two values of a definite relation, Sydney/Canberra) →
+      precision = recall = refusal rate = 1.0 on the supported set.
 - [x] **First measured gaps fixed:** a qualifier (`but only`, `only under`,
       `under … conditions`) now refuses the fact; a scope comparison is
       version/edition-only (`HTML 4.01`), so locative adjuncts (`in low-earth

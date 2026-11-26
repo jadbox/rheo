@@ -929,6 +929,13 @@ nouns are stripped; a colon without a declared kind word derives nothing).
 `falls into`/`divided into`/`classified as` are the same shape. The derivation
 is narrow and cites its sentence; it refuses code, long values, clause breaks,
 and never guesses a partition from commas or a single negated claim.
+A **measurement law** covers the copular value that is a quantity: two
+positive facts of one subject with the same unit and the same property cannot
+hold different values (`330 metres tall` vs `300 metres tall`). A different
+unit (`1082 feet`) or a different property (`300 metres wide`) is not a
+conflict, and an equal value is a repetition. This is still one interval law:
+the two measurements overlap unless a year separates them.
+
 A `roster.tsv` canonicalizes the subject before attribution. The contradiction
 law is one interval law: two facts conflict when their states are incompatible
 (a negation, or complementary antonyms) **and** their validity intervals

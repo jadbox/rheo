@@ -32,8 +32,19 @@ struct Fact {
     /// A scoped claim is not compared with an unscoped or differently scoped
     /// one: the qualifier may be the reason both hold.
     scope: Option<String>,
+    /// `330 metres tall`: a measured property, compared only with the same
+    /// unit and the same property.
+    measurement: Option<Measurement>,
     page: usize,
     sentence: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Measurement {
+    value: f64,
+    unit: String,
+    /// The word after the unit (`tall`, `wide`), empty when absent.
+    property: String,
 }
 
 struct Event {
@@ -317,6 +328,7 @@ fn read_sentence(
         {
             let state = wordnet.states().canonical(state);
             let scope = scope_of(sentence);
+            let measurement = parse_measurement(&object);
             for subject in distribute_subject(&subject) {
                 reading.claims.insert((
                     subject.clone(),
@@ -329,6 +341,7 @@ fn read_sentence(
                     polarity: !negative,
                     year,
                     scope: scope.clone(),
+                    measurement: measurement.clone(),
                     page,
                     sentence: sentence.to_string(),
                 });
@@ -368,6 +381,7 @@ fn read_sentence(
             polarity: true,
             year,
             scope: scope_of(sentence),
+            measurement: None,
             page,
             sentence: sentence.to_string(),
         });
@@ -426,6 +440,7 @@ fn read_sentence(
             polarity: true,
             year,
             scope: scope_of(sentence),
+            measurement: None,
             page,
             sentence: sentence.to_string(),
         });
@@ -444,6 +459,7 @@ fn read_sentence(
             polarity: false,
             year,
             scope: scope_of(sentence),
+            measurement: None,
             page,
             sentence: sentence.to_string(),
         });
@@ -588,6 +604,32 @@ fn conditional_marker(sentence: &str) -> bool {
     .any(|marker| lower.contains(marker))
 }
 
+/// `330 metres tall` -> (330, metre, tall). The value must be numeric and the
+/// next word a unit; otherwise the object is an ordinary state, not a
+/// measurement.
+fn parse_measurement(object: &str) -> Option<Measurement> {
+    let mut words = object.split_whitespace();
+    let raw = words.next()?;
+    let value = raw
+        .trim_matches(|ch: char| !(ch.is_ascii_digit() || ch == '.' || ch == ','))
+        .replace(',', "");
+    if value.is_empty() || !value.chars().any(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    let value: f64 = value.parse().ok()?;
+    let unit = words.next()?.to_lowercase();
+    if !unit.chars().all(char::is_alphabetic) {
+        return None;
+    }
+    let unit = unit.trim_end_matches('s').to_string();
+    let property = words.next().unwrap_or("").to_lowercase();
+    Some(Measurement {
+        value,
+        unit,
+        property,
+    })
+}
+
 /// The version/edition qualifier after a state: `valid in HTML 4.01` is
 /// scoped to `html 4.01`. An unscoped claim and a version-scoped one are not
 /// compared, because the version may be exactly why both hold. A locative
@@ -706,6 +748,36 @@ fn polarity_pairs(
                 pairs.push(Inconsistency {
                     positive: evidence(affirmed.page, &affirmed.sentence),
                     negative: evidence(denied.page, &denied.sentence),
+                });
+            }
+        }
+    }
+    // Two positive measurements of one subject, in the same unit and of the
+    // same property, cannot hold different values.
+    let mut measured: BTreeSet<(String, String, String, String, String)> = BTreeSet::new();
+    for left in 0..facts.len() {
+        for right in left + 1..facts.len() {
+            let (first, second) = (&facts[left], &facts[right]);
+            if !first.polarity || !second.polarity || first.subject != second.subject {
+                continue;
+            }
+            let (Some(a), Some(b)) = (&first.measurement, &second.measurement) else {
+                continue;
+            };
+            if a.unit != b.unit || a.property != b.property || a.value == b.value {
+                continue;
+            }
+            let pair = (
+                first.subject.clone(),
+                a.unit.clone(),
+                a.property.clone(),
+                format!("{}", a.value.min(b.value)),
+                format!("{}", a.value.max(b.value)),
+            );
+            if measured.insert(pair) {
+                pairs.push(Inconsistency {
+                    positive: evidence(first.page, &first.sentence),
+                    negative: evidence(second.page, &second.sentence),
                 });
             }
         }
