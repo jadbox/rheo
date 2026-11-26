@@ -276,6 +276,11 @@ mod source_tests {
             "book",
             "=== page 3 ===\nFilename: main.rs\nfn main() {}\n\u{c}=== page 4 ===\nhello\n",
         );
+        assert_eq!(source.name(), "book");
+        assert_eq!(
+            source.text(),
+            "=== page 3 ===\nFilename: main.rs\nfn main() {}\n\u{c}=== page 4 ===\nhello\n"
+        );
         assert_eq!(source.pages().len(), 2);
         assert_eq!(
             source.page(3).map(|p| p.text.contains("fn main")),
@@ -292,5 +297,18 @@ mod source_tests {
             )
             .hash()
         );
+    }
+}
+
+#[cfg(test)]
+mod api_tests {
+    use super::*;
+
+    #[test]
+    fn sandbox_labels_and_compact_quotes_are_stable() {
+        assert_eq!(SandboxPolicy::Bwrap.label(), "bwrap");
+        assert_eq!(SandboxPolicy::None.label(), "none");
+        assert_eq!(compact_quote("  a \n b "), "a b");
+        assert_eq!(compact_quote(&"x".repeat(90)).chars().count(), 78);
     }
 }

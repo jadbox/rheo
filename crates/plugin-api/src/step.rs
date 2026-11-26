@@ -77,3 +77,17 @@ pub trait StepKind: Send + Sync + fmt::Debug {
 }
 
 pub type Plan = Vec<Box<dyn StepKind>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ok_is_verified_and_otherwise_empty() {
+        let outcome = StepOutcome::ok();
+        assert!(outcome.verified);
+        assert_eq!(outcome.exit, 0);
+        assert!(outcome.checks.is_empty());
+        assert!(outcome.edits.is_empty());
+    }
+}

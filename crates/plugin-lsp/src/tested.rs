@@ -193,19 +193,7 @@ fn calls(tokens: &[crate::constants::Token]) -> Vec<String> {
         if !is_ident(callee)
             || matches!(
                 callee.as_str(),
-                "if" | "for"
-                    | "while"
-                    | "match"
-                    | "return"
-                    | "fn"
-                    | "in"
-                    | "as"
-                    | "loop"
-                    | "move"
-                    | "some"
-                    | "ok"
-                    | "err"
-                    | "vec"
+                "if" | "for" | "while" | "match" | "return" | "fn" | "in" | "as" | "loop" | "move"
             )
         {
             continue;
@@ -310,5 +298,13 @@ mod tests {
         let report = scan_file(Path::new("x.rs"), source);
         assert_eq!(report.public.len(), 1);
         assert_eq!(report.public[0].line, 4);
+    }
+
+    #[test]
+    fn a_function_named_ok_is_not_skipped_as_a_constructor() {
+        let source = "pub fn ok() -> bool { true }\n\n#[test]\nfn checks() { assert!(ok()); }\n";
+        let report = scan_file(Path::new("x.rs"), source);
+        assert_eq!(report.tested.len(), 1, "{report:?}");
+        assert!(report.untested.is_empty(), "{report:?}");
     }
 }

@@ -158,3 +158,37 @@ impl PlanFailure {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clauses_split_only_at_declared_boundaries() {
+        let starts = |fragment: &str| fragment.starts_with("delete");
+        assert_eq!(
+            split_clauses("create a file and delete it", &starts),
+            vec!["create a file".to_string(), "delete it".to_string()]
+        );
+        assert_eq!(
+            split_clauses("create a file called \"a and b\"", &starts),
+            vec!["create a file called \"a and b\"".to_string()]
+        );
+    }
+
+    #[test]
+    fn edit_plan_wraps_one_step() {
+        let step = EditStep {
+            title: "edit".to_string(),
+            files: Vec::new(),
+            basis: None,
+        };
+        assert_eq!(edit_plan(step).len(), 1);
+    }
+
+    #[test]
+    fn a_plan_failure_carries_its_message() {
+        assert_eq!(PlanFailure::Help("help".to_string()).message(), "help");
+        assert_eq!(PlanFailure::Refuse("no".to_string()).message(), "no");
+    }
+}

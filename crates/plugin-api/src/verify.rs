@@ -63,3 +63,34 @@ pub trait Verifier: Plugin {
     /// Propose at most one repair for the failed check.
     fn repair(&self, root: &Path, check: &CheckResult) -> Result<Option<EditStep>, String>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_summary_cites_code_and_location() {
+        let diagnostic = Diagnostic {
+            message: "cannot find value".to_string(),
+            code: Some("E0425".to_string()),
+            file: Some(PathBuf::from("src/main.rs")),
+            line: Some(4),
+            column: Some(7),
+            byte_start: None,
+            byte_end: None,
+            suggestions: Vec::new(),
+        };
+        assert_eq!(
+            diagnostic.summary(),
+            "error[E0425]: cannot find value (src/main.rs:4:7)"
+        );
+        let bare = Diagnostic {
+            code: None,
+            file: None,
+            line: None,
+            column: None,
+            ..diagnostic
+        };
+        assert_eq!(bare.summary(), "error: cannot find value (compiler)");
+    }
+}

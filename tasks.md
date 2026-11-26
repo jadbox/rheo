@@ -323,10 +323,22 @@ namespace.
       `reindex` against an isolated ledger (`233 → 228`). `rheo-repair` added
       tests for `span`, `suggestions` (canned compiler-message JSON over
       `SandboxPolicy::None`), `pack`, `search` (green-reproduction refusal),
-      and the `LspProvider::new` error path (`228 → 223`). The scanner still
-      refuses a multi-byte fallback slice instead of panicking, and a
-      cross-file call with two definitions is refused as ambiguous: the
-      `is_text_path` test must live in `entry.rs`, the defining file.
+      and the `LspProvider::new` error path (`228 → 223`). `plugin-bash` added
+      tests for `clause`, `execute`, `run_step`, `into_execution`,
+      `compact_quote`, `recognizes`, `starts_action`, `command_on_path`, and
+      `require_sandbox` (`223 → 214`). `plugin-api` added tests for
+      `split_clauses`, `edit_plan`, `PlanFailure::message`, the six `Json`
+      constructors, `SandboxPolicy::label`, `compact_quote`, `Source::name`,
+      `Source::text`, `StepOutcome::ok`, and `Diagnostic::summary`
+      (`214 → 199`). The scanner still refuses a multi-byte fallback slice
+      instead of panicking, and a cross-file call with two definitions is
+      refused as ambiguous: the `is_text_path` test must live in `entry.rs`,
+      the defining file.
+- [x] **Call-extractor fix:** the call graph skipped lowercase `ok`, `err`,
+      `some`, and `vec` as if they were constructors, so a function named `ok`
+      (`StepOutcome::ok`) was invisible even when called by a test. The
+      blacklist is gone; macros remain skipped by the `!` rule. Guarded by
+      `a_function_named_ok_is_not_skipped_as_a_constructor`.
 - [x] **Line-counter fix:** a backslash-continued string advanced the byte
       index over a newline without counting it, so every later `#[test]` was
       invisible by up to 39 functions; guarded by

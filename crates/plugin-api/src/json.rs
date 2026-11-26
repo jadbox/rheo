@@ -45,3 +45,25 @@ impl Json {
         Self::Bool(value)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constructors_build_the_neutral_tree() {
+        assert_eq!(
+            Json::object(vec![("a", Json::number(1))]),
+            Json::Object(vec![("a".to_string(), Json::Number("1".to_string()))])
+        );
+        assert_eq!(Json::string("x"), Json::String("x".to_string()));
+        assert_eq!(Json::number(3), Json::Number("3".to_string()));
+        assert_eq!(Json::float(1.5), Json::Number("1.5".to_string()));
+        assert_eq!(Json::float(f64::INFINITY), Json::Null);
+        assert_eq!(
+            Json::array(vec![Json::bool(true)]),
+            Json::Array(vec![Json::Bool(true)])
+        );
+        assert_eq!(Json::bool(false), Json::Bool(false));
+    }
+}

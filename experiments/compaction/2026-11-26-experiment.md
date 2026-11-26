@@ -699,3 +699,40 @@ $ grep -inE "(word [a-z-]+ means|means ‘|means \"|means ')" ...
 The other `means` hits are explanatory clauses (`means that ...`, `which
 means ...`), not term definitions. A third definition requires another book or
 a user-supplied sentence; inventing one would fake the evidence.
+
+### 27. Widening the declared surface: plugin-api
+
+`plugin-api` had fifteen untested public functions; seven tests close them:
+
+| function | behaviour asserted |
+|---|---|
+| `split_clauses` | splits at `and` only when the next fragment starts a clause; `and` inside quotes is kept |
+| `edit_plan` | wraps one edit step into a one-step plan |
+| `PlanFailure::message` | both variants return their message |
+| `Json::{object,string,number,float,array,bool}` | each constructor builds the neutral tree; non-finite float is `Null` |
+| `SandboxPolicy::label` | `bwrap` / `none` |
+| `compact_quote` | whitespace collapses; overlong quotes end in `…` |
+| `Source::{name,text}` | the source keeps its label and exact text |
+| `StepOutcome::ok` | verified, zero exit, empty checks/edits |
+| `Diagnostic::summary` | `error[E0425]: ... (src/main.rs:4:7)`, bare `(compiler)` |
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-api, crates/plugin-bash,
+      crates/plugin-lp, crates/rheo-build, crates/rheo-library, crates/rheo-math,
+      crates/rheo-repair, crates/rheo-serve are reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+Unscoped violation count: **214 → 199**.
+
+### A real extractor bug, found by the measurement
+
+`StepOutcome::ok` stayed untested after its test passed. The call graph skipped
+the tokens `ok`, `err`, `some`, and `vec` as if they were `Ok`/`Err`/`Some`
+constructors — but the token text is case-sensitive, so the blacklist never
+matched the capitalized forms; it only hid real functions named `ok`, `err`,
+`some`, or `vec`. The blacklist is removed. Macros are still skipped by the
+`!` rule. Regression: `a_function_named_ok_is_not_skipped_as_a_constructor`.
