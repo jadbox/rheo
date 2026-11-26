@@ -198,9 +198,6 @@ fn calls(tokens: &[crate::constants::Token]) -> Vec<String> {
         {
             continue;
         }
-        if index >= 2 && tokens[index - 2].text == "!" {
-            continue;
-        }
         out.push(callee.clone());
     }
     out.sort();
@@ -327,5 +324,12 @@ mod tests {
         let json = report.to_json("policy");
         assert_eq!(json.get("functions").and_then(Value::as_f64), Some(2.0));
         assert_eq!(json.get("ambiguous_calls").and_then(Value::as_i64), Some(1));
+    }
+
+    #[test]
+    fn a_call_under_a_logical_not_is_not_a_macro() {
+        let source = "pub fn git_commit() -> bool { true }\n\n#[test]\nfn checks() { assert!(!git_commit()); }\n";
+        let report = scan_file(Path::new("x.rs"), source);
+        assert_eq!(report.tested.len(), 1, "{report:?}");
     }
 }

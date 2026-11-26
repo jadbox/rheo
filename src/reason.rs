@@ -1942,4 +1942,64 @@ mod tests {
             Answer::Proven { .. }
         ));
     }
+
+    fn sample_stats() -> Stats {
+        Stats {
+            facts: 1,
+            observed: 1,
+            inferred: 0,
+            predicted: 0,
+            hypothesized: 0,
+            hypothetical: 0,
+            rules: 1,
+            raw_rules: 2,
+            subsumed_rules: 1,
+            declared_facts: 1,
+            observed_atoms: 1,
+            raw_body_literals: 4,
+            canonical_body_literals: 2,
+            propagated_guards: 1,
+            join_body_literals: 1,
+            join_nodes: 0,
+            alias_edges: 0,
+            merged_terms: 0,
+            iterations: 1,
+            term_components: 1,
+            elapsed_ms: 0.0,
+        }
+    }
+
+    #[test]
+    fn stats_reductions_are_ratios() {
+        let stats = sample_stats();
+        assert_eq!(stats.join_reduction(), 2.0);
+    }
+
+    #[test]
+    fn a_knowledge_answers_open_queries_and_a_branch_projects() {
+        let program =
+            crate::parse_program("sort thing.\npred p(thing).\nfact @src(\"p1\") p(a).\n")
+                .expect("program");
+        let knowledge = crate::evaluate(&program).expect("knowledge");
+        let open = crate::syntax::parse_atom("p(?x)").expect("open atom");
+        assert_eq!(knowledge.query(&open).expect("query").len(), 1);
+        assert_eq!(
+            knowledge
+                .query_at(&open, usize::MAX)
+                .expect("query at")
+                .len(),
+            1
+        );
+
+        let delta =
+            BranchDelta::new().assume(GroundAtom::new("p", vec!["b".to_string()]), Span::new("p2"));
+        let view = BranchView::new(&knowledge, delta);
+        assert!(view.affected().contains("p"));
+        assert!(!view.query(&open).expect("branch query").is_empty());
+        assert!(view.fact_count().expect("facts") >= 2);
+        assert!(view.proof_count().expect("proofs") >= 2);
+
+        let owned = evaluate_owned_with(program, Compaction::On).expect("owned");
+        assert!(!owned.complex.is_empty());
+    }
 }

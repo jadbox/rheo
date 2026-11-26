@@ -1751,4 +1751,32 @@ mod tests {
         );
         assert!(translation.is_ambiguous(), "{translation:?}");
     }
+
+    #[test]
+    fn translation_projections_and_lexicon_lookups() {
+        let clause = Clause::admitted("p", vec!["a".to_string()], "p1");
+        assert_eq!(clause.tier(), Tier::Observed);
+        let rendered = render(std::slice::from_ref(&clause));
+        assert_eq!(rendered, "p(a).");
+        let candidates = Translation::Candidates(vec![clause.clone()]);
+        assert_eq!(candidates.candidates().map(<[Clause]>::len), Some(1));
+        assert_eq!(candidates.span(), Some("p1"));
+        let refusal = Translation::Refusal {
+            span: "p2".to_string(),
+            reason: RefusalReason::MissingSpan,
+        };
+        assert!(refusal.is_refusal());
+        assert_eq!(refusal.span(), Some("p2"));
+        assert_eq!(RefusalReason::MissingSpan.label(), "missing_span");
+        assert_eq!(
+            RefusalReason::UnknownSubject("x".to_string()).label(),
+            "unknown_subject"
+        );
+
+        let gate = DefinitionalGate::parse("is_a\ttantra\tcontinuum\tevidence\n").expect("gate");
+        assert!(gate.supports("is_a", "tantra"));
+        assert_eq!(gate.pairs().count(), 1);
+        let lexicon = Lexicon::default();
+        assert!(lexicon.definition("absent").is_none());
+    }
 }

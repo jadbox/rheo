@@ -561,3 +561,19 @@ pub fn optimize(table: &Table, options: Options) -> Result<Candidate, OptimizeEr
     best.candidates = visited;
     Ok(best)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_table_parses_and_bad_headers_refuse() {
+        let table =
+            Table::parse("conditions\topen\na\topen_door\t1\nb\tclosed_door\t0\n").expect("table");
+        assert_eq!(table.conditions.len(), 1);
+        assert_eq!(table.classes.len(), 2);
+        assert_eq!(table.classes[0].output, "open_door");
+        assert!(Table::parse("nope\topen\n").is_err());
+        assert!(Table::parse("conditions\topen\na\tout\t2\n").is_err());
+    }
+}

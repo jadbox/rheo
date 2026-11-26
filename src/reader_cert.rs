@@ -335,4 +335,18 @@ mod tests {
         assert_ne!(source_proof(1, "a b"), source_proof(1, "a   b"));
         assert_ne!(source_proof(1, "a b"), source_proof(2, "a b"));
     }
+
+    #[test]
+    fn a_certificate_writes_and_reads_back() {
+        let (_, _, cert) = sample();
+        let dir = std::env::temp_dir().join(format!("rheo-cert-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cert.rheom");
+        cert.write(&path).expect("write");
+        let loaded = Certificate::parse(&fs::read_to_string(&path).expect("read")).expect("parse");
+        assert_eq!(loaded.render(), cert.render());
+        assert!(cert.write(&dir.join("missing/cert.rheom")).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -193,4 +193,11 @@ mod tests {
         assert_eq!(aliases.canonical("bob"), "bob");
         assert_eq!(aliases.merged_terms(), 0);
     }
+
+    #[test]
+    fn an_empty_alias_set_has_no_edges() {
+        let aliases = TermAliases::default();
+        assert_eq!(aliases.len(), 0);
+        assert!(aliases.is_empty());
+    }
 }

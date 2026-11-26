@@ -92,3 +92,22 @@ fn rustc_version() -> String {
         .filter(|version| !version.is_empty())
         .unwrap_or_else(|| "unknown".to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn process_and_machine_measurements_are_reported() {
+        assert!(peak_rss_kb() > 0);
+        assert!(current_rss_kb() > 0);
+        assert_eq!(percentile(&[], 0.5), 0);
+        let samples: Vec<Duration> = (1..=10).map(Duration::from_millis).collect();
+        assert_eq!(percentile(&samples, 0.5), 6_000_000);
+        assert_eq!(percentile(&samples, 1.0), 10_000_000);
+        let machine = machine_json().render();
+        assert!(machine.contains("\"os\""), "{machine}");
+        assert!(!git_commit().is_empty());
+    }
+}

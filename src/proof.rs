@@ -704,4 +704,23 @@ mod tests {
         assert!(minimal.graph.is_irreducible(minimal.root));
         assert!(!graph.is_irreducible(q));
     }
+
+    #[test]
+    fn an_empty_proof_graph_has_a_stable_hash() {
+        let graph = ProofGraph::new();
+        assert_eq!(graph.len(), 0);
+        assert!(graph.is_empty());
+        assert!(
+            graph
+                .root(
+                    &GroundAtom::new("p", vec!["a".to_string()]),
+                    &Interval::open(Span::new("p1"))
+                )
+                .is_none()
+        );
+        assert_eq!(graph.proof_hash(), ProofGraph::new().proof_hash());
+        let entry = RootEntry::Many(Vec::new());
+        assert_eq!(entry.len(), 0);
+        assert!(!entry.is_empty());
+    }
 }

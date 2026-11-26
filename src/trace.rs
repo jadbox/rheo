@@ -311,3 +311,38 @@ pub fn learn_with_heldout(traces: &[Trace], heldout: &[Trace]) -> LearnReport {
         heldout_total,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trace_round_trips_through_its_text_form() {
+        let input =
+            "goal\topen\nname\tagent\nvalid\t1\nstep\topen\topen file\t\tdoor:open:true\ttext:1\n";
+        let trace = Trace::parse(input).expect("trace");
+        let rendered = trace.render();
+        let again = Trace::parse(&rendered).expect("round trip");
+        assert_eq!(again.goal, trace.goal);
+        assert_eq!(again.name, trace.name);
+        assert_eq!(again.steps.len(), 1);
+        assert!(Trace::parse("name\tx\n").is_err());
+    }
+
+    #[test]
+    fn a_law_renders_its_catalog_facts() {
+        let law = Law {
+            action: "open".to_string(),
+            command_template: "open {name}".to_string(),
+            requires_template: vec!["found".to_string()],
+            effects_template: Vec::new(),
+            support: 1,
+            spans: ["p1".to_string()].into_iter().collect(),
+            instances: vec!["instance".to_string()],
+        };
+        let facts = law.catalog_facts("door");
+        assert!(facts.contains("action(open)."), "{facts}");
+        assert!(facts.contains("command(open, \"open door\")."), "{facts}");
+        assert!(facts.contains("requires(open, found)."), "{facts}");
+    }
+}

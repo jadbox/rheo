@@ -367,4 +367,18 @@ mod tests {
             SupportStatus::Unknown
         );
     }
+
+    #[test]
+    fn support_status_labels_and_check() {
+        assert_eq!(SupportStatus::Supported.label(), "supported");
+        assert_eq!(SupportStatus::Provenance.label(), "provenance");
+        assert_eq!(SupportStatus::Unknown.label(), "unknown");
+        let support = Support::check(
+            "Alice opened the door.",
+            &[("agent".to_string(), "alice".to_string())],
+            "active",
+            &SupportProfile::english(),
+        );
+        assert_eq!(support.status, SupportStatus::Supported);
+    }
 }

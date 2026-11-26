@@ -455,3 +455,41 @@ impl Plan {
         text
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_catalog() -> Catalog {
+        Catalog {
+            actions: Vec::new(),
+            initial: BTreeSet::new(),
+            goals: BTreeMap::new(),
+            observations: BTreeMap::new(),
+            probes: BTreeMap::new(),
+            supplies: BTreeMap::new(),
+            capacities: BTreeMap::new(),
+            demands: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn a_catalog_refuses_a_missing_goal_and_a_plan_renders() {
+        let catalog = empty_catalog();
+        assert!(catalog.plan("target", 6).is_err());
+        let plan = Plan {
+            goal: "target".to_string(),
+            steps: vec![PlanStep {
+                action: "open".to_string(),
+                command: "open door".to_string(),
+                requires: Vec::new(),
+                creates: vec!["door_open".to_string()],
+                deletes: Vec::new(),
+                span: "p1".to_string(),
+            }],
+        };
+        let text = plan.render();
+        assert!(text.contains("plan: target"), "{text}");
+        assert!(text.contains("open door"), "{text}");
+    }
+}

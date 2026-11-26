@@ -125,4 +125,13 @@ mod tests {
         assert_eq!(Json::float(f64::NAN), Json::Null);
         assert_eq!(Json::float(1.5).render(), "1.500000");
     }
+
+    #[test]
+    fn constructors_build_bool_and_array() {
+        assert_eq!(Json::bool(true), Json::Bool(true));
+        assert_eq!(
+            Json::array(vec![Json::bool(false)]),
+            Json::Array(vec![Json::Bool(false)])
+        );
+    }
 }

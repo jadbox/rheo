@@ -160,4 +160,21 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn source_labels_are_stable() {
+        assert_eq!(CandidateSource::Attestation.label(), "attestation");
+        assert_eq!(
+            CandidateSource::Pattern("be".to_string()).label(),
+            "pattern:be"
+        );
+        assert_eq!(
+            CandidateSource::WordNet("w".to_string()).label(),
+            "wordnet:w"
+        );
+        assert_eq!(
+            CandidateSource::VerbNet("v".to_string()).label(),
+            "verbnet:v"
+        );
+    }
 }

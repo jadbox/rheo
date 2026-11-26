@@ -749,4 +749,14 @@ mod tests {
         assert_eq!(graph.len(), 3);
         assert_eq!(graph.component_count(), 1);
     }
+
+    #[test]
+    fn tier_labels_and_the_empty_index_are_stable() {
+        assert!(Tier::Hypothesized.is_hypothesis());
+        assert!(Tier::Hypothetical.is_hypothesis());
+        assert!(!Tier::Observed.is_hypothesis());
+        assert_eq!(Tier::Observed.label(), "observed");
+        let complex = Complex::default();
+        assert!(complex.candidates_arg("p", 1, 0, "a").is_empty());
+    }
 }

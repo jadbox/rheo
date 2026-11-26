@@ -364,3 +364,39 @@ impl CutView {
         text
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canonical::GroundAtom;
+    use crate::trace::Law;
+
+    const PROGRAM: &str = "sort thing.\npred p(thing).\npred q(thing).\nfact @src(\"p1\") p(a).\nrule @src(\"r1\") q(?x) :- p(?x).\n";
+
+    #[test]
+    fn a_fold_view_builds_admits_and_cuts() {
+        let program = crate::parse_program(PROGRAM).expect("program");
+        let knowledge = crate::evaluate(&program).expect("knowledge");
+        let view = FoldView::build(&knowledge).expect("fold view");
+        assert!(!view.folds.is_empty());
+        let law = Law {
+            action: "open".to_string(),
+            command_template: "open {name}".to_string(),
+            requires_template: Vec::new(),
+            effects_template: Vec::new(),
+            support: 0,
+            spans: ["p1".to_string()].into_iter().collect(),
+            instances: Vec::new(),
+        };
+        let view = view.admit(&law);
+        assert_eq!(view.actions.len(), 1);
+        let text = view.render();
+        assert!(text.contains("action open"), "{text}");
+        let query = GroundAtom::new("q", vec!["a".to_string()]);
+        let cut = view
+            .cut_by_query(&knowledge, &query, usize::MAX)
+            .expect("cut");
+        let rendered = cut.render();
+        assert!(rendered.contains("cut roots="), "{rendered}");
+    }
+}

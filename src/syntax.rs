@@ -1197,4 +1197,21 @@ mod tests {
         assert!(!intersection.contains(2));
         assert!(outer.contains_interval(&intersection));
     }
+
+    #[test]
+    fn terms_atoms_and_intervals_project() {
+        let var = Term::Var("x".to_string());
+        assert!(var.is_var());
+        assert_eq!(var.as_var(), Some("x"));
+        assert_eq!(Term::Const("a".to_string()).as_var(), None);
+        assert_eq!(Term::Const("a".to_string()).name(), "a");
+        let atom = Atom {
+            pred: "p".to_string(),
+            args: vec![Term::Const("a".to_string())],
+            negated: false,
+        };
+        assert_eq!(atom.arity(), 1);
+        let interval = Interval::open(Span::new("p1"));
+        assert!(interval.end.is_none());
+    }
 }

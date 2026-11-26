@@ -709,4 +709,34 @@ rule @src("r2") dead2(?x) :- dead1(?x).
         assert!(!min.core_program.contains("r2"));
         assert!(!min.core_program.contains("dead1(y)"));
     }
+
+    #[test]
+    fn an_empty_simplify_report_formats_and_serializes() {
+        let report = SimplifyReport {
+            source: String::new(),
+            rules: Vec::new(),
+            engine_rules: 0,
+            engine_subsumed: 0,
+            joint_redundant_safe: true,
+            pointwise_hash: 0,
+            facts: 0,
+            inferred: 0,
+        };
+        let text = report.format_text();
+        assert!(text.contains("0 rules"), "{text}");
+        let json = report.to_json();
+        assert!(json.render().contains("\"facts\":0"));
+        let minimal = MinimalProgramReport {
+            query: "p(a)".to_string(),
+            supports_before: 1,
+            supports_after: 1,
+            root_signature: 0,
+            verified: true,
+            irreducible: true,
+            core_program: String::new(),
+            kept_rules: 0,
+            total_rules: 0,
+        };
+        assert!(minimal.to_json().render().contains("\"query\":\"p(a)\""));
+    }
 }
