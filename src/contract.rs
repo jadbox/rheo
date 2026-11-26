@@ -647,11 +647,16 @@ impl FileFacts {
             let mut calls = call_names(body);
             for call in &mut calls {
                 let local = match &call.receiver {
-                    Receiver::Free | Receiver::Field(_) => locals.contains_key(&call.name),
+                    Receiver::Free => locals.contains_key(&call.name),
+                    Receiver::Field(name) => locals.contains_key(name),
                     _ => false,
                 };
                 if local {
-                    call.receiver = Receiver::Local(call.name.clone());
+                    let name = match &call.receiver {
+                        Receiver::Field(name) => name.clone(),
+                        _ => call.name.clone(),
+                    };
+                    call.receiver = Receiver::Local(name);
                 }
             }
             let entry = FnFacts {
@@ -1925,6 +1930,35 @@ mod tests {
             ),
             Verdict::Satisfied
         );
+    }
+
+    #[test]
+    fn a_local_method_resolves_on_the_local_type_only() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct S;\nimpl S {\n    pub fn run(string: &str) {\n        string.as_bytes();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "impl str {\n    pub fn as_bytes(&self) {}\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("c.rs"),
+                "pub struct Decoy;\nimpl Decoy {\n    pub fn as_bytes(&self) {\n        panic!(\"decoy\");\n    }\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        // `str::as_bytes` is quiet; `Decoy::as_bytes` is not evidence.
+        assert!(matches!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics.",
+                "run",
+                "a.rs:2"
+            ),
+            Verdict::Violated { law: "panics", .. }
+        ));
     }
 
     #[test]

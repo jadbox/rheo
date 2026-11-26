@@ -1345,3 +1345,19 @@ held-out 170/136/0/34. The four new satisfactions are slice-receiver calls
 
 The remaining 72 refusals are `sys::`/external paths, `#[cfg]`-selected
 duplicates, and callback values; cfg-aware module identity is the next lever.
+
+Scope had two defects. The classifier checked the *method* name against the
+local table (so `string.as_bytes()` was read as a "field" whose type was
+unknown, then fanned out to every `as_bytes` in the workspace), and it stored
+the *call* name in `Local` (so the local key was the method). Four
+satisfactions rested on the first bug. With both fixed the number is
+**259/0/76**, precision 1.0, recall 0.7731, held-out 170/132/0/38 — lower than
+263, but the four lost pairs were false.
+
+The module-identity question is settled by the blockers. All nine
+field-`<unknown>` refusals are `base::HashMap` (hashbrown; not in the indexed
+corpus), `sys::RwLock`/`sys::Once` (a `cfg_if!` re-export over platform
+impls), or `poison::Guard` (no `clone`). A module map without vendored sources
+and cfg evaluation changes nothing, and the platform impls do not uniformly
+panic, so the every-candidate law would still refuse. Return-type inference
+through calls is the lever that remains.

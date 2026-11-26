@@ -643,10 +643,22 @@ Gate: **963 tests / 157 binaries**.
       written type; a destructuring binds names. A tuple-struct body yields
       fields `0`, `1`, …; `[T]`/`&[T]` map to the `slice` owner; the struct's
       generic list is skipped before the delimiter (a `Fn(..)` bound had been
-      read as a tuple field). **335 pairs: 263 satisfied, 0 violated, 72
-      refused → precision 1.0, recall 0.7851, refusal 0.2149.** Held-out:
-      **170 pairs, 136 satisfied, 0 violated, 34 refused.** Refusal causes: 41
-      ambiguous name, 16 unresolved callee, 10 declaration-only, 5 callback.
+      read as a tuple field). **Corrected:** the first version checked the
+      *method* name against locals and stored the *call* name in `Local`; four
+      satisfactions rested on that misreading. With both fixed: **335 pairs:
+      259 satisfied, 0 violated, 76 refused → precision 1.0, recall 0.7731,
+      refusal 0.2269.** Held-out: **170 pairs, 132 satisfied, 0 violated, 38
+      refused.** Refusal causes: 40 ambiguous name, 20 unresolved callee, 10
+      declaration-only, 6 callback. A local's method resolves on its declared
+      type only; `string.as_bytes()` no longer matches an unrelated
+      `as_bytes`.
+- [x] **Module identity measured out (for now):** all 9 field-`<unknown>`
+      blockers are `base::HashMap` (hashbrown, not in the indexed corpus),
+      `sys::RwLock`/`sys::Once` (a `cfg_if!` re-export over platform impls), or
+      `poison::Guard` (a type with no `clone`). Resolving them needs vendored
+      sources and cfg evaluation, and the platform impls do not uniformly
+      panic, so the every-candidate law would still refuse. The next lever is
+      return-type inference through calls, not module paths.
 - [x] **Receiver census (why trait bounds would not move the 45):** traced 42
       of the ambiguous refusals: **23 field receivers, 15 free calls, 5 type
       receivers**. The fields are locals/parameters (`Vec.other`, `String.string`),

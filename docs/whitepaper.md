@@ -529,8 +529,9 @@ field type (`base::HashMap`, which is hashbrown's type, not std's) refuses.
 Scope is a projection of its own. A parameter or a `let` binding is **not** a
 workspace function: a call to a local name never resolves by name, so an
 unrelated free `f` cannot satisfy a call to a local closure. A local with a
-written type (`buf: Buffer`, `let inner: Buffer`) resolves that type's method,
-and a tuple destructuring binds each name. A lowercase `receiver::name(..)`
+written type (`buf: Buffer`, `let inner: Buffer`) resolves that type's method —
+and only that type's method: a same-named method on another type is not
+evidence for a local call. A tuple destructuring binds each name. A lowercase `receiver::name(..)`
 is a module call, not a type call, and resolves to a free function; a
 `workspace_name` node keeps its `impl` owner so its own `self.` calls still
 resolve. Three receiver forms are typed without a written declaration:
