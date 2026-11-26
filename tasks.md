@@ -249,6 +249,15 @@ numeric question currently take different paths.
       or conditional artifacts, not contradictions. A genuine contradictory
       source — two editions, errata, or two authors who disagree — is needed.
       Derived positives from a consistent book are not natural recall.
+- [x] **`rheo-read` sweep, part 1:** same-file tests for the reply
+      projections (`Outcome`, `Reply`, `Verdict`; 22 functions),
+      `StructuralReport::{predicates,to_json,format_text}`,
+      `default_modality_map`/`load_modality_map`, `SentenceClass::label`, and
+      an index round-trip (`build`, `Roster::load`/`canonical`,
+      `IndexReport::{load,write,admitted,summary}`). Unscoped count **145 →
+      101**; `rheo-read` still has 49, so the crate is not yet in the declared
+      surface. The remaining functions are `multidoc` projections, reader
+      entry points, and the report `to_json`/`format_text` families.
 - Acceptance: a document with `5 weeks + 3 dollars` answers `no: 1
   inconsistency` and names the `dimension_error`; the three existing consistency
   tests stay green.

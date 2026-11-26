@@ -1319,4 +1319,175 @@ mod tests {
         assert_eq!(rows[0].id, "e_pos");
         assert!(!reply.retries.is_empty());
     }
+
+    fn report_scope() -> Scope {
+        Scope {
+            start: 1,
+            end: 2,
+            label: "p1-2".to_string(),
+        }
+    }
+
+    fn report_witness() -> Witness {
+        Witness {
+            kind: "role".to_string(),
+            page: 3,
+            sentence: "Alice opened the door.".to_string(),
+            proof: "proof".to_string(),
+            roles: vec![("agent".to_string(), "alice".to_string())],
+            voice: "active".to_string(),
+        }
+    }
+
+    #[test]
+    fn the_outcome_contract_is_stable() {
+        assert_eq!(Outcome::Answered.label(), "answered");
+        assert_eq!(Outcome::Unknown.label(), "unknown");
+        assert_eq!(Outcome::Refused.label(), "refused");
+        assert_eq!(Outcome::Answered.exit_code(), 0);
+        assert_eq!(Outcome::Unknown.exit_code(), 1);
+        assert_eq!(Outcome::Refused.exit_code(), 1);
+        assert_eq!(Outcome::Answered.reason_code(), "answered");
+        assert_eq!(Outcome::Unknown.reason_code(), "no_attested_answer");
+        assert_eq!(Outcome::Refused.reason_code(), "unsupported_request");
+    }
+
+    #[test]
+    fn a_reply_is_built_and_projects_its_verdict() {
+        let unknown = Reply::unknown("q?", "not attested")
+            .at(report_scope())
+            .with_support_profile(SupportProfile::default());
+        assert_eq!(unknown.outcome(), Outcome::Unknown);
+        assert_eq!(unknown.reason_code(), "no_attested_answer");
+        assert_eq!(unknown.reason(), Some("not attested"));
+        assert!(unknown.rows().is_empty());
+        let refused = Reply::refused("q?", "outside the fragment");
+        assert_eq!(refused.outcome(), Outcome::Refused);
+        assert_eq!(refused.reason_code(), "unsupported_request");
+        assert_eq!(refused.reason(), Some("outside the fragment"));
+    }
+
+    #[test]
+    fn calculated_measured_count_and_threshold_are_projected() {
+        let calculated = Reply::new(
+            "q",
+            Verdict::Calculated {
+                expression: "3 + 4".to_string(),
+                exact: "7".to_string(),
+                proof: "p".to_string(),
+            },
+        );
+        assert_eq!(calculated.calculated(), Some(("3 + 4", "7", "p")));
+        assert_eq!(calculated.verdict.calculated(), Some(("3 + 4", "7", "p")));
+
+        let measured = Reply::new(
+            "q",
+            Verdict::Measurement {
+                subject: "shelf".to_string(),
+                value: "5".to_string(),
+                unit: "kg".to_string(),
+                page: 2,
+                sentence: "The shelf weighs 5 kg.".to_string(),
+            },
+        );
+        assert_eq!(
+            measured.measured(),
+            Some(("5", "kg", 2, "The shelf weighs 5 kg."))
+        );
+
+        let count = Reply::new(
+            "q",
+            Verdict::Count {
+                count: 3,
+                value: Some(Value {
+                    expression: "1 + 2".to_string(),
+                    fraction: Fraction::new(3, 1),
+                }),
+                rows: Vec::new(),
+            },
+        );
+        assert!(count.value().is_some());
+        assert!(count.rows().is_empty());
+
+        let threshold = Reply::new(
+            "q",
+            Verdict::Threshold {
+                attested: 5,
+                compare: Compare::Gt,
+                limit: 3,
+                rows: Vec::new(),
+            },
+        );
+        assert_eq!(threshold.threshold(), Some((Compare::Gt, 3, 5)));
+    }
+
+    #[test]
+    fn comparison_optimization_and_witness_rows_are_projected() {
+        let comparison = Reply::new(
+            "q",
+            Verdict::Comparison {
+                left: report_scope(),
+                right: report_scope(),
+                shared: 2,
+                left_only: Vec::new(),
+                right_only: Vec::new(),
+            },
+        );
+        let (left, right, shared, same) = comparison.comparison().expect("comparison");
+        assert_eq!((left, right), (&report_scope(), &report_scope()));
+        assert_eq!(shared, 2);
+        assert!(same);
+
+        let optimized = Reply::new(
+            "q",
+            Verdict::Optimized(Optimization {
+                sense: "maximize",
+                objective_label: "profit".to_string(),
+                objective_unit: None,
+                objective: 10.0,
+                values: Vec::new(),
+                integer: false,
+                robust: false,
+                tolerance: 0.0,
+                conversions: Vec::new(),
+                certificate: String::new(),
+                citations: Vec::new(),
+            }),
+        );
+        assert!(optimized.optimized().is_some());
+        assert!(optimized.verdict.optimized().is_some());
+
+        let witness = Reply::new("q", Verdict::Witness(report_witness()));
+        let rows = witness.rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].page, 3);
+        assert_eq!(rows[0].quote, "Alice opened the door.");
+    }
+
+    #[test]
+    fn the_verdict_contract_covers_answer_unknown_and_refused() {
+        let unknown = Verdict::Unknown("missing".to_string());
+        assert_eq!(unknown.status(), "unknown");
+        assert!(unknown.is_unknown());
+        assert_eq!(unknown.outcome(), Outcome::Unknown);
+        assert_eq!(unknown.reason_code(), "no_attested_answer");
+
+        let refused = Verdict::Refused("bad".to_string());
+        assert_eq!(refused.status(), "refused");
+        assert!(!refused.is_unknown());
+        assert_eq!(refused.outcome(), Outcome::Refused);
+        assert_eq!(refused.reason_code(), "unsupported_request");
+
+        let calculated = Verdict::Calculated {
+            expression: "1 + 1".to_string(),
+            exact: "2".to_string(),
+            proof: "p".to_string(),
+        };
+        assert_eq!(calculated.status(), "answer");
+        assert!(!calculated.is_unknown());
+        assert_eq!(calculated.outcome(), Outcome::Answered);
+        assert_eq!(calculated.reason_code(), "answered");
+        assert!(calculated.optimized().is_none());
+        assert!(calculated.measured().is_none());
+    }
 }

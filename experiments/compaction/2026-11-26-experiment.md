@@ -966,3 +966,27 @@ no positives. The next step needs one of:
 3. a different task where the corpus supplies the ground truth.
 
 Fabricating a contradiction and calling it natural would corrupt the evidence.
+
+### 35. `rheo-read` coverage sweep, part 1: 145 → 101
+
+The reader's report projections are pure and testable without a corpus.
+
+| module | covered |
+|---|---|
+| `query/reply.rs` | `Outcome::{label,exit_code,reason_code}`, `Reply::{at,with_support_profile,outcome,reason_code,unknown,rows,value,measured,calculated,optimized,comparison,threshold}`, `Verdict::{status,is_unknown,outcome,reason_code,measured,calculated,optimized}` |
+| `ops.rs` | `StructuralReport::{predicates,to_json,format_text}`, `default_modality_map`, `load_modality_map`, `SentenceClass::label` |
+| `index.rs` | `build`, `Roster::{load,canonical}`, `IndexReport::{load,write,admitted,summary}` |
+
+```text
+$ cargo test -p rheo-read --lib query::reply
+test result: ok. 9 passed
+$ cargo test -p rheo-read --lib ops::tests
+test result: ok. 6 passed
+$ cargo test -p rheo-read --lib index::tests::a_roster
+test result: ok. 1 passed
+```
+
+Unscoped violation count: **145 → 101**. `rheo-read` still has 49
+(`multidoc` projections, reader entry points, and the remaining report
+`to_json`/`format_text` families), so the declared surface is unchanged at
+twelve crates.

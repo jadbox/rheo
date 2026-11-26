@@ -1339,4 +1339,35 @@ mod tests {
         assert_eq!(normalize("the Baron"), "baron");
         assert_eq!(normalize("Baron Harkonnen"), "baron harkonnen");
     }
+
+    #[test]
+    fn a_roster_and_an_index_round_trip_through_disk() {
+        let dir = std::env::temp_dir().join(format!("rheo-index-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let roster_path = dir.join("roster.tsv");
+        fs::write(&roster_path, "alice\tAlice\tA. Smith\n").unwrap();
+        let roster = Roster::load(&roster_path).expect("roster");
+        assert_eq!(roster.canonical("Alice").as_deref(), Some("alice"));
+        assert_eq!(roster.canonical("A. Smith").as_deref(), Some("alice"));
+        assert!(roster.canonical("nobody").is_none());
+        assert!(Roster::load(&dir.join("missing.tsv")).is_err());
+
+        let text = "=== page 1 ===\nAlice opened the door. Alice smiled.\n";
+        let report = build(text, Some(&roster));
+        assert!(report.pages >= 1);
+        assert!(report.sentences >= 1);
+        assert!(report.summary().contains("index: pages="));
+        let admitted = report.admitted().count();
+        assert!(admitted <= report.entities.len());
+
+        let out = dir.join("index");
+        report.write(&out).expect("write");
+        let loaded = IndexReport::load(&out).expect("load");
+        assert_eq!(loaded.pages, report.pages);
+        assert_eq!(loaded.sentences, report.sentences);
+        assert_eq!(loaded.entities.len(), report.entities.len());
+        assert_eq!(loaded.summary(), report.summary());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

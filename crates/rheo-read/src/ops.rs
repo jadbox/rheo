@@ -2286,6 +2286,13 @@ mod tests {
         let clean = check_structural(&policy, &dir, false).expect("clean");
         assert_eq!(clean.violations(), 0, "{clean:?}");
         assert!(clean.refused.is_empty(), "{clean:?}");
+        assert_eq!(clean.predicates(), 2);
+        assert_eq!(clean.to_json()["predicates"].as_u64(), Some(2));
+        assert!(
+            clean.format_text().contains("structural policy:"),
+            "{}",
+            clean.format_text()
+        );
 
         // Public-function coverage: `crates/a/src/lib.rs` has one public
         // function and no test, then a test that calls it.
@@ -2375,5 +2382,31 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn modality_maps_load_from_the_declared_tsv() {
+        let map = default_modality_map();
+        assert!(map.iter().any(|mapping| mapping.cue == "one sort"));
+        let dir = std::env::temp_dir().join(format!("rheo-modality-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("map.tsv");
+        fs::write(&path, "cue\ttest\treject\n\n# comment\nother\tother\t\n").unwrap();
+        let loaded = load_modality_map(&path).expect("map");
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].cue, "cue");
+        assert_eq!(loaded[0].reject_pattern, "reject");
+        assert!(loaded[1].reject_pattern.is_empty());
+        assert!(load_modality_map(&dir.join("missing.tsv")).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sentence_classes_have_stable_labels() {
+        assert_eq!(SentenceClass::Essential.label(), "essential");
+        assert_eq!(SentenceClass::Duplicate.label(), "duplicate");
+        assert_eq!(SentenceClass::Scaffolding.label(), "scaffolding");
+        assert_eq!(SentenceClass::Unparsed.label(), "unparsed");
     }
 }
