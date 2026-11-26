@@ -52,6 +52,7 @@ struct Options {
     all_mode: bool,
     overview_mode: bool,
     suggest_mode: bool,
+    why: bool,
     suggest_limit: usize,
 }
 
@@ -331,6 +332,39 @@ struct Raw {
     check_cert: Option<String>,
 }
 
+/// The ask path's inputs: the switches plus the data it reads.
+struct AskArgs {
+    options: Options,
+    text: Option<String>,
+    scope: Option<String>,
+    scope_texts: Vec<String>,
+    wordnet: Option<String>,
+    chapter: Option<usize>,
+    section: Option<String>,
+    pages: Option<(usize, usize)>,
+    question: Option<String>,
+    what_if: Option<String>,
+    cache: Option<String>,
+    support_profile: Option<SupportProfile>,
+    roster: Option<String>,
+    states: Option<String>,
+    cert: Option<String>,
+}
+
+/// The branch path's inputs.
+struct BranchArgs {
+    options: Options,
+    text: Option<String>,
+    scope: Option<String>,
+    scope_texts: Vec<String>,
+    retract: Option<String>,
+    query_atom: Option<String>,
+    wordnet: Option<String>,
+    cache: Option<String>,
+    roster: Option<String>,
+    cert: Option<String>,
+}
+
 /// The validated intent: one variant, so illegal flag combinations cannot exist.
 enum Command {
     Region { layout: String, question: String, source: Option<String> },
@@ -339,8 +373,8 @@ enum Command {
     Index { text: String, out: String, roster: Option<String>, wordnet: Option<String> },
     Graph { text: String, out: String, wordnet: String, roster: Option<String> },
     CheckScope { cert: String, scope: Option<String>, json: bool },
-    Branch(Raw),
-    Ask(Raw),
+    Branch(Box<BranchArgs>),
+    Ask(Box<AskArgs>),
     Review { text: String, roster: String, out: String, wordnet: String, verbs_file: Option<String>, decisions: Option<String>, scenes: Option<String> },
     Patterns { text: String, verbs_file: Option<String>, out: Option<String> },
     Seeds { seeds: String, out: String, wordnet: String, verbnet: String },
@@ -401,10 +435,37 @@ impl Raw {
             });
         }
         if self.options.branch_mode {
-            return Ok(Command::Branch(self));
+            return Ok(Command::Branch(Box::new(BranchArgs {
+                options: self.options,
+                text: self.text,
+                scope: self.scope,
+                scope_texts: self.scope_texts,
+                retract: self.retract,
+                query_atom: self.query_atom,
+                wordnet: self.wordnet,
+                cache: self.cache,
+                roster: self.roster,
+                cert: self.cert,
+            })));
         }
         if self.options.ask_mode {
-            return Ok(Command::Ask(self));
+            return Ok(Command::Ask(Box::new(AskArgs {
+                options: self.options,
+                text: self.text,
+                scope: self.scope,
+                scope_texts: self.scope_texts,
+                wordnet: self.wordnet,
+                chapter: self.chapter,
+                section: self.section,
+                pages: self.pages,
+                question: self.question,
+                what_if: self.what_if,
+                cache: self.cache,
+                support_profile: self.support_profile,
+                roster: self.roster,
+                states: self.states,
+                cert: self.cert,
+            })));
         }
         if self.options.review_mode {
             return Ok(Command::Review {
@@ -448,8 +509,7 @@ impl Raw {
     }
 }
 
-fn run() -> Result<ExitCode, String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut options = Options { suggest_limit: 5, ..Options::default() };
     let mut text = None;
     let mut scope: Option<String> = None;
@@ -466,7 +526,6 @@ fn run() -> Result<ExitCode, String> {
     let mut chapter: Option<usize> = None;
     let mut section: Option<String> = None;
     let mut pages: Option<(usize, usize)> = None;
-    let mut why = false;
     let mut question = None;
     let mut what_if: Option<String> = None;
     let mut cache = None;
@@ -482,10 +541,6 @@ fn run() -> Result<ExitCode, String> {
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
-            "-h" | "--help" => {
-                print_help();
-                return Ok(ExitCode::SUCCESS);
-            }
             "--text" => {
                 text = Some(
                     args.get(index + 1)
@@ -654,7 +709,7 @@ fn run() -> Result<ExitCode, String> {
                 index += 2;
             }
             "--why" => {
-                why = true;
+                options.why = true;
                 index += 1;
             }
             "--json" => {
@@ -788,8 +843,16 @@ fn run() -> Result<ExitCode, String> {
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
     }
-    let raw = Raw { options, text, scope, scope_texts, retract, query_atom, check_scope, gold, wordnet, verbnet, seeds, layout, source, chapter, section, pages, question, what_if, cache, support_profile, roster, states, decisions, verbs_file, scenes, out, cert, check_cert };
-    match raw.into_command()? {
+    Ok(Raw { options, text, scope, scope_texts, retract, query_atom, check_scope, gold, wordnet, verbnet, seeds, layout, source, chapter, section, pages, question, what_if, cache, support_profile, roster, states, decisions, verbs_file, scenes, out, cert, check_cert })
+}
+
+fn run() -> Result<ExitCode, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        print_help();
+        return Ok(ExitCode::SUCCESS);
+    }
+    match parse_args(&args)?.into_command()? {
         Command::Region { layout, question, source } => {
 
             let path = layout;
@@ -866,8 +929,8 @@ fn run() -> Result<ExitCode, String> {
 
             write_cues(seeds, out, wordnet, verbnet)
             }
-        Command::Branch(raw) => {
-            let Raw { options, text, scope, scope_texts, retract, query_atom, wordnet, cache, roster, cert, .. } = raw;
+        Command::Branch(args) => {
+            let BranchArgs { options, text, scope, scope_texts, retract, query_atom, wordnet, cache, roster, cert } = *args;
 
             let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
             let query_atom =
@@ -893,7 +956,7 @@ fn run() -> Result<ExitCode, String> {
                     cert.as_deref(),
                     cache.as_deref(),
                     options.json_mode,
-                    why,
+                    options.why,
                 );
             }
             let text = text.ok_or_else(|| "`--branch` requires `--text` or `--scope`".to_string())?;
@@ -932,8 +995,8 @@ fn run() -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
             }
-        Command::Ask(raw) => {
-            let Raw { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, states, cert, .. } = raw;
+        Command::Ask(args) => {
+            let AskArgs { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, states, cert } = *args;
 
             let question = match question {
                 Some(question) => question,
@@ -963,7 +1026,7 @@ fn run() -> Result<ExitCode, String> {
                     cert.as_deref(),
                     cache.as_deref(),
                     options.json_mode,
-                    why,
+                    options.why,
                 );
             }
             let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
@@ -1187,7 +1250,7 @@ fn run() -> Result<ExitCode, String> {
                 reply = reply.with_support_profile(profile);
             }
             reply.retry_support();
-            if why {
+            if options.why {
                 let rows = reply.rows();
                 eprintln!(
                     "why: outcome={}; status={}; reason_code={}; rows={}; scope={}",
