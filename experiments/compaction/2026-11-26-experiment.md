@@ -1226,9 +1226,9 @@ The next rung beyond function shape is the documented contract. Two laws:
 
 ```text
 $ cargo test -p rheo-reason --test contract_auto -- --nocapture
-contract-auto: pairs=335 heldout=170 satisfied=213 heldout_satisfied=113
-  violated=1 heldout_violated=0 refused=121 heldout_refused=57
-  precision=0.9953 recall=0.6358 refusal_rate=0.3612
+contract-auto: pairs=335 heldout=170 satisfied=219 heldout_satisfied=117
+  violated=0 heldout_violated=0 refused=116 heldout_refused=53
+  precision=1.0000 recall=0.6537 refusal_rate=0.3463
 ```
 
 The corpus is the repository and the toolchain's Rust source; the held-out half
@@ -1256,3 +1256,13 @@ resolve; a method through a field (`self.data.reserve`) or a type-qualified
 path may leave the file and refuses. Declaration-only functions refuse. The
 one residual violation is `sort` calling `stable_sort` through a cross-file
 path, which is the next rung.
+
+The workspace graph resolves a call whose name is unique across the repository
+and toolchain source (`stable_sort`) and accepts a same-file `#[should_panic]`
+witness. Satisfied rose 213 → 219, refusals 121 → 116, recall 0.636 → 0.654.
+
+The residual violation (`sort` → `stable_sort` → `T::lt`) was not a graph gap
+but a **callback panic**: the comparator is supplied by the caller, so no body
+site exists. The check now refuses when the body passes a path value
+(`T::lt`) to a callee; the violation became a refusal and precision returned
+to 1.0.

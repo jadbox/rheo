@@ -6,7 +6,7 @@
 //! hash of the function name.
 
 use rheo_reason::canonical::fnv1a64;
-use rheo_reason::contract::{Verdict, check_in_file, contract_from_doc};
+use rheo_reason::contract::{Verdict, WorkspaceFacts, contract_from_doc};
 use std::path::{Path, PathBuf};
 
 fn files() -> Vec<PathBuf> {
@@ -66,17 +66,19 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 
 struct Pair {
     name: String,
-    source: String,
+    path: PathBuf,
     doc: String,
     span: String,
 }
 
-fn pairs() -> Vec<Pair> {
+fn pairs() -> (WorkspaceFacts, Vec<Pair>) {
     let mut out = Vec::new();
+    let mut sources = Vec::new();
     for path in files() {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
+        sources.push((path.clone(), text.clone()));
         let lines: Vec<&str> = text.lines().collect();
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
@@ -118,18 +120,18 @@ fn pairs() -> Vec<Pair> {
             }
             out.push(Pair {
                 name: name.to_string(),
-                source: lines[index..].join("\n"),
+                path: path.clone(),
                 doc,
                 span: format!("{}:{}", path.display(), index + 1),
             });
         }
     }
-    out
+    (WorkspaceFacts::build(sources), out)
 }
 
 #[test]
 fn documented_contracts_are_checked_on_a_real_corpus() {
-    let pairs = pairs();
+    let (workspace, pairs) = pairs();
     assert!(pairs.len() >= 50, "only {} contract pairs", pairs.len());
     let mut satisfied = 0usize;
     let mut violated = 0usize;
@@ -144,7 +146,7 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
         if is_heldout {
             heldout += 1;
         }
-        match check_in_file(&pair.doc, &pair.source, &pair.name, &pair.span) {
+        match workspace.check(&pair.path, &pair.doc, &pair.name, &pair.span) {
             Verdict::Satisfied => {
                 satisfied += 1;
                 if is_heldout {

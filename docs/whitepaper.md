@@ -501,9 +501,11 @@ its body.
 pre/postconditions. `# Safety` (an exact heading that states an obligation:
 `must`, UB, a valid pointer, the caller) requires `unsafe fn`. `# Panics`
 requires a panic-capable site in the body — a macro (`panic!`, `assert!`), a
-failing `unwrap`/`expect`, or an index — or a same-file callee that does. A
-method through a field or a type-qualified path is unresolved and refuses; a
-declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
+failing `unwrap`/`expect`, or an index — or a callee that does. A
+same-file call resolves directly; a call whose name is unique across the
+workspace resolves cross-file; a same-file `#[should_panic]` test is a
+witness. A method through a field, an ambiguous name, a callback value passed
+to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
 informational, not contracts. The law is lexical and sound: it witnesses that a
 documented failure shape exists, not that its condition is the one that fires.
 

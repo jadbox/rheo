@@ -307,6 +307,9 @@ struct FnFacts {
     /// Calls through a receiver this file cannot resolve (a field, a
     /// type-qualified path). They may panic in another file.
     unresolved: usize,
+    /// The body passes a function value (`T::lt`) to a callee; that callback
+    /// may panic.
+    indirect: bool,
     line: usize,
 }
 
@@ -316,6 +319,8 @@ struct FnFacts {
 pub struct FileFacts {
     functions: BTreeMap<String, FnFacts>,
     ambiguous: BTreeSet<String>,
+    /// Calls in each `#[should_panic]` test in this file.
+    witnesses: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,11 +374,37 @@ impl FileFacts {
                 panic_site: panic_site(body),
                 calls: call_names(body).0,
                 unresolved: call_names(body).1,
+                indirect: indirect_ref(body),
                 line: index + 1,
             };
             if facts.functions.insert(name.clone(), entry).is_some() {
                 facts.ambiguous.insert(name);
             }
+        }
+        for (index, line) in lines.iter().enumerate() {
+            if !line.trim_start().starts_with("#[should_panic") {
+                continue;
+            }
+            let Some(fn_line) = lines
+                .iter()
+                .skip(index + 1)
+                .take(4)
+                .position(|line| line.contains("fn "))
+                .map(|offset| index + 1 + offset)
+            else {
+                continue;
+            };
+            let line_start = offsets[fn_line];
+            let Some(open) = source[line_start..]
+                .find('{')
+                .map(|offset| line_start + offset)
+            else {
+                continue;
+            };
+            let Some(close) = matching_brace(source, open) else {
+                continue;
+            };
+            facts.witnesses.push(test_calls(&source[open + 1..close]));
         }
         facts
     }
@@ -566,6 +597,186 @@ fn call_names(body: &str) -> (Vec<String>, usize) {
     (out, unresolved)
 }
 
+/// Every file in a workspace, with a unique-name cross-file call graph and
+/// same-file `#[should_panic]` witnesses.
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceFacts {
+    files: Vec<FileFacts>,
+    index: BTreeMap<std::path::PathBuf, usize>,
+    by_name: BTreeMap<String, Vec<usize>>,
+}
+
+impl WorkspaceFacts {
+    pub fn build(files: impl IntoIterator<Item = (std::path::PathBuf, String)>) -> Self {
+        let mut workspace = WorkspaceFacts::default();
+        for (path, source) in files {
+            let file = FileFacts::parse(&source);
+            let index = workspace.files.len();
+            for name in file.functions.keys() {
+                workspace
+                    .by_name
+                    .entry(name.clone())
+                    .or_default()
+                    .push(index);
+            }
+            workspace.index.insert(path, index);
+            workspace.files.push(file);
+        }
+        workspace
+    }
+
+    pub fn check(&self, path: &std::path::Path, doc: &str, name: &str, doc_span: &str) -> Verdict {
+        let contract = contract_from_doc(doc);
+        if !contract.panics && !contract.safety {
+            return Verdict::Refused("no # Panics or # Safety section".to_string());
+        }
+        let Some(&file) = self.index.get(path) else {
+            return Verdict::Refused("file not indexed".to_string());
+        };
+        let facts = &self.files[file];
+        if !facts.contains(name) {
+            return Verdict::Refused("no parsed function body (declaration only)".to_string());
+        }
+        if contract.safety && !facts.unsafe_fn(name) {
+            return Verdict::Violated {
+                law: "safety",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {}: fn {name} is safe", facts.line(name)),
+            };
+        }
+        if !contract.panics {
+            return Verdict::Satisfied;
+        }
+        if facts
+            .witnesses
+            .iter()
+            .any(|calls| calls.iter().any(|call| call == name))
+        {
+            return Verdict::Satisfied;
+        }
+        let mut visiting = BTreeSet::new();
+        match self.reach(file, name, &mut visiting) {
+            Reach::Direct(_) | Reach::Via(_) => Verdict::Satisfied,
+            Reach::No(line) => Verdict::Violated {
+                law: "panics",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {line}: no panic site in the body or callees"),
+            },
+            Reach::Unknown(line) => Verdict::Refused(format!(
+                "line {line}: the panic may be in an ambiguous or cross-file callee"
+            )),
+        }
+    }
+
+    fn reach(&self, file: usize, name: &str, visiting: &mut BTreeSet<(usize, String)>) -> Reach {
+        let facts = &self.files[file];
+        if facts.ambiguous.contains(name) {
+            return Reach::Unknown(0);
+        }
+        let Some(entry) = facts.functions.get(name) else {
+            return Reach::Unknown(0);
+        };
+        if entry.panic_site {
+            return Reach::Direct(entry.line);
+        }
+        if !visiting.insert((file, name.to_string())) {
+            return Reach::No(entry.line);
+        }
+        let mut via = Vec::new();
+        let mut unknown = entry.unresolved > 0;
+        for call in &entry.calls {
+            let target = if facts.functions.contains_key(call) {
+                Some(file)
+            } else {
+                match self.by_name.get(call) {
+                    Some(found) if found.len() == 1 => Some(found[0]),
+                    _ => None,
+                }
+            };
+            let Some(target) = target else {
+                unknown = true;
+                continue;
+            };
+            match self.reach(target, call, visiting) {
+                Reach::Direct(_) | Reach::Via(_) => {
+                    via.push(call.clone());
+                    break;
+                }
+                Reach::Unknown(_) => unknown = true,
+                Reach::No(_) => {}
+            }
+        }
+        visiting.remove(&(file, name.to_string()));
+        if !via.is_empty() {
+            Reach::Via(via)
+        } else if entry.indirect || unknown {
+            Reach::Unknown(entry.line)
+        } else {
+            Reach::No(entry.line)
+        }
+    }
+}
+
+/// Whether the body passes a path value (`T::lt`, `Self::cmp`) to another
+/// function. A callback may panic; the body scan cannot see it.
+fn indirect_ref(body: &str) -> bool {
+    let bytes = body.as_bytes();
+    let mut index = 0usize;
+    while index + 2 < bytes.len() {
+        if bytes[index] == b':' && bytes[index + 1] == b':' {
+            let mut cursor = index + 2;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            let start = cursor;
+            while cursor < bytes.len()
+                && (bytes[cursor].is_ascii_alphanumeric() || bytes[cursor] == b'_')
+            {
+                cursor += 1;
+            }
+            if cursor > start {
+                let mut next = cursor;
+                while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+                    next += 1;
+                }
+                if bytes.get(next) != Some(&b'(') {
+                    return true;
+                }
+            }
+            index = cursor;
+            continue;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Every callee name in a test body, regardless of receiver; a witness is
+/// evidence, not a resolved edge.
+fn test_calls(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index].is_ascii_alphabetic() || bytes[index] == b'_' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            if bytes.get(index) == Some(&b'(') {
+                out.push(body[start..index].to_string());
+            }
+            continue;
+        }
+        index += 1;
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,6 +834,48 @@ mod tests {
             check_in_file("# Panics\n\nPanics if `x` is zero.", pure, "half", "doc:1"),
             Verdict::Violated { law: "panics", .. }
         ));
+    }
+
+    #[test]
+    fn a_unique_cross_file_callee_and_a_should_panic_witness_resolve() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub fn half(x: u32) -> u32 {\n    checked(x) / 2\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub fn checked(x: u32) -> u32 {\n    assert!(x != 0);\n    x\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("c.rs"),
+                "#[should_panic]\nfn zero_panics() {\n    crate::half(0);\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        let verdict = workspace.check(
+            std::path::Path::new("a.rs"),
+            "# Panics\n\nPanics if `x` is zero.",
+            "half",
+            "doc:1",
+        );
+        assert_eq!(verdict, Verdict::Satisfied, "{verdict:?}");
+    }
+
+    #[test]
+    fn a_callback_value_in_the_body_refuses() {
+        let files = vec![(
+            std::path::PathBuf::from("a.rs"),
+            "pub fn sort(&mut self) {\n    stable_sort(self, T::lt);\n}\n".to_string(),
+        )];
+        let workspace = WorkspaceFacts::build(files);
+        let verdict = workspace.check(
+            std::path::Path::new("a.rs"),
+            "# Panics\n\nThe comparator may panic.",
+            "sort",
+            "doc:1",
+        );
+        assert!(matches!(verdict, Verdict::Refused(_)), "{verdict:?}");
     }
 
     #[test]
