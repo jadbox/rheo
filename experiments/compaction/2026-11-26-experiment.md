@@ -254,6 +254,23 @@ Exit 2 on the contradiction. An unmapped term, an opaque constant, or a
 conflicting map refuses. This is the first "learn from a book, check a program"
 capability: both citations are exact, and neither side guesses.
 
+### 13. Translator: the paraphrase boundary
+
+`heldout_translator` (287 records, 113 held out) reports:
+
+```text
+precision=1.0000 recall=1.0000 f1=1.0000
+paraphrase invariance: 55 atoms, 15 groups with paraphrases
+refusals: 57/113 correct, 0 spurious, 0 false accepts
+span=70/70 (1.0000)
+```
+
+A second test asserts the boundary: four **unseen** surfaces
+(`A div holds flow content`, `Flow content is allowed inside a div`, ...) all
+refuse. The translator applies a declared paraphrase exactly and refuses an
+undeclared one. The remaining research is **discovering** the definition from
+the text, not accepting a similar surface.
+
 ## Defects found and polished
 
 | Defect | Fix |

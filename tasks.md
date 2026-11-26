@@ -266,14 +266,23 @@ namespace.
       citations; an unmapped term and an opaque expression refuse; a
       conflicting map refuses. Tests: 4/4 in `crates/rheo-cli/tests/join.rs`.
 
-### Phase F — Translator (research)
+### Phase F — Translator (measured boundary)
 
 Paraphrase families remain the wall: 53 sentences produce 86 distinct claims,
 and anti-unification compresses 0 of 88 pairs.
 
-- Acceptance: a held-out paraphrase family maps to one predicate through a
-  declared definition, with a measured precision/recall and a refusal rate.
-- This phase is gated on A–E; it is not a substitute for them.
+- [x] **Declared paraphrase families are exact.** `heldout_translator` on 287
+      records: 55 atoms in **15 paraphrase groups**, precision = recall = F1 =
+      **1.0000**, 57/113 refusals, 70/70 spans, zero false accepts.
+- [x] **Unseen paraphrases refuse by design.** Four unlisted surfaces
+      (`A div holds flow content`, `Flow content is allowed inside a div`, ...)
+      all return `Translation::Refusal`; no similarity fallback.
+- [ ] **Discovery (research):** derive a definition from the document's own
+      text and feed it to the `DefinitionalGate`, so a declared `X means Y`
+      licenses the surface `Y` for the predicate of `X`. That is the remaining
+      step; it is not a licence to widen the lexicon by similarity.
+- Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
+  mapped to two predicates.
 
 ## 6. Gate
 

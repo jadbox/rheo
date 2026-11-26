@@ -76,6 +76,24 @@ fn dev_lexicon(values: &BTreeSet<(String, String)>) -> Lexicon {
 }
 
 #[test]
+fn an_unseen_paraphrase_refuses_rather_than_guessing() {
+    let lexicon = Lexicon::parse(LEXICON).expect("lexicon parses");
+    let schema = Schema::html5();
+    for surface in [
+        "A div holds flow content.",
+        "Flow content is allowed inside a div.",
+        "You may put flow content in a div.",
+        "A div can surround flow content.",
+    ] {
+        let translation = translate(&schema, &lexicon, Some("div"), surface, "p1");
+        assert!(
+            matches!(translation, Translation::Refusal { .. }),
+            "unseen paraphrase must refuse: {surface} -> {translation:?}"
+        );
+    }
+}
+
+#[test]
 fn heldout_translator_metrics_and_engine_oracle_are_reported_separately() {
     let records = load_gold();
     assert_eq!(records.len(), 287, "heldout gold size");
