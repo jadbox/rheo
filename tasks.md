@@ -498,12 +498,19 @@ obligation; code facts decide it; the answer cites both.
       violation: `rheo-riddle` and `rheo-repair` were members but not default
       members. Both are added; the check passes 15/15. Falsifier: a manifest
       missing one default member is flagged.
-- [ ] Predicates: `public`, `tested`, `documented`, `bounded`, each with a
-      code-fact extractor over the LSP symbols.
-- [ ] Claim grammar: obligation / universal / definition, each with a span and a
-      refusal path; report mapped and refused counts.
-- [ ] Product path: a CLI command with `--json`, run on an external document,
-      reporting the refusal rate.
+- [ ] 13.1 Predicate extractors: `public`, `tested`, `documented`, `bounded`;
+      one function each over source or LSP symbols. Falsifier per predicate: one
+      item that has it and one that does not.
+- [x] 13.2 Claim grammar measured: `scripts/policy-claims.py` classifies
+      obligation / universal / definition with spans and a declared lexicon.
+      **AGENTS.md: 44 claims, 4 mapped (9%), 40 refused. whitepaper.md: 133
+      claims, 0 mapped (100% refused).** The four mapped are exactly the
+      structural code policies (core deps, default-members, fmt scope, storage).
+      The rest are process obligations that have no code fact, or architectural
+      invariants already enforced by tests. Decision: the bridge is a linter for
+      *uncovered structural policies*, not a general policy reasoner.
+- [ ] 13.3 Product path: a `policy` CLI command with `--json`, run on an
+      external document, reporting the refusal rate.
 
 ## First experiments
 
