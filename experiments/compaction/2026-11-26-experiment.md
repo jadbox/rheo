@@ -1311,3 +1311,20 @@ The body projection (`kind_from_body`) measured the corpus ceiling for a
 prose→body benchmark: 326 docs state a kind, 10 bodies construct a definite
 kind, 10/10 agree. The limiting factor is the prose, not the scanner; a 100+
 essential-function set is a labelling problem, not an extraction one.
+
+A trace of the 45 ambiguous refusals settled the next lever. The receiver census:
+23 field receivers, 15 free calls, 5 type receivers; zero generic parameters.
+The fields are locals or parameters (`Vec.other`, `String.string`, `slice`),
+tuple indices (`.0`), or module paths (`sys::RwLock`, hashbrown's
+`base::HashMap`). The free calls are closures (`f`, `compare`). Trait-bound
+resolution therefore had no target, and module resolution would land on
+cfg-selected platform code (`sys::RwLock` is a re-export of a pal type).
+
+The actual defect was scope: a local named `f` or `other` was treated as a
+workspace function or struct field, so a closure call could be "satisfied" by an
+unrelated free function. Parameters and `let` bindings now carry a declared
+base type when one is written and otherwise never resolve by name; a
+destructuring binds each name; a lowercase `Type::` receiver is a module call.
+Satisfied 257 → 259, refused 78 → 76, recall 0.7672 → 0.7731, precision 1.0;
+held-out 170/135/0/35. The remaining refusals are correct: a callback panic, a
+cfg-selected platform type, or a local whose type the syntax does not state.

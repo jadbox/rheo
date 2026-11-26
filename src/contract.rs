@@ -310,6 +310,9 @@ enum Receiver {
     Free,
     SelfType,
     Field(String),
+    /// A parameter or a `let` binding, with its declared base type when one is
+    /// written. It never targets a workspace function by name.
+    Local(String),
     Type(String),
     Unknown,
 }
@@ -330,6 +333,8 @@ struct FnFacts {
     impl_type: Option<String>,
     /// The enclosing impl is `impl Trait for Type`.
     trait_impl: bool,
+    /// Parameters and `let` bindings, with a declared base type when known.
+    locals: BTreeMap<String, Option<String>>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
     /// may panic.
     indirect: bool,
@@ -409,6 +414,106 @@ fn strip_generics(text: &str) -> &str {
         }
     }
     text
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// Parameters and `let` bindings of a function, with a declared base type when
+/// the syntax states one. A closure or a function value has no type here.
+fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<String>> {
+    let mut out = BTreeMap::new();
+    if let Some(open) = header.find('(')
+        && let Some(close) = header[open..].find(')').map(|offset| open + offset)
+    {
+        for param in split_top_level(&header[open + 1..close]) {
+            let param = param.trim();
+            let Some((left, right)) = param.split_once(':') else {
+                continue;
+            };
+            let left = left.trim().trim_start_matches("mut ").trim();
+            if left == "self" || left.starts_with("&self") {
+                continue;
+            }
+            if let Some(name) = identifier(left) {
+                out.insert(name, base_type(right));
+            }
+        }
+    }
+    let bytes = body.as_bytes();
+    let mut index = 0usize;
+    while index + 3 < bytes.len() {
+        if bytes[index..].starts_with(b"let")
+            && (index == 0 || !is_word(bytes[index - 1]))
+            && bytes.get(index + 3).is_some_and(|byte| !is_word(*byte))
+        {
+            let mut cursor = index + 3;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if bytes[cursor..].starts_with(b"mut ") {
+                cursor += 4;
+            }
+            let start = cursor;
+            if start < bytes.len() && (bytes[start].is_ascii_alphabetic() || bytes[start] == b'_') {
+                while cursor < bytes.len() && is_word(bytes[cursor]) {
+                    cursor += 1;
+                }
+                let name = &body[start..cursor];
+                let mut rest = cursor;
+                while rest < bytes.len() && bytes[rest].is_ascii_whitespace() {
+                    rest += 1;
+                }
+                let ty = if bytes.get(rest) == Some(&b':') {
+                    let type_start = rest + 1;
+                    let mut end = type_start;
+                    while end < bytes.len() && bytes[end] != b'=' && bytes[end] != b';' {
+                        end += 1;
+                    }
+                    base_type(&body[type_start..end])
+                } else {
+                    None
+                };
+                out.insert(name.to_string(), ty);
+                index = cursor;
+                continue;
+            }
+            // A destructuring pattern: every identifier inside the parentheses.
+            if bytes.get(cursor) == Some(&b'(')
+                && let Some(close) = body[cursor..].find(')')
+            {
+                for part in split_top_level(&body[cursor + 1..cursor + close]) {
+                    if let Some(name) = identifier(part.trim().trim_start_matches("mut ")) {
+                        out.insert(name, None);
+                    }
+                }
+                index = cursor + close;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    out
+}
+
+fn split_top_level(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '(' | '<' | '[' | '{' => depth += 1,
+            ')' | '>' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&text[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
 }
 
 fn base_type(ty: &str) -> Option<String> {
@@ -493,12 +598,24 @@ impl FileFacts {
                 continue;
             };
             let body = &source[signature_end + 1..close];
+            let locals = local_names(header, body);
+            let mut calls = call_names(body);
+            for call in &mut calls {
+                let local = match &call.receiver {
+                    Receiver::Free | Receiver::Field(_) => locals.contains_key(&call.name),
+                    _ => false,
+                };
+                if local {
+                    call.receiver = Receiver::Local(call.name.clone());
+                }
+            }
             let entry = FnFacts {
                 unsafe_fn: header.contains("unsafe fn"),
                 panic_site: panic_site(body),
-                calls: call_names(body),
+                calls,
                 impl_type: None,
                 trait_impl: false,
+                locals,
                 indirect: indirect_ref(body),
                 line: index + 1,
             };
@@ -1053,7 +1170,7 @@ impl WorkspaceFacts {
                         .calls
                         .iter()
                         .map(|call| {
-                            self.resolve_all(file, entry.impl_type.as_deref(), call)
+                            self.resolve_all(file, entry.impl_type.as_deref(), &entry.locals, call)
                                 .iter()
                                 .map(|target| (target.file, target.name.clone(), target.index))
                                 .collect::<Vec<_>>()
@@ -1110,7 +1227,7 @@ impl WorkspaceFacts {
         let mut unresolved: Option<UnknownReason> = None;
         let mut choice = false;
         for call in &entry.calls {
-            let targets = self.resolve_all(node.file, node.owner.as_deref(), call);
+            let targets = self.resolve_all(node.file, node.owner.as_deref(), &entry.locals, call);
             if targets.is_empty() {
                 unresolved.get_or_insert(UnknownReason::UnresolvedCall);
                 continue;
@@ -1323,12 +1440,12 @@ impl WorkspaceFacts {
             let Some(entries) = self.files[*file].functions.get(name) else {
                 continue;
             };
-            for (index, _) in entries.iter().enumerate() {
+            for (index, entry) in entries.iter().enumerate() {
                 out.push(Node {
                     file: *file,
                     name: name.to_string(),
                     index,
-                    owner: None,
+                    owner: entry.impl_type.clone(),
                 });
             }
         }
@@ -1337,7 +1454,13 @@ impl WorkspaceFacts {
 
     /// Every definition a call may target. A field or a type selects the typed
     /// impl; otherwise the same file wins, then the rest of the workspace.
-    fn resolve_all(&self, file: usize, owner: Option<&str>, call: &Call) -> Vec<Node> {
+    fn resolve_all(
+        &self,
+        file: usize,
+        owner: Option<&str>,
+        locals: &BTreeMap<String, Option<String>>,
+        call: &Call,
+    ) -> Vec<Node> {
         let facts = &self.files[file];
         let local = |name: &str| -> Vec<Node> {
             facts
@@ -1401,12 +1524,20 @@ impl WorkspaceFacts {
                 self.workspace_methods(&call.name)
             }
             Receiver::Type(ty) => {
+                // `slice::range(..)` names a module, not a type.
+                if ty.chars().next().is_some_and(|ch| ch.is_ascii_lowercase()) {
+                    return self.workspace_name(&call.name);
+                }
                 let typed = self.method(&self.canonical(ty), &call.name, false);
                 if !typed.is_empty() {
                     return typed;
                 }
                 self.workspace_methods(&call.name)
             }
+            Receiver::Local(name) => match locals.get(name).and_then(|ty| ty.as_ref()) {
+                Some(ty) => self.method(&self.canonical(ty), &call.name, true),
+                None => Vec::new(),
+            },
             Receiver::Unknown => Vec::new(),
         }
     }
@@ -1606,6 +1737,54 @@ mod tests {
                 "# Panics\n\nPanics.",
                 "go",
                 "a.rs:3"
+            ),
+            Verdict::Satisfied
+        );
+    }
+
+    #[test]
+    fn a_local_name_is_not_a_workspace_function() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub fn run() {\n    let f = |x: u32| x;\n    f(1);\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub fn f(x: u32) {\n    panic!(\"free\");\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        assert!(matches!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics.",
+                "run",
+                "a.rs:1"
+            ),
+            Verdict::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn a_typed_parameter_and_local_resolve_to_their_type() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct S;\nimpl S {\n    pub fn run(&self, buf: Buffer) {\n        buf.reserve();\n        let inner: Buffer = Buffer;\n        inner.reserve();\n    }\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub struct Buffer;\nimpl Buffer {\n    pub fn reserve(&self) {\n        panic!(\"capacity\");\n    }\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics if capacity overflows.",
+                "run",
+                "a.rs:2"
             ),
             Verdict::Satisfied
         );

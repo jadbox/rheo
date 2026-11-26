@@ -524,7 +524,16 @@ fixpoint, so recursion terminates. The doc span names the documented
 definition, so a same-named overload in the same file is not its subject. A
 method call targets an `impl` function only; method syntax prefers an inherent
 method over a trait method, a type-qualified call does not, and a module-path
-field type (`base::HashMap`, which is hashbrown's type, not std's) refuses. A `#[should_panic]` test is a witness, across
+field type (`base::HashMap`, which is hashbrown's type, not std's) refuses.
+
+Scope is a projection of its own. A parameter or a `let` binding is **not** a
+workspace function: a call to a local name never resolves by name, so an
+unrelated free `f` cannot satisfy a call to a local closure. A local with a
+written type (`buf: Buffer`, `let inner: Buffer`) resolves that type's method,
+and a tuple destructuring binds each name. A lowercase `receiver::name(..)`
+is a module call, not a type call, and resolves to a free function; a
+`workspace_name` node keeps its `impl` owner so its own `self.` calls still
+resolve. A `#[should_panic]` test is a witness, across
 files when the name is unique. An unresolved field type, a callback value passed
 to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` and “this method by itself is safe” are
 informational, not contracts. The law is lexical and sound: it witnesses that a

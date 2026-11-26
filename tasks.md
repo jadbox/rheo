@@ -630,6 +630,22 @@ Gate: **963 tests / 157 binaries**.
       `unsafe fn`; `# Panics` needs a panic site (a macro call, `unwrap`/
       `expect`, or an index). A body with no site but a callee refuses instead
       of claiming a violation.
+- [x] **Scope projection:** a parameter or `let` name never resolves as a
+      workspace function; a declared local type resolves its method; a
+      destructuring binds each name; a lowercase `Type::` receiver is a module
+      call (free function), and a name-fallback node keeps its `impl` owner.
+      **335 pairs: 259 satisfied, 0 violated, 76 refused → precision 1.0,
+      recall 0.7731, refusal 0.2269.** Held-out: **170 pairs, 135 satisfied, 0
+      violated, 35 refused.** Refusal causes: 44 ambiguous name, 16 unresolved
+      callee, 10 declaration-only, 6 callback.
+- [x] **Receiver census (why trait bounds would not move the 45):** traced 42
+      of the ambiguous refusals: **23 field receivers, 15 free calls, 5 type
+      receivers**. The fields are locals/parameters (`Vec.other`, `String.string`),
+      tuple indices (`.0`), or `sys::`/hashbrown paths; the free calls are
+      closures (`f`, `compare`); **zero are generic parameters**. Module
+      resolution would land on cfg-selected platform types (`sys::RwLock`), and
+      trait bounds have no target. The next lever is local type inference, not
+      trait bounds.
 - [x] **Provenance, method scope, inherent preference:** the doc span names
       the documented definition, so a same-named overload in the file is not
       the contract subject. A method call can only target an `impl` function;
