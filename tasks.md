@@ -311,16 +311,19 @@ namespace.
       public function with no test is reported at `src/lib.rs:5`.
 - [x] **Declared API scope:** backticked crate names in the policy obligation
       declare its surface — “Every public function in `plugin-lp`,
-      `rheo-build`, `rheo-library`, `rheo-math`, and `rheo-serve` must have a
-      test.” The scoped run maps **3/3 predicates, 0 refused, 0 violations**,
-      so the declared surface is satisfied. An unresolvable name refuses
-      instead of silently widening the scope. Tests for the ten functions in
-      the first four crates (`answer`, `looks_like_optimization`,
-      `remaining_text`, `render`, `recognizes`, `source_path`, `exact`,
-      `canonical_base`, `command`, `cli_command`) took the unscoped count from
-      **281 to 233**. The fifth crate, `rheo-library`, added tests for
+      `rheo-build`, `rheo-library`, `rheo-math`, `rheo-repair`, and
+      `rheo-serve` must have a test.” The scoped run maps **3/3 predicates, 0
+      refused, 0 violations**, so the declared surface is satisfied. An
+      unresolvable name refuses instead of silently widening the scope. Tests
+      for the ten functions in the first four crates (`answer`,
+      `looks_like_optimization`, `remaining_text`, `render`, `recognizes`,
+      `source_path`, `exact`, `canonical_base`, `command`, `cli_command`) took
+      the unscoped count from **281 to 233**. `rheo-library` added tests for
       `is_text_path`, `forget_entry`, `forget_text`, `note_source`, and
-      `reindex` against an isolated ledger (`233 → 228`). The scanner still
+      `reindex` against an isolated ledger (`233 → 228`). `rheo-repair` added
+      tests for `span`, `suggestions` (canned compiler-message JSON over
+      `SandboxPolicy::None`), `pack`, `search` (green-reproduction refusal),
+      and the `LspProvider::new` error path (`228 → 223`). The scanner still
       refuses a multi-byte fallback slice instead of panicking, and a
       cross-file call with two definitions is refused as ambiguous: the
       `is_text_path` test must live in `entry.rs`, the defining file.

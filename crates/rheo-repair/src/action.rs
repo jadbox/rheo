@@ -24,3 +24,23 @@ impl RepairAction {
         Span::new(format!("{}:{}", self.file.display(), self.line + 1))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn span_cites_the_one_based_line() {
+        let action = RepairAction {
+            id: "id".to_string(),
+            source: "compiler".to_string(),
+            diagnostic: "cannot find value".to_string(),
+            file: PathBuf::from("src/main.rs"),
+            line: 4,
+            insertion: true,
+            edits: Vec::new(),
+            predicted_effect: None,
+        };
+        assert_eq!(&*action.span().source, "src/main.rs:5");
+    }
+}

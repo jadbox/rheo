@@ -370,3 +370,47 @@ impl RuleVerifier for Green {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::StaticProvider;
+
+    #[test]
+    fn pack_declares_the_repair_semantics_and_rules() {
+        let pack = pack().expect("pack");
+        let mut ledger = Ledger {
+            semantics: "wrong".to_string(),
+            claim: GroundAtom::new("claim", Vec::new()),
+            root: 0,
+            steps: Vec::new(),
+            observations: Vec::new(),
+        };
+        assert!(pack.verify(&ledger).is_err());
+        ledger.semantics = "repair-plan/v1".to_string();
+        assert!(
+            pack.verify(&ledger).is_err(),
+            "an empty ledger cannot prove"
+        );
+    }
+
+    #[test]
+    fn a_green_reproduction_is_refused() {
+        let dir = std::env::temp_dir().join(format!("rheo-repair-green-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let provider = StaticProvider {
+            actions: Vec::new(),
+        };
+        let request = Request {
+            root: &dir,
+            repro: "true",
+            suite: None,
+            provider: &provider,
+            sandbox: SandboxPolicy::None,
+            max_depth: 1,
+        };
+        let error = search(&request).expect_err("a green repro cannot be repaired");
+        assert!(error.contains("already green"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

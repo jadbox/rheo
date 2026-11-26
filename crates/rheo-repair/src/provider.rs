@@ -168,3 +168,30 @@ fn diagnostic_range(diagnostic: &Value) -> Range {
         end: position(diagnostic.get("range").and_then(|range| range.get("end"))),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_server_refuses_without_a_fallback() {
+        const BOGUS: LanguageProfile = LanguageProfile {
+            name: "none",
+            server: "__rheo_missing_lsp_server__",
+            server_args: &[],
+            server_env: "RHEO_TEST_MISSING_LSP_SERVER_9F3A",
+            language_id: "none",
+            extension: ".none",
+            index_label: "none",
+            symbol_prefix: "#",
+            ready_token: None,
+            probe_open: "(",
+            probe_indent: "",
+            probe_close: ")",
+        };
+        let root = std::env::temp_dir().join(format!("rheo-repair-lsp-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        assert!(LspProvider::new(&root, BOGUS).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

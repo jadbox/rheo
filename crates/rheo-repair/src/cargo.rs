@@ -159,3 +159,32 @@ pub fn suggestions(
     });
     Ok(actions)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_compiler_message_becomes_one_grounded_action() {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-repair-cargo-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/main.rs"), "x = 1;\n").unwrap();
+        let json = r#"{"reason":"compiler-message","message":{"level":"error","message":"cannot find value `x`","code":{"code":"E0425"},"spans":[{"file_name":"src/main.rs","line_start":1,"column_start":1,"line_end":1,"column_end":2,"suggested_replacement":"y"}]}}"#;
+        let command = format!("printf '%s\\n' '{json}' 'not compiler json'");
+        let actions = suggestions(&root, &command, SandboxPolicy::None).expect("suggestions");
+        assert_eq!(actions.len(), 1, "{actions:?}");
+        assert_eq!(actions[0].diagnostic, "E0425: cannot find value `x`");
+        assert_eq!(actions[0].file, root.join("src/main.rs"));
+        assert!(!actions[0].insertion);
+        assert_eq!(actions[0].edits[0].edits[0].new_text, "y");
+        let _ = fs::remove_dir_all(&root);
+    }
+}

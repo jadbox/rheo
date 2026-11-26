@@ -627,3 +627,30 @@ The test first called it from `ops.rs`; the cross-file name had two
 definitions, so the edge was ambiguous and refused. Moving the assertions into
 `entry.rs`, the defining file, makes the edge same-file and exact. The
 conservative refusal is correct: a coincidence is not coverage.
+
+### 25. Widening the declared surface: rheo-repair
+
+`rheo-repair` had five untested public functions; five tests close them without
+a real compiler run:
+
+| function | behaviour asserted |
+|---|---|
+| `span` | the cited span is `file:line+1` |
+| `suggestions` | one canned `compiler-message` line yields one action with the same file, range and replacement; a non-JSON line is ignored |
+| `pack` | semantics mismatch is refused; an empty ledger cannot prove |
+| `search` | a reproduction that is already green returns “reproduction is already green” |
+| `LspProvider::new` | a missing server binary returns `Err`, with no silent fallback |
+
+```text
+$ rheo-llm policy-check --structural --public-tested \
+    --policy tests/gold/public-tested-scope.md --root .
+  ok: public_tested — all public functions in crates/plugin-lp, crates/rheo-build,
+      crates/rheo-library, crates/rheo-math, crates/rheo-repair,
+      crates/rheo-serve are reachable from a #[test]
+3/3 predicates mapped; 0 refused; 17 manifests
+exit 0
+```
+
+`suggestions` is tested by feeding a canned compiler JSON through
+`SandboxPolicy::None` (`bash -c printf ...`); the parser, not rustc, is under
+test. Unscoped violation count: **228 → 223**.
