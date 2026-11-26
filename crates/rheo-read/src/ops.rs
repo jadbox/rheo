@@ -1,0 +1,1798 @@
+//! Prose operations promoted from laboratory scripts into the reader library:
+//!
+//! - [`prose_rename`]: ledger-gated declared substitution (`OLD=NEW`) with
+//!   occurrence and vacuity checks.
+//! - [`check_modality`]: specification `must`/`should`/`may` obligations checked
+//!   against Rust source and tests through a declared, inspectable term map.
+//! - [`check_policy`]: structural workspace policy check joining a document
+//!   obligation with `Cargo.toml` workspace members.
+//! - [`compact_prose`]: ledger-gated prose compaction into `essential`,
+//!   `duplicate`, `scaffolding`, and `unparsed` sentences with integrated
+//!   consistency and numeric/dimensional weeding.
+
+use crate::graph::{self, GraphReport};
+use crate::index::{self, IndexReport, Roster};
+use crate::query::consistency;
+use crate::query::{ConsistencyKind, Scope, Verdict};
+use crate::reader;
+use crate::scope;
+use crate::wordnet::WordNet;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+// ---------------------------------------------------------------------------
+// Shared word-boundary helpers
+// ---------------------------------------------------------------------------
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// Case-insensitive word-boundary search.
+pub fn contains_word_ci(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let (_, count) = replace_word_ci(haystack, needle, needle);
+    count > 0
+}
+
+/// Case-insensitive word-boundary replacement. Returns `(rewritten, count)`.
+pub fn replace_word_ci(text: &str, old: &str, new: &str) -> (String, usize) {
+    if old.is_empty() {
+        return (text.to_string(), 0);
+    }
+    let text_chars: Vec<char> = text.chars().collect();
+    let old_lower: Vec<char> = old.to_lowercase().chars().collect();
+    let text_lower: Vec<char> = text_chars
+        .iter()
+        .map(|c| c.to_lowercase().next().unwrap_or(*c))
+        .collect();
+    if old_lower.len() > text_lower.len() {
+        return (text.to_string(), 0);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut count = 0usize;
+    let mut i = 0usize;
+    let n = old_lower.len();
+    while i < text_chars.len() {
+        if i + n <= text_lower.len() && text_lower[i..i + n] == old_lower[..] {
+            let left_ok = i == 0 || !is_word_char(text_chars[i - 1]);
+            let right_ok = i + n == text_chars.len() || !is_word_char(text_chars[i + n]);
+            if left_ok && right_ok {
+                out.push_str(new);
+                count += 1;
+                i += n;
+                continue;
+            }
+        }
+        out.push(text_chars[i]);
+        i += 1;
+    }
+    (out, count)
+}
+
+// ---------------------------------------------------------------------------
+// 1. Prose rename
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubstitutionCount {
+    pub old: String,
+    pub new: String,
+    pub replacements: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenameReport {
+    pub substitutions: Vec<SubstitutionCount>,
+    pub claims_before: usize,
+    pub claims_after: usize,
+    pub claim_diff: Vec<String>,
+    pub events_before: usize,
+    pub events_after: usize,
+    pub event_diff: Vec<String>,
+    pub entities_before: usize,
+    pub entities_after: usize,
+    pub entity_diff: Vec<String>,
+    pub vacuous: Vec<String>,
+    pub sound: bool,
+    pub rewritten: String,
+}
+
+impl RenameReport {
+    pub fn to_json(&self, source: &str) -> Value {
+        json!({
+            "text": source,
+            "substitutions": self.substitutions.iter().map(|s| json!({
+                "old": s.old,
+                "new": s.new,
+                "replacements": s.replacements,
+            })).collect::<Vec<_>>(),
+            "claims": {
+                "before": self.claims_before,
+                "after": self.claims_after,
+                "diff": self.claim_diff.len(),
+            },
+            "events": {
+                "before": self.events_before,
+                "after": self.events_after,
+                "diff": self.event_diff.len(),
+            },
+            "entities": {
+                "before": self.entities_before,
+                "after": self.entities_after,
+                "diff": self.entity_diff.len(),
+            },
+            "vacuous": self.vacuous,
+            "sound": self.sound,
+        })
+    }
+
+    pub fn format_text(&self, source: &str) -> String {
+        let mut out = format!("text: {source}\n");
+        for sub in &self.substitutions {
+            out.push_str(&format!(
+                "  rename {} -> {}: {} replacements\n",
+                sub.old, sub.new, sub.replacements
+            ));
+        }
+        out.push_str(&format!(
+            "  claims {} -> {}, diff {}; events diff {}; entities diff {}\n",
+            self.claims_before,
+            self.claims_after,
+            self.claim_diff.len(),
+            self.event_diff.len(),
+            self.entity_diff.len()
+        ));
+        if !self.vacuous.is_empty() {
+            out.push_str(&format!(
+                "  vacuous: {} appears in no claim atom; the gate proves nothing\n",
+                self.vacuous.join(", ")
+            ));
+        }
+        for diff in self.claim_diff.iter().take(4) {
+            out.push_str(&format!("  differing claim: {diff}\n"));
+        }
+        if self.sound {
+            out.push_str("sound\n");
+        } else {
+            out.push_str("refused: the rename changed the atom set\n");
+        }
+        out
+    }
+}
+
+fn claim_atoms(report: &GraphReport) -> BTreeSet<[String; 6]> {
+    report
+        .claims
+        .iter()
+        .map(|c| {
+            [
+                c.pattern.clone(),
+                c.subject.clone(),
+                c.verb.clone(),
+                c.object.clone(),
+                c.page.to_string(),
+                c.status.clone(),
+            ]
+        })
+        .collect()
+}
+
+fn event_atoms(report: &GraphReport) -> BTreeSet<[String; 5]> {
+    report
+        .events
+        .iter()
+        .map(|e| {
+            let roles = e
+                .roles
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            [
+                e.kind.clone(),
+                roles,
+                e.page.to_string(),
+                e.voice.clone(),
+                e.status.clone(),
+            ]
+        })
+        .collect()
+}
+
+fn entity_atoms(report: &IndexReport) -> BTreeSet<[String; 3]> {
+    report
+        .admitted()
+        .map(|e| [e.id.clone(), e.display.clone(), e.status.clone()])
+        .collect()
+}
+
+fn substitute_array<const N: usize>(atom: &[String; N], pairs: &[(String, String)]) -> [String; N] {
+    std::array::from_fn(|idx| {
+        let mut field = atom[idx].clone();
+        for (old, new) in pairs {
+            let (replaced, _) = replace_word_ci(&field, old, new);
+            field = replaced;
+        }
+        field
+    })
+}
+
+/// Apply declared substitutions (`OLD=NEW`) to `text` and gate the edit on the
+/// claim, event, and admitted-entity ledger.
+pub fn prose_rename(
+    text: &str,
+    substitutions: &[(String, String)],
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+) -> Result<RenameReport, String> {
+    if substitutions.is_empty() {
+        return Err("refused: no substitution declared".to_string());
+    }
+    let mut rewritten = text.to_string();
+    let mut applied = Vec::with_capacity(substitutions.len());
+    for (old, new) in substitutions {
+        if old.is_empty() || new.is_empty() {
+            return Err(format!("refused: `{old}={new}` has an empty side"));
+        }
+        let (next, count) = replace_word_ci(&rewritten, old, new);
+        if count == 0 {
+            return Err(format!("refused: `{old}` does not occur in the text"));
+        }
+        rewritten = next;
+        applied.push(SubstitutionCount {
+            old: old.clone(),
+            new: new.clone(),
+            replacements: count,
+        });
+    }
+
+    let base_index = index::build_filtered(text, roster, Some(wordnet));
+    let base_graph = graph::build(text, &base_index, wordnet);
+    let after_index = index::build_filtered(&rewritten, roster, Some(wordnet));
+    let after_graph = graph::build(&rewritten, &after_index, wordnet);
+
+    let base_claims = claim_atoms(&base_graph);
+    let after_claims = claim_atoms(&after_graph);
+    let base_events = event_atoms(&base_graph);
+    let after_events = event_atoms(&after_graph);
+    let base_entities = entity_atoms(&base_index);
+    let after_entities = entity_atoms(&after_index);
+
+    let mapped_claims: BTreeSet<[String; 6]> = base_claims
+        .iter()
+        .map(|a| substitute_array(a, substitutions))
+        .collect();
+    let mapped_events: BTreeSet<[String; 5]> = base_events
+        .iter()
+        .map(|a| substitute_array(a, substitutions))
+        .collect();
+    let mapped_entities: BTreeSet<[String; 3]> = base_entities
+        .iter()
+        .map(|a| substitute_array(a, substitutions))
+        .collect();
+
+    let claim_diff: Vec<String> = mapped_claims
+        .symmetric_difference(&after_claims)
+        .map(|a| format!("{} | {} | {}", a[1], a[2], a[3]))
+        .collect();
+    let event_diff: Vec<String> = mapped_events
+        .symmetric_difference(&after_events)
+        .map(|a| format!("{} | {} | p{}", a[0], a[1], a[2]))
+        .collect();
+    let entity_diff: Vec<String> = mapped_entities
+        .symmetric_difference(&after_entities)
+        .map(|a| format!("{} ({})", a[0], a[1]))
+        .collect();
+
+    let vacuous: Vec<String> = applied
+        .iter()
+        .filter(|sub| {
+            !base_claims.iter().any(|c| {
+                let joined = format!("{} {} {}", c[1], c[2], c[3]);
+                contains_word_ci(&joined, &sub.old)
+            })
+        })
+        .map(|sub| sub.old.clone())
+        .collect();
+
+    let sound = claim_diff.is_empty() && event_diff.is_empty() && entity_diff.is_empty();
+    Ok(RenameReport {
+        substitutions: applied,
+        claims_before: base_claims.len(),
+        claims_after: after_claims.len(),
+        claim_diff,
+        events_before: base_events.len(),
+        events_after: after_events.len(),
+        event_diff,
+        entities_before: base_entities.len(),
+        entities_after: after_entities.len(),
+        entity_diff,
+        vacuous,
+        sound,
+        rewritten,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 2. Modality bridge
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModalityMapping {
+    pub cue: String,
+    pub test_pattern: String,
+    pub reject_pattern: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MappedModal {
+    pub line: usize,
+    pub modality: String,
+    pub cue: String,
+    pub sentence: String,
+    pub cite: Option<String>,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedModal {
+    pub line: usize,
+    pub modality: String,
+    pub sentence: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModalityReport {
+    pub spec: String,
+    pub total_modals: usize,
+    pub mapped: Vec<MappedModal>,
+    pub refused: Vec<RefusedModal>,
+    pub violations: Vec<MappedModal>,
+    pub refusal_rate: f64,
+}
+
+impl ModalityReport {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "spec": self.spec,
+            "total_modals": self.total_modals,
+            "mapped": self.mapped.iter().map(|m| json!({
+                "line": m.line,
+                "modality": m.modality,
+                "cue": m.cue,
+                "sentence": m.sentence,
+                "cite": m.cite,
+                "ok": m.ok,
+            })).collect::<Vec<_>>(),
+            "refused": self.refused.iter().map(|r| json!({
+                "line": r.line,
+                "modality": r.modality,
+                "sentence": r.sentence,
+            })).collect::<Vec<_>>(),
+            "violations": self.violations.iter().map(|v| json!({
+                "line": v.line,
+                "modality": v.modality,
+                "cue": v.cue,
+                "sentence": v.sentence,
+                "cite": v.cite,
+            })).collect::<Vec<_>>(),
+            "refusal_rate": self.refusal_rate,
+        })
+    }
+
+    pub fn format_text(&self) -> String {
+        let spec_name = Path::new(&self.spec)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&self.spec);
+        let mut out = format!(
+            "{}: {} modals, {} mapped, {} refused ({:.0}%), {} violations\n",
+            self.spec,
+            self.total_modals,
+            self.mapped.len(),
+            self.refused.len(),
+            100.0 * self.refusal_rate,
+            self.violations.len()
+        );
+        for item in &self.mapped {
+            let status = if item.ok { "ok" } else { "VIOLATION" };
+            let cite = item.cite.as_deref().unwrap_or("none");
+            out.push_str(&format!(
+                "  [{status}] {spec_name}:{} ({} `{}`) -> {cite}\n",
+                item.line, item.modality, item.cue
+            ));
+        }
+        out
+    }
+}
+
+pub fn default_modality_map() -> Vec<ModalityMapping> {
+    vec![
+        ModalityMapping {
+            cue: "one sort".to_string(),
+            test_pattern: "sort".to_string(),
+            reject_pattern: String::new(),
+        },
+        ModalityMapping {
+            cue: "discovery certificate".to_string(),
+            test_pattern: "discovery.*cert|cert.*discovery".to_string(),
+            reject_pattern: String::new(),
+        },
+        ModalityMapping {
+            cue: "propose".to_string(),
+            test_pattern: "propose".to_string(),
+            reject_pattern: r"panic!\(.*propose".to_string(),
+        },
+        ModalityMapping {
+            cue: "page break".to_string(),
+            test_pattern: "page_break|cross.*page".to_string(),
+            reject_pattern: r"panic!\(.*page break".to_string(),
+        },
+        ModalityMapping {
+            cue: "temporary identity".to_string(),
+            test_pattern: "soft_fact|identity".to_string(),
+            reject_pattern: r"panic!\(.*temporary identity".to_string(),
+        },
+    ]
+}
+
+pub fn load_modality_map(path: &Path) -> Result<Vec<ModalityMapping>, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut rows = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 2 {
+            return Err(format!(
+                "{}:{}: expected `cue\\ttest_pattern[\\treject_pattern]`",
+                path.display(),
+                idx + 1
+            ));
+        }
+        rows.push(ModalityMapping {
+            cue: parts[0].trim().to_string(),
+            test_pattern: parts[1].trim().to_string(),
+            reject_pattern: parts
+                .get(2)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default(),
+        });
+    }
+    Ok(rows)
+}
+
+fn split_line_sentences(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'.' | b'!' | b'?')
+            && i + 1 < bytes.len()
+            && bytes[i + 1].is_ascii_whitespace()
+        {
+            let slice = line[start..=i].trim();
+            if !slice.is_empty() {
+                out.push(slice.to_string());
+            }
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            start = i;
+            continue;
+        }
+        i += 1;
+    }
+    let tail = line[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail.to_string());
+    }
+    out
+}
+
+fn extract_modal_sentences(text: &str) -> Vec<(usize, String, String)> {
+    let mut out = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("```") {
+            continue;
+        }
+        for sent in split_line_sentences(line) {
+            if contains_word_ci(&sent, "must") {
+                out.push((idx + 1, "must".to_string(), sent));
+            } else if contains_word_ci(&sent, "should") {
+                out.push((idx + 1, "should".to_string(), sent));
+            } else if contains_word_ci(&sent, "may") {
+                out.push((idx + 1, "may".to_string(), sent));
+            }
+        }
+    }
+    out
+}
+
+fn unescape_literal(part: &str) -> String {
+    let mut out = String::with_capacity(part.len());
+    let mut chars = part.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\'
+            && let Some(next) = chars.next()
+        {
+            out.push(next);
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Case-insensitive matcher supporting `|` alternation and `.*` wildcards.
+fn pattern_matches(line: &str, pattern: &str) -> bool {
+    if pattern.is_empty() {
+        return false;
+    }
+    let lower = line.to_lowercase();
+    for branch in pattern.split('|') {
+        let mut cursor = 0usize;
+        let mut ok = true;
+        for part in branch.split(".*") {
+            let needle = unescape_literal(part).to_lowercase();
+            if needle.is_empty() {
+                continue;
+            }
+            if let Some(pos) = lower[cursor..].find(&needle) {
+                cursor += pos + needle.len();
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+fn collect_rust_files(root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut all = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if path.is_dir() {
+                if name != "target" && !name.starts_with('.') {
+                    stack.push(path);
+                }
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                all.push(path);
+            }
+        }
+    }
+    all.sort();
+    let mut tests = Vec::new();
+    let mut src = Vec::new();
+    for path in all {
+        if path.components().any(|c| c.as_os_str() == "tests") {
+            tests.push(path);
+        } else {
+            src.push(path);
+        }
+    }
+    (tests, src)
+}
+
+fn find_pattern_in_files(
+    paths: &[PathBuf],
+    pattern: &str,
+    root: &Path,
+    skip_cfg_test: bool,
+) -> Option<String> {
+    if pattern.is_empty() {
+        return None;
+    }
+    for path in paths {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        for (idx, line) in text.lines().enumerate() {
+            if skip_cfg_test && line.trim().starts_with("#[cfg(test)]") {
+                break;
+            }
+            if pattern_matches(line, pattern) {
+                let rel = path.strip_prefix(root).unwrap_or(path);
+                return Some(format!("{}:{}", rel.display(), idx + 1));
+            }
+        }
+    }
+    None
+}
+
+/// Evaluate specification modal sentences (`must`/`should`/`may`) against Rust
+/// source and test files under `root` through a declared mapping.
+pub fn check_modality(
+    spec_path: &Path,
+    mapping: &[ModalityMapping],
+    root: &Path,
+) -> Result<ModalityReport, String> {
+    let text =
+        fs::read_to_string(spec_path).map_err(|e| format!("{}: {e}", spec_path.display()))?;
+    let modals = extract_modal_sentences(&text);
+    let (test_files, src_files) = collect_rust_files(root);
+
+    let mut mapped = Vec::new();
+    let mut refused = Vec::new();
+    let mut violations = Vec::new();
+
+    for (line, modality, sentence) in modals {
+        let low = sentence.to_lowercase();
+        let Some(hit) = mapping.iter().find(|m| low.contains(&m.cue.to_lowercase())) else {
+            refused.push(RefusedModal {
+                line,
+                modality,
+                sentence,
+            });
+            continue;
+        };
+        if modality == "must" || modality == "should" {
+            let witness = find_pattern_in_files(&test_files, &hit.test_pattern, root, false)
+                .or_else(|| find_pattern_in_files(&src_files, &hit.test_pattern, root, false));
+            let ok = witness.is_some();
+            let entry = MappedModal {
+                line,
+                modality,
+                cue: hit.cue.clone(),
+                sentence,
+                cite: witness,
+                ok,
+            };
+            if !ok {
+                violations.push(entry.clone());
+            }
+            mapped.push(entry);
+        } else {
+            let rejected_at = find_pattern_in_files(&src_files, &hit.reject_pattern, root, true);
+            let ok = rejected_at.is_none();
+            let entry = MappedModal {
+                line,
+                modality,
+                cue: hit.cue.clone(),
+                sentence,
+                cite: rejected_at,
+                ok,
+            };
+            if !ok {
+                violations.push(entry.clone());
+            }
+            mapped.push(entry);
+        }
+    }
+
+    let total = mapped.len() + refused.len();
+    let refusal_rate = if total == 0 {
+        0.0
+    } else {
+        refused.len() as f64 / total as f64
+    };
+    Ok(ModalityReport {
+        spec: spec_path.display().to_string(),
+        total_modals: total,
+        mapped,
+        refused,
+        violations,
+        refusal_rate,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 3. Policy check (AGENTS.md / spec obligation vs Cargo.toml workspace)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyViolation {
+    pub member: String,
+    pub manifest_line: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyReport {
+    pub policy_file: String,
+    pub policy_line: usize,
+    pub policy_sentence: String,
+    pub manifest_file: String,
+    pub total_members: usize,
+    pub violations: Vec<PolicyViolation>,
+}
+
+impl PolicyReport {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "policy_file": self.policy_file,
+            "policy_line": self.policy_line,
+            "policy_sentence": self.policy_sentence,
+            "manifest_file": self.manifest_file,
+            "total_members": self.total_members,
+            "ok": self.violations.is_empty(),
+            "violations": self.violations.iter().map(|v| json!({
+                "member": v.member,
+                "manifest_line": v.manifest_line,
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    pub fn format_text(&self) -> String {
+        let policy_name = Path::new(&self.policy_file)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&self.policy_file);
+        let manifest_name = Path::new(&self.manifest_file)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&self.manifest_file);
+        let mut out = format!(
+            "policy: {policy_name}:{}  {}\n",
+            self.policy_line, self.policy_sentence
+        );
+        if self.violations.is_empty() {
+            out.push_str(&format!(
+                "ok: all {} members are default members\n",
+                self.total_members
+            ));
+        } else {
+            for v in &self.violations {
+                let loc = v
+                    .manifest_line
+                    .map(|l| format!("{manifest_name}:{l}"))
+                    .unwrap_or_else(|| manifest_name.to_string());
+                out.push_str(&format!(
+                    "violation: {} is a member but not a default member ({loc})\n",
+                    v.member
+                ));
+            }
+            out.push_str(&format!(
+                "{} of {} members missing from default-members\n",
+                self.violations.len(),
+                self.total_members
+            ));
+        }
+        out
+    }
+}
+
+/// Extract a TOML string array `key = [ "a", "b" ]` inside `[workspace]`.
+fn parse_workspace_array(manifest: &str, key: &str) -> Result<Vec<String>, String> {
+    let mut in_workspace = false;
+    let mut collecting = false;
+    let mut buf = String::new();
+    for raw in manifest.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_workspace = line == "[workspace]";
+            if collecting {
+                break;
+            }
+            continue;
+        }
+        if !in_workspace {
+            continue;
+        }
+        if !collecting {
+            if let Some(rest) = line.strip_prefix(key) {
+                let rest = rest.trim_start();
+                if let Some(after_eq) = rest.strip_prefix('=') {
+                    let after_eq = after_eq.trim_start();
+                    if let Some(inside) = after_eq.strip_prefix('[') {
+                        collecting = true;
+                        if let Some(end) = inside.find(']') {
+                            buf.push_str(&inside[..end]);
+                            break;
+                        }
+                        buf.push_str(inside);
+                    }
+                }
+            }
+        } else if let Some(end) = line.find(']') {
+            buf.push_str(&line[..end]);
+            break;
+        } else {
+            buf.push_str(line);
+        }
+    }
+    if !collecting {
+        return Err(format!("manifest: missing `[workspace]` `{key}`"));
+    }
+    let mut items = Vec::new();
+    let mut chars = buf.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' || ch == '\'' {
+            let quote = ch;
+            let mut val = String::new();
+            for next in chars.by_ref() {
+                if next == quote {
+                    break;
+                }
+                val.push(next);
+            }
+            items.push(val);
+        }
+    }
+    Ok(items)
+}
+
+/// Check the declared `default-members` policy in `policy_path` against
+/// `[workspace]` `members` and `default-members` in `manifest_path`.
+pub fn check_policy(policy_path: &Path, manifest_path: &Path) -> Result<PolicyReport, String> {
+    let policy =
+        fs::read_to_string(policy_path).map_err(|e| format!("{}: {e}", policy_path.display()))?;
+    let manifest = fs::read_to_string(manifest_path)
+        .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+
+    let Some((policy_line, policy_sentence)) =
+        policy.lines().enumerate().find_map(|(idx, line)| {
+            if line.contains("default-members") && line.contains("add") {
+                Some((
+                    idx + 1,
+                    line.trim().trim_start_matches("> ").trim().to_string(),
+                ))
+            } else {
+                None
+            }
+        })
+    else {
+        return Err("refused: no obligation about `default-members` in the policy".to_string());
+    };
+
+    let members = parse_workspace_array(&manifest, "members")?;
+    let defaults: BTreeSet<String> = parse_workspace_array(&manifest, "default-members")?
+        .into_iter()
+        .collect();
+
+    let violations: Vec<PolicyViolation> = members
+        .iter()
+        .filter(|m| !defaults.contains(m.as_str()))
+        .map(|m| {
+            let manifest_line = manifest
+                .lines()
+                .enumerate()
+                .find_map(|(idx, line)| line.contains(m.as_str()).then_some(idx + 1));
+            PolicyViolation {
+                member: m.clone(),
+                manifest_line,
+            }
+        })
+        .collect();
+
+    Ok(PolicyReport {
+        policy_file: policy_path.display().to_string(),
+        policy_line,
+        policy_sentence,
+        manifest_file: manifest_path.display().to_string(),
+        total_members: members.len(),
+        violations,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 4. Prose compaction projection
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SentenceClass {
+    Essential,
+    Duplicate,
+    Scaffolding,
+    Unparsed,
+}
+
+impl SentenceClass {
+    pub fn label(self) -> &'static str {
+        match self {
+            SentenceClass::Essential => "essential",
+            SentenceClass::Duplicate => "duplicate",
+            SentenceClass::Scaffolding => "scaffolding",
+            SentenceClass::Unparsed => "unparsed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactSentence {
+    pub page: usize,
+    pub sentence: String,
+    pub class: SentenceClass,
+    pub first_page: Option<usize>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeedFinding {
+    pub kind: String,
+    pub page: Option<usize>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvarianceCheck {
+    pub checked: bool,
+    pub claims_before: usize,
+    pub claims_after: usize,
+    pub claim_diff: Vec<String>,
+    pub events_before: usize,
+    pub events_after: usize,
+    pub event_diff: Vec<String>,
+    pub numbers_before: usize,
+    pub numbers_after: usize,
+    pub number_diff: Vec<String>,
+    pub sound: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompactOptions {
+    pub chapter: Option<usize>,
+    pub pages: Option<(usize, usize)>,
+    pub emit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactReport {
+    pub scope_label: Option<String>,
+    pub page_range: Option<(usize, usize)>,
+    pub total_sentences: usize,
+    pub essential_count: usize,
+    pub duplicate_count: usize,
+    pub scaffolding_count: usize,
+    pub unparsed_count: usize,
+    pub sentences: Vec<CompactSentence>,
+    pub weed_findings: Vec<WeedFinding>,
+    pub invariance: InvarianceCheck,
+    pub compacted_text: Option<String>,
+}
+
+impl CompactReport {
+    pub fn to_json(&self, source: &str) -> Value {
+        json!({
+            "text": source,
+            "scope": self.scope_label,
+            "page_range": self.page_range.map(|(a, b)| json!([a, b])),
+            "counts": {
+                "total": self.total_sentences,
+                "essential": self.essential_count,
+                "duplicate": self.duplicate_count,
+                "scaffolding": self.scaffolding_count,
+                "unparsed": self.unparsed_count,
+            },
+            "sentences": self.sentences.iter().map(|s| json!({
+                "page": s.page,
+                "class": s.class.label(),
+                "first_page": s.first_page,
+                "reason": s.reason,
+                "sentence": s.sentence,
+            })).collect::<Vec<_>>(),
+            "weed": self.weed_findings.iter().map(|w| json!({
+                "kind": w.kind,
+                "page": w.page,
+                "detail": w.detail,
+            })).collect::<Vec<_>>(),
+            "invariance": {
+                "checked": self.invariance.checked,
+                "sound": self.invariance.sound,
+                "claims_before": self.invariance.claims_before,
+                "claims_after": self.invariance.claims_after,
+                "claim_diff": self.invariance.claim_diff,
+                "events_before": self.invariance.events_before,
+                "events_after": self.invariance.events_after,
+                "event_diff": self.invariance.event_diff,
+                "numbers_before": self.invariance.numbers_before,
+                "numbers_after": self.invariance.numbers_after,
+                "number_diff": self.invariance.number_diff,
+            },
+            "compacted_text": self.compacted_text,
+        })
+    }
+
+    pub fn format_text(&self, source: &str) -> String {
+        let mut out = format!("compact: {source}");
+        if let Some(label) = &self.scope_label {
+            out.push_str(&format!(" ({label})"));
+        }
+        out.push('\n');
+        out.push_str(&format!(
+            "  sentences: {} total (essential={}, duplicate={}, scaffolding={}, unparsed={})\n",
+            self.total_sentences,
+            self.essential_count,
+            self.duplicate_count,
+            self.scaffolding_count,
+            self.unparsed_count
+        ));
+        if self.weed_findings.is_empty() {
+            out.push_str("  weed: 0 findings\n");
+        } else {
+            out.push_str(&format!(
+                "  weed: {} finding(s)\n",
+                self.weed_findings.len()
+            ));
+            for w in &self.weed_findings {
+                let loc = w.page.map(|p| format!("p{p} ")).unwrap_or_default();
+                out.push_str(&format!("    - [{}] {loc}{}\n", w.kind, w.detail));
+            }
+        }
+        if self.invariance.checked {
+            out.push_str(&format!(
+                "  invariance: claims {}->{}, events {}->{}, numbers {}->{} ({})\n",
+                self.invariance.claims_before,
+                self.invariance.claims_after,
+                self.invariance.events_before,
+                self.invariance.events_after,
+                self.invariance.numbers_before,
+                self.invariance.numbers_after,
+                if self.invariance.sound {
+                    "sound"
+                } else {
+                    "REFUSED"
+                }
+            ));
+            for d in self.invariance.claim_diff.iter().take(4) {
+                out.push_str(&format!("    claim diff: {d}\n"));
+            }
+            for d in self.invariance.event_diff.iter().take(4) {
+                out.push_str(&format!("    event diff: {d}\n"));
+            }
+            for d in self.invariance.number_diff.iter().take(4) {
+                out.push_str(&format!("    number diff: {d}\n"));
+            }
+        }
+        if let Some(compacted) = &self.compacted_text {
+            out.push_str("\n--- compacted ---\n");
+            out.push_str(compacted);
+            if !compacted.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        out
+    }
+}
+
+fn normalize_claim_term(term: &str) -> String {
+    let norm = index::normalize(term);
+    for prefix in ["a ", "an "] {
+        if let Some(rest) = norm.strip_prefix(prefix) {
+            return rest.to_string();
+        }
+    }
+    norm
+}
+
+type CanonicalClaimKey = (String, String, String, String);
+
+fn canonical_claim_key(claim: &crate::graph::ClaimRow) -> CanonicalClaimKey {
+    (
+        claim.pattern.clone(),
+        normalize_claim_term(&claim.subject),
+        claim.verb.clone(),
+        normalize_claim_term(&claim.object),
+    )
+}
+
+fn admitted_claim_keys(graph: &GraphReport) -> BTreeSet<CanonicalClaimKey> {
+    graph
+        .claims
+        .iter()
+        .filter(|c| c.status == "admitted")
+        .map(canonical_claim_key)
+        .collect()
+}
+
+fn admitted_event_keys(graph: &GraphReport) -> BTreeSet<[String; 4]> {
+    graph
+        .admitted()
+        .map(|e| {
+            let roles = e
+                .roles
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            [e.kind.clone(), roles, e.page.to_string(), e.voice.clone()]
+        })
+        .collect()
+}
+
+fn numeric_claim_keys(audit: &plugin_lp::prose::Audit) -> BTreeSet<[String; 5]> {
+    audit
+        .claims
+        .iter()
+        .map(|c| {
+            [
+                c.unit.clone(),
+                format!("{:?}", c.dimension),
+                c.value_text(),
+                format!("{:?}", c.role),
+                c.sentence.clone(),
+            ]
+        })
+        .collect()
+}
+
+/// Normalize a document through `reader::pages` so markdown page-break comments
+/// and `file:///` lines are stripped before `plugin_lp::prose::audit`.
+fn page_normalized_text(text: &str) -> String {
+    reader::pages(text)
+        .into_iter()
+        .map(|page| page.text)
+        .collect::<Vec<_>>()
+        .join("\u{c}")
+}
+
+/// Verify that `compacted_text` preserves the exact admitted claim, admitted
+/// event, and numeric-constraint ledgers of `original_slice`.
+pub fn verify_compaction_invariance(
+    original_slice: &str,
+    compacted_text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+) -> InvarianceCheck {
+    let base_norm = page_normalized_text(original_slice);
+    let after_norm = page_normalized_text(compacted_text);
+
+    let base_idx = index::build_filtered(original_slice, roster, Some(wordnet));
+    let base_graph = graph::build(original_slice, &base_idx, wordnet);
+    let base_lp = plugin_lp::prose::audit(&base_norm);
+
+    let after_idx = index::build_filtered(compacted_text, roster, Some(wordnet));
+    let after_graph = graph::build(compacted_text, &after_idx, wordnet);
+    let after_lp = plugin_lp::prose::audit(&after_norm);
+
+    let base_claims = admitted_claim_keys(&base_graph);
+    let after_claims = admitted_claim_keys(&after_graph);
+    let base_events = admitted_event_keys(&base_graph);
+    let after_events = admitted_event_keys(&after_graph);
+    let base_numbers = numeric_claim_keys(&base_lp);
+    let after_numbers = numeric_claim_keys(&after_lp);
+
+    let claim_diff: Vec<String> = base_claims
+        .symmetric_difference(&after_claims)
+        .map(|(p, s, v, o)| format!("{p}: {s} | {v} | {o}"))
+        .collect();
+    let event_diff: Vec<String> = base_events
+        .symmetric_difference(&after_events)
+        .map(|a| format!("{} | {} | p{}", a[0], a[1], a[2]))
+        .collect();
+    let number_diff: Vec<String> = base_numbers
+        .symmetric_difference(&after_numbers)
+        .map(|a| format!("{} {} {} ({})", a[2], a[0], a[3], a[4]))
+        .collect();
+
+    let sound = claim_diff.is_empty() && event_diff.is_empty() && number_diff.is_empty();
+    InvarianceCheck {
+        checked: true,
+        claims_before: base_claims.len(),
+        claims_after: after_claims.len(),
+        claim_diff,
+        events_before: base_events.len(),
+        events_after: after_events.len(),
+        event_diff,
+        numbers_before: base_numbers.len(),
+        numbers_after: after_numbers.len(),
+        number_diff,
+        sound,
+    }
+}
+
+fn is_page_furniture(sentence: &str) -> bool {
+    let trimmed = sentence.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("<!--") && lower.ends_with("-->") {
+        return true;
+    }
+    if lower.starts_with("=== page ") && lower.ends_with("===") {
+        return true;
+    }
+    // Standalone page numbers like "46", "46.", "p. 46", "page 46", "- 46 -".
+    let stripped = lower
+        .trim_end_matches('.')
+        .trim_start_matches("page ")
+        .trim_start_matches("p.")
+        .trim_matches(|c: char| c == '-' || c.is_whitespace());
+    if !stripped.is_empty() && stripped.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    // Running header/footer: e.g. "46 CHAPTER 2 PROGRAM STRUCTURE" or "2.1 NAMES 47"
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() >= 2 && words.len() <= 10 {
+        let has_edge_number = words
+            .first()
+            .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()))
+            || words
+                .last()
+                .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()));
+        let mostly_upper = words
+            .iter()
+            .filter(|w| w.chars().any(|c| c.is_ascii_alphabetic()))
+            .all(|w| {
+                w.chars()
+                    .filter(|c| c.is_ascii_alphabetic())
+                    .all(|c| c.is_ascii_uppercase())
+            });
+        if has_edge_number && mostly_upper {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_meta_discourse(sentence: &str) -> bool {
+    let lower = sentence
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let has_first_second = [
+        "we ", "we'll", "we've", "we're", "we’ll", "we’ve", "we’re", "our ", "us ", "you ",
+        "you'll", "you’ll", "your ", "i ", "i'll", "let's", "let’s", "let us ",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p) || lower.contains(&format!(" {p}")));
+
+    let has_meta_cue = [
+        "we'll see",
+        "we’ll see",
+        "we will see",
+        "we shall see",
+        "we've seen",
+        "we’ve seen",
+        "we saw",
+        "as we saw",
+        "as we'll see",
+        "as we’ll see",
+        "in this chapter",
+        "in the next chapter",
+        "in the previous chapter",
+        "in this section",
+        "in the next section",
+        "in this book",
+        "this is a sketch",
+        "as noted above",
+        "as mentioned earlier",
+        "you will see",
+        "you can see",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+
+    has_first_second && has_meta_cue
+}
+
+struct DocumentSlice {
+    text: String,
+    scope_label: Option<String>,
+    page_range: Option<(usize, usize)>,
+}
+
+fn slice_document(
+    text: &str,
+    index: &IndexReport,
+    chapter: Option<usize>,
+    pages_opt: Option<(usize, usize)>,
+) -> Result<DocumentSlice, String> {
+    let mut resolved = Vec::new();
+    if let Some((start, end)) = pages_opt {
+        resolved.push((start, end, format!("pages {start}-{end}")));
+    }
+    if let Some(number) = chapter {
+        resolved.push(scope::resolve(
+            &scope::Cue::Chapter(number.to_string()),
+            &index.structure,
+        )?);
+    }
+    if resolved.is_empty() {
+        let all_pages = reader::pages(text);
+        let range = all_pages
+            .first()
+            .zip(all_pages.last())
+            .map(|(a, b)| (a.number, b.number));
+        return Ok(DocumentSlice {
+            text: text.to_string(),
+            scope_label: None,
+            page_range: range,
+        });
+    }
+    let (start, end, label) = scope::intersect(&resolved)?;
+    let mut slice = String::new();
+    for page in reader::pages(text) {
+        if page.number >= start && page.number <= end {
+            if !slice.is_empty() {
+                slice.push('\u{c}');
+            }
+            slice.push_str(&format!("=== page {} ===\n{}\n", page.number, page.text));
+        }
+    }
+    if slice.is_empty() {
+        return Err(format!("refused: no pages found in {label}"));
+    }
+    Ok(DocumentSlice {
+        text: slice,
+        scope_label: Some(label),
+        page_range: Some((start, end)),
+    })
+}
+
+/// Classify sentences in `text` (or a chapter/page slice) into `essential`,
+/// `duplicate`, `scaffolding`, and `unparsed`, run the integrated consistency
+/// and numeric/dimensional weed, and optionally emit compacted prose gated by
+/// zero-diff extraction invariance.
+pub fn compact_prose(
+    text: &str,
+    wordnet: &WordNet,
+    roster: Option<&Roster>,
+    opts: CompactOptions,
+) -> Result<CompactReport, String> {
+    let full_index = index::build_filtered(text, roster, Some(wordnet));
+    let DocumentSlice {
+        text: slice_text,
+        scope_label,
+        page_range,
+    } = slice_document(text, &full_index, opts.chapter, opts.pages)?;
+
+    let slice_index = if scope_label.is_some() {
+        index::build_filtered(&slice_text, roster, Some(wordnet))
+    } else {
+        full_index
+    };
+    let slice_graph = graph::build(&slice_text, &slice_index, wordnet);
+    let lp_audit = plugin_lp::prose::audit(&page_normalized_text(&slice_text));
+
+    // Index admitted claims, admitted events, and numeric constraints by (page, sentence) / sentence.
+    let mut claims_by_span: BTreeMap<(usize, String), Vec<&crate::graph::ClaimRow>> =
+        BTreeMap::new();
+    for claim in &slice_graph.claims {
+        if claim.status == "admitted" {
+            claims_by_span
+                .entry((claim.page, claim.sentence.clone()))
+                .or_default()
+                .push(claim);
+        }
+    }
+    let mut events_by_span: BTreeMap<(usize, String), Vec<&crate::graph::EventRow>> =
+        BTreeMap::new();
+    for event in slice_graph.admitted() {
+        events_by_span
+            .entry((event.page, event.sentence.clone()))
+            .or_default()
+            .push(event);
+    }
+    let numeric_sentences: BTreeSet<String> =
+        lp_audit.claims.iter().map(|c| c.sentence.clone()).collect();
+
+    let mut seen_claims: BTreeMap<CanonicalClaimKey, usize> = BTreeMap::new();
+    let mut sentences = Vec::new();
+    let mut essential_count = 0usize;
+    let mut duplicate_count = 0usize;
+    let mut scaffolding_count = 0usize;
+    let mut unparsed_count = 0usize;
+
+    let mut kept_by_page: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+
+    for page in reader::pages(&slice_text) {
+        for sent in reader::sentences(&page.text) {
+            let key = (page.number, sent.clone());
+            let span_claims = claims_by_span
+                .get(&key)
+                .map(|v| v.as_slice())
+                .unwrap_or(&[]);
+            let span_events = events_by_span
+                .get(&key)
+                .map(|v| v.as_slice())
+                .unwrap_or(&[]);
+            let has_numeric = numeric_sentences.contains(&sent);
+
+            if !span_events.is_empty() || has_numeric {
+                for claim in span_claims {
+                    seen_claims
+                        .entry(canonical_claim_key(claim))
+                        .or_insert(page.number);
+                }
+                let reason = if !span_claims.is_empty() {
+                    format!("claim:{}", span_claims[0].pattern)
+                } else if !span_events.is_empty() {
+                    format!("event:{}", span_events[0].kind)
+                } else {
+                    "numeric_constraint".to_string()
+                };
+                essential_count += 1;
+                kept_by_page
+                    .entry(page.number)
+                    .or_default()
+                    .push(sent.clone());
+                sentences.push(CompactSentence {
+                    page: page.number,
+                    sentence: sent,
+                    class: SentenceClass::Essential,
+                    first_page: None,
+                    reason,
+                });
+            } else if !span_claims.is_empty() {
+                let mut has_new = false;
+                let mut first_dup_page = None;
+                for claim in span_claims {
+                    let ckey = canonical_claim_key(claim);
+                    if let Some(&first_page) = seen_claims.get(&ckey) {
+                        if first_dup_page.is_none() {
+                            first_dup_page = Some(first_page);
+                        }
+                    } else {
+                        seen_claims.insert(ckey, page.number);
+                        has_new = true;
+                    }
+                }
+                if has_new {
+                    essential_count += 1;
+                    kept_by_page
+                        .entry(page.number)
+                        .or_default()
+                        .push(sent.clone());
+                    sentences.push(CompactSentence {
+                        page: page.number,
+                        sentence: sent,
+                        class: SentenceClass::Essential,
+                        first_page: None,
+                        reason: format!("claim:{}", span_claims[0].pattern),
+                    });
+                } else {
+                    duplicate_count += 1;
+                    sentences.push(CompactSentence {
+                        page: page.number,
+                        sentence: sent,
+                        class: SentenceClass::Duplicate,
+                        first_page: first_dup_page,
+                        reason: format!(
+                            "duplicate of p{} ({})",
+                            first_dup_page.unwrap_or(page.number),
+                            span_claims[0].pattern
+                        ),
+                    });
+                }
+            } else if is_page_furniture(&sent) {
+                scaffolding_count += 1;
+                sentences.push(CompactSentence {
+                    page: page.number,
+                    sentence: sent,
+                    class: SentenceClass::Scaffolding,
+                    first_page: None,
+                    reason: "page_furniture".to_string(),
+                });
+            } else if is_meta_discourse(&sent) {
+                scaffolding_count += 1;
+                sentences.push(CompactSentence {
+                    page: page.number,
+                    sentence: sent,
+                    class: SentenceClass::Scaffolding,
+                    first_page: None,
+                    reason: "meta_discourse".to_string(),
+                });
+            } else {
+                unparsed_count += 1;
+                kept_by_page
+                    .entry(page.number)
+                    .or_default()
+                    .push(sent.clone());
+                sentences.push(CompactSentence {
+                    page: page.number,
+                    sentence: sent,
+                    class: SentenceClass::Unparsed,
+                    first_page: None,
+                    reason: "outside extractor grammar; kept intact".to_string(),
+                });
+            }
+        }
+    }
+
+    // Integrated illogicality weed: consistency::check + plugin_lp::prose findings.
+    let mut weed_findings = Vec::new();
+    let (start_p, end_p) = page_range.unwrap_or((1, usize::MAX));
+    let check_scope = Scope {
+        start: start_p,
+        end: end_p,
+        label: scope_label
+            .clone()
+            .unwrap_or_else(|| "whole document".to_string()),
+    };
+    if let Ok(reply) = consistency::check(
+        "weed",
+        Some(&slice_text),
+        &check_scope,
+        wordnet,
+        roster,
+        ConsistencyKind::List,
+    ) && let Verdict::Consistency {
+        pairs, temporal, ..
+    } = reply.verdict
+    {
+        for p in pairs {
+            weed_findings.push(WeedFinding {
+                kind: "contradiction".to_string(),
+                page: Some(p.positive.page),
+                detail: format!(
+                    "p{}: `{}` vs p{}: `{}`",
+                    p.positive.page, p.positive.quote, p.negative.page, p.negative.quote
+                ),
+            });
+        }
+        for t in temporal {
+            weed_findings.push(WeedFinding {
+                kind: "temporal_conflict".to_string(),
+                page: Some(t.later.page),
+                detail: format!(
+                    "{} ({} p{} -> {} p{}): state `{}`",
+                    t.subject, t.earlier_year, t.earlier.page, t.later_year, t.later.page, t.state
+                ),
+            });
+        }
+    }
+    for finding in &lp_audit.findings {
+        match finding {
+            plugin_lp::prose::Finding::DimensionError {
+                section,
+                sentence,
+                left_unit,
+                left_dimension,
+                right_unit,
+                right_dimension,
+            } => weed_findings.push(WeedFinding {
+                kind: "dimension_error".to_string(),
+                page: None,
+                detail: format!(
+                    "{section}: `{sentence}` ({left_unit} [{left_dimension:?}] vs {right_unit} [{right_dimension:?}])"
+                ),
+            }),
+            plugin_lp::prose::Finding::Overrun(overrun) => weed_findings.push(WeedFinding {
+                kind: "overrun".to_string(),
+                page: None,
+                detail: format!(
+                    "{}: total {} > limit {}",
+                    overrun.unit,
+                    overrun.total_text(),
+                    overrun.limit_text()
+                ),
+            }),
+            plugin_lp::prose::Finding::Unattributed { unit, bounds } => {
+                weed_findings.push(WeedFinding {
+                    kind: "unattributed_bound".to_string(),
+                    page: None,
+                    detail: format!("{unit}: {} competing bounds", bounds.len()),
+                })
+            }
+        }
+    }
+
+    let (invariance, compacted_text) = if opts.emit {
+        let build_emitted = |sents: &[CompactSentence]| {
+            let mut by_page: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+            for s in sents {
+                if matches!(s.class, SentenceClass::Essential | SentenceClass::Unparsed) {
+                    by_page.entry(s.page).or_default().push(&s.sentence);
+                }
+            }
+            let mut emitted = String::new();
+            for (page_num, lines) in by_page {
+                if !emitted.is_empty() {
+                    emitted.push('\u{c}');
+                }
+                emitted.push_str(&format!("=== page {page_num} ===\n{}\n", lines.join("\n")));
+            }
+            emitted
+        };
+        let mut emitted = build_emitted(&sentences);
+        let mut inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+        if !inv.sound && !inv.event_diff.is_empty() {
+            // Retain pruned sentences that supply entity mentions needed to keep
+            // attested event roles admitted in the rebuilt index.
+            let role_terms: BTreeSet<String> = slice_graph
+                .admitted()
+                .flat_map(|e| e.roles.values().map(|v| index::normalize(v)))
+                .filter(|t| !t.is_empty())
+                .collect();
+            let mut changed = false;
+            for s in &mut sentences {
+                if matches!(
+                    s.class,
+                    SentenceClass::Scaffolding | SentenceClass::Duplicate
+                ) && role_terms
+                    .iter()
+                    .any(|term| contains_word_ci(&s.sentence, term))
+                {
+                    match s.class {
+                        SentenceClass::Scaffolding => scaffolding_count -= 1,
+                        SentenceClass::Duplicate => duplicate_count -= 1,
+                        _ => {}
+                    }
+                    s.class = SentenceClass::Unparsed;
+                    s.first_page = None;
+                    s.reason = "kept to preserve entity admission".to_string();
+                    unparsed_count += 1;
+                    changed = true;
+                }
+            }
+            if changed {
+                emitted = build_emitted(&sentences);
+                inv = verify_compaction_invariance(&slice_text, &emitted, wordnet, roster);
+            }
+        }
+        let text_out = if inv.sound { Some(emitted) } else { None };
+        (inv, text_out)
+    } else {
+        (
+            InvarianceCheck {
+                checked: false,
+                claims_before: admitted_claim_keys(&slice_graph).len(),
+                claims_after: 0,
+                claim_diff: Vec::new(),
+                events_before: admitted_event_keys(&slice_graph).len(),
+                events_after: 0,
+                event_diff: Vec::new(),
+                numbers_before: numeric_claim_keys(&lp_audit).len(),
+                numbers_after: 0,
+                number_diff: Vec::new(),
+                sound: true,
+            },
+            None,
+        )
+    };
+
+    Ok(CompactReport {
+        scope_label,
+        page_range,
+        total_sentences: sentences.len(),
+        essential_count,
+        duplicate_count,
+        scaffolding_count,
+        unparsed_count,
+        sentences,
+        weed_findings,
+        invariance,
+        compacted_text,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modality_falsifiers_flag_missing_test_and_enforced_may() {
+        let dir = std::env::temp_dir().join(format!("rheo-ops-modality-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("tests")).unwrap();
+        fs::write(
+            dir.join("src/lib.rs"),
+            "pub fn f() { panic!(\"page break forbidden\"); }\n",
+        )
+        .unwrap();
+        fs::write(dir.join("tests/basic.rs"), "#[test] fn checks_sort() {}\n").unwrap();
+        let spec = dir.join("spec.md");
+        fs::write(
+            &spec,
+            "Values must stay in one sort.\n\
+             Values must satisfy phantom_invariant.\n\
+             A listing may cross a page break.\n\
+             An unmapped rule should hold.\n",
+        )
+        .unwrap();
+        let mapping = vec![
+            ModalityMapping {
+                cue: "one sort".to_string(),
+                test_pattern: "checks_sort".to_string(),
+                reject_pattern: String::new(),
+            },
+            ModalityMapping {
+                cue: "phantom_invariant".to_string(),
+                test_pattern: "checks_phantom".to_string(),
+                reject_pattern: String::new(),
+            },
+            ModalityMapping {
+                cue: "page break".to_string(),
+                test_pattern: String::new(),
+                reject_pattern: r"panic!\(.*page break".to_string(),
+            },
+        ];
+        let report = check_modality(&spec, &mapping, &dir).expect("modality");
+        assert_eq!(report.total_modals, 4);
+        assert_eq!(report.refused.len(), 1);
+        assert_eq!(report.violations.len(), 2);
+        let kinds: BTreeSet<&str> = report
+            .violations
+            .iter()
+            .map(|v| v.modality.as_str())
+            .collect();
+        assert_eq!(kinds, BTreeSet::from(["must", "may"]));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn policy_check_passes_and_falsifies_missing_default_member() {
+        let dir = std::env::temp_dir().join(format!("rheo-ops-policy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let policy = dir.join("AGENTS.md");
+        fs::write(
+            &policy,
+            "If you add a package, add it to `default-members` too.\n",
+        )
+        .unwrap();
+        let manifest = dir.join("Cargo.toml");
+        fs::write(
+            &manifest,
+            "[workspace]\nmembers = [\".\", \"crates/a\", \"crates/b\"]\ndefault-members = [\".\", \"crates/a\", \"crates/b\"]\n",
+        )
+        .unwrap();
+        let ok = check_policy(&policy, &manifest).expect("ok policy");
+        assert!(ok.violations.is_empty());
+        assert_eq!(ok.total_members, 3);
+
+        // Falsifier: drop `crates/b` from default-members.
+        fs::write(
+            &manifest,
+            "[workspace]\nmembers = [\".\", \"crates/a\", \"crates/b\"]\ndefault-members = [\".\", \"crates/a\"]\n",
+        )
+        .unwrap();
+        let bad = check_policy(&policy, &manifest).expect("bad policy");
+        assert_eq!(bad.violations.len(), 1);
+        assert_eq!(bad.violations[0].member, "crates/b");
+
+        // Refusal: policy without obligation.
+        fs::write(&policy, "Nothing about manifests here.\n").unwrap();
+        assert!(check_policy(&policy, &manifest).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prose_rename_is_sound_non_vacuous_and_refuses_absent_term() {
+        let wordnet_dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
+        if !wordnet_dir.is_dir() {
+            return;
+        }
+        let wordnet = WordNet::load_cached(&wordnet_dir, Some(&crate::wordnet::shared_cache_dir()))
+            .expect("wordnet");
+        let text = "=== page 1 ===\nA declaration is a binding of a name.\nKeywords must not be used as names.\n";
+        let report = prose_rename(
+            text,
+            &[("declaration".to_string(), "statement".to_string())],
+            &wordnet,
+            None,
+        )
+        .expect("rename");
+        assert!(report.sound, "{report:?}");
+        assert!(report.vacuous.is_empty(), "{report:?}");
+        assert!(report.claims_before >= 1, "{report:?}");
+
+        // Absent term refuses.
+        let err = prose_rename(
+            text,
+            &[("nonexistent".to_string(), "other".to_string())],
+            &wordnet,
+            None,
+        );
+        assert!(err.is_err());
+    }
+}

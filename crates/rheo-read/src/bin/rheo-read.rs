@@ -10,6 +10,7 @@ use rheo_read::branch;
 use rheo_read::cues;
 use rheo_read::graph;
 use rheo_read::index;
+use rheo_read::ops;
 use rheo_read::patterns;
 use rheo_read::query;
 use rheo_read::reader::{Reader, evaluate, load_gold, seed_verbs};
@@ -23,7 +24,7 @@ use std::process::ExitCode;
 
 /// Bump when the reader's output changes. A ledger keyed only by the input hash
 /// will serve output from the previous code otherwise.
-const READER_VERSION: u32 = 25;
+const READER_VERSION: u32 = 27;
 
 fn main() -> ExitCode {
     match run() {
@@ -46,6 +47,11 @@ struct Options {
     ask_mode: bool,
     review_mode: bool,
     patterns_mode: bool,
+    rename_mode: bool,
+    compact_mode: bool,
+    emit_mode: bool,
+    modality_mode: bool,
+    policy_mode: bool,
     json_mode: bool,
     explain_mode: bool,
     any_mode: bool,
@@ -261,11 +267,7 @@ fn write_review(
     Ok(ExitCode::SUCCESS)
 }
 
-fn check_scope_cert(
-    path: String,
-    scope: Option<String>,
-    json: bool,
-) -> Result<ExitCode, String> {
+fn check_scope_cert(path: String, scope: Option<String>, json: bool) -> Result<ExitCode, String> {
     let input = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let certificate: serde_json::Value =
         serde_json::from_str(&input).map_err(|error| format!("{path}: {error}"))?;
@@ -330,6 +332,12 @@ struct Raw {
     out: Option<String>,
     cert: Option<String>,
     check_cert: Option<String>,
+    substitutions: Vec<String>,
+    spec: Option<String>,
+    map: Option<String>,
+    root: Option<String>,
+    policy: Option<String>,
+    manifest: Option<String>,
 }
 
 /// The ask path's inputs: the switches plus the data it reads.
@@ -367,18 +375,94 @@ struct BranchArgs {
 
 /// The validated intent: one variant, so illegal flag combinations cannot exist.
 enum Command {
-    Region { layout: String, question: String, source: Option<String> },
-    Term { layout: String, question: String, source: Option<String> },
-    CheckCert { cert: String, text: String, wordnet: String, roster: Option<String> },
-    Index { text: String, out: String, roster: Option<String>, wordnet: Option<String> },
-    Graph { text: String, out: String, wordnet: String, roster: Option<String> },
-    CheckScope { cert: String, scope: Option<String>, json: bool },
+    Region {
+        layout: String,
+        question: String,
+        source: Option<String>,
+    },
+    Term {
+        layout: String,
+        question: String,
+        source: Option<String>,
+    },
+    CheckCert {
+        cert: String,
+        text: String,
+        wordnet: String,
+        roster: Option<String>,
+    },
+    Index {
+        text: String,
+        out: String,
+        roster: Option<String>,
+        wordnet: Option<String>,
+    },
+    Graph {
+        text: String,
+        out: String,
+        wordnet: String,
+        roster: Option<String>,
+    },
+    CheckScope {
+        cert: String,
+        scope: Option<String>,
+        json: bool,
+    },
     Branch(Box<BranchArgs>),
     Ask(Box<AskArgs>),
-    Review { text: String, roster: String, out: String, wordnet: String, verbs_file: Option<String>, decisions: Option<String>, scenes: Option<String> },
-    Patterns { text: String, verbs_file: Option<String>, out: Option<String> },
-    Seeds { seeds: String, out: String, wordnet: String, verbnet: String },
-    Reader { text: String, gold: String, wordnet: String, verbnet: String },
+    Review {
+        text: String,
+        roster: String,
+        out: String,
+        wordnet: String,
+        verbs_file: Option<String>,
+        decisions: Option<String>,
+        scenes: Option<String>,
+    },
+    Patterns {
+        text: String,
+        verbs_file: Option<String>,
+        out: Option<String>,
+    },
+    Rename {
+        text: String,
+        substitutions: Vec<String>,
+        wordnet: Option<String>,
+        roster: Option<String>,
+        json: bool,
+    },
+    Compact {
+        text: String,
+        chapter: Option<usize>,
+        pages: Option<(usize, usize)>,
+        wordnet: Option<String>,
+        roster: Option<String>,
+        emit: bool,
+        json: bool,
+    },
+    ModalityCheck {
+        spec: Option<String>,
+        map: Option<String>,
+        root: Option<String>,
+        json: bool,
+    },
+    PolicyCheck {
+        policy: Option<String>,
+        manifest: Option<String>,
+        json: bool,
+    },
+    Seeds {
+        seeds: String,
+        out: String,
+        wordnet: String,
+        verbnet: String,
+    },
+    Reader {
+        text: String,
+        gold: String,
+        wordnet: String,
+        verbnet: String,
+    },
 }
 
 fn require(value: Option<String>, message: &str) -> Result<String, String> {
@@ -485,6 +569,41 @@ impl Raw {
                 out: self.out.take(),
             });
         }
+        if self.options.rename_mode {
+            return Ok(Command::Rename {
+                text: require(self.text.take(), "`--rename` requires `--text`")?,
+                substitutions: std::mem::take(&mut self.substitutions),
+                wordnet: self.wordnet.take(),
+                roster: self.roster.take(),
+                json: self.options.json_mode,
+            });
+        }
+        if self.options.compact_mode {
+            return Ok(Command::Compact {
+                text: require(self.text.take(), "`--compact` requires `--text`")?,
+                chapter: self.chapter.take(),
+                pages: self.pages.take(),
+                wordnet: self.wordnet.take(),
+                roster: self.roster.take(),
+                emit: self.options.emit_mode,
+                json: self.options.json_mode,
+            });
+        }
+        if self.options.modality_mode {
+            return Ok(Command::ModalityCheck {
+                spec: self.spec.take(),
+                map: self.map.take(),
+                root: self.root.take(),
+                json: self.options.json_mode,
+            });
+        }
+        if self.options.policy_mode {
+            return Ok(Command::PolicyCheck {
+                policy: self.policy.take(),
+                manifest: self.manifest.take(),
+                json: self.options.json_mode,
+            });
+        }
         if let Some(seeds) = self.seeds.take() {
             let wordnet = require(self.wordnet.take(), "missing `--wordnet`")?;
             let verbnet = require(self.verbnet.take(), "missing `--verbnet`")?;
@@ -510,7 +629,10 @@ impl Raw {
 }
 
 fn parse_args(args: &[String]) -> Result<Raw, String> {
-    let mut options = Options { suggest_limit: 5, ..Options::default() };
+    let mut options = Options {
+        suggest_limit: 5,
+        ..Options::default()
+    };
     let mut text = None;
     let mut scope: Option<String> = None;
     let mut scope_texts: Vec<String> = Vec::new();
@@ -538,6 +660,12 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
     let mut out = None;
     let mut cert = None;
     let mut check_cert = None;
+    let mut substitutions: Vec<String> = Vec::new();
+    let mut spec = None;
+    let mut map = None;
+    let mut root = None;
+    let mut policy = None;
+    let mut manifest = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -837,21 +965,134 @@ fn parse_args(args: &[String]) -> Result<Raw, String> {
                 );
                 index += 2;
             }
+            "--rename" => {
+                options.rename_mode = true;
+                index += 1;
+            }
+            "--compact" => {
+                options.compact_mode = true;
+                index += 1;
+            }
+            "--emit" => {
+                options.emit_mode = true;
+                index += 1;
+            }
+            "--substitute" => {
+                substitutions.push(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--substitute` requires OLD=NEW".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--modality-check" => {
+                options.modality_mode = true;
+                index += 1;
+            }
+            "--spec" => {
+                spec = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--spec` requires a file".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--map" => {
+                map = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--map` requires a TSV file".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--root" => {
+                root = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--root` requires a directory".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--policy-check" => {
+                options.policy_mode = true;
+                index += 1;
+            }
+            "--policy" => {
+                policy = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--policy` requires a file".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
+            "--manifest" => {
+                manifest = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--manifest` requires a Cargo.toml path".to_string())?
+                        .clone(),
+                );
+                index += 2;
+            }
             value if value.starts_with('-') => {
                 return Err(format!("unknown option `{value}`"));
             }
             value => return Err(format!("unexpected argument `{value}`; see --help")),
         }
     }
-    Ok(Raw { options, text, scope, scope_texts, retract, query_atom, check_scope, gold, wordnet, verbnet, seeds, layout, source, chapter, section, pages, question, what_if, cache, support_profile, roster, states, decisions, verbs_file, scenes, out, cert, check_cert })
+    Ok(Raw {
+        options,
+        text,
+        scope,
+        scope_texts,
+        retract,
+        query_atom,
+        check_scope,
+        gold,
+        wordnet,
+        verbnet,
+        seeds,
+        layout,
+        source,
+        chapter,
+        section,
+        pages,
+        question,
+        what_if,
+        cache,
+        support_profile,
+        roster,
+        states,
+        decisions,
+        verbs_file,
+        scenes,
+        out,
+        cert,
+        check_cert,
+        substitutions,
+        spec,
+        map,
+        root,
+        policy,
+        manifest,
+    })
 }
 
 fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
-    let BranchArgs { options, text, scope, scope_texts, retract, query_atom, wordnet, cache, roster, cert } = *args;
+    let BranchArgs {
+        options,
+        text,
+        scope,
+        scope_texts,
+        retract,
+        query_atom,
+        wordnet,
+        cache,
+        roster,
+        cert,
+    } = *args;
 
     let retract = retract.ok_or_else(|| "`--branch` requires `--retract`".to_string())?;
-    let query_atom =
-        query_atom.ok_or_else(|| "`--branch` requires `--query-atom`".to_string())?;
+    let query_atom = query_atom.ok_or_else(|| "`--branch` requires `--query-atom`".to_string())?;
     let wordnet = wordnet.ok_or_else(|| "`--branch` requires `--wordnet`".to_string())?;
     if scope.is_some() || !scope_texts.is_empty() {
         if options.any_mode == options.all_mode {
@@ -887,8 +1128,7 @@ fn run_branch(args: Box<BranchArgs>) -> Result<ExitCode, String> {
     let graph = graph::build(&text, &report, &wordnet);
     let branch = branch::branch_graph(&graph, &retract, &query_atom)?;
     if let Some(path) = &cert {
-        std::fs::write(path, &branch.certificate)
-            .map_err(|error| format!("{path}: {error}"))?;
+        std::fs::write(path, &branch.certificate).map_err(|error| format!("{path}: {error}"))?;
         eprintln!(
             "branch certificate: {} bytes -> {path}",
             branch.certificate.len()
@@ -934,86 +1174,84 @@ fn load_ask_document(
     wordnet: &str,
     explain: bool,
 ) -> Result<AskDocument, String> {
-let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
-let text = std::fs::read_to_string(text).map_err(|error| format!("{text}: {error}"))?;
-let roster_hash = roster.map(fnv).unwrap_or(0);
-let cache_dir = cache
-    .map(std::path::PathBuf::from)
-    .or_else(|| {
-        std::env::var("HOME")
-            .ok()
-            .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
-    })
-    .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
-let document_hash = index::document_hash(&text);
-let roster = match roster {
-    Some(path) => Some(index::Roster::load(Path::new(&path))?),
-    None => None,
-};
-let wordnet = match states {
-    Some(path) => {
-        WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?
-            .with_states(rheo_read::states::States::load(Path::new(path))?)
+    let text = text.ok_or_else(|| "`--ask` requires `--text` or `--scope`".to_string())?;
+    let text = std::fs::read_to_string(text).map_err(|error| format!("{text}: {error}"))?;
+    let roster_hash = roster.map(fnv).unwrap_or(0);
+    let cache_dir = cache
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|home| std::path::PathBuf::from(home).join(".cache/rheo-llm/ask"))
+        })
+        .unwrap_or_else(|| std::env::temp_dir().join("rheo-llm-ask"));
+    let document_hash = index::document_hash(&text);
+    let roster = match roster {
+        Some(path) => Some(index::Roster::load(Path::new(&path))?),
+        None => None,
+    };
+    let wordnet = match states {
+        Some(path) => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?
+            .with_states(rheo_read::states::States::load(Path::new(path))?),
+        None => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?,
+    };
+    let ledger_dir = cache_dir.join(format!(
+        "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
+    ));
+    let cached = match (
+        index::IndexReport::load(&ledger_dir),
+        graph::GraphReport::load(&ledger_dir),
+    ) {
+        (Ok(index), Ok(graph))
+            if index.document_hash == document_hash && graph.document_hash == document_hash =>
+        {
+            Some((index, graph))
+        }
+        (index, graph) => {
+            let reason = match (index, graph) {
+                (Err(error), _) | (_, Err(error)) => error,
+                _ => "document hash changed".to_string(),
+            };
+            eprintln!("ledger: rebuild ({reason})");
+            None
+        }
+    };
+    let (report, graph) = if let Some(cached) = cached {
+        if explain {
+            eprintln!("ledger: cached {}", ledger_dir.display());
+        }
+        cached
+    } else {
+        let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
+        eprintln!("{}", report.summary());
+        let graph = graph::build(&text, &report, &wordnet);
+        eprintln!("{}", graph.summary());
+        report.write(&ledger_dir)?;
+        graph.write(&ledger_dir)?;
+        (report, graph)
+    };
+    if let Some(path) = cert {
+        let facts = graph
+            .admitted()
+            .map(|event| rheo_reason::reader_cert::Fact {
+                id: event.id.clone(),
+                kind: event.kind.clone(),
+                page: event.page,
+                roles: event.roles.clone(),
+                quote: event.sentence.clone(),
+            });
+        let entities = report
+            .admitted()
+            .map(|entity| (entity.id.clone(), entity.display.clone()));
+        let certificate =
+            rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
+        certificate.write(std::path::Path::new(path))?;
+        eprintln!(
+            "certificate: {} facts, {} bytes -> {path}",
+            certificate.facts.len(),
+            certificate.render().len()
+        );
     }
-    None => WordNet::load_ask(Path::new(wordnet), Some(&cache_dir))?,
-};
-let ledger_dir = cache_dir.join(format!(
-    "ledger-{document_hash:016x}-{roster_hash:016x}-v{READER_VERSION}"
-));
-let cached = match (
-    index::IndexReport::load(&ledger_dir),
-    graph::GraphReport::load(&ledger_dir),
-) {
-    (Ok(index), Ok(graph))
-        if index.document_hash == document_hash && graph.document_hash == document_hash =>
-    {
-        Some((index, graph))
-    }
-    (index, graph) => {
-        let reason = match (index, graph) {
-            (Err(error), _) | (_, Err(error)) => error,
-            _ => "document hash changed".to_string(),
-        };
-        eprintln!("ledger: rebuild ({reason})");
-        None
-    }
-};
-let (report, graph) = if let Some(cached) = cached {
-    if explain {
-        eprintln!("ledger: cached {}", ledger_dir.display());
-    }
-    cached
-} else {
-    let report = index::build_filtered(&text, roster.as_ref(), Some(&wordnet));
-    eprintln!("{}", report.summary());
-    let graph = graph::build(&text, &report, &wordnet);
-    eprintln!("{}", graph.summary());
-    report.write(&ledger_dir)?;
-    graph.write(&ledger_dir)?;
-    (report, graph)
-};
-if let Some(path) = cert {
-    let facts = graph
-        .admitted()
-        .map(|event| rheo_reason::reader_cert::Fact {
-            id: event.id.clone(),
-            kind: event.kind.clone(),
-            page: event.page,
-            roles: event.roles.clone(),
-            quote: event.sentence.clone(),
-        });
-    let entities = report
-        .admitted()
-        .map(|entity| (entity.id.clone(), entity.display.clone()));
-    let certificate =
-        rheo_reason::reader_cert::Certificate::new(&text, "discovery", entities, facts);
-    certificate.write(std::path::Path::new(path))?;
-    eprintln!(
-        "certificate: {} facts, {} bytes -> {path}",
-        certificate.facts.len(),
-        certificate.render().len()
-    );
-}
     Ok(AskDocument {
         report,
         graph,
@@ -1027,7 +1265,23 @@ if let Some(path) = cert {
 }
 
 fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
-    let AskArgs { options, text, scope, scope_texts, wordnet, chapter, section, pages, question, what_if, cache, support_profile, roster, states, cert } = *args;
+    let AskArgs {
+        options,
+        text,
+        scope,
+        scope_texts,
+        wordnet,
+        chapter,
+        section,
+        pages,
+        question,
+        what_if,
+        cache,
+        support_profile,
+        roster,
+        states,
+        cert,
+    } = *args;
 
     let question = match question {
         Some(question) => question,
@@ -1060,7 +1314,24 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
             options.why,
         );
     }
-    let AskDocument { report, graph, wordnet, roster, text, document_hash, roster_hash, ledger_dir } = load_ask_document(text.as_deref(), roster.as_deref(), cache.as_deref(), states.as_deref(), cert.as_deref(), &wordnet, options.explain_mode)?;
+    let AskDocument {
+        report,
+        graph,
+        wordnet,
+        roster,
+        text,
+        document_hash,
+        roster_hash,
+        ledger_dir,
+    } = load_ask_document(
+        text.as_deref(),
+        roster.as_deref(),
+        cache.as_deref(),
+        states.as_deref(),
+        cert.as_deref(),
+        &wordnet,
+        options.explain_mode,
+    )?;
     if options.overview_mode {
         print!("{}", query::overview(&report, &graph));
         return Ok(ExitCode::SUCCESS);
@@ -1104,14 +1375,8 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
     };
     if let Some(assumption) = &what_if {
         if assumption == "auto" {
-            match query::what_if_prompt(
-                &question,
-                &report,
-                &graph,
-                &wordnet,
-                scope.clone(),
-                &text,
-            ) {
+            match query::what_if_prompt(&question, &report, &graph, &wordnet, scope.clone(), &text)
+            {
                 Ok(Some(report)) => {
                     print_what_if(&report, options.json_mode, document_hash);
                     return Ok(if report.after.status == "answer" {
@@ -1194,7 +1459,8 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
         registry: &registry,
         roster: roster.as_ref(),
     };
-    let mut reply = match query::reply_with_plugins(&question, &context, scope.clone(), Some(&text)) {
+    let mut reply = match query::reply_with_plugins(&question, &context, scope.clone(), Some(&text))
+    {
         Ok(reply) => reply,
         Err(message) => query::Reply::refused(&question, message).hint(query::hints(&graph)),
     };
@@ -1363,7 +1629,12 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
     Ok(ExitCode::from(reply.outcome().exit_code()))
 }
 
-fn run_reader(text: String, gold: String, wordnet: String, verbnet: String) -> Result<ExitCode, String> {
+fn run_reader(
+    text: String,
+    gold: String,
+    wordnet: String,
+    verbnet: String,
+) -> Result<ExitCode, String> {
     let gold = load_gold(Path::new(&gold))?;
     let wordnet = WordNet::load(Path::new(&wordnet))?;
     let verbnet = VerbNet::load(Path::new(&verbnet))?;
@@ -1418,6 +1689,156 @@ fn run_reader(text: String, gold: String, wordnet: String, verbnet: String) -> R
     }
 }
 
+fn resolve_default_wordnet(explicit: Option<String>) -> Result<PathBuf, String> {
+    if let Some(path) = explicit {
+        return Ok(PathBuf::from(path));
+    }
+    if let Ok(lex) = std::env::var("RHEO_LEXICONS") {
+        let candidate = PathBuf::from(lex).join("wordnet-3.1/dict");
+        if candidate.is_dir() {
+            return Ok(candidate);
+        }
+    }
+    let cwd = PathBuf::from("training/lexicons/wordnet-3.1/dict");
+    if cwd.is_dir() {
+        return Ok(cwd);
+    }
+    Err("missing `--wordnet` (and `training/lexicons/wordnet-3.1/dict` not found)".to_string())
+}
+
+fn run_prose_rename(
+    text_path: String,
+    substitutions: Vec<String>,
+    wordnet: Option<String>,
+    roster: Option<String>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let mut pairs = Vec::with_capacity(substitutions.len());
+    for spec in &substitutions {
+        let Some((old, new)) = spec.split_once('=') else {
+            return Err(format!("refused: `{spec}` is not OLD=NEW"));
+        };
+        pairs.push((old.to_string(), new.to_string()));
+    }
+    let text =
+        std::fs::read_to_string(&text_path).map_err(|error| format!("{text_path}: {error}"))?;
+    let wordnet_dir = resolve_default_wordnet(wordnet)?;
+    let wordnet =
+        WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))?;
+    let roster = match roster {
+        Some(path) => Some(index::Roster::load(Path::new(&path))?),
+        None => None,
+    };
+    let report = ops::prose_rename(&text, &pairs, &wordnet, roster.as_ref())?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report.to_json(&text_path)).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", report.format_text(&text_path));
+    }
+    Ok(if report.sound {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+fn run_compact(
+    text_path: String,
+    chapter: Option<usize>,
+    pages: Option<(usize, usize)>,
+    wordnet: Option<String>,
+    roster: Option<String>,
+    emit: bool,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let text =
+        std::fs::read_to_string(&text_path).map_err(|error| format!("{text_path}: {error}"))?;
+    let wordnet_dir = resolve_default_wordnet(wordnet)?;
+    let wordnet =
+        WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))?;
+    let roster = match roster {
+        Some(path) => Some(index::Roster::load(Path::new(&path))?),
+        None => None,
+    };
+    let report = ops::compact_prose(
+        &text,
+        &wordnet,
+        roster.as_ref(),
+        ops::CompactOptions {
+            chapter,
+            pages,
+            emit,
+        },
+    )?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report.to_json(&text_path)).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", report.format_text(&text_path));
+    }
+    Ok(if report.invariance.sound {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+fn run_modality_check(
+    spec: Option<String>,
+    map: Option<String>,
+    root: Option<String>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let spec_path = PathBuf::from(spec.unwrap_or_else(|| "docs/whitepaper.md".to_string()));
+    let root_path = PathBuf::from(root.unwrap_or_else(|| ".".to_string()));
+    let mapping = match map {
+        Some(path) => ops::load_modality_map(Path::new(&path))?,
+        None => ops::default_modality_map(),
+    };
+    let report = ops::check_modality(&spec_path, &mapping, &root_path)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report.to_json()).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", report.format_text());
+    }
+    Ok(if report.violations.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+fn run_policy_check(
+    policy: Option<String>,
+    manifest: Option<String>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let policy_path = PathBuf::from(policy.unwrap_or_else(|| "AGENTS.md".to_string()));
+    let manifest_path = PathBuf::from(manifest.unwrap_or_else(|| "Cargo.toml".to_string()));
+    let report = ops::check_policy(&policy_path, &manifest_path)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report.to_json()).map_err(|e| e.to_string())?
+        );
+    } else {
+        print!("{}", report.format_text());
+    }
+    Ok(if report.violations.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
@@ -1425,10 +1846,14 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     match parse_args(&args)?.into_command()? {
-        Command::Region { layout, question, source } => {
-
+        Command::Region {
+            layout,
+            question,
+            source,
+        } => {
             let path = layout;
-            let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+            let text =
+                std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
             let source = source.unwrap_or_else(|| path.clone());
             if let Some(view) = rheo_read::layout::region_view(&text, &question, &source) {
                 println!("{view}");
@@ -1436,11 +1861,15 @@ fn run() -> Result<ExitCode, String> {
             }
             println!("unknown: no region named in the question");
             Ok(ExitCode::from(1))
-            }
-        Command::Term { layout, question, source } => {
-
+        }
+        Command::Term {
+            layout,
+            question,
+            source,
+        } => {
             let path = layout;
-            let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+            let text =
+                std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
             let source = source.unwrap_or_else(|| path.clone());
             if let Some(view) = rheo_read::layout::term_view(&text, &question, &source) {
                 println!("{view}");
@@ -1448,14 +1877,21 @@ fn run() -> Result<ExitCode, String> {
             }
             println!("unknown: no occurrence in the layout");
             Ok(ExitCode::from(1))
-            }
-        Command::CheckCert { cert, text, wordnet, roster } => {
-
-            check_certificate(cert, text, wordnet, roster)
-            }
-        Command::Index { text, out, roster, wordnet } => {
-
-            let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        }
+        Command::CheckCert {
+            cert,
+            text,
+            wordnet,
+            roster,
+        } => check_certificate(cert, text, wordnet, roster),
+        Command::Index {
+            text,
+            out,
+            roster,
+            wordnet,
+        } => {
+            let text =
+                std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
             let roster = match roster {
                 Some(path) => Some(index::Roster::load(Path::new(&path))?),
                 None => None,
@@ -1468,10 +1904,15 @@ fn run() -> Result<ExitCode, String> {
             report.write(Path::new(&out))?;
             println!("{} out={out}", report.summary());
             Ok(ExitCode::SUCCESS)
-            }
-        Command::Graph { text, out, wordnet, roster } => {
-
-            let text = std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
+        }
+        Command::Graph {
+            text,
+            out,
+            wordnet,
+            roster,
+        } => {
+            let text =
+                std::fs::read_to_string(&text).map_err(|error| format!("{text}: {error}"))?;
             let roster = match roster {
                 Some(path) => Some(index::Roster::load(Path::new(&path))?),
                 None => None,
@@ -1484,26 +1925,63 @@ fn run() -> Result<ExitCode, String> {
             println!("{} out={out}", report.summary());
             println!("{}", graph.summary());
             Ok(ExitCode::SUCCESS)
-            }
-        Command::CheckScope { cert, scope, json } => {
-
-            check_scope_cert(cert, scope, json)
-            }
-        Command::Review { text, roster, out, wordnet, verbs_file, decisions, scenes } => {
-
-            write_review(text, roster, out, wordnet, verbs_file, decisions, scenes)
-            }
-        Command::Patterns { text, verbs_file, out } => {
-
-            write_patterns(text, verbs_file, out)
-            }
-        Command::Seeds { seeds, out, wordnet, verbnet } => {
-
-            write_cues(seeds, out, wordnet, verbnet)
-            }
+        }
+        Command::CheckScope { cert, scope, json } => check_scope_cert(cert, scope, json),
+        Command::Review {
+            text,
+            roster,
+            out,
+            wordnet,
+            verbs_file,
+            decisions,
+            scenes,
+        } => write_review(text, roster, out, wordnet, verbs_file, decisions, scenes),
+        Command::Patterns {
+            text,
+            verbs_file,
+            out,
+        } => write_patterns(text, verbs_file, out),
+        Command::Rename {
+            text,
+            substitutions,
+            wordnet,
+            roster,
+            json,
+        } => run_prose_rename(text, substitutions, wordnet, roster, json),
+        Command::Compact {
+            text,
+            chapter,
+            pages,
+            wordnet,
+            roster,
+            emit,
+            json,
+        } => run_compact(text, chapter, pages, wordnet, roster, emit, json),
+        Command::ModalityCheck {
+            spec,
+            map,
+            root,
+            json,
+        } => run_modality_check(spec, map, root, json),
+        Command::PolicyCheck {
+            policy,
+            manifest,
+            json,
+        } => run_policy_check(policy, manifest, json),
+        Command::Seeds {
+            seeds,
+            out,
+            wordnet,
+            verbnet,
+        } => write_cues(seeds, out, wordnet, verbnet),
         Command::Branch(args) => run_branch(args),
         Command::Ask(args) => run_ask(args),
-        Command::Reader { text, gold, wordnet, verbnet } => run_reader(text, gold, wordnet, verbnet),
+        Command::Reader {
+            text,
+            gold,
+            wordnet,
+            verbnet,
+        } => run_reader(text, gold, wordnet, verbnet),
     }
 }
 
@@ -2010,6 +2488,8 @@ fn print_help() {
          or:    rheo-read --review --text <file.txt> --roster <characters.tsv> \
          --wordnet <dir> --out <dir> [--decisions <tsv>] [--verbs <file>] \
          [--scenes <scenes.tsv>]\n\
+         or:    rheo-read --compact --text <file.txt> [--chapter N] [--pages A-B] \
+         [--emit] [--json] [--wordnet <dir>] [--roster <characters.tsv>]\n\
          prints candidate recall or writes cues, patterns, and review ledgers"
     );
 }
