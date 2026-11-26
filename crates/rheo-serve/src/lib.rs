@@ -699,19 +699,50 @@ impl Server {
             .and_then(Value::as_str)
             .unwrap_or("rheo-llm")
             .to_string();
-        let Some(messages) = body.get("messages").and_then(Value::as_array) else {
+        let Some(raw_messages) = body.get("messages").and_then(Value::as_array) else {
             return json_error(400, "`messages` must be an array");
         };
-        let (messages, soft, assertions, fact_only) = apply_soft_facts(messages);
+        if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
+            for (i, msg) in raw_messages.iter().enumerate() {
+                let role = msg.get("role").and_then(Value::as_str).unwrap_or("?");
+                let shape = match msg.get("content") {
+                    Some(Value::String(s)) => {
+                        let head: String = s.chars().take(120).collect();
+                        format!("str(len={}, head={head:?})", s.len())
+                    }
+                    Some(Value::Array(arr)) => {
+                        let parts: Vec<String> = arr
+                            .iter()
+                            .map(|p| {
+                                let t = p.get("type").and_then(Value::as_str).unwrap_or("?");
+                                let txt = p
+                                    .get("text")
+                                    .and_then(Value::as_str)
+                                    .map(|s| {
+                                        let h: String = s.chars().take(80).collect();
+                                        format!("len={}, head={h:?}", s.len())
+                                    })
+                                    .unwrap_or_else(|| "no-text".to_string());
+                                format!("{t}({txt})")
+                            })
+                            .collect();
+                        format!("arr[{}]", parts.join(", "))
+                    }
+                    other => format!("{other:?}"),
+                };
+                eprintln!("chat msg[{i}] role={role} {shape}");
+            }
+        }
+        let documents = match self.documents(raw_messages) {
+            Ok(documents) => documents,
+            Err(error) => return json_error(400, &error),
+        };
+        let (messages, soft, assertions, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
         let tools = declared_tools(body.get("tools"));
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!("chat tools: {tools:?}");
         }
-        let documents = match self.documents(messages) {
-            Ok(documents) => documents,
-            Err(error) => return json_error(400, &error),
-        };
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             eprintln!(
                 "chat documents: {:?}",
@@ -983,6 +1014,11 @@ impl Server {
                 Ok(answer) => Intent::Observed(answer),
                 Err(error) => Intent::Final(format!("unknown: {error}")),
             });
+        }
+        if rheo_simplify::classify_intent(&user) == rheo_simplify::AskIntent::Compact {
+            return Ok(Intent::Refuse(
+                "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
+            ));
         }
         if let Some(reader) = self.reader.as_deref() {
             return Ok(match self.reader_answer(reader, &user, documents) {
@@ -1298,14 +1334,14 @@ impl Server {
             Value::String(text) => self.collect_text(text, out),
             Value::Array(parts) => {
                 for part in parts {
-                    if let Some(kind) = part.get("type").and_then(Value::as_str) {
-                        if kind == "text" {
-                            if let Some(text) = part.get("text").and_then(Value::as_str) {
-                                self.collect_text(text, out)?;
-                            }
-                        } else if kind == "file" || kind == "input_file" {
-                            self.collect_file_part(part, out)?;
-                        }
+                    let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+                    if kind == "file" || kind == "input_file" {
+                        self.collect_file_part(part, out)?;
+                    } else if let Some(text) = part.get("text").and_then(|v| {
+                        v.as_str()
+                            .or_else(|| v.get("value").and_then(Value::as_str))
+                    }) {
+                        self.collect_text(text, out)?;
                     }
                 }
                 Ok(())
@@ -1344,8 +1380,10 @@ impl Server {
     }
 
     fn collect_text(&self, text: &str, out: &mut Vec<Document>) -> Result<(), String> {
+        let (prompt_head, attached) = split_attached_documents(text);
+        out.extend(attached);
         let mut candidates = Vec::new();
-        for token in text.split_whitespace() {
+        for token in prompt_head.split_whitespace() {
             let token = token.trim_matches(|ch: char| {
                 matches!(
                     ch,
@@ -1361,7 +1399,7 @@ impl Server {
             }
         }
         for quote in ['"', '\''] {
-            let mut parts = text.split(quote);
+            let mut parts = prompt_head.split(quote);
             let _ = parts.next();
             for (index, part) in parts.enumerate() {
                 if index % 2 == 0 && is_document_name(part) {
@@ -2197,7 +2235,8 @@ fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, Vec<SoftA
         let Some(content) = message.get("content").and_then(Value::as_str) else {
             continue;
         };
-        let (remaining, found, asserted) = extract_soft_all(content);
+        let (prompt_head, _) = split_attached_documents(content);
+        let (remaining, found, asserted) = extract_soft_all(&prompt_head);
         facts.extend(found);
         assertions.extend(asserted);
         if Some(index) == last_user {
@@ -2239,17 +2278,115 @@ fn system_program(messages: &[Value]) -> Option<String> {
         .filter(|text| text.contains("pred ") || text.contains("fact ") || text.contains("rule "))
 }
 
+fn split_attached_documents(text: &str) -> (String, Vec<Document>) {
+    let Some(marker) = text.find("Attached document(s):") else {
+        return (text.to_string(), Vec::new());
+    };
+    let before = text[..marker].trim_end();
+    let after_marker = &text[marker + "Attached document(s):".len()..];
+    let after_marker = after_marker.trim_start_matches(['\r', '\n', ' ', '\t']);
+    let (body, after) = if let Some(rest) = after_marker.strip_prefix("```") {
+        let content_start = rest.find('\n').map(|i| i + 1).unwrap_or(rest.len());
+        let fenced = &rest[content_start..];
+        let mut in_inner_fence = false;
+        let mut close_byte = None;
+        let mut after_start = fenced.len();
+        let mut offset = 0usize;
+        for line in fenced.split_inclusive('\n') {
+            let trimmed = line.trim();
+            if let Some(tag) = trimmed.strip_prefix("```") {
+                if !in_inner_fence && tag.trim().is_empty() {
+                    close_byte = Some(offset);
+                    after_start = offset + line.len();
+                    break;
+                } else if !in_inner_fence {
+                    in_inner_fence = true;
+                } else if tag.trim().is_empty() {
+                    in_inner_fence = false;
+                }
+            }
+            offset += line.len();
+        }
+        let body = match close_byte {
+            Some(end) => fenced[..end].trim_end_matches(['\r', '\n']),
+            None => fenced.trim_end(),
+        };
+        let after = fenced[after_start..].trim();
+        (body, after)
+    } else {
+        (after_marker, "")
+    };
+
+    let remaining = match (before.is_empty(), after.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => before.to_string(),
+        (true, false) => after.to_string(),
+        (false, false) => format!("{before}\n{after}"),
+    };
+
+    let mut docs = Vec::new();
+    let mut current_name: Option<String> = None;
+    let mut current_lines: Vec<&str> = Vec::new();
+    let flush = |name: Option<String>, lines: &mut Vec<&str>, out: &mut Vec<Document>| {
+        if let Some(name) = name {
+            let text = lines.join("\n");
+            let mime = if name.to_ascii_lowercase().ends_with(".md") {
+                "text/markdown"
+            } else {
+                "text/plain"
+            };
+            out.push(Document {
+                uri: format!("upload://{name}"),
+                name,
+                text,
+                mime,
+            });
+            lines.clear();
+        }
+    };
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("# \"")
+            && let Some(name) = rest.strip_suffix('"')
+            && !name.is_empty()
+        {
+            flush(current_name.take(), &mut current_lines, &mut docs);
+            current_name = Some(name.to_string());
+            continue;
+        }
+        if current_name.is_some() {
+            current_lines.push(line);
+        }
+    }
+    flush(current_name, &mut current_lines, &mut docs);
+    if docs.is_empty() && !body.trim().is_empty() {
+        docs.push(Document {
+            uri: "upload://attached.md".to_string(),
+            name: "attached.md".to_string(),
+            text: body.to_string(),
+            mime: "text/markdown",
+        });
+    }
+    (remaining, docs)
+}
+
 fn content_text(message: &Value) -> Option<String> {
     let content = message.get("content")?;
     if let Some(text) = content.as_str() {
-        return Some(text.to_string());
+        return Some(split_attached_documents(text).0);
     }
     content.as_array().map(|parts| {
-        parts
+        let joined = parts
             .iter()
-            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .filter_map(|part| {
+                part.get("text").and_then(|v| {
+                    v.as_str()
+                        .or_else(|| v.get("value").and_then(Value::as_str))
+                })
+            })
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        split_attached_documents(&joined).0
     })
 }
 
@@ -2753,7 +2890,14 @@ impl Server {
                 effective_tokens.push("--chapter".to_string());
                 effective_tokens.push(ch);
             }
-            return Some(self.compact_prose_for_chat(&path, is_workspace_file, &effective_tokens));
+            let mut result =
+                self.compact_prose_for_chat(&path, is_workspace_file, &effective_tokens);
+            if let Ok(ref mut outcome) = result
+                && !rheo_simplify::wants_page_numbers(prompt)
+            {
+                outcome.text = rheo_simplify::strip_page_markers(&outcome.text);
+            }
+            return Some(result);
         }
         None
     }
@@ -3068,6 +3212,22 @@ mod tests {
             .expect("summary content");
         assert!(sum_text.contains("--- condensed .rhl ---"), "{sum_text}");
         assert!(sum_text.contains("rule @src(\"r1\")"), "{sum_text}");
+
+        // 4. LibreChat inline `Attached document(s):` block before OR after the prompt
+        //    is extracted as a Document and stripped from the user prompt.
+        let inline_after = "Summarize chapter 1\n\nAttached document(s):\n```md\n# \"book.md\"\nChapter 1\nAlice went to Rome.\nChapter 2\nBob went to Paris.\n```";
+        let (head, docs) = split_attached_documents(inline_after);
+        assert_eq!(head, "Summarize chapter 1");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].name, "book.md");
+        assert!(docs[0].text.contains("Alice went to Rome."));
+        assert!(docs[0].text.contains("Chapter 2"));
+
+        let inline_before = "Attached document(s):\n```md\n# \"book.md\"\nChapter 1\nAlice went to Rome.\n```\n\nSummarize chapter 1";
+        let (head2, docs2) = split_attached_documents(inline_before);
+        assert_eq!(head2, "Summarize chapter 1");
+        assert_eq!(docs2.len(), 1);
+        assert_eq!(docs2[0].name, "book.md");
 
         let _ = fs::remove_dir_all(&dir);
     }

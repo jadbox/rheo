@@ -282,7 +282,12 @@ pub fn execute(
                 };
                 emit_routed_json(&json_out, status, "prose_document", req.intent, extra)?;
             } else {
-                print!("{text_out}");
+                let display_text = if crate::intent::wants_page_numbers(req.prompt) {
+                    text_out
+                } else {
+                    crate::intent::strip_page_markers(&text_out)
+                };
+                print!("{display_text}");
                 if sound && !compacted_text.is_empty() {
                     let (saved_path, _) =
                         offer_or_save_condensed(&orig_path, compacted_text, req.rest, false)?;

@@ -60,6 +60,7 @@ pub fn classify_intent(prompt: &str) -> AskIntent {
             "summarise",
             "summarised",
             "summary",
+            "overview",
         ]
         .iter()
         .any(|kw| lower.contains(kw))
@@ -260,6 +261,42 @@ pub fn extract_chapter_cue(prompt: &str) -> Option<String> {
     None
 }
 
+/// Return true when the prompt explicitly asks to keep page markers in the display output.
+pub fn wants_page_numbers(prompt: &str) -> bool {
+    let lower = prompt.to_ascii_lowercase();
+    lower.contains("overview with page numbers") || lower.contains("overview by page")
+}
+
+/// Remove `=== page N ===` marker lines from display output.
+pub fn strip_page_markers(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut just_stripped = false;
+    for line in text.lines() {
+        let t = line.trim();
+        let is_marker = t
+            .strip_prefix("=== page ")
+            .and_then(|r| r.strip_suffix(" ==="))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if is_marker {
+            just_stripped = true;
+            continue;
+        }
+        if just_stripped
+            && t.is_empty()
+            && out.last().is_some_and(|prev: &&str| prev.trim().is_empty())
+        {
+            continue;
+        }
+        just_stripped = false;
+        out.push(line);
+    }
+    let mut result = out.join("\n");
+    if text.ends_with('\n') && !result.is_empty() {
+        result.push('\n');
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +350,26 @@ mod tests {
         assert_eq!(extract_chapter_cue("simplify pages 10-20"), None);
         assert_eq!(extract_chapter_cue("give me top 5 takeaways"), None);
         assert_eq!(extract_chapter_cue("simplify chapter 0"), None);
+    }
+
+    #[test]
+    fn strip_page_markers_respects_overview_with_page_numbers_phrases() {
+        assert!(!wants_page_numbers("Summarize chapter 1"));
+        assert!(wants_page_numbers("Give me an overview with page numbers"));
+        assert!(wants_page_numbers("Overview by page for chapter 15"));
+        assert_eq!(
+            classify_intent("Give me an overview with page numbers"),
+            AskIntent::Compact
+        );
+        assert_eq!(
+            classify_intent("Overview by page for chapter 15"),
+            AskIntent::Compact
+        );
+        let sample =
+            "--- compacted ---\n=== page 15 ===\nChapter 1\n\n=== page 16 ===\nMore text.\n";
+        assert_eq!(
+            strip_page_markers(sample),
+            "--- compacted ---\nChapter 1\n\nMore text.\n"
+        );
     }
 }
