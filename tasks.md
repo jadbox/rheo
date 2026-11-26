@@ -624,10 +624,17 @@ Gate: **963 tests / 157 binaries**.
       `unsafe fn`; `# Panics` needs a panic site (a macro call, `unwrap`/
       `expect`, or an index). A body with no site but a callee refuses instead
       of claiming a violation.
-- [x] **Held-out corpus:** the repository and toolchain Rust source, split by a
-      stable hash. **335 contract pairs: 202 satisfied, 0 violated, 133 refused
-      (callee panic) → precision 1.0, recall 0.603, refusal 0.397.** Held-out:
-      **170 pairs, 107 satisfied, 0 violated, 63 refused.**
+- [x] **Same-file call graph:** `FileFacts` parses every function in the file,
+      resolves `self.`/`Self::` and free calls, and treats a method through a
+      field or a type-qualified path as unresolved. A documented panic reached
+      through a same-file callee is satisfied; an unresolved callee refuses; a
+      declaration-only function refuses. **335 pairs: 213 satisfied, 1
+      violated, 121 refused → precision 0.995, recall 0.636, refusal 0.361**
+      (from 0.603 / 0.397 without the graph). Held-out: **170 pairs, 113
+      satisfied, 0 violated, 57 refused.**
+- [x] **Remaining gap:** the one violation is `sort` calling `stable_sort`
+      through a cross-file path; the next rung is a cross-file graph and
+      `#[should_panic]` witnesses.
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

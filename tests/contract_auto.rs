@@ -6,7 +6,7 @@
 //! hash of the function name.
 
 use rheo_reason::canonical::fnv1a64;
-use rheo_reason::contract::{Verdict, check, contract_from_doc};
+use rheo_reason::contract::{Verdict, check_in_file, contract_from_doc};
 use std::path::{Path, PathBuf};
 
 fn files() -> Vec<PathBuf> {
@@ -144,7 +144,7 @@ fn documented_contracts_are_checked_on_a_real_corpus() {
         if is_heldout {
             heldout += 1;
         }
-        match check(&pair.doc, &pair.source, &pair.name, &pair.span) {
+        match check_in_file(&pair.doc, &pair.source, &pair.name, &pair.span) {
             Verdict::Satisfied => {
                 satisfied += 1;
                 if is_heldout {

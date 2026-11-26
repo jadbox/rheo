@@ -1226,9 +1226,9 @@ The next rung beyond function shape is the documented contract. Two laws:
 
 ```text
 $ cargo test -p rheo-reason --test contract_auto -- --nocapture
-contract-auto: pairs=335 heldout=170 satisfied=202 heldout_satisfied=107
-  violated=0 heldout_violated=0 refused=133 heldout_refused=63
-  precision=1.0000 recall=0.6030 refusal_rate=0.3970
+contract-auto: pairs=335 heldout=170 satisfied=213 heldout_satisfied=113
+  violated=1 heldout_violated=0 refused=121 heldout_refused=57
+  precision=0.9953 recall=0.6358 refusal_rate=0.3612
 ```
 
 The corpus is the repository and the toolchain's Rust source; the held-out half
@@ -1249,3 +1249,10 @@ Gaps the real docs exposed, in order:
 Violations fell 6 → 0. Recall is 0.60 because a panic in a callee refuses
 rather than guessing; that is the sound direction, and a call-graph pass is the
 next rung.
+
+The same-file graph raised recall 0.603 → 0.636 and cut refusals 133 → 121 at
+precision 0.995. Resolution is receiver-aware: `self.`/`Self::` and free calls
+resolve; a method through a field (`self.data.reserve`) or a type-qualified
+path may leave the file and refuses. Declaration-only functions refuse. The
+one residual violation is `sort` calling `stable_sort` through a cross-file
+path, which is the next rung.

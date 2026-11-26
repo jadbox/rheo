@@ -10,6 +10,8 @@
 //! The body scan is lexical: comments, strings, raw strings, and char literals
 //! are skipped; a body that cannot be delimited refuses.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Contract {
     pub panics: bool,
@@ -91,19 +93,7 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     let unsafe_fn = header.contains("unsafe fn");
     let close = matching_brace(source, open)?;
     let body = &source[open + 1..close];
-    let panic_site = [
-        "panic!",
-        "assert!",
-        "assert_eq!",
-        "assert_ne!",
-        "unreachable!",
-        "unwrap(",
-        "expect(",
-        "debug_assert!",
-    ]
-    .iter()
-    .any(|marker| body.contains(marker))
-        || index_site(body);
+    let panic_site = panic_site(body);
     let calls = call_count(body);
     Some((
         BodyFacts {
@@ -308,6 +298,274 @@ fn call_count(body: &str) -> usize {
     count
 }
 
+/// One parsed function in a file.
+#[derive(Debug, Clone)]
+struct FnFacts {
+    unsafe_fn: bool,
+    panic_site: bool,
+    calls: Vec<String>,
+    /// Calls through a receiver this file cannot resolve (a field, a
+    /// type-qualified path). They may panic in another file.
+    unresolved: usize,
+    line: usize,
+}
+
+/// Every function in one file, with a same-file call graph. A documented panic
+/// in a callee is resolved here instead of refused.
+#[derive(Debug, Clone, Default)]
+pub struct FileFacts {
+    functions: BTreeMap<String, FnFacts>,
+    ambiguous: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    Direct(usize),
+    Via(Vec<String>),
+    No(usize),
+    Unknown(usize),
+}
+
+impl FileFacts {
+    pub fn parse(source: &str) -> Self {
+        let mut facts = FileFacts::default();
+        let lines: Vec<&str> = source.lines().collect();
+        let mut offsets = vec![0usize];
+        for (index, ch) in source.char_indices() {
+            if ch == '\n' {
+                offsets.push(index + 1);
+            }
+        }
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            let Some(at) = trimmed.find("fn ") else {
+                continue;
+            };
+            let after = &trimmed[at + 3..];
+            let name: String = after
+                .chars()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                .collect();
+            if name.is_empty() || after.starts_with('(') {
+                continue;
+            }
+            let line_start = offsets[index];
+            let Some(signature_end) = source[line_start..]
+                .find('{')
+                .map(|offset| line_start + offset)
+            else {
+                continue;
+            };
+            if source[line_start..signature_end].contains(';') {
+                continue;
+            }
+            let header = &source[line_start..signature_end];
+            let Some(close) = matching_brace(source, signature_end) else {
+                continue;
+            };
+            let body = &source[signature_end + 1..close];
+            let entry = FnFacts {
+                unsafe_fn: header.contains("unsafe fn"),
+                panic_site: panic_site(body),
+                calls: call_names(body).0,
+                unresolved: call_names(body).1,
+                line: index + 1,
+            };
+            if facts.functions.insert(name.clone(), entry).is_some() {
+                facts.ambiguous.insert(name);
+            }
+        }
+        facts
+    }
+
+    pub fn panics(&self, name: &str) -> Reach {
+        let mut visiting = BTreeSet::new();
+        self.visit(name, &mut visiting)
+    }
+
+    fn visit(&self, name: &str, visiting: &mut BTreeSet<String>) -> Reach {
+        if self.ambiguous.contains(name) {
+            return Reach::Unknown(0);
+        }
+        let Some(facts) = self.functions.get(name) else {
+            return Reach::Unknown(0);
+        };
+        if facts.panic_site {
+            return Reach::Direct(facts.line);
+        }
+        if !visiting.insert(name.to_string()) {
+            return Reach::No(facts.line);
+        }
+        let mut via = Vec::new();
+        let mut unknown = facts.unresolved > 0;
+        for call in &facts.calls {
+            if !self.functions.contains_key(call) {
+                unknown = true;
+                continue;
+            }
+            match self.visit(call, visiting) {
+                Reach::Direct(_) | Reach::Via(_) => {
+                    via.push(call.clone());
+                    break;
+                }
+                Reach::Unknown(_) => unknown = true,
+                Reach::No(_) => {}
+            }
+        }
+        visiting.remove(name);
+        if !via.is_empty() {
+            Reach::Via(via)
+        } else if unknown {
+            Reach::Unknown(facts.line)
+        } else {
+            Reach::No(facts.line)
+        }
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
+    }
+
+    pub fn unsafe_fn(&self, name: &str) -> bool {
+        self.functions
+            .get(name)
+            .is_some_and(|facts| facts.unsafe_fn)
+    }
+
+    pub fn line(&self, name: &str) -> usize {
+        self.functions
+            .get(name)
+            .map(|facts| facts.line)
+            .unwrap_or(0)
+    }
+}
+
+/// Check a documented contract against the same-file call graph.
+pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
+    let contract = contract_from_doc(doc);
+    if !contract.panics && !contract.safety {
+        return Verdict::Refused("no # Panics or # Safety section".to_string());
+    }
+    let facts = FileFacts::parse(source);
+    if !facts.contains(name) {
+        return Verdict::Refused("no parsed function body (declaration only)".to_string());
+    }
+    if contract.safety && !facts.unsafe_fn(name) {
+        return Verdict::Violated {
+            law: "safety",
+            doc_span: doc_span.to_string(),
+            source_span: format!("line {}: fn {name} is safe", facts.line(name)),
+        };
+    }
+    if contract.panics {
+        return match facts.panics(name) {
+            Reach::Direct(_) => Verdict::Satisfied,
+            Reach::Via(_) => Verdict::Satisfied,
+            Reach::No(line) => Verdict::Violated {
+                law: "panics",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {line}: no panic site in the body or same-file callees"),
+            },
+            Reach::Unknown(line) => Verdict::Refused(format!(
+                "line {line}: the panic may be in a cross-file callee"
+            )),
+        };
+    }
+    Verdict::Satisfied
+}
+
+fn panic_site(body: &str) -> bool {
+    [
+        "panic!",
+        "assert!",
+        "assert_eq!",
+        "assert_ne!",
+        "unreachable!",
+        "unwrap(",
+        "expect(",
+        "debug_assert!",
+    ]
+    .iter()
+    .any(|marker| body.contains(marker))
+        || index_site(body)
+}
+
+fn call_names(body: &str) -> (Vec<String>, usize) {
+    let bytes = body.as_bytes();
+    let mut out = Vec::new();
+    let mut unresolved = 0usize;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte.is_ascii_alphabetic() || byte == b'_' {
+            let start = index;
+            while index < bytes.len()
+                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+            {
+                index += 1;
+            }
+            let word = &body[start..index];
+            if bytes.get(index) != Some(&b'(')
+                || matches!(
+                    word,
+                    "if" | "for"
+                        | "while"
+                        | "match"
+                        | "return"
+                        | "fn"
+                        | "in"
+                        | "as"
+                        | "loop"
+                        | "move"
+                        | "Some"
+                        | "Ok"
+                        | "Err"
+                )
+            {
+                continue;
+            }
+            // A method call through a field or a type-qualified path may leave
+            // this file. Only `self.`/`Self::` and free calls are resolvable
+            // here.
+            let mut before = start;
+            while before > 0 && bytes[before - 1].is_ascii_whitespace() {
+                before -= 1;
+            }
+            if before > 0 && bytes[before - 1] == b'.' {
+                let mut receiver_end = before - 1;
+                while receiver_end > 0 && bytes[receiver_end - 1].is_ascii_whitespace() {
+                    receiver_end -= 1;
+                }
+                let receiver_start = body[..receiver_end]
+                    .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
+                    .map(|at| at + 1)
+                    .unwrap_or(0);
+                let receiver = &body[receiver_start..receiver_end];
+                if receiver != "self" && receiver != "Self" {
+                    unresolved += 1;
+                    continue;
+                }
+            } else if before >= 2 && bytes[before - 1] == b':' && bytes[before - 2] == b':' {
+                let type_end = before - 2;
+                let type_start = body[..type_end]
+                    .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
+                    .map(|at| at + 1)
+                    .unwrap_or(0);
+                if &body[type_start..type_end] != "Self" {
+                    unresolved += 1;
+                    continue;
+                }
+            }
+            out.push(word.to_string());
+            continue;
+        }
+        index += 1;
+    }
+    out.sort();
+    out.dedup();
+    (out, unresolved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +606,23 @@ mod tests {
         let source = "pub fn at(&self, i: usize) -> u8 {\n    self.bytes[i]\n}\n";
         let (facts, _line) = body_facts(source, "at").expect("body");
         assert!(facts.panic_site, "{facts:?}");
+    }
+
+    #[test]
+    fn a_same_file_callee_resolves_a_documented_panic() {
+        let source = "fn checked(x: u32) -> u32 {\n    assert!(x != 0);\n    x\n}\npub fn half(x: u32) -> u32 {\n    checked(x) / 2\n}\n";
+        let verdict = check_in_file(
+            "# Panics\n\nPanics if `x` is zero.",
+            source,
+            "half",
+            "doc:1",
+        );
+        assert_eq!(verdict, Verdict::Satisfied);
+        let pure = "fn pure(x: u32) -> u32 {\n    x\n}\npub fn half(x: u32) -> u32 {\n    pure(x) / 2\n}\n";
+        assert!(matches!(
+            check_in_file("# Panics\n\nPanics if `x` is zero.", pure, "half", "doc:1"),
+            Verdict::Violated { law: "panics", .. }
+        ));
     }
 
     #[test]
