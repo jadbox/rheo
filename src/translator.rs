@@ -559,13 +559,9 @@ pub fn discover_value_synonym_auto(
     evidence: &str,
 ) -> Result<DiscoveredSynonym, SynonymRefusal> {
     let (left, right) = split_synonym(sentence).ok_or(SynonymRefusal::NoCue)?;
-    let value = propose_constant(left)
+    let value = propose_constant(definition_subject(left))
         .ok_or_else(|| SynonymRefusal::InvalidValue(left.trim().to_string()))?;
-    let surface = right
-        .trim()
-        .trim_end_matches(['.', ';'])
-        .trim()
-        .to_lowercase();
+    let surface = definition_surface(right);
     if surface.is_empty() {
         return Err(SynonymRefusal::InvalidValue(right.trim().to_string()));
     }
@@ -591,12 +587,8 @@ pub fn discover_value_synonym(
     evidence: &str,
 ) -> Option<DiscoveredSynonym> {
     let (left, right) = split_synonym(sentence)?;
-    let value = propose_constant(left)?;
-    let surface = right
-        .trim()
-        .trim_end_matches(['.', ';'])
-        .trim()
-        .to_lowercase();
+    let value = propose_constant(definition_subject(left))?;
+    let surface = definition_surface(right);
     if surface.is_empty() || !is_ident(predicate) {
         return None;
     }
@@ -606,6 +598,37 @@ pub fn discover_value_synonym(
         value,
         evidence: evidence.to_string(),
     })
+}
+
+/// The subject of a definition, past any article frame:
+/// `the basic root of the word implicit` -> `implicit`.
+fn definition_subject(left: &str) -> &str {
+    let left = left.trim();
+    let lower = left.to_ascii_lowercase();
+    for frame in [
+        "the basic root of the word ",
+        "basic root of the word ",
+        "the root of the word ",
+        "the word ",
+        "the term ",
+        "the name ",
+    ] {
+        if lower.starts_with(frame) {
+            return left[frame.len()..].trim();
+        }
+    }
+    left
+}
+
+/// The defined surface: everything before the first sentence break, with
+/// quotes stripped. `‘enfolded’. So in some sense` -> `enfolded`.
+fn definition_surface(right: &str) -> String {
+    let end = right.find(['.', ';']).unwrap_or(right.len());
+    right[..end]
+        .trim()
+        .trim_matches(['\'', '"', '‘', '’', '“', '”'])
+        .trim()
+        .to_lowercase()
 }
 
 fn split_synonym(sentence: &str) -> Option<(&str, &str)> {

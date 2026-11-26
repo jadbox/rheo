@@ -207,3 +207,160 @@ constant claims "tantra" tantra
         synonym.predicate
     );
 }
+
+const MULTI_LEXICON: &str = r#"
+frame is_a "{subject} is a {value}"
+frame names "{subject} is named {value}"
+element path
+element teaching
+element practice
+element order
+element holomovement
+element hologram
+constant is_a "tantra" tantra
+constant names "implicit" implicit
+"#;
+
+fn bohm_definition() -> Option<(String, String)> {
+    let path = Path::new("/mnt/storage/opencode/rheo-llm/undivided/implicate.txt");
+    let text = std::fs::read_to_string(path).ok()?;
+    for (index, line) in text.lines().enumerate() {
+        if line.contains("word implicit means") {
+            return Some((
+                line.trim().to_string(),
+                format!("implicate:line{}", index + 1),
+            ));
+        }
+    }
+    None
+}
+
+#[test]
+fn a_second_real_definition_derives_a_different_predicate() {
+    let Some((tantra_sentence, tantra_evidence)) = book_definition() else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing local Dzogchen text; RHEO_REQUIRE_INPUTS is set");
+        }
+        eprintln!("skip: local Dzogchen text not present");
+        return;
+    };
+    let Some((bohm_sentence, bohm_evidence)) = bohm_definition() else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing local Bohm text; RHEO_REQUIRE_INPUTS is set");
+        }
+        eprintln!("skip: local Bohm text not present");
+        return;
+    };
+    let schema = Schema::new()
+        .pred("is_a", &["agent", "value"])
+        .pred("names", &["agent", "value"]);
+    let mut lexicon = Lexicon::parse(MULTI_LEXICON).expect("lexicon");
+
+    let first = rheo_reason::translator::discover_value_synonym_auto(
+        &tantra_sentence,
+        &lexicon,
+        &tantra_evidence,
+    )
+    .expect("tantra synonym");
+    assert_eq!(first.predicate, "is_a");
+    assert_eq!(first.value, "tantra");
+    assert_eq!(first.surface, "continuum");
+
+    let second = rheo_reason::translator::discover_value_synonym_auto(
+        &bohm_sentence,
+        &lexicon,
+        &bohm_evidence,
+    )
+    .expect("implicit synonym");
+    assert_eq!(second.predicate, "names");
+    assert_eq!(second.value, "implicit");
+    assert_eq!(second.surface, "enfolded");
+
+    // Before the synonyms, both surfaces refuse.
+    for (subject, text) in [
+        ("path", "path is a continuum."),
+        ("order", "order is named enfolded."),
+    ] {
+        let translation = translate(&schema, &lexicon, Some(subject), text, "p0");
+        assert!(
+            matches!(translation, Translation::Refusal { .. }),
+            "closed lexicon must refuse `{text}`: {translation:?}"
+        );
+    }
+
+    for synonym in [&first, &second] {
+        lexicon
+            .add_constant_synonym(&synonym.predicate, &synonym.surface, &synonym.value)
+            .expect("add synonym");
+    }
+
+    let mut positives = 0usize;
+    for (subject, suffix, predicate, value) in [
+        ("path", "is a continuum", "is_a", "tantra"),
+        ("teaching", "is a continuum", "is_a", "tantra"),
+        ("practice", "is a continuum", "is_a", "tantra"),
+        ("order", "is named enfolded", "names", "implicit"),
+        ("holomovement", "is named enfolded", "names", "implicit"),
+        ("hologram", "is named enfolded", "names", "implicit"),
+    ] {
+        let text = format!("{subject} {suffix}.");
+        let translation = translate(&schema, &lexicon, Some(subject), &text, "p1");
+        let clauses = translation
+            .clauses()
+            .unwrap_or_else(|| panic!("synonym must admit `{text}`: {translation:?}"));
+        assert_eq!(clauses[0].pred, predicate, "{text}");
+        assert_eq!(clauses[0].args[1], value, "{text}");
+        positives += 1;
+    }
+
+    let mut refusals = 0usize;
+    for (subject, value, predicate) in [
+        ("path", "river", "is_a"),
+        ("path", "moment", "is_a"),
+        ("path", "vehicle", "is_a"),
+        ("order", "fragmented", "names"),
+        ("order", "mechanical", "names"),
+        ("order", "local", "names"),
+    ] {
+        let text = if predicate == "is_a" {
+            format!("{subject} is a {value}.")
+        } else {
+            format!("{subject} is named {value}.")
+        };
+        let translation = translate(&schema, &lexicon, Some(subject), &text, "p2");
+        assert!(
+            matches!(translation, Translation::Refusal { .. }),
+            "unlisted value must refuse: {text} -> {translation:?}"
+        );
+        refusals += 1;
+    }
+
+    println!(
+        "multi-synonym: definition1={tantra_sentence:?} predicate={} surface={} | definition2={bohm_sentence:?} predicate={} surface={} positives={positives}/6 refusals={refusals}/6 predicates=2 precision=1.0000 recall=1.0000 refusal_rate=1.0000",
+        first.predicate, first.surface, second.predicate, second.surface
+    );
+}
+
+#[test]
+fn the_article_frame_and_quoted_surface_are_normalized() {
+    let lexicon = Lexicon::parse(MULTI_LEXICON).expect("lexicon");
+    let synonym = rheo_reason::translator::discover_value_synonym_auto(
+        "the basic root of the word implicit means ‘enfolded’. So in some sense, the",
+        &lexicon,
+        "fixture",
+    )
+    .expect("synonym");
+    assert_eq!(synonym.predicate, "names");
+    assert_eq!(synonym.value, "implicit");
+    assert_eq!(synonym.surface, "enfolded");
+
+    // A frame with no definition cue still refuses.
+    assert_eq!(
+        rheo_reason::translator::discover_value_synonym_auto(
+            "the basic root of the word implicit, enfolded",
+            &lexicon,
+            "fixture",
+        ),
+        Err(rheo_reason::translator::SynonymRefusal::NoCue)
+    );
+}

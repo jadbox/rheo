@@ -564,3 +564,34 @@ Two honest corrections:
    The fix is guarded by `a_continued_string_does_not_shift_line_numbers`.
 2. An unresolvable scope names a member that does not exist and must refuse
    (`scope `nowhere` is not a workspace member`), never widen to everything.
+
+### 23. Two real definitions, two predicates, one family
+
+The second real definition is from Bohm, *The Undivided Universe*, p. 354
+(`implicate.txt:674`):
+
+> the basic root of the word implicit means ‘enfolded’.
+
+The frame and the quote are part of the surface text, not the fact. The
+extractor strips the article frame (`the basic root of the word `), strips the
+quotes, and cuts the surface at the first sentence break. The predicate is
+still derived from the lexicon (`constant names "implicit" implicit`), never
+guessed.
+
+```text
+$ RHEO_REQUIRE_INPUTS=1 cargo test --test definition_synonym -- --nocapture
+value-synonym: definition="Tantra means continuum." surface=continuum value=tantra
+  positives=3/3 refusals=3/3 precision=1.0000 recall=1.0000 refusal_rate=1.0000
+value-synonym-auto: predicate=is_a positives=6/6 refusals=6/6 precision=1.0000 recall=1.0000
+multi-synonym: definition1="Tantra means continuum." predicate=is_a surface=continuum |
+  definition2="basic root of the word implicit means ‘enfolded’. So in some sense, the"
+  predicate=names surface=enfolded
+  positives=6/6 refusals=6/6 predicates=2 precision=1.0000 recall=1.0000 refusal_rate=1.0000
+```
+
+The family: three subjects under `is_a` (`path`, `teaching`, `practice`),
+three under `names` (`order`, `holomovement`, `hologram`); three unlisted
+values under each predicate refuse. A cupless frame refuses, and a value
+declared under two predicates refuses (`SynonymRefusal::Ambiguous`). The
+corpus, not the mechanism, is the limit: each book contributes one clean
+definition.

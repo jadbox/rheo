@@ -376,10 +376,25 @@ and anti-unification compresses 0 of 88 pairs.
       (`dzogchen-introduction.txt:276`): **3/3 held-out positives, 3/3
       unlisted refusals**, precision = recall = 1.0, refusal rate 1.0. A
       surface already mapped to a different value refuses.
-- [ ] **Remaining research:** the relation labels (the cue table) are still
-      declared by the lexicon; the synonym predicate is caller-declared and the
-      family is three subjects. Deriving the predicate from the document and
-      scaling the synonym family are the open steps.
+- [x] **Automatic synonym predicate:** `discover_value_synonym_auto` infers
+      the predicate from the lexicon: the canonical value must be a constant
+      under exactly one predicate; no value, several predicates, or no cue
+      refuses. On “Tantra means continuum.”, `is_a` is derived from
+      `constant is_a "tantra" tantra`; **6/6 positives, 6/6 refusals**,
+      precision = recall = 1.0.
+- [x] **Multi-predicate synonym family, two real books:** the article frame
+      `the basic root of the word X means ‘Y’` is normalized (frame stripped,
+      quotes stripped, surface cut at the sentence break). On Bohm's *The
+      Undivided Universe* (`implicate.txt:674`): “the basic root of the word
+      implicit means ‘enfolded’” yields predicate `names`, value `implicit`,
+      surface `enfolded`, derived from `constant names "implicit" implicit`.
+      With the Dzogchen definition in one lexicon: **2 predicates, 6/6
+      positives, 6/6 unlisted refusals**, precision = recall = 1.0, refusal
+      rate 1.0. Falsifier: a cupless frame refuses; a value under two
+      predicates refuses.
+- [ ] **Remaining research:** the relation labels (the cue table) and the
+      definition frames are still declared; each book contributes one clean
+      definition. Scaling to many definitions per document is the open step.
 - Falsifier: an unseen surface accepted by similarity, or a declared paraphrase
   mapped to two predicates.
 

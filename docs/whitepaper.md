@@ -406,7 +406,12 @@ canonical value must be a constant under exactly one predicate; no value,
 several predicates, or no cue refuses. On the real sentence “Tantra means
 continuum.”, `continuum` becomes a surface for `tantra` and `is_a` is derived
 from `constant is_a "tantra" tantra`; 6/6 held-out positives and 6/6 unlisted
-refusals. A surface already mapped to a different value refuses. `DefinitionalGate::from_labeled_text`
+refusals. A second real definition, “the basic root of the word implicit means
+‘enfolded’” (*The Undivided Universe*), licenses `enfolded` for `implicit`
+under `names`. With the Dzogchen definition in one lexicon the family spans
+**two predicates, 6/6 positives and 6/6 unlisted refusals**; the article frame,
+quotes, and trailing clause are normalized, and a cupless frame refuses. A
+surface already mapped to a different value refuses. `DefinitionalGate::from_labeled_text`
 derives category/context constants from a document plus the lexicon's relation
 labels. On the full HTML5 book it heals PDF line wraps and skips quoted/prose
 fields, reproducing exactly the committed 16 `(predicate, constant)` pairs;
