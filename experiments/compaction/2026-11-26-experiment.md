@@ -3170,3 +3170,23 @@ change, not a copula), and `synth` refuses a predicate-only spec by name:
 The descriptive rows are now recognized as claims; they do not become programs.
 That is the category boundary the Go transfer exposed, and it is measured
 rather than papered over.
+
+### Second prose family: decision notes (4/6 exact, 0 false)
+
+Six unedited rows from `docs/decisions` were added to the docs Q&A harness
+before measuring.
+
+| question | outcome |
+| --- | --- |
+| `what is the materialized closure?` | exact |
+| `what are ground queries?` | exact |
+| `what is the matrix verb?` | exact |
+| `what does serve stop send?` | refused (no admitted claim for `send`) |
+| `what does the library directory hold?` | refused (no admitted claim for `hold`) |
+| `what is the capital of France?` | exact refusal (absent fact) |
+
+`docs-qa: rows=13 exact=11 false=0 refused=2`. The two refusals are the
+predicate path's boundary: it cites only admitted claims, and these verbs have
+no admitted claim. No false answers. The reader's prose laws transfer to a
+second technical family for definitions and refusals; predicate answers depend
+on the graph's admission coverage.

@@ -22,7 +22,7 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, &str, Option<&str>); 7] = [
+const ROWS: [(&str, &str, Option<&str>); 13] = [
     (
         "README.md",
         "what does rheo read?",
@@ -52,6 +52,37 @@ const ROWS: [(&str, &str, Option<&str>); 7] = [
         Some("The consumer rule is relaxed for this goal"),
     ),
     ("README.md", "what is the capital of France?", None),
+    // A second family, not used to author the reader frames: decision notes.
+    (
+        "docs/decisions/0003-materialized-table.md",
+        "what is the materialized closure?",
+        Some("materialized closure is the table"),
+    ),
+    (
+        "docs/decisions/0003-materialized-table.md",
+        "what are ground queries?",
+        Some("Ground queries are closure lookups"),
+    ),
+    (
+        "docs/decisions/0085-prompt-clause-rules.md",
+        "what is the matrix verb?",
+        Some("A verb preceded by an infinitive"),
+    ),
+    (
+        "docs/decisions/0121-local-service.md",
+        "what does serve stop send?",
+        Some("SIGTERM"),
+    ),
+    (
+        "docs/decisions/0104-global-library.md",
+        "what does the library directory hold?",
+        Some("plain files copied by"),
+    ),
+    (
+        "docs/decisions/0003-materialized-table.md",
+        "what is the capital of France?",
+        None,
+    ),
 ];
 
 #[test]

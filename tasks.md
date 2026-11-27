@@ -167,6 +167,14 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Second prose family (decision notes), measured:** six fresh rows from
+      `docs/decisions` added before measuring. **Docs Q&A now 13 rows: 11 exact,
+      0 false, 2 refused.** The decisions family is **4/6 exact**: materialized
+      closure, ground queries, matrix verb, and the absent-fact refusal; two
+      refusals (`what does serve stop send?`, `what does the library directory
+      hold?`) name the boundary: the predicate path answers only **admitted**
+      claims, and those verbs have no admitted claim in the graph. 0 false
+      answers.
 - [x] **Descriptive predicate frame (claim, not program):** `X is/are Y` and
       `X has Y` project to `kind: predicate`; the passive transform takes
       precedence, and `synth` refuses a predicate-only spec by name
