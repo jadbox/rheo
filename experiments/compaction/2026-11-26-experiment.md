@@ -4036,3 +4036,24 @@ note: yes: the document asserts `the engine is cpu only`
 
 After the fix the same question cites the sentence with `yes`. Guards:
 docs 15/15, book 11/11, Go comparison 4/4, Bohm gold pass, clippy 0.
+
+### Modal polar questions, dogfooded
+
+The polar fold now accepts the modals, and `cannot` carries its own negation.
+Asked of the repo's own documents (as `.txt`, the discovery path):
+
+```
+does undo require a clean repository?
+  -> no: the document denies `undo requires a clean repository`
+     (docs/plan-undo.md: "… but undo must not require a clean repository")
+
+can a borrowed binding move?
+  -> no: the document denies `a borrowed binding moves`
+     (docs/testing.md: "a borrowed binding cannot move")
+```
+
+Dogfooding also exposed a split: the same question on `docs/plan-undo.md`
+(a profiled `.md`) goes to the CLI profile plan and answers
+`unknown: no attested clean event`. That plan does not share the reader's
+comparison, copula, or polar folds. Recorded as a boundary: the profile plan
+must become a projection of the one reader.

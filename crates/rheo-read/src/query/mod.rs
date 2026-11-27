@@ -1678,7 +1678,15 @@ fn does_question(lower: &str) -> Option<Vec<String>> {
     let rest = question
         .strip_prefix("does ")
         .or_else(|| question.strip_prefix("do "))
-        .or_else(|| question.strip_prefix("did "))?;
+        .or_else(|| question.strip_prefix("did "))
+        .or_else(|| question.strip_prefix("can "))
+        .or_else(|| question.strip_prefix("must "))
+        .or_else(|| question.strip_prefix("should "))
+        .or_else(|| question.strip_prefix("shall "))
+        .or_else(|| question.strip_prefix("will "))
+        .or_else(|| question.strip_prefix("would "))
+        .or_else(|| question.strip_prefix("may "))
+        .or_else(|| question.strip_prefix("might "))?;
     let words: Vec<String> = rest.split_whitespace().map(str::to_string).collect();
     if words.len() < 2 {
         return None;
@@ -1779,15 +1787,29 @@ fn does_predicate(sentence: &str, subject: &str, verb: &str) -> Option<bool> {
             continue;
         }
         let mut next = at + parts.len();
-        if !words
-            .get(next)
-            .is_some_and(|word| matches!(word.as_str(), "does" | "do" | "did"))
-        {
+        let Some(aux) = words.get(next) else {
+            continue;
+        };
+        if !matches!(
+            aux.as_str(),
+            "does"
+                | "do"
+                | "did"
+                | "can"
+                | "cannot"
+                | "must"
+                | "should"
+                | "shall"
+                | "will"
+                | "would"
+                | "may"
+                | "might"
+        ) {
             continue;
         }
+        let mut negated = aux == "cannot";
         next += 1;
-        let mut negated = false;
-        if words.get(next).is_some_and(|word| negation_marker(word)) {
+        if !negated && words.get(next).is_some_and(|word| negation_marker(word)) {
             negated = true;
             next += 1;
         }
@@ -4610,6 +4632,32 @@ mod tests {
         let rendered = reply.to_string();
         assert!(rendered.contains("no: the document denies"), "{rendered}");
         assert!(rendered.contains("does not involve"), "{rendered}");
+    }
+
+    #[test]
+    fn a_modal_denial_answers_no() {
+        let document = "The journal is canonical; a git adapter may help, but undo must not require a clean repository.";
+        let reply = does_counter_fold(
+            "does undo require a clean repository?",
+            "does undo require a clean repository?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
+    }
+
+    #[test]
+    fn a_cannot_question_answers_no() {
+        let document = "A borrowed binding cannot move.";
+        let reply = does_counter_fold(
+            "can a borrowed binding move?",
+            "can a borrowed binding move?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
     }
 
     #[test]

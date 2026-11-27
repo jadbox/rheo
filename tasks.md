@@ -225,6 +225,18 @@ and the 313 toolchain pairs, with no generality claim. See
       sides at least three words) and a refused passage clears its claim note.
       Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
       Go comparison 4/4, Bohm gold pass.
+- [x] **Modal polar questions (kept, semantic):** the polar fold accepts the
+      modals (`can|cannot|must|should|shall|will|would|may|might`) and a
+      `cannot` auxiliary is its own negation. Dogfooded on the repo's prose:
+      `does undo require a clean repository?` → **no** from
+      `… but undo must not require a clean repository`, and
+      `can a borrowed binding move?` → **no** from
+      `a borrowed binding cannot move`. Unit tests cover both.
+- [ ] **Two answer paths in the CLI (boundary, dogfooded):** `rheo ask` on a
+      profiled `.md` uses the CLI profile plan, which does not share the
+      comparison/copula/polar folds; the same question on the same text as
+      `.txt` (discovery) answers from the library. The profile plan must become
+      a projection of the one reader, not a second engine.
 - [x] **Evaluator coverage extension (kept, bounded):** the harness now applies
       a method chain to a free call's result and evaluates a closed argument
       expression; `repeat` and `unwrap` are value-model methods. Workspace scan
