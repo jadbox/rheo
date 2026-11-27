@@ -3471,3 +3471,44 @@ restart:
 
 `uploads/` is user data written under the workspace root; it is now gitignored
 and no longer removed by housekeeping.
+
+### Boolean state guard: dogfood 5/5
+
+`Tests skip when these resources are absent.` was a predicate refusal. The
+sentence is a mechanism: a boolean state guard and an action.
+
+- Prose: guard `(resources, absent)` + action `(tests, skip)`.
+- Synth: `pub fn tests_skip(resources: bool) -> bool { !resources }`, both
+  truth values tested.
+- Projection: `!resources` -> the same guard; a bare `resources` would be
+  `present`.
+- The state table is closed: `absent`, `present`.
+
+The first projection treated the constant body `true` as a bare present guard,
+which refused the previously exact disk-floor row. Excluding the boolean
+literals restored it.
+
+| measure | before | after |
+| --- | --- | --- |
+| spec dogfood | 4/5, 1 refused | **5/5, 0 wrong** |
+| Go transfer | 8/41, 0 wrong | 8/41, 0 wrong |
+| spec gold / contracts | 8/8 / 6 | 8/8 / 6 |
+
+### Evaluator: the refusals are context, not expressions
+
+The 104-pair value-contract corpus:
+
+```
+code-eval: pairs=104 exact=14 mismatch=0 refused=90
+refusal-class: non-literal-argument count=46
+refusal-class: not-a-free-call count=25
+refusal-class: other count=19
+```
+
+The 46 non-literal arguments are locals and enum variants (`&solution`,
+`Formality::Thanks`); evaluating them needs fixtures or a struct/enum model, not
+a new operator. The 25 method postconditions (`.len()`, `.chars().count()`,
+`.name`, `.unwrap()`) need a value model for structs and `Option`. The
+straight-line evaluator over literal arguments is at its sound ceiling for this
+corpus. No harness wrapper was added: it would raise the metric without adding
+a product law.

@@ -167,6 +167,22 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Evaluator boundary (measured, stop):** 104 pairs, **exact 14,
+      mismatch 0, refused 90**. Refusal classes: **non-literal-argument 46**,
+      **not-a-free-call 25**, other 19. The largest class needs fixtures or
+      context (`&solution`, enum variants), not a new expression; the
+      method-postcondition class needs a value model for structs and `Option`.
+      A straight-line evaluator over literal arguments is at its sound ceiling.
+      Recorded, not papered over.
+- [x] **Boolean state-guard frame (kept):** `Tests skip when these resources
+      are absent.` projects to guard `(resources, absent)` + action
+      `(tests, skip)`. `synth` emits `tests_skip(resources: bool) -> bool {
+      !resources }` with both truth values tested; `project_code_source` maps
+      the negated or bare bool body back to the same state guard. Measured:
+      dogfood 4/5 -> **5/5, 0 wrong**; Go transfer **8/41, 0 wrong** (unchanged);
+      spec gold 8/8; contracts 6. The first projection swallowed the constant
+      body `true` as a present guard and refused the disk-floor row; literals
+      are now excluded.
 - [x] **Definition quality (kept):** `what is rheo` now cites `Rheo performs
       one act …`, not the package table. Three laws: (1) a passage is its
       **prose part** — a term that occurs only in a table row or fenced block is

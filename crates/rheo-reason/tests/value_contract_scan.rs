@@ -796,6 +796,8 @@ fn value_contract_corpus_is_counted() {
     let mut eval_exact = 0usize;
     let mut eval_mismatch = 0usize;
     let mut eval_refused = 0usize;
+    let mut refusal_reasons: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
     let mut eval_notes: Vec<String> = Vec::new();
     let mut int_asserts = Vec::new();
     let mut domains: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
@@ -865,6 +867,20 @@ fn value_contract_corpus_is_counted() {
                         }
                         Err(reason) => {
                             eval_refused += 1;
+                            let class = if reason.starts_with("not a free call") {
+                                "not-a-free-call"
+                            } else if reason.starts_with("non-literal argument") {
+                                "non-literal-argument"
+                            } else if reason.starts_with("unsupported") {
+                                "unsupported-expression"
+                            } else if reason.starts_with("unknown function") {
+                                "unknown-function"
+                            } else if reason.starts_with("arity") {
+                                "arity"
+                            } else {
+                                "other"
+                            };
+                            *refusal_reasons.entry(class.to_string()).or_default() += 1;
                             if eval_notes.len() < 12 {
                                 eval_notes.push(format!("refused {entry}: {reason}"));
                             }
@@ -924,6 +940,9 @@ fn value_contract_corpus_is_counted() {
         int_asserts.len(),
         docs.len() + asserts.len()
     );
+    for (reason, count) in &refusal_reasons {
+        println!("refusal-class: {reason} count={count}");
+    }
     println!(
         "code-eval: pairs={} exact={eval_exact} mismatch={eval_mismatch} refused={eval_refused}",
         local_asserts.len()

@@ -872,9 +872,12 @@ new verb is a row, not a guess. Counts are in `tasks.md`.
 
 **Spec → code (measured seed).** `synth` turns a mechanism `Spec` into a Rust
 function and a generated test. A guard relation (`lt`/`gt`/`eq`) becomes an
-`i64` comparison; an action becomes the function and state name (`on`/`off`,
-`open`/`closed`, `running`/`stopped`); a period becomes a seconds function; a
-no-guard action becomes a constant or data function. Anything outside the
+`i64` comparison; a **boolean state guard** (`absent`/`present`) becomes a
+`bool` predicate over one parameter (`tests skip when these resources are
+absent` -> `tests_skip(resources: bool) -> bool { !resources }`); an action
+becomes the function and state name (`on`/`off`, `open`/`closed`,
+`running`/`stopped`, `skip`); a period becomes a seconds function; a no-guard
+action becomes a constant or data function. Anything outside the
 vocabulary refuses. Each unique contract from the declared mechanism pairs
 **compiles with `rustc --test`, passes its generated test, and projects to the
 expected code claim**; synthesized from both sides, the pairs compare exactly
@@ -886,11 +889,12 @@ synthesizes and round-trips exactly, and a real obligation whose action is
 inside the lexicon does too (`a repair before it starts` names the repair: a
 temporal clause's pronoun binds to the main-clause head, the same coreference
 law as the prose engine). The rest refuse by name at the closed lexicon
-(`turns … into`, `skip`, `stripped`). A refusal is the seed's honest answer.
+(`turns … into`, `stripped`). A refusal is the seed's honest answer.
 
 **Code → spec (measured).** `project_code_source` parses a synthesized
 function back into a `Spec`: the name yields target and state, the body
-comparison yields the guard, a string body yields the data action, and a
+comparison yields the numeric guard, a negated or bare `bool` body yields the
+absent or present state guard, a string body yields the data action, and a
 `_period` function yields the period. Comparing that code `Spec` with the prose
 body through the same `compare` is the round trip: exact on the declared pairs,
 no wrong, no refusal. The judgment therefore runs prose → spec → code and

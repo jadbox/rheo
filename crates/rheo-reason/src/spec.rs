@@ -92,7 +92,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
 
     // A condition clause: `when|if <subject> <relation> <object>`.
     if let Some(clause) = clause_after(&lowered, &["when", "if", "on"]) {
-        let guard = condition(clause).or_else(|| low_high(clause));
+        let guard = state_condition(clause)
+            .or_else(|| condition(clause))
+            .or_else(|| low_high(clause));
         if let Some((subject, relation, object)) = guard {
             effects.push(Effect {
                 kind: "guard",
@@ -509,6 +511,22 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     None
 }
 
+/// A boolean state guard: `X is absent` / `X are present`. The table is closed;
+/// an adjective outside it is not a state and the clause refuses.
+fn state_condition(clause: &str) -> Option<(String, String, String)> {
+    const STATES: [&str; 2] = ["absent", "present"];
+    for state in STATES {
+        for copula in ["are", "is"] {
+            let cue = format!("{copula} {state}");
+            if let Some(at) = find_phrase(clause, &cue) {
+                let subject = noun_before(&clause[..at])?;
+                return Some((subject, state.to_string(), "true".to_string()));
+            }
+        }
+    }
+    None
+}
+
 /// `on low pressure` -> (pressure, lt); `on high pressure` -> (pressure, gt).
 fn low_high(clause: &str) -> Option<(String, String, String)> {
     let clause = clause.trim();
@@ -576,6 +594,7 @@ fn has_action_cue(text: &str) -> bool {
         "is off",
         "evicts",
         "reports",
+        "skip",
     ]
     .iter()
     .any(|cue| text.contains(cue))
@@ -615,6 +634,7 @@ fn action(text: &str) -> Option<(String, String, bool)> {
         ("is closed", "open", false),
         ("is on", "on", true),
         ("is off", "on", false),
+        ("skip", "skip", true),
     ] {
         if let Some(at) = find_phrase(text, cue) {
             if !cue_is_finite(text, at, cue) {
@@ -772,6 +792,11 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
     let target = ident(&action.subject);
     let mut name = format!("{target}_{state}");
     let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
+    if let Some(guard) = guard
+        && matches!(guard.relation.as_str(), "absent" | "present")
+    {
+        return state_guard(&target, &action.relation, guard);
+    }
     let period = spec.effects.iter().find(|effect| effect.kind == "period");
 
     let mut source = String::new();
@@ -937,6 +962,27 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     {
         // A data action: the string carries the policy/report.
         relation = text.to_string();
+    } else if let Some(subject) = body.strip_prefix('!') {
+        effects.push(Effect {
+            kind: "guard",
+            subject: subject.trim().to_string(),
+            relation: "absent".to_string(),
+            object: "true".to_string(),
+            span: span.clone(),
+        });
+    } else if !body.contains(' ')
+        && !matches!(body, "true" | "false")
+        && body
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        effects.push(Effect {
+            kind: "guard",
+            subject: body.to_string(),
+            relation: "present".to_string(),
+            object: "true".to_string(),
+            span: span.clone(),
+        });
     } else if let Some((subject, object, guard_relation)) = comparison(body) {
         effects.push(Effect {
             kind: "guard",
@@ -1015,6 +1061,49 @@ fn bridge_relation(relation: &str) -> bool {
     relation.split_whitespace().count() > 1
 }
 
+/// A boolean state guard synthesizes a predicate over one bool: the state
+/// holds when the subject is absent (negated) or present (identity).
+fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, String> {
+    let subject = ident(&guard.subject);
+    let positive = guard.relation == "present";
+    let name = format!("{target}_{}", ident(action));
+    let body = if positive {
+        subject.clone()
+    } else {
+        format!("!{subject}")
+    };
+    let mut source = format!(
+        "pub fn {name}({subject}: bool) -> bool {{
+    {body}
+}}
+"
+    );
+    let (input, expected) = if positive {
+        (true, true)
+    } else {
+        (false, true)
+    };
+    let mut tests = String::new();
+    tests.push_str(&format!(
+        "        assert!( {name}({input}) == {expected} );\n"
+    ));
+    tests.push_str(&format!(
+        "        assert!( {name}({}) == {} );\n",
+        !input, !expected
+    ));
+    source.push_str(&format!(
+        "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n{tests}    }}\n}}\n"
+    ));
+    Ok(Generated {
+        source,
+        name,
+        body,
+        params: vec![subject],
+        sample: vec![1],
+        expected: true,
+    })
+}
+
 fn state_name(relation: &str, positive: bool) -> String {
     match relation {
         "on" => if positive { "on" } else { "off" }.to_string(),
@@ -1051,6 +1140,38 @@ mod tests {
             synth(&spec).expect_err("no program"),
             "a predicate is a claim, not a program"
         );
+    }
+
+    #[test]
+    fn a_present_state_guard_round_trips() {
+        let spec = project_prose("x", "Tests skip when the resources are present.")
+            .expect("present state");
+        let effects: Vec<(&str, &str, &str, &str)> = spec
+            .effects
+            .iter()
+            .map(|effect| {
+                (
+                    effect.kind,
+                    effect.subject.as_str(),
+                    effect.relation.as_str(),
+                    effect.object.as_str(),
+                )
+            })
+            .collect();
+        assert!(
+            effects.contains(&("guard", "resources", "present", "true")),
+            "{effects:?}"
+        );
+        let generated = synth(&spec).expect("synth");
+        assert!(
+            generated
+                .source
+                .contains("pub fn tests_skip(resources: bool) -> bool"),
+            "{}",
+            generated.source
+        );
+        let code = project_code_source("g", &generated.source).expect("project");
+        assert_eq!(compare(&spec, &code), Verdict::Satisfies);
     }
 
     #[test]
