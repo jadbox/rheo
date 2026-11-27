@@ -842,7 +842,10 @@ language is a corpus and a syntax adapter, not a second engine.
 
 A value postcondition (`returns a + b`, `never returns zero`) is **not**
 checked. Asking the *prose* consistency gate instead of the contract gate is the
-wrong path; that run is a recorded lesson, not a contract result.
+wrong path; that run is a recorded lesson, not a contract result. The
+straight-line value evaluator reads literal arguments, literal borrows, and
+**unit enum variants** (a declared path such as `Formality::Thanks`, matched by
+path); a local (`&solution`) or an unknown struct is refused, never guessed.
 
 **Shared specification IR (seed).** A `Spec` is an observed claim plus an
 ordered effect sequence, each effect carrying a span (`assign`, `guard`,

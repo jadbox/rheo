@@ -580,6 +580,17 @@ fn literal(text: &str) -> Option<Value> {
         "false" => return Some(Value::Bool(false)),
         _ => {}
     }
+    // A unit enum variant: a declared path, not a local.
+    if let Some((ty, variant)) = text.split_once("::")
+        && !ty.is_empty()
+        && !variant.is_empty()
+        && ty.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && variant
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Some(Value::Enum(text.to_string()));
+    }
     let digits = text.replace('_', "");
     let digits = digits.strip_prefix('-').unwrap_or(&digits);
     if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) {

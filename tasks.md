@@ -167,6 +167,13 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Unit enum value (kept):** a unit variant (`Formality::Thanks`) is a
+      value and a match pattern by path, so `formality_reply(Formality::Thanks)`
+      evaluates. Measured: evaluator exact 14 -> **15**, mismatch 0;
+      non-literal-argument 46 -> 45. The remaining 45 are locals/borrows
+      (`&solution`, `&root`) that need declared fixtures, and 25 method
+      postconditions that need a struct/`Option` model. No fixtures added:
+      that would be corpus-fitting.
 - [x] **Evaluator boundary (measured, stop):** 104 pairs, **exact 14,
       mismatch 0, refused 90**. Refusal classes: **non-literal-argument 46**,
       **not-a-free-call 25**, other 19. The largest class needs fixtures or

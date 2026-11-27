@@ -24,6 +24,8 @@ pub enum Value {
     Bool(bool),
     Some(Box<Value>),
     None,
+    /// A unit enum variant (`Formality::Thanks`); matched by path, not value.
+    Enum(String),
 }
 
 impl Value {
@@ -36,6 +38,7 @@ impl Value {
             Value::List(items) => items.iter().map(Value::display).collect(),
             Value::Some(value) => value.display(),
             Value::None => String::new(),
+            Value::Enum(name) => name.clone(),
         }
     }
 
@@ -540,6 +543,12 @@ impl Parser {
                 Some((_, Token::Ident(name))) if name == "_" => {
                     self.pos += 1;
                     Pattern::Wildcard
+                }
+                Some((_, Token::Ident(name))) => {
+                    self.pos += 1;
+                    self.expect_punct("::")?;
+                    let variant = self.ident()?;
+                    Pattern::Lit(Value::Enum(format!("{name}::{variant}")))
                 }
                 other => return Err(format!("unsupported match pattern: {other:?}")),
             };
@@ -1814,5 +1823,17 @@ mod tests {
         assert_eq!(outcome.steps.len(), 2);
         assert_eq!(outcome.steps[0].name, "a");
         assert_eq!(outcome.steps[1].name, "b");
+    }
+
+    #[test]
+    fn a_unit_enum_variant_matches_by_path() {
+        let body = "match formality { Formality::Thanks => \"You are welcome.\", _ => \"no\" }";
+        let outcome = evaluate(
+            body,
+            &[("formality", Value::Enum("Formality::Thanks".to_string()))],
+            &consts(),
+        )
+        .expect("enum match");
+        assert_eq!(outcome.value, Value::Str("You are welcome.".to_string()));
     }
 }

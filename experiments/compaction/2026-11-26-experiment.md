@@ -3512,3 +3512,20 @@ a new operator. The 25 method postconditions (`.len()`, `.chars().count()`,
 straight-line evaluator over literal arguments is at its sound ceiling for this
 corpus. No harness wrapper was added: it would raise the metric without adding
 a product law.
+
+### Unit enum values: exact 14 -> 15
+
+A unit enum variant is a value, not a local. `Formality::Thanks` parses as
+`Value::Enum("Formality::Thanks")`; a `match` pattern `Formality::Thanks` is the
+same path, so the arm is selected by identity.
+
+| measure | before | after |
+| --- | --- | --- |
+| evaluator exact | 14 | **15** |
+| mismatch | 0 | 0 |
+| non-literal-argument | 46 | 45 |
+
+The remaining 45 are locals (`&solution`, `&root`) and method postconditions
+(`.len()`, `.name`, `.unwrap()`). A declared fixture table for `solution` would
+fit the corpus, not a law; the struct/`Option` value model is the next real
+capability, not a wrapper.
