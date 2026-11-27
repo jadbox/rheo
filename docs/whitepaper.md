@@ -1333,6 +1333,28 @@ conflict, and an equal value is a repetition. This is still one interval law:
 the two measurements overlap unless a year separates them. The value is exact
 (`rheo_math::Exact`), so `330.0` and `330` are equal.
 
+**The cross-domain join.** A document quantity and a code constant meet through
+one declared namespace, `term<TAB>SYMBOL`, and nothing else. The map is the
+whole authority: a term with no entry is a reported gap, a term with two symbols
+is refused at parse time, a symbol with no constant is a named miss, a mapped
+term with several constants is `ambiguous`, and a constant whose value is an
+expression is `opaque`, never guessed. Both sides keep their own provenance —
+page and sentence, file and line — and both extractors reduce the value to
+canonical text of one shape, so the comparison is on the value, not on the
+surface number. The comparison is exact and the outcome is a typed diff, not a
+score: agree, contradict (exit 2), missing, unmapped, opaque, ambiguous.
+
+The design is deliberately asymmetric. A missed mapping is a visible hole in a
+small table; a wrong mapping cannot pass silently because the namespace is
+declared, not inferred. There is no similarity, no stemming, no embedding, and
+therefore no threshold to tune and no best-effort fallback. The join is a
+foreign key between two ledgers, not a retrieval step. That is why the first
+version joins one quantity to one constant: the hard part is identity, and
+identity is either declared or absent. It is also the first place where the law
+shows two different artifacts sharing a value without either being rewritten in
+the other's language — the same shape that lets a prose mechanism and a code
+body share a `Spec`, at the scale of a single atom.
+
 A **subject** is the noun phrase that governs the claim. A fronted
 prepositional phrase is an adjunct and is dropped (`On Rotten Tomatoes the film
 has a rating` → `film`), a trailing prepositional phrase is not part of the
@@ -1428,7 +1450,7 @@ the host shell.
 | `fold` | read-only rule-schema fold view |
 | `simplify` | classify `.rhl` rules (`duplicate`/`redundant`/`unwitnessed`/`load-bearing`) or emit `-p` minimal query core |
 | `numbers` | numeric contradictions and dimensional type errors in a document |
-| `join` | compare document quantities to Rust constants through a declared `term<TAB>SYMBOL` map; cites both |
+| `ask --constants/--map` | compare document quantities to Rust constants through a declared `term<TAB>SYMBOL` map; cites both |
 | `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check; `policy-check --structural` joins `core_cpu_only` and virtual-workspace membership obligations to `Cargo.toml` facts; `--public-tested` joins “every public function must have a test” to a source-level call graph and reports each untested function at `file:line` |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
