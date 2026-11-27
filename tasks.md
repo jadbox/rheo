@@ -193,6 +193,14 @@ tests pass, and the contract prover proves it or refuses by name.
       now leads with `Rust is an ahead-of-time compiled language …` (p15) and
       says `5 passages also mention it`, instead of two indefinite mentions.
       Unit test `definition_compound`.
+- [x] **Fronted-participle subject attempt:** `Averaged over 100 critics, the
+      film Paranoia rated under 3.75/10`. The subject pattern is already
+      handled (`fronted_marker` includes `averaged`; `subject_bounds` ends at
+      the comma). The two rows still produce no measurement: the claim's
+      `3.75/10` has no property head (no frame; the slash is not a property),
+      and the evidence's `3.8/10` binds to `rotten tomatoes` (its clause
+      subject), not the film. Making the topic pass comma-aware regressed the
+      topic to `the` and added no pair; reverted. Plateau unchanged at **91**.
 - [x] **Capitalization-aware verb selector:** a noun between two capitalized
       name tokens (or a name and its possessive) is not the clause verb when a
       finite verb follows. Measured: 88 -> **91** with 0 false positives and no

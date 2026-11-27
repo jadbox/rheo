@@ -2577,3 +2577,20 @@ between two capitalized name tokens (or a name and its possessive
 The three new pairs: `Chuchu TV` 43rd/25M vs 42nd/26M (previously lost) and
 two `The Night Before` review bounds (28 vs 30 and vs 26). All audited true; no
 pair was lost. Gold exact, dev2 exact, book 0 conflicts. Recall is **0.455**.
+
+### Fronted-participle subject: no gain
+
+`Averaged over 100 critics, the film Paranoia rated under 3.75/10` is already
+handled as a subject pattern: `averaged` is a declared fronted marker and
+`subject_bounds` ends the subject at the comma. The pair still does not measure,
+for two independent reasons:
+
+- the claim's `3.75/10` has no property head: there is no frame (`rated under`
+  is a verb, not `has a … of`), and the slash is not a property. The score unit
+  alone was already measured as a no-op (87 -> 87).
+- the evidence's `3.8/10` binds to `rotten tomatoes`, its clause subject, not to
+  the film. Binding it to `paranoia` needs coreference, not a unit.
+
+Making the topic pass comma-aware (`subject_span` via `subject_bounds`) put the
+topic at `the` and added no pair; reverted. Measured **91/200, 0 false
+positives** before and after. Recorded, not chased.
