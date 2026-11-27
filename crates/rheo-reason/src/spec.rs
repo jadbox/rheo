@@ -676,6 +676,8 @@ pub struct Update {
     pub name: String,
     pub range: (usize, usize),
     pub source: String,
+    /// The derived test module; `change` splices it, `refactor` does not.
+    pub test: String,
     pub body: String,
 }
 
@@ -715,12 +717,21 @@ pub fn update_request(text: &str, source: &str) -> Result<Update, String> {
     let mut spec = project_prose("update", &mechanism)?;
     bind_parameter(&mut spec, &param);
     let made = synth_with(&spec, Some(&header))?;
+    let (source, test) = split_test(&made.source);
     Ok(Update {
         name: name.to_string(),
         range: (line_start, close + 1),
-        source: made.source,
+        source,
+        test,
         body: made.body,
     })
+}
+
+fn split_test(source: &str) -> (String, String) {
+    match source.find("\n#[cfg(test)]\nmod ") {
+        Some(at) => (source[..at].to_string(), source[at..].to_string()),
+        None => (source.to_string(), String::new()),
+    }
 }
 
 fn normalize_mechanism(text: &str) -> String {
@@ -781,6 +792,52 @@ fn signature_parts(signature: &str) -> Option<(String, String, String)> {
         .to_string();
     let ret = signature.rsplit_once("->")?.1.trim().to_string();
     Some((name, param, ret))
+}
+
+/// A test module for a derived body, with expected values computed by the
+/// evaluator on integer-list samples. `None` when the body cannot be run.
+fn derived_test(name: &str, iter: &str, body: &str, samples: &[&[i64]]) -> Option<String> {
+    let consts = std::collections::BTreeMap::new();
+    let mut lines = Vec::new();
+    for sample in samples {
+        let value = crate::code_eval::Value::List(
+            sample
+                .iter()
+                .map(|v| crate::code_eval::Value::Int(*v))
+                .collect(),
+        );
+        let out = crate::code_eval::evaluate(body, &[(iter, value)], &consts)
+            .ok()?
+            .value;
+        let expected = match &out {
+            crate::code_eval::Value::Int(number) => number.to_string(),
+            crate::code_eval::Value::List(items) => format!(
+                "vec![{}]",
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        crate::code_eval::Value::Int(number) => Some(number.to_string()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            _ => return None,
+        };
+        let arg = format!(
+            "&[{}]",
+            sample
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        lines.push(format!("assert_eq!({name}({arg}), {expected});"));
+    }
+    Some(format!(
+        "\n#[cfg(test)]\nmod {name}_tests {{\n    use super::*;\n    #[test]\n    fn derived() {{\n        {}\n    }}\n}}\n",
+        lines.join("\n        ")
+    ))
 }
 
 fn first_param(signature: &str) -> Option<String> {
@@ -1641,7 +1698,10 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             return Err("a map expression must be integer arithmetic".to_string());
         }
         let body = format!("{iter}.iter().copied().map(|{var}| {expr}).collect::<Vec<i64>>()");
-        let source = format!("{signature_text} {{\n    {body}\n}}\n");
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[1, 2, 3], &[-1, 2, 3]]) {
+            source.push_str(&test);
+        }
         return Ok(Generated {
             source,
             name,
@@ -1681,7 +1741,10 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         let body = format!(
             "{iter}.iter().copied().filter(|x| *x {operator} {threshold}).collect::<Vec<i64>>()"
         );
-        let source = format!("{signature_text} {{\n    {body}\n}}\n");
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[-1, 2, 3], &[1, 2, 3]]) {
+            source.push_str(&test);
+        }
         return Ok(Generated {
             source,
             name,
@@ -1731,7 +1794,10 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             .filter(|name| !name.is_empty())
             .ok_or("the signature has no function name")?
             .to_string();
-        let source = format!("{signature_text} {{\n    {body}\n}}\n");
+        let mut source = format!("{signature_text} {{\n    {body}\n}}\n");
+        if let Some(test) = derived_test(&name, &iter, &body, &[&[1, 2, 3], &[2, 3, 4]]) {
+            source.push_str(&test);
+        }
         return Ok(Generated {
             source,
             name,

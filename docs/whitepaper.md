@@ -975,7 +975,12 @@ returns the old function's byte range so the caller can splice it. The engine
 does no file I/O; the original test is the oracle; an absent function or an
 undeclared algorithm refuses by name. `synth_with` uses the supplied signature
 for name, parameter, and return type in every code shape, so a splice cannot
-change the function's identity. A **compiler oracle** gate assembles the derived
+change the function's identity. A derived synthesis also emits **its own test**
+with expected values from the evaluator. **Refactor** splices the function and
+runs the original test; **change** splices the function and the new test, runs
+`cargo test`, requires the new test to pass, and reports the old test as
+**superseded** rather than deleting it. A new-test or compile failure is a
+wrong. A **compiler oracle** gate assembles the derived
 bodies and an update splice into a real crate and runs `cargo test`; a compile
 or test failure is a wrong.
 

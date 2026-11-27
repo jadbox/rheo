@@ -48,10 +48,13 @@ that cannot fail is not a gate.
        `pub fn total(values: &[i64]) -> i64 { values.iter().copied().product() }`.
        A missing function and an undeclared algorithm (`optimal prime`) refuse.
        Service/LSP wiring is the remaining step; the engine does no file I/O.
-       **Change mode is not built:** a request that changes behavior needs a new
-       test from the new spec, and until the compiler oracle exists it refuses by
-       name. The original test is the oracle **only** for a behavior-preserving
-       refactor (brainstorm
+       **Change mode is built at the harness level:** the derived synth emits
+       its own test; the change splice writes function + new test, runs
+       `cargo test`, requires the new test to pass, and reports the old test as
+       **superseded** (preserved, not deleted). Example: `total` (sum, old test
+       `[2,3,4] == 9`) → product; `total_tests` passes (`[2,3,4] == 24`) and
+       `old_tests` fails, which is the reported change. Compiler oracle
+       **3/3**. Service/LSP wiring remains (brainstorm
        [`2026-11-27-update-oracle-and-templates`](./brainstorming/2026-11-27-update-oracle-and-templates.md)).
 3. [x] **Compiler oracle.** `crates/rheo-reason/tests/compiler_oracle.rs`
        writes seven derived functions (return conditional, product, sum, count,

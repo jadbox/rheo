@@ -4394,3 +4394,23 @@ Two findings:
   can be wrong; the binding shape now **refuses** as a restatement.
 - `restated` drops to 0 because copies no longer synthesize; `refused_synth`
   rises to 283. `compiled=11` is type-correct, labelled, and never `exact`.
+
+### Change mode: a new test, the old one reported superseded
+
+The derived synth now emits its own test (expected values computed by the
+evaluator). `Update` carries `source` and `test` separately:
+
+- refactor: splice the function; run the original test;
+- change: splice function + new test; run `cargo test`;
+  the new test must pass, the old test is **preserved and reported superseded**.
+
+Measured:
+
+```
+total (sum, old test [2,3,4] == 9) -> product
+total_tests: assert total(&[2,3,4]) == 24   PASS
+old_tests:   assert total(&[2,3,4]) == 9    FAIL  (reported change)
+compiler_oracle: 3/3
+```
+
+A new-test failure or a compile failure is a wrong, never a silent rewrite.

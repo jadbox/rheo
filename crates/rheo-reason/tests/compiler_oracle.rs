@@ -116,6 +116,47 @@ mod oracle {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn cargo_test_filter(dir: &Path, filter: &str) -> Output {
+    Command::new(env!("CARGO"))
+        .arg("test")
+        .arg("--quiet")
+        .arg(filter)
+        .current_dir(dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .expect("cargo test")
+}
+
+#[test]
+fn change_mode_admits_a_new_test_and_reports_the_old() {
+    let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n\n#[cfg(test)]\nmod old_tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(total(&[2, 3, 4]), 9);\n    }\n}\n";
+    let update = update_request(
+        "update function total in src/lib.rs to return the product of xs",
+        source,
+    )
+    .expect("update");
+    let (start, end) = update.range;
+    let spliced = format!(
+        "{}{}{}{}",
+        &source[..start],
+        update.source,
+        update.test,
+        &source[end..]
+    );
+    assert!(spliced.contains("old_tests"), "the old test is preserved");
+    let dir = std::env::temp_dir().join(format!("rheo-change-oracle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    write_crate(&dir, &spliced);
+    let new = cargo_test_filter(&dir, "total_tests");
+    assert_green(&dir, &new);
+    let old = cargo_test_filter(&dir, "old_tests");
+    assert!(
+        !old.status.success(),
+        "the old test must fail after a verified behavior change"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_update_splice_compiles_and_preserves_the_test() {
     let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
