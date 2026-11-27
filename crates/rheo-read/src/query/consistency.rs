@@ -170,7 +170,8 @@ pub fn check(
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
     let contrast_count = contrasts.len();
-    let numeric = numeric_conflicts(document, &scope, &bound_measurements);
+    let mut numeric = numeric_conflicts(document, &scope, &bound_measurements);
+    numeric.extend(event_date_conflicts(document, &scope));
     let numeric_count = numeric.len();
     let hard = pair_count + temporal_count + numeric_count;
     let mut reply = Reply::new(
@@ -265,6 +266,79 @@ pub fn measurement_view(document: &str, wordnet: &WordNet) -> MeasurementView {
         sentences,
         keys,
     }
+}
+
+/// A person is born once and dies once. Two sentences that name the same
+/// person with the same life event and different dates contradict. The name is
+/// the sentence's leading proper-name run; a missing name or date refuses.
+fn event_date_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+    let mut events: Vec<(String, String, Date, String)> = Vec::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let Some(name) = leading_name(&sentence) else {
+                continue;
+            };
+            let Some(date) = sentence_date(&sentence) else {
+                continue;
+            };
+            let words = crate::reader::tokenize(&sentence);
+            let event = if words.iter().any(|word| word == "born") {
+                "born"
+            } else if words
+                .iter()
+                .any(|word| matches!(word.as_str(), "died" | "succumbed"))
+            {
+                "died"
+            } else {
+                continue;
+            };
+            events.push((name, event.to_string(), date, sentence));
+        }
+    }
+    let mut out = Vec::new();
+    for (index, left) in events.iter().enumerate() {
+        for right in events.iter().skip(index + 1) {
+            if left.0 != right.0 || left.1 != right.1 || dates_overlap(Some(left.2), Some(right.2))
+            {
+                continue;
+            }
+            out.push(NumericConflict {
+                kind: "event_date".to_string(),
+                section: left.1.clone(),
+                sentence: format!("{} || {}", left.3, right.3),
+                detail: format!("{}: {:?} vs {:?}", left.0, left.2, right.2),
+            });
+        }
+    }
+    out
+}
+
+fn leading_name(sentence: &str) -> Option<String> {
+    let words = crate::reader::split_words(sentence);
+    let mut run = Vec::new();
+    for (index, word) in words.iter().enumerate() {
+        let capitalized = word.chars().next().is_some_and(|ch| ch.is_uppercase());
+        if index == 0 {
+            run.push(word.clone());
+            continue;
+        }
+        if capitalized {
+            run.push(word.clone());
+        } else {
+            break;
+        }
+    }
+    if run.len() < 2
+        && run
+            .first()
+            .is_none_or(|word| crate::reader::stopword(&word.to_lowercase()))
+    {
+        return None;
+    }
+    Some(normalize(&run.join(" ")))
 }
 
 fn numeric_conflicts(
@@ -2654,6 +2728,19 @@ mod tests {
         let tokens = crate::reader::tokenize(sentence);
         let has = tokens.iter().position(|token| token == "has").unwrap();
         assert_eq!(subject_phrase(sentence, &tokens, has), "westlife");
+    }
+
+    #[test]
+    fn a_life_event_with_two_dates_conflicts() {
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "whole document".to_string(),
+        };
+        let text = "=== page 1 ===\nStephen Bruner ( born October 19 , 1984 ) , better known as Thundercat .\nStephen Bruner was born on October 18 , 1984 .\n";
+        let conflicts = event_date_conflicts(text, &scope);
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].kind, "event_date");
     }
 
     #[test]

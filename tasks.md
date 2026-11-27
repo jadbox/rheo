@@ -586,9 +586,10 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       beside a number is a date, not the verb (`By 23 March 2014`); a currency
       amount takes its measure phrase (`in North America` → `america`, `on its
       first day` → `day`, fronted `opening weekend` → `weekend`); a percentage
-      is one `percent` property whatever noun frames it. VitaminC is **73/200
-      (0.365), 0 false positives**; book 0; gold and scope exact. Misses: **26
-      non-numeric**, **79 no shared key** (40 no measurement, 35 entity
+      is one `percent` property whatever noun frames it; a life event (`born`,
+      `died`) with two dates for one person conflicts. VitaminC is **75/200
+      (0.375), 0 false positives**; book 0; gold and scope exact. Misses: **26
+      non-numeric**, **77 no shared key** (38 no measurement, 35 entity
       mismatch, 4 property), **19 no topic**, **3 refused**; 22 multi-sentence.
       Typo aliases are excluded by the no-string-similarity rule; the residue
       is parse failure and unread predicates.

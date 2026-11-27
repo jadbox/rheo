@@ -2051,3 +2051,24 @@ Two new positives, audited true: `scored less than 76 %` vs `rating of 76 %`,
 and `more than 75 %` vs `75 %`. The Blended pairs remain: the claim
 `Blended was rated 14 %` loses its subject to the passive/copula parse, which
 is a clause-parser gap, not a property gap.
+
+### Life-event date law
+
+The 7 date-event no-measurement pairs were audited. Only the two `Stephen
+Bruner was born` pairs share an entity, an event verb, and two parseable
+dates: the release pairs name the distributor (`Columbia Pictures here, not
+the film`), and the `succumbed`/`died` pair is in a coordinated clause whose
+subject is `Lilly`, not Rousseau. A narrow law was added: the same leading
+proper name, the same event (`born`, `died`), and two non-overlapping dates
+conflict.
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **75/200 (0.375)**, 0 false positives |
+| no-measurement | 40 -> 38 |
+| HTML5 book | 0 conflicts |
+| gold / scope | exact |
+
+Two new positives, both audited true: `born October 18, 1984` vs `October 19,
+1984`. The release and coordinated-clause pairs remain refused, which is the
+sound outcome: the engine cannot prove they are about the same event.
