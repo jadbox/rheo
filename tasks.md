@@ -110,7 +110,11 @@ and the 313 toolchain pairs, with no generality claim. See
       `then_some`; `extract_year` needs `BTreeSet`, a `tokenize` inline,
       `into_iter`/`filter_map`, `collect`, and `parse`. Both stop later in the
       body, so the scope cannot clear the >=17 bar. The features were not added
-      (no consumer). Plateau: **14/104 exact, 0 mismatches**.
+      (no consumer). Re-confirmed on the current tree: **14/104 exact, 0
+      mismatches**. Shift: the next capital is the spec-loop **transform
+      effect** (`turns X into Y`, falsifier: the strict-gate row synthesizing,
+      compiling, testing, and round-tripping exactly); the external entity class
+      is blocked by the no-string-similarity rule.
 - [x] **Closed-world `# Panics` (kept):** a `# Panics` claim is proven only
       within its crate root; a callee in another crate refuses. With the full
       opt-in corpus (`RHEO_CONTRACT_PANICS=1`) the 4 bitvec rows now refuse and
