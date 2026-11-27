@@ -230,6 +230,14 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [x] **Binding and tail with a declared signature (kept, seed):**
+      `binds `x` to `E` and returns `F`` is a spec (expressions verbatim) and
+      `synth_with` emits `let x = E; F` under the function's declared header;
+      without a header it refuses. Production funnel moved:
+      `refused_spec` 260 → 172, `unchecked` 21 → 84, `refused_synth`
+      185 → 209, `exact` 0, **`wrong` 0**. The loop now closes syntactically
+      for bindings; the evaluator cannot yet sample `&str`/slice parameters, so
+      the rows are unchecked, not exact.
 - [x] **Typed return values (kept, seed):** the return conditional now admits
       `i64` and `bool` branch values and emits the matching return type; a mixed
       pair refuses. Measured: `is_positive` (bool) synthesizes with correct

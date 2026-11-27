@@ -956,7 +956,9 @@ now also a spec: a guard plus two `return` effects. `synth` emits
 `if x < 0 { -1 } else { 1 }` with a test whose inputs respect the operator
 direction, and `render_prose` inverts it. The branch values decide the return
 type (`i64` or `bool`); a string value refuses until a raw-text parser keeps its
-case, and a mixed pair refuses. The loop
+case, and a mixed pair refuses. A **binding and tail** (``binds `x` to `E` and
+returns `F` ``) is a spec with the expressions kept verbatim; it needs the
+function's **declared signature** and refuses without one. The loop
 `body → explanation → spec → body` is measured on the early-return shape; a
 multi-guard chain refuses (`a return threshold must be a literal`). The
 symbolic comparison (`x < 0`) is part of the condition lexicon; `<=`/`>=` have

@@ -112,6 +112,29 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A binding and a return, the form code→prose emits for a let tail:
+    // `` `file_stem` binds `name` to `file_name(file)` and returns …. ``
+    if let Some((name, var, expr, value)) = bind_return(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "bind",
+                    subject: ident(&var),
+                    relation: expr,
+                    object: "let".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "return",
+                    subject: ident(&name),
+                    relation: value,
+                    object: "then".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     // A value return, the form code→prose emits:
     // `` `sign` returns `-1` when `x < 0` otherwise `1`. ``
     if let Some((name, then, condition_text, otherwise)) = return_conditional(&lowered)
@@ -365,6 +388,50 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
             .to_string()
     };
     Some((name, clean(then), clean(condition), clean(otherwise)))
+}
+
+/// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
+/// kept verbatim: the spec carries a call, it does not invent one.
+fn bind_return(text: &str) -> Option<(String, String, String, String)> {
+    let lower = text.to_lowercase();
+    let at = lower.find(" binds ")?;
+    if !text.is_char_boundary(at) {
+        return None;
+    }
+    let clean = |text: &str| {
+        text.trim()
+            .trim_matches(['`', '"', '\''])
+            .trim()
+            .trim_end_matches('.')
+            .trim()
+            .to_string()
+    };
+    let name = clean(&text[..at]);
+    let rest = &text[at + " binds ".len()..];
+    let rest_lower = &lower[at + " binds ".len()..];
+    let to_at = rest_lower.find(" to ")?;
+    if !rest.is_char_boundary(to_at) {
+        return None;
+    }
+    let var = clean(&rest[..to_at]);
+    let after = &rest[to_at + " to ".len()..];
+    let after_lower = &rest_lower[to_at + " to ".len()..];
+    let and_at = after_lower.find(" and returns ")?;
+    if !after.is_char_boundary(and_at) {
+        return None;
+    }
+    let expr = clean(&after[..and_at]);
+    let value = clean(&after[and_at + " and returns ".len()..]);
+    Some((name, var, expr, value))
+}
+
+/// The declared header of a function: `pub fn name(params) -> ret`.
+pub fn declared_signature(slice: &str) -> Option<String> {
+    let open = slice.find('{')?;
+    let header = slice[..open].trim();
+    let starts = header.starts_with("pub fn ") || header.starts_with("fn ");
+    let bounded = !header.contains('<') && !header.contains("where");
+    (starts && bounded).then(|| header.to_string())
 }
 
 /// A request -> checked function and its prose explanation. The requested name
@@ -1157,10 +1224,62 @@ pub struct Generated {
 /// Only a declared guard relation and action vocabulary are accepted; anything
 /// else refuses.
 pub fn synth(spec: &Spec) -> Result<Generated, String> {
+    synth_with(spec, None)
+}
+
+/// Synthesize with the declared signature of the function being recomposed.
+/// A binding needs it; a self-contained return does not.
+pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, String> {
     // A descriptive predicate is a claim, not a program.
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
     }
+    // A binding and a tail: `let x = E; F` with the declared signature.
+    if let Some(bind) = spec.effects.iter().find(|effect| effect.kind == "bind") {
+        let signature =
+            signature.ok_or("a binding needs the declared signature of the function")?;
+        let returned = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "return")
+            .ok_or("a binding needs a returned tail")?;
+        let var = ident(&bind.subject);
+        let expr = bind.relation.trim();
+        let value = returned.relation.trim();
+        let name = signature
+            .split("fn ")
+            .nth(1)
+            .and_then(|rest| rest.split('(').next())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .ok_or("the signature has no function name")?
+            .to_string();
+        let params_text = signature
+            .split_once('(')
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(params, _)| params)
+            .ok_or("the signature has no parameter list")?;
+        let params = params_text
+            .split(',')
+            .filter_map(|param| {
+                param
+                    .split_once(':')
+                    .map(|(name, _)| name.trim().to_string())
+            })
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+        let body = format!("let {var} = {expr};\n    {value}");
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params,
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+
     // A value return: `returns A when <guard> otherwise B`.
     let returns: Vec<&Effect> = spec
         .effects
@@ -1774,6 +1893,22 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_binding_and_return_synthesizes_with_the_declared_signature() {
+        let prose = "`file_stem` binds `name` to `file_name(file)` and returns `name.to_string()`.";
+        let spec = project_prose("roundtrip", prose).expect("spec");
+        let error = synth(&spec).expect_err("a binding needs the signature");
+        assert!(error.contains("declared signature"), "{error}");
+        let made =
+            synth_with(&spec, Some("pub fn file_stem(file: &str) -> String")).expect("synth");
+        assert!(
+            made.source.contains("let name = file_name(file);"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains("name.to_string()"), "{}", made.source);
     }
 
     #[test]

@@ -4225,3 +4225,20 @@ the return type taken from the branch values and a mixed pair refused. Tested on
 Funnel: `refused_synth` 185 → 184, `exact` still 0. The corpus's bool functions
 take `&str` or slices, so the evaluator cannot sample them yet; the next slice is
 the binding + callee shape with a declared signature, and string/list samples.
+
+### A binding and tail with the declared signature
+
+`binds `x` to `E` and returns `F` is now a spec; the expressions are kept
+verbatim and `synth_with` emits `let x = E; F` under the original header. A
+binding without a declared signature refuses.
+
+```
+refused_spec 260 -> 172   (88 binding rows parse)
+unchecked     21 -> 84    (the loop closes; the evaluator cannot sample the params)
+refused_synth 185 -> 209
+exact           0 -> 0
+wrong           0 -> 0
+```
+
+The syntactic loop is open for bindings; the semantic loop still needs string
+and slice samples plus callee inlining.

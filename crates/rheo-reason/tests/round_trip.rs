@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use rheo_reason::code_eval::{Value, evaluate};
 use rheo_reason::code_prose::explain_function;
-use rheo_reason::spec::{project_prose, synth};
+use rheo_reason::spec::{declared_signature, project_prose, synth_with};
 
 fn files() -> Vec<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -146,7 +146,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 }
                 continue;
             };
-            let Ok(made) = synth(&spec) else {
+            let signature = declared_signature(slice);
+            let Ok(made) = synth_with(&spec, signature.as_deref()) else {
                 refused_synth += 1;
                 continue;
             };
