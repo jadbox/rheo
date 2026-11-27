@@ -8,8 +8,8 @@ fixture=tests/gold/html5-a.rhl
 if [[ -n ${RHEO_LLM_BIN:-} ]]; then
     bin=$RHEO_LLM_BIN
 else
-    cargo build --quiet -p rheo-cli --bin rheo-llm
-    bin=target/debug/rheo-llm
+    cargo build --quiet -p rheo-cli --bin rheo
+    bin=target/debug/rheo
 fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rheo-demo.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

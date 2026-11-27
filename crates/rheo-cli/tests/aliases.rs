@@ -99,8 +99,8 @@ fn rule_constants_are_substituted() {
     ));
 }
 
-const CROSS_SORT: &str = include_str!("../../../tests/gold/alias-cross-sort.rhl");
-const SAME_SORT: &str = include_str!("../../../tests/gold/alias-same-sort.rhl");
+const CROSS_SORT: &str = include_str!("../../rheo-reason/tests/gold/alias-cross-sort.rhl");
+const SAME_SORT: &str = include_str!("../../rheo-reason/tests/gold/alias-same-sort.rhl");
 
 #[test]
 fn alias_sorts_are_rejected_and_same_sort_aliases_merge() {

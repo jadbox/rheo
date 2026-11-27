@@ -1,21 +1,32 @@
 #!/usr/bin/env bash
-# install.sh — put `rheo` and `rheo-read` under one prefix.
+# install.sh — build `rheo` and `rheo-read`, then place them under one prefix.
 #
-#   scripts/install.sh                 # release copy in ~/.local/bin
+#   scripts/install.sh                 # release binaries copied to ~/.local/bin
 #   scripts/install.sh --prefix DIR
 #   scripts/install.sh --dev           # symlink to target/release
 #   scripts/install.sh --dev=debug     # symlink to target/debug
 #   RHEO_PREFIX=~/bin scripts/install.sh
 #
-# `cargo install` copies a snapshot and names it `rheo-llm`; this script renames
-# the copy to `rheo`, the only name on PATH. `--dev` skips the copy and links
-# `rheo` to the build output instead, so the next `cargo build` is the install.
+# A copy is a snapshot; a link tracks the build. Both modes project the same
+# artifacts, so the binary and the name on PATH are the same thing.
 set -euo pipefail
 
 root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 prefix=${RHEO_PREFIX:-$HOME/.local}
-link=0
+copy=1
 profile=release
+
+usage() {
+    cat <<'EOF'
+install.sh — build rheo and rheo-read, then place them under one prefix.
+
+  scripts/install.sh                 release copy in ~/.local/bin
+  scripts/install.sh --prefix DIR
+  scripts/install.sh --dev           symlink to target/release
+  scripts/install.sh --dev=debug     symlink to target/debug
+  RHEO_PREFIX=~/bin scripts/install.sh
+EOF
+}
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -24,20 +35,21 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --dev)
-            link=1
+            copy=0
             shift
             ;;
         --dev=*)
-            link=1
+            copy=0
             profile=${1#--dev=}
             shift
             ;;
         -h | --help)
-            sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            usage
             exit 0
             ;;
         *)
             echo "install: unknown argument \`$1\`" >&2
+            usage >&2
             exit 2
             ;;
     esac
@@ -51,26 +63,24 @@ case $profile in
         ;;
 esac
 
+target=${CARGO_TARGET_DIR:-$root/target}
+flags=()
+[[ $profile == release ]] && flags+=(--release)
+cargo build --locked "${flags[@]}" -p rheo-cli -p rheo-read
+
 bin=$prefix/bin
 mkdir -p "$bin"
+for name in rheo rheo-read; do
+    if ((copy)); then
+        install -Dm755 "$target/$profile/$name" "$bin/$name"
+        echo "installed: $bin/$name"
+    else
+        ln -sfn "$target/$profile/$name" "$bin/$name"
+        echo "linked:    $bin/$name -> $target/$profile/$name"
+    fi
+done
 
-if ((link)); then
-    build=()
-    [[ $profile == release ]] && build=(--release)
-    cargo build --quiet "${build[@]}" -p rheo-cli --bin rheo-llm
-    cargo build --quiet "${build[@]}" -p rheo-read
-    ln -sfn "$root/target/$profile/rheo-llm" "$bin/rheo"
-    ln -sfn "$root/target/$profile/rheo-read" "$bin/rheo-read"
-    rm -f "$bin/rheo-llm"
-    echo "linked:    $bin/rheo -> $root/target/$profile/rheo-llm"
-    echo "linked:    $bin/rheo-read -> $root/target/$profile/rheo-read"
-else
-    cargo install --path "$root/crates/rheo-cli" --bin rheo-llm --root "$prefix" --force
-    cargo install --path "$root/crates/rheo-read" --root "$prefix" --force
-    mv -f "$bin/rheo-llm" "$bin/rheo"
-    echo "installed: $bin/rheo"
-    echo "installed: $bin/rheo-read"
-fi
+"$bin/rheo" --version >/dev/null
 
 case ":$PATH:" in
     *":$bin:"*) ;;

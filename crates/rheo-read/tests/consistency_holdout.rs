@@ -61,7 +61,7 @@ fn the_holdout_two_source_pairs_are_measured() {
         return;
     };
     let gold = std::fs::read_to_string(
-        manifest().join("../../tests/gold/consistency-claims-holdout.jsonl"),
+        manifest().join("../rheo-reason/tests/gold/consistency-claims-holdout.jsonl"),
     )
     .expect("holdout");
     let cases: Vec<Value> = gold

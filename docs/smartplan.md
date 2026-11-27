@@ -129,13 +129,13 @@ Small, isolated, surgical fixes directly motivated by the live probes:
      pronoun contradictions to 0 false positives; all existing `consistency.rs`
      tests (including `pure`/`impure`, `X is Y`/`X is not Y`, interval overlap)
      stay 100% green.
-3. **Protect command/meta vocabulary from autocorrect** (`crates/rheo-cli/src/bin/rheo-llm/ask.rs`):
+3. **Protect command/meta vocabulary from autocorrect** (`crates/rheo-cli/src/ask.rs`):
    - Exempt Rheo's intent vocabulary (`prose`, `compact`, `simplify`, `dead`,
      `redundant`, `essential`, `claims`, `code`, `crate`, `module`, `function`,
      `distill`, `prune`, `boilerplate`) from edit-distance rewriting.
    - **Gate:** `rheo ask <doc> "compact this prose..."` never prints
      `autocorrect: prose -> prove`.
-4. **Target-kind detection before library fallback** (`crates/rheo-cli/src/bin/rheo-llm/ask.rs`):
+4. **Target-kind detection before library fallback** (`crates/rheo-cli/src/ask.rs`):
    - Detect `RhlProgram`, `CodeWorkspace` (`--root` / manifest dir), `CodeFile`
      (source extension), and `ProseDocument` before invoking BM25 or `rheo-read`.
    - **Gate:** `rheo ask --root crates/plugin-calc "..."` and

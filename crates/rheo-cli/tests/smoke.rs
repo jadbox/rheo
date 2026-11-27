@@ -50,7 +50,7 @@ fn cli_exit_codes_and_proofs() {
     let sign_path = temp_path("sign");
     std::fs::write(&sign_path, SIGN).unwrap();
 
-    let proven = Command::new(env!("CARGO_BIN_EXE_rheo-llm"))
+    let proven = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg(&sign_path)
         .arg("-p")
         .arg("sign(bob, treaty)")
@@ -61,7 +61,7 @@ fn cli_exit_codes_and_proofs() {
     assert!(stdout.contains("[inferred"));
     assert!(stdout.contains("possess(bob,seal)"));
 
-    let unknown = Command::new(env!("CARGO_BIN_EXE_rheo-llm"))
+    let unknown = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg(&sign_path)
         .arg("-p")
         .arg("sign(alice, treaty)")
@@ -72,7 +72,7 @@ fn cli_exit_codes_and_proofs() {
 
     let contradiction_path = temp_path("contradiction");
     std::fs::write(&contradiction_path, CONTRADICTION).unwrap();
-    let contradiction = Command::new(env!("CARGO_BIN_EXE_rheo-llm"))
+    let contradiction = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg(&contradiction_path)
         .arg("-p")
         .arg("p(bob)")
@@ -87,7 +87,7 @@ fn cli_exit_codes_and_proofs() {
 
 #[test]
 fn cli_json_queries_and_proofs() {
-    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let binary = env!("CARGO_BIN_EXE_rheo");
     let sign_path = temp_path("json-sign");
     std::fs::write(&sign_path, SIGN).unwrap();
 
@@ -137,7 +137,7 @@ fn cli_json_queries_and_proofs() {
 
 #[test]
 fn cli_stats_json_has_hashes() {
-    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let binary = env!("CARGO_BIN_EXE_rheo");
     let sign_path = temp_path("json-stats");
     std::fs::write(&sign_path, SIGN).unwrap();
     let output = Command::new(binary)

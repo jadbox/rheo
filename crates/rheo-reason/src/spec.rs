@@ -1,0 +1,382 @@
+//! One specification representation for code and prose mechanisms.
+//!
+//! A `Spec` is an observed claim plus an ordered effect sequence, each effect
+//! carrying a span. Code projects its evaluated trace into assignments; prose
+//! mechanisms project their guards and actions. Comparing two `Spec`s is the
+//! contract/body judgment in both directions: it decides *satisfies*,
+//! *violates* with the differing field, or *refuses* when the mechanism is not
+//! in the declared lexicon.
+
+use std::collections::BTreeMap;
+
+use crate::code_eval::{FnDef, Value, evaluate_with};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub source: String,
+    pub line: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Effect {
+    /// `assign`, `guard`, `action`, or `period`.
+    pub kind: &'static str,
+    pub subject: String,
+    pub relation: String,
+    pub object: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spec {
+    pub claim: String,
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Satisfies,
+    Violates(String),
+    Refuses(String),
+}
+
+/// Project a code body's evaluated trace onto the shared effects.
+pub fn project_code(
+    label: &str,
+    body: &str,
+    args: &[(&str, Value)],
+    consts: &BTreeMap<String, Value>,
+    functions: &BTreeMap<String, FnDef>,
+) -> Result<Spec, String> {
+    let outcome = evaluate_with(body, args, consts, functions)?;
+    let effects = outcome
+        .steps
+        .iter()
+        .map(|step| Effect {
+            kind: "assign",
+            subject: step.name.clone(),
+            relation: "=".to_string(),
+            object: step.value.clone(),
+            span: Span {
+                source: label.to_string(),
+                line: step.line,
+            },
+        })
+        .collect();
+    Ok(Spec {
+        claim: format!("result = {}", outcome.value.display()),
+        effects,
+    })
+}
+
+/// Project a prose mechanism sentence onto the shared effects. The lexicon is
+/// declared; a sentence outside it refuses rather than guessing.
+pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
+    let lowered = text
+        .to_lowercase()
+        .replace(['.', ',', ';', ':', '(', ')'], " ");
+    let span = Span {
+        source: label.to_string(),
+        line: 1,
+    };
+    let mut effects = Vec::new();
+
+    // A condition clause: `when|if <subject> <relation> <object>`.
+    if let Some(clause) = clause_after(&lowered, &["when", "if", "on"])
+        && let Some((subject, relation, object)) = condition(clause) {
+            effects.push(Effect {
+                kind: "guard",
+                subject,
+                relation,
+                object,
+                span: span.clone(),
+            });
+        }
+
+    // An action clause.
+    if let Some((target, action, polarity)) = action(&lowered) {
+        effects.push(Effect {
+            kind: "action",
+            subject: target.clone(),
+            relation: action,
+            object: if polarity { "true" } else { "false" }.to_string(),
+            span: span.clone(),
+        });
+    }
+
+    // A period.
+    if lowered.contains("every second") {
+        effects.push(Effect {
+            kind: "period",
+            subject: effects
+                .iter()
+                .find(|effect| effect.kind == "action")
+                .map(|effect| effect.subject.clone())
+                .unwrap_or_default(),
+            relation: "every".to_string(),
+            object: "1s".to_string(),
+            span: span.clone(),
+        });
+    }
+
+    if effects.is_empty() {
+        return Err("no declared mechanism cue".to_string());
+    }
+    Ok(Spec {
+        claim: lowered.trim().to_string(),
+        effects,
+    })
+}
+
+/// Compare a contract projection with a body projection.
+pub fn compare(contract: &Spec, body: &Spec) -> Verdict {
+    if contract.effects.is_empty() || body.effects.is_empty() {
+        return Verdict::Refuses("an empty mechanism".to_string());
+    }
+    let key = |effect: &Effect| {
+        (
+            effect.kind,
+            effect.subject.clone(),
+            effect.relation.clone(),
+            effect.object.clone(),
+        )
+    };
+    let left: Vec<_> = contract.effects.iter().map(key).collect();
+    let right: Vec<_> = body.effects.iter().map(key).collect();
+    if left == right {
+        return Verdict::Satisfies;
+    }
+    // A shared (kind, subject) with a different field is a violation, not a
+    // refusal: the two statements are about the same mechanism.
+    for a in &contract.effects {
+        for b in &body.effects {
+            if a.kind == b.kind && a.subject == b.subject {
+                if a.relation != b.relation {
+                    return Verdict::Violates(format!(
+                        "{} {}: {} vs {}",
+                        a.kind, a.subject, a.relation, b.relation
+                    ));
+                }
+                if a.object != b.object {
+                    return Verdict::Violates(format!(
+                        "{} {}: {} vs {}",
+                        a.kind, a.subject, a.object, b.object
+                    ));
+                }
+            }
+        }
+    }
+    Verdict::Refuses("the mechanisms do not share a subject".to_string())
+}
+
+fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
+    for cue in cues {
+        if let Some(at) = text.find(cue) {
+            let rest = text[at + cue.len()..].trim();
+            if !rest.is_empty() {
+                return Some(rest);
+            }
+        }
+    }
+    None
+}
+
+fn condition(clause: &str) -> Option<(String, String, String)> {
+    let relations = [
+        ("falls below", "lt"),
+        ("is below", "lt"),
+        ("is above", "gt"),
+        ("exceeds", "gt"),
+        ("equals", "eq"),
+        ("is", "eq"),
+    ];
+    for (cue, relation) in relations {
+        if let Some(at) = clause.find(cue) {
+            let subject = noun_before(&clause[..at])?;
+            let object = noun_after(&clause[at + cue.len()..])?;
+            return Some((subject, relation.to_string(), object));
+        }
+    }
+    None
+}
+
+fn action(text: &str) -> Option<(String, String, bool)> {
+    for (cue, action) in [("turns", "on"), ("switches", "on")] {
+        if let Some(at) = text.find(cue) {
+            let after = &text[at + cue.len()..];
+            let (end, polarity) = if let Some(end) = after.find(" off") {
+                (end, false)
+            } else if let Some(end) = after.find(" on") {
+                (end, true)
+            } else {
+                continue;
+            };
+            if let Some(target) = noun_before(&after[..end]) {
+                return Some((target, action.to_string(), polarity));
+            }
+        }
+    }
+    if let Some(at) = text.find("is switched") {
+        let target = noun_before(&text[..at])?;
+        let polarity = !text[at..].starts_with("is switched off");
+        return Some((target, "on".to_string(), polarity));
+    }
+    for (cue, action, polarity) in [
+        ("opens", "open", true),
+        ("closes", "open", false),
+        ("starts", "run", true),
+        ("stops", "run", false),
+        ("is open", "open", true),
+        ("is closed", "open", false),
+    ] {
+        if let Some(at) = text.find(cue) {
+            let target = noun_before(&text[..at])?;
+            return Some((target, action.to_string(), polarity));
+        }
+    }
+    for (cue, action) in [("evicts", "evict"), ("reports", "report")] {
+        if let Some(at) = text.find(cue) {
+            let target = noun_before(&text[..at])?;
+            let object = noun_after(&text[at + cue.len()..])?;
+            return Some((target, format!("{action} {object}"), true));
+        }
+    }
+    None
+}
+
+fn noun_before(text: &str) -> Option<String> {
+    let mut words = Vec::new();
+    for word in text.split_whitespace().rev() {
+        if matches!(word, "the" | "a" | "an" | "its" | "this" | "that") {
+            break;
+        }
+        if word
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            words.push(word);
+            if words.len() == 2 {
+                break;
+            }
+        }
+    }
+    words.reverse();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+fn noun_after(text: &str) -> Option<String> {
+    let mut words = Vec::new();
+    for word in text.split_whitespace() {
+        if matches!(word, "the" | "a" | "an" | "its" | "this" | "that") {
+            if words.is_empty() {
+                continue;
+            }
+            break;
+        }
+        if word
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            words.push(word);
+        } else if !words.is_empty() {
+            break;
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prose(contract: &str, body: &str) -> Verdict {
+        let left = project_prose("contract", contract).expect("contract");
+        let right = project_prose("body", body).expect("body");
+        compare(&left, &right)
+    }
+
+    fn consts() -> BTreeMap<String, Value> {
+        let mut consts = BTreeMap::new();
+        consts.insert("PAGE_MARKER".to_string(), Value::Char('\u{c}'));
+        consts
+    }
+
+    #[test]
+    fn the_mechanism_pairs_are_projected_and_compared() {
+        assert_eq!(
+            prose(
+                "a thermostat turns the heater on when the temperature falls below the setpoint",
+                "when the temperature is below the setpoint the heater is switched on",
+            ),
+            Verdict::Satisfies
+        );
+        assert!(matches!(
+            prose(
+                "a thermostat turns the heater on when the temperature falls below the setpoint",
+                "when the temperature is above the setpoint the heater is switched on",
+            ),
+            Verdict::Violates(_)
+        ));
+        assert_eq!(
+            prose(
+                "the pump stops when the pressure exceeds the limit",
+                "the pump stops when the pressure exceeds the limit",
+            ),
+            Verdict::Satisfies
+        );
+        assert!(matches!(
+            prose(
+                "the valve opens on low pressure",
+                "the valve closes on low pressure",
+            ),
+            Verdict::Violates(_)
+        ));
+        assert!(matches!(
+            prose(
+                "the cache evicts the least recently used entry",
+                "the cache evicts a random entry",
+            ),
+            Verdict::Violates(_)
+        ));
+        assert_eq!(
+            prose(
+                "the sensor reports the temperature every second",
+                "the sensor reports the temperature every second",
+            ),
+            Verdict::Satisfies
+        );
+        assert_eq!(
+            prose("the valve is open", "the valve is open"),
+            Verdict::Satisfies
+        );
+        assert!(matches!(
+            prose("the valve is open", "the valve is closed"),
+            Verdict::Violates(_)
+        ));
+    }
+
+    #[test]
+    fn a_code_trace_and_a_prose_mechanism_share_the_effect_shape() {
+        let code = project_code(
+            "pages_of",
+            "text.split(PAGE_MARKER).count().max(1)",
+            &[("text", Value::Str("a\u{c}b".to_string()))],
+            &consts(),
+            &BTreeMap::new(),
+        )
+        .expect("code");
+        assert_eq!(code.claim, "result = 2");
+        assert!(code.effects.is_empty());
+
+        let prose = project_prose("pump", "the pump stops when the pressure exceeds the limit")
+            .expect("prose");
+        assert!(prose.effects.iter().any(|effect| effect.kind == "guard"));
+        assert!(prose.effects.iter().any(|effect| effect.kind == "action"));
+        assert!(
+            prose
+                .effects
+                .iter()
+                .all(|effect| effect.span.source == "pump")
+        );
+    }
+}

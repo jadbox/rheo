@@ -13,5 +13,5 @@ default_job = "serve"
 [jobs.serve]
 command = [
   "bash", "-c",
-  "cargo build -p rheo-cli && ./target/debug/rheo-llm serve restart --reader books",
+  "cargo build -p rheo-cli && ./target/debug/rheo serve restart --reader books",
 ]

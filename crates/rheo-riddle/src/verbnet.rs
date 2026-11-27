@@ -147,15 +147,14 @@ impl VerbNet {
                     .push(format!("at({{{parameter}}},{{from}})"));
             }
         }
-        if possession {
-            if let (Some(theme), Some(goal)) =
+        if possession
+            && let (Some(theme), Some(goal)) =
                 (role("Theme"), role("Goal").or_else(|| role("Agent")))
             {
                 effects
                     .creates
                     .push(format!("holding({{{goal}}},{{{theme}}})"));
             }
-        }
         effects.requires.sort();
         effects.requires.dedup();
         effects.creates.sort();

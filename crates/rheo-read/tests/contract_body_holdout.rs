@@ -37,7 +37,7 @@ fn contract_body_projection_is_measured() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let path = manifest().join("../../tests/gold/contract-body-holdout.tsv");
+    let path = manifest().join("../rheo-reason/tests/gold/contract-body-holdout.tsv");
     let Ok(text) = std::fs::read_to_string(&path) else {
         if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
             panic!("missing {}", path.display());

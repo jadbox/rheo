@@ -62,12 +62,11 @@ fn main() -> ExitCode {
             }
         }
     }
-    if let Some(directory) = &keep {
-        if let Err(error) = std::fs::create_dir_all(directory) {
+    if let Some(directory) = &keep
+        && let Err(error) = std::fs::create_dir_all(directory) {
             eprintln!("{}: {error}", directory.display());
             return ExitCode::from(2);
         }
-    }
     let caps = match Oewn::load(&oewn) {
         Ok(caps) => caps,
         Err(error) => {

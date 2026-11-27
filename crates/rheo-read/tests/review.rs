@@ -266,7 +266,7 @@ fn ask_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let mut dir = exe.parent();
     while let Some(parent) = dir {
-        let candidate = parent.join("rheo-llm");
+        let candidate = parent.join("rheo");
         if candidate.is_file() {
             return Some(candidate);
         }

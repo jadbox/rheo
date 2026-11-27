@@ -51,7 +51,7 @@ fn rename_updates_the_definition_and_every_reference() {
         return;
     }
     let dir = scratch("rename");
-    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let binary = env!("CARGO_BIN_EXE_rheo");
     let mut child = Command::new(binary)
         .arg("-p")
         .arg("rename add to sum in src/lib.rs")
@@ -99,7 +99,7 @@ fn extract_splits_a_block_into_a_function() {
         "pub fn total(items: &[i32]) -> i32 {\n    let mut sum = 0;\n    for item in items {\n        sum += *item;\n    }\n    sum\n}\n",
     )
     .expect("lib");
-    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let binary = env!("CARGO_BIN_EXE_rheo");
     let mut child = Command::new(binary)
         .arg("-p")
         .arg("extract lines 3-5 of src/lib.rs into a function")

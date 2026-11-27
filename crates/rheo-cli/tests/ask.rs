@@ -1,4 +1,4 @@
-//! `rheo-llm ask`: profile-driven narrative pilot and claims mode.
+//! `rheo ask`: profile-driven narrative pilot and claims mode.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ const NARRATIVE: &str = "sort entity.\nsort scene.\nsort event.\nsort kind.\nsor
 const PROFILE: &str = "title\tTest Book\nmatch\ttest book\nnarrative\tnarrative.rhl\nentities\tcharacters.tsv\nevents\tevents.tsv\nroles\troles.tsv\ncue_lexicon\tcues.tsv\nscopes\tscenes.tsv\nsalience\tmentions\nlimit\t3\nentity_label\tmain characters\nintersection_label\tin both\nentity_query\tmain character|central character|protagonist\nnegation\tnot|never|no|nor|without|n't|cannot\nreported\tsaid|says|told|tell|asked|asks|claimed|claims|believed|believes|reported|reports|announced|wrote|writes|allegedly|supposedly\nmodal\tif|unless|suppose|supposing|would|could|might|may|will|shall|should\npronoun\the|him|his|she|her|hers|it|its|they|them|their|theirs|who|whom|which\nclause\tas|while|because|though|although|but|if|unless|when|after|before\npassive\twas|were|is|are|been|being|be|by\nfuture\twill|shall|tomorrow|next|going\nconditional\tif|unless|suppose|supposing|would|could|might|may|should\nrelation\tdeath\texplicit deaths\tdied|dead|death|killed|kill|body|struck|blade|sagged\tpatient\tagent=killed|kill\nrelation\tpossession\tpossession events\tpossessed|possesses|possession\tpatient|agent\tagent=possessed|possess|possesses\n";
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_rheo-llm")
+    env!("CARGO_BIN_EXE_rheo")
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -558,7 +558,7 @@ fn root() -> PathBuf {
 fn claims_mode_renders_hiley_claims() {
     let output = Command::new(binary())
         .arg("ask")
-        .arg(root().join("tests/gold/hiley-claims.rhl"))
+        .arg(root().join("crates/rheo-reason/tests/gold/hiley-claims.rhl"))
         .arg("what are the main claims?")
         .arg("--lexicon")
         .arg(root().join("corpora/lexicon/hiley.lex"))
@@ -583,7 +583,7 @@ fn claims_mode_renders_hiley_claims() {
 fn claims_mode_filters_by_term() {
     let output = Command::new(binary())
         .arg("ask")
-        .arg(root().join("tests/gold/hiley-claims.rhl"))
+        .arg(root().join("crates/rheo-reason/tests/gold/hiley-claims.rhl"))
         .arg("what does it say about process?")
         .arg("--lexicon")
         .arg(root().join("corpora/lexicon/hiley.lex"))
@@ -602,7 +602,7 @@ fn claims_mode_filters_by_term() {
 fn claims_mode_requires_a_lexicon() {
     let output = Command::new(binary())
         .arg("ask")
-        .arg(root().join("tests/gold/hiley-claims.rhl"))
+        .arg(root().join("crates/rheo-reason/tests/gold/hiley-claims.rhl"))
         .arg("what are the main claims?")
         .output()
         .expect("claims");
@@ -618,7 +618,7 @@ fn claims_mode_requires_a_lexicon() {
 fn claims_json_has_spans() {
     let output = Command::new(binary())
         .arg("ask")
-        .arg(root().join("tests/gold/hiley-claims.rhl"))
+        .arg(root().join("crates/rheo-reason/tests/gold/hiley-claims.rhl"))
         .arg("what does it say about groupoid?")
         .arg("--lexicon")
         .arg(root().join("corpora/lexicon/hiley.lex"))

@@ -18,7 +18,7 @@ fn wordnet() -> Option<WordNet> {
         return None;
     }
     let states = rheo_read::states::States::load(
-        &manifest().join("../../tests/gold/consistency-states.tsv"),
+        &manifest().join("../rheo-reason/tests/gold/consistency-states.tsv"),
     )
     .expect("states");
     Some(
@@ -61,7 +61,7 @@ fn observe(text: &str) -> Observed {
 }
 
 fn cases() -> Vec<Value> {
-    std::fs::read_to_string(manifest().join("../../tests/gold/consistency-natural.jsonl"))
+    std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-natural.jsonl"))
         .expect("natural gold")
         .lines()
         .filter(|line| !line.trim().is_empty())

@@ -1,27 +1,15 @@
+# A virtual workspace: every member lives under `crates/`, so a bare
+# `cargo build` and `cargo test` cover all of them. There is no default-member
+# list to drift out of date.
 [workspace]
-members = [".", "crates/rheo-cli", "crates/rheo-host", "crates/rheo-serve", "crates/rheo-build", "crates/plugin-api", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/personality-plugin", "crates/world-plugin", "crates/rheo-library", "crates/rheo-riddle", "crates/rheo-repair", "crates/rheo-simplify"]
-# `cargo build` and `cargo test` in the root select these. Without it, the root
-# package alone is selected and `rheo-read` silently goes stale.
-default-members = [".", "crates/rheo-cli", "crates/rheo-host", "crates/rheo-serve", "crates/rheo-build", "crates/plugin-api", "crates/plugin-bash", "crates/plugin-lsp", "crates/rheo-read", "crates/rheo-math", "crates/plugin-calc", "crates/plugin-lp", "crates/personality-plugin", "crates/world-plugin", "crates/rheo-library", "crates/rheo-riddle", "crates/rheo-repair", "crates/rheo-simplify"]
+members = ["crates/*"]
 resolver = "2"
 
-[package]
-name = "rheo-reason"
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
-authors = ["Jonathan Dunlap <https://www.linkedin.com/in/jonathandunlap/>"]
-description = "Exact, provenance-native reasoning over a discourse complex."
-
-[dependencies]
-# One algebra, read-only. The graphics engine owns this crate; this project
-# consumes it by path and never modifies it.
-rheo-algebra = { path = "../dzog3d/crates/rheo-algebra", default-features = false }
-unicode-segmentation = "1"
-
-[dev-dependencies]
-# Keep the test surface dependency-free.
 
 # The scale gates are measured in the test profile; keep it optimized enough to
 # be meaningful without a release build.

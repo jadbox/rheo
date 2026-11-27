@@ -6,4 +6,4 @@
 # name). A subcommand alias that runs `cargo run … serve restart` is supported
 # and does exactly "build, then restart on success".
 [alias]
-serve = "run --quiet --bin rheo-llm -- serve restart --reader books"
+serve = "run --quiet -p rheo-cli --bin rheo -- serve restart --reader books"

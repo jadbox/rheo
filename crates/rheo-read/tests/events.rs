@@ -24,7 +24,7 @@ fn event_gold_is_exact() {
         return;
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let rows = load(&root.join("tests/gold/event-gold.tsv"));
+    let rows = load(&root.join("crates/rheo-reason/tests/gold/event-gold.tsv"));
     let dir = std::env::temp_dir().join(format!("rheo-events-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp");

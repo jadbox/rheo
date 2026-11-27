@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_rheo-llm"))
+    PathBuf::from(env!("CARGO_BIN_EXE_rheo"))
 }
 
 fn temp_crate(tag: &str) -> PathBuf {

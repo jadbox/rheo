@@ -30,7 +30,7 @@ fn dune_role_gold_measures_binding() {
         return;
     };
     let gold_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gold/dune-role-gold.tsv");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/dune-role-gold.tsv");
     let gold = load_gold(&gold_path).expect("role gold");
     let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
         .expect("wordnet");

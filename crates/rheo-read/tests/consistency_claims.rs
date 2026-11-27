@@ -67,7 +67,7 @@ fn the_two_source_gold_is_exact() {
         return;
     };
     let gold =
-        std::fs::read_to_string(manifest().join("../../tests/gold/consistency-claims-gold.jsonl"))
+        std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-claims-gold.jsonl"))
             .expect("gold");
     let cases: Vec<Value> = gold
         .lines()

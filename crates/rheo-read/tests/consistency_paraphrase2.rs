@@ -71,7 +71,7 @@ fn the_second_paraphrase_corpus_is_measured() {
         return;
     };
     let gold = std::fs::read_to_string(
-        manifest().join("../../tests/gold/consistency-claims-paraphrase2.jsonl"),
+        manifest().join("../rheo-reason/tests/gold/consistency-claims-paraphrase2.jsonl"),
     )
     .expect("large corpus");
     let cases: Vec<Value> = gold

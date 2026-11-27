@@ -35,7 +35,7 @@ fn dune_dynamic_questions_are_exact() {
         eprintln!("skip: Dune PDF not found; set RHEO_DUNE_PDF");
         return;
     };
-    let gold = root().join("tests/gold/dune-dynamic-questions.tsv");
+    let gold = root().join("crates/rheo-reason/tests/gold/dune-dynamic-questions.tsv");
     let rows = load_gold(&gold).expect("dynamic question gold");
     let cache = std::env::temp_dir().join(format!("rheo-dune-dynamic-{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
@@ -43,7 +43,7 @@ fn dune_dynamic_questions_are_exact() {
 
     let mut failures = Vec::new();
     for row in &rows {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_rheo-llm"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rheo"));
         command
             .arg("ask")
             .arg(&pdf)

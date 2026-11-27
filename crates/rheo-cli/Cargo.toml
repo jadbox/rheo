@@ -1,18 +1,17 @@
 [package]
 name = "rheo-cli"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.95"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 description = "The rheo CLI composition root: ask, agent, plugins, verification."
-default-run = "rheo-llm"
 
 [[bin]]
-name = "rheo-llm"
-path = "src/bin/rheo-llm.rs"
+name = "rheo"
+path = "src/main.rs"
 
 [dependencies]
-rheo-reason = { path = "../.." }
+rheo-reason = { path = "../rheo-reason" }
 rheo-library = { path = "../rheo-library" }
 rheo-host = { path = "../rheo-host" }
 rheo-serve = { path = "../rheo-serve" }

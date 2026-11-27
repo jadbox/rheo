@@ -1,0 +1,17 @@
+[package]
+name = "rheo-reason"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors = ["Jonathan Dunlap <https://www.linkedin.com/in/jonathandunlap/>"]
+description = "Exact, provenance-native reasoning over a discourse complex."
+
+[dependencies]
+# One algebra, read-only. The graphics engine owns this crate; this project
+# consumes it by path and never modifies it.
+rheo-algebra = { path = "../../../dzog3d/crates/rheo-algebra", default-features = false }
+unicode-segmentation = "1"
+
+[dev-dependencies]
+# Keep the test surface dependency-free.

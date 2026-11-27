@@ -47,8 +47,8 @@ pub fn build(item: &Item, rendered: &Rendered, plan: &Plan) -> Ledger {
             payload: Some(capability.gloss.clone()),
         });
         warrants.push("capability".to_string());
-        if let Some(effect) = capability.effect {
-            if let Some(frame) = effect.frame() {
+        if let Some(effect) = capability.effect
+            && let Some(frame) = effect.frame() {
                 observations.push(Observation {
                     id: "frame".to_string(),
                     scheme: "verbnet".to_string(),
@@ -60,7 +60,6 @@ pub fn build(item: &Item, rendered: &Rendered, plan: &Plan) -> Ledger {
                 });
                 warrants.push("frame".to_string());
             }
-        }
     }
     if let Some(vehicle) = &rendered.info.vehicle {
         observations.push(Observation {

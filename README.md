@@ -127,10 +127,10 @@ scripts/install.sh --dev=debug      # symlink to target/debug
 
 | Option | Effect |
 |---|---|
-| *(none)* | `cargo install --force` a release snapshot, renamed to `rheo` |
+| *(none)* | `cargo build --release`, copy the binaries into `DIR/bin` |
 | `--prefix DIR` | install root; binaries land in `DIR/bin` (default `~/.local`) |
-| `--dev` | build release, symlink `rheo` to `target/release/rheo-llm` |
-| `--dev=debug` | build debug, symlink `rheo` to `target/debug/rheo-llm` |
+| `--dev` | build release, symlink to `target/release` |
+| `--dev=debug` | build debug, symlink to `target/debug` |
 | `--dev=release` | same as `--dev` |
 | `-h`, `--help` | usage |
 | `RHEO_PREFIX` | environment default for `--prefix` |
@@ -608,10 +608,10 @@ corpora/profiles/    document profiles: entities, events, roles, scopes
 corpora/text/        local source text (git-ignored)
 ```
 
-The workspace keeps the engine (`rheo-reason`), the CLI composition root
+The workspace keeps the engine (`crates/rheo-reason`), the CLI composition root
 (`rheo-cli`), the reader (`rheo-read`), the plugin crates, `rheo-math`, and
-`rheo-library`. `cargo build` and `cargo test` at the root cover all of them
-(`default-members`).
+`rheo-library`. The root is a virtual workspace, so `cargo build` and
+`cargo test` cover all of them (`members = ["crates/*"]`).
 
 ## Relationship to dzog3d
 
@@ -769,7 +769,7 @@ structured steps, and any other text answer is wrapped as `{"answer": "..."}`.
 ## Local development
 
 ```bash
-cargo build                                   # the whole workspace (default-members)
+cargo build                                   # the whole workspace
 cargo test                                    # quick loop; live LSP tests skip
 RHEO_REQUIRE_INPUTS=1 cargo test --workspace  # the gate: a missing corpus fails
 RHEO_LIVE_TESTS=1 cargo test -p plugin-lsp    # run the live LSP suites (rust-analyzer/gopls/tsserver)

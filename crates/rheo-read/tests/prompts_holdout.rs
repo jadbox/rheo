@@ -28,7 +28,7 @@ fn holdout_prompt_gold_answers_or_refuses() {
         return;
     };
     let gold_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gold/prompt-holdout.tsv");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/prompt-holdout.tsv");
     let gold = load_gold(&gold_path).expect("holdout gold");
     let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
 

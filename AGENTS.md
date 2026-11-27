@@ -128,11 +128,11 @@ This section is the standing review rule for every reasoner change.
 > `git checkout -- <paths>` restores a known state. Keep the core dependency-free
 > enough to test in seconds. Reserve the full corpus runs for a gate.
 >
-> **Build the workspace, not the root package.** `rheo-read` is a separate
-> package. `[workspace] default-members` includes it, so a bare `cargo build`
-> and `cargo test` at the root cover all three members. If you ever add a
-> package, add it to `default-members` too: a stale `rheo-read` will answer from
-> an old ledger, which is how the reader version bump was missed once.
+> **The root is a virtual workspace.** `members = ["crates/*"]` covers every
+> crate, so a bare `cargo build` and `cargo test` at the root include every
+> member. The engine (`rheo-reason`) and its tests live in
+> `crates/rheo-reason`. Add a crate by creating `crates/<name>/Cargo.toml`;
+> there is no member list to edit and no `default-members` to drift.
 >
 > **A gate run is strict.** Gold tests skip when a corpus or lexicon is absent,
 > so a green `cargo test` can mean nothing ran. Run

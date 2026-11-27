@@ -4,11 +4,11 @@
 use std::process::Command;
 
 fn ask(prompt: &str) -> (String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_rheo-llm"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .arg("-p")
         .arg(prompt)
         .output()
-        .expect("run rheo-llm");
+        .expect("run rheo");
     (
         String::from_utf8_lossy(&output.stdout).into_owned(),
         String::from_utf8_lossy(&output.stderr).into_owned(),

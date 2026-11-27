@@ -13,7 +13,7 @@ const BETTY_CONTRAST: &str = "=== page 1 ===\nBetty loves Tom for many reasons.\
 const BOB_STATUS: &str = "=== page 1 ===\nBob never had a job.\nBob worked at the coal mine.\n";
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_rheo-llm")
+    env!("CARGO_BIN_EXE_rheo")
 }
 
 fn wordnet_available() -> bool {

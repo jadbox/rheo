@@ -23,7 +23,7 @@ rule @src("r2") dead2(?x) :- dead1(?x).
     )
     .unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_rheo-llm");
+    let bin = env!("CARGO_BIN_EXE_rheo");
     for query in ["q(x)", "q(?v)"] {
         let out = Command::new(bin)
             .args([rhl.to_str().unwrap(), "-p", query, "--minimal", "--json"])

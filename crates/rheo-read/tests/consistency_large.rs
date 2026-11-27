@@ -71,7 +71,7 @@ fn the_large_verbatim_corpus_is_measured() {
         return;
     };
     let gold =
-        std::fs::read_to_string(manifest().join("../../tests/gold/consistency-claims-large.jsonl"))
+        std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-claims-large.jsonl"))
             .expect("large corpus");
     let cases: Vec<Value> = gold
         .lines()

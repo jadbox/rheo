@@ -377,11 +377,10 @@ impl Oewn {
             .unwrap_or_default();
         if verbs.is_empty() {
             for parent in &body.hypernyms {
-                if let Some(parent) = self.synsets.get(parent) {
-                    if let Some(gloss) = parent.definition.first() {
+                if let Some(parent) = self.synsets.get(parent)
+                    && let Some(gloss) = parent.definition.first() {
                         verbs.extend(self.purpose_verbs(gloss));
                     }
-                }
             }
         }
         lock(&self.verbs_cache).insert(synset.to_string(), verbs.clone());
@@ -412,11 +411,10 @@ impl Oewn {
         }
         let goal_synsets = self.lemma_synsets.get(goal);
         let verb_synsets = self.lemma_synsets.get(verb);
-        if let (Some(goal_synsets), Some(verb_synsets)) = (goal_synsets, verb_synsets) {
-            if !goal_synsets.is_disjoint(verb_synsets) {
+        if let (Some(goal_synsets), Some(verb_synsets)) = (goal_synsets, verb_synsets)
+            && !goal_synsets.is_disjoint(verb_synsets) {
                 return Some(0);
             }
-        }
         let goal_synsets = goal_synsets?;
         for synset in goal_synsets {
             if let Some(neighbors) = self.edges.get(synset) {

@@ -23,7 +23,7 @@ while IFS=$'\t' read -r document question expect cite; do
     document=${document/#\~/$HOME}
     total=$((total + 1))
     started=$(date +%s%N)
-    answer=$("$root/rheo-llm" ask "$document" "$question" 2>/dev/null)
+    answer=$("$root/rheo" ask "$document" "$question" 2>/dev/null)
     status=$?
     elapsed=$((($(date +%s%N) - started) / 1000000))
     case $status in

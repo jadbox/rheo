@@ -763,6 +763,16 @@ A 14-pair held-out set asked the *prose* consistency gate instead of the
 contract gate: 3/14 exact, 5 wrong, 6 refused. That is a wrong-path
 measurement, recorded as a lesson, not the contract gate.
 
+**Shared specification IR (seed).** A `Spec` is an observed claim plus an
+ordered effect sequence, each effect carrying a span (`assign`, `guard`,
+`action`, `period`). Code projects its evaluated trace as assignments; a prose
+mechanism projects its guards and actions through a declared lexicon. Comparing
+two `Spec`s decides satisfies, violates with the differing field, or refuses
+when the mechanism is outside the lexicon. Measured: **8/8 prose mechanism
+pairs** (thermostat, pump, valve, cache, sensor, open/closed states) decide as
+expected, and the 14 code pairs project through the same shape. The lexicon is
+closed; a new verb is a row, not a guess.
+
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,
 lists, integers, and booleans; the supported forms are `let`, `if/else`,
@@ -828,7 +838,8 @@ exact in Rust today:
   declared, inspectable term map; unmapped modals are refused and counted.
 - **Policy check (`rheo-llm policy-check`, `rheo-read --policy-check`).** Joins
   a declared structural obligation in a document (`AGENTS.md`) with workspace
-  manifest facts (`Cargo.toml` `members ⊆ default-members`), citing both lines.
+  manifest facts (`Cargo.toml` member globs cover every crate), citing both
+  lines.
 - **Arithmetic folding and dimensional type checking.** The numeric grammar
   reduces adjacent same-dimension sums (`5 weeks + 3 days` → `38/7 weeks`)
   and rejects mixed-dimension sums (`5 weeks + 3 dollars`) as a

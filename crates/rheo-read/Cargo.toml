@@ -1,13 +1,13 @@
 [package]
 name = "rheo-read"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.95"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 description = "Offline candidate reader for rheo-llm: WordNet/VerbNet claims with an exact gate."
 
 [dependencies]
-rheo-reason = { path = "../.." }
+rheo-reason = { path = "../rheo-reason" }
 rheo-math = { path = "../rheo-math" }
 plugin-api = { path = "../plugin-api" }
 plugin-calc = { path = "../plugin-calc" }

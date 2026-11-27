@@ -20,7 +20,7 @@ echo "engine=text pages=1..1 dpi=300 output=$out bytes=18 elapsed=0s"
 "#;
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_rheo-llm")
+    env!("CARGO_BIN_EXE_rheo")
 }
 
 fn root() -> PathBuf {
@@ -96,7 +96,7 @@ fn wrapper_honors_rheo_llm_bin() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        "rheo-llm 0.1.0"
+        "rheo 0.1.0"
     );
 }
 
@@ -118,7 +118,7 @@ fn a_pdf_argument_routes_to_ask_and_extracts() {
         .expect("pdf input");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("extracting:"), "{stderr}");
-    assert!(!stderr.contains("use `rheo-llm pdf"), "{stderr}");
+    assert!(!stderr.contains("use `rheo pdf"), "{stderr}");
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1109,7 +1109,7 @@ fn math_plugin_answers_before_agent_and_reader() {
 #[test]
 fn multiple_queries_are_answered() {
     let output = Command::new(binary())
-        .arg(root().join("tests/gold/dzogchen-inner.rhl"))
+        .arg(root().join("crates/rheo-reason/tests/gold/dzogchen-inner.rhl"))
         .args([
             "-p",
             "holds(s_inner, c_ati_quintessence)",
@@ -1148,7 +1148,7 @@ fn double_dash_ends_options() {
         .arg("-p")
         .arg("holds(s_inner, c_ati_quintessence)")
         .arg("--")
-        .arg(root().join("tests/gold/dzogchen-inner.rhl"))
+        .arg(root().join("crates/rheo-reason/tests/gold/dzogchen-inner.rhl"))
         .output()
         .expect("double dash");
     let stdout = String::from_utf8_lossy(&output.stdout);

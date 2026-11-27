@@ -13,7 +13,7 @@ fn root() -> PathBuf {
 }
 
 fn bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_rheo-llm"))
+    PathBuf::from(env!("CARGO_BIN_EXE_rheo"))
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -93,7 +93,7 @@ rule @src("r6") t(?x) :- p(?x).
     )
     .unwrap();
 
-    let tsv_path = root().join("tests/gold/compaction-prompts.tsv");
+    let tsv_path = root().join("crates/rheo-reason/tests/gold/compaction-prompts.tsv");
     let tsv = fs::read_to_string(&tsv_path).expect("read compaction-prompts.tsv");
 
     let mut row_count = 0usize;

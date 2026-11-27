@@ -1,0 +1,83 @@
+//! Rheo-Reason: exact, provenance-native reasoning over a discourse complex.
+//!
+//! This is the engine crate. The `rheo-llm` binary is the translator and
+//! interface over the same ledger.
+//!
+//! The core is a function-free Datalog engine with a proof DAG, discourse
+//! spans, and a three-level provenance tier. The geometric Clifford bridge was
+//! measured and deleted (R5); the symbolic path is the engine. The translator
+//! (`translator`) is a separate, lexicon-driven interface; it never changes the
+//! reasoner's semantics.
+//!
+//! The crate depends on `rheo-algebra` by path (the dzog3d workspace owns it).
+//! It does not depend on `rheo-dzog`, `rheo-dzog-render`, or any GPU crate.
+
+pub mod aliases;
+pub mod candidates;
+pub mod canonical;
+pub mod code_eval;
+pub mod compaction;
+pub mod complex;
+pub mod context;
+pub mod contract;
+pub mod error;
+pub mod evidence;
+pub mod fold;
+mod join;
+pub mod json;
+pub mod measure;
+mod overlay;
+pub mod plan;
+pub mod proof;
+pub mod reader_cert;
+pub mod realize;
+pub mod reason;
+pub mod retrieval;
+pub mod rheom;
+pub mod schema;
+pub mod signature;
+pub mod simplify;
+pub mod spec;
+pub mod support;
+pub mod syntax;
+pub mod table;
+pub mod trace;
+pub mod translator;
+pub mod typo;
+pub mod whatif_shape;
+
+pub use aliases::TermAliases;
+pub use canonical::{GroundAtom, fnv1a64, ground};
+pub use compaction::CanonicalRule;
+pub use complex::{Complex, Contradiction, FactSupport, Tier};
+pub use error::EngineError;
+pub use evidence::{Ledger, Observation, RulePack, RuleVerifier, Step};
+pub use proof::{NodeId, ProofGraph, ProofNode, Support};
+pub use reason::{
+    Answer, BranchDelta, BranchView, Compaction, Knowledge, Propagation, QueryMatch, Retraction,
+    Stats, evaluate, evaluate_owned, evaluate_owned_with, evaluate_owned_with_plan, evaluate_with,
+    evaluate_with_plan, strata,
+};
+pub use simplify::{
+    MinimalProgramReport, RuleClassification, RuleCounts, RuleState, SimplifyReport,
+    minimal_for_query, simplify_program,
+};
+pub use syntax::{
+    Alias, Atom, ClosedDecl, Fact, Interval, ParseError, PredDecl, Program, Rule, Span, Term,
+    ValidFact, parse_atom, parse_program,
+};
+
+/// The shared algebra tolerance. Kept as a compile-time link check: the
+/// reasoner reads the same `rheo-algebra` crate the engine does.
+pub const SHARED_EPS: f32 = rheo_algebra::EPS;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shares_the_engine_algebra() {
+        assert_eq!(super::SHARED_EPS, 1.0e-5);
+        let mut graph = rheo_algebra::Adjacency::new(2);
+        graph.add_edge(0, 1).unwrap();
+        assert_eq!(graph.component_count(), 1);
+    }
+}

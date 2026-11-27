@@ -20,7 +20,7 @@ fn wordnet() -> Option<WordNet> {
         return None;
     }
     let states = rheo_read::states::States::load(
-        &manifest().join("../../tests/gold/consistency-states.tsv"),
+        &manifest().join("../rheo-reason/tests/gold/consistency-states.tsv"),
     )
     .expect("states");
     Some(
@@ -72,7 +72,7 @@ fn the_heldout_illogicality_gold_is_exact() {
         eprintln!("skip: {message}");
         return;
     };
-    let gold = std::fs::read_to_string(manifest().join("../../tests/gold/consistency-gold.jsonl"))
+    let gold = std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-gold.jsonl"))
         .expect("gold");
     let cases: Vec<Value> = gold
         .lines()

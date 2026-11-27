@@ -28,7 +28,7 @@ fn definition_holdout_measures_baseline() {
         return;
     };
     let gold_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/gold/definition-holdout.tsv");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/definition-holdout.tsv");
     let gold = load_gold(&gold_path).expect("definition gold");
     let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
 

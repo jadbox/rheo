@@ -1,14 +1,14 @@
 [package]
 name = "rheo-simplify"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.95"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 description = "Unified condense/simplify routing and ledger-gated persistence across prose, code, and .rhl logic."
 
 [dependencies]
 plugin-api = { path = "../plugin-api" }
 plugin-lsp = { path = "../plugin-lsp" }
 rheo-read = { path = "../rheo-read" }
-rheo-reason = { path = "../.." }
+rheo-reason = { path = "../rheo-reason" }
 serde_json = "1"

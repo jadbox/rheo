@@ -69,7 +69,7 @@ fn state_change_is_an_interval_boundary() {
 
 #[test]
 fn cli_as_of_selects_the_state() {
-    let binary = env!("CARGO_BIN_EXE_rheo-llm");
+    let binary = env!("CARGO_BIN_EXE_rheo");
     let example = root().join("examples/temporal.rhl");
 
     let before = Command::new(binary)
