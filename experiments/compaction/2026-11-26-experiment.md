@@ -2479,3 +2479,19 @@ cut before a possessive `s`, and a possessive topic uses the possessor.
 Both new pairs are `The Night Before` average ratings (6.4 vs 6.3 and the
 reverse), audited true. Gold exact, dev2 exact, book 0. The external recall is
 now **0.395** with precision 1.0.
+
+### Number-word table: 79 -> 81
+
+A number word from a closed table is the same number as its digits: units,
+the tens, and one hyphenated compound (`twenty-three`). Composition beyond
+`hundred`/`thousand` is the existing scale word, not the table. An unlisted
+spelling (`twenty-first`, `twentythree`) is not a number.
+
+| measure | before | after |
+| --- | --- | --- |
+| found | 79 | **81** |
+| false positives | 0 | **0** |
+
+The two new pairs are `nine critics`/`9 critics` and `eight critics`/`8
+critics` on Metacritic scores, both audited true. Gold exact, dev2 exact, book
+0 conflicts. External recall is **0.405** with precision 1.0.

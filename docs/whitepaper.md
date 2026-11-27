@@ -737,7 +737,8 @@ both hold. The person is the sentence's leading proper-name run; a missing
 name or date refuses. A document-internal **appositive alias** (`Stephen
 Bruner, better known as Thundercat`) canonicalizes the alias to the full name;
 an ordinal day (`18th`) and a date bound (`after`, `before`) are read so the
-comparison stays sound.
+comparison stays sound. A number word from a closed table (`one`..`nineteen`,
+the tens, and a hyphenated `twenty-three`) is the same number as its digits.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor

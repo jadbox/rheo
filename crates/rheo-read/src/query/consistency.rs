@@ -871,30 +871,40 @@ fn read_bound_measurements(
     let frame = frame_target(sentence, &words, binding);
     let mut out = Vec::new();
     for (index, word) in words.iter().enumerate() {
-        if !word.starts_with(|ch: char| ch.is_ascii_digit()) || word.contains('-') {
-            continue;
-        }
-        if word.ends_with("st")
-            || word.ends_with("nd")
-            || word.ends_with("rd")
-            || word.ends_with("th")
-        {
-            continue;
-        }
+        let (mut value, digits) = if let Some(number) = number_word(word) {
+            // A closed table: one..nineteen, tens, and `twenty-three`.
+            // Thousands still come from the scale word after the number.
+            (
+                rheo_math::exact::Exact::from_integer(number.into()),
+                number.to_string(),
+            )
+        } else {
+            if !word.starts_with(|ch: char| ch.is_ascii_digit()) || word.contains('-') {
+                continue;
+            }
+            if word.ends_with("st")
+                || word.ends_with("nd")
+                || word.ends_with("rd")
+                || word.ends_with("th")
+            {
+                continue;
+            }
+            let raw_digits: String = word
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ',')
+                .collect();
+            let digits = match raw_digits.rsplit_once(',') {
+                Some((_, tail)) if tail.len() != 3 => raw_digits.replacen(',', ".", 1),
+                _ => raw_digits.replace(',', ""),
+            };
+            let Ok(value) = rheo_math::exact::parse(&digits) else {
+                continue;
+            };
+            (value, digits)
+        };
         if index > 0 && words[index - 1] == "page" {
             continue;
         }
-        let raw_digits: String = word
-            .chars()
-            .take_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ',')
-            .collect();
-        let digits = match raw_digits.rsplit_once(',') {
-            Some((_, tail)) if tail.len() != 3 => raw_digits.replacen(',', ".", 1),
-            _ => raw_digits.replace(',', ""),
-        };
-        let Ok(mut value) = rheo_math::exact::parse(&digits) else {
-            continue;
-        };
         let mut cursor = index + 1;
         let mut scaled = false;
         if let Some(factor) = words.get(cursor).and_then(|next| scale(next)) {
@@ -1160,6 +1170,47 @@ fn normalize_numbers(text: &str) -> String {
         index += 1;
     }
     out
+}
+
+/// A closed table: units, tens, and one hyphenated compound (`twenty-three`).
+/// `hundred`/`thousand` are scale words, not units; an unlisted spelling is
+/// not a number, and no similarity is used.
+fn number_word(word: &str) -> Option<i64> {
+    const UNITS: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 8] = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    if let Some(at) = UNITS.iter().position(|unit| *unit == word) {
+        return Some(at as i64);
+    }
+    if let Some(at) = TENS.iter().position(|ten| *ten == word) {
+        return Some(20 + 10 * at as i64);
+    }
+    let (tens, units) = word.rsplit_once('-')?;
+    let tens = TENS.iter().position(|ten| *ten == tens)? as i64;
+    let units = UNITS.iter().position(|unit| *unit == units)? as i64;
+    (1..10).contains(&units).then_some(20 + 10 * tens + units)
 }
 
 fn scale(word: &str) -> Option<i64> {
@@ -2885,6 +2936,17 @@ mod tests {
             canonical_subject(&tokens("she 's tall")).join(" "),
             "she s tall"
         );
+    }
+
+    #[test]
+    fn number_words_are_a_closed_table() {
+        assert_eq!(number_word("twenty-three"), Some(23));
+        assert_eq!(number_word("ninety"), Some(90));
+        assert_eq!(number_word("zero"), Some(0));
+        assert_eq!(number_word("twenty-zero"), None);
+        assert_eq!(number_word("twenty-first"), None);
+        assert_eq!(number_word("twentythree"), None);
+        assert_eq!(number_word("thousand"), None);
     }
 
     #[test]

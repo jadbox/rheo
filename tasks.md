@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **79/200** external REFUTES (0.395), 0 false positives;
+- Prose consistency: **81/200** external REFUTES (0.405), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,11 +180,16 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **79/200 REFUTES (0.395), 0
-      false positives** after the appositive-alias and average-rating rules.
-      The 121 misses: **26 non-numeric**, **73 no-shared-key** (38
-      no-measurement, 33 entity mismatch, 2 property), **19 no-topic**, **3
-      shared-key-refused**.
+- [x] **VitaminC re-run on the current tree:** **81/200 REFUTES (0.405), 0
+      false positives** after the number-word table. The 119 misses: **26
+      non-numeric**, **71 no-shared-key** (36 no-measurement, 33 entity
+      mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**, 20
+      multi-sentence.
+- [x] **Number-word table (closed):** `one`..`nineteen`, the tens, and a
+      hyphenated `twenty-three` are the same number as their digits; an
+      unlisted spelling is not a number. Measured: 79 -> **81** with 0 false
+      positives. The two new pairs are `nine critics`/`9 critics` and
+      `eight critics`/`8 critics` on Metacritic scores, both audited true.
 - [x] **Entity-mismatch attempt (number + plural verb filter):** a
       `<number> <plural noun>` (`23 reviews`) is a count, not the clause verb.
       Measured: **72/200** — entity mismatch fell 35 -> 31, but no-measurement
@@ -209,7 +214,7 @@ tests pass, and the contract prover proves it or refuses by name.
   passive bodies, attendance, ordinals, release dates, schedules, `about`
   hedges, and entity/lexical gaps. No single sound rule covers it; the 33
   entity mismatches are typos and aliases, and string similarity is forbidden.
-  The plateau at 0.395 is recorded, not papered over.
+  The plateau at 0.405 is recorded, not papered over.
 
 ## Standing gates
 
