@@ -41,14 +41,30 @@ This is a separate Cargo project at
 - `rheo-llm` is the working name; `rheo-reason` is an open rename. Do not
   rename without a decision recorded in `tasks.md`.
 
-## North star and the consumer rule
+## North star: Data-like reasoning over prose and code
 
-The north star is **generalized intelligence over Rust, code in general, and
-prose**: write code from a prose specification, and analyze prose with
-code-like reasoning. Prose and code share one effect/contract representation
-(`Spec`/`Effect`/`Span`), and the judgment runs both ways: prose → spec → code
-and code → spec → prose. Synthesis is deterministic from the IR; an LLM may
-propose outside the answer path but is never the authority.
+The aim is **generalized intelligence over Rust, code in general, and prose** —
+Commander Data reasoning to the essential function, not a pattern matcher:
+
+- **Prose → code.** A feature request in prose becomes a spec, and the spec
+  becomes code: deterministic synthesis from the IR, tests, and a contract
+  proof or a named refusal.
+- **Code → prose.** A body projects to its contract and to an explanation in
+  prose: what the function does, what it requires, what it refuses.
+- **Prose analysis with code-like reasoning.** Claims are clauses with spans;
+  the laws that judge a body judge a document. Illogicality is an explicit
+  contradiction with a proof, or `Unknown` — never a guess.
+
+Prose and code share one effect/contract representation (`Spec`/`Effect`/
+`Span`), and the judgment runs both ways: prose → spec → code and code → spec →
+prose. Synthesis is deterministic from the IR; an LLM may propose outside the
+answer path but is never the authority.
+
+**Dogfood.** `rheo ask` runs over this repository's own prose and code. Its
+answers are a falsifier for the engine: if `rheo` cannot explain a function,
+find a contradiction in a doc, or turn a feature request into a checked spec,
+that is an engine gap and a measured target — not a special case to code
+around.
 
 **The consumer rule is relaxed for this goal.** An abstraction needs a
 consumer **or** a falsifier and a bounded claim. Capability may precede a
@@ -57,11 +73,9 @@ the refusal boundary, and the bounded claim in the same work. This supersedes
 the strict "no abstraction without a consumer" for this goal, not for the
 engine's answer path, which still admits only source-attested facts.
 
-Current measured state, so the claim stays bounded: the spec loop is a seed on
-a closed lexicon (8 authored + 10 dev-tuned mechanism pairs, 6 synthesized
-contracts); the code evaluator is exact on a subset of local test asserts; the
-external prose plateau is 77/200 with 0 false positives. None of this is
-general reasoning yet.
+The current measured state is in `tasks.md`. None of the north star is met yet:
+the spec loop is a closed-lexicon seed, the evaluator is exact on a subset, and
+external prose is far below general reasoning. Keep the claim bounded.
 
 ## Values
 
