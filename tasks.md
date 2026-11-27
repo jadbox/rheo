@@ -217,6 +217,13 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Evaluator coverage extension (kept, bounded):** the harness now applies
+      a method chain to a free call's result and evaluates a closed argument
+      expression; `repeat` and `unwrap` are value-model methods. Workspace scan
+      **16/106 exact, 0 mismatch, 90 refused** (was 15/106/91). The +1 is small
+      because the remaining refusals are setup-dependent arguments (locals,
+      temp dirs): `non-literal-argument` 62 and other 28. Raising the count
+      needs interpreting test setup, not another method.
 - [x] **Struct and Option in the value model (kept, semantic):** `Value` gains
       a self-describing `Struct`; the evaluator parses field access and struct
       literals (expression position only; a condition keeps `Name {` as a
@@ -224,8 +231,8 @@ and the 313 toolchain pairs, with no generality claim. See
       arithmetic. Measured on a declared held-out fixture corpus
       (`crates/rheo-reason/tests/code_eval_data.rs`): **5/5 exact, 0 wrong**, a
       missing field names itself (`no field `z``). The workspace scan is
-      unchanged at **15/106 exact, 0 mismatch, 91 refused** because its rows
-      are non-literal arguments (47) and method chains (25), not free calls over
+      unchanged at **15/106 exact, 0 mismatch, 91 refused** at the time; rows
+      are setup-dependent arguments and method chains, not free calls over
       literals — so the model is measured on fixtures, not fitted to the corpus.
 - [x] **Polar verb question (kept, semantic):** `does X <verb> …?` folds the
       prose on `subject (does|do|did) [not|never] <verb>`: subject adjacent, the

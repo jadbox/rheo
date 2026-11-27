@@ -1543,6 +1543,16 @@ fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> 
             };
             Ok(Value::Bool(value))
         }
+        "repeat" => {
+            let count = args.first().ok_or("repeat needs a count")?.as_int()?;
+            let text = receiver.as_str()?;
+            Ok(Value::Str(text.repeat(count.max(0) as usize)))
+        }
+        "unwrap" => match receiver {
+            Value::Some(value) => Ok(*value),
+            Value::None => Err("unwrap on None".to_string()),
+            _ => Err("unwrap needs an Option".to_string()),
+        },
         _ => Err(format!("unsupported method `{name}`")),
     }
 }

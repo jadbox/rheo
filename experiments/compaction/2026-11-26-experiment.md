@@ -3997,3 +3997,24 @@ code_eval_data: 5/5 exact, 0 wrong
 A struct literal is allowed only in expression position: `if x {` stays a
 block. Multiplicative arithmetic (`* / %`) was missing from the evaluator and
 is now a precedence level.
+
+### Evaluator coverage: chains and closed arguments
+
+The harness refused a call followed by a chain ("not a free call") and any
+argument that was not a plain literal. Both are instrument limits, so:
+
+- `free_call` returns `(head, args, chain)`; the chain is evaluated against the
+  returned value as `__result.chars().count()`;
+- a literal argument falls back to evaluating a closed expression
+  (`&"x".repeat(90)`); an unbound local (`&solution`) still refuses;
+- `repeat` and `unwrap` are value-model methods.
+
+```
+before: exact=15 mismatch=0 refused=91   (non-literal 47, not-a-free-call 25, other 19)
+after:  exact=16 mismatch=0 refused=90   (non-literal 62, other 28)
+```
+
+The gain is +1, and the histogram now names the real blocker: 62 arguments are
+locals or temporaries built by the test (`&solution`, `&root`, `step`, `&cargo`).
+Raising the count needs interpreting the test setup, which is a different
+capability and is not fitted here.

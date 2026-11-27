@@ -464,7 +464,7 @@ fn int_assert(left: &str, right: &str) -> bool {
 }
 
 /// A free call `name(args)` with nothing after the closing paren.
-fn free_call(left: &str) -> Option<(&str, &str)> {
+fn free_call(left: &str) -> Option<(&str, &str, &str)> {
     let open = left.find('(')?;
     let head = left[..open].trim();
     if head.is_empty() || head.contains('.') || head.contains("::") {
@@ -487,10 +487,25 @@ fn free_call(left: &str) -> Option<(&str, &str)> {
         }
     }
     let close = close?;
-    if !left[close + 1..].trim().is_empty() {
+    // A method chain on the result is evaluated against the returned value;
+    // any other suffix is not a free call.
+    let chain = left[close + 1..].trim();
+    if !chain.is_empty() && !chain.starts_with('.') {
         return None;
     }
-    Some((head, &left[open + 1..close]))
+    Some((head, &left[open + 1..close], chain))
+}
+
+/// A closed argument expression has no free variable: evaluate it, or refuse.
+/// `&"x".repeat(90)` is closed; `&solution` names a local and refuses.
+fn closed_argument(
+    text: &str,
+    consts: &std::collections::BTreeMap<String, Value>,
+) -> Option<Value> {
+    let text = text.trim().trim_start_matches('&').trim();
+    rheo_reason::code_eval::evaluate(text, &[], consts)
+        .ok()
+        .map(|outcome| outcome.value)
 }
 
 /// Split on commas at the top level, outside strings, chars, and brackets.
@@ -752,7 +767,7 @@ fn eval_assert(
     consts: &std::collections::BTreeMap<String, Value>,
     functions: &std::collections::BTreeMap<String, FnDef>,
 ) -> Result<(Value, Value), String> {
-    let (_, inner) = free_call(left).ok_or("not a free call")?;
+    let (_, inner, chain) = free_call(left).ok_or("not a free call")?;
     let body = fn_bodies.get(callee).ok_or("no body")?;
     let params = signature_params(text, callee).ok_or("no signature")?;
     let mut values = Vec::new();
@@ -760,7 +775,11 @@ fn eval_assert(
         if arg.trim().is_empty() {
             continue;
         }
-        values.push(literal(arg).ok_or_else(|| format!("non-literal argument `{}`", arg.trim()))?);
+        values.push(
+            literal(arg)
+                .or_else(|| closed_argument(arg, consts))
+                .ok_or_else(|| format!("non-literal argument `{}`", arg.trim()))?,
+        );
     }
     if params.len() != values.len() {
         return Err(format!("arity {} vs {}", params.len(), values.len()));
@@ -769,7 +788,20 @@ fn eval_assert(
     let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
     let outcome = rheo_reason::code_eval::evaluate_with(body, &args, consts, functions)
         .map_err(|reason| format!("evaluator: {reason}"))?;
-    Ok((outcome.value, expected))
+    let value = if chain.is_empty() {
+        outcome.value
+    } else {
+        let chained = format!("__result{chain}");
+        rheo_reason::code_eval::evaluate_with(
+            &chained,
+            &[("__result", outcome.value)],
+            consts,
+            functions,
+        )
+        .map_err(|reason| format!("evaluator: {reason}"))?
+        .value
+    };
+    Ok((value, expected))
 }
 
 /// `assert_eq!(call(args), expected)` at top level: a value observation.
