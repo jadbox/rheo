@@ -111,6 +111,36 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **4a Mechanism states.** `opens`/`closes`, `above`/`below` as the existing
       state/interval law; measure the 8 prose pairs from the 14-pair set.
 
+## North star (2026-11-27)
+
+Generalized intelligence over Rust, code in general, and prose: **write code
+from a prose specification**, and **analyze prose with code-like reasoning**.
+The shared substrate is one effect/contract IR. The directions are projections
+of it, not separate engines:
+
+```text
+prose specification ──translate──▶ IR ──synthesize──▶ code
+code body ───────────translate──▶ IR ──check───────▶ prose contract
+mechanism prose ─────translate──▶ IR ──check───────▶ code/mechanism
+```
+
+Generation is deterministic from the IR (templates and rewrites). An LLM may
+propose outside the answer path; it is never the authority, and every clause
+carries a span. A generated artifact is accepted only when it compiles, its
+tests pass, and the contract prover proves it or refuses by name.
+
+## Stage 5 — specification and synthesis
+
+- [ ] **5a Shared spec IR.** Contracts (pre/post/effects) and mechanisms share
+      the effect sequence the evaluator already runs.
+- [ ] **5b Prose → spec.** Translate a prose specification into the IR with
+      spans; an unmapped term or ambiguous clause refuses.
+- [ ] **5c Spec → code.** Deterministic synthesis from the IR; gate on
+      compile, tests, and the contract prover.
+- [ ] **5d Prose analysis with code-like reasoning.** Mechanism descriptions
+      (Stage 4) are the same effect sequences, so a prose mechanism can be
+      checked against code and vice versa.
+
 ## Standing gates
 
 Every accepted move runs `RHEO_REQUIRE_INPUTS=1 cargo test --workspace` and
