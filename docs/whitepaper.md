@@ -493,7 +493,15 @@ groups (`e^(self), (…)`) are not tuples. The
 prose kind is read from a capitalized `Returns`/`Return` clause only, cut at the
 sentence break; kind cues are tokens, not substrings. An `Option<T>` or
 `Result<T, E>` source agrees with a prose summary that names the payload `T`
-(the doc names the success value, not the wrapper). A payload-kind check was
+(the doc names the success value, not the wrapper). A declaration's return is
+read **after** the parameter list, so a `FnMut(..) -> bool` bound cannot supply
+the return; an explicit `` `Result` `` in the clause beats a `Some` in a
+callback clause. The automatic corpus is an **agreement** measure, not an
+illogicality detector: 327 stated docs, 266 agree, 3 disagree, 58 refuse. Of
+the 3 disagreements, audit finds **one** true doc/code contradiction
+(`Wtf8::as_str` says `None`, the declaration returns `Result`) and two forms
+the cue table does not read (a tuple stated in a preceding summary; a tuple
+stated by conjunction). A payload-kind check was
 measured and deferred: it exposes one false agreement in 326, and that case is
 a tuple-cue artifact, so the term-level payload is a structural unification
 rather than a numeric gain. The same bridge runs over

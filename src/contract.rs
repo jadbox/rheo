@@ -1076,7 +1076,6 @@ fn parse_term(text: &str) -> Option<TypeTerm> {
         || text.starts_with("impl ")
         || text.starts_with("fn(")
         || text.starts_with('*')
-        || text.starts_with("Self")
         || text.starts_with('!')
     {
         return None;
@@ -1116,8 +1115,9 @@ fn substitute(term: &TypeTerm, map: &BTreeMap<String, TypeTerm>) -> TypeTerm {
     }
 }
 
-/// Split `receiver.method(args)` into the receiver text and the method name.
-fn split_last_call(text: &str) -> Option<(&str, &str)> {
+/// Split `receiver.method(args)` or `Type::method(args)` into the receiver
+/// text, the method name, and whether the call is associated.
+fn split_last_call(text: &str) -> Option<(&str, &str, bool)> {
     let bytes = text.as_bytes();
     if bytes.last() != Some(&b')') {
         return None;
@@ -1155,10 +1155,44 @@ fn split_last_call(text: &str) -> Option<(&str, &str)> {
     while dot > 0 && bytes[dot - 1].is_ascii_whitespace() {
         dot -= 1;
     }
-    if dot == 0 || bytes[dot - 1] != b'.' {
+    if dot == 0 {
         return None;
     }
-    Some((text[..dot - 1].trim(), &text[name_start..name_end]))
+    if bytes[dot - 1] == b'.' {
+        return Some((text[..dot - 1].trim(), &text[name_start..name_end], false));
+    }
+    if dot >= 2 && bytes[dot - 1] == b':' && bytes[dot - 2] == b':' {
+        return Some((text[..dot - 2].trim(), &text[name_start..name_end], true));
+    }
+    None
+}
+
+/// Strip balanced outer parentheses, references, and derefs from an
+/// expression. The term layer does not distinguish `&T` from `*T`.
+fn strip_wrappers(text: &str) -> &str {
+    let mut text = text.trim();
+    loop {
+        if let Some(rest) = text.strip_prefix('&') {
+            text = rest.trim_start();
+            if let Some(rest) = text.strip_prefix("mut ") {
+                text = rest.trim_start();
+            }
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix('*') {
+            text = rest.trim_start();
+            continue;
+        }
+        if text.starts_with('(')
+            && text.ends_with(')')
+            && matching_delim(text, 0, b'(', b')') == Some(text.len() - 1)
+        {
+            text = text[1..text.len() - 1].trim();
+            continue;
+        }
+        break;
+    }
+    text
 }
 
 /// The receiver expression before `dot`, balanced over brackets and calls.
@@ -1174,7 +1208,7 @@ fn receiver_span(body: &str, dot: usize) -> Option<&str> {
             break;
         }
         let byte = bytes[begin - 1];
-        if is_ident_continue(byte) || byte == b'.' {
+        if is_ident_continue(byte) || byte == b'.' || byte == b':' {
             begin -= 1;
             continue;
         }
@@ -1978,7 +2012,7 @@ impl WorkspaceFacts {
         if depth > 4 {
             return None;
         }
-        let text = expr.trim();
+        let text = strip_wrappers(expr);
         if text == "self" || text == "Self" {
             let owner = owner?;
             return Some(TypeTerm {
@@ -2011,8 +2045,21 @@ impl WorkspaceFacts {
                 .cloned();
         }
         if text.ends_with(')') {
-            let (receiver, method) = split_last_call(text)?;
-            let receiver = self.expr_term(owner, locals, params, receiver, depth + 1)?;
+            let (receiver, method, associated) = split_last_call(text)?;
+            let receiver = if associated {
+                let name = strip_wrappers(receiver);
+                if name == "Self" {
+                    let owner = owner?;
+                    TypeTerm {
+                        name: owner.to_string(),
+                        args: params.iter().map(|param| TypeTerm::new(param)).collect(),
+                    }
+                } else {
+                    TypeTerm::new(base_name(name).as_deref()?)
+                }
+            } else {
+                self.expr_term(owner, locals, params, receiver, depth + 1)?
+            };
             let nodes = self.method(&self.canonical(&receiver.name), method, true);
             if nodes.len() != 1 {
                 return None;
@@ -2025,7 +2072,11 @@ impl WorkspaceFacts {
                 .cloned()
                 .zip(receiver.args.iter().cloned())
                 .collect();
-            return Some(substitute(&ret, &map));
+            let mut ret = substitute(&ret, &map);
+            if ret.name == "Self" {
+                ret = receiver.clone();
+            }
+            return Some(ret);
         }
         match locals.get(text) {
             Some(Some(LocalKind::Type(term))) => Some(term.clone()),
@@ -2424,6 +2475,40 @@ mod tests {
         let result = parse_term("Result<(), Error>").expect("result");
         assert_eq!(result.name, "Result");
         assert_eq!(result.args[0].name, "?");
+    }
+
+    #[test]
+    fn a_deref_and_an_associated_call_are_terms() {
+        let deref = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct Wrap<T> {\n    value: T,\n}\nimpl<T> Wrap<T> {\n    pub fn get(&self) -> T {\n        todo!()\n    }\n}\npub struct Guard;\nimpl Guard {\n    pub fn reserve(&self) {\n        panic!(\"capacity\");\n    }\n}\npub fn run(w: &Wrap<Guard>) {\n    (*w).get().reserve();\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(deref);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics if capacity overflows.",
+                "run",
+                "a.rs:15"
+            ),
+            Verdict::Satisfied
+        );
+        let associated = vec![(
+            std::path::PathBuf::from("a.rs"),
+            "pub struct Guard;\nimpl Guard {\n    pub fn new() -> Self {\n        Guard\n    }\n    pub fn reserve(&self) {\n        panic!(\"capacity\");\n    }\n}\npub fn run() {\n    Guard::new().reserve();\n}\n".to_string(),
+        )];
+        let workspace = WorkspaceFacts::build(associated);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics if capacity overflows.",
+                "run",
+                "a.rs:9"
+            ),
+            Verdict::Satisfied
+        );
     }
 
     #[test]

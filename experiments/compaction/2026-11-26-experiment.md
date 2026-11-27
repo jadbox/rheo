@@ -1428,3 +1428,27 @@ by derefs (`**self`, `&*self`), ranges (`(start..end)`), associated calls
 (`new()`, `from(self)`), and platform paths. The measured result is therefore
 262/0/73, precision 1.0, recall 0.7821, held-out 134/0/36 — the scanner's gain,
 not the terms'.
+
+Deref and associated forms were added as terms: `*self`, `&*self`, `(*w)` strip
+wrappers, `::` stays in the receiver span, and `Type::new()` / `Self::init()`
+resolve as associated calls with `Self` substituted by the receiver term. Both
+are unit-tested; contract_auto is unchanged at 262/0/73, because the remaining
+chains are platform paths, `Box`-like derefs, and ranges.
+
+The held-out measurement was an audit, not another name rule. Three held-out
+"mismatches" were all `try_update`, whose doc says "Returns a `Result` of
+`Ok(...)`" but whose clause also mentions `Some(_)` in the callback. The cue
+order read Option first. `advance_while` was read as bool because the source
+return was taken after the first `(` — the one inside `FnMut(..) -> bool`.
+Both are parser defects, not doc contradictions.
+
+After the fixes: 327 stated, 266 match, 3 mismatch, 58 refuse; precision
+0.9888, recall 0.8135; held-out 160 stated, 134 match, **0 mismatch**, 26
+refuse. The three remaining disagreements were read against the source:
+`Wtf8::as_str` says `None` but returns `Result` (a true doc/code
+contradiction); `String::into_raw_parts` states its tuple in the preceding
+summary sentence; `decode` states it by conjunction ("a sign ... and
+`FullDecoded` value"). So the audited illogicality yield of the corpus is
+**one** true contradiction in 327 stated docs, and the tool's mismatch signal
+was mostly its own parser until this audit. The gate now pins the audited set
+and zero held-out mismatches.

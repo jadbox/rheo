@@ -602,10 +602,10 @@ Gate: **963 tests / 157 binaries**.
 - [x] **Automatic corpus extraction:** `signature_auto` walks the repository's
       `pub fn` declarations plus the toolchain's Rust source (`core`, `alloc`,
       `std`) and their adjacent `///` blocks (no hand-written doc sentence).
-      **2,648 pairs: 327 state a comparable return kind, 262 match, 7 mismatch,
-      58 refuse, 2,321 state nothing** → precision 0.9740, recall
-      (matched/stated) 0.8012, refusal rate 0.8984. Held-out (hash split):
-      **160 stated, 131 match, 3 mismatch, 26 refuse**.
+      **2,648 pairs: 327 state a comparable return kind, 266 match, 3 mismatch,
+      58 refuse, 2,321 state nothing** → precision 0.9888, recall
+      (matched/stated) 0.8135, refusal rate 0.8984. Held-out (hash split):
+      **160 stated, 134 match, 0 mismatch, 26 refuse**.
 - [x] **Structural gaps fixed:** a lowercase “returns” inside a behaviour
       clause or example is not the return kind (only a capitalized
       `Returns`/`Return` starts one, cut at the sentence break); kind cues are
@@ -613,6 +613,15 @@ Gate: **963 tests / 157 binaries**.
       with a prose summary that names the payload; a tuple is a structural
       kind, not a member; a source declaration with no closing `)` refuses
       instead of panicking. Precision moved 0.245 → 0.962.
+- [x] **Audited mismatch set, two parser fixes:** the source return is read
+      after the parameter list (a `FnMut(..) -> bool` bound had supplied the
+      return for `advance_while`); an explicit `` `Result` `` beats a `Some`
+      cue in a callback clause (`try_update` ×3). Mismatches 7 → 3, precision
+      0.9740 → 0.9888, recall 0.8012 → 0.8135; held-out 0 mismatches. The
+      audit classifies the 3: `as_str` is a **true doc/code contradiction**
+      (`None` vs `Result`), `into_raw_parts` and `decode` are tuple forms the
+      cue table does not read. The gate pins `mismatches <= 3` and zero
+      held-out mismatches.
 - [x] **Tuple cue corrected:** a tuple is a cue word (`tuple`, `pair`,
       `triple`, `quadruple`) or a **matched** parenthesis group with a
       top-level comma. A call (`f(a, b)`) and two separate groups
@@ -685,6 +694,12 @@ Gate: **963 tests / 157 binaries**.
       innermost enclosing impl/trait by containment, not line overlap.
       `-> impl Trait` is a type position, not an item. Satisfied 259 → 262,
       refused 76 → 73.
+- [x] **Deref and associated receivers:** `*self`/`&*self`/`(**self)` strip
+      wrappers (the term layer does not distinguish `&T` from `*T`), and
+      `Type::new()` / `Self::init()` resolve as associated calls whose return
+      term substitutes `Self`. Unit-tested; corpus unchanged (262/0/73): the
+      chains that remain are platform paths, derefs of `Box`-like wrappers,
+      and ranges.
 - [x] **Type terms and chained receivers:** types are `(name, args)` terms;
       struct fields, locals, and declared returns carry them. A call receiver
       is a term (`self`, `self.field`, a typed local, or a call whose unique

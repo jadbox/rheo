@@ -125,9 +125,32 @@ pub fn from_source(source: &str, name: &str) -> Result<(Signature, usize), Signa
         .find(&needle)
         .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
     let line = source[..at].matches('\n').count() + 1;
-    let open = source[at..]
+    let mut after = at + needle.len();
+    let rest = source[after..].trim_start();
+    after = source.len() - rest.len();
+    if rest.starts_with('<') {
+        // `fn f<T: FnMut(..)>` — the first `(` may be inside a bound.
+        let mut depth = 0i32;
+        let mut cursor = after;
+        while cursor < source.len() {
+            match source.as_bytes()[cursor] {
+                b'<' => depth += 1,
+                b'>' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        cursor += 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            cursor += 1;
+        }
+        after = cursor;
+    }
+    let open = source[after..]
         .find('(')
-        .map(|offset| at + offset)
+        .map(|offset| after + offset)
         .ok_or_else(|| SignatureRefusal::NoSource(name.to_string()))?;
     let mut depth = 0i32;
     let mut close = open;
@@ -341,6 +364,11 @@ fn kind_of(phrase: &str) -> ReturnKind {
     // also mentions numbers or strings ("true if … a number").
     if has("true") || has("false") || has("bool") || has("boolean") || has("whether") {
         return ReturnKind::Bool;
+    }
+    // An explicit `Result`/`Ok` in the clause is the kind even when a
+    // callback clause mentions `Some`.
+    if lower.contains("`result`") || lower.contains("result<") || lower.contains("a result of") {
+        return ReturnKind::Result;
     }
     if has("none") || has("option") || has("some") {
         return ReturnKind::Option;
@@ -689,6 +717,22 @@ mod tests {
             kind_from_body("return true;\nreturn 3;"),
             ReturnKind::Unknown
         );
+    }
+
+    #[test]
+    fn a_generic_bound_does_not_supply_the_return_type() {
+        let source = "fn f<P: FnMut(u8) -> bool>(p: P) -> usize { 0 }\n";
+        let (signature, _) = from_source(source, "f").expect("source");
+        assert_eq!(signature.ret, ReturnKind::Number);
+        assert_eq!(signature.arity, 1);
+    }
+
+    #[test]
+    fn an_explicit_result_beats_a_some_cue() {
+        let kind = kind_of(
+            "Returns a `Result` of `Ok(previous)` if the callback returned `Some(_)`, else `Err`",
+        );
+        assert_eq!(kind, ReturnKind::Result);
     }
 
     #[test]

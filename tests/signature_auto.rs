@@ -185,6 +185,12 @@ fn automatic_doc_comment_signatures_are_measured() {
                 matches += 1;
                 if is_heldout {
                     heldout_matches += 1;
+                    if std::env::var("RHEO_AUDIT").is_ok() && pair.name.len() % 3 == 0 {
+                        println!(
+                            "AUDIT match {} doc={:?} source={:?}",
+                            pair.name, partial.ret, pair.source
+                        );
+                    }
                 }
             }
             Verdict::Mismatch {
@@ -193,6 +199,12 @@ fn automatic_doc_comment_signatures_are_measured() {
                 mismatches += 1;
                 if is_heldout {
                     heldout_mismatches += 1;
+                }
+                if is_heldout || std::env::var("RHEO_AUDIT").is_ok() {
+                    println!(
+                        "AUDIT mismatch {} heldout={is_heldout} field={field} doc={doc} source={source} | {}",
+                        pair.name, pair.doc
+                    );
                 }
                 failures.push(format!(
                     "{} ({}) {}: doc kind {doc} vs source {source} | {}",
@@ -228,6 +240,18 @@ fn automatic_doc_comment_signatures_are_measured() {
     assert!(
         precision >= 0.85,
         "precision {precision:.4} below the 0.85 floor: {failures:#?}"
+    );
+    // The audited residue: `into_raw_parts` and `decode` state a tuple in a
+    // form the cue table does not read, and `as_str` is a true doc/code
+    // contradiction (`None` in prose, `Result` in the declaration). A new
+    // name here is a parser regression until audited.
+    assert!(
+        mismatches <= 3,
+        "unaudited mismatch set grew to {mismatches}: {failures:#?}"
+    );
+    assert_eq!(
+        heldout_mismatches, 0,
+        "held-out mismatches are audited as zero: {failures:#?}"
     );
     assert!(
         std_pairs == 0 || heldout_stated >= 5,
