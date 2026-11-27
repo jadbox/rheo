@@ -672,6 +672,15 @@ This is the plateau: exact wording, WordNet synonyms, and a few alternations
 reach ~0.18 on fresh wording; verb frames and a real clause parser are not
 implemented, and general paraphrase remains outside the engine.
 
+**External fact-check validation (negative).** VitaminC test pairs (200
+REFUTES, 200 SUPPORTS), with verbatim claims, evidence, and verdicts, give
+**0/200 REFUTES detected, 0/200 false positives, 0 refusals**. The
+contradictions are numeric/entity facts ("under 23.5 million sales" vs "more
+than 24 million"), not explicit negations; the measurement law does not cover
+them. A shallow NP/coordination parser improved the lexical dev half by one
+pair but left this at 0/200, so it was reverted under the keep-rule. The
+engine is a checker of explicit lexical consistency, not a fact adjudicator.
+
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general
 reasoner. It pairs claims whose subject, predicate, and object survive as the

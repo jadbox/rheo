@@ -549,6 +549,12 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       both scoped near-misses ("by itself", "normal amounts") correct →
       **precision 1.0, recall 1.0, 0 false positives**. Small and partly
       passing by subject mismatch; a generalization check, not a corpus.
+- [x] **External fact-check validation (negative):** VitaminC (200 REFUTES +
+      200 SUPPORTS, verbatim claim/evidence/verdict) → **0/200 found, 0 false
+      positives, 0 refusals**. The contradictions are numeric/entity facts,
+      not explicit negations. The NP/coordination parser improved lexical dev
+      by one pair but left this at 0/200, so it was reverted. The falsifier is
+      sharp: the engine is not a fact adjudicator.
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts

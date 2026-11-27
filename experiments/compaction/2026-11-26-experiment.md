@@ -1699,3 +1699,23 @@ The block is data: an externally paired contradiction corpus, with the myth and
 the correction both verbatim and labelled, is not present in the local sources
 and cannot be authored without becoming the same self-authored set. The engine
 remains at the measured lexical plateau; the product claim stays narrowed.
+
+An externally sourced fact-check set was assembled from VitaminC (test split,
+Hugging Face `tals/vitaminc`): 200 REFUTES and 200 SUPPORTS, each a verbatim
+claim, a verbatim evidence passage, and the verdict. The sample lives outside
+the repository at /mnt/storage/opencode/rheo-llm/vitaminc-sample.jsonl; the
+harness `tests/vitaminc_auto.rs` reads it and skips when absent.
+
+Baseline result: **0/200 REFUTES found, 0/200 false positives, 0 refusals**
+(every pair reads as consistent). The claim/evidence contradictions are
+numeric/entity facts ("under 23.5 million sales" vs "more than 24 million"),
+not copular/SVO negations; the measurement law does not cover them.
+
+The shallow NP/coordination parser was applied and measured: corpus3 dev
+11/51 -> 12/51 (0.235), gold and scope sets exact, but VitaminC remained
+**0/200**. The keep-rule requires external held-out recall above 0.18; 0.0 is
+below it, so the change was reverted.
+
+The falsifier is now sharp: on a real fact-check corpus the engine detects no
+contradictions at all. The product claim stays narrowed to explicit lexical
+negation/antonym consistency; external claim adjudication is not supported.
