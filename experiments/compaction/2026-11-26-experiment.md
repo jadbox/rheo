@@ -4529,3 +4529,19 @@ property naming: the claim and evidence do not share a syntax key at all — the
 quantity's subject is expressed differently or absent. The next broad
 capability is quantity-to-subject binding in the measurement view, not another
 alias rule.
+
+### Suffix alias: measured, no gain, reverted
+
+`YouTube channel` / `T-Series YouTube channel` suggested a suffix law (same
+tail, short name a contiguous suffix). Measured on the same set:
+
+```
+before: found=97  false_positives=0
+after:  found=97  false_positives=0
+```
+
+No gain; reverted. The visible examples are semantic coreference
+(`Thrift Shop` / `the video`), a typo (`Orlovsky` / `Orlovskly`), and a
+single-token evidence name (`youtube`), which the two-token rule intentionally
+does not unify. This is the recorded boundary: name-shape laws are exhausted;
+the 55 rows need quantity-to-subject binding in the measurement view.

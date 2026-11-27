@@ -89,11 +89,15 @@ that cannot fail is not a gate.
        binding was tested and reverted:** same head noun + token subsequence
        (`employees` / `number of employees`) left recall at **97/200, 0 false**
        — the 55 numeric-no-shared-key rows are not property naming; the claim
-       and evidence do not share a **syntax key** (the quantity's subject is
-       expressed differently or absent). Residual: numeric-no-shared-key 55,
-       entity-mismatch 27, no-measurement 26, non-numeric 26, numeric-no-topic
-       18. The next broad capability is **quantity-to-subject binding** in the
-       measurement view, not another naming rule.
+       and evidence do not share a **syntax key**. **Suffix alias** (same tail,
+       short name is a contiguous suffix: `YouTube channel` / `T-Series YouTube
+       channel`) was tested: **97/200, 0 false** again, reverted. The examples
+       are semantic coreference (`Thrift Shop` / `the video`), a typo
+       (`Orlovsky` / `Orlovskly`), or a single-token evidence name. Residual:
+       55 numeric-no-shared-key, 27 entity-mismatch, 26 no-measurement, 26
+       non-numeric, 18 numeric-no-topic. The next broad capability is
+       **quantity-to-subject binding** in the measurement view, not another
+       naming rule.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 
