@@ -348,15 +348,12 @@ fn read_sentence(
         {
             return;
         }
-        if !subject.is_empty()
-            && !is_unresolved_pronoun(&subject)
-            && let Some(word) = object.split_whitespace().next()
-        {
-            let state = wordnet.states().canonical(word);
+        let (state_word, class_scope) = complement(object);
+        if !subject.is_empty() && !is_unresolved_pronoun(&subject) && !state_word.is_empty() {
+            let state = wordnet.states().canonical(&state_word);
             let scope = scope_of(sentence);
             let measurement = parse_measurement(object);
             let quantifier = quantifier_of(&subject);
-            let class_scope = class_scope(word, object);
             for subject in distribute_subject(&subject) {
                 reading.claims.insert((
                     subject.clone(),
@@ -459,6 +456,29 @@ fn read_sentence(
             "in" | "at" | "on" | "by" | "from" | "with" | "for" | "of"
         )
     });
+    let lemma = wordnet.inflected_lemma(verb);
+    let mut state_verb = lemma.clone();
+    let mut state_object = normalize(&object);
+    let mut alternation: Option<(String, String, bool)> = None;
+    match lemma.as_str() {
+        "belong" | "count" | "classify" => {
+            let class = normalize(&object_head(&tokens[index + 1..]));
+            alternation = Some((subject.clone(), class, polarity));
+        }
+        "take" if object.contains("air") => {
+            state_verb = "fly".to_string();
+            state_object = String::new();
+        }
+        "circle" | "orbit" => {
+            state_verb = "revolve".to_string();
+        }
+        "come" | "originate" if tokens.get(index + 1).is_some_and(|next| next == "from") => {
+            let agent = normalize(&object);
+            let patient = object_head(&tokens[..index]);
+            alternation = Some((agent, format!("cause {patient}"), polarity));
+        }
+        _ => {}
+    }
     let transitive_object = !object.is_empty()
         && !adjunct
         && !tokens.iter().any(|token| token == "by")
@@ -466,8 +486,11 @@ fn read_sentence(
             .as_ref()
             .is_none_or(|projection| projection.role == state::Role::Object);
     if transitive_object {
-        let lemma = wordnet.inflected_lemma(verb);
-        let state = format!("{lemma} {}", normalize(&object));
+        let state = if state_object.is_empty() {
+            state_verb.clone()
+        } else {
+            format!("{state_verb} {state_object}")
+        };
         let quantifier = quantifier_of(&subject);
         for subject in distribute_subject(&subject) {
             reading.claims.insert((
@@ -483,6 +506,40 @@ fn read_sentence(
                 scope: scope_of(sentence),
                 measurement: None,
                 quantifier: quantifier.clone(),
+                class_scope: None,
+                page,
+                sentence: sentence.to_string(),
+            });
+        }
+    } else if object.is_empty() && !adjunct && !subject.split_whitespace().any(|word| word == "to")
+    {
+        // An intransitive verb is its own state: `penguins cannot fly`. A
+        // predicate fragment (`necessary to`) is not a subject.
+        for subject in distribute_subject(&subject) {
+            reading.facts.push(Fact {
+                subject,
+                state: state_verb.clone(),
+                polarity,
+                year,
+                scope: scope_of(sentence),
+                measurement: None,
+                quantifier: None,
+                class_scope: None,
+                page,
+                sentence: sentence.to_string(),
+            });
+        }
+    }
+    if let Some((subject, state, polarity)) = alternation {
+        for subject in distribute_subject(&subject) {
+            reading.facts.push(Fact {
+                subject,
+                state: state.clone(),
+                polarity,
+                year,
+                scope: scope_of(sentence),
+                measurement: None,
+                quantifier: None,
                 class_scope: None,
                 page,
                 sentence: sentence.to_string(),
@@ -892,21 +949,46 @@ fn quantifier_of(subject: &str) -> Option<String> {
 /// The comparison class of a superlative: `largest hot desert` compares hot
 /// deserts, `largest desert` compares all deserts. Different classes are not
 /// one proposition.
-fn class_scope(word: &str, object: &str) -> Option<String> {
+/// The complement head and its comparison class. `bad for you` -> `bad`;
+/// `a slow-moving liquid` -> `liquid`; `the largest hot desert` -> `desert`
+/// with class `largest hot`, so a different subclass refuses the pair.
+fn complement(object: &str) -> (String, Option<String>) {
     const SUPERLATIVE: &[&str] = &[
         "largest", "smallest", "tallest", "highest", "longest", "shortest", "oldest", "youngest",
         "fastest", "slowest", "biggest", "greatest", "deepest", "widest", "heaviest", "least",
-        "most",
+        "most", "warmest", "hottest", "coldest", "nearest", "closest",
     ];
-    if !SUPERLATIVE.contains(&word) {
-        return None;
+    let words: Vec<&str> = object.split_whitespace().collect();
+    if words.is_empty() {
+        return (String::new(), None);
     }
-    let class = object
-        .strip_prefix(word)
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string();
-    (!class.is_empty()).then_some(class)
+    let preposition = words.iter().position(|word| {
+        matches!(
+            *word,
+            "for" | "from" | "of" | "in" | "to" | "with" | "on" | "at" | "by" | "than"
+        )
+    });
+    let (index, modifiers) = match preposition {
+        Some(0) => (0, 0),
+        Some(at) => (at - 1, at - 1),
+        None => (words.len() - 1, words.len() - 1),
+    };
+    let superlative = words[..modifiers]
+        .iter()
+        .any(|word| SUPERLATIVE.contains(word));
+    let class = superlative.then(|| {
+        words
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| *position != index)
+            .map(|(_, word)| *word)
+            .collect::<Vec<&str>>()
+            .join(" ")
+    });
+    (
+        words[index].to_string(),
+        class.filter(|class| !class.is_empty()),
+    )
 }
 
 fn same_scope(left: Option<&str>, right: Option<&str>) -> bool {
@@ -915,6 +997,34 @@ fn same_scope(left: Option<&str>, right: Option<&str>) -> bool {
         (Some(left), Some(right)) => left == right,
         _ => false,
     }
+}
+
+/// A demonstrative subject (`this attribute`, `that element`) is bound to its
+/// page: two occurrences may name different referents.
+fn deictic_subject(subject: &str) -> bool {
+    matches!(
+        subject.split_whitespace().next(),
+        Some("this" | "that" | "these" | "those")
+    )
+}
+
+/// State identity up to a verb or object synonym: `drain concrete` and
+/// `discharge concrete` are one claim; `fly` and `fly` agree.
+fn states_agree(wordnet: &WordNet, left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let (left_verb, left_object) = left.split_once(' ').unwrap_or((left, ""));
+    let (right_verb, right_object) = right.split_once(' ').unwrap_or((right, ""));
+    let verb = left_verb == right_verb
+        || wordnet.synonyms(left_verb).contains(right_verb)
+        || wordnet.synonyms(right_verb).contains(left_verb);
+    let object = left_object == right_object
+        || left_object.is_empty()
+        || right_object.is_empty()
+        || wordnet.synonyms(left_object).contains(right_object)
+        || wordnet.synonyms(right_object).contains(left_object);
+    verb && object
 }
 
 /// Two facts conflict when they attribute incompatible states over the same
@@ -930,29 +1040,28 @@ fn polarity_pairs(
 ) -> Vec<Inconsistency> {
     let overlap =
         |left: Option<u32>, right: Option<u32>| left.is_none() || right.is_none() || left == right;
-    let mut positive: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
-    let mut negative: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    let mut by_subject: BTreeMap<&str, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
     for (index, fact) in facts.iter().enumerate() {
-        let key = (fact.subject.as_str(), fact.state.as_str());
+        let entry = by_subject.entry(fact.subject.as_str()).or_default();
         if fact.polarity {
-            positive.entry(key).or_default().push(index);
+            entry.0.push(index);
         } else {
-            negative.entry(key).or_default().push(index);
+            entry.1.push(index);
         }
     }
     let mut pairs = Vec::new();
-    for (key, negatives) in &negative {
-        let Some(positives) = positive.get(key) else {
-            continue;
-        };
+    for (positives, negatives) in by_subject.values() {
         let found = positives.iter().find_map(|&left| {
             negatives.iter().find_map(|&right| {
                 let (affirmed, denied) = (&facts[left], &facts[right]);
                 (overlap(affirmed.year, denied.year)
                     && same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
                     && same_option(&affirmed.quantifier, &denied.quantifier)
-                    && same_option(&affirmed.class_scope, &denied.class_scope))
-                .then_some((left, right))
+                    && same_option(&affirmed.class_scope, &denied.class_scope)
+                    && states_agree(wordnet, &affirmed.state, &denied.state)
+                    && (!deictic_subject(&affirmed.subject) && !deictic_subject(&denied.subject)
+                        || affirmed.page == denied.page))
+                    .then_some((left, right))
             })
         });
         let Some((left, right)) = found else { continue };
@@ -1352,7 +1461,26 @@ fn subject_phrase(tokens: &[String]) -> String {
 fn object_head(tokens: &[String]) -> String {
     tokens
         .iter()
-        .find(|token| !crate::reader::stopword(token) && !crate::closure::is_determiner(token))
+        .find(|token| {
+            !crate::reader::stopword(token)
+                && !crate::closure::is_determiner(token)
+                && !matches!(
+                    token.as_str(),
+                    "to" | "as"
+                        | "around"
+                        | "about"
+                        | "on"
+                        | "in"
+                        | "from"
+                        | "with"
+                        | "for"
+                        | "of"
+                        | "at"
+                        | "by"
+                        | "into"
+                        | "onto"
+                )
+        })
         .cloned()
         .unwrap_or_default()
 }
