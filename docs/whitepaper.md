@@ -770,8 +770,13 @@ mechanism projects its guards and actions through a declared lexicon. Comparing
 two `Spec`s decides satisfies, violates with the differing field, or refuses
 when the mechanism is outside the lexicon. Measured: **8/8 prose mechanism
 pairs** (thermostat, pump, valve, cache, sensor, open/closed states) decide as
-expected, and the 14 code pairs project through the same shape. The lexicon is
-closed; a new verb is a row, not a guess.
+expected, and the 14 code pairs project through the same shape. The corpus
+drives the measurement: the prose rows of
+`tests/gold/contract-body-holdout.tsv` are projected and compared with 0 wrong
+and 0 refused. A five-case dev set covers the added cues (`on low/high`,
+`turns off`, `every N seconds`, `starts/stops`); an out-of-lexicon sentence
+refuses rather than guessing. The lexicon is closed; a new verb is a row, not a
+guess.
 
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,

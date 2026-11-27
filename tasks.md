@@ -147,8 +147,12 @@ tests pass, and the contract prover proves it or refuses by name.
       closed (`turns`/`switches`/`is switched`/`opens`/`closes`/`stops`/
       `starts`/`evicts`/`reports`/`is open`/`is closed`; `below`/`above`/
       `exceeds`/`equals`; `every second`) and refuses outside it.
-- [ ] **5b Prose → spec.** Translate a prose specification into the IR with
-      spans; an unmapped term or ambiguous clause refuses.
+- [x] **5b Prose → spec (corpus-driven).** The translator runs over the 8
+      prose rows in `crates/rheo-reason/tests/gold/contract-body-holdout.tsv`:
+      **8/8 exact, 0 wrong, 0 refused**; every effect carries a span. A 5-case
+      dev set for the newly declared cues (`on low/high`, `turns off`,
+      `every N seconds`, `starts/stops`) is **5/5**. A sentence outside the
+      lexicon refuses.
 - [ ] **5c Spec → code.** Deterministic synthesis from the IR; gate on
       compile, tests, and the contract prover.
 - [ ] **5d Prose analysis with code-like reasoning.** Mechanism descriptions

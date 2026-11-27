@@ -82,8 +82,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     let mut effects = Vec::new();
 
     // A condition clause: `when|if <subject> <relation> <object>`.
-    if let Some(clause) = clause_after(&lowered, &["when", "if", "on"])
-        && let Some((subject, relation, object)) = condition(clause) {
+    if let Some(clause) = clause_after(&lowered, &["when", "if", "on"]) {
+        let guard = condition(clause).or_else(|| low_high(clause));
+        if let Some((subject, relation, object)) = guard {
             effects.push(Effect {
                 kind: "guard",
                 subject,
@@ -92,6 +93,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 span: span.clone(),
             });
         }
+    }
 
     // An action clause.
     if let Some((target, action, polarity)) = action(&lowered) {
@@ -105,7 +107,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     }
 
     // A period.
-    if lowered.contains("every second") {
+    if let Some(period) = period(&lowered) {
         effects.push(Effect {
             kind: "period",
             subject: effects
@@ -114,7 +116,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 .map(|effect| effect.subject.clone())
                 .unwrap_or_default(),
             relation: "every".to_string(),
-            object: "1s".to_string(),
+            object: period,
             span: span.clone(),
         });
     }
@@ -200,6 +202,33 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
     None
 }
 
+/// `on low pressure` -> (pressure, lt); `on high pressure` -> (pressure, gt).
+fn low_high(clause: &str) -> Option<(String, String, String)> {
+    let clause = clause.trim();
+    let (relation, rest) = clause
+        .strip_prefix("low ")
+        .map(|rest| ("lt", rest))
+        .or_else(|| clause.strip_prefix("high ").map(|rest| ("gt", rest)))?;
+    let subject = noun_after(rest)?;
+    Some((subject, relation.to_string(), "threshold".to_string()))
+}
+
+/// `every second` -> `1s`; `every 2 seconds` -> `2s`.
+fn period(text: &str) -> Option<String> {
+    let at = text.find("every ")?;
+    let rest = &text[at + "every ".len()..];
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    match words.as_slice() {
+        ["second", ..] => Some("1s".to_string()),
+        [number, unit, ..]
+            if unit.starts_with("second") && number.chars().all(|ch| ch.is_ascii_digit()) =>
+        {
+            Some(format!("{number}s"))
+        }
+        _ => None,
+    }
+}
+
 fn action(text: &str) -> Option<(String, String, bool)> {
     for (cue, action) in [("turns", "on"), ("switches", "on")] {
         if let Some(at) = text.find(cue) {
@@ -211,7 +240,8 @@ fn action(text: &str) -> Option<(String, String, bool)> {
             } else {
                 continue;
             };
-            if let Some(target) = noun_before(&after[..end]) {
+            let target = noun_before(&after[..end]).or_else(|| noun_before(&text[..at]));
+            if let Some(target) = target {
                 return Some((target, action.to_string(), polarity));
             }
         }

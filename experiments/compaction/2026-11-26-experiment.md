@@ -2308,3 +2308,21 @@ thermostat, and LRU vs random eviction. The code and prose sides now share the
 `Effect`/`Span` shape, which is the substrate for prose→spec (5b) and
 spec→code (5c). The lexicon is deliberately closed; a sentence outside it
 refuses.
+
+### Stage 5b: prose → spec, corpus-driven
+
+The prose translator is exercised by the corpus file, not a copied test array:
+`crates/rheo-reason/tests/spec_mechanisms.rs` reads the 8 prose rows of
+`contract-body-holdout.tsv`, projects each contract and body to a `Spec`, and
+compares.
+
+| set | result |
+| --- | --- |
+| 8 prose corpus pairs | **8/8 exact, 0 wrong, 0 refused** |
+| 5 dev cues | **5/5** |
+
+The added cues are `on low/high` (a threshold guard), active and passive
+`turns off`/`is switched off`, `every N seconds`, and `starts`/`stops`. Each
+decision carries the effect shape and the reason (`guard temperature: lt vs
+gt`, `action valve: true vs false`, `action cache: evict least recently used
+entry vs evict random entry`). A sentence outside the lexicon refuses.
