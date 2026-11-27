@@ -2418,3 +2418,29 @@ lost three found pairs: **72/200, precision 1.0**. Reverted — the keep rule
 requires a recall rise. The external plateau holds at **0.375** with precision
 1.0; the remaining classes need entity linking or string similarity, both
 outside the project's rules, or a richer semantic corpus.
+
+### Appositive alias, ordinal day, and date bound
+
+A document-internal alias is asserted by the text itself: `Stephen Bruner
+( born October 19 , 1984 ) , better known by his stage name Thundercat`. The
+alias map is `thundercat -> stephen bruner`; a conflicting assertion drops the
+alias. The alias applies to measurement entities and to life-event names.
+
+Two adjacent gaps were required for soundness:
+
+- `18th` is a day; the day parser now strips `st|nd|rd|th`.
+- `born after October 18` and `born before October 19` are bounds, not exact
+  dates. The event comparison now treats after/before as open intervals, so
+  `after 18` vs 19 is consistent and `after 18` vs 18 is a conflict.
+
+| measure | before | after |
+| --- | --- | --- |
+| found | 75 | **77** |
+| false positives | 0 | **0** |
+| entity-mismatch | 35 | 35 |
+| no-topic | 19 | 17 |
+
+The two new positives are the Thundercat/Bruner born pairs, audited true. The
+35 entity mismatches contain no appositive cue, so the rule does not touch
+them; typo aliases (`Ramus`/`Rasmus`) remain refused because string similarity
+is forbidden. The external recall is now **0.385** with precision 1.0.

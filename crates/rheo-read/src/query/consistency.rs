@@ -170,8 +170,9 @@ pub fn check(
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
     let contrast_count = contrasts.len();
-    let mut numeric = numeric_conflicts(document, &scope, &bound_measurements);
-    numeric.extend(event_date_conflicts(document, &scope));
+    let aliases = appositive_aliases(document, &scope);
+    let mut numeric = numeric_conflicts(document, &scope, &bound_measurements, &aliases);
+    numeric.extend(event_date_conflicts(document, &scope, &aliases));
     let numeric_count = numeric.len();
     let hard = pair_count + temporal_count + numeric_count;
     let mut reply = Reply::new(
@@ -271,14 +272,148 @@ pub fn measurement_view(document: &str, wordnet: &WordNet) -> MeasurementView {
 /// A person is born once and dies once. Two sentences that name the same
 /// person with the same life event and different dates contradict. The name is
 /// the sentence's leading proper-name run; a missing name or date refuses.
-fn event_date_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+/// Aliases the document itself asserts: `Stephen Bruner, better known as
+/// Thundercat` maps the alias to the full name. A conflicting assertion drops
+/// the alias rather than choosing. No string similarity is used.
+fn appositive_aliases(document: &str, scope: &Scope) -> BTreeMap<String, String> {
+    const CUES: [&str; 6] = [
+        ", better known as",
+        ", also known as",
+        ", known as",
+        ", better known by his stage name",
+        ", better known by her stage name",
+        ", better known by the name",
+    ];
+    let mut aliases: BTreeMap<String, String> = BTreeMap::new();
+    let mut conflicts: BTreeSet<String> = BTreeSet::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = sentence.to_lowercase();
+            for cue in CUES {
+                let Some(at) = lower.find(cue) else {
+                    continue;
+                };
+                let Some(referent) = leading_name(&sentence[..at]) else {
+                    continue;
+                };
+                let Some(alias) = leading_name(&sentence[at + cue.len()..]) else {
+                    continue;
+                };
+                if alias == referent {
+                    continue;
+                }
+                match aliases.get(&alias) {
+                    Some(existing) if existing != &referent => {
+                        conflicts.insert(alias);
+                    }
+                    _ => {
+                        aliases.insert(alias, referent);
+                    }
+                }
+            }
+        }
+    }
+    for alias in conflicts {
+        aliases.remove(&alias);
+    }
+    aliases
+}
+
+fn canonical_alias(entity: &str, aliases: &BTreeMap<String, String>) -> String {
+    if let Some(canonical) = aliases.get(entity) {
+        return canonical.clone();
+    }
+    for (alias, canonical) in aliases {
+        if entity.len() > alias.len()
+            && entity.ends_with(alias)
+            && entity.as_bytes()[entity.len() - alias.len() - 1] == b' '
+        {
+            return canonical.clone();
+        }
+    }
+    entity.to_string()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateBound {
+    Exact,
+    After,
+    Before,
+}
+
+fn date_bound(sentence: &str) -> DateBound {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let words = crate::reader::tokenize(sentence);
+    let Some(month) = words
+        .iter()
+        .position(|word| MONTHS.contains(&word.as_str()))
+    else {
+        return DateBound::Exact;
+    };
+    if words[..month].iter().any(|word| word == "after") {
+        DateBound::After
+    } else if words[..month].iter().any(|word| word == "before") {
+        DateBound::Before
+    } else {
+        DateBound::Exact
+    }
+}
+
+fn event_dates_conflict(
+    left: Date,
+    left_bound: DateBound,
+    right: Date,
+    right_bound: DateBound,
+) -> bool {
+    let (Some(left), Some(right)) = (date_order(left), date_order(right)) else {
+        return false;
+    };
+    use DateBound::*;
+    match (left_bound, right_bound) {
+        (Exact, Exact) => left != right,
+        (Exact, After) => left <= right,
+        (After, Exact) => right <= left,
+        (Exact, Before) => left >= right,
+        (Before, Exact) => right >= left,
+        (After, Before) => left >= right,
+        (Before, After) => right >= left,
+        (After, After) | (Before, Before) => false,
+    }
+}
+
+fn date_order(date: Date) -> Option<(u32, u8, u8)> {
+    Some((date.year, date.month?, date.day?))
+}
+
+fn event_date_conflicts(
+    document: &str,
+    scope: &Scope,
+    aliases: &BTreeMap<String, String>,
+) -> Vec<NumericConflict> {
     let mut events: Vec<(String, String, Date, String)> = Vec::new();
     for page in crate::reader::pages(document) {
         if page.number < scope.start || page.number > scope.end {
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
-            let Some(name) = leading_name(&sentence) else {
+            let Some(name) = leading_name(&sentence).map(|name| canonical_alias(&name, aliases))
+            else {
                 continue;
             };
             let Some(date) = sentence_date(&sentence) else {
@@ -301,8 +436,12 @@ fn event_date_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
     let mut out = Vec::new();
     for (index, left) in events.iter().enumerate() {
         for right in events.iter().skip(index + 1) {
-            if left.0 != right.0 || left.1 != right.1 || dates_overlap(Some(left.2), Some(right.2))
-            {
+            if left.0 != right.0 || left.1 != right.1 {
+                continue;
+            }
+            let left_bound = date_bound(&left.3);
+            let right_bound = date_bound(&right.3);
+            if !event_dates_conflict(left.2, left_bound, right.2, right_bound) {
                 continue;
             }
             out.push(NumericConflict {
@@ -345,6 +484,7 @@ fn numeric_conflicts(
     document: &str,
     scope: &Scope,
     measurements: &[BoundMeasurement],
+    aliases: &BTreeMap<String, String>,
 ) -> Vec<NumericConflict> {
     let text = scoped_text(document, scope);
     let audit = plugin_lp::prose::audit(&text);
@@ -384,7 +524,7 @@ fn numeric_conflicts(
             }),
         }
     }
-    out.extend(quantity_conflicts(measurements));
+    out.extend(quantity_conflicts(measurements, aliases));
     out
 }
 
@@ -470,7 +610,12 @@ fn sentence_date(sentence: &str) -> Option<Date> {
         if index == *year_index || index.abs_diff(*month_index) != 1 {
             return None;
         }
-        let value: u32 = word.parse().ok()?;
+        let digits = word
+            .trim_end_matches("st")
+            .trim_end_matches("nd")
+            .trim_end_matches("rd")
+            .trim_end_matches("th");
+        let value: u32 = digits.parse().ok()?;
         (1..=31).contains(&value).then_some(value as u8)
     });
     Some(Date {
@@ -491,10 +636,21 @@ fn dates_overlap(left: Option<Date>, right: Option<Date>) -> bool {
         && left.day.zip(right.day).is_none_or(|(a, b)| a == b)
 }
 
-fn quantity_conflicts(measurements: &[BoundMeasurement]) -> Vec<NumericConflict> {
+fn quantity_conflicts(
+    measurements: &[BoundMeasurement],
+    aliases: &BTreeMap<String, String>,
+) -> Vec<NumericConflict> {
+    let measurements: Vec<BoundMeasurement> = measurements
+        .iter()
+        .cloned()
+        .map(|mut measurement| {
+            measurement.entity = canonical_alias(&measurement.entity, aliases);
+            measurement
+        })
+        .collect();
     let mut counts: std::collections::BTreeMap<(&str, &str, &str), usize> =
         std::collections::BTreeMap::new();
-    for measurement in measurements {
+    for measurement in &measurements {
         *counts
             .entry((
                 measurement.sentence.as_str(),
@@ -2713,12 +2869,15 @@ mod tests {
         let later = measure("As of June 23 , 2015 , the album has sold 1,735,880 copies .");
         let mut apart = earlier.clone();
         apart.extend(later);
-        assert!(quantity_conflicts(&apart).is_empty(), "{apart:?}");
+        assert!(
+            quantity_conflicts(&apart, &BTreeMap::new()).is_empty(),
+            "{apart:?}"
+        );
 
         let same = measure("As of March 23 , 2014 , the album has sold 2 million copies .");
         let mut together = earlier;
         together.extend(same);
-        assert_eq!(quantity_conflicts(&together).len(), 1);
+        assert_eq!(quantity_conflicts(&together, &BTreeMap::new()).len(), 1);
     }
 
     #[test]
@@ -2738,7 +2897,7 @@ mod tests {
             label: "whole document".to_string(),
         };
         let text = "=== page 1 ===\nStephen Bruner ( born October 19 , 1984 ) , better known as Thundercat .\nStephen Bruner was born on October 18 , 1984 .\n";
-        let conflicts = event_date_conflicts(text, &scope);
+        let conflicts = event_date_conflicts(text, &scope, &BTreeMap::new());
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].kind, "event_date");
     }

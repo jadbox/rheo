@@ -41,6 +41,28 @@ This is a separate Cargo project at
 - `rheo-llm` is the working name; `rheo-reason` is an open rename. Do not
   rename without a decision recorded in `tasks.md`.
 
+## North star and the consumer rule
+
+The north star is **generalized intelligence over Rust, code in general, and
+prose**: write code from a prose specification, and analyze prose with
+code-like reasoning. Prose and code share one effect/contract representation
+(`Spec`/`Effect`/`Span`), and the judgment runs both ways: prose → spec → code
+and code → spec → prose. Synthesis is deterministic from the IR; an LLM may
+propose outside the answer path but is never the authority.
+
+**The consumer rule is relaxed for this goal.** An abstraction needs a
+consumer **or** a falsifier and a bounded claim. Capability may precede a
+corpus when it serves the north star; every such move records the falsifier,
+the refusal boundary, and the bounded claim in the same work. This supersedes
+the strict "no abstraction without a consumer" for this goal, not for the
+engine's answer path, which still admits only source-attested facts.
+
+Current measured state, so the claim stays bounded: the spec loop is a seed on
+a closed lexicon (8 authored + 10 dev-tuned mechanism pairs, 6 synthesized
+contracts); the code evaluator is exact on a subset of local test asserts; the
+external prose plateau is 77/200 with 0 false positives. None of this is
+general reasoning yet.
+
 ## Values
 
 Use your own judgement, within these values.

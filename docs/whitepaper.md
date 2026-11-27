@@ -93,6 +93,15 @@ complex, a query is answered over that complex, and a missing premise yields
 A model may propose; the gate admits; the proof decides. The engine itself is
 CPU-only and executes no process.
 
+**North star.** The long-term aim is generalized intelligence over Rust, code
+in general, and prose: writing code from a prose specification and analyzing
+prose with code-like reasoning. Prose and code share one effect/contract
+representation, and the judgment runs both ways. The **consumer rule is
+relaxed for this goal**: an abstraction may precede a corpus when it has a
+falsifier and a bounded claim, recorded in the same work. This does not relax
+the answer path: it still admits only source-attested facts, and a projection
+without a rule refuses.
+
 ## 2. One complex
 
 ```text
@@ -724,27 +733,27 @@ it, so `rate 76 %` and `a rating of 76 %` compare. A sentence with two years
 states a range, not an event date. A **life event** is a separate law: the
 same person, the same event (`born`, `died`), and two different dates cannot
 both hold. The person is the sentence's leading proper-name run; a missing
-name or date refuses.
+name or date refuses. A document-internal **appositive alias** (`Stephen
+Bruner, better known as Thundercat`) canonicalizes the alias to the full name;
+an ordinal day (`18th`) and a date bound (`after`, `before`) are read so the
+comparison stays sound.
 
-Measured: **75/200 REFUTES (0.375) with 0/200 false positives** on
-VitaminC; the HTML5 book stays at **0 conflicts**; the 40-pair
-gold and the 21-case scope set stay exact. All 56 positives are audited exact;
-the previously audited `as of` pair is now refused because its dates do not
-overlap. The conflict names the bound entity, so the binding is visible in the
-proof.
+Measured: **77/200 REFUTES (0.385) with 0/200 false positives** on VitaminC;
+the HTML5 book stays at **0 conflicts**; the 40-pair gold and the 21-case scope
+set stay exact. The alias rule adds the two `Thundercat`/`Stephen Bruner` pairs
+and no false positives.
 
-The 125 REFUTES it does not find are classified from the measurement view:
+The 123 REFUTES it does not find are classified from the measurement view:
 **26 non-numeric** (an alias or world fact, `Sky Sports Mexico` vs `Sky
-Mexico`), **19 numeric with no topic**, **77 numeric with a topic but no
+Mexico`), **17 numeric with no topic**, **77 numeric with a topic but no
 shared entity and property** (`ranked 13`, `14,000 employees`, `born after`),
 and **3 with a shared key that is correctly refused** (dates or same-sentence
-ambiguity). Of the 125, 22 have more than one sentence on one side. The 77
+ambiguity). Of the 123, 22 have more than one sentence on one side. The 77
 split into **38 with no measurement**, **35 with different entities**, and
-**4 with a different property**. The
-audit shows the residue is mostly parse failure (fronted adverb or participle,
-a month read as a verb) and non-measurement predicates, not missing frames;
-typo aliases (`Ramus`/`Rasmus`) are excluded by design, because the engine has
-no string similarity.
+**4 with a different property**. The 35 entity mismatches carry no appositive
+cue; they are typos and aliases, and string similarity is excluded by design.
+The rest is parse failure and non-measurement predicates, not missing
+frames.
 
 ### The shared effect/contract IR
 

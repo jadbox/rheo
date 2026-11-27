@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **75/200** external REFUTES (0.375), 0 false positives;
+- Prose consistency: **77/200** external REFUTES (0.385), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,10 +180,15 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **75/200 REFUTES (0.375), 0
-      false positives**. The 125 misses: **26 non-numeric**, **77
-      no-shared-key** (38 no-measurement, 35 entity mismatch, 4 property), **19
-      no-topic**, **3 shared-key-refused**.
+- [x] **VitaminC re-run on the current tree:** **77/200 REFUTES (0.385), 0
+      false positives** after the appositive-alias rule. The 123 misses: **26
+      non-numeric**, **77 no-shared-key** (38 no-measurement, 35 entity
+      mismatch, 4 property), **17 no-topic**, **3 shared-key-refused**.
+- [x] **Appositive alias, ordinal day, date bound:** `Stephen Bruner, better
+      known as Thundercat` maps the alias to the full name; `18th` is read as
+      day 18; `after`/`before` are date bounds. The two alias pairs are found
+      (75 -> 77, precision 1.0). The 35 entity mismatches have no appositive
+      cue and are unchanged; typo aliases remain refused by design.
 - [x] **Rule attempt (copula subject for passive bodies):** a passive
       `Blended was rated 14 %` names its subject through the copula. Measured:
       **72/200**, precision 1.0 — it lost three previously found pairs and

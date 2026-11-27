@@ -25,6 +25,25 @@ caveats:
 No generated paragraph, no learned weights, no guess. The answer is a set of rows
 you can defend.
 
+## North star
+
+The long-term aim is Data-like reasoning over **prose and code**: write code
+from a prose specification, and analyze prose with code-like reasoning. Prose
+and code share one effect/contract IR, and the judgment runs both ways
+(prose → spec → code and code → spec → prose). Synthesis is deterministic from
+the IR; no model is in the answer path.
+
+This is a **north star, not a current claim**. Measured today: exact cited
+answers over documents, a structural contract gate, a code evaluator exact on a
+subset of local test asserts, and a small spec loop (8 + 10 authored mechanism
+pairs, 6 synthesized contracts). The external prose result is 77/200 REFUTES
+with 0 false positives. General reasoning is not there.
+
+For contributors: the strict "no abstraction without a consumer" rule is
+relaxed for this goal — an abstraction needs a consumer **or** a falsifier and
+a bounded claim. Record the falsifier, the refusal boundary, and the bound.
+The engine's answer path still admits only source-attested facts.
+
 ## Why it exists
 
 Use it when an answer has to be defended. The interesting part is not that it
