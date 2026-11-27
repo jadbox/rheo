@@ -3190,3 +3190,19 @@ predicate path's boundary: it cites only admitted claims, and these verbs have
 no admitted claim. No false answers. The reader's prose laws transfer to a
 second technical family for definitions and refusals; predicate answers depend
 on the graph's admission coverage.
+
+### Predicate occurrence fallback: closes the rows, breaks retraction
+
+A query-side fallback cited the raw sentence when no admitted claim matched the
+predicate. Both decision-note rows became exact (`what does serve stop send?`,
+`what does the library directory hold?`), docs Q&A 13/13 — but the what-if gold
+failed: `What does Mipham summarize?` returned `answer` after the `summarize`
+event was retracted, because the raw sentence is still in the document and
+cannot be retracted.
+
+Reverted. The two refusals are a **graph admission** problem: the clause parser
+must admit `send`/`hold` claims so a retraction removes them. The predicate path
+stays admitted-claim-only; docs Q&A 11/13, 0 false, 2 refused; what-if exact.
+
+This is the soundness boundary in miniature: an occurrence is not a claim, and
+a claim is what a retraction can remove.

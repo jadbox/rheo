@@ -167,6 +167,13 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Predicate occurrence fallback (measured, reverted):** citing a raw
+      sentence for an unadmitted predicate closes both decision-note rows
+      (docs Q&A **13/13**) but **breaks the retraction law**: the what-if gold
+      answers `Mipham summarizes` after its event is retracted, because a raw
+      sentence cannot be retracted. Reverted. The two refusals require **graph
+      admission** (the clause parser admitting `send`/`hold` claims), not a
+      query-side fallback; the predicate path stays admitted-claim-only.
 - [x] **Second prose family (decision notes), measured:** six fresh rows from
       `docs/decisions` added before measuring. **Docs Q&A now 13 rows: 11 exact,
       0 false, 2 refused.** The decisions family is **4/6 exact**: materialized
