@@ -497,6 +497,10 @@ fn action(text: &str) -> Option<(String, String, bool)> {
             if !cue_is_finite(text, at, cue) {
                 continue;
             }
+            // `bug reports, milestones, and users` is a list, not a clause.
+            if text[at + cue.len()..].trim_start().starts_with(',') {
+                continue;
+            }
             let target = noun_before(&text[..at])?;
             let object = noun_after(&text[at + cue.len()..])?;
             return Some((target, format!("{action} {object}"), true));
@@ -603,7 +607,7 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
     let positive = action.object == "true";
     let state = state_name(&action.relation, positive);
     let target = ident(&action.subject);
-    let name = format!("{target}_{state}");
+    let mut name = format!("{target}_{state}");
     let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
     let period = spec.effects.iter().find(|effect| effect.kind == "period");
 
@@ -619,6 +623,11 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
         let subject = ident(&guard.subject);
         let object = ident(&guard.object);
         let body = format!("{subject} {operator} {object}");
+        // A spaced relation (`report temperature`) is carried in the name: the
+        // body is the guard, so the relation has nowhere else to live.
+        if bridge_relation(&action.relation) {
+            name = format!("{target}__{}", ident(&action.relation));
+        }
         source.push_str(&format!(
             "pub fn {name}({subject}: i64, {object}: i64) -> bool {{\n    {body}\n}}\n"
         ));
@@ -706,6 +715,32 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         .map(|at| open + at)
         .ok_or("unclosed body")?;
     let body = rest[open + 1..close].trim();
+    // A spaced relation carried in the name: `target__report_temperature`.
+    if let Some((target, relation)) = name.split_once("__")
+        && body.contains(' ')
+    {
+        let mut effects = Vec::new();
+        if let Some((subject, object, guard_relation)) = comparison(body) {
+            effects.push(Effect {
+                kind: "guard",
+                subject,
+                relation: guard_relation,
+                object,
+                span: span.clone(),
+            });
+        }
+        effects.push(Effect {
+            kind: "action",
+            subject: target.to_string(),
+            relation: relation.replace('_', " "),
+            object: "true".to_string(),
+            span: span.clone(),
+        });
+        return Ok(Spec {
+            claim: format!("fn {name}"),
+            effects,
+        });
+    }
     // A transform: `from_to_to(from: bool) -> bool { from }`.
     if let Some((from, to)) = name.split_once("_to_")
         && body == from
@@ -809,6 +844,12 @@ fn ident(text: &str) -> String {
     } else {
         out
     }
+}
+
+/// A relation that carries an object (`report temperature`) needs an explicit
+/// encoding when the body is a guard.
+fn bridge_relation(relation: &str) -> bool {
+    relation.split_whitespace().count() > 1
 }
 
 fn state_name(relation: &str, positive: bool) -> String {

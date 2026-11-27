@@ -795,7 +795,10 @@ mechanism prose ─────translate──▶ IR ──check─────�
 ```
 
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
-and `turns` does not match `returns`. A cue must also be a **finite verb**: not
+and `turns` does not match `returns`. A relation that carries an object
+(`report temperature`) is encoded in the synthesized name when the body is a
+guard, and the projection reverses the encoding; a cue followed by a comma is
+a noun in a list, not a clause. A cue must also be a **finite verb**: not
 a code fragment, not a particle predicate (`starts with`), not a noun in a
 compound (`the bug reports start`), and not an unbound pronoun subject. A
 temporal clause may supply the antecedent (`a repair before it starts` binds

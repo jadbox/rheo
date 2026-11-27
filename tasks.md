@@ -167,6 +167,12 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Pinned defects fixed (kept):** the `reports`/`evicts` list guard (a
+      cue followed by a comma is a noun in a list) and the object-carrying
+      relation through synthesis: when the body is a guard, a spaced relation is
+      encoded as `target__relation` and the projection reverses it. Go transfer
+      stays **2/41 audited, 0 false, 0 wrong**; dogfood 4/5; gold 8/8;
+      contracts 6; gate 1064/0.
 - [x] **Role inventory attempt: canonical IR identifiers (measured, reverted).**
       The `compare` refusals were an identifier mismatch (prose subject
       `initialization statement` vs code `initialization_statement`), not
@@ -177,6 +183,13 @@ and the 313 toolchain pairs, with no generality claim. See
       0-false rule fails; reverted. Residual: (a) identifier canonicalization
       is right but needs the noun-compound guard completed; (b) the
       `reports`/`evicts` relation must carry its object through synthesis.
+      **Retry after both fixes:** canonicalization again surfaced false
+      mechanisms (`of_bug_report`, `value_and_report`, `r_but_report`,
+      `is_executed_running`, `range_loop_running`, `responses_but_report`,
+      `normal_execution_stopped`) and one punctuation wrong
+      (`non-zero`/`non zero`); reverted. The residual is the role inventory
+      itself: a cue inside a PP (`of bug reports`), across a coordination
+      (`and reports`), or in a subordinate clause (`before the loop starts`).
 - [x] **Clause-level frame inventory (kept):** `cue_is_finite` — a cue is a
       finite verb, not a code fragment, not a particle predicate (`starts
       with`), not a noun in a compound (`the bug reports start`), not an

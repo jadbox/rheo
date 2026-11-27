@@ -3065,3 +3065,23 @@ the comparison correctly flagged as **wrong**.
 
 Reverted under the keep rule. Residual: finish the noun-compound guard, and
 carry the `reports`/`evicts` object through synthesis, before canonicalizing.
+
+### Pinned defects fixed; canonical identifiers still fail the audit
+
+Two fixes were kept:
+
+- The `reports`/`evicts` list guard: a cue followed by a comma (`bug reports,
+  milestones`) is a noun in a list, not a clause.
+- A spaced relation is carried through synthesis: when the body is a guard, the
+  function name is `target__relation` and the projection reverses it, so the
+  comparison cannot lose the object.
+
+Retrying canonical identifiers then exposed a different residual: cues inside a
+prepositional phrase (`of bug reports`), across a coordination (`and reports`),
+or in a subordinate clause (`before the loop starts`) became false mechanisms,
+and a hyphen (`non-zero`/`non zero`) produced one wrong comparison. The
+canonicalization was reverted again; the clause guard is not yet a role
+inventory.
+
+Current: Go transfer **2/41 audited, 0 false, 0 wrong**; dogfood 4/5; gold 8/8;
+contracts 6; full gate 1064/0.
