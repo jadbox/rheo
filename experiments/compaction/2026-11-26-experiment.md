@@ -1471,3 +1471,25 @@ retires it.
 This is the honest corpus-scale answer the prior turns lacked: on unseen real
 prose the contradiction engine is not Data-like. The next work is a scope and
 quality guard, developed on a fresh dev set and validated on a new holdout.
+
+The scope/quality guard was developed on a fresh 10-case dev set (three direct
+positives; quantifier, superlative-class, dose, and region scopes; two
+subjective claims), not on the frozen holdout. Laws: a quantified subject is
+not the bare subject; a superlative compares a class (`largest hot desert` vs
+`largest desert`), so a class difference refuses; a dose/amount qualifier
+(`in large doses`, `at low doses`) is not the unqualified claim; a subjective
+adjective (`best`, `beautiful`, `boring`, …) ends the sentence and the document
+refuses (Unknown). The copular state is now the object after stripping
+`the/a/an`; it had been the word `the`, which is why two "largest …" claims
+paired.
+
+The dev set is exact (10/10) and the original 40-pair gold stays exact. The
+retired 20-case holdout goes from precision 0.60 / recall 0.25 / refusal 0.33
+(2 false positives) to **precision 1.0 / recall 0.25 / refusal 1.0**; the two
+scoped false positives (hot desert, large doses) and the subjective/vague
+false positives are gone. Recall is unchanged because verb-phrase
+contradictions remain outside the copular slice.
+
+A second holdout (10 cases, written after the code froze, run once) is 10/10:
+precision 1.0, recall 1.0, refusal 1.0. It is author-written, so it is a
+generalization check on the new laws, not an independent corpus.

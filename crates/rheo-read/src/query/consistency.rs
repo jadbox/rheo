@@ -36,6 +36,11 @@ struct Fact {
     /// `330 metres tall`: a measured property, compared only with the same
     /// unit and the same property.
     measurement: Option<Measurement>,
+    /// `some bats` is not `bats`: a quantified subject has a different scope.
+    quantifier: Option<String>,
+    /// `the largest hot desert` compares a subclass with `the largest
+    /// desert`; different comparison classes are not one proposition.
+    class_scope: Option<String>,
     page: usize,
     sentence: String,
 }
@@ -325,13 +330,24 @@ fn read_sentence(
                 .unwrap_or_else(|| normalize(&subject)),
             None => normalize(&subject),
         };
+        let object = strip_determiner(&object);
+        // A subjective copula is not truth-apt; the sentence ends here.
+        if object
+            .split_whitespace()
+            .next()
+            .is_some_and(subjective_state)
+        {
+            return;
+        }
         if !subject.is_empty()
             && !is_unresolved_pronoun(&subject)
-            && let Some(state) = object.split_whitespace().next()
+            && let Some(word) = object.split_whitespace().next()
         {
-            let state = wordnet.states().canonical(state);
+            let state = wordnet.states().canonical(word);
             let scope = scope_of(sentence);
-            let measurement = parse_measurement(&object);
+            let measurement = parse_measurement(object);
+            let quantifier = quantifier_of(&subject);
+            let class_scope = class_scope(word, object);
             for subject in distribute_subject(&subject) {
                 reading.claims.insert((
                     subject.clone(),
@@ -345,6 +361,8 @@ fn read_sentence(
                     year,
                     scope: scope.clone(),
                     measurement: measurement.clone(),
+                    quantifier: quantifier.clone(),
+                    class_scope: class_scope.clone(),
                     page,
                     sentence: sentence.to_string(),
                 });
@@ -357,6 +375,9 @@ fn read_sentence(
     // noun, a colour, or a quantity, not a claim, so it is ignored.
     for (index, token) in tokens.iter().enumerate() {
         if !wordnet.states().declares(token) {
+            continue;
+        }
+        if subjective_state(token) {
             continue;
         }
         let Some(head) = tokens.get(index + 1) else {
@@ -385,6 +406,8 @@ fn read_sentence(
             year,
             scope: scope_of(sentence),
             measurement: None,
+            quantifier: None,
+            class_scope: None,
             page,
             sentence: sentence.to_string(),
         });
@@ -444,6 +467,8 @@ fn read_sentence(
             year,
             scope: scope_of(sentence),
             measurement: None,
+            quantifier: None,
+            class_scope: None,
             page,
             sentence: sentence.to_string(),
         });
@@ -463,6 +488,8 @@ fn read_sentence(
             year,
             scope: scope_of(sentence),
             measurement: None,
+            quantifier: None,
+            class_scope: None,
             page,
             sentence: sentence.to_string(),
         });
@@ -587,6 +614,26 @@ fn qualified_marker(sentence: &str) -> bool {
     ]
     .iter()
     .any(|marker| lower.contains(marker))
+        || dose_marker(&lower)
+}
+
+/// `in large doses`, `at high amounts`: a quantity qualifier is not the
+/// unqualified claim.
+fn dose_marker(lower: &str) -> bool {
+    let tokens: Vec<&str> = lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    tokens.iter().enumerate().any(|(index, token)| {
+        matches!(
+            *token,
+            "dose" | "doses" | "amount" | "amounts" | "quantity" | "quantities"
+        ) && tokens[..index]
+            .iter()
+            .rev()
+            .take(3)
+            .any(|before| matches!(*before, "in" | "at"))
+    })
 }
 
 /// Whether the sentence is governed by a condition. A conditional statement
@@ -666,6 +713,72 @@ fn scope_of(sentence: &str) -> Option<String> {
     None
 }
 
+fn same_option(left: &Option<String>, right: &Option<String>) -> bool {
+    left == right
+}
+
+/// `the`, `a`, `an`, `this` … are not the state a copula attributes.
+fn strip_determiner(object: &str) -> &str {
+    let object = object.trim();
+    for prefix in ["the ", "a ", "an ", "this ", "that ", "these ", "those "] {
+        if let Some(rest) = object.strip_prefix(prefix) {
+            return rest.trim();
+        }
+    }
+    object
+}
+
+/// Evaluative adjectives are not truth-apt; a claim using one refuses.
+fn subjective_state(word: &str) -> bool {
+    matches!(
+        word,
+        "best"
+            | "worst"
+            | "nice"
+            | "beautiful"
+            | "ugly"
+            | "delicious"
+            | "tasty"
+            | "boring"
+            | "interesting"
+            | "fun"
+            | "awesome"
+            | "terrible"
+            | "amazing"
+            | "lovely"
+            | "pleasant"
+    )
+}
+
+fn quantifier_of(subject: &str) -> Option<String> {
+    let first = subject.split_whitespace().next()?;
+    matches!(
+        first,
+        "some" | "most" | "many" | "few" | "several" | "all" | "every" | "any" | "each" | "both"
+    )
+    .then(|| first.to_string())
+}
+
+/// The comparison class of a superlative: `largest hot desert` compares hot
+/// deserts, `largest desert` compares all deserts. Different classes are not
+/// one proposition.
+fn class_scope(word: &str, object: &str) -> Option<String> {
+    const SUPERLATIVE: &[&str] = &[
+        "largest", "smallest", "tallest", "highest", "longest", "shortest", "oldest", "youngest",
+        "fastest", "slowest", "biggest", "greatest", "deepest", "widest", "heaviest", "least",
+        "most",
+    ];
+    if !SUPERLATIVE.contains(&word) {
+        return None;
+    }
+    let class = object
+        .strip_prefix(word)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    (!class.is_empty()).then_some(class)
+}
+
 fn same_scope(left: Option<&str>, right: Option<&str>) -> bool {
     match (left, right) {
         (None, None) => true,
@@ -706,7 +819,9 @@ fn polarity_pairs(
             negatives.iter().find_map(|&right| {
                 let (affirmed, denied) = (&facts[left], &facts[right]);
                 (overlap(affirmed.year, denied.year)
-                    && same_scope(affirmed.scope.as_deref(), denied.scope.as_deref()))
+                    && same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
+                    && same_option(&affirmed.quantifier, &denied.quantifier)
+                    && same_option(&affirmed.class_scope, &denied.class_scope))
                 .then_some((left, right))
             })
         });
@@ -735,6 +850,8 @@ fn polarity_pairs(
                         .any(|group| group.contains(&affirmed.state, &denied.state)))
                 || !overlap(affirmed.year, denied.year)
                 || !same_scope(affirmed.scope.as_deref(), denied.scope.as_deref())
+                || !same_option(&affirmed.quantifier, &denied.quantifier)
+                || !same_option(&affirmed.class_scope, &denied.class_scope)
             {
                 continue;
             }

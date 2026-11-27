@@ -520,6 +520,19 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       type.`, `the <noun> of <entity> is unique`) derives the functional set.
       `the <noun> of <entity>` then has one value: `Sydney`/`Canberra` conflict
       while `the friend of Alice` stays consistent.
+- [x] **Scope and quality guard:** quantified subjects (`some`, `most`, …),
+      superlative comparison classes (`largest hot desert` vs `largest
+      desert`), dose/amount qualifiers (`in large doses`, `at low doses`), and
+      subjective adjectives (`best`, `beautiful`, `boring`, …) are not the same
+      proposition; a subjective copula ends the sentence (Unknown). The
+      copular state strips `the/a/an` (it had been the word `the`). The
+      original 40-pair gold stays exact; the dev set is 10/10. The retired
+      holdout goes from precision 0.60 / 2 false positives to **1.0 / 0**;
+      recall 0.25 unchanged (verb-phrase contradictions still miss).
+- [x] **New holdout after freeze (10 cases):** 3 direct positives, 4 class /
+      dose / quantifier near-misses, 3 subjective → **precision 1.0, recall
+      1.0, refusal 1.0**. Author-written and small; it shows the laws
+      generalize to new forms, not that arbitrary prose is handled.
 - [x] **Held-out two-source set (measured once, frozen):** 20 new cited pairs
       the engine was not developed against: 12 positives, 5 scoped/quantified
       near-misses, 3 unprovable. Measured **precision 0.60, recall 0.25,
