@@ -3768,3 +3768,12 @@ a multi-statement body or a guarded loop refuses.
 
 Held-out workspace corpus: 306 -> **315 exact, 0 wrong**, 4,569 refused. The
 gain is small because most real loops carry branches or several statements.
+
+### Code → prose: a guarded loop branch
+
+`for <p> in <xs> { if <c> { <acc> += <e>; } } <acc>` explains: "for each `p` in
+`xs`, when `c`, adds `e` to `acc`; returns `acc`". An else, a second statement,
+or a nested block refuses.
+
+Held-out workspace corpus: 315 -> **322 exact, 0 wrong**, 4,564 refused. The
+gain is small: most branched loops carry more than one statement.

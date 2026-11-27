@@ -66,15 +66,38 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
     let iter = iter_and[..open].trim();
     let close = matching(iter_and, open)?;
     let body = iter_and[open + 1..close].trim();
+    let tail = iter_and[close + 1..].trim();
+    if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
+        return Err("trailing steps after the loop".to_string());
+    }
+    // A guarded accumulating statement: `if <cond> { <acc> += <e>; }`.
+    if let Some(inner) = body.strip_prefix("if ") {
+        let inner_open = inner.find('{').ok_or("no guarded body")?;
+        let condition = inner[..inner_open]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let inner_close = matching(inner, inner_open)?;
+        if !inner[inner_close + 1..].trim().is_empty() {
+            return Err("an else on the loop branch is not the shape".to_string());
+        }
+        let statement = inner[inner_open + 1..inner_close]
+            .trim()
+            .trim_end_matches(';')
+            .trim();
+        if statement.contains(';') || statement.contains(['{', '}']) {
+            return Err("a multi-statement branch is not the shape".to_string());
+        }
+        let (verb, target, value) = loop_statement(statement)?;
+        return Ok(format!(
+            "`{name}` {prefix}; for each `{pattern}` in `{iter}`, when `{condition}`, {verb} `{value}` to `{target}`; returns `{tail}`."
+        ));
+    }
     let statement = body.trim_end_matches(';').trim();
     if statement.contains(';') || statement.contains(['{', '}']) {
         return Err("a multi-statement loop body is not the shape".to_string());
     }
     let (verb, target, value) = loop_statement(statement)?;
-    let tail = iter_and[close + 1..].trim();
-    if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
-        return Err("trailing steps after the loop".to_string());
-    }
     Ok(format!(
         "`{name}` {prefix}; for each `{pattern}` in `{iter}`, {verb} `{value}` to `{target}`; returns `{tail}`."
     ))
@@ -390,6 +413,19 @@ mod tests {
             text.contains("returns `-1` when `x < 0`; otherwise `1`"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_branched_loop_explains() {
+        let text = explain_function(
+            "fn positive(xs: &[i64]) -> i64 { let mut sum = 0; for x in xs { if x > 0 { sum += x; } } sum }",
+        )
+        .expect("branch");
+        assert!(
+            text.contains("for each `x` in `xs`, when `x > 0`, adds `x` to `sum`"),
+            "{text}"
+        );
+        assert!(text.contains("returns `sum`"), "{text}");
     }
 
     #[test]
