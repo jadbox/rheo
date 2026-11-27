@@ -115,16 +115,42 @@ git-ignored).
 
 ### Install a global `rheo`
 
-```bash
-scripts/install.sh                  # ~/.local/bin
-scripts/install.sh --prefix /usr/local
+`scripts/install.sh` puts the CLI and the reader under one prefix. `rheo` is the
+only command you type; `rheo-llm` stays the cargo bin target.
 
+```bash
+scripts/install.sh                  # release copy in ~/.local/bin
+scripts/install.sh --prefix /usr/local
+scripts/install.sh --dev            # symlink to target/release
+scripts/install.sh --dev=debug      # symlink to target/debug
+```
+
+| Option | Effect |
+|---|---|
+| *(none)* | `cargo install --force` a release snapshot, renamed to `rheo` |
+| `--prefix DIR` | install root; binaries land in `DIR/bin` (default `~/.local`) |
+| `--dev` | build release, symlink `rheo` to `target/release/rheo-llm` |
+| `--dev=debug` | build debug, symlink `rheo` to `target/debug/rheo-llm` |
+| `--dev=release` | same as `--dev` |
+| `-h`, `--help` | usage |
+| `RHEO_PREFIX` | environment default for `--prefix` |
+
+`rheo-read` is covered by both modes. An unknown argument or `--dev` profile
+exits 2.
+
+A copy is a snapshot: re-run `scripts/install.sh` after a change. A dev link
+tracks the build output, so `cargo build` (or `cargo build --release`) is the
+install; do not `cargo clean` without reinstalling. Switching modes replaces the
+other, and any stale `rheo-llm` in `DIR/bin` is removed.
+
+The script reports the paths the lexicons and PDF helper need:
+
+```bash
 export RHEO_LEXICONS=$PWD/training/lexicons
 export RHEO_PDF_SCRIPT=$PWD/scripts/pdf-to-text.sh
 ```
 
-`cargo install` puts `rheo-llm` and `rheo-read` in the prefix, and `rheo` is
-linked to `rheo-llm`, so one binary and one name.
+Uninstall with `rm DIR/bin/{rheo,rheo-read}`.
 
 ## What an answer looks like
 

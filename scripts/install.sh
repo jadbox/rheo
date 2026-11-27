@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# install.sh — install `rheo` and `rheo-llm`, then link `rheo` beside them.
+# install.sh — put `rheo` and `rheo-read` under one prefix.
 #
-#   scripts/install.sh                 # ~/.local/bin
-#   scripts/install.sh --prefix /usr/local
+#   scripts/install.sh                 # release copy in ~/.local/bin
+#   scripts/install.sh --prefix DIR
+#   scripts/install.sh --dev           # symlink to target/release
+#   scripts/install.sh --dev=debug     # symlink to target/debug
 #   RHEO_PREFIX=~/bin scripts/install.sh
 #
-# The binaries are installed with `cargo install`; `rheo` is a symlink to
-# `rheo-llm`, so one binary and one name. The lexicons and the PDF script stay
-# in the checkout and are reported as environment variables.
+# `cargo install` copies a snapshot and names it `rheo-llm`; this script renames
+# the copy to `rheo`, the only name on PATH. `--dev` skips the copy and links
+# `rheo` to the build output instead, so the next `cargo build` is the install.
 set -euo pipefail
 
 root=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 prefix=${RHEO_PREFIX:-$HOME/.local}
+link=0
+profile=release
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -19,8 +23,17 @@ while [[ $# -gt 0 ]]; do
             prefix=${2:?--prefix requires a directory}
             shift 2
             ;;
+        --dev)
+            link=1
+            shift
+            ;;
+        --dev=*)
+            link=1
+            profile=${1#--dev=}
+            shift
+            ;;
         -h | --help)
-            sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -30,16 +43,35 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-cargo install --path "$root/crates/rheo-cli" --bin rheo-llm --root "$prefix" --force
-cargo install --path "$root/crates/rheo-read" --bin rheo-read --root "$prefix" --force
+case $profile in
+    debug | release) ;;
+    *)
+        echo "install: --dev takes debug or release, not \`$profile\`" >&2
+        exit 2
+        ;;
+esac
 
 bin=$prefix/bin
 mkdir -p "$bin"
-ln -sf "$bin/rheo-llm" "$bin/rheo"
 
-echo "installed: $bin/rheo-llm"
-echo "installed: $bin/rheo-read"
-echo "linked:    $bin/rheo -> $bin/rheo-llm"
+if ((link)); then
+    build=()
+    [[ $profile == release ]] && build=(--release)
+    cargo build --quiet "${build[@]}" -p rheo-cli --bin rheo-llm
+    cargo build --quiet "${build[@]}" -p rheo-read
+    ln -sfn "$root/target/$profile/rheo-llm" "$bin/rheo"
+    ln -sfn "$root/target/$profile/rheo-read" "$bin/rheo-read"
+    rm -f "$bin/rheo-llm"
+    echo "linked:    $bin/rheo -> $root/target/$profile/rheo-llm"
+    echo "linked:    $bin/rheo-read -> $root/target/$profile/rheo-read"
+else
+    cargo install --path "$root/crates/rheo-cli" --bin rheo-llm --root "$prefix" --force
+    cargo install --path "$root/crates/rheo-read" --root "$prefix" --force
+    mv -f "$bin/rheo-llm" "$bin/rheo"
+    echo "installed: $bin/rheo"
+    echo "installed: $bin/rheo-read"
+fi
+
 case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "note: $bin is not on PATH" ;;
