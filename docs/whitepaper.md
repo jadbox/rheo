@@ -648,7 +648,18 @@ scope set, and the HTML5 book stay exact. All 12 independent positives were
 audited true. The claim narrows: exact wording, WordNet synonyms, and a few
 declared alternations are handled; general paraphrase is not.
 
-The reader is not a second engine.The reader is not a second engine. It projects document evidence into facts and
+**Third wording, audited.** A third independent wording of the same 103
+corrections (fresh ids and split) measures the current semantic layer: dev
+**11/51 (0.216)**, held-out **7/51 (0.137)**, overall 18/102 (0.176). Every
+found positive was audited: 17 are true pairs, one is a false positive
+(`Napoleon was short for his period` vs `not short for a Frenchman`), so
+held-out precision is **0.875**, not 1.0. The comparison-class scope is not
+recognized; the pair slips through because both complements reduce to `short`.
+This is the plateau: exact wording, WordNet synonyms, and a few alternations
+reach ~0.18 on fresh wording; verb frames and a real clause parser are not
+implemented, and general paraphrase remains outside the engine.
+
+The reader is not a second engine.The reader is not a second engine.The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
 unattested guess.

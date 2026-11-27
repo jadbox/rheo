@@ -549,6 +549,13 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       both scoped near-misses ("by itself", "normal amounts") correct →
       **precision 1.0, recall 1.0, 0 false positives**. Small and partly
       passing by subject mismatch; a generalization check, not a corpus.
+- [x] **Third wording, audited:** a third paraphrase of the 103 corrections
+      (fresh split) gives dev 11/51 (0.216), held-out **7/51 (0.137)**, overall
+      18/102 (0.176). Audit: 17/18 found are true; one false positive
+      (`short for his period` vs `not short for a Frenchman`) → held-out
+      precision **0.875**. The comparison-class qualifier is not modelled.
+      Verb-frame alternations and a clause parser were **not** added; this is
+      the current plateau.
 - [x] **Semantic normalization:** copular head = noun or pre-PP adjective;
       class includes post-modifiers; intransitive facts; `belong to`/`count
       as`→class, `take to the air`→fly, `come from`→inverted cause,

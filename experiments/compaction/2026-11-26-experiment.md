@@ -1629,3 +1629,18 @@ true contradiction.
 
 The claim narrows: exact wording, WordNet synonyms, and a handful of declared
 alternations are handled; general paraphrase remains ~0.12 held-out.
+
+A third independent wording of the same 103 corrections, fresh ids and split,
+was measured against the unchanged semantic layer: dev 11/51 (0.216), held-out
+7/51 (0.137), overall 18/102 (0.176). Every found positive was audited: 17 are
+true pairs (synonym verbs, taxonomy, ordinal-to-head, place/point, exact
+copular), and one is a false positive: "Napoleon was short for his period" vs
+"Napoleon was not short for a Frenchman" — both complements reduce to "short",
+and the comparison class ("for his period" vs "for a Frenchman") is not
+recognized. Held-out precision is therefore 0.875, not 1.0.
+
+No verb-frame alternation or clause parser was added this turn; this is the
+current plateau of the lexical+synonym layer on fresh wording (~0.18). Further
+self-authored paraphrase sets would measure the same ceiling. The next real
+step is a semantics with verb frames and voice/coordination beyond the current
+declared table, or an externally sourced corpus, not another wording pass.
