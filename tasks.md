@@ -167,6 +167,12 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Graph predicate admission (blanket, measured, reverted):** admitting a
+      `predicate` claim for every sentence with a finite verb and a short
+      subject did **not** close the two docs rows (the predicate path still did
+      not answer them) and **regressed the Go Ch.2 extractor gold** (precision
+      gate). Reverted. Admission must be pattern-grammar-scoped or gated on an
+      admitted entity, not a blanket clause fallback.
 - [x] **Predicate occurrence fallback (measured, reverted):** citing a raw
       sentence for an unadmitted predicate closes both decision-note rows
       (docs Q&A **13/13**) but **breaks the retraction law**: the what-if gold

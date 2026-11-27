@@ -3206,3 +3206,17 @@ stays admitted-claim-only; docs Q&A 11/13, 0 false, 2 refused; what-if exact.
 
 This is the soundness boundary in miniature: an occurrence is not a claim, and
 a claim is what a retraction can remove.
+
+### Graph predicate admission: blanket fallback regresses the Go gold
+
+A graph-level fallback admitted a `predicate` claim for every sentence with a
+finite verb and a short subject. Results:
+
+- the two docs rows still refused (the predicate path did not answer them);
+- the Go Ch.2 extractor gold failed on the precision gate: extra claims lower
+  precision.
+
+Reverted; gold/book and the full gate are green. Admission must be scoped to
+the pattern grammar or gated on an admitted entity; a blanket clause fallback
+trades precision for nothing. The two refusals remain, with the cause now at
+the pattern-grammar/admitted-subject boundary, not the reader.
