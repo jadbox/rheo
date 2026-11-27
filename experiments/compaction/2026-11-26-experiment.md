@@ -1654,3 +1654,27 @@ wording yields ~0.18 held-out, shared wording ~0.77. A real clause parser with
 verb frames is a larger semantic program, and an externally labelled paired
 corpus (both sides independently sourced, not authored here) is needed to
 validate it. Neither exists in this repository.
+
+The external myth-side search is negative. The Wikipedia common-misconceptions
+list states corrections, not paired misconceptions: "misconception that" /
+"myth that" occurs three times, and only the shark entry yields both sides
+verbatim ("sharks do not get cancer" as the misconception; "Sharks can get
+cancer" as the fact). The other occurrences are a generic claim about frogs and
+a reference title. A 100+ externally paired corpus is not present in this
+source.
+
+The third corpus's dev misses were inspected. They are lexical, not voice or
+coordination: put/stick, fire/shoot, take/mistake, eat/swallow, hurt/harm with
+different subject gerunds; subject modifiers (old window glass vs glass, rust
+itself vs rust, blowing over a curved paper vs blowing paper); numeric
+equivalence (a fifth vs 20%); conceptual paraphrase (periods vs menstrual
+cycles). The passive and give-frame attempts measured null (11/51 unchanged),
+consistent with this. A clause parser would not close these gaps; the missing
+piece is lexical/conceptual knowledge.
+
+Narrowed product claim: Rheo detects contradictions inside a lexical +
+WordNet-synonym + declared-alternation slice. On fresh wording it reaches
+~0.14-0.22 held-out with high precision; on shared wording ~0.77. It does not
+perform general paraphrase, essential-function abstraction, or Data-like
+prose/code reasoning. Further progress needs a labelled external paired corpus
+or a semantic research program, not another wording pass.
