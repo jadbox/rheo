@@ -86,6 +86,17 @@ and the 313 toolchain pairs, with no generality claim. See
 > **Fast loop.** `scripts/dev-test.sh` runs only `code_eval`,
 > `value_contract_scan`, and `contract_mutants` (sub-second after a build).
 > Use the full workspace gate for commits, not for every edit.
+- [x] **1a Refusal classification (90 of 104 pairs):** **46** non-literal
+      argument (variables, `&x` borrows, enum variants, constructors, floats),
+      **25** not a free call (result `.field`/`.len()`/`.unwrap()` chains),
+      **11** non-literal expected (Option/Exact/enum/tuple), **8** body parse
+      (`if let`, `?`, closures over arrays). The method-chain class is not a
+      closed result-access shape in practice: only one of the 25 has literal
+      args (`forget_entry("shelf").unwrap()`); the rest need variables or
+      constructors. `?`, integer ranges, and `Some(...)` expected values were
+      tried: `number_word`/`extract_year` then stopped at `if let` and iterator
+      closures, adding **0** exact pairs. Reverted. Plateau: **14/104 exact, 0
+      mismatches**.
 - [ ] **1b Projection.** The contract is a query; the closure derives or
       refuses. No rule → a named refusal.
 - [ ] **1c Contract source.** Test asserts first

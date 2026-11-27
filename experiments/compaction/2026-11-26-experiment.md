@@ -2622,3 +2622,27 @@ reached 102/200 — but the extra matches bound both sides to the nonsense topic
 is 95. The Paranoia `3.75/10` row remains unmeasured: the claim's slash score
 has no property head, and the evidence's 3.8 binds to the source. Gold exact,
 dev2 exact, book 1921 claims, 0 contradictions.
+
+### Code evaluator: refusal classification (14/104 exact)
+
+The local-assert corpus grew to 104 pairs (14 exact, 0 mismatch, 90 refusals).
+The named reasons:
+
+| class | count | what it needs |
+| --- | --- | --- |
+| non-literal argument | 46 | variables, `&x` borrows, enum variants, constructors, floats |
+| not a free call | 25 | result `.field` / `.len()` / `.unwrap()` chains |
+| non-literal expected | 11 | Option/Exact/enum/tuple constructors |
+| body parse | 8 | `if let`, `?`, closures over arrays |
+
+The method-chain class looked like the closed result-access shape, but only one
+of its 25 pairs has literal arguments (`forget_entry("shelf").unwrap()`); the
+others pass `&solution`, `&root`, `&cursor`, or constructors. Supporting `?`,
+integer ranges, and `Some(...)` expected values moved `number_word` and
+`extract_year` past their first refusals into `if let` and iterator closures,
+and added **zero** exact pairs. Reverted.
+
+The corpus is saturated for a single free call with literal arguments and a
+literal expected value. The next exact class requires arrays/iterators and
+`if let` in the evaluator, not a result-access shape. Plateau recorded: 14/104
+exact, 0 mismatch.
