@@ -1719,3 +1719,33 @@ below it, so the change was reverted.
 The falsifier is now sharp: on a real fact-check corpus the engine detects no
 contradictions at all. The product claim stays narrowed to explicit lexical
 negation/antonym consistency; external claim adjudication is not supported.
+
+### Quantity-range law: measured, then reverted
+
+The external pairs are numeric, so a quantity law was tried: exact
+`BigRational` values, scales applied, strict/non-strict bounds, `%`/`percent`
+as one property, and a physical unit keeping its trailing adjective (`metres
+tall` vs `metres wide`). Iteration on the pairs:
+
+| step | found | FP |
+| --- | --- | --- |
+| first law | 86 | 14 |
+| unit adjective + decimal comma + difference | 84 | 12 |
+| one-value-per-property-per-sentence guard | 76 | 3 |
+| page-marker skip + percent as its own property | 74 | 0 |
+
+On the 400 external pairs the law reached **74/200 (0.37) REFUTES, 0 false
+positives, 0 refusals**. All 74 positives were audited: 72 are exact numeric
+contradictions; two `as of <date>` pairs are label-correct but unsound because
+dates are not read.
+
+The document gate killed it. The whole HTML5 book produced **2,979 false
+conflicts** from the same law, all numeric: the property is the first content
+noun after the number, so unrelated quantities collide (`2 global` vs `81
+global`, `1 overview` vs `18 overview`). Restricting comparison to explicit
+units (physical units and percent) gives **0 book conflicts** but only
+**21/200 (0.105)**, below the 0.18 keep bar.
+
+Decision: reverted. Numeric comparison is sound only after binding each
+quantity to its subject; the current law binds a nearby word instead. The
+measured negative is recorded; no quantity code ships.

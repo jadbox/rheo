@@ -675,11 +675,20 @@ implemented, and general paraphrase remains outside the engine.
 **External fact-check validation (negative).** VitaminC test pairs (200
 REFUTES, 200 SUPPORTS), with verbatim claims, evidence, and verdicts, give
 **0/200 REFUTES detected, 0/200 false positives, 0 refusals**. The
-contradictions are numeric/entity facts ("under 23.5 million sales" vs "more
-than 24 million"), not explicit negations; the measurement law does not cover
-them. A shallow NP/coordination parser improved the lexical dev half by one
-pair but left this at 0/200, so it was reverted under the keep-rule. The
-engine is a checker of explicit lexical consistency, not a fact adjudicator.
+contradictions are numeric ("under 23.5 million sales" vs "more than 24
+million"), not explicit negations; the measurement law does not cover them.
+
+A quantity-range law was built and measured, then reverted. It read exact
+scaled values, strict and non-strict bounds, percentages, and unit adjectives,
+and compared two quantities with the same property. On the paired sample it
+found **74/200 REFUTES (0.37) with 0 false positives**, but on the whole HTML5
+book it produced **2,979 false conflicts**: the property is the next noun, so
+unrelated numbers share it ("2 global" vs "81 global"). Restricting the law to
+explicit units (physical units and percent) removed every book conflict but
+left **21/200 (0.105)**, below the 0.18 keep bar. The law therefore fails the
+keep rule: without subject binding, numeric comparison is not sound at
+document scale. It is recorded here and not shipped. The engine remains a
+checker of explicit lexical consistency, not a fact adjudicator.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general

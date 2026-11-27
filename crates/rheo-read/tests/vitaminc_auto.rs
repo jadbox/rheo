@@ -99,7 +99,13 @@ fn vitaminc_claims_are_measured() {
             if observed == Observed::Contradiction {
                 false_positives += 1;
                 println!(
-                    "FALSE POSITIVE claim={claim:?} evidence={evidence:?}"
+                    "FALSE POSITIVE claim={claim:?} evidence={evidence:?} detail={}",
+                    reply
+                        .lines()
+                        .filter(|line| line.trim_start().starts_with("- ["))
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join(" | ")
                 );
             }
         }
