@@ -202,6 +202,19 @@ and the 313 toolchain pairs, with no generality claim. See
       pinned unit test proves the violating direction (a quiet body). This is
       the neutrality proof: one law, two surfaces.
 
+> **Next architecture: one answer fold.** Definition, reverse-definition,
+> predicate, and passage questions should route through one
+> `Requirement { subject, predicate, interval, polarity }` folded over admitted
+> claims/events; a passage is a projection only when no admitted row exists,
+> and a definition prefers the sentence that defines the term's content over a
+> heading that merely mentions it. The first bounded step is the
+> `Requirement` type plus the definition/predicate paths; the falsifier is
+> docs Q&A 0 false answers, prose gold exact, HTML5 book 0 contradictions.
+> The current one false row (`what is the consumer rule?`) is the
+> **elaboration-vs-definition** class: the expected sentence elaborates the
+> rule, while the engine answers the heading's copula. It is not a fold bug;
+> it is a definition-selection rule.
+
 ## Stage 2 — effects compose
 
 - [ ] **2a Callee contracts.** A declared callee contract is inlined or
