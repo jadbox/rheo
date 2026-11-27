@@ -2199,6 +2199,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unwrap_or_is_not_a_failing_unwrap() {
+        assert!(!panic_site("v.first().unwrap_or(&0)"));
+        assert!(panic_site("v.first().unwrap()"));
+    }
+
+    #[test]
     fn a_safety_section_requires_an_unsafe_fn() {
         let doc = "# Safety\n\n`p` must be valid.";
         let source = "pub unsafe fn read(p: *const u8) -> u8 {\n    *p\n}\n";

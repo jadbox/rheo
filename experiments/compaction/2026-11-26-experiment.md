@@ -2110,3 +2110,19 @@ The 14-pair contract/body set was run through the prose consistency gate
 corpus makes precision vacuous; the gate is tested only on crafted unit cases.
 The value projection remains absent. The record is corrected in the whitepaper
 and mapped in the 2026-11-27 brainstorm.
+
+### Stage 0: the value-contract corpus does not support an integer prover
+
+The mutation falsifier for the existing contract gate is green: 21 crafted
+bodies, 21 exact, 0 false accepts, 0 false rejects. The gate now has the
+falsifier it lacked.
+
+The value-contract scan found 160 Rust files, 12 doc value candidates, 411
+`assert_eq!` candidates, and 90 whose callee is a free function declared in the
+same file. Domains of those 90: 51 string-arg, 18 path/method, 21 other, and
+**0 with integer literal args and an integer expected value**.
+
+So the corpus exists but not for the i32/bool slice the brainstorm proposed.
+The gate did its job: no prover is written until 0d picks a domain from the
+actual distribution (mapping arms or string transforms) or a labelled benchmark
+is accepted as self-authored evidence.
