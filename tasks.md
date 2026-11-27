@@ -559,6 +559,22 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       **21/200 (0.105)**, below the 0.18 keep bar. Numeric comparison needs
       subject binding before it can ship. The engine is not a fact
       adjudicator.
+- [x] **Subject binding, measured:** a fronted adjunct, a trailing adjunct,
+      and a possessive `'s` no longer leak into the subject; an expletive
+      copula reads no SVO fact. Gold and scope sets stay exact, the HTML5 book
+      stays at 0 conflicts. A subject-bound quantity frame (same entity and
+      property, strict bounds) is sound but reaches only **20/200 (0.10) with
+      0 false positives** on VitaminC: the claim names the entity while the
+      evidence says `the film`. Reverted under the keep bar; the missing piece
+      is discourse entity resolution, not arithmetic.
+- [x] **Subject binding, measured:** a fronted adjunct, a trailing adjunct,
+      and a possessive `'s` no longer leak into the subject; an expletive
+      copula reads no SVO fact. Gold and scope sets stay exact, the HTML5 book
+      stays at 0 conflicts. A subject-bound quantity frame (same entity and
+      property, strict bounds) is sound but reaches only **20/200 (0.10) with
+      0 false positives** on VitaminC: the claim names the entity while the
+      evidence says `the film`. Reverted under the keep bar; the missing piece
+      is discourse entity resolution, not arithmetic.
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts

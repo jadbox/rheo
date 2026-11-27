@@ -1749,3 +1749,63 @@ units (physical units and percent) gives **0 book conflicts** but only
 Decision: reverted. Numeric comparison is sound only after binding each
 quantity to its subject; the current law binds a nearby word instead. The
 measured negative is recorded; no quantity code ships.
+
+### Subject binding: normalization kept, quantity frame reverted
+
+The quantity law's failure was a property with no subject. Two changes were
+made and measured separately.
+
+Subject normalization (kept): a fronted prepositional phrase is an adjunct, a
+trailing one is not part of the subject, a possessive `'s` between content
+words is a marker, and an expletive/pronoun copula (`it is necessary to wait`)
+reads no subject-verb-object fact. Result: gold 40-pair exact, 21-case scope
+exact, HTML5 book 0 conflicts (1,914 claims), full gate 1,019 passed. The
+expletive rule also fixes a pre-existing compaction-gold failure that the
+subject work exposed.
+
+Subject-bound quantity frame (reverted): each number is bound to the clause
+subject and one frame property (`X 's P is N`, `X has a P of N`); only equal
+entity+property pairs compare, with strict bounds. Result:
+
+| set | outcome |
+| --- | --- |
+| HTML5 book | 0 conflicts |
+| 40-pair gold | exact |
+| 21-case scope | exact |
+| VitaminC | 20/200 (0.10), 0 false positives |
+
+All 20 positives were audited true. The misses are entity resolution: the
+claim names `The Night Before`, the evidence says `the film`. The engine
+cannot prove the two referents are one, so it refuses. 0.10 is below the 0.18
+keep bar, so the frame does not ship. The normalization remains as the
+foundation for a discourse-referent step.
+
+### Subject binding: normalization kept, quantity frame reverted
+
+The quantity law's failure was a property with no subject. Two changes were
+made and measured separately.
+
+Subject normalization (kept): a fronted prepositional phrase is an adjunct, a
+trailing one is not part of the subject, a possessive `'s` between content
+words is a marker, and an expletive/pronoun copula (`it is necessary to wait`)
+reads no subject-verb-object fact. Result: gold 40-pair exact, 21-case scope
+exact, HTML5 book 0 conflicts (1,914 claims), full gate 1,019 passed. The
+expletive rule also fixes a pre-existing compaction-gold failure that the
+subject work exposed.
+
+Subject-bound quantity frame (reverted): each number is bound to the clause
+subject and one frame property (`X 's P is N`, `X has a P of N`); only equal
+entity+property pairs compare, with strict bounds. Result:
+
+| set | outcome |
+| --- | --- |
+| HTML5 book | 0 conflicts |
+| 40-pair gold | exact |
+| 21-case scope | exact |
+| VitaminC | 20/200 (0.10), 0 false positives |
+
+All 20 positives were audited true. The misses are entity resolution: the
+claim names `The Night Before`, the evidence says `the film`. The engine
+cannot prove the two referents are one, so it refuses. 0.10 is below the 0.18
+keep bar, so the frame does not ship. The normalization remains as the
+foundation for a discourse-referent step.

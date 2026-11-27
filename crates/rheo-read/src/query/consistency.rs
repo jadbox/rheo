@@ -419,6 +419,15 @@ fn read_sentence(
         });
     }
 
+    // An expletive or pronoun copula (`it is necessary to wait`, `there is a
+    // table`) has no lexical subject; the adjective or noun after the copula
+    // is a predicate, not the subject of the later verb.
+    if let Some((subject, _, _)) = copula_claim(sentence)
+        && is_unresolved_pronoun(&normalize(&core_subject(&subject)))
+    {
+        return;
+    }
+
     // The main verb. A relation whose verb has no declared state is still an
     // attested claim, just not one the algebra can contradict.
     let Some((index, verb)) = main_verb(&tokens, verbs, wordnet) else {
@@ -1391,7 +1400,7 @@ fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
     let next = tokens.get(copula + 1)?;
     let negative = matches!(next.as_str(), "not" | "never");
     let object_start = if negative { copula + 2 } else { copula + 1 };
-    let subject = tokens[..copula].join(" ");
+    let subject = canonical_subject(&tokens[..copula]).join(" ");
     let object = tokens.get(object_start..)?.join(" ");
     if subject.trim().is_empty() || object.trim().is_empty() {
         return None;
@@ -1439,7 +1448,90 @@ fn is_copula(token: &str) -> bool {
     )
 }
 
+/// A subject is the noun phrase that governs the claim: a fronted
+/// prepositional phrase is an adjunct, a trailing one is not part of the
+/// subject, and a possessive `'s` is a marker rather than a word.
+fn canonical_subject(tokens: &[String]) -> Vec<String> {
+    let mut start = 0;
+    if tokens
+        .first()
+        .is_some_and(|token| adjunct_preposition(token))
+        && let Some(at) = tokens
+            .iter()
+            .rposition(|token| crate::closure::is_determiner(token))
+    {
+        start = at + 1;
+    }
+    let mut end = tokens.len();
+    for (index, token) in tokens.iter().enumerate().skip(start + 1) {
+        if adjunct_preposition(token) && token != "of" {
+            end = index;
+            break;
+        }
+    }
+    let pronoun = |token: &str| {
+        matches!(
+            token,
+            "it" | "he"
+                | "she"
+                | "they"
+                | "we"
+                | "i"
+                | "there"
+                | "here"
+                | "that"
+                | "this"
+                | "what"
+                | "who"
+                | "one"
+                | "everyone"
+                | "someone"
+                | "nothing"
+                | "something"
+        )
+    };
+    let content =
+        |token: &str| token.chars().all(|ch| ch.is_alphabetic()) && !crate::reader::stopword(token);
+    let mut out = Vec::new();
+    for (index, token) in tokens.iter().enumerate().take(end).skip(start) {
+        if token == "s"
+            && index > start
+            && index + 1 < end
+            && !pronoun(&tokens[index - 1])
+            && content(&tokens[index - 1])
+            && content(&tokens[index + 1])
+        {
+            continue;
+        }
+        out.push(token.clone());
+    }
+    out
+}
+
+fn adjunct_preposition(token: &str) -> bool {
+    matches!(
+        token,
+        "on" | "in"
+            | "at"
+            | "by"
+            | "from"
+            | "with"
+            | "for"
+            | "during"
+            | "after"
+            | "before"
+            | "since"
+            | "until"
+            | "under"
+            | "over"
+            | "according"
+            | "as"
+            | "of"
+    )
+}
+
 fn subject_phrase(tokens: &[String]) -> String {
+    let tokens = canonical_subject(tokens);
     let mut start = 0;
     let mut end = tokens.len();
     while start < end
@@ -1489,6 +1581,28 @@ fn object_head(tokens: &[String]) -> String {
 mod tests {
     use super::*;
     use crate::query::reply::ConsistencyKind;
+
+    #[test]
+    fn a_subject_drops_a_possessive_and_a_fronted_adjunct() {
+        let tokens = |text: &str| crate::reader::tokenize(text);
+        assert_eq!(
+            canonical_subject(&tokens("the film 's rating")).join(" "),
+            "the film rating"
+        );
+        assert_eq!(
+            canonical_subject(&tokens("On Rotten Tomatoes the film")).join(" "),
+            "film"
+        );
+        assert_eq!(
+            canonical_subject(&tokens("the film on Rotten Tomatoes")).join(" "),
+            "the film"
+        );
+        // A contraction is not a possessive marker.
+        assert_eq!(
+            canonical_subject(&tokens("she 's tall")).join(" "),
+            "she s tall"
+        );
+    }
 
     #[test]
     fn a_small_document_is_checked_and_a_missing_one_abstains() {

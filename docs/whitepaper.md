@@ -690,6 +690,17 @@ keep rule: without subject binding, numeric comparison is not sound at
 document scale. It is recorded here and not shipped. The engine remains a
 checker of explicit lexical consistency, not a fact adjudicator.
 
+A **subject-bound quantity frame** was measured next: the same value law with
+each number bound to the clause subject and one frame property (`X 's P is N`,
+`X has a P of N`). It is sound at document scale — the HTML5 book stays at
+**0 conflicts**, the 40-pair gold and the 21-case scope set stay exact — but
+external recall falls to **20/200 (0.10) with 0 false positives**, below the
+keep bar. The misses are entity resolution, not arithmetic: the claim names
+the entity (`The Night Before has a rating of more than 75 %`) while the
+evidence says `the film has a rating of 72 %`. Without a discourse referent
+the two measurements are not provably about the same thing, so the engine
+refuses. The frame is recorded and not shipped.
+
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general
 reasoner. It pairs claims whose subject, predicate, and object survive as the
@@ -1171,6 +1182,16 @@ unit (`1082 feet`) or a different property (`300 metres wide`) is not a
 conflict, and an equal value is a repetition. This is still one interval law:
 the two measurements overlap unless a year separates them. The value is exact
 (`rheo_math::Exact`), so `330.0` and `330` are equal.
+
+A **subject** is the noun phrase that governs the claim. A fronted
+prepositional phrase is an adjunct and is dropped (`On Rotten Tomatoes the film
+has a rating` → `film`), a trailing prepositional phrase is not part of the
+subject (`the film on Rotten Tomatoes` → `film`), and a possessive `'s`
+between two content words is a marker rather than a word (`the film 's rating`
+→ `film rating`), so a possessive and a `has` frame share one entity. An
+expletive or pronoun copula (`it is necessary to wait`, `there is a table`)
+has no lexical subject: the word after the copula is a predicate, not the
+subject of a later verb, so no subject-verb-object fact is read.
 
 A `roster.tsv` canonicalizes the subject before attribution. The contradiction
 law is one interval law: two facts conflict when their states are incompatible
