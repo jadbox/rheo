@@ -25,10 +25,16 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(text) = sequence(name, "", body)? {
         return Ok(text);
     }
-    let (condition, then, otherwise) = if_else(body)?;
-    Ok(format!(
-        "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
-    ))
+    match if_else(body) {
+        Ok((condition, then, otherwise)) => Ok(format!(
+            "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
+        )),
+        Err(error) => match block_then_tail(name, "", body) {
+            Ok(Some(text)) => Ok(text),
+            Ok(None) => Err(error),
+            Err(nested) => Err(nested),
+        },
+    }
 }
 
 fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Result<String, String> {
@@ -39,7 +45,13 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
         .join("; ");
     let rest = rest.trim_start();
     if rest.starts_with("for ") {
-        return loop_then_tail(name, &prefix, rest);
+        return match loop_then_tail(name, &prefix, rest) {
+            Ok(text) => Ok(text),
+            Err(error) => match block_then_tail(name, &prefix, rest) {
+                Ok(Some(text)) => Ok(text),
+                _ => Err(error),
+            },
+        };
     }
     if rest.starts_with("match ") || rest.starts_with("if ") {
         let text = explain_after_bindings(name, rest)?;
@@ -479,6 +491,121 @@ fn if_else(body: &str) -> Result<(String, String, String), String> {
     Ok((condition, then, otherwise))
 }
 
+/// A block statement followed by a tail: `if <c> { <steps> } [else { <steps> }]
+/// <tail>` or `for <p> in <xs> { <steps> } <tail>`. Each body is a flat list of
+/// verbatim statements; a nested block, binding, or `else if` refuses.
+fn block_then_tail(name: &str, prefix: &str, body: &str) -> Result<Option<String>, String> {
+    let body = body.trim();
+    let (head, tail) = if let Some(rest) = body.strip_prefix("if ") {
+        let open = rest.find('{').ok_or("no conditional block")?;
+        let condition = flat(&rest[..open]);
+        let close = matching(rest, open)?;
+        let then = steps(&rest[open + 1..close])?;
+        let after = rest[close + 1..].trim_start();
+        if let Some(after) = after.strip_prefix("else") {
+            let after = after.trim_start();
+            let open = after.find('{').ok_or("no else block")?;
+            if !after[..open].trim().is_empty() {
+                return Err("else-if is not the shape".to_string());
+            }
+            let close = matching(after, open)?;
+            let otherwise = steps(&after[open + 1..close])?;
+            (
+                format!(
+                    "when `{condition}`, {}; {}",
+                    then_chain(&then),
+                    otherwise_chain(&otherwise)
+                ),
+                after[close + 1..].trim().to_string(),
+            )
+        } else {
+            (
+                format!("when `{condition}`, {}", then_chain(&then)),
+                after.trim().to_string(),
+            )
+        }
+    } else if let Some(rest) = body.strip_prefix("for ") {
+        let in_at = rest.find(" in ").ok_or("a for loop needs ` in `")?;
+        let pattern = flat(&rest[..in_at]);
+        let iter_and = &rest[in_at + " in ".len()..];
+        let open = iter_and.find('{').ok_or("no loop body")?;
+        let iter = flat(&iter_and[..open]);
+        let close = matching(iter_and, open)?;
+        let then = steps(&iter_and[open + 1..close])?;
+        (
+            format!("for each `{pattern}` in `{iter}`, {}", then_chain(&then)),
+            iter_and[close + 1..].trim().to_string(),
+        )
+    } else {
+        return Ok(None);
+    };
+    if tail.is_empty() {
+        return Ok(None);
+    }
+    explain_with_tail(name, prefix, head, &tail).map(Some)
+}
+
+/// A block body as a flat list of verbatim statements.
+fn steps(text: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for statement in split_top(text, ';') {
+        let statement = statement.trim();
+        if statement.is_empty() {
+            continue;
+        }
+        if statement.contains(['{', '}'])
+            || ["if ", "for ", "while ", "match ", "let "]
+                .iter()
+                .any(|cue| statement.starts_with(cue))
+        {
+            return Err("a nested block or binding is not the shape".to_string());
+        }
+        out.push(flat(statement));
+    }
+    if out.is_empty() {
+        return Err("an empty block is not the shape".to_string());
+    }
+    Ok(out)
+}
+
+fn then_chain(steps: &[String]) -> String {
+    steps
+        .iter()
+        .map(|step| format!("then `{step}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn otherwise_chain(steps: &[String]) -> String {
+    steps
+        .iter()
+        .map(|step| format!("otherwise `{step}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The guarded or iterated steps, then the trailing statements; the last
+/// statement is the returned expression.
+fn explain_with_tail(name: &str, prefix: &str, head: String, tail: &str) -> Result<String, String> {
+    let steps = steps(tail)?;
+    let (last, init) = steps.split_last().expect("a non-empty tail");
+    let mut clauses = Vec::new();
+    let binding = prefix.trim().trim_end_matches(';').trim();
+    if !binding.is_empty() {
+        clauses.push(binding.to_string());
+    }
+    clauses.push(head);
+    for step in init {
+        clauses.push(format!("then `{step}`"));
+    }
+    clauses.push(format!("returns `{last}`"));
+    Ok(format!("`{name}` {}.", clauses.join("; ")))
+}
+
 fn outcome(text: &str) -> Result<String, String> {
     let text = text.trim();
     if text.contains(['{', '}']) {
@@ -610,6 +737,32 @@ mod tests {
         assert!(text.contains("returns `\"one\"` when `k` is `1`"), "{text}");
         assert!(text.contains("when `k` is `2`"), "{text}");
         assert!(text.contains("otherwise `\"other\"`"), "{text}");
+    }
+
+    #[test]
+    fn a_guarded_block_then_tail_explains() {
+        let text =
+            explain_function("fn f(x: i64) -> i64 { if x > 0 { a(); b(); } else { c(); } d() }")
+                .expect("explain");
+        assert!(text.contains("when `x > 0`, then `a()`, then `b()`"));
+        assert!(text.contains("otherwise `c()`"));
+        assert!(text.contains("returns `d()`"));
+    }
+
+    #[test]
+    fn a_loop_block_then_tail_explains() {
+        let text =
+            explain_function("fn f(xs: &[i64]) -> i64 { for x in xs { g(x); h(x); } total() }")
+                .expect("explain");
+        assert!(text.contains("for each `x` in `xs`, then `g(x)`, then `h(x)`"));
+        assert!(text.contains("returns `total()`"));
+    }
+
+    #[test]
+    fn a_nested_block_then_tail_refuses() {
+        assert!(
+            explain_function("fn f(x: i64) -> i64 { if x > 0 { if x > 1 { a() } } b() }").is_err()
+        );
     }
 
     #[test]

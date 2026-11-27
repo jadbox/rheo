@@ -901,8 +901,11 @@ a static HTML response, and two generated tests — one on `response()`, one tha
 binds `127.0.0.1:0`, sends a real `GET /`, and checks the page. Measured: the
 generated project's `cargo test` passes 2/2 and a live `curl` returns
 `<h1>Hello, world!</h1>`. A route, state, or a non-page target is outside the
-template and refuses by name. The service answers a recognized construction
-with the rendered artifact, not a prose reading.
+template and refuses by name. A trailing `page` is the type marker only when
+the phrase before it can head one: `hello cats on the` ends in a determiner, so
+`page` closes the content (`hello cats on the page`), not the target. The
+service answers a recognized construction with the rendered artifact, not a
+prose reading.
 
 **Feature request → code (measured seed).** `project_request` reads
 `add a function [named X] that <mechanism>`; the wrapper is syntax, and the
@@ -938,8 +941,9 @@ quoted verbatim), and states it in words:
 ``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
 pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
 block arm, a nested block, or trailing steps refuses. On the workspace's own
-functions (which did not author the projection): **784 exact, 0 wrong**, 4,108
-other bodies refused by shape. The seed is narrow by design; a wrong
+functions (which did not author the projection): **805 exact, 0 wrong**, 4,119
+other bodies refused by shape. The corpus is the workspace itself, so the count
+moves as the workspace grows; it is a scan, not a fixed set. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
 
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the

@@ -999,15 +999,21 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
         })
         .unwrap_or(rest)
         .trim();
-    let page = [" html page", " web page", " page"]
+    let stripped = [" html page", " web page", " page"]
         .iter()
         .find_map(|suffix| {
             rest.to_ascii_lowercase()
                 .strip_suffix(suffix)
                 .map(|_| rest[..rest.len() - suffix.len()].trim())
-        })
-        .unwrap_or(rest)
-        .trim();
+        });
+    // The suffix is the page's type marker only when the remainder is a phrase
+    // that can head one: `hello cats on the` ends in a determiner, so `page`
+    // closes the content instead (`hello cats on the page`).
+    let page = match stripped {
+        Some(content) if !ends_in_function_word(content) => content,
+        _ => rest,
+    }
+    .trim();
     if page.is_empty() {
         return Err("a web server needs a page phrase".to_string());
     }
@@ -1016,6 +1022,16 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     }
     Ok(Goal::RustServer {
         page: page.to_string(),
+    })
+}
+
+/// A determiner, preposition, or conjunction cannot head a noun phrase.
+fn ends_in_function_word(phrase: &str) -> bool {
+    phrase.split_whitespace().last().is_some_and(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "the" | "a" | "an" | "on" | "at" | "in" | "of" | "to" | "for" | "with" | "and" | "or"
+        )
     })
 }
 
@@ -1307,6 +1323,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_page_marker_is_content_when_it_closes_the_phrase() {
+        let prompt = "Code a rust web server that returns a static hello cats on the page";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustServer { page } => assert_eq!(page, "hello cats on the page"),
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(
+            source.contains("<h1>Hello Cats On The Page</h1>"),
+            "{source}"
+        );
+        println!("{source}");
+    }
 
     #[test]
     fn parses_an_html_list() {

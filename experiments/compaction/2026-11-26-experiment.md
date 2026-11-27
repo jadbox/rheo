@@ -3876,3 +3876,39 @@ A copula question now consults the contrast claims:
 
 Held-out book set: **8/8 exact, 0 wrong** (docs 15/15, Go comparison 4/4, Bohm
 gold pass).
+
+### Block then tail, and a page marker that closes the phrase
+
+Two language-neutral surface laws, both measured:
+
+- a guarded or iterated block followed by a tail now explains, with every step
+  quoted verbatim (`if x { a(); b(); } else { c(); } d()` →
+  ``when `x`, then `a()`, then `b()`; otherwise `c()`; returns `d()` ``); a
+  nested block, binding, or `else if` refuses;
+- `code a rust web server that returns a static hello cats on the page`
+  rendered `<h1>Hello Cats On The</h1>`: the parser stripped ` page` as the
+  target noun. A suffix is a type marker only when the remainder can head a
+  noun phrase; a phrase ending in a determiner (`the`) keeps `page` as content.
+
+```
+code-prose: exact=805 refused=4117 wrong=0   (was 784 exact)
+web server: <h1>Hello Cats On The Page</h1>   (exact prompt test)
+```
+
+### Block then tail, and a page marker that closes the phrase
+
+Two language-neutral surface laws, both measured:
+
+- a guarded or iterated block followed by a tail now explains, with every step
+  quoted verbatim (`if x { a(); b(); } else { c(); } d()` ->
+  `when \`x\`, then \`a()\`, then \`b()\`; otherwise \`c()\`; returns \`d()\``); a
+  nested block, binding, or `else if` refuses;
+- `code a rust web server that returns a static hello cats on the page`
+  rendered `<h1>Hello Cats On The</h1>`: the parser stripped ` page` as the
+  target noun. A suffix is a type marker only when the remainder can head a
+  noun phrase; a phrase ending in a determiner (`the`) keeps `page` as content.
+
+```
+code-prose: exact=805 refused=4117 wrong=0   (was 784 exact)
+web server: <h1>Hello Cats On The Page</h1>   (exact prompt test)
+```

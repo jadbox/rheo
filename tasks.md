@@ -182,11 +182,11 @@ and the 313 toolchain pairs, with no generality claim. See
       No template was added: that would fit this one prompt, not a law. The
       service verifies the refusal end to end.
 - [x] **Code → prose projection (seed, kept):** a single `if`/`else`, an
-      **early return** (`if <cond> { return <A>; } <B>`), a **guard chain**, simple **`let` bindings**, or a **match** over literal patterns explains as ``<name>` returns `<A>` when `<cond>`;
-      otherwise `<B>`.`` with balanced-brace scans; a guard, a block arm, a
+      **early return** (`if <cond> { return <A>; } <B>`), a **guard chain**, simple **`let` bindings**, a **match** over literal patterns, or a **block followed by a tail** explains from balanced-brace scans; a guard, a block arm, a
       nested block, or trailing steps refuses. Measured on the workspace's own
-      functions (held-out for the projection): **784 exact, 0 wrong**, 4,108
-      refused by shape. Examples: `gcd`, `detect_sense`, `attach_hint`,
+      functions (held-out for the projection): **805 exact, 0 wrong**, 4,119
+      refused by shape; the corpus grows with the workspace, so the count is a
+      scan, not a fixed set. Examples: `gcd`, `detect_sense`, `attach_hint`,
       `float`, and the literal `match` functions.
 - [x] **Causal-report frame (kept):** `if X finds no Y, it reports E` /
       `if X wasn't found, it reports E` projects a negative-existence guard, a
@@ -217,6 +217,19 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Block-then-tail code→prose (kept):** a guarded or iterated block
+      followed by a tail now explains (`if <c> { <steps> } [else { <steps> }]
+      <tail>`, `for <p> in <xs> { <steps> } <tail>`) with every step quoted
+      verbatim and the last tail statement returned. A nested block, binding,
+      or `else if` refuses. Held-out workspace scan: **805 exact, 0 wrong**
+      (was 784); the workspace gained bodies with this change, so the figure is
+      a scan, not a fixed corpus.
+- [x] **Page marker is content when it closes the phrase (kept):** `code a rust
+      web server that returns a static hello cats on the page` rendered
+      `<h1>Hello Cats On The</h1>` because the parser stripped the trailing
+      `page` as the target noun. A suffix is a type marker only when the
+      remainder can head it; a phrase ending in a determiner keeps `page`.
+      Now `<h1>Hello Cats On The Page</h1>`, tested on the exact prompt.
 - [x] **Copula counter-question (kept):** `is the implicate order explicate?`
       refused as `no attested explicate event`. A copula question now consults
       the contrast claims: the subject's content words must be adjacent and
