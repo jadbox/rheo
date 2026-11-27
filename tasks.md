@@ -32,10 +32,13 @@ that cannot fail is not a gate.
 
 ## Priority (mission order)
 
-1. [ ] **Filter and map mechanisms.** A declared predicate/transform, typed,
-       derived, evaluator-proved. Example target:
+1. [x] **Filter and map mechanisms.** Declared predicate/transform, typed,
+       derived, evaluator-proved. Examples:
        `add a function named positives that keeps the xs when x > 0` →
-       `xs.iter().copied().filter(|x| *x > 0).collect()`.
+       `xs.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>()`;
+       `add a function named doubled that maps each x in xs to x * 2` →
+       `xs.iter().copied().map(|x| x * 2).collect::<Vec<i64>>()`.
+       Evaluated: `[-1, 2, 3]` → `[2, 3]`; `[1, 2, 3]` → `[2, 4, 6]`.
 2. [ ] **`update` verb.** Prose edits an existing body through the same law:
        `update function sign in src/lib.rs to return 1 when x > 0, otherwise -1`
        → new body, test, guarded LSP mutation. An undeclared algorithm refuses

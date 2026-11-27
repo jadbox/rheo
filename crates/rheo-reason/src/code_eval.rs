@@ -386,6 +386,15 @@ impl Parser {
                 value: Box::new(value),
             });
         }
+        // A deref of an owned value is the value: closures in `map`/`filter`
+        // receive values, while the Rust source writes `*x`.
+        if self.eat_punct("*") {
+            let value = self.parse_unary()?;
+            return Ok(Expr::Unary {
+                op: "*".to_string(),
+                value: Box::new(value),
+            });
+        }
         self.parse_postfix()
     }
 
@@ -1235,6 +1244,7 @@ impl Evaluator<'_> {
                 match (op.as_str(), value) {
                     ("!", Value::Bool(flag)) => Ok(Value::Bool(!flag)),
                     ("-", Value::Int(number)) => Ok(Value::Int(-number)),
+                    ("*", value) => Ok(value),
                     _ => Err("unsupported unary operation".to_string()),
                 }
             }

@@ -112,6 +112,32 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A map: `maps each x in xs to x * 2`.
+    if let Some((iter, var, expr)) = map_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "map",
+                subject: ident(&iter),
+                relation: ident(&var),
+                object: expr,
+                span,
+            }],
+        });
+    }
+    // A filter: `keeps the xs when x > 0`.
+    if let Some((iter, relation, threshold)) = filter_clause(&lowered) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "filter",
+                subject: ident(&iter),
+                relation,
+                object: literal_or_ident(&threshold),
+                span,
+            }],
+        });
+    }
     // A reduction: `returns the product of xs`.
     if let Some((_name, op, iter)) = reduction(text) {
         return Ok(Spec {
@@ -434,6 +460,44 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
     Some((name, clean(then), clean(condition), clean(otherwise)))
 }
 
+/// `maps each x in xs to x * 2`.
+fn map_clause(lowered: &str) -> Option<(String, String, String)> {
+    let rest = lowered.strip_prefix("maps each ")?;
+    let (var, rest) = rest.split_once(" in ")?;
+    let (iter, after) = rest.split_once(" to ")?;
+    // A request ends with the target file; the last ` to ` is that boundary.
+    let expr = after
+        .rsplit_once(" to ")
+        .map(|(expr, _)| expr)
+        .unwrap_or(after);
+    let var = var.trim().trim_matches('`').trim();
+    let iter = iter.trim().trim_matches('`').trim();
+    let expr = expr.trim().trim_matches('`').trim();
+    if var.is_empty() || iter.is_empty() || expr.is_empty() {
+        return None;
+    }
+    Some((iter.to_string(), var.to_string(), expr.to_string()))
+}
+
+/// `keeps the xs when x > 0` / `keeps the xs when x < 10`.
+fn filter_clause(lowered: &str) -> Option<(String, String, String)> {
+    let rest = lowered
+        .strip_prefix("keeps ")
+        .or_else(|| lowered.strip_prefix("keep "))?;
+    let rest = rest.strip_prefix("the ").unwrap_or(rest);
+    let (iter, condition_text) = rest.split_once(" when ")?;
+    // A request ends with the target file.
+    let condition_text = condition_text
+        .split(" to ")
+        .next()
+        .unwrap_or(condition_text);
+    let (subject, relation, object) = condition(condition_text)?;
+    if subject.trim().is_empty() || !matches!(relation.as_str(), "lt" | "gt") {
+        return None;
+    }
+    Some((iter.trim().to_string(), relation, object))
+}
+
 /// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
 fn reduction(text: &str) -> Option<(String, String, String)> {
     let lower = text.to_lowercase();
@@ -649,6 +713,25 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             "the mechanism turns {} into {}.",
             compound(&transform.subject),
             compound(&transform.object)
+        ));
+    }
+    // A map: `maps each x in xs to x * 2`.
+    if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
+        return Ok(format!(
+            "maps each {} in {} to {}.",
+            map.relation, map.subject, map.object
+        ));
+    }
+    // A filter: `keeps the xs when x > 0`.
+    if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("no prose cue for filter `{other}`")),
+        };
+        return Ok(format!(
+            "keeps the {} when x {} {}.",
+            filter.subject, operator, filter.object
         ));
     }
     // A reduction: `returns the product of xs`.
@@ -1392,6 +1475,60 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
     }
+    // A map: `xs.iter().copied().map(|x| x * 2).collect()`.
+    if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
+        let iter = ident(&map.subject);
+        let var = ident(&map.relation);
+        let expr = map.object.trim();
+        if expr.is_empty()
+            || !expr
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || " +-*/()".contains(ch))
+        {
+            return Err("a map expression must be integer arithmetic".to_string());
+        }
+        let body = format!("{iter}.iter().copied().map(|{var}| {expr}).collect::<Vec<i64>>()");
+        let name = "mapped".to_string();
+        let signature = format!("pub fn {name}({iter}: &[i64]) -> Vec<i64>");
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+
+    // A filter: `xs.iter().copied().filter(|x| *x > 0).collect()`.
+    if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
+        let iter = ident(&filter.subject);
+        let operator = match filter.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            other => return Err(format!("unsupported filter relation `{other}`")),
+        };
+        let threshold = filter
+            .object
+            .parse::<i64>()
+            .map_err(|_| "a filter threshold must be a literal".to_string())?;
+        let body = format!(
+            "{iter}.iter().copied().filter(|x| *x {operator} {threshold}).collect::<Vec<i64>>()"
+        );
+        let name = "filtered".to_string();
+        let signature = format!("pub fn {name}({iter}: &[i64]) -> Vec<i64>");
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+
     // A reduction over an integer slice.
     if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {
         let iter = ident(&reduce.subject);
@@ -2143,6 +2280,69 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_map_request_synthesizes_and_evaluates() {
+        let prompt = "add a function named doubled that maps each x in xs to x * 2 to src/lib.rs";
+        let (made, _, prose) = request_loop(prompt).expect(prompt);
+        assert!(made.source.contains(".map(|x| x * 2)"), "{}", made.source);
+        assert!(made.source.contains("-> Vec<i64>"), "{}", made.source);
+        assert_eq!(prose, "maps each x in xs to x * 2.");
+        let value = crate::code_eval::evaluate(
+            &made.body,
+            &[(
+                "xs",
+                crate::code_eval::Value::List(vec![
+                    crate::code_eval::Value::Int(1),
+                    crate::code_eval::Value::Int(2),
+                    crate::code_eval::Value::Int(3),
+                ]),
+            )],
+            &std::collections::BTreeMap::new(),
+        )
+        .expect("evaluate");
+        assert_eq!(
+            value.value,
+            crate::code_eval::Value::List(vec![
+                crate::code_eval::Value::Int(2),
+                crate::code_eval::Value::Int(4),
+                crate::code_eval::Value::Int(6),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_filter_request_synthesizes_and_evaluates() {
+        let prompt = "add a function named positives that keeps the xs when x > 0 to src/lib.rs";
+        let (made, _, prose) = request_loop(prompt).expect(prompt);
+        assert!(
+            made.source.contains(".filter(|x| *x > 0)"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains("-> Vec<i64>"), "{}", made.source);
+        assert_eq!(prose, "keeps the xs when x > 0.");
+        let value = crate::code_eval::evaluate(
+            &made.body,
+            &[(
+                "xs",
+                crate::code_eval::Value::List(vec![
+                    crate::code_eval::Value::Int(-1),
+                    crate::code_eval::Value::Int(2),
+                    crate::code_eval::Value::Int(3),
+                ]),
+            )],
+            &std::collections::BTreeMap::new(),
+        )
+        .expect("evaluate");
+        assert_eq!(
+            value.value,
+            crate::code_eval::Value::List(vec![
+                crate::code_eval::Value::Int(2),
+                crate::code_eval::Value::Int(3),
+            ])
+        );
     }
 
     #[test]

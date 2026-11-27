@@ -4316,3 +4316,19 @@ add a function named tally that returns the count of xs
 `largest`/`smallest` map to `max`/`min` with `unwrap_or(0)` for an empty slice,
 and `sum` maps to `.sum()`. The evaluator gained `product` and `unwrap_or`;
 tests cover all five reductions through `request_loop`.
+
+### Filter and map, evaluator-proved
+
+```
+keeps the xs when x > 0
+  -> xs.iter().copied().filter(|x| *x > 0).collect::<Vec<i64>>()
+     [-1, 2, 3] -> [2, 3]
+
+maps each x in xs to x * 2
+  -> xs.iter().copied().map(|x| x * 2).collect::<Vec<i64>>()
+     [1, 2, 3] -> [2, 4, 6]
+```
+
+The evaluator gained a deref no-op (`*x` is `x` for an owned value), so the
+derived Rust form runs in the proof. A map expression is bounded to integer
+arithmetic; a string transform refuses until a typed transform exists.

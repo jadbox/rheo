@@ -967,8 +967,12 @@ that **copies** the original is a **restatement**, counted separately and never
 as exact: it cannot be wrong, and it proves nothing about understanding. A
 **fold** (``binds s to 0; for each x in xs, adds x to s; returns s``) is
 recomposed as `xs.iter().copied().sum()` for an integer slice, so it is derived,
-not copied. A **reduction request** (`returns the product of xs`, `sum`,
-`largest`, `smallest`, `count`) is a declared mechanism: the product and sum are
+not copied. A **filter** (`keeps the xs when x > 0`) is
+`iter().copied().filter(|x| *x > 0).collect()`, and a **map**
+(`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;
+both are typed `Vec<i64>` and proved on list samples. A **reduction request**
+(`returns the product of xs`, `sum`, `largest`, `smallest`, `count`) is a
+declared mechanism: the product and sum are
 `iter().copied().product()`/`sum()`, `max`/`min` add `unwrap_or(0)`, and count
 is `iter().count()` returning `usize`. the production corpus does not yet contain that shape, so the fold
 is measured on authored cases. The loop
