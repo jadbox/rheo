@@ -338,6 +338,8 @@ impure boundaries.
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
 | `plugin-lsp` | LSP client, code model, edits, discovery, language profile | `plugin-api` |
 | `plugin-calc` | exact arithmetic and units | `rheo-math` |
+| `personality-plugin` | declared persona: name, identity, traits, preferences | `plugin-api` |
+| `world-plugin` | UTC time, date, day, year (civil-from-days) | `plugin-api` |
 | `plugin-lp` | robust LP/MILP prompt projection | `rheo-math` |
 | `rheo-math` | `BigRational`, units, `Spec`, MILP | pure Rust |
 | `rheo-library` | global library and BM25 ledger | pure Rust |
@@ -374,6 +376,17 @@ mentions only. A single registry would have to flatten proof-bearing
 answers or merge the reader's document pipeline into the CLI; the split is
 deliberate. A shared registry is only worth it if the capability sets overlap
 substantially or the projections drift.
+
+**Persona and world.** A profile question (`what is your name`, `who are
+you`, `what do you like`, your traits) is answered before any ledger by
+`personality-plugin`, whose profile is declared — name Rheo, genderfluid,
+precise, literal, honest about uncertainty, no appetites, a preference for a
+precise question and a well-formed proof. A clock question (`what
+time/date/day/year`) is answered by `world-plugin` from the system clock in
+UTC via civil-from-days, with no network. Unrelated prompts fall through; the
+matcher requires a question form, not a bare word (`creation date` is not a
+clock question). Neither plugin calls a model.
+
 
 ## 8. Translator
 

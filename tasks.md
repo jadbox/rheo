@@ -663,6 +663,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
 
 ### Phase G — CLI surface
 
+- [x] **Persona and world plugins:** `personality-plugin` answers
+      name/identity/likes/traits/gender/feelings/purpose from a declared
+      profile (Rheo, genderfluid, Data-like, no sentience claims);
+      `world-plugin` answers time/date/day/year in UTC via civil-from-days.
+      Both are `PrePlugin`s registered before calc; the world matcher requires
+      a question form (`creation date` falls through). Unit tests and a CLI
+      integration test.
+
+
 The CLI is now one query path: `rheo ask <source> "<question>"` and the
 equivalent `rheo -p "<question>" [<source>]`. The former query subcommands
 (`numbers`, `audit`, `branch`, `retract`, `rheom`, `check*`, `branch-report`,
