@@ -185,6 +185,12 @@ tests pass, and the contract prover proves it or refuses by name.
       non-numeric**, **65 no-shared-key** (28 no-measurement, 35 entity
       mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**, 16
       multi-sentence.
+- [x] **Score-unit attempt (`N/100`, `N out of 100`):** the denominator in
+      the property key (`score/100`), as `average rating/10` already is.
+      Measured **87/200, 0 false positives** — no gain. Every `/100` REFUTES
+      pair is already found through its review count; the two `Seven critics
+      gave` pairs need indirect-object binding, not the unit. Reverted under
+      the keep rule (recall must rise).
 - [x] **Review-count role (bounded):** `<bound> N critics|reviews|people
       reviewed X` binds the count to the work as `review`; `X was reviewed by
       <bound> N people` uses the clause subject; `based on N critics` already

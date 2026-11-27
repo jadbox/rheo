@@ -2517,3 +2517,15 @@ six existing pairs. Moving the merge to the comparison made it symmetric.
 The six new pairs are review-count bounds (24/24, 23/23, 47/52, 52/47, 76/76,
 and the 77-person pair), all audited true. Gold exact, dev2 exact, book 0
 conflicts. External recall is **0.435** with precision 1.0.
+
+### Score unit (`N/100`, `N out of 100`): no gain
+
+The denominator was made part of the property key (`score/100`), like
+`average rating/10`. Measured **87/200, 0 false positives** — unchanged.
+
+All 14 `/100` REFUTES rows are already found through their review count: the
+score is equal or the count bound is the conflict. The two `Seven critics gave
+The Night Before a score of less than 58/100` rows need the indirect object
+(`The Night Before`) bound from `gave`, not the unit; their counts are
+existential and correctly refused. Reverted under the keep rule. The remaining
+no-measurement class is subject and role binding, not unit syntax.
