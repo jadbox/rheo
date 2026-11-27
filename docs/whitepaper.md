@@ -894,6 +894,14 @@ temporal clause's pronoun binds to the main-clause head, the same coreference
 law as the prose engine). The rest refuse by name at the closed lexicon
 (`turns … into`, `stripped`). A refusal is the seed's honest answer.
 
+**Spec → prose (measured).** `render_prose` inverts `project_prose` for the
+declared effects: a state guard renders `the tests skip when the resources are
+absent`, a numeric guard `the pump stops when the pressure is above the limit`,
+a transform `the mechanism turns absence into failure` (the agent is not part of
+a transform), and a period `every 2 seconds`; a relation without a prose cue
+refuses. The round trip `project_prose → render_prose → project_prose` is
+`Satisfies` on the dogfood rows and the eight declared pairs, with zero wrong.
+
 **Code → spec (measured).** `project_code_source` parses a synthesized
 function back into a `Spec`: the name yields target and state, the body
 comparison yields the numeric guard, a negated or bare `bool` body yields the
@@ -1362,7 +1370,10 @@ it is support, not the definition.
 A **reverse definition** (`The table is the query path`) answers `what is the
 query path?` with the definite subject `table`; the object must be definite
 (`the X`), so `The film is a comedy` remains an example, not a definition of
-comedy. A question is a **requirement** over subject, predicate, interval, and
+comedy. A **comparison** question (`how is X different to Y?`, `what is the difference
+between X and Y?`) cites the clauses that carry both terms; a document with no
+such sentence refuses rather than juxtaposing unrelated mentions. A question is
+a **requirement** over subject, predicate, interval, and
 polarity; the answer is the fold of admitted claims and events onto it, and a
 passage is evidence, not a member of the fold. A predicate question
 (`what does X do?`) binds the subject by a role or by the admitted event's own
@@ -1591,7 +1602,9 @@ the shared document loader and exposed as `uploads/` resources; an attached
 `.rhl` can supply the program. An **inlined document** — a headed block without
 the client's attachment marker — is recognized by its size and its short
 question line, and wins over the configured reader; soft facts are read from
-the prompt only, never from the document. A later turn that omits the
+the prompt only, never from the document. A **creation request** outside the
+typed construction goal set refuses by name; it is not read as a prose
+question. A later turn that omits the
 attachment reuses the last explicit one (a local-service default, persisted in
 the state cache so it survives a restart); a new attachment replaces it. An unknown explicitly requested query may call a
 declared Perplexity tool, marked external and not admitted; a plain question

@@ -24,6 +24,7 @@ fn the_generated_code_round_trips_to_the_prose_body() {
     let mut exact = 0usize;
     let mut wrong = 0usize;
     let mut refused = 0usize;
+    let mut render_wrong = 0usize;
     let mut rows = 0usize;
     for line in text.lines().skip(1) {
         let fields: Vec<&str> = line.split('\t').collect();
@@ -36,6 +37,12 @@ fn the_generated_code_round_trips_to_the_prose_body() {
         let generated = synth(&contract_spec).expect("synth");
         let code = project_code_source("generated", &generated.source).expect("code spec");
         let prose = project_prose("body", body).expect("body");
+        let rendered = rheo_reason::spec::render_prose(&prose).expect("render");
+        let back = project_prose("rendered", &rendered).expect("reparse");
+        if compare(&prose, &back) != rheo_reason::spec::Verdict::Satisfies {
+            render_wrong += 1;
+            println!("{id}\twrong-render\t{rendered}");
+        }
         let verdict = compare(&code, &prose);
         let observed = match &verdict {
             rheo_reason::spec::Verdict::Satisfies => "satisfies",
@@ -65,6 +72,7 @@ fn the_generated_code_round_trips_to_the_prose_body() {
     assert_eq!(wrong, 0, "the round-trip contradicted the corpus");
     assert_eq!(refused, 0, "the round-trip refused a declared pair");
     assert_eq!(exact, rows);
+    assert_eq!(render_wrong, 0, "a prose render did not round-trip");
 }
 
 #[test]

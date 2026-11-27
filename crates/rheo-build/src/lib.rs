@@ -282,6 +282,32 @@ pub fn project_branch(projection: BranchProjection) -> Result<Build, String> {
     })
 }
 
+/// A creation request names a code artifact, whether or not the typed grammar
+/// can build it. This only routes; it never licenses a synthesis.
+pub fn code_request(prompt: &str) -> bool {
+    let lower = prompt.trim().to_ascii_lowercase();
+    let verb = [
+        "code ",
+        "implement ",
+        "write a ",
+        "create a ",
+        "build a ",
+        "make a ",
+    ]
+    .iter()
+    .any(|cue| lower.starts_with(cue));
+    let artifact = [
+        "function", "server", "program", "app", "module", "script", "page", "html", "rust",
+        "python",
+    ]
+    .iter()
+    .any(|noun| lower.contains(noun));
+    verb && artifact
+}
+
+/// The construction grammar's closed goal set, named in a refusal.
+pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading, a Rust function over a text/HTML/Markdown body, or text";
+
 pub fn recognizes(prompt: &str) -> bool {
     let text = prompt.trim();
     canonical_recognizes(&text.to_ascii_lowercase())
@@ -1129,6 +1155,13 @@ fn escape_rust(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_web_server_is_a_code_request_outside_the_goal_set() {
+        let prompt = "Code a rust web server that returns a static hello world page";
+        assert!(crate::code_request(prompt));
+        assert!(!crate::recognizes(prompt));
+    }
+
     use super::*;
 
     #[test]

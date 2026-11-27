@@ -183,6 +183,93 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     })
 }
 
+/// Render a mechanism `Spec` back to one declarative sentence: the inverse of
+/// `project_prose` for the declared effects. A relation without a prose cue
+/// refuses rather than guessing.
+pub fn render_prose(spec: &Spec) -> Result<String, String> {
+    let words = |text: &str| text.replace('_', " ");
+    if let Some(transform) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "transform")
+    {
+        // The agent is not part of a transform (it maps one state to another),
+        // so the prose names a declared generic agent.
+        // A canonical multiword field is one compound; the parser's NP head is
+        // the whole hyphenated word (`no_ops` -> `no-ops`, not `no ops`).
+        return Ok(format!(
+            "the mechanism turns {} into {}.",
+            compound(&transform.subject),
+            compound(&transform.object)
+        ));
+    }
+    let action = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "action")
+        .ok_or("no action to render")?;
+    let target = words(&action.subject);
+    let verb = action_verb(&action.relation, action.object == "true")?;
+    let mut sentence =
+        if let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") {
+            let subject = words(&guard.subject);
+            let object = words(&guard.object);
+            let clause = match guard.relation.as_str() {
+                "lt" => format!("{subject} is below {object}"),
+                "gt" => format!("{subject} is above {object}"),
+                "eq" => format!("{subject} is {object}"),
+                "absent" => format!("{subject} {} absent", copula(&subject)),
+                "present" => format!("{subject} {} present", copula(&subject)),
+                other => return Err(format!("no prose cue for guard `{other}`")),
+            };
+            format!("the {target} {verb} when the {clause}.")
+        } else {
+            format!("the {target} {verb}.")
+        };
+    if let Some(period) = spec.effects.iter().find(|effect| effect.kind == "period") {
+        let seconds = period.object.trim_end_matches('s');
+        sentence = format!(
+            "{} every {seconds} seconds.",
+            sentence.trim_end_matches('.')
+        );
+    }
+    Ok(sentence)
+}
+
+fn compound(text: &str) -> String {
+    text.replace('_', "-")
+}
+
+fn action_verb(relation: &str, positive: bool) -> Result<String, String> {
+    if let Some((verb, object)) = relation.split_once(' ') {
+        let cue = match verb {
+            "evict" => "evicts",
+            "report" => "reports",
+            other => return Err(format!("no prose cue for action `{other}`")),
+        };
+        return Ok(format!("{cue} the {object}"));
+    }
+    let cue = match (relation, positive) {
+        ("skip", true) => "skip",
+        ("open", true) => "opens",
+        ("open", false) => "closes",
+        ("run", true) => "starts",
+        ("run", false) => "stops",
+        ("on", true) => "is on",
+        ("on", false) => "is off",
+        (other, _) => return Err(format!("no prose cue for action `{other}`")),
+    };
+    Ok(cue.to_string())
+}
+
+fn copula(subject: &str) -> &'static str {
+    if subject.ends_with('s') && !subject.ends_with("ss") {
+        "are"
+    } else {
+        "is"
+    }
+}
+
 /// Compare a contract projection with a body projection.
 pub fn compare(contract: &Spec, body: &Spec) -> Verdict {
     if contract.effects.is_empty() || body.effects.is_empty() {
@@ -1172,6 +1259,46 @@ mod tests {
         );
         let code = project_code_source("g", &generated.source).expect("project");
         assert_eq!(compare(&spec, &code), Verdict::Satisfies);
+    }
+
+    #[test]
+    fn the_spec_round_trips_through_prose() {
+        for sentence in [
+            "The strict gate turns absence into a failure.",
+            "Tests skip when these resources are absent.",
+            "The pump stops when the pressure exceeds the limit.",
+            "A leading courtesy is stripped before routing.",
+            "The disk floor refuses a repair before it starts when the volume has less free space than the named floor.",
+            "The count starts when the pressure is below 10.",
+            "The pump runs every 2 seconds.",
+        ] {
+            let spec = project_prose("x", sentence).expect("prose");
+            let rendered = render_prose(&spec).expect("render");
+            let back = project_prose("render", &rendered)
+                .unwrap_or_else(|reason| panic!("{sentence} -> {rendered}: {reason}"));
+            assert_eq!(
+                compare(&spec, &back),
+                Verdict::Satisfies,
+                "{sentence} -> {rendered}"
+            );
+        }
+        let unsupported = Spec {
+            claim: String::new(),
+            effects: vec![Effect {
+                kind: "action",
+                subject: "x".to_string(),
+                relation: "hover".to_string(),
+                object: "true".to_string(),
+                span: Span {
+                    source: "t".to_string(),
+                    line: 1,
+                },
+            }],
+        };
+        assert!(
+            render_prose(&unsupported).is_err(),
+            "an unknown action cue must refuse"
+        );
     }
 
     #[test]

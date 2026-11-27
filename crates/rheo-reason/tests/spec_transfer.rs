@@ -5,7 +5,9 @@
 //! Ignored by default (it compiles generated rows). Run:
 //! `cargo test -p rheo-reason --test spec_transfer -- --ignored --nocapture`
 
-use rheo_reason::spec::{Verdict, compare, project_code_source, project_prose, synth};
+use rheo_reason::spec::{
+    Verdict, compare, project_code_source, project_prose, render_prose, synth,
+};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -95,6 +97,9 @@ fn the_spec_law_faces_a_new_document_family() {
     let mut exact = 0usize;
     let mut refused = 0usize;
     let mut wrong = 0usize;
+    let mut render_exact = 0usize;
+    let mut render_refused = 0usize;
+    let mut render_wrong = 0usize;
     for sentence in all.iter().step_by(step) {
         candidates += 1;
         if candidates > 40 {
@@ -151,6 +156,22 @@ fn the_spec_law_faces_a_new_document_family() {
         };
         match compare(&spec, &code) {
             Verdict::Satisfies => {
+                match render_prose(&spec).and_then(|rendered| {
+                    let back = project_prose("rendered", &rendered)?;
+                    Ok((rendered, back))
+                }) {
+                    Ok((_, back)) if compare(&spec, &back) == Verdict::Satisfies => {
+                        render_exact += 1;
+                    }
+                    Ok((rendered, _)) => {
+                        render_wrong += 1;
+                        println!("render-wrong\t{rendered}\t{sentence}");
+                    }
+                    Err(reason) => {
+                        render_refused += 1;
+                        println!("render-refused\t{reason}\t{sentence}");
+                    }
+                }
                 exact += 1;
                 println!("exact\t{}\t{sentence}", generated.name);
             }
@@ -166,7 +187,8 @@ fn the_spec_law_faces_a_new_document_family() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     println!(
-        "spec-transfer: extracted={total} candidates={candidates} exact={exact} refused={refused} wrong={wrong}"
+        "spec-transfer: extracted={total} candidates={candidates} exact={exact} refused={refused} wrong={wrong} render_exact={render_exact} render_refused={render_refused} render_wrong={render_wrong}"
     );
     assert_eq!(wrong, 0, "a transfer row synthesized a wrong contract");
+    assert_eq!(render_wrong, 0, "a held-out render did not round-trip");
 }

@@ -5,7 +5,9 @@
 //! compiles, passes its test, and projects back to the same spec, or refuse
 //! with a named reason. A silent wrong synthesis is a failure.
 
-use rheo_reason::spec::{Verdict, compare, project_code_source, project_prose, synth};
+use rheo_reason::spec::{
+    Verdict, compare, project_code_source, project_prose, render_prose, synth,
+};
 use std::path::Path;
 use std::process::Command;
 
@@ -99,6 +101,16 @@ fn the_spec_loop_faces_the_repositorys_own_prose() {
         };
         match compare(&spec, &code) {
             Verdict::Satisfies => {
+                // The code and the prose must also survive the prose projection:
+                // render the spec, read it back, and compare again.
+                let round_trip = render_prose(&spec)
+                    .and_then(|rendered| project_prose("rendered", &rendered))
+                    .map(|back| compare(&spec, &back));
+                if !matches!(round_trip, Ok(Verdict::Satisfies)) {
+                    wrong += 1;
+                    println!("{source}\twrong-render\t-\t{sentence}");
+                    continue;
+                }
                 exact += 1;
                 println!("{source}\texact\t{}\t{sentence}", generated.name);
             }

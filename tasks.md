@@ -167,6 +167,27 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Code request routing (kept, reported gap):** `Code a rust web server
+      that returns a static hello world page` was read as prose and refused
+      `no attested event kind for page`. The typed construction grammar has a
+      closed goal set, so the prompt now refuses by name: outside HTML/Markdown
+      lists, a Rust function, or text; a web server is a multi-file artifact.
+      No template was added: that would fit this one prompt, not a law. The
+      service verifies the refusal end to end.
+- [x] **Comparison question (kept, reported gap):** `how is distinction
+      different to flux?` was refused as `no attested event kind`. The question
+      now routes to a comparison shape and cites the clauses carrying both
+      terms: `A fact is a distinction; a rule is its flux`. A document with no
+      both-term sentence refuses by name. Docs Q&A is **15 rows** (the new row
+      is exact).
+- [x] **Spec → prose renderer (kept):** `render_prose` inverts `project_prose`
+      for the declared effects (numeric and state guards, actions, transforms,
+      periods); a relation with no cue refuses. Measured round trip
+      `project_prose -> render_prose -> project_prose -> compare`: dogfood
+      **5/5, 0 wrong**; spec gold **8/8, 0 wrong**; the unit set includes the
+      pump, strict gate, courtesy, repair, numeric guard, state guard, and
+      period; an unknown action `hover` refuses. This is the code→prose half of
+      the shared IR, driven by the effect tuple, not a corpus row.
 - [x] **Unit enum value (kept):** a unit variant (`Formality::Thanks`) is a
       value and a match pattern by path, so `formality_reply(Formality::Thanks)`
       evaluates. Measured: evaluator exact 14 -> **15**, mismatch 0;

@@ -3529,3 +3529,74 @@ The remaining 45 are locals (`&solution`, `&root`) and method postconditions
 (`.len()`, `.name`, `.unwrap()`). A declared fixture table for `solution` would
 fit the corpus, not a law; the struct/`Option` value model is the next real
 capability, not a wrapper.
+
+### Spec → prose: the return half of the IR
+
+`render_prose(spec)` inverts `project_prose` for the declared effects:
+
+- state guard: `the tests skip when the resources are absent.`
+- numeric guard: `the pump stops when the pressure is above the limit.`
+- transform: `the mechanism turns absence into failure.` (the agent is not in a
+  transform, so the prose names a declared generic agent)
+- period: `… every 2 seconds.`
+- no cue: `Err("no prose cue for action `hover`")`.
+
+The falsifier is the round trip:
+
+```
+project_prose -> render_prose -> project_prose -> compare == Satisfies
+```
+
+| corpus | result |
+| --- | --- |
+| spec dogfood | 5/5, 0 wrong |
+| spec gold pairs | 8/8, 0 wrong |
+| unit set (pump, strict gate, courtesy, repair, guards, period) | pass |
+| unknown action | refuses |
+
+The first transform render (`absence turns into failure`) failed to reparse: the
+parser reads the object after `turns`, so the sentence needs an agent before it.
+The declared generic agent is the honest projection of a spec that dropped the
+agent.
+
+### Held-out render and a comparison question
+
+The Spec→prose renderer on the **Go book** (not the authored rows):
+
+```
+spec-transfer: exact=8 refused=32 wrong=0 render_exact=8 render_refused=0 render_wrong=0
+```
+
+The first run was `render_wrong=1`: `goroutines -> no_ops` rendered `no ops`,
+and the parser's NP head took `no`. A canonical multiword transform field is one
+compound, rendered hyphenated (`no-ops`); the round trip is then exact.
+
+`how is distinction different to flux?` was refused as `no attested event kind`.
+A comparison shape now cites the clauses carrying both terms:
+
+```
+question: how is distinction different to flux?
+passages: distinction
+  - distinction — p1 — "A fact is a distinction; a rule is its flux"
+note: a contrast from the text, not a definition
+```
+
+No both-term sentence refuses by name. Docs Q&A: 15 rows, 15 exact.
+
+### A code request is not a document question
+
+`Code a rust web server that returns a static hello world page` was refused as
+`no attested event kind for page`: the service had a reader and read the prompt
+as prose.
+
+The typed construction grammar has a closed goal set (HTML/Markdown lists and
+elements, a Rust function over a text/HTML/Markdown body, text). A creation
+request outside it now refuses by name, before the reader:
+
+```
+construction: `Code a rust web server …` is outside the typed goal set (…);
+a web server is a multi-file artifact. Name a supported artifact or ask for a plan.
+```
+
+No web-server template was added. The refusal is the honest boundary; a
+template would fit one prompt, not a law.

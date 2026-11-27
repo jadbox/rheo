@@ -1129,6 +1129,17 @@ impl Server {
                 "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
             ));
         }
+        // A construction request is not a document question. The typed grammar
+        // has a closed goal set; a prompt outside it refuses by name instead of
+        // being read as prose.
+        if rheo_build::code_request(&user) && !rheo_build::recognizes(&user) {
+            return Ok(Intent::Refuse(format!(
+                "construction: `{}` is outside the typed goal set ({}); a web server is a \
+                 multi-file artifact. Name a supported artifact or ask for a plan.",
+                user.trim(),
+                rheo_build::GOAL_BOUNDARY
+            )));
+        }
         if let Some(reader) = self.reader.as_deref() {
             return Ok(match self.reader_answer(reader, &user, documents) {
                 Ok(answer) => Intent::Observed(answer),

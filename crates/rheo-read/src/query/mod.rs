@@ -300,6 +300,7 @@ pub fn reply_with_plugins(
                 intersection(&text, index, graph, wordnet)
             }
         }
+        Shape::Comparison => term_comparison(&text, &lower, document),
     }?;
     let mut reply = attach_hint(reply, graph);
     // Every answer names its page boundary. A comparison carries its two
@@ -542,6 +543,7 @@ enum Shape {
     HowTo,
     Aggregate,
     Intersection,
+    Comparison,
 }
 
 /// The subject a wh-question asks about, when the grammar names one.
@@ -693,6 +695,10 @@ fn classify(lower: &str, tokens: &[String]) -> Shape {
     }
     if rheo_reason::whatif_shape::auxiliary_initial(lower) {
         return Shape::YesNo;
+    }
+    // `how is X different to Y?` compares two terms; it is not an event kind.
+    if comparison_terms(lower).is_some() {
+        return Shape::Comparison;
     }
     if lower.contains(" first") {
         return Shape::First;
@@ -1497,6 +1503,142 @@ fn contains_whole_term(haystack: &str, needle: &str) -> bool {
 
 /// `what does it say about X`: the same mentions as `who is X`, for a term
 /// rather than a person. An unsupported term refuses with a suggestion.
+/// A comparison cites the sentence that carries both terms; a document with no
+/// such sentence refuses rather than juxtaposing unrelated mentions.
+fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Result<Reply, String> {
+    let Some(document) = document else {
+        return Ok(Reply::unknown(
+            question,
+            "a comparison needs the document text",
+        ));
+    };
+    let Some((left, right)) = comparison_terms(lower) else {
+        return Ok(Reply::unknown(question, "no two terms to compare"));
+    };
+    let mut rows = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            let folded = fold_separators(&fold_apostrophes(&sentence)).to_lowercase();
+            if phrase_in(&folded, &left) && phrase_in(&folded, &right) {
+                rows.push(Row {
+                    label: left.clone(),
+                    page: page.number,
+                    sentence: clause_quote(&line_quote(&sentence, &left), &left, &right)
+                        .or_else(|| clause_quote(&sentence, &left, &right))
+                        .unwrap_or_else(|| line_quote(&sentence, &left)),
+                    proof: None,
+                });
+            }
+        }
+    }
+    if rows.is_empty() {
+        return Ok(Reply::unknown(
+            question,
+            format!("no attested sentence compares `{left}` and `{right}`"),
+        ));
+    }
+    let mut reply = Reply::new(question, Verdict::Passages { term: left, rows });
+    reply
+        .notes
+        .push("a contrast from the text, not a definition".to_string());
+    Ok(reply)
+}
+
+/// A comparison answer over a document, exposed for held-out measurement.
+pub fn comparison_answer(question: &str, document: &str) -> Result<Reply, String> {
+    let lower = question.trim().to_lowercase();
+    term_comparison(question, &lower, Some(document))
+}
+
+/// `how is X different to Y?` / `what is the difference between X and Y?`.
+fn comparison_terms(lower: &str) -> Option<(String, String)> {
+    let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    for (start, separator) in [
+        ("how is ", " different from "),
+        ("how is ", " different to "),
+        ("how does ", " differ from "),
+        ("how does ", " differ to "),
+    ] {
+        if let Some(rest) = question.strip_prefix(start)
+            && let Some((left, right)) = rest.split_once(separator)
+        {
+            return Some((clean_term(left), clean_term(right)));
+        }
+    }
+    if let Some(rest) = question.strip_prefix("what is the difference between ")
+        && let Some((left, right)) = rest.split_once(" and ")
+    {
+        return Some((clean_term(left), clean_term(right)));
+    }
+    for separator in [" vs ", " versus "] {
+        if let Some((left, right)) = question.split_once(separator) {
+            return Some((clean_term(left), clean_term(right)));
+        }
+    }
+    None
+}
+
+/// The line that carries the first term, without a leading blockquote marker.
+fn line_quote(sentence: &str, term: &str) -> String {
+    let mut offset = 0usize;
+    for line in sentence.split_inclusive('\n') {
+        if line.to_lowercase().contains(term) {
+            break;
+        }
+        offset += line.len();
+    }
+    sentence[offset..]
+        .trim_start_matches(['>', ' '])
+        .trim()
+        .to_string()
+}
+
+/// The clauses from the first term to the second, joined by `;`: the sentence
+/// around a contrast, not the whole sentence and its preamble.
+fn clause_quote(text: &str, left: &str, right: &str) -> Option<String> {
+    let parts: Vec<&str> = text.split(';').collect();
+    let folded = |part: &str| {
+        part.chars()
+            .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let left_at = parts
+        .iter()
+        .position(|part| format!(" {} ", folded(part)).contains(&format!(" {left} ")))?;
+    let right_at = parts
+        .iter()
+        .position(|part| format!(" {} ", folded(part)).contains(&format!(" {right} ")))?;
+    let start = left_at.min(right_at);
+    let end = left_at.max(right_at);
+    Some(parts[start..=end].join(";").trim().to_string())
+}
+
+fn clean_term(text: &str) -> String {
+    text.trim()
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+        .trim()
+        .to_string()
+}
+
+fn phrase_in(haystack: &str, needle: &str) -> bool {
+    let flat = |text: &str| {
+        text.chars()
+            .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let haystack = flat(haystack);
+    let needle = flat(needle);
+    !needle.is_empty() && format!(" {haystack} ").contains(&format!(" {needle} "))
+}
+
 fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<Reply, String> {
     let lower = question.to_lowercase();
     let term = ["what does it say about ", "what about ", "tell me about "]
@@ -4019,6 +4161,24 @@ mod tests {
         let asked = ask("what is alice", &index, &graph, &wordnet).expect("ask");
         assert_eq!(asked, answered.to_string());
         assert!(reply("who opened the door", &index, &graph, &wordnet).is_err());
+    }
+
+    #[test]
+    fn a_comparison_question_cites_the_contrast() {
+        let document =
+            "A fact is a distinction; a rule is its flux; a query is an observer idempotent.";
+        let reply = term_comparison(
+            "how is distinction different to flux?",
+            "how is distinction different to flux?",
+            Some(document),
+        )
+        .expect("comparison");
+        let rendered = reply.to_string();
+        assert!(
+            rendered.contains("distinction") && rendered.contains("flux"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("contrast"), "{rendered}");
     }
 
     #[test]

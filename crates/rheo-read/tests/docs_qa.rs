@@ -22,7 +22,7 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, &str, Option<&str>); 14] = [
+const ROWS: [(&str, &str, Option<&str>); 15] = [
     (
         "README.md",
         "what does rheo read?",
@@ -49,6 +49,12 @@ const ROWS: [(&str, &str, Option<&str>); 14] = [
         "docs/whitepaper.md",
         "what is rheo philosophy?",
         Some("The partitions are the whole philosophy"),
+    ),
+    // A comparison cites the clauses that carry both terms.
+    (
+        "docs/whitepaper.md",
+        "how is distinction different to flux?",
+        Some("A fact is a distinction; a rule is its flux"),
     ),
     // The heading copula defines the term; `An abstraction needs a consumer
     // or a falsifier` elaborates it and is support, not the definition.
