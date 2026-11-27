@@ -819,6 +819,13 @@ kinds and agrees on that subset; the signature comparison yields matches,
 refusals, and mismatches, one of them a true doc/code contradiction. Current
 counts are in `tasks.md`.
 
+**The law is one; the surfaces are adapters.** The Rust adapter checks
+`# Safety`/`# Panics`/`# Errors`; the Python adapter checks a docstring
+`Raises:` entry against a raise site, refusing when the raise may be implicit
+(a subscript raises `KeyError`, a call raises `ValueError`) or delegated (a
+callee, a re-raise, a stub). The same `Verdict` decides both, so a second
+language is a corpus and a syntax adapter, not a second engine.
+
 A value postcondition (`returns a + b`, `never returns zero`) is **not**
 checked. Asking the *prose* consistency gate instead of the contract gate is the
 wrong path; that run is a recorded lesson, not a contract result.

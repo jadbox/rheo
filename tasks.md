@@ -157,6 +157,15 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Second surface: Python `Raises:`.** `contract_py.rs` reuses
+      `Verdict`/`check`; a `Raises:` entry needs a raise site, and a callee,
+      re-raise, stub, or implicit raise (subscript/call/division) refuses.
+      Measured on 134 stdlib/site-packages files: **227 pairs, 122 satisfied,
+      0 violated, 105 refused, 0 false positives**. Two audited refusals:
+      `FindMethodByName` (implicit dict `KeyError`) and a `.pyi` stub. The
+      pinned unit test proves the violating direction (a quiet body). This is
+      the neutrality proof: one law, two surfaces.
+
 ## Stage 2 — effects compose
 
 - [ ] **2a Callee contracts.** A declared callee contract is inlined or

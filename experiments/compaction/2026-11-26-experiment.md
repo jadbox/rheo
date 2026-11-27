@@ -2743,3 +2743,26 @@ The 9 remaining violations are the audited set: 8 `# Safety`-on-safe-`fn`
 The earlier identity experiment failed because it applied crate scoping to
 *type-method resolution* without a closed-world rule for `# Panics`; the
 closure belongs to the claim, not to every resolution.
+
+### Second surface: Python `Raises:` (neutrality proof)
+
+`crates/rheo-reason/src/contract_py.rs` is the Python adapter of the same
+contract law: a docstring `Raises:` entry must correspond to a raise site in
+the body. It reuses `Verdict`/`check`; only the syntax and corpus are Python.
+
+| measure | value |
+| --- | --- |
+| corpus | 134 stdlib/site-packages files |
+| pairs | 227 |
+| satisfied | 122 |
+| violated | 0 |
+| refused | 105 |
+| false positives | 0 |
+
+Two audited cases were refused rather than violated: `FindMethodByName` in
+google/protobuf (a dict subscript raises `KeyError` implicitly) and a `.pyi`
+stub (a declaration, not a body). The pinned unit tests prove the violating
+direction with a quiet body, so the adapter is not vacuous.
+
+This is the first measured second surface: the contract law is one, and Rust
+is an adapter rather than the subject.
