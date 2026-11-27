@@ -252,7 +252,10 @@ pub fn reply_with_plugins(
     }
     let tokens = tokenize(&lower);
     let reply = match classify(&lower, &tokens) {
-        Shape::YesNo => yes_no(&text, index, graph, wordnet, field.as_ref()),
+        Shape::YesNo => match copula_contrast(&text, &lower, document) {
+            Some(reply) => Ok(reply),
+            None => yes_no(&text, index, graph, wordnet, field.as_ref()),
+        },
         Shape::First => first(&text, index, graph, wordnet),
         Shape::Entity => who_is(&text, index, graph, wordnet),
         Shape::About => {
@@ -1552,6 +1555,67 @@ fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Resul
     Ok(reply)
 }
 
+/// `is X Y?` / `are X Y?`: a copula question, not an event kind.
+fn copula_terms(lower: &str) -> Option<(String, String)> {
+    let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    let rest = question
+        .strip_prefix("is ")
+        .or_else(|| question.strip_prefix("are "))?;
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    if words.len() < 2 {
+        return None;
+    }
+    // An expletive/pronoun subject is a different question (`is it true that …`).
+    if matches!(
+        words[0],
+        "it" | "there" | "this" | "that" | "he" | "she" | "they"
+    ) {
+        return None;
+    }
+    let predicate = words[words.len() - 1];
+    if !predicate.chars().all(|ch| ch.is_alphanumeric()) {
+        return None;
+    }
+    Some((words[..words.len() - 1].join(" "), predicate.to_string()))
+}
+
+/// A copula counter-question consults the contrast claims: the document may not
+/// assert `X is Y`, but it may place X and Y in opposing categories.
+fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
+    let (subject, predicate) = copula_terms(lower)?;
+    let document = document?;
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            if term_adjacent(&sentence, &subject)
+                && copula_after(&sentence, &subject)
+                && term_in(&sentence, &predicate)
+            {
+                let term = term_label(&subject);
+                let mut reply = Reply::new(
+                    question,
+                    Verdict::Passages {
+                        term: term.clone(),
+                        rows: vec![Row {
+                            label: term,
+                            page: page.number,
+                            sentence: sentence.trim_start_matches(['>', ' ']).trim().to_string(),
+                            proof: None,
+                        }],
+                    },
+                );
+                reply.notes.push(format!(
+                    "the document contrasts `{subject}` and `{predicate}`; it does not assert `{subject} is {predicate}`"
+                ));
+                return Some(reply);
+            }
+        }
+    }
+    Some(Reply::unknown(
+        question,
+        format!("no attested claim that `{subject} is {predicate}`"),
+    ))
+}
+
 /// A comparison answer over a document, exposed for held-out measurement.
 pub fn comparison_answer(question: &str, document: &str) -> Result<Reply, String> {
     let lower = question.trim().to_lowercase();
@@ -1601,6 +1665,47 @@ fn singular(word: &str) -> String {
     } else {
         word.to_string()
     }
+}
+
+/// A copula follows the adjacent subject: `the implicate order is …`, not a
+/// page header that merely contains the words.
+fn copula_after(sentence: &str, term: &str) -> bool {
+    let words: Vec<String> = sentence
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| singular(&word.to_lowercase()))
+        .collect();
+    let parts = content_words(term);
+    if parts.is_empty() {
+        return false;
+    }
+    for at in 0..=words.len().saturating_sub(parts.len()) {
+        if words[at..at + parts.len()] == parts
+            && let Some(next) = words.get(at + parts.len())
+            && matches!(
+                next.as_str(),
+                "is" | "are" | "was" | "were" | "means" | "refer"
+            )
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The term's content words occur consecutively: a claim's subject
+/// (`the implicate order`), not a list that happens to contain the words.
+fn term_adjacent(sentence: &str, term: &str) -> bool {
+    let words: Vec<String> = sentence
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| singular(&word.to_lowercase()))
+        .collect();
+    let parts = content_words(term);
+    !parts.is_empty()
+        && words
+            .windows(parts.len())
+            .any(|window| window == parts.as_slice())
 }
 
 /// All the term's content words occur in the sentence.
@@ -3067,7 +3172,6 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 | "sends"
                 | "loads"
                 | "uses"
-                | "defines"
                 | "draws"
                 | "displays"
                 | "controls"
@@ -3180,7 +3284,6 @@ fn definition_shape(sentence: &str, term: &str) -> Option<i32> {
                 "sends",
                 "loads",
                 "uses",
-                "defines",
                 "draws",
                 "displays",
                 "controls",

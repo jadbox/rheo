@@ -3842,3 +3842,37 @@ docs-qa: 15/15; comparison-transfer (Go): 4/4; Bohm gold: pass
 
 The first naming cue set was too broad and regressed the Bohm `beables` row;
 removing the bare `called ` restored the gold.
+
+### Eight held-out book rows; an action is not a definition
+
+The undivided chapter set now has eight rows, measured with the real support
+profile:
+
+```
+book-qa: rows=8 exact=8 refused=0 wrong=0
+```
+
+Rows: comparison, explicate order, holomovement (naming), quantum potential,
+beables (refused by the support tier), wave function, absent fact (refused),
+copula counter-question (refused).
+
+The wave-function row exposed a defect: `this wave function defines the
+projection operator` was read as `wave function = defines …`. `define*` was in
+the definition verbs; a definition is a copula or a naming, not a transitive
+action. Removing it makes the sentence a passage, not a definition. The Bohm
+gold and docs Q&A stay green.
+
+### Copula counter-question: the contrast, not an event kind
+
+`is the implicate order explicate?` failed as `no attested explicate event`.
+A copula question now consults the contrast claims:
+
+- the subject's content words must be **adjacent** and followed by a copula
+  (`the implicate order is …`), so the page header `Quantum theory and the
+  implicate order 361` and the section title are not claims;
+- the predicate must occur in the sentence;
+- the answer cites the contrast and states that the document does not assert
+  `the implicate order is explicate`.
+
+Held-out book set: **8/8 exact, 0 wrong** (docs 15/15, Go comparison 4/4, Bohm
+gold pass).

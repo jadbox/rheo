@@ -1412,7 +1412,10 @@ yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
 `properties of`) needs a definition; passages and mentions are evidence and
 make the outcome `unknown`, never a definition. A **named term** the document capitalizes is admitted as a mention with its
 cited span, labelled as a mention and never upgraded to a definition; a name
-the document does not assert refuses. A heading copula defines the term (`The
+the document does not assert refuses. A definition verb is a **copula or a
+naming**, not a transitive action: `this wave function defines the projection
+operator` is an action, not `wave function = defines …`. The reader cites it as
+a passage, never as a definition. A heading copula defines the term (`The
 consumer rule is relaxed for this goal`); a following sentence that elaborates
 it is support, not the definition.
 A **reverse definition** (`The table is the query path`) answers `what is the
@@ -1423,7 +1426,10 @@ between X and Y?`) cites the clauses that carry both terms; a document with no
 such sentence refuses rather than juxtaposing unrelated mentions. A term
 matches by its **content words** (case, apostrophe, plural, and coordination
 are surface): `the implicate order` unifies with `implicate and explicate
-orders`. A hyphen at a line end is a line-break hyphenation, not a word
+orders`. A **copula question** (`is X Y?`) is not an event kind: it consults
+the contrast claims and requires a copula after the adjacent subject, so a page
+header or a section heading is not a claim; the answer cites the contrast and
+says the document does not assert `X is Y`. A hyphen at a line end is a line-break hyphenation, not a word
 boundary (`holo-\nmovement` is `holomovement`). A **naming clause** defines its
 object (`we call this ground the holomovement`) even when the sentence hedges
 elsewhere. Measured on the held-out undivided-universe chapter: comparison,

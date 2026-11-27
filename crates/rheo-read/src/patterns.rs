@@ -925,16 +925,7 @@ fn is_past_participle(token: &str, verbs: &BTreeSet<String>) -> bool {
 fn is_definition_verb(token: &str) -> bool {
     matches!(
         token,
-        "require"
-            | "requires"
-            | "depend"
-            | "depends"
-            | "mean"
-            | "means"
-            | "define"
-            | "defines"
-            | "defined"
-            | "defining"
+        "require" | "requires" | "depend" | "depends" | "mean" | "means"
     )
 }
 

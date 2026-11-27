@@ -8,6 +8,7 @@
 //! Run: `RHEO_BOOK=... cargo test -p rheo-read --test book_qa -- --ignored --nocapture`
 
 use rheo_read::{graph, index, query, wordnet::WordNet};
+use rheo_reason::support::SupportProfile;
 use std::path::PathBuf;
 
 fn book() -> PathBuf {
@@ -27,7 +28,7 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, Option<&str>); 3] = [
+const ROWS: [(&str, Option<&str>); 8] = [
     // The held-out comparison: the book's own distinction.
     (
         "how is the implicate order different from the explicate order?",
@@ -40,6 +41,23 @@ const ROWS: [(&str, Option<&str>); 3] = [
     (
         "what is the holomovement?",
         Some("call this ground the holo"),
+    ),
+    (
+        "what is the quantum potential?",
+        Some("quantum potential becomes negligible"),
+    ),
+    // Recorded gap: the only `beables` sentence is refused by the support tier.
+    ("what are the beables?", None),
+    (
+        "what is the wave function?",
+        Some("wave function that is constant"),
+    ),
+    // An absent fact refuses.
+    ("what is the capital of France?", None),
+    // A copula counter-question cites the contrast, not an event kind.
+    (
+        "is the implicate order explicate?",
+        Some("implicate order is general and neces"),
     ),
 ];
 
@@ -62,7 +80,11 @@ fn the_undivided_chapter_answers_and_refuses_honestly() {
     for (question, expected) in ROWS {
         let rendered =
             match query::reply_with_text(question, &index, &graph, &wordnet, None, Some(&text)) {
-                Ok(reply) => reply.to_string(),
+                Ok(mut reply) => {
+                    reply.support_profile = Some(SupportProfile::english());
+                    reply.retry_support();
+                    reply.to_string()
+                }
                 Err(reason) => format!("unknown: {reason}"),
             };
         let flat = |value: &str| value.split_whitespace().collect::<Vec<_>>().join(" ");

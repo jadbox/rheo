@@ -217,6 +217,23 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Copula counter-question (kept):** `is the implicate order explicate?`
+      refused as `no attested explicate event`. A copula question now consults
+      the contrast claims: the subject's content words must be adjacent and
+      followed by a copula, so a page header is not a claim; the answer cites
+      the book's `the implicate order is general and necessary, while explicate
+      orders are particular and contingent` and says the document does not
+      assert `the implicate order is explicate`. Held-out book set: **8/8
+      exact, 0 wrong**.
+- [x] **Held-out book set + definition-verb fix (kept):** the undivided chapter
+      now has an eight-row Q&A set (comparison, explicate order, holomovement,
+      quantum potential, beables refusal, wave function, absent fact, copula
+      counter-question) measured with the real support profile: **8/8 exact,
+      0 wrong**. `this wave function defines the projection operator` was
+      labelled `wave function = defines …`; a definition verb is a copula or a
+      naming, never a transitive action. Removed `define*` from the definition
+      verbs; the sentence is cited as a passage. Bohm gold and docs Q&A stay
+      green.
 - [x] **Language-neutral prose folds (kept):** a comparison matches the terms'
       **content words** (plural/lemma/coordination), so `the implicate order`
       unifies with `implicate and explicate orders`; a line-break hyphen is a
