@@ -322,6 +322,37 @@ fn appositive_aliases(document: &str, scope: &Scope) -> BTreeMap<String, String>
     aliases
 }
 
+/// Two names for one entity when one's token sequence is a subsequence of the
+/// other, both have at least two tokens, and they start with the same token:
+/// `Sky Mexico` / `Sky Sports Mexico`. This is token containment, not string
+/// similarity, and it never unifies two different heads.
+fn same_entity(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let tokens = |text: &str| -> Vec<String> {
+        text.to_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let left_tokens = tokens(left);
+    let right_tokens = tokens(right);
+    if left_tokens.len() < 2 || right_tokens.len() < 2 || left_tokens[0] != right_tokens[0] {
+        return false;
+    }
+    let (short, long) = if left_tokens.len() <= right_tokens.len() {
+        (&left_tokens, &right_tokens)
+    } else {
+        (&right_tokens, &left_tokens)
+    };
+    let mut long = long.iter();
+    short
+        .iter()
+        .all(|token| long.any(|candidate| candidate == token))
+}
+
 fn canonical_alias(entity: &str, aliases: &BTreeMap<String, String>) -> String {
     if let Some(canonical) = aliases.get(entity) {
         return canonical.clone();
@@ -673,7 +704,7 @@ fn quantity_conflicts(
     for (index, left) in measurements.iter().enumerate() {
         for right in measurements.iter().skip(index + 1) {
             if left.sentence == right.sentence
-                || left.entity != right.entity
+                || !same_entity(&left.entity, &right.entity)
                 || left.property != right.property
                 || !dates_overlap(left.date, right.date)
             {
@@ -2326,7 +2357,7 @@ fn polarity_pairs(
             let (affirmed, denied) = (&facts[left], &facts[right]);
             if !affirmed.polarity
                 || !denied.polarity
-                || affirmed.subject != denied.subject
+                || !same_entity(&affirmed.subject, &denied.subject)
                 || !(wordnet
                     .states()
                     .complementary(&affirmed.state, &denied.state)

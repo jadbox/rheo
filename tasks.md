@@ -20,7 +20,7 @@ that cannot fail is not a gate.
 
 | Surface | Current | Note |
 | --- | --- | --- |
-| Prose consistency | 95/200 REFUTES, 0 false positives | plateau; misses need entity/property/world knowledge |
+| Prose consistency | 97/200 REFUTES (0.485), 0 false positives | token alias raised 95 -> 97; residual needs property/world |
 | Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
@@ -83,8 +83,13 @@ that cannot fail is not a gate.
        only a coordinated pronoun inherits its leading subject.
 7. [ ] **Code consistency.** `is this function illogical?` = contract vs body
        over the spec/effect IR; a real contradiction found, 0 false positives.
-8. [ ] **External prose plateau.** Entity resolution, property semantics, world
-       knowledge for the 105 misses; 0 false positives is the constraint.
+8. [ ] **External prose plateau.** **97/200 (0.485), 0 false positives**
+       (was 95). A token-subsequence alias (same head, ≥2 tokens:
+       `Sky Mexico` / `Sky Sports Mexico`) unified two rows. Residual classes:
+       numeric-no-shared-key 55, entity-mismatch 27, no-measurement 26,
+       non-numeric 26, numeric-no-topic 18 — these need property semantics or
+       world knowledge, not another alias rule. The next broad attempt must keep
+       0 false positives.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 

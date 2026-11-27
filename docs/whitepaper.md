@@ -15,8 +15,11 @@ are missing.
 The stance is **form over magnitude**. Repetition is not truth: a claim attested
 five hundred times is one atom with five hundred spans. Identity is provenance,
 not type: the engine branches on schema, relation, interval, and tier, never on
-an entity's name or a document's genre. Observation never upgrades; an inference
-is labelled; a missing link abstains rather than guesses.
+an entity's name or a document's genre. Two names are one entity when one's
+token sequence is a subsequence of the other, both have at least two tokens, and
+they start with the same token (`Sky Mexico` / `Sky Sports Mexico`): token
+containment, not string similarity, never two different heads. Observation never
+upgrades; an inference is labelled; a missing link abstains rather than guesses.
 
 This is not a neural language model, a chatbot, a Prolog runtime, or a renderer.
 A translator may **propose** a clause; a source/lexicon gate **admits** it; only

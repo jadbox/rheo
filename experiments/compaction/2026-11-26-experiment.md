@@ -4476,3 +4476,39 @@ a_change_moves_the_test_and_reports_the_old_one ... ok
 a_failed_refactor_restores_the_backup ... ok
 the_cli_applies_a_sum_update ... ok  (file rewritten, backup kept)
 ```
+
+### External prose: a token alias raises recall 95 -> 97 with 0 false positives
+
+The consistency set was re-measured with the new support folds:
+
+```
+before: found=95  false_positives=0
+after:  found=97  false_positives=0   recall 0.485
+```
+
+The gain comes from one general law: two entity names unify when one's token
+sequence is a subsequence of the other, both have at least two tokens, and they
+share the first token (`Sky Mexico` / `Sky Sports Mexico`). It is token
+containment, not similarity.
+
+Residual miss classes: numeric-no-shared-key 55, entity-mismatch 27,
+no-measurement 26, non-numeric 26, numeric-no-topic 18. These need property
+semantics or world knowledge; another alias rule would be corpus-fitting.
+
+### External prose: a token alias raises recall 95 -> 97 with 0 false positives
+
+The consistency set was re-measured with the new support folds:
+
+```
+before: found=95  false_positives=0
+after:  found=97  false_positives=0   recall 0.485
+```
+
+The gain comes from one general law: two entity names unify when one's token
+sequence is a subsequence of the other, both have at least two tokens, and they
+share the first token (`Sky Mexico` / `Sky Sports Mexico`). It is token
+containment, not similarity.
+
+Residual miss classes: numeric-no-shared-key 55, entity-mismatch 27,
+no-measurement 26, non-numeric 26, numeric-no-topic 18. These need property
+semantics or world knowledge; another alias rule would be corpus-fitting.
