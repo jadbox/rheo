@@ -167,6 +167,11 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Role guard: PP and coordination (kept):** a cue inside a
+      prepositional phrase (`of bug reports`) or across a coordination
+      (`the value, and reports`) is not the clause verb. Go transfer stays
+      **2/41 audited, 0 false, 0 wrong**; dogfood 4/5; gold 8/8; contracts 6;
+      gate 1064/0.
 - [x] **Pinned defects fixed (kept):** the `reports`/`evicts` list guard (a
       cue followed by a comma is a noun in a list) and the object-carrying
       relation through synthesis: when the body is a guard, a spaced relation is
@@ -190,6 +195,13 @@ and the 313 toolchain pairs, with no generality claim. See
       (`non-zero`/`non zero`); reverted. The residual is the role inventory
       itself: a cue inside a PP (`of bug reports`), across a coordination
       (`and reports`), or in a subordinate clause (`before the loop starts`).
+      **Retry with the PP/coordination guard:** 11 exact, but 7 false
+      mechanisms (`is on` + PP complement, `shown below` appositive,
+      `and finally closes`, a long-NP transform, a relative `which happens …`,
+      a subordinate `until the channel is closed`, `before the loop starts`)
+      and one hyphen wrong (`non-zero`/`non zero`); reverted. The remaining
+      binder: copula+PP, coordination beyond the immediate word, relative and
+      subordinate clauses, appositives, and hyphen normalization.
 - [x] **Clause-level frame inventory (kept):** `cue_is_finite` — a cue is a
       finite verb, not a code fragment, not a particle predicate (`starts
       with`), not a noun in a compound (`the bug reports start`), not an

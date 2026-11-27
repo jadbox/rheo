@@ -3085,3 +3085,25 @@ inventory.
 
 Current: Go transfer **2/41 audited, 0 false, 0 wrong**; dogfood 4/5; gold 8/8;
 contracts 6; full gate 1064/0.
+
+### PP/coordination guard kept; canonical retry still false
+
+The role guard now rejects a cue inside a prepositional phrase (`the list of
+bug reports`) and across an immediate coordination (`the value, and reports`).
+Gold, dogfood, and the two audited transfer rows hold.
+
+Retrying canonical identifiers with the guard: 11 exact, but 7 false
+mechanisms and one hyphen wrong:
+
+- `is on` + PP complement (`the emphasis is on the concrete types`),
+- an appositive (`IsNotExist, shown below, reports …`),
+- coordination beyond the immediate word (`and finally closes`),
+- a long-NP transform (`turns all goroutines created after cancellation into no-ops`),
+- relative/subordinate clauses (`which happens before … starts`,
+  `until the channel is closed`, `before the loop starts`),
+- `non-zero` vs `non zero`.
+
+Reverted. The residual is the full role binder, not the identifier encoding.
+
+Current: Go transfer 2/41 audited, 0 false, 0 wrong; dogfood 4/5; gold 8/8;
+contracts 6; gate 1064/0.

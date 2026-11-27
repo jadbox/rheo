@@ -795,7 +795,9 @@ mechanism prose ─────translate──▶ IR ──check─────�
 ```
 
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
-and `turns` does not match `returns`. A relation that carries an object
+and `turns` does not match `returns`. A cue inside a prepositional phrase
+(`the list of bug reports`) or across a coordination (`the value, and reports`)
+is not the clause verb. A relation that carries an object
 (`report temperature`) is encoded in the synthesized name when the body is a
 guard, and the projection reverses the encoding; a cue followed by a comma is
 a noun in a list, not a clause. A cue must also be a **finite verb**: not

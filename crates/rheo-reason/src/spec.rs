@@ -234,7 +234,24 @@ fn cue_is_finite(text: &str, at: usize, cue: &str) -> bool {
     ) {
         return false;
     }
-    let previous = before.split_whitespace().last().unwrap_or("");
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let previous = words.last().copied().unwrap_or("");
+    // A cue inside a prepositional phrase (`the list of bug reports`) is a
+    // noun, not the clause verb.
+    if words.len() >= 2
+        && matches!(
+            words[words.len() - 2],
+            "of" | "in" | "on" | "for" | "with" | "from" | "by" | "at" | "to"
+        )
+        && !matches!(previous, "the" | "a" | "an")
+    {
+        return false;
+    }
+    // Across a coordination (`the value, and reports …`) the subject is the
+    // previous clause's, which this frame does not bind.
+    if matches!(previous, "and" | "or" | "but") {
+        return false;
+    }
     !is_pronoun(previous) || temporal_pronoun(before).is_some()
 }
 
