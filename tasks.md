@@ -157,6 +157,16 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Dogfood: the spec loop on the repository's own prose** (`spec_dogfood`):
+      five rows — four real obligations plus one declared control.
+      **exact=2, refused=3, wrong=0**. The disk-floor obligation now
+      synthesizes, compiles, passes its test, and round-trips exactly
+      (`repair_running`): a temporal clause's pronoun binds to the main-clause
+      head (`a repair before it starts` names the repair), the same
+      coreference law the prose engine uses. Residual class: **lexicon only**
+      (`turns … into`, `skip`/`absent`, `stripped` are outside the closed
+      mechanism vocabulary). The control (`the pump stops when the pressure
+      exceeds the limit`) round-trips exact, and the 8-pair gold stays 8/8.
 - [x] **Second surface: Python `Raises:`.** `contract_py.rs` reuses
       `Verdict`/`check`; a `Raises:` entry needs a raise site, and a callee,
       re-raise, stub, or implicit raise (subscript/call/division) refuses.

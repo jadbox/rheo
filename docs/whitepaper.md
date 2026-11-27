@@ -855,7 +855,13 @@ vocabulary refuses. Each unique contract from the declared mechanism pairs
 expected code claim**; synthesized from both sides, the pairs compare exactly
 (identical source satisfies, different source violates). This is a
 deterministic seed, not general synthesis: the function is the mechanism's
-guard, and the type/representation is a declared choice.
+guard, and the type/representation is a declared choice. Dogfooding on the
+repository's own prose makes the boundary visible: a declared mechanism
+synthesizes and round-trips exactly, and a real obligation whose action is
+inside the lexicon does too (`a repair before it starts` names the repair: a
+temporal clause's pronoun binds to the main-clause head, the same coreference
+law as the prose engine). The rest refuse by name at the closed lexicon
+(`turns … into`, `skip`, `stripped`). A refusal is the seed's honest answer.
 
 **Code → spec (measured).** `project_code_source` parses a synthesized
 function back into a `Spec`: the name yields target and state, the body

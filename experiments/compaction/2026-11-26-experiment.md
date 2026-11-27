@@ -2766,3 +2766,24 @@ direction with a quiet body, so the adapter is not vacuous.
 
 This is the first measured second surface: the contract law is one, and Rust
 is an adapter rather than the subject.
+
+### Spec-loop dogfood: 1 exact, 4 named refusals, 0 wrong
+
+Five rows: four real obligations from the repository (README, archived tasks,
+plugin docs) and one declared control.
+
+| row | outcome | class |
+| --- | --- | --- |
+| `The strict gate turns absence into a failure.` | refused(translate) | lexicon (`turns … into`) |
+| `Tests skip when these resources are absent.` | refused(translate) | lexicon (`skip`/`absent`) |
+| `The disk floor refuses … when the volume has less free space …` | **exact** (`repair_running`) | temporal-head binding |
+| `A leading courtesy is stripped before routing.` | refused(translate) | lexicon (passive `stripped`) |
+| `The pump stops when the pressure exceeds the limit.` | **exact** | declared control |
+
+`spec-dogfood: rows=5 exact=2 refused=3 wrong=0`. The control proves the
+pipeline (translate → synth → compile → test → project → compare); the four
+real obligations name their residual class rather than guessing. The disk-floor
+row was closed by `temporal_head`: a temporal clause's pronoun binds to the
+main-clause noun, the same coreference law the prose engine uses. The gold stays
+8/8; the seed still refuses the three lexical rows. The test pins that a
+dogfood row may never synthesize a wrong contract.

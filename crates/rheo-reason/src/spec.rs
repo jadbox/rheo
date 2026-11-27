@@ -311,7 +311,9 @@ fn action(text: &str) -> Option<(String, String, bool)> {
         ("is off", "on", false),
     ] {
         if let Some(at) = text.find(cue) {
-            let target = noun_before(&text[..at])?;
+            // `a repair before it starts` names the repair, not `before it`:
+            // a temporal clause's pronoun binds to the main-clause head.
+            let target = temporal_head(&text[..at]).or_else(|| noun_before(&text[..at]))?;
             return Some((target, action.to_string(), polarity));
         }
     }
@@ -320,6 +322,17 @@ fn action(text: &str) -> Option<(String, String, bool)> {
             let target = noun_before(&text[..at])?;
             let object = noun_after(&text[at + cue.len()..])?;
             return Some((target, format!("{action} {object}"), true));
+        }
+    }
+    None
+}
+
+/// The head noun before a trailing temporal phrase: `a repair before it`
+/// names the repair, not `before it`.
+fn temporal_head(text: &str) -> Option<String> {
+    for cue in [" before ", " after ", " until ", " while "] {
+        if let Some(at) = text.rfind(cue) {
+            return noun_before(&text[..at]);
         }
     }
     None
