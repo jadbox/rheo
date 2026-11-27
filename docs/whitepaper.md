@@ -916,12 +916,15 @@ literal travels as part of the quoted source. A request outside the mechanism
 law refuses; a duplicate top-level name refuses.
 
 **Code → prose (seed).** `code_prose::explain_function` reads a body that is a
-single `if <cond> { <then> } else { <else> }` and states it in words:
-``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition
-and both outcomes are read verbatim by a balanced-brace scan; every other body
-refuses. On the workspace's own functions (which did not author the
-projection): **15 exact, 0 wrong**, 4,854 other bodies refused by shape. The
-seed is narrow by design; a wrong explanation would be worse than a refusal.
+single `if <cond> { <then> } else { <else> }`, an **early return**
+(`if <cond> { return <A>; } <B>`), or a **match** over literal patterns with
+one-expression arms, and states it in words:
+``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
+pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
+block arm, a nested block, or trailing steps refuses. On the workspace's own
+functions (which did not author the projection): **115 exact, 0 wrong**, 4,759
+other bodies refused by shape. The seed is narrow by design; a wrong
+explanation would be worse than a refusal.
 
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the
 declared effects: a state guard renders `the tests skip when the resources are

@@ -8,10 +8,87 @@
 /// Explain a function whose body is a single `if`/`else`.
 pub fn explain_function(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
+    if body.trim_start().starts_with("match ") {
+        return match_body(&name, body);
+    }
     let (condition, then, otherwise) = if_else(body)?;
     Ok(format!(
         "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
     ))
+}
+
+/// A `match` over literal/unit patterns, each arm one expression.
+fn match_body(name: &str, body: &str) -> Result<String, String> {
+    let rest = body.strip_prefix("match ").ok_or("not a match")?;
+    let open = rest.find('{').ok_or("no match block")?;
+    let scrutinee = rest[..open]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let close = matching(rest, open)?;
+    if !rest[close + 1..].trim().is_empty() {
+        return Err("trailing steps after the match".to_string());
+    }
+    let mut otherwise = None;
+    let mut arms = Vec::new();
+    for arm in split_arms(&rest[open + 1..close]) {
+        let (pattern, value) = arm.split_once("=>").ok_or("an arm has no `=>`")?;
+        let pattern = pattern.trim();
+        let value = outcome(value)?;
+        if pattern.contains('{') || pattern.contains(" if ") {
+            return Err("a guarded or block arm is not the shape".to_string());
+        }
+        if matches!(pattern, "_" | "other" | "rest") {
+            otherwise = Some(value);
+        } else {
+            arms.push((pattern.to_string(), value));
+        }
+    }
+    if arms.is_empty() {
+        return Err("no literal arms".to_string());
+    }
+    let mut clauses: Vec<String> = arms
+        .iter()
+        .map(|(pattern, value)| format!("returns `{value}` when `{scrutinee}` is `{pattern}`"))
+        .collect();
+    if let Some(otherwise) = otherwise {
+        clauses.push(format!("otherwise `{otherwise}`"));
+    }
+    Ok(format!("`{name}` {}.", clauses.join("; ")))
+}
+
+/// Split match arms at top-level commas (not inside calls, lists, or strings).
+fn split_arms(content: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut quote = None;
+    for (index, ch) in content.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                let arm = content[start..index].trim();
+                if !arm.is_empty() {
+                    out.push(arm);
+                }
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let arm = content[start..].trim();
+    if !arm.is_empty() {
+        out.push(arm);
+    }
+    out
 }
 
 fn function_body(source: &str) -> Result<(String, &str), String> {
@@ -35,8 +112,30 @@ fn if_else(body: &str) -> Result<(String, String, String), String> {
         .collect::<Vec<_>>()
         .join(" ");
     let close = matching(rest, open)?;
-    let then = outcome(&rest[open + 1..close])?;
     let after = rest[close + 1..].trim_start();
+    if !after.starts_with("else") {
+        // Early return: `if <cond> { return <A>; } <B>`.
+        let returned = rest[open + 1..close]
+            .trim()
+            .strip_prefix("return ")
+            .ok_or("no else")?
+            .trim()
+            .trim_end_matches(';')
+            .trim();
+        if returned.is_empty() || returned.contains(';') || returned.contains(['{', '}']) {
+            return Err("not one early return".to_string());
+        }
+        let otherwise = after.trim();
+        if otherwise.is_empty() || otherwise.contains(';') || otherwise.contains(['{', '}']) {
+            return Err("trailing steps after the early return".to_string());
+        }
+        return Ok((
+            condition,
+            returned.split_whitespace().collect::<Vec<_>>().join(" "),
+            otherwise.split_whitespace().collect::<Vec<_>>().join(" "),
+        ));
+    }
+    let then = outcome(&rest[open + 1..close])?;
     let after = after.strip_prefix("else").ok_or("no else")?.trim_start();
     let open = after.find('{').ok_or("no else block")?;
     if !after[..open].trim().is_empty() {
@@ -93,6 +192,27 @@ mod tests {
         assert!(text.contains("prompt.starts_with(\"compact\")"), "{text}");
         assert!(text.contains("Intent::Compact"), "{text}");
         assert!(text.contains("Intent::Query"), "{text}");
+    }
+
+    #[test]
+    fn an_early_return_explains() {
+        let text = explain_function("fn sign(x: i64) -> i64 { if x < 0 { return -1; } 1 }")
+            .expect("early");
+        assert!(
+            text.contains("returns `-1` when `x < 0`; otherwise `1`"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_literal_match_explains() {
+        let text = explain_function(
+            "fn name(k: u8) -> &'static str { match k { 1 => \"one\", 2 => \"two\", _ => \"other\" } }",
+        )
+        .expect("match");
+        assert!(text.contains("returns `\"one\"` when `k` is `1`"), "{text}");
+        assert!(text.contains("when `k` is `2`"), "{text}");
+        assert!(text.contains("otherwise `\"other\"`"), "{text}");
     }
 
     #[test]

@@ -3730,3 +3730,15 @@ Examples: `gcd` (`a.max(1)` when `b == 0`, else `gcd(b, a % b)`),
 `detect_sense` (Minimize on the cue list, else Maximize), `attach_hint`,
 `float`. The 4,854 refusals are the shape boundary (loops, multiple
 statements, nested blocks), named by refusal, not guessed. 0 wrong.
+
+### Code → prose: early return and match
+
+The single-if projection gained two shapes:
+
+- **early return**: `if <cond> { return <A>; } <B>` -> "returns `A` when `cond`;
+  otherwise `B`";
+- **match**: literal/unit patterns with one-expression arms -> "returns `E1`
+  when `x` is `P1`; …; otherwise `E2`".
+
+Guards, block arms, nested blocks, and trailing steps refuse. The held-out
+workspace corpus moved from 15 to **115 exact, 0 wrong** (4,759 shape refusals).
