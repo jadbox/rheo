@@ -3970,3 +3970,30 @@ collides positive and negative triples, and `.rhem` has no sign column.
 Admitting denials to `Requirement::fold` is one change across claim, key
 canonicalization, certificate, and consumers — recorded as a boundary, not
 half-built.
+
+### Struct and Option in the value model
+
+The fresh workspace scan first:
+
+```
+code-eval: pairs=106 exact=15 mismatch=0 refused=91
+refusal-class: non-literal-argument 47, not-a-free-call 25, other 19
+```
+
+So struct/Option was not the workspace blocker: its rows pass locals built by
+earlier statements or chain on a return. The value model was still extended,
+but measured on a declared held-out fixture corpus, not fitted to the scan:
+
+```
+code_eval_data: 5/5 exact, 0 wrong
+  r.w * r.h                                  -> 6
+  Rect { w: r.w * 2, h: r.h }                -> Rect { h: 3, w: 4 }
+  match o { Some(x) => x, None => 0 }        -> 5 / 0
+  if let Some(x) = o { x + 1 } else { 0 }    -> 6 / 0
+  r.z                                        -> no field `z` in `Rect`
+```
+
+`Value::Struct` is self-describing, so no schema registry enters the engine.
+A struct literal is allowed only in expression position: `if x {` stays a
+block. Multiplicative arithmetic (`* / %`) was missing from the evaluator and
+is now a precedence level.

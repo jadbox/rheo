@@ -217,6 +217,16 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Struct and Option in the value model (kept, semantic):** `Value` gains
+      a self-describing `Struct`; the evaluator parses field access and struct
+      literals (expression position only; a condition keeps `Name {` as a
+      block), `if let Some(x) = e`, `match` on `Some`/`None`, and multiplicative
+      arithmetic. Measured on a declared held-out fixture corpus
+      (`crates/rheo-reason/tests/code_eval_data.rs`): **5/5 exact, 0 wrong**, a
+      missing field names itself (`no field `z``). The workspace scan is
+      unchanged at **15/106 exact, 0 mismatch, 91 refused** because its rows
+      are non-literal arguments (47) and method chains (25), not free calls over
+      literals — so the model is measured on fixtures, not fitted to the corpus.
 - [x] **Polar verb question (kept, semantic):** `does X <verb> …?` folds the
       prose on `subject (does|do|did) [not|never] <verb>`: subject adjacent, the
       negation read from the support lexicon, the verb by the closed inflection

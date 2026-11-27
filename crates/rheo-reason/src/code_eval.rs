@@ -24,6 +24,11 @@ pub enum Value {
     Bool(bool),
     Some(Box<Value>),
     None,
+    /// A struct value with fields declared by use; the engine has no schema.
+    Struct {
+        name: String,
+        fields: BTreeMap<String, Value>,
+    },
     /// A unit enum variant (`Formality::Thanks`); matched by path, not value.
     Enum(String),
 }
@@ -38,6 +43,14 @@ impl Value {
             Value::List(items) => items.iter().map(Value::display).collect(),
             Value::Some(value) => value.display(),
             Value::None => String::new(),
+            Value::Struct { name, fields } => {
+                let body = fields
+                    .iter()
+                    .map(|(field, value)| format!("{field}: {}", value.display()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{name} {{ {body} }}")
+            }
             Value::Enum(name) => name.clone(),
         }
     }
@@ -98,6 +111,8 @@ enum Token {
 enum Pattern {
     Lit(Value),
     Wildcard,
+    Some(String),
+    None,
 }
 
 #[derive(Debug)]
@@ -148,6 +163,20 @@ enum Expr {
         then: Vec<Stmt>,
         otherwise: Vec<Stmt>,
     },
+    Field {
+        base: Box<Expr>,
+        field: String,
+    },
+    Struct {
+        name: String,
+        fields: Vec<(String, Expr)>,
+    },
+    IfLet {
+        value: Box<Expr>,
+        binding: Option<String>,
+        then: Vec<Stmt>,
+        otherwise: Vec<Stmt>,
+    },
 }
 
 #[derive(Debug)]
@@ -176,6 +205,9 @@ enum Stmt {
 struct Parser {
     tokens: Vec<(usize, Token)>,
     pos: usize,
+    /// An `if` condition or `match` scrutinee: `Name {` is a block, not a
+    /// struct literal, so the literal needs parentheses.
+    no_struct: bool,
 }
 
 impl Parser {
@@ -310,11 +342,12 @@ impl Parser {
     }
 
     fn parse_binary(&mut self, level: usize) -> Result<Expr, String> {
-        const LEVELS: [&[&str]; 4] = [
+        const LEVELS: [&[&str]; 5] = [
             &["||"],
             &["&&"],
             &["==", "!=", "<=", ">=", "<", ">"],
             &["+", "-"],
+            &["*", "/", "%"],
         ];
         if level == LEVELS.len() {
             return self.parse_unary();
@@ -361,14 +394,19 @@ impl Parser {
         loop {
             if self.eat_punct(".") {
                 let name = self.ident()?;
+                if !self.eat_punct("(") {
+                    expr = Expr::Field {
+                        base: Box::new(expr),
+                        field: name,
+                    };
+                    continue;
+                }
                 let mut args = Vec::new();
-                if self.eat_punct("(") {
-                    while !self.eat_punct(")") {
-                        args.push(self.parse_expr()?);
-                        if !self.eat_punct(",") {
-                            self.expect_punct(")")?;
-                            break;
-                        }
+                while !self.eat_punct(")") {
+                    args.push(self.parse_expr()?);
+                    if !self.eat_punct(",") {
+                        self.expect_punct(")")?;
+                        break;
                     }
                 }
                 expr = Expr::Method {
@@ -443,6 +481,10 @@ impl Parser {
                                 }
                             }
                             Ok(Expr::Call { name, args })
+                        } else if !self.no_struct
+                            && matches!(self.peek(), Some((_, Token::Punct("{"))))
+                        {
+                            self.parse_struct_literal(name)
                         } else {
                             Ok(Expr::Var(name))
                         }
@@ -498,7 +540,24 @@ impl Parser {
     }
 
     fn parse_if(&mut self) -> Result<Expr, String> {
-        let cond = self.parse_expr()?;
+        if self.eat_ident("let") {
+            let binding = self.option_pattern()?;
+            self.expect_punct("=")?;
+            let value = self.condition_expr()?;
+            let then = self.parse_block()?;
+            let otherwise = if self.eat_ident("else") {
+                self.parse_block()?
+            } else {
+                Vec::new()
+            };
+            return Ok(Expr::IfLet {
+                value: Box::new(value),
+                binding,
+                then,
+                otherwise,
+            });
+        }
+        let cond = self.condition_expr()?;
         let then = self.parse_block()?;
         let otherwise = if self.eat_ident("else") {
             self.parse_block()?
@@ -512,6 +571,45 @@ impl Parser {
         })
     }
 
+    /// A condition or scrutinee: `Name {` starts a block, not a struct literal.
+    fn condition_expr(&mut self) -> Result<Expr, String> {
+        let no_struct = std::mem::replace(&mut self.no_struct, true);
+        let expr = self.parse_expr();
+        self.no_struct = no_struct;
+        expr
+    }
+
+    /// `Some(x)` or `None`.
+    fn option_pattern(&mut self) -> Result<Option<String>, String> {
+        let name = self.ident()?;
+        match name.as_str() {
+            "Some" => {
+                self.expect_punct("(")?;
+                let binding = self.ident()?;
+                self.expect_punct(")")?;
+                Ok(Some(binding))
+            }
+            "None" => Ok(None),
+            other => Err(format!("if let pattern `{other}` is not Some/None")),
+        }
+    }
+
+    fn parse_struct_literal(&mut self, name: String) -> Result<Expr, String> {
+        self.expect_punct("{")?;
+        let mut fields = Vec::new();
+        while !self.eat_punct("}") {
+            let field = self.ident()?;
+            self.expect_punct(":")?;
+            let value = self.parse_expr()?;
+            fields.push((field, value));
+            if !self.eat_punct(",") {
+                self.expect_punct("}")?;
+                break;
+            }
+        }
+        Ok(Expr::Struct { name, fields })
+    }
+
     fn parse_block(&mut self) -> Result<Vec<Stmt>, String> {
         self.expect_punct("{")?;
         let body = self.parse_body()?;
@@ -520,7 +618,7 @@ impl Parser {
     }
 
     fn parse_match(&mut self) -> Result<Expr, String> {
-        let value = self.parse_expr()?;
+        let value = self.condition_expr()?;
         self.expect_punct("{")?;
         let mut arms = Vec::new();
         loop {
@@ -543,6 +641,17 @@ impl Parser {
                 Some((_, Token::Ident(name))) if name == "_" => {
                     self.pos += 1;
                     Pattern::Wildcard
+                }
+                Some((_, Token::Ident(name))) if name == "Some" => {
+                    self.pos += 1;
+                    self.expect_punct("(")?;
+                    let binding = self.ident()?;
+                    self.expect_punct(")")?;
+                    Pattern::Some(binding)
+                }
+                Some((_, Token::Ident(name))) if name == "None" => {
+                    self.pos += 1;
+                    Pattern::None
                 }
                 Some((_, Token::Ident(name))) => {
                     self.pos += 1;
@@ -1036,7 +1145,11 @@ impl Evaluator<'_> {
                     env.insert(param.clone(), value);
                 }
                 let tokens = lex(&def.body)?;
-                let mut parser = Parser { tokens, pos: 0 };
+                let mut parser = Parser {
+                    tokens,
+                    pos: 0,
+                    no_struct: false,
+                };
                 let stmts = parser.parse_body()?;
                 if parser.pos < parser.tokens.len() {
                     return Err(format!("trailing tokens in `{name}`"));
@@ -1065,6 +1178,17 @@ impl Evaluator<'_> {
                         Pattern::Wildcard => return self.eval(body),
                         Pattern::Lit(literal) if *literal == value => {
                             return self.eval(body);
+                        }
+                        Pattern::Some(name) => {
+                            if let Value::Some(inner) = &value {
+                                self.env.insert(name.clone(), (**inner).clone());
+                                return self.eval(body);
+                            }
+                        }
+                        Pattern::None => {
+                            if matches!(value, Value::None) {
+                                return self.eval(body);
+                            }
                         }
                         Pattern::Lit(_) => {}
                     }
@@ -1112,6 +1236,39 @@ impl Evaluator<'_> {
                     ("!", Value::Bool(flag)) => Ok(Value::Bool(!flag)),
                     ("-", Value::Int(number)) => Ok(Value::Int(-number)),
                     _ => Err("unsupported unary operation".to_string()),
+                }
+            }
+            Expr::Field { base, field } => match self.eval(base)? {
+                Value::Struct { name, fields } => fields
+                    .get(field)
+                    .cloned()
+                    .ok_or_else(|| format!("no field `{field}` in `{name}`")),
+                _ => Err(format!("field `{field}` needs a struct")),
+            },
+            Expr::Struct { name, fields } => {
+                let mut values = BTreeMap::new();
+                for (field, expr) in fields {
+                    values.insert(field.clone(), self.eval(expr)?);
+                }
+                Ok(Value::Struct {
+                    name: name.clone(),
+                    fields: values,
+                })
+            }
+            Expr::IfLet {
+                value,
+                binding,
+                then,
+                otherwise,
+            } => {
+                let value = self.eval(value)?;
+                match (&value, binding) {
+                    (Value::Some(inner), Some(name)) => {
+                        self.env.insert(name.clone(), (**inner).clone());
+                        self.eval_stmts(then)
+                    }
+                    (Value::None, None) => self.eval_stmts(then),
+                    _ => self.eval_stmts(otherwise),
                 }
             }
             Expr::If {
@@ -1456,7 +1613,11 @@ pub fn evaluate_with(
     functions: &BTreeMap<String, FnDef>,
 ) -> Result<Outcome, String> {
     let tokens = lex(body)?;
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser {
+        tokens,
+        pos: 0,
+        no_struct: false,
+    };
     let stmts = parser.parse_body()?;
     if parser.pos < parser.tokens.len() {
         return Err("trailing tokens in body".to_string());

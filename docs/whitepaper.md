@@ -982,8 +982,8 @@ evaluates every local test assert with literal arguments: a small coverable
 subset is exact with no mismatch, and every other pair is a named refusal. The
 covered functions are `kind_name`, `pages_of`, `compact_quote`, `sanitize_name`,
 `split_words`, `tokenize`, and `normalize_numbers`. Refusals name their cause: a
-field or method on the return, a tuple expectation, a non-literal argument,
-`if let`, or a construct outside the subset. No LLM is involved. Counts are in
+method chain on the return, a tuple expectation, a non-literal argument, or a
+construct outside the subset. No LLM is involved. Counts are in
 `tasks.md`.
 
 The value corpus was then scanned: 160 Rust files, 411 `assert_eq!`
