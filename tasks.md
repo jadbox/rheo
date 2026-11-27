@@ -167,6 +167,20 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Fresh held-out transfer: the Go book (negative, audited).** Extracted
+      **92** cue-bearing sentences from *The Go Programming Language* before
+      measuring; sampled 41. Pipeline: **6 exact, 34 refused, 0 wrong** — but
+      audit reduces the exact rows to **1 genuine** (`Create opens a file`) and
+      **5 false mechanisms**: a comment fragment (`// It reports …`), a pronoun
+      subject (`it starts`), a noun cue (`bug reports start`), `starts with`
+      (not the mechanism `starts`), and a wrong subject (`loop_closed` for a
+      goroutine closing a channel). Residual class: **cue collision (noun vs
+      verb) and unbound subjects** — the translator is lexical, not a clause
+      frame inventory. Also found: the `reports`/`evicts` action drops its
+      object in synthesis, so the round trip refuses (`the mechanisms do not
+      share a subject`). Next capital is the clause-level frame inventory
+      (verb/voice/role), which needs a POS/verb source inside `rheo-reason` or
+      a declared verb table.
 - [x] **Transfer to a new document family (measured, not a gate):** the
       transform/guard law on the HTML5 Pocket Reference (not used to author the
       frames), `spec_transfer`. **9 candidates, 2 exact, 7 refused, 0 false

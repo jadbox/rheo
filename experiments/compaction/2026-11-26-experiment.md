@@ -2996,3 +2996,30 @@ as sentences. Cues are now word-bounded, and fragments are filtered; the false
 `it_on` row is gone. Residual class: the book's prose is descriptive, not
 mechanism prose, so 7/9 refuse — the frames are lexical, and that is the honest
 boundary.
+
+### Fresh transfer: the Go book (1 genuine exact, 5 false mechanisms)
+
+Extraction before measurement: 92 cue-bearing sentences from *The Go
+Programming Language*, word-bounded cues, no markup, <= 200 chars; 41 sampled.
+
+`spec-transfer: extracted=92 candidates=41 exact=6 refused=34 wrong=0`
+
+Audit of the six "exact" rows:
+
+| sentence | verdict |
+| --- | --- |
+| `Create opens a file for writing …` | **genuine** (`create_open`) |
+| `// It reports an error if all attempts fail.` | false: comment fragment |
+| `It starts all the goroutines …` | false: unbound pronoun subject |
+| `… the bug reports start to arrive.` | false: noun `reports`, not the verb |
+| `… package starts with package rand …` | false: `starts with`, not `starts` |
+| `… it closes the naturals channel` | false: subject `loop`, action on the channel |
+
+Residual class: **cue collision and unbound subjects** — the translator is a
+lexical cue table, not a clause frame inventory. A second defect: the
+`reports`/`evicts` action carries an object in its relation, but synthesis
+keeps only the first word, so the code projection cannot recover it and the
+comparison refuses.
+
+The frames do not transfer to a second technical book. The next capital is the
+clause-level frame inventory (verb, voice, role), not another lexicon row.

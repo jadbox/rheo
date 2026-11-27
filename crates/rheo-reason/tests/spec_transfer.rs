@@ -47,9 +47,13 @@ fn sentences(text: &str) -> Vec<String> {
 #[test]
 #[ignore = "transfer measurement over the book corpus"]
 fn the_spec_law_faces_a_new_document_family() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("corpora/text/html5-pocket-reference.txt");
+    let path = std::env::var_os("RHEO_SPEC_CORPUS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join("corpora/text/html5-pocket-reference.txt")
+        });
     let Ok(text) = std::fs::read_to_string(&path) else {
         eprintln!("skip: {} not found", path.display());
         return;
@@ -58,19 +62,40 @@ fn the_spec_law_faces_a_new_document_family() {
     let dir = std::env::temp_dir().join(format!("rheo-transfer-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
+    // Extract before measuring: the cue rule is fixed and word-bounded.
+    let cue = |sentence: &str| -> bool {
+        CUE_WORDS.iter().any(|phrase| {
+            let mut from = 0;
+            while let Some(at) = sentence[from..].find(phrase) {
+                let start = from + at;
+                let end = start + phrase.len();
+                let before = sentence[..start].chars().next_back();
+                let after = sentence[end..].chars().next();
+                let boundary = |ch: Option<char>| ch.is_none_or(|ch| !ch.is_alphanumeric());
+                if boundary(before) && boundary(after) {
+                    return true;
+                }
+                from = start + phrase.len().max(1);
+            }
+            false
+        })
+    };
+    let all: Vec<String> = sentences(&text)
+        .into_iter()
+        .filter(|sentence| {
+            sentence.len() <= 200
+                && !sentence.contains('<')
+                && !sentence.contains('>')
+                && cue(sentence)
+        })
+        .collect();
+    let total = all.len();
+    let step = (total / 40).max(1);
     let mut candidates = 0usize;
     let mut exact = 0usize;
     let mut refused = 0usize;
     let mut wrong = 0usize;
-    for sentence in sentences(&text) {
-        // A markup fragment is not a prose sentence.
-        if sentence.len() > 200
-            || sentence.contains('<')
-            || sentence.contains('>')
-            || !CUE_WORDS.iter().any(|cue| sentence.contains(cue))
-        {
-            continue;
-        }
+    for sentence in all.iter().step_by(step) {
         candidates += 1;
         if candidates > 40 {
             break;
@@ -141,7 +166,7 @@ fn the_spec_law_faces_a_new_document_family() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     println!(
-        "spec-transfer: candidates={candidates} exact={exact} refused={refused} wrong={wrong}"
+        "spec-transfer: extracted={total} candidates={candidates} exact={exact} refused={refused} wrong={wrong}"
     );
     assert_eq!(wrong, 0, "a transfer row synthesized a wrong contract");
 }
