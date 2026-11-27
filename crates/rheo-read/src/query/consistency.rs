@@ -114,18 +114,27 @@ pub fn check(
     let verbs = verb_set(wordnet);
     let scope = document_scope(document, scope);
 
+    let topic = document_topic(document, &scope, &verbs, wordnet);
     let mut reading = Reading::new();
+    let mut bound_measurements = Vec::new();
     for page in crate::reader::pages(document) {
         if page.number < scope.start || page.number > scope.end {
             continue;
         }
         for sentence in crate::reader::sentences(&page.text) {
+            let description = descriptive_subject(&sentence, &verbs, wordnet);
+            let binding = Binding {
+                description: description.as_deref(),
+                topic: topic.as_deref(),
+            };
+            bound_measurements.extend(read_bound_measurements(&sentence, &verbs, wordnet, binding));
             read_sentence(
                 &sentence,
                 page.number,
                 &verbs,
                 wordnet,
                 roster,
+                binding,
                 &mut reading,
             );
         }
@@ -159,7 +168,7 @@ pub fn check(
     let pair_count = pairs.len();
     let temporal_count = temporal.len();
     let contrast_count = contrasts.len();
-    let numeric = numeric_conflicts(document, &scope);
+    let numeric = numeric_conflicts(document, &scope, &bound_measurements);
     let numeric_count = numeric.len();
     let hard = pair_count + temporal_count + numeric_count;
     let mut reply = Reply::new(
@@ -202,7 +211,11 @@ pub fn check(
     Ok(reply.at(scope.clone()))
 }
 
-fn numeric_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+fn numeric_conflicts(
+    document: &str,
+    scope: &Scope,
+    measurements: &[BoundMeasurement],
+) -> Vec<NumericConflict> {
     let text = scoped_text(document, scope);
     let audit = plugin_lp::prose::audit(&text);
     let mut out = Vec::new();
@@ -241,7 +254,424 @@ fn numeric_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
             }),
         }
     }
+    out.extend(quantity_conflicts(measurements));
     out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bound {
+    Exact,
+    AtMost { strict: bool },
+    AtLeast { strict: bool },
+    Approx,
+}
+
+/// One measured value, bound to the entity it describes. Two measurements
+/// conflict only when they share an entity and a property.
+#[derive(Debug, Clone)]
+struct BoundMeasurement {
+    entity: String,
+    property: String,
+    value: rheo_math::exact::Exact,
+    bound: Bound,
+    sentence: String,
+}
+
+fn quantity_conflicts(measurements: &[BoundMeasurement]) -> Vec<NumericConflict> {
+    let mut counts: std::collections::BTreeMap<(&str, &str, &str), usize> =
+        std::collections::BTreeMap::new();
+    for measurement in measurements {
+        *counts
+            .entry((
+                measurement.sentence.as_str(),
+                measurement.entity.as_str(),
+                measurement.property.as_str(),
+            ))
+            .or_default() += 1;
+    }
+    let mut out = Vec::new();
+    for (index, left) in measurements.iter().enumerate() {
+        for right in measurements.iter().skip(index + 1) {
+            if left.sentence == right.sentence
+                || left.entity != right.entity
+                || left.property != right.property
+            {
+                continue;
+            }
+            let left_key = (
+                left.sentence.as_str(),
+                left.entity.as_str(),
+                left.property.as_str(),
+            );
+            let right_key = (
+                right.sentence.as_str(),
+                right.entity.as_str(),
+                right.property.as_str(),
+            );
+            if counts[&left_key] > 1 || counts[&right_key] > 1 {
+                continue;
+            }
+            if bounds_conflict(left.bound, right.bound, &left.value, &right.value) {
+                out.push(NumericConflict {
+                    kind: "quantity_range".to_string(),
+                    section: left.property.clone(),
+                    sentence: format!("{} || {}", left.sentence, right.sentence),
+                    detail: format!(
+                        "{}: {} vs {}: {}",
+                        left.entity,
+                        bound_text(left),
+                        right.entity,
+                        bound_text(right)
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
+fn bound_text(measurement: &BoundMeasurement) -> String {
+    let value = rheo_math::exact::format_exact(&measurement.value);
+    match measurement.bound {
+        Bound::Exact => value,
+        Bound::AtMost { strict } => format!("{}{value}", if strict { "<" } else { "<=" }),
+        Bound::AtLeast { strict } => format!("{}{value}", if strict { ">" } else { ">=" }),
+        Bound::Approx => format!("~{value}"),
+    }
+}
+
+fn read_bound_measurements(
+    sentence: &str,
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+    binding: Binding<'_>,
+) -> Vec<BoundMeasurement> {
+    let words = crate::reader::tokenize(&sentence.replace('%', " percent "));
+    let clause_subject = main_verb(&words, verbs, wordnet)
+        .map(|(index, _)| {
+            binding.bind(core_subject(&normalize(
+                &canonical_subject(&words[..index]).join(" "),
+            )))
+        })
+        .filter(|subject| !subject.is_empty() && !is_unresolved_pronoun(subject));
+    let frame = frame_target(&words, binding);
+    let mut out = Vec::new();
+    for (index, word) in words.iter().enumerate() {
+        if !word.starts_with(|ch: char| ch.is_ascii_digit()) || word.contains('-') {
+            continue;
+        }
+        if word.ends_with("st")
+            || word.ends_with("nd")
+            || word.ends_with("rd")
+            || word.ends_with("th")
+        {
+            continue;
+        }
+        if index > 0 && words[index - 1] == "page" {
+            continue;
+        }
+        let raw_digits: String = word
+            .chars()
+            .take_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ',')
+            .collect();
+        let digits = match raw_digits.rsplit_once(',') {
+            Some((_, tail)) if tail.len() != 3 => raw_digits.replacen(',', ".", 1),
+            _ => raw_digits.replace(',', ""),
+        };
+        let Ok(mut value) = rheo_math::exact::parse(&digits) else {
+            continue;
+        };
+        let mut cursor = index + 1;
+        let mut scaled = false;
+        if let Some(factor) = words.get(cursor).and_then(|next| scale(next)) {
+            value *= rheo_math::exact::Exact::from_integer(factor.into());
+            scaled = true;
+            cursor += 1;
+        }
+        if words.get(cursor).is_some_and(|next| next == "percent") {
+            cursor += 1;
+        }
+        let (entity, property) = match &frame {
+            Some(frame) if frame.target == index => (
+                frame.entity.clone().or_else(|| clause_subject.clone()),
+                Some(frame.property.clone()),
+            ),
+            _ => (clause_subject.clone(), property_after(&words, cursor)),
+        };
+        let (Some(entity), Some(property)) = (entity, property) else {
+            continue;
+        };
+        if !scaled
+            && (property.len() < 3
+                || (digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20"))))
+        {
+            continue;
+        }
+        if matches!(
+            property.as_str(),
+            "january"
+                | "february"
+                | "march"
+                | "april"
+                | "may"
+                | "june"
+                | "july"
+                | "august"
+                | "september"
+                | "october"
+                | "november"
+                | "december"
+        ) {
+            continue;
+        }
+        out.push(BoundMeasurement {
+            entity,
+            property,
+            value,
+            bound: bound_before(&words, index),
+            sentence: sentence.to_string(),
+        });
+    }
+    out
+}
+
+struct Frame {
+    target: usize,
+    property: String,
+    entity: Option<String>,
+}
+
+fn frame_target(words: &[String], binding: Binding<'_>) -> Option<Frame> {
+    let pronoun = |token: &str| {
+        matches!(
+            token,
+            "it" | "he"
+                | "she"
+                | "they"
+                | "we"
+                | "i"
+                | "there"
+                | "here"
+                | "that"
+                | "this"
+                | "what"
+                | "who"
+                | "one"
+                | "everyone"
+                | "someone"
+                | "nothing"
+                | "something"
+        )
+    };
+    let content =
+        |token: &str| token.chars().all(|ch| ch.is_alphabetic()) && !crate::reader::stopword(token);
+    let first_number = |from: usize| {
+        words
+            .iter()
+            .enumerate()
+            .skip(from)
+            .find(|(_, token)| token.starts_with(|ch: char| ch.is_ascii_digit()))
+            .map(|(index, _)| index)
+    };
+    for (index, token) in words.iter().enumerate() {
+        if token != "s" || index == 0 || index + 1 >= words.len() {
+            continue;
+        }
+        if pronoun(&words[index - 1]) || !content(&words[index - 1]) || !content(&words[index + 1])
+        {
+            continue;
+        }
+        let entity = binding.bind(core_subject(&normalize(
+            &canonical_subject(&words[..index]).join(" "),
+        )));
+        if entity.is_empty() || is_unresolved_pronoun(&entity) {
+            continue;
+        }
+        let Some(target) = first_number(index + 2) else {
+            continue;
+        };
+        return Some(Frame {
+            target,
+            property: normalize(&words[index + 1]),
+            entity: Some(entity),
+        });
+    }
+    for (index, token) in words.iter().enumerate() {
+        if !matches!(token.as_str(), "has" | "have" | "had") {
+            continue;
+        }
+        let mut cursor = index + 1;
+        if words
+            .get(cursor)
+            .is_some_and(|next| matches!(next.as_str(), "a" | "an" | "the"))
+        {
+            cursor += 1;
+        }
+        let Some(property) = words.get(cursor) else {
+            continue;
+        };
+        if !words.get(cursor + 1).is_some_and(|next| next == "of") || !content(property) {
+            continue;
+        }
+        let Some(target) = first_number(cursor + 2) else {
+            continue;
+        };
+        return Some(Frame {
+            target,
+            property: normalize(property),
+            entity: None,
+        });
+    }
+    None
+}
+
+fn content_word(word: &str) -> bool {
+    word.chars().all(|ch| ch.is_alphabetic()) && !crate::reader::stopword(word)
+}
+
+fn property_after(words: &[String], cursor: usize) -> Option<String> {
+    let unit_like = |word: &str| {
+        matches!(
+            word,
+            "metre"
+                | "meter"
+                | "foot"
+                | "feet"
+                | "inch"
+                | "mile"
+                | "kilometre"
+                | "kilometer"
+                | "kilogram"
+                | "gram"
+                | "second"
+                | "minute"
+                | "hour"
+                | "day"
+                | "week"
+                | "year"
+                | "litre"
+                | "liter"
+                | "tonne"
+                | "ton"
+                | "pound"
+                | "ounce"
+                | "yard"
+                | "acre"
+                | "hectare"
+                | "degree"
+                | "celsius"
+                | "fahrenheit"
+        )
+    };
+    for (offset, candidate) in words[cursor..].iter().take(3).enumerate() {
+        if !content_word(candidate) {
+            continue;
+        }
+        let head = candidate.trim_end_matches('s');
+        if unit_like(head) {
+            let tail = words[cursor + offset + 1..]
+                .iter()
+                .find(|next| content_word(next))
+                .map(String::as_str)
+                .unwrap_or("");
+            return Some(format!("{head} {tail}").trim().to_string());
+        }
+        if candidate.ends_with('s') && candidate.len() > 3 {
+            return Some(head.to_string());
+        }
+        return None;
+    }
+    None
+}
+
+fn scale(word: &str) -> Option<i64> {
+    match word {
+        "thousand" => Some(1_000),
+        "million" => Some(1_000_000),
+        "billion" => Some(1_000_000_000),
+        "trillion" => Some(1_000_000_000_000),
+        _ => None,
+    }
+}
+
+fn bound_before(words: &[String], index: usize) -> Bound {
+    let previous: Vec<&str> = words[..index]
+        .iter()
+        .rev()
+        .take(3)
+        .map(String::as_str)
+        .collect();
+    let has = |cue: &str| previous.contains(&cue);
+    if has("under") || has("below") {
+        return Bound::AtMost { strict: true };
+    }
+    if (has("fewer") || has("less")) && has("than") {
+        return Bound::AtMost { strict: true };
+    }
+    if has("at") && has("most") {
+        return Bound::AtMost { strict: false };
+    }
+    if has("up") && has("to") {
+        return Bound::AtMost { strict: false };
+    }
+    if has("over") || has("above") || has("exceeds") || has("exceeded") {
+        return Bound::AtLeast { strict: true };
+    }
+    if has("more") && has("than") {
+        return Bound::AtLeast { strict: true };
+    }
+    if has("at") && has("least") {
+        return Bound::AtLeast { strict: false };
+    }
+    if has("about") || has("around") || has("approximately") || has("roughly") {
+        return Bound::Approx;
+    }
+    Bound::Exact
+}
+
+fn bounds_conflict(
+    left: Bound,
+    right: Bound,
+    left_value: &rheo_math::exact::Exact,
+    right_value: &rheo_math::exact::Exact,
+) -> bool {
+    use Bound::*;
+    match (left, right) {
+        (Approx, _) | (_, Approx) => false,
+        (Exact, Exact) => left_value != right_value,
+        (Exact, AtMost { strict }) => {
+            if strict {
+                left_value >= right_value
+            } else {
+                left_value > right_value
+            }
+        }
+        (Exact, AtLeast { strict }) => {
+            if strict {
+                left_value <= right_value
+            } else {
+                left_value < right_value
+            }
+        }
+        (AtMost { .. }, Exact) => bounds_conflict(right, left, right_value, left_value),
+        (AtLeast { .. }, Exact) => bounds_conflict(right, left, right_value, left_value),
+        (AtMost { .. }, AtMost { .. }) => false,
+        (AtLeast { .. }, AtLeast { .. }) => false,
+        (AtMost { strict }, AtLeast { .. }) => {
+            if strict {
+                left_value <= right_value
+            } else {
+                left_value < right_value
+            }
+        }
+        (AtLeast { strict }, AtMost { .. }) => {
+            if strict {
+                right_value <= left_value
+            } else {
+                right_value < left_value
+            }
+        }
+    }
 }
 
 fn scoped_text(document: &str, scope: &Scope) -> String {
@@ -309,6 +739,7 @@ fn read_sentence(
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
     roster: Option<&Roster>,
+    binding: Binding<'_>,
     reading: &mut Reading,
 ) {
     // A conditional clause is not an assertion: `the end tag is optional if
@@ -338,7 +769,7 @@ fn read_sentence(
                 .unwrap_or_else(|| normalize(&subject)),
             None => normalize(&subject),
         };
-        let subject = core_subject(&subject);
+        let subject = binding.bind(core_subject(&subject));
         let object = strip_determiner(&object);
         // A subjective copula is not truth-apt; the sentence ends here.
         if object
@@ -436,7 +867,7 @@ fn read_sentence(
     if std::env::var("RHEO_DEBUG_CONSISTENCY").is_ok() {
         eprintln!("SENT {sentence:?}\nTOKENS {tokens:?}\nVERB index={index} {verb:?}");
     }
-    let subject = core_subject(&normalize(&subject_phrase(&tokens[..index])));
+    let subject = binding.bind(core_subject(&normalize(&subject_phrase(&tokens[..index]))));
     if subject.is_empty() || is_unresolved_pronoun(&subject) {
         return;
     }
@@ -1452,23 +1883,7 @@ fn is_copula(token: &str) -> bool {
 /// prepositional phrase is an adjunct, a trailing one is not part of the
 /// subject, and a possessive `'s` is a marker rather than a word.
 fn canonical_subject(tokens: &[String]) -> Vec<String> {
-    let mut start = 0;
-    if tokens
-        .first()
-        .is_some_and(|token| adjunct_preposition(token))
-        && let Some(at) = tokens
-            .iter()
-            .rposition(|token| crate::closure::is_determiner(token))
-    {
-        start = at + 1;
-    }
-    let mut end = tokens.len();
-    for (index, token) in tokens.iter().enumerate().skip(start + 1) {
-        if adjunct_preposition(token) && token != "of" {
-            end = index;
-            break;
-        }
-    }
+    let (start, end) = canonical_subject_span(tokens);
     let pronoun = |token: &str| {
         matches!(
             token,
@@ -1508,6 +1923,29 @@ fn canonical_subject(tokens: &[String]) -> Vec<String> {
     out
 }
 
+fn canonical_subject_span(tokens: &[String]) -> (usize, usize) {
+    let mut start = 0;
+    if tokens
+        .first()
+        .is_some_and(|token| adjunct_preposition(token))
+        && let Some(at) = tokens
+            .iter()
+            .rposition(|token| crate::closure::is_determiner(token))
+    {
+        start = at + 1;
+    }
+    let mut end = tokens.len();
+    for (index, token) in tokens.iter().enumerate().skip(start + 1) {
+        // A trailing preposition needs a complement to be an adjunct; in
+        // `the night before has` it is the last word of the name.
+        if index + 1 < tokens.len() && adjunct_preposition(token) && token != "of" {
+            end = index;
+            break;
+        }
+    }
+    (start, end)
+}
+
 fn adjunct_preposition(token: &str) -> bool {
     matches!(
         token,
@@ -1528,6 +1966,110 @@ fn adjunct_preposition(token: &str) -> bool {
             | "as"
             | "of"
     )
+}
+
+fn subject_span(
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<(usize, usize)> {
+    let index = main_verb(tokens, verbs, wordnet)
+        .map(|(index, _)| index)
+        .or_else(|| {
+            tokens
+                .iter()
+                .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+        })?;
+    let (start, end) = canonical_subject_span(&tokens[..index]);
+    (start < end).then_some((start, end))
+}
+
+/// The entity a definite description names: `the film` → `film`, `the film 's
+/// rating` → `film`. A proper-named subject is not a description.
+fn descriptive_subject(
+    sentence: &str,
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<String> {
+    let tokens = crate::reader::tokenize(sentence);
+    let raw = crate::reader::split_words(sentence);
+    let (start, end) = subject_span(&tokens, verbs, wordnet)?;
+    if end > raw.len() {
+        return None;
+    }
+    let named = raw[start..end].iter().enumerate().any(|(offset, word)| {
+        start + offset > 0 && word.chars().next().is_some_and(char::is_uppercase)
+    });
+    if named {
+        return None;
+    }
+    let definite = raw
+        .get(start)
+        .is_some_and(|word| word.eq_ignore_ascii_case("the"))
+        || (start > 0 && raw[start - 1].eq_ignore_ascii_case("the"));
+    if !definite {
+        return None;
+    }
+    let lower = &tokens[start..end];
+    for (offset, token) in lower.iter().enumerate() {
+        if token == "s" && offset > 0 && offset + 1 < lower.len() {
+            return Some(normalize(&lower[..offset].join(" ")));
+        }
+    }
+    Some(normalize(&lower.join(" ")))
+}
+
+/// The document's topic: its unique proper-named subject. A description binds
+/// to it only when no rival name exists.
+fn document_topic(
+    document: &str,
+    scope: &Scope,
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<String> {
+    let mut names = BTreeSet::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let tokens = crate::reader::tokenize(&sentence);
+            let raw = crate::reader::split_words(&sentence);
+            let Some((start, end)) = subject_span(&tokens, verbs, wordnet) else {
+                continue;
+            };
+            if end > raw.len() {
+                continue;
+            }
+            let named = raw[start..end].iter().enumerate().any(|(offset, word)| {
+                start + offset > 0 && word.chars().next().is_some_and(char::is_uppercase)
+            });
+            if !named {
+                continue;
+            }
+            let subject = normalize(&tokens[start..end].join(" "));
+            if !subject.is_empty() && !is_unresolved_pronoun(&subject) {
+                names.insert(subject);
+            }
+        }
+    }
+    (names.len() == 1).then(|| names.into_iter().next().unwrap())
+}
+
+/// How a definite description in one sentence binds to the document's topic.
+#[derive(Debug, Clone, Copy, Default)]
+struct Binding<'a> {
+    description: Option<&'a str>,
+    topic: Option<&'a str>,
+}
+
+impl Binding<'_> {
+    fn bind(self, subject: String) -> String {
+        match (self.description, self.topic) {
+            (Some(description), Some(topic)) if subject == description => topic.to_string(),
+            _ => subject,
+        }
+    }
 }
 
 fn subject_phrase(tokens: &[String]) -> String {
@@ -1602,6 +2144,49 @@ mod tests {
             canonical_subject(&tokens("she 's tall")).join(" "),
             "she s tall"
         );
+    }
+
+    #[test]
+    fn a_description_binds_to_the_documents_unique_name() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "whole document".to_string(),
+        };
+        let bound = "=== page 1 ===\nThe Night Before has a rating of more than 75 % .\nOn Rotten Tomatoes the film has a rating of 72 % .\n";
+        let reply = check(
+            "is this document logical?",
+            Some(bound),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check")
+        .to_string();
+        assert!(reply.contains("quantity_range"), "{reply}");
+
+        // Two names leave no unique topic, so the description does not bind.
+        let rival = "=== page 1 ===\nThe Night Before has a rating of more than 75 % .\nThe Other Film has a rating of 72 % .\n";
+        let reply = check(
+            "is this document logical?",
+            Some(rival),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check")
+        .to_string();
+        assert!(!reply.contains("quantity_range"), "{reply}");
     }
 
     #[test]

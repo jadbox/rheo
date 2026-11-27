@@ -1809,3 +1809,31 @@ claim names `The Night Before`, the evidence says `the film`. The engine
 cannot prove the two referents are one, so it refuses. 0.10 is below the 0.18
 keep bar, so the frame does not ship. The normalization remains as the
 foundation for a discourse-referent step.
+
+### Discourse topic: definite description to unique name
+
+The subject-bound frame was blocked by entity naming: the claim names
+`The Night Before`, the evidence says `the film`. A document-internal law was
+added: a definite description binds to the document's topic, defined as its
+unique proper-named subject. Two names leave no unique topic, so the
+description stays unbound and the comparison refuses. No entity type, genre,
+or document type is consulted; the binding is stated in the conflict.
+
+Measurement:
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **51/200 (0.255)**, 0 false positives, 0 refusals |
+| HTML5 book | 0 conflicts (1,914 claims) |
+| 40-pair gold | exact |
+| 21-case scope | exact |
+
+All 51 positives were audited: 50 are exact numeric contradictions; one
+`as of June 2015` vs `as of March 2014` pair is label-correct but unsound
+because the law does not read dates. That is the known gap, recorded not
+hidden.
+
+Keep-rule: 0.255 > 0.18 with precision intact (0/200 false positives), so the
+frame and the binding ship. The remaining 149 misses are non-numeric or have
+no unique topic; recall is bounded by entity and date resolution, not
+arithmetic.

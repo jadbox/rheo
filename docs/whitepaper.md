@@ -688,18 +688,20 @@ explicit units (physical units and percent) removed every book conflict but
 left **21/200 (0.105)**, below the 0.18 keep bar. The law therefore fails the
 keep rule: without subject binding, numeric comparison is not sound at
 document scale. It is recorded here and not shipped. The engine remains a
-checker of explicit lexical consistency, not a fact adjudicator.
+checker of explicit lexical consistency and same-entity measurements, not a
+general fact adjudicator.
 
-A **subject-bound quantity frame** was measured next: the same value law with
-each number bound to the clause subject and one frame property (`X 's P is N`,
-`X has a P of N`). It is sound at document scale — the HTML5 book stays at
-**0 conflicts**, the 40-pair gold and the 21-case scope set stay exact — but
-external recall falls to **20/200 (0.10) with 0 false positives**, below the
-keep bar. The misses are entity resolution, not arithmetic: the claim names
-the entity (`The Night Before has a rating of more than 75 %`) while the
-evidence says `the film has a rating of 72 %`. Without a discourse referent
-the two measurements are not provably about the same thing, so the engine
-refuses. The frame is recorded and not shipped.
+A **subject-bound quantity frame** ships with a discourse-topic binding. A
+definite description (`the film`) binds to the document's topic — its unique
+proper-named subject — only when no rival name exists; two names leave the
+description unbound and the comparison refuses. The frame binds each number to
+the clause subject and one property (`X 's P is N`, `X has a P of N`), and
+compares only equal entity and property with strict bounds. Measured:
+**51/200 REFUTES (0.255) with 0/200 false positives** on VitaminC; the HTML5
+book stays at **0 conflicts**; the 40-pair gold and the 21-case scope set stay
+exact. Audit: 50/51 are exact; one `as of <date>` pair is label-correct but
+unsound because dates are not read, and is recorded as a known gap. The
+conflict names the bound entity, so the binding is visible in the proof.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general
