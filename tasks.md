@@ -42,26 +42,31 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
       value. **The ≥30 gate fails.** Stage 1 is deferred: the value projection
       is blocked on a contract source, not on the prover.
 
-## Stage 1 — straight-line value projection (deferred)
+## Stage 1 — translator into the existing prover (active)
 
-**0d gate failed.** No coverable shape reaches 30 pairs: string 16/9, literal
-map 7/3, arithmetic 12/5, other 33/15 (methods and paths). A prover here would
-have no external consumer. The unblocking decision is a **contract source**:
-either a declared `// contract:` notation over an authored benchmark (labelled
-as self-authored evidence) or a real corpus that states value postconditions.
-Neither exists yet; the plateau is recorded, not papered over.
+**Rule amendment (recorded).** An abstraction needs a consumer **or** a
+falsifier and a bounded claim. The 0d gate found no ≥30 coverable slice, so the
+claim is bounded: the translator is measured on the 90 local test assertions
+and the 313 toolchain pairs, with no generality claim. See
+`docs/brainstorming/2026-11-27-prover-consumer-and-contract-source.md`.
 
-- [ ] **1a Effect IR.** Straight-line `i32`/`bool` bodies emit ordered effects
-      (assign, guard, call, return) with spans; a body that cannot be delimited
-      refuses.
-- [ ] **1b Projection law.** `pre ∧ body ⊢ post` by substitution and exact
-      arithmetic; calls are opaque unless a contract is declared; loops,
-      aliasing, floats, traits, and macros refuse by name.
-- [ ] **1c Certificate.** Each step cites an effect span and a rule id; `check`
-      verifies without re-scanning the body.
-- [ ] **1d Gate.** 40 mutants, **0 false accepts**; 20 real functions from
-      `rheo-math`/`plugin-calc`; exactness and refusals reported; HTML5 book 0;
-      prose gold exact.
+**The prover already exists.** Datalog's closure derives with a proof DAG;
+`check` verifies it. The missing layer is the **translator** and the
+**semantic rules**, not a second engine.
+
+- [ ] **1a Translator.** Straight-line and `match` arms over `i32`/`bool`/
+      string literals produce `assign`, `guard`, `return`, `call` facts with
+      spans. A body that cannot be delimited refuses.
+- [ ] **1b Projection.** The contract is a query; the closure derives or
+      refuses. No rule → a named refusal.
+- [ ] **1c Contract source.** Test asserts first
+      (`assert_eq!(f(literals), literal)`); `# Safety`/`# Panics` already;
+      Rust contract attributes when present. No authored notation.
+- [ ] **1d Oracle.** An OxiZ harness on the same obligations reports agreement,
+      disagreement, and oracle refusals. It is a measurement, never a
+      dependency of the engine or the answer path.
+- [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
+      coverage/refusal; book 0; prose gold exact.
 
 ## Stage 2 — effects compose
 
