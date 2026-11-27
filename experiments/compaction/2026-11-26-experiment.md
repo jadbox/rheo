@@ -4074,3 +4074,18 @@ does the engine execute a process?   -> no (whitepaper)
 does undo require a clean repository? -> no (plan-undo)
 can a borrowed binding move?          -> no (testing)
 ```
+
+### Dogfooding `AGENTS.md`: three reader defects
+
+```
+is unification syntactic?  -> unknown: no supported passage   (wrong)
+is the table the query path? -> note: `the table the is query path` (bad split)
+```
+
+- the cited sentence spans a line break before `not`, so the `, not ` cue did not
+  match: `main_clause` now normalizes whitespace before scanning;
+- a definitional contrast is an appendage: the main clause ends at `, not `;
+- a subject split cannot end in a function word: `the table the` is not a
+  boundary, so the note is `the table is the query path`.
+
+After: unification `yes`, table `yes`, provenance `contrast`.

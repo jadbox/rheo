@@ -165,7 +165,7 @@ impl Support {
         if base.status != SupportStatus::Supported {
             return base;
         }
-        if let Some((kind, marker)) = marker(main_clause(sentence), profile) {
+        if let Some((kind, marker)) = marker(&main_clause(sentence), profile) {
             if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return base;
             }
@@ -182,7 +182,7 @@ impl Support {
         if base.status != SupportStatus::Supported {
             return base;
         }
-        if let Some((kind, marker)) = marker(main_clause(sentence), profile) {
+        if let Some((kind, marker)) = marker(&main_clause(sentence), profile) {
             if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return base;
             }
@@ -195,7 +195,7 @@ impl Support {
     }
 
     pub fn check_text(sentence: &str, profile: &SupportProfile) -> Self {
-        if let Some((kind, marker)) = marker(main_clause(sentence), profile) {
+        if let Some((kind, marker)) = marker(&main_clause(sentence), profile) {
             if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return Self::provenance();
             }
@@ -228,10 +228,13 @@ fn definitional(sentence: &str) -> bool {
 /// The main clause: the text before a clause boundary (`: ` or `; `). A hedge
 /// in a subordinate clause does not change the main claim; a hedge or negation
 /// before the boundary still disqualifies.
-fn main_clause(sentence: &str) -> &str {
-    let mut end = sentence.len();
-    for cue in [": ", "; "] {
-        if let Some(at) = sentence.find(cue) {
+fn main_clause(sentence: &str) -> String {
+    // A line break is whitespace: a cue split across lines still matches.
+    let text: String = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut end = text.len();
+    // `X is Y, not Z`: the contrast is an appendage, not the main clause.
+    for cue in [": ", "; ", ", not "] {
+        if let Some(at) = text.find(cue) {
             end = end.min(at);
         }
     }
@@ -239,9 +242,9 @@ fn main_clause(sentence: &str) -> &str {
     // B` asserts A. Take the leading clause when both sides can stand alone.
     let mut split: Option<usize> = None;
     for cue in [", and ", " and ", ", but ", " but "] {
-        if let Some(at) = sentence[..end].find(cue) {
-            let left = sentence[..at].trim();
-            let right = sentence[at + cue.len()..].trim();
+        if let Some(at) = text[..end].find(cue) {
+            let left = text[..at].trim();
+            let right = text[at + cue.len()..].trim();
             if left.split_whitespace().count() >= 3 && right.split_whitespace().count() >= 3 {
                 split = Some(split.map_or(at, |current| current.min(at)));
             }
@@ -250,7 +253,7 @@ fn main_clause(sentence: &str) -> &str {
     if let Some(at) = split {
         end = at;
     }
-    &sentence[..end]
+    text[..end].to_string()
 }
 
 fn marker(sentence: &str, profile: &SupportProfile) -> Option<(&'static str, String)> {
@@ -417,6 +420,21 @@ mod tests {
             )
             .status,
             SupportStatus::Unknown
+        );
+    }
+
+    #[test]
+    fn a_definitional_contrast_does_not_negate_the_claim() {
+        assert_eq!(
+            Support::check_mention(
+                // The cue is split across a line, so the clause fold must
+                // normalize whitespace before it looks for `, not `.
+                "Unification is syntactic. PGA meet/join is for constraints,\n   not for rule matching.",
+                "unification",
+                &SupportProfile::english()
+            )
+            .status,
+            SupportStatus::Supported
         );
     }
 

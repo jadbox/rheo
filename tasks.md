@@ -225,6 +225,15 @@ and the 313 toolchain pairs, with no generality claim. See
       sides at least three words) and a refused passage clears its claim note.
       Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
       Go comparison 4/4, Bohm gold pass.
+- [x] **Contrast, line break, and split boundary (kept):** dogfooding
+      `AGENTS.md` found three more reader defects. `Unification is syntactic. …
+      constraints,\n not for rule matching` was refused because the newline
+      before `not` defeated the `, not ` cue; `main_clause` now normalizes
+      whitespace before scanning. A definitional contrast is an appendage, so
+      the main clause ends at `, not `. A copula subject split cannot end in a
+      function word (`is the table the query path?` used to note
+      `the table the is query path`). Re-ask: unification `yes`, table `yes`
+      with the right split, provenance `contrast`.
 - [x] **Coordinated verb and lexical negation (kept, semantic):** a verb in a
       coordinated phrase shares the leading clause's subject (`The engine is
       CPU-only and executes no process`), and `<verb> no <object>` is a denial.

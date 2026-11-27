@@ -1594,8 +1594,20 @@ fn copula_terms(lower: &str) -> Option<Vec<String>> {
 fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
     let words = copula_terms(lower)?;
     let document = document?;
-    let splits: Vec<(String, String)> = (1..words.len())
-        .rev()
+    // A noun phrase cannot end in a function word: `the table the` is not a
+    // subject boundary. Longest subject first, but only at a content word.
+    let all: Vec<usize> = (1..words.len()).rev().collect();
+    let content: Vec<usize> = all
+        .iter()
+        .copied()
+        .filter(|at| {
+            let last = &words[*at - 1];
+            !stopword(last) && !crate::closure::is_function_word(last)
+        })
+        .collect();
+    let indices = if content.is_empty() { all } else { content };
+    let splits: Vec<(String, String)> = indices
+        .into_iter()
         .map(|at| (words[..at].join(" "), words[at..].join(" ")))
         .collect();
     let mut contrast: Option<(usize, String, String, String)> = None;
@@ -4653,6 +4665,22 @@ mod tests {
         let rendered = reply.to_string();
         assert!(rendered.contains("no: the document denies"), "{rendered}");
         assert!(rendered.contains("does not involve"), "{rendered}");
+    }
+
+    #[test]
+    fn a_copula_subject_does_not_end_in_a_function_word() {
+        let document = "**The table is the query path.**";
+        let reply = copula_contrast(
+            "is the table the query path?",
+            "is the table the query path?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(
+            rendered.contains("the table is the query path"),
+            "{rendered}"
+        );
     }
 
     #[test]
