@@ -178,7 +178,7 @@ and the 313 toolchain pairs, with no generality claim. See
       **early return** (`if <cond> { return <A>; } <B>`), a **guard chain**, simple **`let` bindings**, or a **match** over literal patterns explains as ``<name>` returns `<A>` when `<cond>`;
       otherwise `<B>`.`` with balanced-brace scans; a guard, a block arm, a
       nested block, or trailing steps refuses. Measured on the workspace's own
-      functions (held-out for the projection): **775 exact, 0 wrong**, 4,115
+      functions (held-out for the projection): **784 exact, 0 wrong**, 4,108
       refused by shape. Examples: `gcd`, `detect_sense`, `attach_hint`,
       `float`, and the literal `match` functions.
 - [x] **Causal-report frame (kept):** `if X finds no Y, it reports E` /

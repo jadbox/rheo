@@ -3788,3 +3788,13 @@ interleaved `let` refuses. The prose verb is `then`; no effect is invented.
 Held-out workspace corpus: 322 -> **775 exact, 0 wrong**, 4,115 refused. This is
 the largest single gain in the code→prose seed and it is still a syntactic
 projection, not semantic understanding.
+
+### Code → prose: multi-statement loop bodies
+
+A loop body with several non-control statements now explains each verbatim:
+"for each `x` in `xs`; then `sum += x`; then `count += 1`; returns `sum + count`".
+An inner control block or `let` refuses.
+
+Held-out workspace corpus: 775 -> **784 exact, 0 wrong**, 4,108 refused. The
+gain is 9: the syntactic seed is at its boundary; most remaining bodies carry
+control flow or bindings inside the loop.

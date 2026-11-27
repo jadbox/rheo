@@ -923,11 +923,12 @@ arms, simple **`let` bindings** followed by any of those or a tail expression,
 or a **statement sequence** (`a(); b(); tail`, each statement quoted
 verbatim), or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; }
 <acc>`), including one **guarded** accumulating statement
-(`if <c> { <acc> += <e>; }`), and states it in words:
+(`if <c> { <acc> += <e>; }`) or a **multi-statement** body (each statement
+quoted verbatim), and states it in words:
 ``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
 pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
 block arm, a nested block, or trailing steps refuses. On the workspace's own
-functions (which did not author the projection): **775 exact, 0 wrong**, 4,115
+functions (which did not author the projection): **784 exact, 0 wrong**, 4,108
 other bodies refused by shape. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
 

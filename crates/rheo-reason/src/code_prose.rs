@@ -178,13 +178,47 @@ fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String
             "`{name}` {prefix}; for each `{pattern}` in `{iter}`, when `{condition}`, {verb} `{value}` to `{target}`; returns `{tail}`."
         ));
     }
+    // A multi-statement body: each statement is quoted verbatim; a control
+    // block or an inner binding refuses.
+    let segments: Vec<&str> = split_top(body, ';')
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if segments.len() > 1 {
+        for statement in &segments {
+            if statement.contains(['{', '}'])
+                || ["if ", "for ", "while ", "match ", "let "]
+                    .iter()
+                    .any(|cue| statement.starts_with(cue))
+            {
+                return Err("a control or binding statement is not the loop sequence".to_string());
+            }
+        }
+        let lead = if prefix.is_empty() {
+            format!("`{name}`")
+        } else {
+            format!("`{name}` {prefix};")
+        };
+        let mut clauses = vec![lead, format!("for each `{pattern}` in `{iter}`")];
+        for statement in &segments {
+            clauses.push(format!("then `{statement}`"));
+        }
+        clauses.push(format!("returns `{tail}`"));
+        return Ok(format!("{}.", clauses.join("; ")));
+    }
     let statement = body.trim_end_matches(';').trim();
     if statement.contains(';') || statement.contains(['{', '}']) {
         return Err("a multi-statement loop body is not the shape".to_string());
     }
     let (verb, target, value) = loop_statement(statement)?;
+    let lead = if prefix.is_empty() {
+        format!("`{name}`")
+    } else {
+        format!("`{name}` {prefix};")
+    };
     Ok(format!(
-        "`{name}` {prefix}; for each `{pattern}` in `{iter}`, {verb} `{value}` to `{target}`; returns `{tail}`."
+        "{lead} for each `{pattern}` in `{iter}`, {verb} `{value}` to `{target}`; returns `{tail}`."
     ))
 }
 
@@ -498,6 +532,18 @@ mod tests {
             text.contains("returns `-1` when `x < 0`; otherwise `1`"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_multi_statement_loop_explains() {
+        let text = explain_function(
+            "fn stats(xs: &[i64]) -> i64 { let mut sum = 0; let mut count = 0; for x in xs { sum += x; count += 1; } sum + count }",
+        )
+        .expect("multi loop");
+        assert!(text.contains("for each `x` in `xs`"), "{text}");
+        assert!(text.contains("then `sum += x`"), "{text}");
+        assert!(text.contains("then `count += 1`"), "{text}");
+        assert!(text.contains("returns `sum + count`"), "{text}");
     }
 
     #[test]
