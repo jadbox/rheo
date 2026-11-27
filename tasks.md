@@ -174,6 +174,13 @@ and the 313 toolchain pairs, with no generality claim. See
       lists, a Rust function, or text; a web server is a multi-file artifact.
       No template was added: that would fit this one prompt, not a law. The
       service verifies the refusal end to end.
+- [x] **Code → prose projection (seed, kept):** a single `if <cond> { <then> }
+      else { <else> }` body explains as ``<name>` returns `<then>` when
+      `<cond>`; otherwise `<else>`.`` with a balanced-brace scan; every other
+      shape refuses. Measured on the workspace's own functions (held-out for
+      the projection): **15 exact, 0 wrong**, 4,854 refused by shape. Examples:
+      `gcd`, `detect_sense`, `attach_hint`, `float`. The shape is narrow; the
+      next extension is early-return/`match` bodies.
 - [x] **Causal-report frame (kept):** `if X finds no Y, it reports E` /
       `if X wasn't found, it reports E` projects a negative-existence guard, a
       report action, and a pronominal agent (`it` → X). Synth emits a

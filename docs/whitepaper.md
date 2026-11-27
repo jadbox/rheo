@@ -915,6 +915,14 @@ quoted-source mutation honors backslash escapes, so a data function's string
 literal travels as part of the quoted source. A request outside the mechanism
 law refuses; a duplicate top-level name refuses.
 
+**Code → prose (seed).** `code_prose::explain_function` reads a body that is a
+single `if <cond> { <then> } else { <else> }` and states it in words:
+``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition
+and both outcomes are read verbatim by a balanced-brace scan; every other body
+refuses. On the workspace's own functions (which did not author the
+projection): **15 exact, 0 wrong**, 4,854 other bodies refused by shape. The
+seed is narrow by design; a wrong explanation would be worse than a refusal.
+
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the
 declared effects: a state guard renders `the tests skip when the resources are
 absent`, a numeric guard `the pump stops when the pressure is above the limit`,

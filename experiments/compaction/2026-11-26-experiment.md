@@ -3709,3 +3709,24 @@ not claims:
 The first projection failed because `project_code_source` stopped at the first
 inner `}`; the balanced scan fixed it. The first error parse took the article
 `an`; articles are skipped to the content head.
+
+### Code → prose on the workspace's own functions
+
+The first control-flow projection over real bodies:
+
+```
+`<name>` returns `<then>` when `<cond>`; otherwise `<else>`.
+```
+
+The body must be one `if`/`else`; the condition and outcomes are read verbatim
+with a balanced-brace scan. The corpus is the workspace's `crates/*/src`
+functions, which did not author the projection.
+
+```
+code-prose: exact=15 refused=4854 wrong=0
+```
+
+Examples: `gcd` (`a.max(1)` when `b == 0`, else `gcd(b, a % b)`),
+`detect_sense` (Minimize on the cue list, else Maximize), `attach_hint`,
+`float`. The 4,854 refusals are the shape boundary (loops, multiple
+statements, nested blocks), named by refusal, not guessed. 0 wrong.

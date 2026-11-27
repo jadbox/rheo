@@ -1,0 +1,99 @@
+//! Held-out code → prose transfer: the workspace's own function bodies.
+//!
+//! The projection was authored on a single example; these bodies did not
+//! author it. A wrong explanation (a part that is not in the function) is a
+//! failure. Run: `cargo test -p rheo-reason --test code_prose_transfer -- --nocapture`
+
+use rheo_reason::code_prose::explain_function;
+use std::path::{Path, PathBuf};
+
+fn files() -> Vec<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut out = Vec::new();
+    collect(&root.join("crates"), &mut out);
+    out.sort();
+    out
+}
+
+fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn matching(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn workspace_functions_explain_without_a_wrong() {
+    let (mut exact, mut refused, mut wrong) = (0usize, 0usize, 0usize);
+    let mut examples = Vec::new();
+    for file in files() {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let mut from = 0usize;
+        while let Some(at) = text[from..].find("fn ") {
+            let at = from + at;
+            from = at + 3;
+            let Some(brace) = text[at..].find('{') else {
+                continue;
+            };
+            let open = at + brace;
+            let Some(close) = matching(&text, open) else {
+                continue;
+            };
+            let slice = &text[at..=close];
+            match explain_function(slice) {
+                Ok(explanation) => {
+                    let parts: Vec<&str> = explanation.split('`').collect();
+                    let faithful = parts.len() >= 8
+                        && [1usize, 3, 5, 7]
+                            .iter()
+                            .all(|&index| flat(slice).contains(&flat(parts[index])));
+                    if faithful {
+                        exact += 1;
+                        if examples.len() < 4 {
+                            examples.push(explanation);
+                        }
+                    } else {
+                        wrong += 1;
+                        println!("wrong\t{}\t{explanation}", file.display());
+                    }
+                }
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    for example in &examples {
+        println!("example: {example}");
+    }
+    println!("code-prose: exact={exact} refused={refused} wrong={wrong}");
+    assert_eq!(wrong, 0, "an explanation invented a part");
+}
