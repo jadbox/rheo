@@ -1215,6 +1215,11 @@ fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
         "this book",
         "the book",
         "this text",
+        "the text",
+        "this file",
+        "the file",
+        "this function",
+        "the function",
     ]
     .iter()
     .any(|phrase| text.contains(phrase))
@@ -1223,28 +1228,25 @@ fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
     if text.contains("illogical") && document_level {
         return Some(ConsistencyKind::Illogical);
     }
+    // `does this file have contradictions?` is the same question as
+    // `does this document contain a contradiction?`.
+    if document_level && text.contains("contradiction") {
+        return Some(ConsistencyKind::List);
+    }
     if text.contains("logical inconsistencies")
         || text.contains("logical contradictions")
         || text.contains("inconsistencies in this")
         || text.contains("contradictions in this")
         || text.contains("what is inconsistent")
-        || text.contains("does this document contain a contradiction")
-        || text.contains("does this document contradict itself")
-        || text.contains("does the document contradict itself")
-        || text.contains("does this text contradict itself")
         || text.contains("are there any contradictions")
         || text.contains("are there contradictions")
     {
         return Some(ConsistencyKind::List);
     }
-    if text.starts_with("is this document logical")
-        || text.starts_with("is this doc logical")
-        || text.starts_with("is the document logical")
-        || text.starts_with("is this book logical")
-        || text.starts_with("is this logical")
-        || text.starts_with("is the document consistent")
-        || text.starts_with("is this document consistent")
-    {
+    let states_logic = text
+        .split(|ch: char| !ch.is_alphabetic())
+        .any(|word| matches!(word, "logical" | "consistent"));
+    if (text.starts_with("is this ") || text.starts_with("is the ")) && states_logic {
         return Some(ConsistencyKind::Logical);
     }
     None
@@ -1265,17 +1267,25 @@ fn consistency(
 }
 
 fn refers_to_the_document(lower: &str) -> bool {
-    ["this book", "this document", "the book", "the document"]
-        .iter()
-        .any(|phrase| {
-            lower
-                .match_indices(phrase)
-                .any(|(at, _)| !lower[..at].ends_with("in "))
-        })
-        || lower
-            .trim_end_matches(['?', '.', '!'])
-            .trim_end()
-            .ends_with(" this")
+    [
+        "this book",
+        "this document",
+        "the book",
+        "the document",
+        "this file",
+        "the file",
+        "this function",
+        "the function",
+    ]
+    .iter()
+    .any(|phrase| {
+        lower
+            .match_indices(phrase)
+            .any(|(at, _)| !lower[..at].ends_with("in "))
+    }) || lower
+        .trim_end_matches(['?', '.', '!'])
+        .trim_end()
+        .ends_with(" this")
 }
 
 /// Exact token containment in a display or alias. A suggestion is not a merge:
@@ -4715,6 +4725,22 @@ mod tests {
         assert!(
             rendered.contains("the table is the query path"),
             "{rendered}"
+        );
+    }
+
+    #[test]
+    fn a_file_contradiction_and_illogical_question_is_recognized() {
+        assert_eq!(
+            consistency_question("does this file have contradictions?"),
+            Some(ConsistencyKind::List)
+        );
+        assert_eq!(
+            consistency_question("is this file illogical?"),
+            Some(ConsistencyKind::Illogical)
+        );
+        assert_eq!(
+            consistency_question("is this function consistent?"),
+            Some(ConsistencyKind::Logical)
         );
     }
 

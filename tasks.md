@@ -225,6 +225,16 @@ and the 313 toolchain pairs, with no generality claim. See
       sides at least three words) and a refused passage clears its claim note.
       Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
       Go comparison 4/4, Bohm gold pass.
+- [x] **File/function consistency prompts (kept):** `does this file have
+      contradictions?`, `is this file illogical?`, and `is this function
+      consistent?` now route to the consistency fold; the document-level test
+      covers file/function and any `contradiction` wording. Verified on the
+      whitepaper (1,633 claims, no explicit contradiction).
+- [ ] **Logical improvement request (gap):** `can this file be improved
+      logically and how?` is not a consistency question and not a compaction
+      prompt; it currently refuses twice (`unknown` from the self-reference
+      guard, then a discovery refusal). It needs one named intent — improvement
+      by a declared rule — or a clean single refusal.
 - [x] **Consistency phrasing (kept):** dogfooding found
       `does the document contradict itself?` unrecognized while
       `does this document contain a contradiction?` worked. Added the
