@@ -701,9 +701,12 @@ carries the date its sentence states (`as of March 23, 2014`, or a bare year);
 two measurements compare only when those dates overlap, so an earlier and a
 later `as of` are a state change, not a contradiction. Grouped thousands are
 one number (`1,735,880`), and a pre-verb auxiliary (`the album has sold`) is
-not part of the subject. An attribution frame is stripped (`According to X,
-Y has …` → `Y`), and a sentence with two years states a range, not an event
-date. Measured: **57/200 REFUTES (0.285) with 0/200 false positives** on
+not part of the subject. A fronted prepositional phrase ends at the last comma
+before the verb, so `According to X, Y has`, `In London, the film has`, and
+`As of March 23, 2014, the album has` all take the subject after the phrase.
+The topic pass keeps the base span, so a name inside an adjunct does not become
+a rival topic. A sentence with two years states a range, not an event date.
+Measured: **57/200 REFUTES (0.285) with 0/200 false positives** on
 VitaminC; the HTML5 book stays at **0 conflicts**; the 40-pair
 gold and the 21-case scope set stay exact. All 56 positives are audited exact;
 the previously audited `as of` pair is now refused because its dates do not
@@ -712,13 +715,13 @@ proof.
 
 The 143 REFUTES it does not find are classified from the measurement view:
 **26 non-numeric** (an alias or world fact, `Sky Sports Mexico` vs `Sky
-Mexico`), **72 numeric with no unique topic**, **43 numeric with a topic but
-no shared entity and property** (`ranked 13`, `14,000 employees`), and **2
-with a shared key that is correctly refused because the dates do not
-overlap**. Of the 143, 24 have more than one sentence on one side. The largest
-gap is still entity coverage, not arithmetic. A general comma rule was tried
-and rejected: it shuffled three pairs without moving the no-topic class and
-mis-split lists; only the attribution frame is kept.
+Mexico`), **71 numeric with no unique topic**, **43 numeric with a topic but
+no shared entity and property** (`ranked 13`, `14,000 employees`), and **3
+with a shared key that is correctly refused** (dates or same-sentence
+ambiguity). Of the 143, 24 have more than one sentence on one side. The
+largest gap is still entity coverage, not arithmetic. The structural comma
+rule is kept because it is exact on the gold, the book, and the pairs; it
+moves one no-topic pair into a shared-key refusal and does not raise recall.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general

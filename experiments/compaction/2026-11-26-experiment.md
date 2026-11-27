@@ -1909,3 +1909,24 @@ Miss classes: 26 non-numeric, 72 no-topic, 43 no-shared-key, 2 date-refused
 (24 multi-sentence, overlapping). The no-topic class dropped 73 -> 72 exactly
 where the attribution frame applies (`Westlife`), and nowhere else. The general
 rule is recorded as a measured negative.
+
+### Structural fronted PP: kept after separating topic detection
+
+The earlier general comma rule was rejected because it raised the no-topic
+class. The cause was not the measurement subject but the shared span: the same
+wide span also fed `document_topic`, so a name inside the adjunct became a
+rival topic. Separating the two — the measurement subject uses the structural
+span, the topic pass keeps the base span — changes the result:
+
+| set | outcome |
+| --- | --- |
+| VitaminC | 57/200 (0.285), 0 false positives |
+| no-topic misses | **72 -> 71** |
+| HTML5 book | 0 conflicts (1,906 claims) |
+| gold / scope | exact |
+
+The rule is exact on every set and costs nothing in precision, so it is kept.
+It does not raise recall: one no-topic pair becomes a shared-key refusal
+(three now, dates or same-sentence ambiguity). Stating it plainly: this is a
+correctness fix, not a capability gain. The earlier rejection is superseded by
+this measurement, not hidden.

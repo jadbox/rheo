@@ -2175,7 +2175,6 @@ fn adjunct_preposition(token: &str) -> bool {
 }
 
 fn subject_span(
-    sentence: &str,
     tokens: &[String],
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
@@ -2187,7 +2186,7 @@ fn subject_span(
                 .iter()
                 .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
         })?;
-    let (start, end) = subject_bounds(sentence, tokens, index);
+    let (start, end) = base_subject_bounds(tokens, index);
     (start < end).then_some((start, end))
 }
 
@@ -2200,7 +2199,7 @@ fn descriptive_subject(
 ) -> Option<String> {
     let tokens = crate::reader::tokenize(sentence);
     let raw = crate::reader::split_words(sentence);
-    let (start, end) = subject_span(sentence, &tokens, verbs, wordnet)?;
+    let (start, end) = subject_span(&tokens, verbs, wordnet)?;
     if end > raw.len() {
         return None;
     }
@@ -2242,7 +2241,7 @@ fn document_topic(
         for sentence in crate::reader::sentences(&page.text) {
             let tokens = crate::reader::tokenize(&sentence);
             let raw = crate::reader::split_words(&sentence);
-            let Some((start, end)) = subject_span(&sentence, &tokens, verbs, wordnet) else {
+            let Some((start, end)) = subject_span(&tokens, verbs, wordnet) else {
                 continue;
             };
             if end > raw.len() {
@@ -2310,27 +2309,35 @@ fn strip_subject(tokens: &[String], mut start: usize, end: &mut usize) -> String
 
 /// The subject runs from the last comma before the verb when the clause opens
 /// with an adjunct (`According to X, Y has …`); otherwise the base span holds.
-fn subject_bounds(sentence: &str, tokens: &[String], verb_index: usize) -> (usize, usize) {
-    let (mut start, mut end) = canonical_subject_span(&tokens[..verb_index]);
-    if let Some(comma) = comma_start(sentence, tokens, verb_index) {
-        start = comma;
-        end = verb_index;
-    }
+fn base_subject_bounds(tokens: &[String], verb_index: usize) -> (usize, usize) {
+    let (start, mut end) = canonical_subject_span(&tokens[..verb_index]);
     while end > start && crate::closure::is_auxiliary(&tokens[end - 1]) {
         end -= 1;
     }
     (start, end)
 }
 
+fn subject_bounds(sentence: &str, tokens: &[String], verb_index: usize) -> (usize, usize) {
+    let (mut start, mut end) = base_subject_bounds(tokens, verb_index);
+    if let Some(comma) = comma_start(sentence, tokens, verb_index) {
+        start = comma;
+        end = verb_index;
+        while end > start && crate::closure::is_auxiliary(&tokens[end - 1]) {
+            end -= 1;
+        }
+    }
+    (start, end)
+}
+
 fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<usize> {
-    // Only an attribution frame is stripped: `According to X, Y has …`. A
-    // general comma rule mis-splits lists and moved pairs without reducing the
-    // no-topic class, so it is not kept.
-    if !(tokens.first().is_some_and(|token| token == "according")
-        && tokens.get(1).is_some_and(|token| token == "to"))
+    if !tokens
+        .first()
+        .is_some_and(|token| adjunct_preposition(token))
     {
         return None;
     }
+    // The fronted PP ends at the last comma before the verb: earlier commas
+    // belong to a date (`March 23, 2014`), a list, or an internal phrase.
     let mut words = 0usize;
     let mut positions = Vec::new();
     for segment in sentence.split_word_bounds() {
@@ -2340,22 +2347,9 @@ fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<u
             words += 1;
         }
     }
-    // The first comma that is not a numeric separator ends the fronted
-    // adjunct. `March 23, 2014, the album` has an internal date comma; a list
-    // of numbers has many, but the adjunct ends at the first real break.
-    for position in positions {
-        if position == 0 || position >= verb_index {
-            continue;
-        }
-        let before = tokens.get(position - 1);
-        let after = tokens.get(position);
-        let numeric = before.is_some_and(|token| token.chars().all(|ch| ch.is_ascii_digit()))
-            && after.is_some_and(|token| token.chars().all(|ch| ch.is_ascii_digit()));
-        if !numeric {
-            return Some(position);
-        }
-    }
-    None
+    positions
+        .into_iter()
+        .rfind(|position| *position > 0 && *position < verb_index)
 }
 
 fn object_head(tokens: &[String]) -> String {
@@ -2452,6 +2446,30 @@ mod tests {
         let tokens = crate::reader::tokenize(sentence);
         let has = tokens.iter().position(|token| token == "has").unwrap();
         assert_eq!(subject_phrase(sentence, &tokens, has), "westlife");
+    }
+
+    #[test]
+    fn a_fronted_pp_ends_at_the_comma_before_the_subject() {
+        let subject = |sentence: &str, verb: &str| {
+            let tokens = crate::reader::tokenize(sentence);
+            let index = tokens.iter().position(|token| token == verb).unwrap();
+            subject_phrase(sentence, &tokens, index)
+        };
+        assert_eq!(
+            subject("In London , the film has a rating .", "has"),
+            "film"
+        );
+        assert_eq!(
+            subject("As of March 23 , 2014 , the album has sold .", "has"),
+            "album"
+        );
+        assert_eq!(
+            subject(
+                "In London , Paris , and Rome , the film has a rating .",
+                "has"
+            ),
+            "film"
+        );
     }
 
     #[test]
