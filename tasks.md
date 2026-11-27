@@ -250,6 +250,13 @@ and the 313 toolchain pairs, with no generality claim. See
       `add a function named sign that returns 1 when x > 0, otherwise -1`
       synthesizes with correct test inputs. A guard chain refuses; the
       generated test was caught asserting the wrong branch before the fix.
+- [ ] **Typed callee contracts (proposed, decision 0142):** the production
+      round trip is exact=0 because 260 explanations bind calls the spec cannot
+      type. The next capability is a bounded `Ty` + `FnSig` model extracted from
+      declared source signatures, a callee table, and a `binds X to E and
+      returns F` shape; an unknown callee refuses. Falsifier: exact must rise
+      above 0 on the 260 with `wrong=0`, or the boundary is recorded and the
+      shape list stops growing.
 - [ ] **Geometric constraints (boundary, decision 0141):** a Neon audit, with
       the algebra checked locally, rejects a "Clifford geometry of logics" at
       four steps (no canonical metric; group actions are invertible while
