@@ -471,6 +471,47 @@ fn quantity_conflicts(measurements: &[BoundMeasurement]) -> Vec<NumericConflict>
     out
 }
 
+/// The proper name a subject contains: the last capitalized run, accepted
+/// when it is a multiword name or follows a common-noun description
+/// (`the film Paranoia` -> `paranoia`, `the YouTube channel ChuChu TV` ->
+/// `chuchu tv`). A type-free rule: it reads case, not subject matter.
+fn entity_name(sentence: &str, start: usize, end: usize) -> Option<String> {
+    let raw = crate::reader::split_words(sentence);
+    if end > raw.len() || start >= end {
+        return None;
+    }
+    let words = &raw[start..end];
+    let capitalized = |index: usize| {
+        words[index]
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_uppercase())
+    };
+    let mut best: Option<(usize, usize)> = None;
+    let mut index = 0;
+    while index < words.len() {
+        if !capitalized(index) {
+            index += 1;
+            continue;
+        }
+        let mut run_end = index;
+        while run_end < words.len() && capitalized(run_end) {
+            run_end += 1;
+        }
+        let length = run_end - index;
+        let after_description = index > 0 && !capitalized(index - 1);
+        let determiner = words[..index]
+            .iter()
+            .any(|word| crate::closure::is_determiner(&word.to_lowercase()));
+        if length >= 2 || (after_description && determiner) {
+            best = Some((index, run_end));
+        }
+        index = run_end;
+    }
+    let (index, run_end) = best?;
+    Some(normalize(&words[index..run_end].join(" ")))
+}
+
 /// The subject a measurement belongs to. A finite auxiliary (`has sold`,
 /// `has been certified`) is the clause's verb; a later participle
 /// (`combined sales`) is not. Without an auxiliary, the main verb decides.
@@ -491,9 +532,19 @@ fn clause_subject(
         (None, Some(main)) => main,
         (None, None) => return None,
     };
-    let subject = binding.bind(core_subject(&normalize(&subject_phrase(
-        sentence, words, index,
-    ))));
+    let (start, mut end) = subject_bounds(sentence, words, index);
+    // A pronoun is the subject before any stopword stripping; it binds to the
+    // document's topic when there is one.
+    if let Some(pronoun) = words.get(start).filter(|word| is_unresolved_pronoun(word)) {
+        let subject = binding
+            .topic
+            .map(str::to_string)
+            .unwrap_or_else(|| (*pronoun).clone());
+        return (!is_unresolved_pronoun(&subject)).then_some(subject);
+    }
+    let phrase = strip_subject(words, start, &mut end);
+    let subject = entity_name(sentence, start, end).unwrap_or(phrase);
+    let subject = binding.bind(core_subject(&normalize(&subject)));
     (!subject.is_empty() && !is_unresolved_pronoun(&subject)).then_some(subject)
 }
 
@@ -2234,6 +2285,7 @@ fn document_topic(
     wordnet: &WordNet,
 ) -> Option<String> {
     let mut names = BTreeSet::new();
+    let mut descriptions = BTreeSet::new();
     for page in crate::reader::pages(document) {
         if page.number < scope.start || page.number > scope.end {
             continue;
@@ -2250,16 +2302,22 @@ fn document_topic(
             let named = raw[start..end].iter().enumerate().any(|(offset, word)| {
                 start + offset > 0 && word.chars().next().is_some_and(char::is_uppercase)
             });
-            if !named {
+            let subject = normalize(&tokens[start..end].join(" "));
+            if subject.is_empty() || is_unresolved_pronoun(&subject) {
                 continue;
             }
-            let subject = normalize(&tokens[start..end].join(" "));
-            if !subject.is_empty() && !is_unresolved_pronoun(&subject) {
+            if named {
                 names.insert(subject);
+            } else if descriptive_subject(&sentence, verbs, wordnet).is_some() {
+                descriptions.insert(subject);
             }
         }
     }
-    (names.len() == 1).then(|| names.into_iter().next().unwrap())
+    match (names.len(), descriptions.len()) {
+        (1, _) => names.into_iter().next(),
+        (0, 1) => descriptions.into_iter().next(),
+        _ => None,
+    }
 }
 
 /// How a definite description in one sentence binds to the document's topic.
@@ -2330,9 +2388,15 @@ fn subject_bounds(sentence: &str, tokens: &[String], verb_index: usize) -> (usiz
 }
 
 fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<usize> {
-    if !tokens
-        .first()
-        .is_some_and(|token| adjunct_preposition(token))
+    let attribution = tokens.first().is_some_and(|token| token == "according")
+        && tokens.get(1).is_some_and(|token| token == "to");
+    let basis = tokens.first().is_some_and(|token| token == "based")
+        && tokens.get(1).is_some_and(|token| token == "on");
+    if !attribution
+        && !basis
+        && !tokens
+            .first()
+            .is_some_and(|token| adjunct_preposition(token))
     {
         return None;
     }
@@ -2476,6 +2540,35 @@ mod tests {
     fn a_year_range_is_not_an_event_date() {
         assert_eq!(extract_year("in 2014 the film was released"), Some(2014));
         assert_eq!(extract_year("between 1998 and 2014 the band toured"), None);
+    }
+
+    #[test]
+    fn a_pronoun_binds_to_the_documents_unique_description() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "whole document".to_string(),
+        };
+        let text = "=== page 1 ===\nOn Metacritic the film has a score of 59 out of 100 .\nBased on 12 critics , it had a score of 60/100 .\n";
+        let reply = check(
+            "is this document logical?",
+            Some(text),
+            &scope,
+            &wordnet,
+            None,
+            ConsistencyKind::Logical,
+        )
+        .expect("check")
+        .to_string();
+        assert!(reply.contains("quantity_range"), "{reply}");
     }
 
     #[test]

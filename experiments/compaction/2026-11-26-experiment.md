@@ -1930,3 +1930,33 @@ It does not raise recall: one no-topic pair becomes a shared-key refusal
 (three now, dates or same-sentence ambiguity). Stating it plainly: this is a
 correctness fix, not a capability gain. The earlier rejection is superseded by
 this measurement, not hidden.
+
+### Entity binding: proper names, pronouns, and a unique description
+
+The 71 no-topic misses were audited with the measurement view. Two causes
+dominated: entity variants (`Ramus`/`Rasmus`, `Orlovskly`/`Orlovsky`, a generic
+prefix `the YouTube channel ChuChu TV`) and non-measurement predicates
+(`ranked 13`, `born after`, `contested in … seasons`), not pronouns alone.
+Implementing the structural parts:
+
+- a subject's proper name is its last capitalized run, accepted for a
+  multiword run or a singleton after a determiner (`the film Paranoia` ->
+  `paranoia`);
+- a pronoun (`it`, `they`) binds to the document topic, known before stopword
+  stripping (it was being erased as a stopword);
+- the topic is the unique named subject, or the unique descriptive subject
+  when no name exists (`the film`);
+- `Based on … ,` is a fronted adjunct like `According to … ,`.
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **64/200 (0.32)**, 0 false positives |
+| no-topic misses | 71 -> 23 |
+| HTML5 book | 0 conflicts (1,906 claims) |
+| gold / scope | exact |
+
+Six new positives were audited true (`Based on 12 critics … score 60` vs
+`score 59`; `It had 12 reviews … 83 %` vs `13 reviews … 85 %`; the Chuchu TV
+subscriber pair). The class shift is honest: topic detection now supplies a
+topic for most documents, so the remaining 84 are entity/key mismatches, not
+topic misses. The book stayed at 0, which is the guard against over-binding.

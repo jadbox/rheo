@@ -577,15 +577,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       0 false positives** on VitaminC: the claim names the entity while the
       evidence says `the film`. Reverted under the keep bar; the missing piece
       is discourse entity resolution, not arithmetic.
-- [x] **Structural fronted-PP boundary (144 → 143):** the subject starts
-      after the last comma before the verb when the clause opens with a
-      preposition; the topic pass keeps the base span so a name inside the
-      adjunct is not a rival topic. With the auxiliary subject (`has sold`),
-      the `combined` modifier, and a two-year range not read as an event date,
-      VitaminC is **57/200 (0.285), 0 false positives**; book 0. Misses:
-      **26 non-numeric**, **71 no unique topic**, **43 no shared key**, **3
-      date/ambiguity-refused**; 24 multi-sentence. The rule is exact on the
-      sets but moves one no-topic pair into a refusal; recall is unchanged.
+- [x] **Entity binding (143 → 136):** a subject's proper name is its last
+      capitalized run (`the film Paranoia` → `paranoia`); a pronoun binds to
+      the document topic; the topic is the unique named subject, or the unique
+      descriptive subject when no name exists; `Based on … ,` is a fronted
+      adjunct. VitaminC is **64/200 (0.32), 0 false positives**; book 0; gold
+      and scope exact. Misses: **26 non-numeric**, **84 no shared key**,
+      **23 no topic**, **3 date/ambiguity-refused**; 22 multi-sentence. The
+      audit found typos and non-measurement predicates (`ranked`, `born`), so
+      the next gap is entity/key coverage, not topic detection.
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts

@@ -705,23 +705,30 @@ not part of the subject. A fronted prepositional phrase ends at the last comma
 before the verb, so `According to X, Y has`, `In London, the film has`, and
 `As of March 23, 2014, the album has` all take the subject after the phrase.
 The topic pass keeps the base span, so a name inside an adjunct does not become
-a rival topic. A sentence with two years states a range, not an event date.
-Measured: **57/200 REFUTES (0.285) with 0/200 false positives** on
+a rival topic. A subject's proper name is its last capitalized run (`the film
+Paranoia` → `paranoia`, `the YouTube channel ChuChu TV` → `chuchu tv`); a
+pronoun (`it`, `they`) binds to the document topic; and the topic is the unique
+named subject, or the unique descriptive subject when no name exists
+(`the film`). A `Based on … ,` clause is a fronted adjunct like an attribution.
+A sentence with two years states a range, not an event date.
+
+Measured: **64/200 REFUTES (0.32) with 0/200 false positives** on
 VitaminC; the HTML5 book stays at **0 conflicts**; the 40-pair
 gold and the 21-case scope set stay exact. All 56 positives are audited exact;
 the previously audited `as of` pair is now refused because its dates do not
 overlap. The conflict names the bound entity, so the binding is visible in the
 proof.
 
-The 143 REFUTES it does not find are classified from the measurement view:
+The 136 REFUTES it does not find are classified from the measurement view:
 **26 non-numeric** (an alias or world fact, `Sky Sports Mexico` vs `Sky
-Mexico`), **71 numeric with no unique topic**, **43 numeric with a topic but
-no shared entity and property** (`ranked 13`, `14,000 employees`), and **3
-with a shared key that is correctly refused** (dates or same-sentence
-ambiguity). Of the 143, 24 have more than one sentence on one side. The
-largest gap is still entity coverage, not arithmetic. The structural comma
-rule is kept because it is exact on the gold, the book, and the pairs; it
-moves one no-topic pair into a shared-key refusal and does not raise recall.
+Mexico`), **23 numeric with no topic**, **84 numeric with a topic but no
+shared entity and property** (`ranked 13`, `14,000 employees`, `born after`),
+and **3 with a shared key that is correctly refused** (dates or same-sentence
+ambiguity). Of the 136, 22 have more than one sentence on one side. The audit
+shows the no-topic bucket was mostly entity variants (`Ramus`/`Rasmus`, a
+typo) and non-measurement predicates; binding pronouns and unique descriptions
+moved it to 23, and the gap is now entity and key matching, not topic
+detection.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general
