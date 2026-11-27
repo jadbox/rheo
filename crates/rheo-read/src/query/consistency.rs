@@ -815,9 +815,21 @@ fn clause_subject(
         return (!is_unresolved_pronoun(&subject)).then_some(subject);
     }
     let phrase = strip_subject(words, start, &mut end);
-    let subject = entity_name(sentence, start, end).unwrap_or(phrase);
+    let subject = match entity_name(sentence, start, end) {
+        Some(name) => name,
+        // A clause is not an entity: `The biggest attendance was 62,241fans`.
+        // The document topic is the measurement's subject when the sentence
+        // names no subject of its own.
+        None if clause_like(&phrase) => binding.topic.map(str::to_string).unwrap_or(phrase),
+        None => phrase,
+    };
     let subject = binding.bind(core_subject(&normalize(&subject)));
     (!subject.is_empty() && !is_unresolved_pronoun(&subject)).then_some(subject)
+}
+
+/// A phrase with a digit or more than four words is a clause, not a name.
+fn clause_like(phrase: &str) -> bool {
+    phrase.chars().any(|ch| ch.is_ascii_digit()) || phrase.split_whitespace().count() > 4
 }
 
 fn bound_text(measurement: &BoundMeasurement) -> String {

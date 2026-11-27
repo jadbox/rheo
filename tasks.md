@@ -20,7 +20,7 @@ that cannot fail is not a gate.
 
 | Surface | Current | Note |
 | --- | --- | --- |
-| Prose consistency | 97/200 REFUTES (0.485), 0 false positives | token alias raised 95 -> 97; residual needs property/world |
+| Prose consistency | 101/200 REFUTES (0.505), 0 false positives | alias 95->97, clause->topic 97->101 |
 | Evaluator (workspace asserts) | 16/106 exact, 0 mismatch, 90 refused | 62 setup-dependent arguments |
 | Go spec transfer | 8/41 exact, 0 wrong | refusals are descriptive claims |
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
@@ -97,7 +97,11 @@ that cannot fail is not a gate.
        55 numeric-no-shared-key, 27 entity-mismatch, 26 no-measurement, 26
        non-numeric, 18 numeric-no-topic. The next broad capability is
        **quantity-to-subject binding** in the measurement view, not another
-       naming rule.
+       naming rule. **Implemented:** a phrase with a digit or more than four
+       words is a clause, not an entity; the measurement binds to the document
+       topic instead. Recall **101/200 (0.505), 0 false positives** (97 → 101).
+       Residual: 51 numeric-no-shared-key, 26 no-measurement, 26 non-numeric,
+       23 entity-mismatch, 18 numeric-no-topic.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 

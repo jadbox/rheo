@@ -18,7 +18,10 @@ not type: the engine branches on schema, relation, interval, and tier, never on
 an entity's name or a document's genre. Two names are one entity when one's
 token sequence is a subsequence of the other, both have at least two tokens, and
 they start with the same token (`Sky Mexico` / `Sky Sports Mexico`): token
-containment, not string similarity, never two different heads. Observation never
+containment, not string similarity, never two different heads. A phrase with a
+digit or more than four words is a **clause**, not an entity: a measurement
+whose sentence names no subject binds to the document topic
+(`The biggest attendance was 62,241fans` binds to the topic). Observation never
 upgrades; an inference is labelled; a missing link abstains rather than guesses.
 
 This is not a neural language model, a chatbot, a Prolog runtime, or a renderer.

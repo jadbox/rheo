@@ -4545,3 +4545,19 @@ No gain; reverted. The visible examples are semantic coreference
 single-token evidence name (`youtube`), which the two-token rule intentionally
 does not unify. This is the recorded boundary: name-shape laws are exhausted;
 the 55 rows need quantity-to-subject binding in the measurement view.
+
+### Quantity-to-subject: a clause is not an entity (97 -> 101)
+
+The numeric misses showed the evidence's subject extracted as a clause
+(`The biggest attendance was 62,241fans`). A phrase with a digit or more than
+four words is now a **clause**, not an entity; the measurement binds to the
+document topic.
+
+```
+before: found=97  false_positives=0
+after:  found=101 false_positives=0   recall 0.505
+```
+
+Consistency suites (gold, claims, natural) stay green. Residual: 51
+numeric-no-shared-key, 26 no-measurement, 26 non-numeric, 23 entity-mismatch,
+18 numeric-no-topic.
