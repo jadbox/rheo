@@ -5,13 +5,13 @@
 > One complex, one ledger. A fact is a distinction; a rule is its flux; a
 > query is an observer idempotent; a proof is the shadow it casts.
 
-`rheo-llm` reads a PDF or text, builds a document-local ledger of entities,
+`rheo` reads a PDF or text, builds a document-local ledger of entities,
 events, roles, claims, and spans, and answers with **cited rows** or `Unknown`.
 Every admitted fact carries a source span, every inference is labelled, and a
 wrong answer can be traced to the sentence that produced it.
 
 ```text
-$ ./rheo-llm ask children-of-dune.pdf "who was possessed?"
+$ ./rheo ask children-of-dune.pdf "who was possessed?"
 question: who was possessed?
 plan: possession events (document: children-of-dune.pdf; scope: through p191 (scope s63))
 
@@ -30,7 +30,7 @@ you can defend.
 Use it when an answer has to be defended. The interesting part is not that it
 answers — it is what it refuses to claim.
 
-| System | What it gives | Where `rheo-llm` differs |
+| System | What it gives | Where `rheo` differs |
 | --- | --- | --- |
 | LLM | fluent text from learned weights | no token prediction in the answer path; rows plus a proof; unknown abstains |
 | NLP pipeline | segmentation, NER, parses | NLP may propose; a deterministic gate admits only source-attested facts |
@@ -38,7 +38,7 @@ answers — it is what it refuses to claim.
 | Prolog | unification, backtracking, cut, terms | function-free Datalog shape; a finite materialized closure; no search |
 | RAG / vectors | retrieval, then generation | no embeddings or BM25 in the default path (R4.1: lab only) |
 
-The engine is `rheo-reason`; `rheo-llm` is the interface and translator. The
+The engine is `rheo-reason`; `rheo` is the interface and translator. The
 translator is measured separately and maps surface text to `.rhl` only through an
 explicit lexicon.
 
@@ -75,7 +75,7 @@ explicit lexicon.
 git clone https://github.com/jadbox/rheo-llm && cd rheo-llm
 scripts/fetch-training.sh --dry-run   # list what will be downloaded
 scripts/fetch-training.sh             # WordNet, OEWN, VerbNet; git-ignored
-./rheo-llm ask book.pdf "who was possessed?"
+./rheo ask book.pdf "who was possessed?"
 ```
 
 No flags. If no profile matches the document, `ask` falls back to discovery and
@@ -116,7 +116,7 @@ git-ignored).
 ### Install a global `rheo`
 
 `scripts/install.sh` puts the CLI and the reader under one prefix. `rheo` is the
-only command you type; `rheo-llm` stays the cargo bin target.
+only command you type.
 
 ```bash
 scripts/install.sh                  # release copy in ~/.local/bin
@@ -141,7 +141,7 @@ exits 2.
 A copy is a snapshot: re-run `scripts/install.sh` after a change. A dev link
 tracks the build output, so `cargo build` (or `cargo build --release`) is the
 install; do not `cargo clean` without reinstalling. Switching modes replaces the
-other, and any stale `rheo-llm` in `DIR/bin` is removed.
+other.
 
 The script reports the paths the lexicons and PDF helper need:
 
@@ -157,11 +157,11 @@ Uninstall with `rm DIR/bin/{rheo,rheo-read}`.
 ### A count, and a threshold
 
 ```text
-$ ./rheo-llm ask book.pdf "how many summarize events"
+$ ./rheo ask book.pdf "how many summarize events"
 count: 4
   - e_summarize_b1409fa857bf5dd0 — p19 — "Mipham summarizes the view and meditation of Kriyayoga …"
 
-$ ./rheo-llm ask book.pdf "did more than 2 summarize events happen"
+$ ./rheo ask book.pdf "did more than 2 summarize events happen"
 attested: 4
 compare: 4 > 2
 verdict: yes
@@ -173,7 +173,7 @@ Absence is never zero: no attested event means `unknown`, not `0/2`.
 ### A refusal that helps
 
 ```text
-$ ./rheo-llm ask book.pdf "how many dragons flew"
+$ ./rheo ask book.pdf "how many dragons flew"
 unknown: no attested fly event
 hint: attested kinds: summarize, mother, view, body, character; I answer who, did, first, what is, how many, most
 ```
@@ -219,7 +219,7 @@ and comparison refuse a top-kind tie (`0092`).
 ### What the document holds
 
 ```text
-$ ./rheo-llm ask book.pdf --overview
+$ ./rheo ask book.pdf --overview
 document: pages=13 sentences=309
 entities: 20 admitted, 341 candidates
 events: 27 (23 admitted, 4 candidates)
@@ -231,7 +231,7 @@ shapes: who, did, first, what is, how many, most/least, <a> and <b>, more than N
 ### What if
 
 ```text
-$ ./rheo-llm ask book.txt "If Mipham had not summarized the Dzogpa Chenpo meditation, who would summarize it?"
+$ ./rheo ask book.txt "If Mipham had not summarized the Dzogpa Chenpo meditation, who would summarize it?"
 what-if: Mipham had not summarized the Dzogpa Chenpo meditation
 retracted: e_summarize_86cb538da3709617
 before: answer (p46)
@@ -262,20 +262,20 @@ labelled `context (preceding, not an assertion)` (`0114`):
 ### Calculation and LP
 
 ```text
-$ ./rheo-llm ask book.txt "What is 12% of 80?"
+$ ./rheo ask book.txt "What is 12% of 80?"
 computed: 12% * 80
 exact: 9.6
 proof: 12% * 80 = 9.6
 note: computed, not observed
 
-$ ./rheo-llm -p 'Maximize 3x + 2y subject to x + y <= 4, x <= 2, y <= 3'
+$ ./rheo -p 'Maximize 3x + 2y subject to x + y <= 4, x <= 2, y <= 3'
 status: optimal
 objective (objective): 10
   x = 2
   y = 2
 certificate: ...
 
-$ ./rheo-llm ask sources/carpentry-for-boys.txt "I have 10 feet of lumber. How many facing boards can I cut?"
+$ ./rheo ask sources/carpentry-for-boys.txt "I have 10 feet of lumber. How many facing boards can I cut?"
 solved (maximize): facing boards = 3
   facing_board = 3
   conversion: 10 feet = 120 inches
@@ -363,16 +363,16 @@ See [`docs/decisions/0001-logic-and-tooling.md`](./docs/decisions/0001-logic-and
 ## CLI
 
 ```text
-rheo-llm ask <document> "<question>"   cited answer over a document
-rheo-llm -p "<question>" [<document>]  the same ask path, question first
-rheo-llm <file.rhl> -p "<query>"       query with a proof; `?var` binds
+rheo ask <document> "<question>"   cited answer over a document
+rheo -p "<question>" [<document>]  the same ask path, question first
+rheo <file.rhl> -p "<query>"       query with a proof; `?var` binds
 
-rheo-llm add <file|folder> [--name <alias>]  save a file or link a folder
-rheo-llm ls [--index] / rm <name>      list / reindex / remove library entries
-rheo-llm ledger [add <name>|reindex]   build or refresh the BM25 ledger cache
-rheo-llm serve <start|stop|status|run> local service
-rheo-llm undo [--session ID]           restore the latest plan in the session
-rheo-llm help / --version
+rheo add <file|folder> [--name <alias>]  save a file or link a folder
+rheo ls [--index] / rm <name>      list / reindex / remove library entries
+rheo ledger [add <name>|reindex]   build or refresh the BM25 ledger cache
+rheo serve <start|stop|status|run> local service
+rheo undo [--session ID]           restore the latest plan in the session
+rheo help / --version
 ```
 
 The ask surface covers the former query subcommands (`numbers`, `audit`,
@@ -380,14 +380,14 @@ The ask surface covers the former query subcommands (`numbers`, `audit`,
 and read the cited answer, or `--json` for the machine projection. Action and
 code prompts stay on the same path:
 ```text
-rheo-llm -p "describe add" --root <crate>        rust-analyzer signature and docs
-rheo-llm -p "rename add to sum in src/lib.rs"    workspace edit (approval required)
-rheo-llm -p "show the function that prints 'hello'"  function file, lines, docs, source
-rheo-llm -p "add a function square to src/lib.rs"    insert, replace, or remove a function
-rheo-llm -p "make a web server" --test "cargo test"  behavior test; failure = counterexample
-rheo-llm ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-]
-rheo-llm -p "find an API to write a file"           discover an API and its import
-rheo-llm -p "make save_report write the report to \"out.txt\" in src/lib.rs"
+rheo -p "describe add" --root <crate>        rust-analyzer signature and docs
+rheo -p "rename add to sum in src/lib.rs"    workspace edit (approval required)
+rheo -p "show the function that prints 'hello'"  function file, lines, docs, source
+rheo -p "add a function square to src/lib.rs"    insert, replace, or remove a function
+rheo -p "make a web server" --test "cargo test"  behavior test; failure = counterexample
+rheo ask --root DIR "Fix the failing request" [--repro "<cmd>"] [--lsp auto|rust|go|python|typescript|none] [--sarif FILE|-]
+rheo -p "find an API to write a file"           discover an API and its import
+rheo -p "make save_report write the report to \"out.txt\" in src/lib.rs"
 ```
 
 Code edits run `cargo check` afterward; machine-applicable compiler
@@ -404,7 +404,7 @@ reproduction, and no framework or asset template is built in.
 `--test proof`, `--test support`, `--test FILE.json`, `--answer-cert FILE`,
 and `--discover`. A failed profile candidate is retried for the same answer slot;
 retries are carried in JSON.
-`./rheo` is the short alias for `./rheo-llm`. A lowercase question word absent from the source is
+`./rheo` runs the CLI from this checkout. A lowercase question word absent from the source is
 corrected only when exactly one same-initial one-edit source word exists; the
 repair is printed to stderr as `autocorrect: old -> new`. A soft fact such as
 `Germ is short for Germany` applies to later questions in the same CLI
@@ -582,13 +582,13 @@ Start with [`docs/whitepaper.md`](./docs/whitepaper.md), then
 ## Layout
 
 ```text
-src/                 engine: syntax, canonical keys, complex, proof, closure,
+crates/rheo-reason/  engine: syntax, canonical keys, complex, proof, closure,
                      intervals, branches, .rheom, translator
-src/bin/             engine benches: rheo-bench, rheo-branch, rheo-retrieval
+crates/rheo-reason/src/bin/  engine benches: rheo-bench, rheo-branch, rheo-retrieval
 crates/rheo-read/    offline reader: cues, patterns, review, discover + query
 crates/rheo-math/    exact rational arithmetic and optional MILP
 crates/rheo-library/ global library + BM25 ledger
-crates/rheo-cli/     the composition root: rheo-llm, ask, agent, serve, plugins, verification
+crates/rheo-cli/     the composition root: rheo, ask, agent, serve, plugins, verification
 crates/rheo-host/    shared query, document, resource, and certificate policy
 crates/rheo-build/   typed Goal -> Artifact construction solver
 crates/rheo-serve/   local HTTP/OpenAI/MCP service + rheo-serve binary
@@ -597,9 +597,9 @@ crates/plugin-bash/  agent bash grammar, executor, attested command catalog
 crates/plugin-lsp/   rust-analyzer symbols, hover docs, workspace rename/format
 crates/plugin-calc/  basic math plugin
 crates/plugin-lp/    LP plugin
-rheo-llm             checkout wrapper for the CLI
+rheo, rheo-llm       checkout wrappers for the CLI
 examples/            small .rhl programs
-tests/               engine integration tests and gold/held-out fixtures
+crates/rheo-reason/tests/  engine integration tests and gold/held-out fixtures
 docs/                whitepaper, testing, philosophy, demo, decisions
 scripts/             OCR, corpus preparation, the daily trial, benchmarks
 training/            downloaded lexicons (git-ignored; see its README)
@@ -665,7 +665,7 @@ gate run uses the strict form. The corpus, the tiers, and each gold are in
 The hard cases are data, not prose in a test file:
 
 ```bash
-rheo-llm serve start
+rheo serve start
 scripts/prompt-bank.sh
 # 45 cases: 0 failed, 0 known gaps
 ```
@@ -800,7 +800,7 @@ bacon --headless     # one build + restart, no TUI (CI / smoke)
 
 The service defaults to `127.0.0.1:8787` with the global library enabled; add
 `--reader books` to answer prose prompts through the document reader. See
-`rheo-llm serve --help`. The root `rheo-llm` and `rheo` wrappers run the CLI
+`rheo serve --help`. The root `rheo` wrapper runs the CLI
 from the checkout (`RHEO_LLM_RELEASE=1` for a release build).
 
 ## License
