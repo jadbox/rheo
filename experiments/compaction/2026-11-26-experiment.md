@@ -1571,3 +1571,23 @@ appositive-subject normalizer was added (`pacus, …` -> `pacus`; `fossil fuels
 such as …`), but the tokenizer has already removed the comma before the
 normalizer sees the subject, so it produced no measured gain. The paraphrase
 gap is the next work; it is not closed by the current lexical slice.
+
+A voice/coordination normalizer was attempted on the paraphrase corpus. Two
+variants were measured on the dev half:
+
+1. Raw subject (commas kept) + appositive strip + list distribution + gerund
+   nominalization: dev recall 0.779 -> 0.750.
+2. Raw subject + appositive strip only: dev recall 0.750, unchanged from the
+   first attempt because the raw subject extraction itself loses the
+   token-normalized form (possessives, leading conjunctions).
+
+Both were reverted. The measured result is negative, not neutral: recovering
+the comma and rewriting the subject broke two previously found pairs. The
+paraphrase/compound/passive gap therefore remains, and no new 100-positive
+independently worded corpus was authored in this step. The existing
+103-positive corpus remains the measurement: held-out 23/35 (0.657),
+precision 1.0.
+
+The next honest step is a proper clause parser with voice inversion and
+coordination, or a second paraphrase pass with independent wording; neither is
+a word-list patch.
