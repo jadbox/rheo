@@ -100,7 +100,7 @@ fn the_spec_law_faces_a_new_document_family() {
         if candidates > 40 {
             break;
         }
-        let spec = match project_prose("book", &sentence) {
+        let spec = match project_prose("book", sentence) {
             Ok(spec) => spec,
             Err(reason) => {
                 refused += 1;
