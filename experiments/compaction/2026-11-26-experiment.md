@@ -2126,3 +2126,33 @@ So the corpus exists but not for the i32/bool slice the brainstorm proposed.
 The gate did its job: no prover is written until 0d picks a domain from the
 actual distribution (mapping arms or string transforms) or a labelled benchmark
 is accepted as self-authored evidence.
+
+### Stage 0d: no coverable value slice reaches 30 pairs
+
+The 90 local value assertions were classified by the callee's body shape:
+
+| shape | pairs | functions |
+| --- | --- | --- |
+| string-transform | 38 | 20 |
+| other (methods, paths) | 33 | 15 |
+| arithmetic | 12 | 5 |
+| literal-map | 7 | 3 |
+
+Under a strict v0 string-operation list (split/join/trim/lowercase/replace/
+chars/len/contains, no parse/format/fs/match/fallible call) only **16 pairs /
+9 functions** remain, and two of those compare a returned field or method.
+The gate is ≥30, so the straight-line value prover is deferred.
+
+The bottleneck is the contract source: docs state shapes and effects, tests
+state concrete values over string/method APIs. A prover would need either a
+declared contract notation over an authored benchmark (self-authored evidence)
+or a real corpus of value postconditions. Neither exists. Recorded as the
+plateau.
+
+A rough supplementary scan of the Rust toolchain's library sources finds 313
+local call/assert pairs (string-transform 61, other 233, arithmetic 13,
+literal-map 6). A permissive v0-string filter leaves 52, but they cluster on
+four gimli case-folding functions (`lower`, `upper`, `fold`,
+`case_folding_djb_hash`) whose bodies loop over tables. Four functions are not
+a breadth corpus, so the external data does not unblock a straight-line IR. It
+is retained as the external check for any future prover.

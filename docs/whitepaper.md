@@ -755,10 +755,16 @@ comparison is 266 matches and 3 mismatches, one a true doc/code contradiction.
 A value postcondition (`returns a + b`, `never returns zero`) is **not** checked.
 A 14-pair held-out set asked the *prose* consistency gate instead of the
 contract gate: 3/14 exact, 5 wrong, 6 refused. That is a wrong-path
-measurement, recorded as a lesson, not the contract gate. The value projection
-is the open capability; [`brainstorming/2026-11-27-contract-body-projection.md`](./brainstorming/2026-11-27-contract-body-projection.md)
-maps the build and puts a mutation corpus and a contract source ahead of the
-prover.
+measurement, recorded as a lesson, not the contract gate.
+
+The value corpus was then scanned: 160 Rust files, 411 `assert_eq!`
+candidates, 90 with a local free-function callee. Shapes: string-transform 38
+(20 functions), other 33, arithmetic 12, literal-map 7. Under a strict v0
+string-operation list only **16 pairs / 9 functions** are coverable. No shape
+reaches the 30-pair gate, so the value prover is **deferred**: the bottleneck
+is a contract source, not a prover. `brainstorming/2026-11-27-contract-body-projection.md`
+maps the build; the mutation harness and the corpus scan are the measured
+stage 0.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general

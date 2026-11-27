@@ -40,6 +40,238 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Replace comments, strings, chars, and raw strings with spaces, preserving
+/// offsets and newlines, so brace matching sees code only.
+fn mask(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = bytes.to_vec();
+    let blank = |out: &mut Vec<u8>, start: usize, end: usize| {
+        for byte in &mut out[start..end] {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+    };
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let two = bytes.get(index + 1).copied();
+        if bytes[index] == b'/' && two == Some(b'/') {
+            let start = index;
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
+        if bytes[index] == b'/' && two == Some(b'*') {
+            let start = index;
+            index += 2;
+            while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
+                index += 1;
+            }
+            index = (index + 2).min(bytes.len());
+            blank(&mut out, start, index);
+            continue;
+        }
+        if bytes[index] == b'r' {
+            let mut cursor = index + 1;
+            let mut hashes = 0usize;
+            while bytes.get(cursor) == Some(&b'#') {
+                hashes += 1;
+                cursor += 1;
+            }
+            if bytes.get(cursor) == Some(&b'"')
+                && index > 0
+                && !bytes[index - 1].is_ascii_alphanumeric()
+            {
+                let start = index;
+                cursor += 1;
+                while cursor < bytes.len() {
+                    if bytes[cursor] == b'"' {
+                        let mut tail = cursor + 1;
+                        let mut seen = 0usize;
+                        while seen < hashes && bytes.get(tail) == Some(&b'#') {
+                            seen += 1;
+                            tail += 1;
+                        }
+                        if seen == hashes {
+                            cursor = tail;
+                            break;
+                        }
+                    }
+                    cursor += 1;
+                }
+                blank(&mut out, start, cursor);
+                index = cursor;
+                continue;
+            }
+        }
+        if bytes[index] == b'"' {
+            let start = index;
+            index += 1;
+            while index < bytes.len() {
+                if bytes[index] == b'\\' {
+                    index += 2;
+                } else if bytes[index] == b'"' {
+                    index += 1;
+                    break;
+                } else {
+                    index += 1;
+                }
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
+        if bytes[index] == b'\'' {
+            // A char literal closes; a lifetime has no closing quote.
+            let char_literal = bytes.get(index + 1) == Some(&b'\\')
+                || (index + 2 < bytes.len() && bytes[index + 2] == b'\'');
+            if char_literal {
+                let start = index;
+                index += 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index += 2;
+                    } else if bytes[index] == b'\'' {
+                        index += 1;
+                        break;
+                    } else {
+                        index += 1;
+                    }
+                }
+                blank(&mut out, start, index);
+                continue;
+            }
+        }
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The closing brace matching the `{` at `open` in masked text.
+fn matching_brace(masked: &str, open: usize) -> Option<usize> {
+    let bytes = masked.as_bytes();
+    let mut depth = 0usize;
+    let mut index = open;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Function bodies in one file, keyed by name. A declaration without a body
+/// (`fn f();` in a trait) is skipped.
+fn bodies(text: &str) -> std::collections::BTreeMap<String, String> {
+    let masked = mask(text);
+    let mut out = std::collections::BTreeMap::new();
+    let mut offset = 0usize;
+    for line in text.lines() {
+        let start = offset;
+        offset += line.len() + 1;
+        let Some(name) = fn_name(line.trim_start()) else {
+            continue;
+        };
+        let Some(open) = masked[start..].find('{').map(|at| start + at) else {
+            continue;
+        };
+        if let Some(semi) = masked[start..].find(';').map(|at| start + at)
+            && semi < open
+        {
+            continue;
+        }
+        let Some(close) = matching_brace(&masked, open) else {
+            continue;
+        };
+        out.insert(name.to_string(), text[open + 1..close].to_string());
+    }
+    out
+}
+
+/// A body the v0 string effect IR could model: assignments, if/else, returns,
+/// and a small closed set of string methods, with no parse, format, filesystem,
+/// match, or fallible call.
+fn v0_string_body(body: &str) -> bool {
+    const ALLOWED: [&str; 9] = [
+        ".split_whitespace(",
+        ".split(",
+        ".join(",
+        ".trim(",
+        ".to_lowercase(",
+        ".replace(",
+        ".chars(",
+        ".len(",
+        ".contains(",
+    ];
+    const FORBIDDEN: [&str; 18] = [
+        "parse(",
+        "format!",
+        "fs::",
+        "std::",
+        "Path",
+        "HashMap",
+        "BTreeMap",
+        "match ",
+        "=>",
+        "unwrap(",
+        "expect(",
+        "read_to_string",
+        "write!",
+        "find(",
+        "char_indices",
+        "strip_prefix",
+        "trim_start_matches",
+        "?",
+    ];
+    ALLOWED.iter().any(|method| body.contains(method))
+        && !FORBIDDEN.iter().any(|marker| body.contains(marker))
+}
+
+/// The shape of the body, by the largest coverable class.
+fn body_shape(body: &str) -> &'static str {
+    let lower = body.to_lowercase();
+    let string_methods = [
+        ".trim(",
+        ".split(",
+        ".join(",
+        ".replace(",
+        ".to_lowercase(",
+        ".to_uppercase(",
+        ".chars(",
+        ".starts_with(",
+        ".ends_with(",
+        ".contains(",
+        ".push_str(",
+        ".concat(",
+        ".as_str(",
+    ];
+    if string_methods.iter().any(|method| lower.contains(method)) {
+        return "string-transform";
+    }
+    let arithmetic = [
+        " + ", " - ", " * ", " / ", " % ", ".min(", ".max(", ".abs(", ".pow(", " += ", " -= ",
+    ];
+    if arithmetic.iter().any(|operator| lower.contains(operator)) {
+        return "arithmetic";
+    }
+    if lower.contains("match ") && body.matches("=>").count() >= 2 {
+        return "literal-map";
+    }
+    if lower.contains("if ") && lower.contains("else") {
+        return "literal-map";
+    }
+    "other"
+}
+
 /// A doc sentence that states a value, not just a shape.
 fn value_cue(text: &str) -> bool {
     let lower = text.to_lowercase();
@@ -180,6 +412,13 @@ fn value_contract_corpus_is_counted() {
     let mut local_asserts = Vec::new();
     let mut int_asserts = Vec::new();
     let mut domains: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut shapes: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut shape_examples: std::collections::BTreeMap<&str, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let mut shape_fns: std::collections::BTreeMap<&str, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    let mut coverable: Vec<String> = Vec::new();
+    let mut coverable_fns = std::collections::BTreeSet::new();
     for path in &files {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
@@ -188,6 +427,7 @@ fn value_contract_corpus_is_counted() {
             .lines()
             .filter_map(|line| fn_name(line.trim_start()))
             .collect();
+        let fn_bodies = bodies(&text);
         let mut block = String::new();
         let mut block_line = 0usize;
         for (index, line) in text.lines().enumerate() {
@@ -220,7 +460,7 @@ fn value_contract_corpus_is_counted() {
                     let domain = if left.contains('"') {
                         "string-arg"
                     } else if int_assert(left, right) {
-                        int_asserts.push(entry);
+                        int_asserts.push(entry.clone());
                         "int-args-int-expected"
                     } else if left.contains('.') {
                         "path-or-method"
@@ -230,6 +470,22 @@ fn value_contract_corpus_is_counted() {
                         "other"
                     };
                     *domains.entry(domain).or_default() += 1;
+                    if let Some(body) = fn_bodies.get(callee) {
+                        let shape = body_shape(body);
+                        *shapes.entry(shape).or_default() += 1;
+                        shape_fns
+                            .entry(shape)
+                            .or_default()
+                            .insert(callee.to_string());
+                        if shape == "string-transform" && v0_string_body(body) {
+                            coverable.push(entry.clone());
+                            coverable_fns.insert(callee.to_string());
+                        }
+                        let bucket = shape_examples.entry(shape).or_default();
+                        if bucket.len() < 5 {
+                            bucket.push(entry.clone());
+                        }
+                    }
                 }
             }
             if !trimmed.is_empty() {
@@ -256,5 +512,22 @@ fn value_contract_corpus_is_counted() {
         println!("int: {example}");
     }
     println!("domains: {domains:?}");
+    println!("shapes: {shapes:?}");
+    println!(
+        "v0-string: pairs={} functions={}",
+        coverable.len(),
+        coverable_fns.len()
+    );
+    for example in coverable.iter().take(10) {
+        println!("v0: {example}");
+    }
+    for (shape, names) in &shape_fns {
+        println!("shape-functions {shape}: {} {:?}", names.len(), names);
+    }
+    for (shape, examples) in &shape_examples {
+        for example in examples {
+            println!("shape {shape}: {example}");
+        }
+    }
     assert!(!files.is_empty(), "no Rust sources found");
 }

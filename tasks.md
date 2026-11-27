@@ -35,16 +35,22 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
       candidates); 90 resolve to a local free function. A declared contract
       line is the loser for now. **Re-scope finding:** the first value domain
       must come from the 90 (mapping/string), not integer arithmetic.
+- [x] **0d Domain selection.** Body shapes of the 90: **string-transform 38
+      (20 functions), other 33, arithmetic 12, literal-map 7**. Under a strict
+      v0 string-operation list only **16 pairs / 9 functions** are coverable,
+      and two of those compare a returned field or method, not the call's
+      value. **The ≥30 gate fails.** Stage 1 is deferred: the value projection
+      is blocked on a contract source, not on the prover.
 
-## Stage 1 — straight-line value projection
+## Stage 1 — straight-line value projection (deferred)
 
-**Blocked on 0d.** The integer slice has 0 corpus pairs. 0d must choose the
-first domain from the 90 (enum/mapping arms, string transforms, or a labelled
-benchmark) before 1a is written.
+**0d gate failed.** No coverable shape reaches 30 pairs: string 16/9, literal
+map 7/3, arithmetic 12/5, other 33/15 (methods and paths). A prover here would
+have no external consumer. The unblocking decision is a **contract source**:
+either a declared `// contract:` notation over an authored benchmark (labelled
+as self-authored evidence) or a real corpus that states value postconditions.
+Neither exists yet; the plateau is recorded, not papered over.
 
-- [ ] **0d Domain selection.** Classify the 90 local pairs by body shape
-      (literal mapping / string transform / arithmetic / other) and pick the
-      largest shape that an exact effect IR can cover. Gate: ≥30 pairs.
 - [ ] **1a Effect IR.** Straight-line `i32`/`bool` bodies emit ordered effects
       (assign, guard, call, return) with spans; a body that cannot be delimited
       refuses.
