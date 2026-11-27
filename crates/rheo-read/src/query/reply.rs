@@ -140,6 +140,11 @@ impl Reply {
         Self::new(question, Verdict::Refused(reason.into()))
     }
 
+    /// A courtesy, not a claim: no span, no ledger row.
+    pub fn remark(question: &str, text: impl Into<String>) -> Self {
+        Self::new(question, Verdict::Remark(text.into()))
+    }
+
     pub fn hint(mut self, hint: Option<String>) -> Self {
         self.hint = hint;
         self
@@ -478,7 +483,7 @@ impl Reply {
                         .flat_map(|contrast| [contrast.first.clone(), contrast.second.clone()]),
                 )
                 .collect(),
-            Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
+            Verdict::Remark(_) | Verdict::Unknown(_) | Verdict::Refused(_) => Vec::new(),
         }
     }
 
@@ -653,6 +658,8 @@ pub enum Verdict {
         contrasts: Vec<Contrast>,
         numeric: Vec<NumericConflict>,
     },
+    /// A courtesy, not a document claim: no span and no ledger row.
+    Remark(String),
     /// No answer, with the reason.
     Unknown(String),
     /// The question is outside the fragment: negation, division by zero,
@@ -667,7 +674,11 @@ impl Verdict {
     fn headed(&self) -> bool {
         !matches!(
             self,
-            Verdict::Witness(_) | Verdict::Witnesses(_) | Verdict::Unknown(_) | Verdict::Refused(_)
+            Verdict::Witness(_)
+                | Verdict::Witnesses(_)
+                | Verdict::Remark(_)
+                | Verdict::Unknown(_)
+                | Verdict::Refused(_)
         )
     }
 
@@ -1153,6 +1164,7 @@ impl fmt::Display for Verdict {
                 }
                 Ok(())
             }
+            Verdict::Remark(text) => writeln!(formatter, "{text}"),
             Verdict::Unknown(reason) => writeln!(formatter, "unknown: {reason}"),
             Verdict::Refused(reason) => writeln!(formatter, "refused: {reason}"),
         }

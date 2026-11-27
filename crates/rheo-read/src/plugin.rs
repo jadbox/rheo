@@ -12,6 +12,34 @@ pub use plugin_api::{
 
 use crate::query::{Reply, calculation_reply, optimize_reply};
 
+/// A courtesy is not a claim. A leading one is stripped before routing; a
+/// bare one is answered as a remark, with no span and no ledger row.
+pub struct FormalityPlugin;
+
+impl Plugin for FormalityPlugin {
+    fn name(&self) -> &'static str {
+        "formality"
+    }
+}
+
+impl NormalizePlugin for FormalityPlugin {
+    fn normalize(&self, question: &str) -> Option<String> {
+        plugin_api::strip_formality(question)
+    }
+}
+
+impl PrePlugin for FormalityPlugin {
+    type Answer = Reply;
+
+    fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<Reply> {
+        let formality = plugin_api::formality_only(ctx.question)?;
+        Some(Reply::remark(
+            ctx.question,
+            plugin_api::formality_reply(formality),
+        ))
+    }
+}
+
 #[derive(Default)]
 pub struct Registry {
     order: Vec<&'static str>,
@@ -26,9 +54,11 @@ impl Registry {
         Self::default()
     }
 
-    /// Default reader registry with the built-in `MathLpPlugin`.
+    /// Default reader registry with the built-in formality and `MathLpPlugin`.
     pub fn with_defaults() -> Self {
         let mut reg = Self::new();
+        reg.register_normalize(Box::new(FormalityPlugin));
+        reg.register_pre(Box::new(FormalityPlugin));
         reg.register_pre(Box::new(MathLpPlugin));
         reg
     }
@@ -214,6 +244,27 @@ mod tests {
         fn refine_reply(&self, _question: &str, answer: &mut Reply, _document: Option<&str>) {
             answer.notes.push("refined".to_string());
         }
+    }
+
+    #[test]
+    fn a_courtesy_is_stripped_or_answered() {
+        let reg = Registry::with_defaults();
+        assert_eq!(reg.normalize("Hello, what is Germany?"), "what is Germany?");
+        let reply = reg
+            .resolve_pre(&PreContext {
+                question: "hello",
+                document: None,
+            })
+            .expect("a bare greeting is answered");
+        assert!(matches!(reply.verdict, crate::query::Verdict::Remark(_)));
+        assert!(reply.to_string().contains("Hello"));
+        assert!(
+            reg.resolve_pre(&PreContext {
+                question: "what is Germany?",
+                document: None,
+            })
+            .is_none()
+        );
     }
 
     #[test]

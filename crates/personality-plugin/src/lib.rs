@@ -5,7 +5,7 @@
 //! before any document ledger; anything else falls through to the other
 //! pre-ledger plugins.
 
-use plugin_api::{Json, Plugin, PluginAnswer, PreContext, PrePlugin};
+use plugin_api::{Formality, Json, NormalizePlugin, Plugin, PluginAnswer, PreContext, PrePlugin};
 
 /// The name the engine answers to.
 pub const NAME: &str = "Rheo";
@@ -39,6 +39,7 @@ pub enum Intent {
     Gender,
     Feelings,
     Purpose,
+    Courtesy(Formality),
 }
 
 impl Intent {
@@ -51,6 +52,11 @@ impl Intent {
             Self::Gender => "gender",
             Self::Feelings => "feelings",
             Self::Purpose => "purpose",
+            Self::Courtesy(formality) => match formality {
+                Formality::Greeting => "greeting",
+                Formality::Thanks => "thanks",
+                Formality::Farewell => "farewell",
+            },
         }
     }
 }
@@ -60,6 +66,12 @@ pub struct PersonalityPlugin;
 impl Plugin for PersonalityPlugin {
     fn name(&self) -> &'static str {
         "personality"
+    }
+}
+
+impl NormalizePlugin for PersonalityPlugin {
+    fn normalize(&self, question: &str) -> Option<String> {
+        plugin_api::strip_formality(question)
     }
 }
 
@@ -106,12 +118,16 @@ pub fn answer(intent: Intent) -> &'static str {
             "I have no feelings to report, though I find the question worth answering."
         }
         Intent::Purpose => PURPOSE,
+        Intent::Courtesy(formality) => plugin_api::formality_reply(formality),
     }
 }
 
 /// Classify a profile question. Matching is on normalized phrases; an
 /// unrelated prompt returns `None`.
 pub fn intent_of(question: &str) -> Option<Intent> {
+    if let Some(formality) = plugin_api::formality_only(question) {
+        return Some(Intent::Courtesy(formality));
+    }
     let q = normalize(question);
     if q.is_empty() {
         return None;
@@ -255,6 +271,32 @@ mod tests {
             "an unrelated prompt falls through"
         );
         assert!(respond("").is_none());
+    }
+
+    #[test]
+    fn formalities_are_answered_and_stripped() {
+        assert_eq!(
+            intent_of("hello"),
+            Some(Intent::Courtesy(Formality::Greeting))
+        );
+        assert_eq!(
+            intent_of("thanks"),
+            Some(Intent::Courtesy(Formality::Thanks))
+        );
+        assert_eq!(
+            intent_of("goodbye"),
+            Some(Intent::Courtesy(Formality::Farewell))
+        );
+        assert!(respond("hello").is_some());
+        // A greeting before a real question is stripped, not answered.
+        assert_eq!(intent_of("hello what is germany"), None);
+        assert_eq!(
+            PersonalityPlugin
+                .normalize("Hello, what is Germany?")
+                .as_deref(),
+            Some("what is Germany?")
+        );
+        assert_eq!(PersonalityPlugin.normalize("what is Germany?"), None);
     }
 
     #[test]

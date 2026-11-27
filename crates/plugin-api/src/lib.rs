@@ -81,6 +81,106 @@ pub struct FallbackOutput {
     pub suggestion: Option<(String, String, String)>,
 }
 
+/// A courtesy around a question, or a courtesy alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Formality {
+    Greeting,
+    Thanks,
+    Farewell,
+}
+
+const GREETINGS: [&str; 8] = [
+    "hello",
+    "hi",
+    "hey",
+    "greetings",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "howdy",
+];
+const THANKS: [&str; 3] = ["thanks", "thank you", "much appreciated"];
+const FAREWELLS: [&str; 6] = [
+    "goodbye",
+    "good bye",
+    "bye",
+    "see you",
+    "farewell",
+    "good night",
+];
+
+/// Cues long enough to strip from the front without swallowing a word
+/// (`hi story` is not a greeting).
+const PREFIXES: [&str; 7] = [
+    "hello",
+    "greetings",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "thank you",
+    "please",
+];
+
+/// The courtesy a prompt is, when it is one and nothing else. A greeting may
+/// carry the engine's name or `there` (`hello Rheo`, `hi there`).
+pub fn formality_only(question: &str) -> Option<Formality> {
+    let text = question
+        .trim()
+        .trim_end_matches(['.', '!', '?', ','])
+        .trim()
+        .to_ascii_lowercase();
+    let bare = |cue: &str| {
+        text.strip_prefix(cue)
+            .is_some_and(|rest| matches!(rest.trim(), "" | "rheo" | "there" | "rheo there"))
+    };
+    if GREETINGS.iter().any(|cue| bare(cue)) {
+        return Some(Formality::Greeting);
+    }
+    if THANKS.iter().any(|cue| bare(cue)) {
+        return Some(Formality::Thanks);
+    }
+    if FAREWELLS.iter().any(|cue| bare(cue)) {
+        return Some(Formality::Farewell);
+    }
+    None
+}
+
+/// Strip leading courtesies from a question, keeping the question. `None`
+/// when nothing was stripped or only a courtesy was left (which
+/// [`formality_only`] answers instead).
+pub fn strip_formality(question: &str) -> Option<String> {
+    let mut rest = question.trim().to_string();
+    let mut changed = false;
+    loop {
+        let lowered = rest.to_ascii_lowercase();
+        let Some(cue) = PREFIXES.iter().find(|cue| {
+            lowered
+                .strip_prefix(**cue)
+                .is_some_and(|after| after.chars().next().is_none_or(|ch| !ch.is_alphanumeric()))
+        }) else {
+            break;
+        };
+        let after = rest[cue.len()..].trim_start_matches(|ch: char| {
+            ch.is_whitespace() || matches!(ch, ',' | '.' | '!' | '?' | ':' | ';')
+        });
+        if after.is_empty() {
+            break;
+        }
+        rest = after.to_string();
+        changed = true;
+    }
+    changed.then_some(rest)
+}
+
+/// The declared reply to a courtesy. Not a document claim; no span.
+pub fn formality_reply(formality: Formality) -> &'static str {
+    match formality {
+        Formality::Greeting => "Hello. I am Rheo. Ask me about a document, or about myself.",
+        Formality::Thanks => "You are welcome.",
+        Formality::Farewell => "Goodbye. The ledger remains available.",
+    }
+}
+
 /// Prompt normalization before routing.
 pub trait NormalizePlugin: Plugin {
     fn normalize(&self, question: &str) -> Option<String>;
@@ -303,6 +403,25 @@ mod source_tests {
 #[cfg(test)]
 mod api_tests {
     use super::*;
+
+    #[test]
+    fn courtesies_are_a_closed_set() {
+        assert_eq!(formality_only("Hello!"), Some(Formality::Greeting));
+        assert_eq!(formality_only("hello Rheo"), Some(Formality::Greeting));
+        assert_eq!(formality_only("thanks"), Some(Formality::Thanks));
+        assert_eq!(formality_only("goodbye"), Some(Formality::Farewell));
+        assert_eq!(formality_only("hello what is Germany?"), None);
+        assert_eq!(
+            strip_formality("Hello, what is Germany?").as_deref(),
+            Some("what is Germany?")
+        );
+        assert_eq!(
+            strip_formality("Please explain the order.").as_deref(),
+            Some("explain the order.")
+        );
+        assert_eq!(strip_formality("history of Germany"), None);
+        assert_eq!(strip_formality("hello"), None);
+    }
 
     #[test]
     fn sandbox_labels_and_compact_quotes_are_stable() {

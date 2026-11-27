@@ -399,6 +399,13 @@ UTC via civil-from-days, with no network. Unrelated prompts fall through; the
 matcher requires a question form, not a bare word (`creation date` is not a
 clock question). Neither plugin calls a model.
 
+**A courtesy is not a claim.** A leading courtesy (`hello`, `greetings`, `good
+morning`, `thank you`, `please`) is stripped before routing, so `Hello, what is
+Germany?` reaches the ledger as `what is Germany?`. A prompt that is only a
+courtesy is answered as a `Remark`: it carries no span, no row, and no claim.
+The cue list is closed and shared by the CLI persona and the reader
+(`plugin-api`), so both answer the same way.
+
 
 ## 8. Translator
 
