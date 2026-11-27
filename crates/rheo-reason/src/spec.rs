@@ -556,12 +556,16 @@ fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
         return None;
     }
     let first = parts[0];
-    let at = first.to_lowercase().find(" binds ")?;
-    if !first.is_char_boundary(at) {
-        return None;
-    }
-    let name = clean(&first[..at]);
-    let rest = &first[at + " binds ".len()..];
+    // A request has no leading name: `binds s to 0; …`.
+    let (name, rest) = if let Some(rest) = first.strip_prefix("binds ") {
+        (String::new(), rest)
+    } else {
+        let at = first.to_lowercase().find(" binds ")?;
+        if !first.is_char_boundary(at) {
+            return None;
+        }
+        (clean(&first[..at]), &first[at + " binds ".len()..])
+    };
     let to = rest.to_lowercase().find(" to ")?;
     if !rest.is_char_boundary(to) {
         return None;
@@ -640,7 +644,10 @@ pub fn declared_signature(slice: &str) -> Option<String> {
     let open = slice.find('{')?;
     let header = slice[..open].trim();
     let starts = header.starts_with("pub fn ") || header.starts_with("fn ");
-    let bounded = !header.contains('<') && !header.contains("where");
+    // The bounded type set admits `Vec<i64>` and `Option<i64>`; any other
+    // generic, a lifetime, or a `where` clause refuses.
+    let stripped = header.replace("Vec<i64>", "").replace("Option<i64>", "");
+    let bounded = !stripped.contains('<') && !header.contains("where");
     (starts && bounded).then(|| header.to_string())
 }
 
@@ -753,6 +760,27 @@ fn matching_brace(text: &str, open: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// `(name, first parameter, return type)` from a declared header.
+fn signature_parts(signature: &str) -> Option<(String, String, String)> {
+    let name = signature
+        .split("fn ")
+        .nth(1)?
+        .split('(')
+        .next()?
+        .trim()
+        .to_string();
+    let params = signature.split_once('(')?.1.split_once(')')?.0;
+    let first = params.split(',').next()?.trim();
+    let param = first
+        .split_once(':')?
+        .0
+        .trim()
+        .trim_start_matches("mut ")
+        .to_string();
+    let ret = signature.rsplit_once("->")?.1.trim().to_string();
+    Some((name, param, ret))
 }
 
 fn first_param(signature: &str) -> Option<String> {
@@ -1588,7 +1616,21 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     }
     // A map: `xs.iter().copied().map(|x| x * 2).collect()`.
     if let Some(map) = spec.effects.iter().find(|effect| effect.kind == "map") {
-        let iter = ident(&map.subject);
+        let (signature_text, name, iter) = match signature {
+            Some(signature) => {
+                let (name, param, ret) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if ret != "Vec<i64>" {
+                    return Err(format!("the signature returns `{ret}`, not `Vec<i64>`"));
+                }
+                (signature.to_string(), name, param)
+            }
+            None => (
+                "pub fn mapped(xs: &[i64]) -> Vec<i64>".to_string(),
+                "mapped".to_string(),
+                ident(&map.subject),
+            ),
+        };
         let var = ident(&map.relation);
         let expr = map.object.trim();
         if expr.is_empty()
@@ -1599,9 +1641,7 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
             return Err("a map expression must be integer arithmetic".to_string());
         }
         let body = format!("{iter}.iter().copied().map(|{var}| {expr}).collect::<Vec<i64>>()");
-        let name = "mapped".to_string();
-        let signature = format!("pub fn {name}({iter}: &[i64]) -> Vec<i64>");
-        let source = format!("{signature} {{\n    {body}\n}}\n");
+        let source = format!("{signature_text} {{\n    {body}\n}}\n");
         return Ok(Generated {
             source,
             name,
@@ -1614,7 +1654,21 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
 
     // A filter: `xs.iter().copied().filter(|x| *x > 0).collect()`.
     if let Some(filter) = spec.effects.iter().find(|effect| effect.kind == "filter") {
-        let iter = ident(&filter.subject);
+        let (signature_text, name, iter) = match signature {
+            Some(signature) => {
+                let (name, param, ret) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if ret != "Vec<i64>" {
+                    return Err(format!("the signature returns `{ret}`, not `Vec<i64>`"));
+                }
+                (signature.to_string(), name, param)
+            }
+            None => (
+                "pub fn filtered(xs: &[i64]) -> Vec<i64>".to_string(),
+                "filtered".to_string(),
+                ident(&filter.subject),
+            ),
+        };
         let operator = match filter.relation.as_str() {
             "lt" => "<",
             "gt" => ">",
@@ -1627,9 +1681,7 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         let body = format!(
             "{iter}.iter().copied().filter(|x| *x {operator} {threshold}).collect::<Vec<i64>>()"
         );
-        let name = "filtered".to_string();
-        let signature = format!("pub fn {name}({iter}: &[i64]) -> Vec<i64>");
-        let source = format!("{signature} {{\n    {body}\n}}\n");
+        let source = format!("{signature_text} {{\n    {body}\n}}\n");
         return Ok(Generated {
             source,
             name,
@@ -1827,20 +1879,35 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         if then_type != otherwise_type {
             return Err("a return needs one value type".to_string());
         }
-        let name = if returns[0].subject.trim().is_empty() {
+        let default_name = if returns[0].subject.trim().is_empty() {
             "value".to_string()
         } else {
             ident(&returns[0].subject)
         };
-        let body =
-            format!("if {subject} {operator} {threshold} {{ {then} }} else {{ {otherwise} }}");
+        let (name, param, header) = match signature {
+            Some(signature) => {
+                let (name, param, ret) = signature_parts(signature)
+                    .ok_or("the signature has no function name, parameter, and return")?;
+                if ret != then_type {
+                    return Err(format!(
+                        "the signature returns `{ret}`, but the values are `{then_type}`"
+                    ));
+                }
+                (name, param, signature.to_string())
+            }
+            None => {
+                let header = format!("pub fn {default_name}({subject}: i64) -> {then_type}");
+                (default_name, subject.clone(), header)
+            }
+        };
+        let body = format!("if {param} {operator} {threshold} {{ {then} }} else {{ {otherwise} }}");
         let (then_input, otherwise_input) = match operator {
             "<" => (threshold - 1, threshold + 1),
             ">" => (threshold + 1, threshold - 1),
             _ => (threshold, threshold + 1),
         };
         let source = format!(
-            "pub fn {name}({subject}: i64) -> {then_type} {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}({then_input}) == {then} );\n        assert!( {name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
+            "{header} {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}({then_input}) == {then} );\n        assert!( {name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
         );
         return Ok(Generated {
             source,
@@ -2391,6 +2458,64 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn an_update_honors_the_declared_signature() {
+        let sign_source = "pub fn sign(n: i64) -> i64 { n + 1 }\n";
+        let update = update_request(
+            "update function sign in src/lib.rs to return 1 when x > 0, otherwise -1",
+            sign_source,
+        )
+        .expect("return");
+        assert!(
+            update.source.contains("pub fn sign(n: i64) -> i64"),
+            "{}",
+            update.source
+        );
+        assert!(
+            update.source.contains("if n > 0 { 1 } else { -1 }"),
+            "{}",
+            update.source
+        );
+
+        let filter_source = "pub fn positives(values: &[i64]) -> Vec<i64> { values.to_vec() }\n";
+        let update = update_request(
+            "update function positives in src/lib.rs to keep the values when x > 0",
+            filter_source,
+        )
+        .expect("filter");
+        assert!(
+            update
+                .source
+                .contains("pub fn positives(values: &[i64]) -> Vec<i64>"),
+            "{}",
+            update.source
+        );
+        assert!(
+            update.source.contains("values.iter().copied().filter"),
+            "{}",
+            update.source
+        );
+
+        let map_source = "pub fn doubled(values: &[i64]) -> Vec<i64> { values.to_vec() }\n";
+        let update = update_request(
+            "update function doubled in src/lib.rs to map each x in values to x * 2",
+            map_source,
+        )
+        .expect("map");
+        assert!(
+            update
+                .source
+                .contains("pub fn doubled(values: &[i64]) -> Vec<i64>"),
+            "{}",
+            update.source
+        );
+        assert!(
+            update.source.contains("values.iter().copied().map"),
+            "{}",
+            update.source
+        );
     }
 
     #[test]

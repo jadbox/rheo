@@ -53,12 +53,15 @@ that cannot fail is not a gate.
        name. The original test is the oracle **only** for a behavior-preserving
        refactor (brainstorm
        [`2026-11-27-update-oracle-and-templates`](./brainstorming/2026-11-27-update-oracle-and-templates.md)).
-3. [ ] **Compiler oracle — NEXT.** LSP / `cargo check` on derived bodies the
-       evaluator cannot run; report exact/refused/wrong, never the answer path.
-       This is the semantic oracle for the round trip (36 unchecked) **and** the
-       gate for `change` updates. The template set is frozen (static / counter /
-       render counter); no new template without a live test and an explicit
-       request.
+3. [x] **Compiler oracle.** `crates/rheo-reason/tests/compiler_oracle.rs`
+       writes seven derived functions (return conditional, product, sum, count,
+       filter, map, fold) and an **update splice** into a real crate and runs
+       `cargo test`: **2/2 gates, 0 wrong**. It is the semantic oracle for
+       bodies the evaluator cannot run and the future gate for `change` updates.
+       `synth_with` also now honors the declared signature for
+       return/filter/map (the update was emitting `filtered`/`mapped` or the
+       prose name; caught before the compiler could hide it). The template set
+       stays frozen (static / counter / render counter).
 4. [ ] **One answer path (0140).** Reader first in-process; the profile plan is
        a refinement. Removes subprocess binary skew; reader-owned folds yield on
        `Unknown`; never under `--as-of`/`--through-*`.

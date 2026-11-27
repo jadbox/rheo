@@ -1,0 +1,138 @@
+//! The compiler as the semantic oracle for derived bodies and update splices.
+//!
+//! The evaluator proves what it can run. This gate writes the derived code into
+//! a real crate and lets `cargo test` decide. A compile or test failure is a
+//! wrong; a case that cannot be assembled refuses before the compiler.
+//!
+//! Run: `cargo test -p rheo-reason --test compiler_oracle -- --nocapture`
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use rheo_reason::spec::{project_prose, synth_with, update_request};
+
+fn derived(name: &str, prose: &str, signature: &str) -> String {
+    let spec = project_prose("oracle", prose).unwrap_or_else(|reason| panic!("{name}: {reason}"));
+    synth_with(&spec, Some(signature))
+        .unwrap_or_else(|reason| panic!("{name}: {reason}"))
+        .source
+}
+
+fn write_crate(dir: &Path, lib: &str) {
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"oracle\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("src/lib.rs"), lib).expect("lib");
+}
+
+fn cargo_test(dir: &Path) -> Output {
+    Command::new(env!("CARGO"))
+        .arg("test")
+        .arg("--quiet")
+        .current_dir(dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .expect("cargo test")
+}
+
+fn assert_green(dir: &Path, output: &Output) {
+    assert!(
+        output.status.success(),
+        "cargo test failed in {}:\nstdout:\n{}\nstderr:\n{}",
+        dir.display(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn derived_bodies_compile_and_pass() {
+    let mut lib = String::new();
+    for (name, prose, signature) in [
+        (
+            "sign",
+            "returns `-1` when `x < 0`; otherwise `1`",
+            "pub fn sign(x: i64) -> i64",
+        ),
+        (
+            "product",
+            "returns the product of xs",
+            "pub fn product(xs: &[i64]) -> i64",
+        ),
+        (
+            "sum",
+            "returns the sum of xs",
+            "pub fn sum_all(xs: &[i64]) -> i64",
+        ),
+        (
+            "count",
+            "returns the count of xs",
+            "pub fn tally(xs: &[i64]) -> usize",
+        ),
+        (
+            "filter",
+            "keeps the xs when x > 0",
+            "pub fn positives(xs: &[i64]) -> Vec<i64>",
+        ),
+        (
+            "map",
+            "maps each x in xs to x * 2",
+            "pub fn doubled(xs: &[i64]) -> Vec<i64>",
+        ),
+        (
+            "fold",
+            "binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`; returns `sum`",
+            "pub fn fold_total(xs: &[i64]) -> i64",
+        ),
+    ] {
+        lib.push_str(&derived(name, prose, signature));
+        lib.push('\n');
+    }
+    lib.push_str(
+        r#"
+#[cfg(test)]
+mod oracle {
+    use super::*;
+    #[test]
+    fn values() {
+        assert_eq!(product(&[2, 3, 4]), 24);
+        assert_eq!(sum_all(&[1, 2, 3]), 6);
+        assert_eq!(tally(&[1, 2, 3]), 3);
+        assert_eq!(positives(&[-1, 2, 3]), vec![2, 3]);
+        assert_eq!(doubled(&[1, 2, 3]), vec![2, 4, 6]);
+        assert_eq!(fold_total(&[1, 2, 3]), 6);
+    }
+}
+"#,
+    );
+    let dir = std::env::temp_dir().join(format!("rheo-compiler-oracle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    write_crate(&dir, &lib);
+    let output = cargo_test(&dir);
+    assert_green(&dir, &output);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_update_splice_compiles_and_preserves_the_test() {
+    let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
+    let update = update_request(
+        "update function total in src/lib.rs to return the sum of xs",
+        source,
+    )
+    .expect("update");
+    let (start, end) = update.range;
+    let spliced = format!("{}{}{}", &source[..start], update.source, &source[end..]);
+    let lib = format!(
+        "{spliced}\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn total_sums() {{\n        assert_eq!(total(&[1, 2, 3]), 6);\n    }}\n}}\n"
+    );
+    let dir = std::env::temp_dir().join(format!("rheo-update-oracle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    write_crate(&dir, &lib);
+    let output = cargo_test(&dir);
+    assert_green(&dir, &output);
+    let _ = std::fs::remove_dir_all(&dir);
+}

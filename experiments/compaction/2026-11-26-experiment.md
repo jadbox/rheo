@@ -4348,3 +4348,15 @@ range:              the old function's bytes; caller splices
 The original test is the oracle; a missing function and an undeclared algorithm
 (`optimal prime`) refuse. The engine does no file I/O; the guarded LSP mutation
 is the caller's step.
+
+### The compiler oracle
+
+`compiler_oracle.rs` writes seven derived functions (return conditional,
+product, sum, count, filter, map, fold) and an update splice into a real crate
+and runs `cargo test`: **2/2, 0 wrong**.
+
+It exposed a defect the evaluator could not see: `synth_with` ignored the
+supplied signature for return/filter/map, so an update would splice
+`pub fn filtered(...)` or `pub fn mapped(...)` instead of the declared function.
+It now uses the declared name, parameter, and return type in every code shape;
+the update test (`an_update_honors_the_declared_signature`) pins it.

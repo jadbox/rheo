@@ -972,7 +972,11 @@ product of xs`) binds the prose's parameter to the function's declared first
 parameter (`values`), synthesizes the body under the declared signature, and
 returns the old function's byte range so the caller can splice it. The engine
 does no file I/O; the original test is the oracle; an absent function or an
-undeclared algorithm refuses by name.
+undeclared algorithm refuses by name. `synth_with` uses the supplied signature
+for name, parameter, and return type in every code shape, so a splice cannot
+change the function's identity. A **compiler oracle** gate assembles the derived
+bodies and an update splice into a real crate and runs `cargo test`; a compile
+or test failure is a wrong.
 
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**
