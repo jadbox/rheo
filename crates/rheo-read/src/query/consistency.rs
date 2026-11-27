@@ -636,6 +636,15 @@ fn dates_overlap(left: Option<Date>, right: Option<Date>) -> bool {
         && left.day.zip(right.day).is_none_or(|(a, b)| a == b)
 }
 
+/// A critic's review and a review are one count. The merge happens at
+/// comparison so a raw `critic` measurement still reads as itself in a view.
+fn canonical_property(property: &str) -> String {
+    match property {
+        "critic" | "reviewer" => "review".to_string(),
+        _ => property.to_string(),
+    }
+}
+
 fn quantity_conflicts(
     measurements: &[BoundMeasurement],
     aliases: &BTreeMap<String, String>,
@@ -645,6 +654,7 @@ fn quantity_conflicts(
         .cloned()
         .map(|mut measurement| {
             measurement.entity = canonical_alias(&measurement.entity, aliases);
+            measurement.property = canonical_property(&measurement.property);
             measurement
         })
         .collect();
@@ -918,7 +928,11 @@ fn read_bound_measurements(
         }
         let currency = currency.contains(&index);
         let average = average_rating_property(&words, index);
-        let (entity, property) = if let Some(property) = average {
+        let role = review_count_role(&words, index);
+        let (entity, property) = if let Some((entity, property)) = role {
+            // A review count binds to the work, not to the count phrase.
+            (entity.or_else(|| clause_subject.clone()), Some(property))
+        } else if let Some(property) = average {
             // `average rating of 6.3/10`: the score is the measured property,
             // not the noun after a possessive.
             let entity = match &frame {
@@ -1211,6 +1225,59 @@ fn number_word(word: &str) -> Option<i64> {
     let tens = TENS.iter().position(|ten| *ten == tens)? as i64;
     let units = UNITS.iter().position(|unit| *unit == units)? as i64;
     (1..10).contains(&units).then_some(20 + 10 * tens + units)
+}
+
+/// A count of reviewers is one measure however it is worded: `<bound> N
+/// critics reviewed X` and `X was reviewed by <bound> N people`. The count
+/// binds to the work as `review`; `based on N critics` already binds to the
+/// clause subject, so it needs no role.
+///
+/// Only an explicit bound on a reviewer clause is a total; a bare `N critics
+/// gave` is existential and refuses.
+fn review_count_role(words: &[String], index: usize) -> Option<(Option<String>, String)> {
+    let reviewer = matches!(
+        words.get(index + 1)?.as_str(),
+        "critic"
+            | "critics"
+            | "review"
+            | "reviews"
+            | "reviewer"
+            | "reviewers"
+            | "people"
+            | "fan"
+            | "fans"
+    );
+    if !reviewer {
+        return None;
+    }
+    if !matches!(
+        bound_before(words, index),
+        Bound::AtMost { .. } | Bound::AtLeast { .. }
+    ) {
+        return None;
+    }
+    // `N critics reviewed X`: the work is the object.
+    if words.get(index + 2).map(String::as_str) == Some("reviewed") {
+        let object: Vec<String> = words[index + 3..]
+            .iter()
+            .take_while(|word| {
+                !matches!(
+                    word.as_str(),
+                    "on" | "in" | "at" | "for" | "by" | "during" | "and" | "with"
+                )
+            })
+            .cloned()
+            .collect();
+        let entity = normalize(&canonical_subject(&object).join(" "));
+        return (!entity.is_empty()).then_some((Some(entity), "review".to_string()));
+    }
+    // `X was reviewed by N people`: the clause subject is already the work.
+    if let Some(verb) = words[..index].iter().rposition(|word| word == "reviewed")
+        && words[verb + 1..index].iter().any(|word| word == "by")
+    {
+        return Some((None, "review".to_string()));
+    }
+    None
 }
 
 fn scale(word: &str) -> Option<i64> {
@@ -2935,6 +3002,30 @@ mod tests {
         assert_eq!(
             canonical_subject(&tokens("she 's tall")).join(" "),
             "she s tall"
+        );
+    }
+
+    #[test]
+    fn a_bounded_review_count_binds_to_the_reviewed_work() {
+        let tokens = |text: &str| crate::reader::tokenize(text);
+        let active = tokens("less than 24 critics reviewed the film");
+        assert_eq!(
+            review_count_role(&active, 2),
+            Some((Some("film".to_string()), "review".to_string()))
+        );
+        let passive = tokens("the film was reviewed by less than 77 people");
+        assert_eq!(
+            review_count_role(&passive, 7),
+            Some((None, "review".to_string()))
+        );
+        // A bare count is existential; only a bound is a total.
+        assert_eq!(
+            review_count_role(&tokens("24 critics reviewed the film"), 0),
+            None
+        );
+        assert_eq!(
+            review_count_role(&tokens("seven critics gave the film a score"), 0),
+            None
         );
     }
 

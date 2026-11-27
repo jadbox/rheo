@@ -2495,3 +2495,25 @@ spelling (`twenty-first`, `twentythree`) is not a number.
 The two new pairs are `nine critics`/`9 critics` and `eight critics`/`8
 critics` on Metacritic scores, both audited true. Gold exact, dev2 exact, book
 0 conflicts. External recall is **0.405** with precision 1.0.
+
+### Review-count role: 81 -> 87
+
+A review count is one measure however it is worded. `<bound> N critics
+reviewed X` binds the count to X (the object), `X was reviewed by <bound> N
+people` uses the clause subject, and `based on N critics` already binds to its
+clause subject. A critic's review and a review are one count, merged at
+comparison so raw measurements still read as themselves.
+
+Only an explicit bound (`less/more than`, `under/over`, `at most/least`) is a
+total; a bare `N critics gave` is existential and refuses.
+
+| measure | first try | after the move | before |
+| --- | --- | --- | --- |
+| found | 75 | **87** | 81 |
+| false positives | 0 | **0** | 0 |
+
+The first attempt renamed `critic` to `review` on the evidence side and broke
+six existing pairs. Moving the merge to the comparison made it symmetric.
+The six new pairs are review-count bounds (24/24, 23/23, 47/52, 52/47, 76/76,
+and the 77-person pair), all audited true. Gold exact, dev2 exact, book 0
+conflicts. External recall is **0.435** with precision 1.0.

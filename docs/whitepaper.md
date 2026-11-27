@@ -738,7 +738,12 @@ name or date refuses. A document-internal **appositive alias** (`Stephen
 Bruner, better known as Thundercat`) canonicalizes the alias to the full name;
 an ordinal day (`18th`) and a date bound (`after`, `before`) are read so the
 comparison stays sound. A number word from a closed table (`one`..`nineteen`,
-the tens, and a hyphenated `twenty-three`) is the same number as its digits.
+the tens, and a hyphenated `twenty-three`) is the same number as its digits. A
+review count is one measure however it is worded: `<bound> N critics reviewed
+X` and `X was reviewed by <bound> N people` bind the count to the work as
+`review`, `based on N critics` already binds to the clause subject, and a
+critic's review is a review. Only an explicit bound is a total; a bare `N
+critics gave` is existential and refuses.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor

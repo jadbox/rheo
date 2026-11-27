@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the hard prompt bank against a live rheo service.
 #
-#   rheo-llm serve start
+#   rheo serve start
 #   scripts/prompt-bank.sh
 #   RHEO_URL=http://127.0.0.1:8787 scripts/prompt-bank.sh
 #

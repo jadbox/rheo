@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **81/200** external REFUTES (0.405), 0 false positives;
+- Prose consistency: **87/200** external REFUTES (0.435), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,11 +180,21 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **81/200 REFUTES (0.405), 0
-      false positives** after the number-word table. The 119 misses: **26
-      non-numeric**, **71 no-shared-key** (36 no-measurement, 33 entity
-      mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**, 20
+- [x] **VitaminC re-run on the current tree:** **87/200 REFUTES (0.435), 0
+      false positives** after the review-count role. The 113 misses: **26
+      non-numeric**, **65 no-shared-key** (28 no-measurement, 35 entity
+      mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**, 16
       multi-sentence.
+- [x] **Review-count role (bounded):** `<bound> N critics|reviews|people
+      reviewed X` binds the count to the work as `review`; `X was reviewed by
+      <bound> N people` uses the clause subject; `based on N critics` already
+      binds; a critic's review and a review are one count at comparison. Only
+      an explicit bound is a total; a bare `N critics gave` is existential and
+      refuses. Measured: 81 -> **87** with 0 false positives. The six new
+      pairs are review-count bounds (24/24, 23/23, 47/52, 52/47, 76/76 and
+      the 77-person pair), audited true. The first attempt renamed `critic` to
+      `review` on the evidence side and lost six existing pairs (75/200); the
+      merge was moved to the comparison, which is symmetric.
 - [x] **Number-word table (closed):** `one`..`nineteen`, the tens, and a
       hyphenated `twenty-three` are the same number as their digits; an
       unlisted spelling is not a number. Measured: 79 -> **81** with 0 false
@@ -212,9 +222,9 @@ tests pass, and the contract prover proves it or refuses by name.
       gained none. Reverted under the keep rule (recall must rise).
 - The no-measurement class is heterogeneous: number words and `/100` scores,
   passive bodies, attendance, ordinals, release dates, schedules, `about`
-  hedges, and entity/lexical gaps. No single sound rule covers it; the 33
+  hedges, and entity/lexical gaps. No single sound rule covers it; the 35
   entity mismatches are typos and aliases, and string similarity is forbidden.
-  The plateau at 0.405 is recorded, not papered over.
+  The plateau at 0.435 is recorded, not papered over.
 
 ## Standing gates
 
