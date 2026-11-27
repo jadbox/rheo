@@ -217,6 +217,22 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Polar verb question (kept, semantic):** `does X <verb> …?` folds the
+      prose on `subject (does|do|did) [not|never] <verb>`: subject adjacent, the
+      negation read from the support lexicon, the verb by the closed inflection
+      set, the object required to occur, and a conditional (`if … does not …`)
+      skipped because it is not an assertion. Held-out book:
+      `does the law of motion involve the superposition?` answers **no** from
+      `the law of motion does not involve the superposition of projection
+      operators` (it was `unknown: no attested involve event`). Book set
+      **11/11 exact, 0 wrong**; unit tests cover yes, no, and the conditional.
+- [ ] **Claimed-ledger polarity (boundary, not built):** `Requirement.polarity`
+      stays unused because `ClaimRow` carries no sign, `canonical_claim_key`
+      collides a positive and a negative triple, and `.rhem` has no sign
+      column. Admitting denials needs the sign in the claim, the key, and every
+      consumer — one change, measured by a from-scratch state hash, not a
+      shortcut. Denials are answered at sentence scope by the copula and verb
+      folds until then.
 - [x] **Copula boundary by attestation (kept, semantic):** the old split took
       "the last word is the predicate", so `is the implicate order general and
       necessary?` read the subject as `the implicate order general and`. The

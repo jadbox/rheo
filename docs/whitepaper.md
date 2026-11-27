@@ -1439,7 +1439,16 @@ one slot. When the predicate's content words occupy the copula's own slot (`X is
 [not] [a] Y`, one negation marker from the support lexicon, one article), the
 answer is **yes** or **no** from the claim's polarity. A predicate that appears
 only elsewhere (`X is not understood as Y`) is a **mention**, not a denial; the
-answer cites the contrast and says the document does not assert `X is Y`. A hyphen at a line end is a line-break hyphenation, not a word
+answer cites the contrast and says the document does not assert `X is Y`.
+
+A **polar verb question** (`does X <verb> …?`) is the same fold over the prose:
+the subject must be adjacent to `does|do|did`, an optional negation comes from
+the support lexicon, and the verb matches by its closed inflection set. The
+answer is **yes** or **no** with the sentence as its support; an object in the
+question must also occur in the sentence. A conditional (`if … does not …`) is
+not an assertion and is skipped. The claimed ledger itself carries no sign, so
+denials are answered at sentence scope and are not admitted to
+`Requirement::fold` until a signed claim is designed as one change. A hyphen at a line end is a line-break hyphenation, not a word
 boundary (`holo-\nmovement` is `holomovement`). A **naming clause** defines its
 object (`we call this ground the holomovement`) even when the sentence hedges
 elsewhere. Measured on the held-out undivided-universe chapter: comparison,

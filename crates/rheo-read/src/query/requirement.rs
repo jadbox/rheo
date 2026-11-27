@@ -33,7 +33,7 @@ impl Requirement {
 }
 
 /// The closed inflection set used to compare a predicate with a row's verb.
-fn predicate_forms(predicate: &str) -> Vec<String> {
+pub(crate) fn predicate_forms(predicate: &str) -> Vec<String> {
     let mut forms = vec![predicate.to_string()];
     for suffix in ["s", "es", "ed", "d", "ing"] {
         forms.push(format!("{predicate}{suffix}"));

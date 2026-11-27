@@ -254,7 +254,12 @@ pub fn reply_with_plugins(
     let reply = match classify(&lower, &tokens) {
         Shape::YesNo => match copula_contrast(&text, &lower, document) {
             Some(reply) => Ok(reply),
-            None => yes_no(&text, index, graph, wordnet, field.as_ref()),
+            None => match yes_no(&text, index, graph, wordnet, field.as_ref()) {
+                Ok(reply) if matches!(reply.verdict, Verdict::Unknown(_)) => {
+                    Ok(does_counter_fold(&text, &lower, document).unwrap_or(reply))
+                }
+                other => other,
+            },
         },
         Shape::First => first(&text, index, graph, wordnet),
         Shape::Entity => who_is(&text, index, graph, wordnet),
@@ -1664,6 +1669,147 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
         question,
         format!("no attested claim that `{subject} is {predicate}`"),
     ))
+}
+
+/// `does X <verb> …?` / `do` / `did`: the words after the auxiliary, with the
+/// subject/verb boundary undecided.
+fn does_question(lower: &str) -> Option<Vec<String>> {
+    let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    let rest = question
+        .strip_prefix("does ")
+        .or_else(|| question.strip_prefix("do "))
+        .or_else(|| question.strip_prefix("did "))?;
+    let words: Vec<String> = rest.split_whitespace().map(str::to_string).collect();
+    if words.len() < 2 {
+        return None;
+    }
+    if matches!(
+        words[0].as_str(),
+        "it" | "there" | "this" | "that" | "he" | "she" | "they"
+    ) {
+        return None;
+    }
+    if !words[words.len() - 1]
+        .chars()
+        .all(|ch| ch.is_alphanumeric())
+    {
+        return None;
+    }
+    Some(words)
+}
+
+/// A polar verb question folds the prose on `subject (do|does|did) [not]
+/// <verb>`: the subject is adjacent, the auxiliary and negation are explicit,
+/// and the verb matches by the closed inflection set. A conditional is not an
+/// assertion, so `if … does not …` is skipped rather than denied.
+fn does_counter_fold(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
+    let words = does_question(lower)?;
+    let document = document?;
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            for at in (1..words.len()).rev() {
+                let verb = &words[at];
+                if stopword(verb)
+                    || matches!(
+                        verb.as_str(),
+                        "do" | "does" | "did" | "not" | "never" | "no" | "cannot"
+                    )
+                {
+                    continue;
+                }
+                let subject = words[..at].join(" ");
+                let object = words[at + 1..].join(" ");
+                let Some(negated) = does_predicate(&sentence, &subject, verb) else {
+                    continue;
+                };
+                if !object.is_empty() && !term_in(&sentence, &object) {
+                    continue;
+                }
+                let term = term_label(&subject);
+                let clause = if object.is_empty() {
+                    format!("{subject} {}", third_person(verb))
+                } else {
+                    format!("{subject} {} {object}", third_person(verb))
+                };
+                let mut reply = Reply::new(
+                    question,
+                    Verdict::Passages {
+                        term: term.clone(),
+                        rows: vec![Row {
+                            label: term,
+                            page: page.number,
+                            sentence: sentence.trim_start_matches(['>', ' ']).trim().to_string(),
+                            proof: None,
+                        }],
+                    },
+                );
+                reply.notes.push(if negated {
+                    format!("no: the document denies `{clause}`")
+                } else {
+                    format!("yes: the document asserts `{clause}`")
+                });
+                return Some(reply);
+            }
+        }
+    }
+    None
+}
+
+/// The sentence's own predicate for the claim: `subject (does|do|did) [not]
+/// verb`. `Some(negated)` only when the verb follows the auxiliary.
+fn does_predicate(sentence: &str, subject: &str, verb: &str) -> Option<bool> {
+    let words = sentence_words(sentence);
+    let parts = content_words(subject);
+    let forms = requirement::predicate_forms(verb);
+    if parts.is_empty() || forms.is_empty() {
+        return None;
+    }
+    let last = words.len().checked_sub(parts.len())?;
+    for at in 0..=last {
+        if !same_words(&words[at..at + parts.len()], &parts) {
+            continue;
+        }
+        // A conditional is not an assertion: `if the law does not …`.
+        if words[at.saturating_sub(3)..at].iter().any(|word| {
+            matches!(
+                word.as_str(),
+                "if" | "unless" | "suppose" | "supposing" | "when"
+            )
+        }) {
+            continue;
+        }
+        let mut next = at + parts.len();
+        if !words
+            .get(next)
+            .is_some_and(|word| matches!(word.as_str(), "does" | "do" | "did"))
+        {
+            continue;
+        }
+        next += 1;
+        let mut negated = false;
+        if words.get(next).is_some_and(|word| negation_marker(word)) {
+            negated = true;
+            next += 1;
+        }
+        if words
+            .get(next)
+            .is_some_and(|word| forms.iter().any(|form| form == word))
+        {
+            return Some(negated);
+        }
+    }
+    None
+}
+
+/// The claim's third person form for the note: `involve` -> `involves`.
+fn third_person(verb: &str) -> String {
+    if verb == "be" {
+        "is".to_string()
+    } else if verb.ends_with('s') {
+        verb.to_string()
+    } else {
+        format!("{verb}s")
+    }
 }
 
 /// A comparison answer over a document, exposed for held-out measurement.
@@ -4449,6 +4595,48 @@ mod tests {
         let rendered = reply.to_string();
         assert!(rendered.contains("yes: the document asserts"), "{rendered}");
         assert!(rendered.contains("general and necessary"), "{rendered}");
+    }
+
+    #[test]
+    fn a_negated_verb_claim_answers_no() {
+        let document =
+            "This means that the law of motion does not involve the superposition of operators.";
+        let reply = does_counter_fold(
+            "does the law of motion involve the superposition?",
+            "does the law of motion involve the superposition?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
+        assert!(rendered.contains("does not involve"), "{rendered}");
+    }
+
+    #[test]
+    fn a_positive_verb_claim_answers_yes() {
+        let document = "The law does involve the superposition of operators.";
+        let reply = does_counter_fold(
+            "does the law involve the superposition?",
+            "does the law involve the superposition?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("yes: the document asserts"), "{rendered}");
+    }
+
+    #[test]
+    fn a_conditional_negation_is_not_a_denial() {
+        let document = "If the law does not involve the superposition, the result follows.";
+        let reply = does_counter_fold(
+            "does the law involve the superposition?",
+            "does the law involve the superposition?",
+            Some(document),
+        );
+        if let Some(reply) = reply {
+            let rendered = reply.to_string();
+            assert!(!rendered.contains("no: the document denies"), "{rendered}");
+        }
     }
 
     #[test]

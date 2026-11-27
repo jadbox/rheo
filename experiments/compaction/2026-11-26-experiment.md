@@ -3948,3 +3948,25 @@ predicate is one slot.
 
 Held-out book: **10/10 exact, 0 wrong** (the compound-predicate row answers
 yes from `… the implicate order is general and necessary …`).
+
+### A polar verb question, and the ledger boundary
+
+`does the law of motion involve the superposition?` answered
+`unknown: no attested involve event`; the book says the motion does not involve
+the superposition. The fold:
+
+- subject adjacent to `does|do|did`;
+- one optional negation from the support lexicon;
+- the verb by the closed inflection set;
+- the object (when given) must occur;
+- a conditional (`if … does not …`) is skipped, not denied.
+
+```
+book-qa: rows=11 exact=11 refused=0 wrong=0
+```
+
+The claimed ledger stays unsigned: `ClaimRow` has no sign, `canonical_claim_key`
+collides positive and negative triples, and `.rhem` has no sign column.
+Admitting denials to `Requirement::fold` is one change across claim, key
+canonicalization, certificate, and consumers — recorded as a boundary, not
+half-built.

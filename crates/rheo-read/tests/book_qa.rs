@@ -28,7 +28,7 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, Option<&str>, Option<&str>); 10] = [
+const ROWS: [(&str, Option<&str>, Option<&str>); 11] = [
     // The held-out comparison: the book's own distinction.
     (
         "how is the implicate order different from the explicate order?",
@@ -79,6 +79,12 @@ const ROWS: [(&str, Option<&str>, Option<&str>); 10] = [
         "is the implicate order general and necessary?",
         Some("implicate order is general and neces"),
         Some("yes: the document asserts"),
+    ),
+    // A polar verb question: the book's own denial.
+    (
+        "does the law of motion involve the superposition?",
+        Some("law of motion does not involve"),
+        Some("no: the document denies"),
     ),
 ];
 
