@@ -532,6 +532,14 @@ method call targets an `impl` function only; method syntax prefers an inherent
 method over a trait method, a type-qualified call does not, and a module-path
 field type (`base::HashMap`, which is hashbrown's type, not std's) refuses.
 
+Types are **terms**: a name with arguments (`Option<Guard>`, `Vec<T>`, `slice`).
+A receiver expression is a term — `self`, `self.field`, a typed local, or a
+call whose unique target declares a return term with the impl's parameters
+substituted (`impl<T> Wrap<T> { fn get(&self) -> T }` with `Wrap<Guard>` gives
+`Guard`). A chained call `w.get().reserve()` therefore resolves on `Guard`. A
+path (`base::HashMap`), a deref (`**self`), a range, and an associated call are
+not terms and refuse.
+
 Scope is a projection of its own. A parameter or a `let` binding is **not** a
 workspace function: a call to a local name never resolves by name, so an
 unrelated free `f` cannot satisfy a call to a local closure. A local with a

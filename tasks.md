@@ -680,6 +680,20 @@ Gate: **963 tests / 157 binaries**.
       resolution would land on cfg-selected platform types (`sys::RwLock`), and
       trait bounds have no target. The next lever is local type inference, not
       trait bounds.
+- [x] **One item scanner:** a masked-source token pass finds `fn`, `impl`,
+      `struct`, and `trait` items with byte ranges; a fn belongs to the
+      innermost enclosing impl/trait by containment, not line overlap.
+      `-> impl Trait` is a type position, not an item. Satisfied 259 → 262,
+      refused 76 → 73.
+- [x] **Type terms and chained receivers:** types are `(name, args)` terms;
+      struct fields, locals, and declared returns carry them. A call receiver
+      is a term (`self`, `self.field`, a typed local, or a call whose unique
+      target declares a return term with impl parameters substituted). A unit
+      test proves `Wrap<Guard>::get() -> T` makes `w.get().reserve()` resolve
+      on `Guard`. **Corpus gain 0** (262/0/73): the remaining chains are derefs
+      (`**self`), ranges, associated calls, and platform paths. A struct field
+      split on every comma had hidden `buf: RawVec<T, A>`; splitting at top
+      level restored 12 pairs.
 - [x] **Provenance, method scope, inherent preference:** the doc span names
       the documented definition, so a same-named overload in the file is not
       the contract subject. A method call can only target an `impl` function;

@@ -1405,3 +1405,26 @@ excluded. Precision 0.9624 → 0.9740, recall 0.7853 → 0.8012, mismatches 10 �
 held-out 160 stated, 131 match, 3 mismatch, 26 refuse. The remaining seven are
 doc imprecision (`try_update` says `None` for a `Result`, `decode` names a sign
 and a value, `advance_while` says “returns true” for a count).
+
+One token-aware pass replaced the fn/impl/struct line scans. Items carry byte
+ranges; a function belongs to the innermost enclosing impl or trait by
+containment. The first version treated `-> impl Iterator` as an item and was
+guarded by a type-position check. The scanner alone moved satisfied 259 -> 262
+(refused 76 -> 73), because owner assignment no longer depends on line overlap.
+
+Types became terms `(name, args)`, and a receiver expression is a term: `self`,
+`self.field`, a typed local, or a call whose unique target declares a return
+term, with the impl's parameters substituted. The chain law is unit-tested:
+`impl<T> Wrap<T> { fn get(&self) -> T }` with `Wrap<Guard>` makes
+`w.get().reserve()` resolve on `Guard`.
+
+The first term pass lost 12 pairs: named struct fields were split on every
+comma, so `buf: RawVec<T, A>` became `RawVec<T` and the field vanished. The old
+base-name parser hid this by truncating at `<`. Splitting at top level restored
+them. Paths are rejected in terms (the `base::HashMap` trap).
+
+On the corpus the chain law gains **zero**: a trace of the misses is dominated
+by derefs (`**self`, `&*self`), ranges (`(start..end)`), associated calls
+(`new()`, `from(self)`), and platform paths. The measured result is therefore
+262/0/73, precision 1.0, recall 0.7821, held-out 134/0/36 — the scanner's gain,
+not the terms'.

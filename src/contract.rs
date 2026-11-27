@@ -431,9 +431,11 @@ enum Receiver {
     Free,
     SelfType,
     Field(String),
-    /// A parameter or a `let` binding, with its declared base type when one is
+    /// A parameter or a `let` binding, with its declared term when one is
     /// written. It never targets a workspace function by name.
     Local(String),
+    /// A receiver that is itself a call expression, kept as masked text.
+    Expr(String),
     Type(String),
     Unknown,
 }
@@ -455,10 +457,10 @@ struct FnFacts {
     /// The enclosing impl is `impl Trait for Type`, or this is an enclosing
     /// trait's default method.
     trait_impl: bool,
-    /// The trait of a trait impl, or the enclosing trait's name.
-    trait_name: Option<String>,
     /// Generic parameter names of the enclosing impl or trait.
     params: Vec<String>,
+    /// The declared return term, when the syntax states one.
+    ret: Option<TypeTerm>,
     /// Parameters and `let` bindings, with a declared base type when known.
     locals: BTreeMap<String, Option<LocalKind>>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
@@ -475,7 +477,7 @@ pub struct FileFacts {
     /// every candidate reaches a panic, so the answer is the same whichever
     /// definition the compiler chose.
     functions: BTreeMap<String, Vec<FnFacts>>,
-    fields: BTreeMap<String, BTreeMap<String, String>>,
+    fields: BTreeMap<String, BTreeMap<String, TypeTerm>>,
     /// Calls in each `#[should_panic]` test in this file.
     witnesses: Vec<Vec<String>>,
 }
@@ -511,23 +513,6 @@ fn identifier(text: &str) -> Option<String> {
     Some(name)
 }
 
-fn strip_generics(text: &str) -> &str {
-    let mut depth = 1i32;
-    for (index, ch) in text.char_indices() {
-        match ch {
-            '<' => depth += 1,
-            '>' => {
-                depth -= 1;
-                if depth == 0 {
-                    return &text[index + 1..];
-                }
-            }
-            _ => {}
-        }
-    }
-    text
-}
-
 fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
@@ -537,7 +522,7 @@ fn is_word(byte: u8) -> bool {
 /// Where a local's type comes from when the syntax states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LocalKind {
-    Type(String),
+    Type(TypeTerm),
     /// `let x = &self.field`: the type is the owner's field type.
     Field(String),
 }
@@ -557,7 +542,7 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<LocalKind>> 
                 continue;
             }
             if let Some(name) = identifier(left) {
-                out.insert(name, base_type(right).map(LocalKind::Type));
+                out.insert(name, parse_term(right).map(LocalKind::Type));
             }
         }
     }
@@ -591,7 +576,7 @@ fn local_names(header: &str, body: &str) -> BTreeMap<String, Option<LocalKind>> 
                     while end < bytes.len() && bytes[end] != b'=' && bytes[end] != b';' {
                         end += 1;
                     }
-                    base_type(&body[type_start..end]).map(LocalKind::Type)
+                    parse_term(&body[type_start..end]).map(LocalKind::Type)
                 } else {
                     self_field_initializer(body, rest)
                 };
@@ -1011,6 +996,232 @@ fn base_name(text: &str) -> Option<String> {
     identifier(last)
 }
 
+/// A type term: a name and its arguments. The same object is a code type, a
+/// method's declared return, and the receiver of the next call.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct TypeTerm {
+    name: String,
+    args: Vec<TypeTerm>,
+}
+
+impl TypeTerm {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            args: Vec::new(),
+        }
+    }
+
+    fn unknown() -> Self {
+        Self::new("?")
+    }
+}
+
+/// The declared return type text after the parameter list.
+fn return_text(header: &str) -> Option<&str> {
+    let bytes = header.as_bytes();
+    let mut depth = 0i32;
+    let mut closed = false;
+    let mut arrow = None;
+    let mut index = 0usize;
+    while index + 1 < bytes.len() {
+        match bytes[index] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    closed = true;
+                }
+            }
+            b'-' if closed && arrow.is_none() && bytes[index + 1] == b'>' => {
+                arrow = Some(index + 2);
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    let rest = &header[arrow?..];
+    let rest = rest.split(" where ").next().unwrap_or(rest).trim();
+    (!rest.is_empty()).then_some(rest)
+}
+
+fn parse_term(text: &str) -> Option<TypeTerm> {
+    let mut text = text.trim();
+    loop {
+        text = text.trim();
+        if let Some(rest) = text.strip_prefix('&') {
+            text = rest;
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("mut ") {
+            text = rest;
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix("pub ") {
+            text = rest;
+            continue;
+        }
+        if let Some(rest) = text.strip_prefix('\'') {
+            text = rest
+                .split_once(char::is_whitespace)
+                .map(|(_, rest)| rest)
+                .unwrap_or("");
+            continue;
+        }
+        break;
+    }
+    if text.is_empty()
+        || text.starts_with('(')
+        || text.starts_with("dyn ")
+        || text.starts_with("impl ")
+        || text.starts_with("fn(")
+        || text.starts_with('*')
+        || text.starts_with("Self")
+        || text.starts_with('!')
+    {
+        return None;
+    }
+    if text.starts_with('[') {
+        return Some(TypeTerm::new("slice"));
+    }
+    let (head, args) = match text.find('<') {
+        Some(open) => {
+            let close = matching_delim(text, open, b'<', b'>')?;
+            let inner = &text[open + 1..close];
+            let args = split_top_level(inner)
+                .into_iter()
+                .map(|part| parse_term(part).unwrap_or_else(TypeTerm::unknown))
+                .collect();
+            (&text[..open], args)
+        }
+        None => (text, Vec::new()),
+    };
+    let head = head.trim();
+    // A path can name an external or same-named type; only a bare name is a
+    // key in this workspace.
+    if head.contains("::") {
+        return None;
+    }
+    let name = identifier(head)?;
+    Some(TypeTerm { name, args })
+}
+
+fn substitute(term: &TypeTerm, map: &BTreeMap<String, TypeTerm>) -> TypeTerm {
+    if let Some(replacement) = map.get(&term.name) {
+        return replacement.clone();
+    }
+    TypeTerm {
+        name: term.name.clone(),
+        args: term.args.iter().map(|arg| substitute(arg, map)).collect(),
+    }
+}
+
+/// Split `receiver.method(args)` into the receiver text and the method name.
+fn split_last_call(text: &str) -> Option<(&str, &str)> {
+    let bytes = text.as_bytes();
+    if bytes.last() != Some(&b')') {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut open = None;
+    let mut index = bytes.len();
+    while index > 0 {
+        index -= 1;
+        match bytes[index] {
+            b')' => depth += 1,
+            b'(' => {
+                depth -= 1;
+                if depth == 0 {
+                    open = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let open = open?;
+    let mut name_end = open;
+    while name_end > 0 && bytes[name_end - 1].is_ascii_whitespace() {
+        name_end -= 1;
+    }
+    let mut name_start = name_end;
+    while name_start > 0 && is_ident_continue(bytes[name_start - 1]) {
+        name_start -= 1;
+    }
+    if name_start == name_end {
+        return None;
+    }
+    let mut dot = name_start;
+    while dot > 0 && bytes[dot - 1].is_ascii_whitespace() {
+        dot -= 1;
+    }
+    if dot == 0 || bytes[dot - 1] != b'.' {
+        return None;
+    }
+    Some((text[..dot - 1].trim(), &text[name_start..name_end]))
+}
+
+/// The receiver expression before `dot`, balanced over brackets and calls.
+fn receiver_span(body: &str, dot: usize) -> Option<&str> {
+    let bytes = body.as_bytes();
+    let mut end = dot;
+    while end > 0 && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    let mut begin = end;
+    loop {
+        if begin == 0 {
+            break;
+        }
+        let byte = bytes[begin - 1];
+        if is_ident_continue(byte) || byte == b'.' {
+            begin -= 1;
+            continue;
+        }
+        if byte == b')' || byte == b']' {
+            let (opener, closer) = if byte == b')' {
+                (b'(', b')')
+            } else {
+                (b'[', b']')
+            };
+            let mut depth = 0i32;
+            let mut cursor = begin;
+            while cursor > 0 {
+                cursor -= 1;
+                if bytes[cursor] == closer {
+                    depth += 1;
+                } else if bytes[cursor] == opener {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            begin = cursor;
+            continue;
+        }
+        break;
+    }
+    while begin < end && (bytes[begin] == b'.' || bytes[begin].is_ascii_whitespace()) {
+        begin += 1;
+    }
+    (begin < end).then(|| &body[begin..end])
+}
+
+/// A receiver that is a single name, `self`, or `self.field`.
+fn simple_receiver(text: &str) -> Option<Receiver> {
+    if text == "self" || text == "Self" {
+        return Some(Receiver::SelfType);
+    }
+    if let Some(field) = text.strip_prefix("self.") {
+        return Some(Receiver::Field(field.to_string()));
+    }
+    if !text.is_empty() && text.bytes().all(is_ident_continue) {
+        return Some(Receiver::Field(text.to_string()));
+    }
+    None
+}
+
 impl FileFacts {
     pub fn parse(source: &str) -> Self {
         let mut facts = FileFacts::default();
@@ -1029,6 +1240,7 @@ impl FileFacts {
                 .map(|index| index + 1)
                 .unwrap_or(0);
             let header = &masked[line_start..item.header_end];
+            let ret = return_text(header).and_then(parse_term);
             let locals = local_names(header, body);
             let mut calls = call_names(body);
             for call in &mut calls {
@@ -1045,8 +1257,7 @@ impl FileFacts {
                     call.receiver = Receiver::Local(name);
                 }
             }
-            let (mut owner, mut trait_impl, mut trait_name, mut params) =
-                (None, false, None, Vec::new());
+            let (mut owner, mut trait_impl, mut params) = (None, false, Vec::new());
             let mut best = usize::MAX;
             for parent in &items {
                 if !matches!(parent.kind, ItemKind::Impl | ItemKind::Trait) {
@@ -1067,12 +1278,10 @@ impl FileFacts {
                     ItemKind::Impl => {
                         owner = Some(parent.name.clone());
                         trait_impl = parent.trait_name.is_some();
-                        trait_name = parent.trait_name.clone();
                     }
                     ItemKind::Trait => {
                         owner = None;
                         trait_impl = false;
-                        trait_name = Some(parent.name.clone());
                     }
                     _ => {}
                 }
@@ -1088,8 +1297,8 @@ impl FileFacts {
                     calls,
                     impl_type: owner,
                     trait_impl,
-                    trait_name,
                     params,
+                    ret,
                     locals,
                     indirect: indirect_ref(body),
                     line: source[..item.start].matches('\n').count() + 1,
@@ -1106,12 +1315,12 @@ impl FileFacts {
             let mut fields = BTreeMap::new();
             if item.tuple {
                 for (slot, part) in split_top_level(body).into_iter().enumerate() {
-                    if let Some(base) = base_type(part.trim()) {
-                        fields.insert(slot.to_string(), base);
+                    if let Some(term) = parse_term(part.trim()) {
+                        fields.insert(slot.to_string(), term);
                     }
                 }
             } else {
-                for part in body.split(['\n', ',']) {
+                for part in split_top_level(body) {
                     let part = part.trim();
                     let Some((field, ty)) = part.split_once(':') else {
                         continue;
@@ -1120,8 +1329,8 @@ impl FileFacts {
                     if !field.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
                         continue;
                     }
-                    if let Some(base) = base_type(ty) {
-                        fields.insert(field.to_string(), base);
+                    if let Some(term) = parse_term(ty) {
+                        fields.insert(field.to_string(), term);
                     }
                 }
             }
@@ -1227,23 +1436,11 @@ fn call_names(body: &str) -> Vec<Call> {
                 before -= 1;
             }
             let receiver = if before > 0 && bytes[before - 1] == b'.' {
-                let mut receiver_end = before - 1;
-                while receiver_end > 0 && bytes[receiver_end - 1].is_ascii_whitespace() {
-                    receiver_end -= 1;
-                }
-                let receiver_start = body[..receiver_end]
-                    .rfind(|ch: char| !ch.is_alphanumeric() && ch != '_')
-                    .map(|at| at + 1)
-                    .unwrap_or(0);
-                let receiver = &body[receiver_start..receiver_end];
-                if receiver == "self" || receiver == "Self" {
-                    Receiver::SelfType
-                } else if !receiver.is_empty()
-                    && receiver.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
-                {
-                    Receiver::Field(receiver.to_string())
-                } else {
-                    Receiver::Unknown
+                match receiver_span(body, before - 1) {
+                    Some(text) => {
+                        simple_receiver(text).unwrap_or_else(|| Receiver::Expr(text.to_string()))
+                    }
+                    None => Receiver::Unknown,
                 }
             } else if before >= 2 && bytes[before - 1] == b':' && bytes[before - 2] == b':' {
                 let type_end = before - 2;
@@ -1368,7 +1565,7 @@ pub struct WorkspaceFacts {
     by_name: BTreeMap<String, Vec<usize>>,
     /// Files that define `impl Owner { fn name }`.
     by_type_method: BTreeMap<(String, String), Vec<usize>>,
-    structs: BTreeMap<String, BTreeMap<String, String>>,
+    structs: BTreeMap<String, BTreeMap<String, TypeTerm>>,
     /// `type Alias = Target;` across the workspace.
     aliases: BTreeMap<String, String>,
     /// Calls made by every `#[should_panic]` test in the workspace.
@@ -1473,10 +1670,16 @@ impl WorkspaceFacts {
                         .calls
                         .iter()
                         .map(|call| {
-                            self.resolve_all(file, entry.impl_type.as_deref(), &entry.locals, call)
-                                .iter()
-                                .map(|target| (target.file, target.name.clone(), target.index))
-                                .collect::<Vec<_>>()
+                            self.resolve_all(
+                                file,
+                                entry.impl_type.as_deref(),
+                                &entry.locals,
+                                &entry.params,
+                                call,
+                            )
+                            .iter()
+                            .map(|target| (target.file, target.name.clone(), target.index))
+                            .collect::<Vec<_>>()
                         })
                         .collect();
                     edges.insert(key, calls);
@@ -1530,7 +1733,13 @@ impl WorkspaceFacts {
         let mut unresolved: Option<UnknownReason> = None;
         let mut choice = false;
         for call in &entry.calls {
-            let targets = self.resolve_all(node.file, node.owner.as_deref(), &entry.locals, call);
+            let targets = self.resolve_all(
+                node.file,
+                node.owner.as_deref(),
+                &entry.locals,
+                &entry.params,
+                call,
+            );
             if targets.is_empty() {
                 unresolved.get_or_insert(UnknownReason::UnresolvedCall);
                 continue;
@@ -1755,6 +1964,75 @@ impl WorkspaceFacts {
         out
     }
 
+    /// The term of a receiver expression: `self`, `self.field`, a local, or a
+    /// call whose single target has a declared return term (generic
+    /// substitution applied).
+    fn expr_term(
+        &self,
+        owner: Option<&str>,
+        locals: &BTreeMap<String, Option<LocalKind>>,
+        params: &[String],
+        expr: &str,
+        depth: usize,
+    ) -> Option<TypeTerm> {
+        if depth > 4 {
+            return None;
+        }
+        let text = expr.trim();
+        if text == "self" || text == "Self" {
+            let owner = owner?;
+            return Some(TypeTerm {
+                name: owner.to_string(),
+                args: params.iter().map(|param| TypeTerm::new(param)).collect(),
+            });
+        }
+        if let Some(rest) = text.strip_prefix("self.") {
+            let field: String = rest
+                .chars()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                .collect();
+            let owner = owner?;
+            return self
+                .structs
+                .get(owner)
+                .and_then(|fields| fields.get(&field))
+                .cloned();
+        }
+        if let Some((head, field)) = text.split_once('.')
+            && !field.contains('.')
+            && field.bytes().all(is_ident_continue)
+            && let Some(Some(LocalKind::Type(term))) = locals.get(head)
+        {
+            let name = self.canonical(&term.name);
+            return self
+                .structs
+                .get(&name)
+                .and_then(|fields| fields.get(field))
+                .cloned();
+        }
+        if text.ends_with(')') {
+            let (receiver, method) = split_last_call(text)?;
+            let receiver = self.expr_term(owner, locals, params, receiver, depth + 1)?;
+            let nodes = self.method(&self.canonical(&receiver.name), method, true);
+            if nodes.len() != 1 {
+                return None;
+            }
+            let entry = self.entry(&nodes[0])?;
+            let ret = entry.ret.clone()?;
+            let map: BTreeMap<String, TypeTerm> = entry
+                .params
+                .iter()
+                .cloned()
+                .zip(receiver.args.iter().cloned())
+                .collect();
+            return Some(substitute(&ret, &map));
+        }
+        match locals.get(text) {
+            Some(Some(LocalKind::Type(term))) => Some(term.clone()),
+            _ => None,
+        }
+    }
+
     /// Every definition a call may target. A field or a type selects the typed
     /// impl; otherwise the same file wins, then the rest of the workspace.
     fn resolve_all(
@@ -1762,6 +2040,7 @@ impl WorkspaceFacts {
         file: usize,
         owner: Option<&str>,
         locals: &BTreeMap<String, Option<LocalKind>>,
+        params: &[String],
         call: &Call,
     ) -> Vec<Node> {
         let facts = &self.files[file];
@@ -1818,7 +2097,7 @@ impl WorkspaceFacts {
                     && let Some(field_type) =
                         self.structs.get(owner).and_then(|fields| fields.get(field))
                 {
-                    let field_type = self.canonical(field_type);
+                    let field_type = self.canonical(&field_type.name);
                     let typed = self.method(&field_type, &call.name, true);
                     if !typed.is_empty() {
                         return typed;
@@ -1838,18 +2117,27 @@ impl WorkspaceFacts {
                 self.workspace_methods(&call.name)
             }
             Receiver::Local(name) => match locals.get(name).and_then(|kind| kind.as_ref()) {
-                Some(LocalKind::Type(ty)) => self.method(&self.canonical(ty), &call.name, true),
+                Some(LocalKind::Type(ty)) => {
+                    self.method(&self.canonical(&ty.name), &call.name, true)
+                }
                 Some(LocalKind::Field(field)) => {
                     let ty = owner
                         .and_then(|owner| self.structs.get(owner))
                         .and_then(|fields| fields.get(field));
                     match ty {
-                        Some(ty) => self.method(&self.canonical(ty), &call.name, true),
+                        Some(ty) => self.method(&self.canonical(&ty.name), &call.name, true),
                         None => Vec::new(),
                     }
                 }
                 None => Vec::new(),
             },
+            Receiver::Expr(expr) => {
+                let term = self.expr_term(owner, locals, params, expr, 0);
+                match term {
+                    Some(term) => self.method(&self.canonical(&term.name), &call.name, true),
+                    None => Vec::new(),
+                }
+            }
             Receiver::Unknown => Vec::new(),
         }
     }
@@ -2127,6 +2415,38 @@ mod tests {
     }
 
     #[test]
+    fn a_type_term_keeps_arguments_and_rejects_paths() {
+        let term = parse_term("Option<&'a Guard>").expect("option");
+        assert_eq!(term.name, "Option");
+        assert_eq!(term.args[0].name, "Guard");
+        assert_eq!(parse_term("&[u8]").expect("slice").name, "slice");
+        assert!(parse_term("base::HashMap<K, V>").is_none());
+        let result = parse_term("Result<(), Error>").expect("result");
+        assert_eq!(result.name, "Result");
+        assert_eq!(result.args[0].name, "?");
+    }
+
+    #[test]
+    fn a_chained_receiver_uses_the_declared_return_term() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct Wrap<T> {\n    value: T,\n}\nimpl<T> Wrap<T> {\n    pub fn get(&self) -> T {\n        todo!()\n    }\n}\npub struct Guard;\nimpl Guard {\n    pub fn reserve(&self) {\n        panic!(\"capacity\");\n    }\n}\npub fn run(w: Wrap<Guard>) {\n    w.get().reserve();\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        assert_eq!(
+            workspace.check(
+                std::path::Path::new("a.rs"),
+                "# Panics\n\nPanics if capacity overflows.",
+                "run",
+                "a.rs:15"
+            ),
+            Verdict::Satisfied
+        );
+    }
+
+    #[test]
     fn a_tuple_struct_field_has_a_type() {
         let files = vec![
             (
@@ -2224,7 +2544,7 @@ mod tests {
         let entry = &workspace.files[0].functions["run"][0];
         assert_eq!(
             entry.locals["value"],
-            Some(LocalKind::Type("Inner".to_string()))
+            Some(LocalKind::Type(TypeTerm::new("Inner")))
         );
         let call = |name: &str, receiver: &Receiver| {
             entry
@@ -2235,7 +2555,13 @@ mod tests {
         };
         let owners = |call: &Call| {
             workspace
-                .resolve_all(0, entry.impl_type.as_deref(), &entry.locals, call)
+                .resolve_all(
+                    0,
+                    entry.impl_type.as_deref(),
+                    &entry.locals,
+                    &entry.params,
+                    call,
+                )
                 .into_iter()
                 .map(|node| node.owner)
                 .collect::<Vec<_>>()
