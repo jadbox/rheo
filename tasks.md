@@ -230,6 +230,15 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [ ] **Prose → code update verb (gap, dogfooded):** `update function
+      primeOf(i) with an optimal solution …` → `not a function request`;
+      `add a function named is_prime that returns whether n is prime` parses the
+      name but `request_loop` refuses `a predicate is a claim, not a program`;
+      `returns 1 when x > 0, otherwise -1` → `no declared mechanism cue`. The
+      engine refuses an algorithm it cannot declare. A bounded `update` verb
+      must take a declared mechanism (guard / action / transform), synthesize
+      the body, add a test, and replace through the guarded mutation — not
+      invent "optimal primes".
 - [ ] **Logical improvement request (gap):** `can this file be improved
       logically and how?` is not a consistency question and not a compaction
       prompt; it currently refuses twice (`unknown` from the self-reference
