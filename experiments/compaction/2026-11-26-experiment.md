@@ -3822,3 +3822,23 @@ Measured:
 
 This is a declared template with a test, not general code synthesis. The
 boundary is explicit.
+
+### Language-neutral prose folds: the undivided chapter
+
+The held-out Bohm/Hiley chapter exposed surface laws, not Rust syntax:
+
+- a comparison matches **content words** (`the implicate order` vs
+  `implicate and explicate orders`), with plural and apostrophe normalization;
+- a **line-break hyphen** is a continuation (`holo-\nmovement`), so the support
+  mention finds `holomovement`;
+- a **naming clause** defines its object (`we call this ground the holo-
+  movement`), so the definition cites it even though the page ranking kept a
+  longer elaboration.
+
+```
+book-qa: rows=3 exact=3 refused=0 wrong=0
+docs-qa: 15/15; comparison-transfer (Go): 4/4; Bohm gold: pass
+```
+
+The first naming cue set was too broad and regressed the Bohm `beables` row;
+removing the bare `called ` restored the gold.

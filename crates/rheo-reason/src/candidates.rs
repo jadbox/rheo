@@ -76,6 +76,10 @@ pub fn gate(candidate: &Candidate, attestations: &[Attestation], end_page: usize
 }
 
 pub fn normalize(text: &str) -> String {
+    // A hyphen at a line end is a line-break hyphenation, not a word boundary:
+    // `holo-\nmovement` is the word `holomovement`.
+    let text = text.replace("-\r\n", "").replace("-\n", "");
+    let text = text.as_str();
     let mut out = String::with_capacity(text.len());
     let mut space = true;
     for ch in text.chars() {

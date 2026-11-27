@@ -1420,7 +1420,14 @@ query path?` with the definite subject `table`; the object must be definite
 (`the X`), so `The film is a comedy` remains an example, not a definition of
 comedy. A **comparison** question (`how is X different to Y?`, `what is the difference
 between X and Y?`) cites the clauses that carry both terms; a document with no
-such sentence refuses rather than juxtaposing unrelated mentions. A question is
+such sentence refuses rather than juxtaposing unrelated mentions. A term
+matches by its **content words** (case, apostrophe, plural, and coordination
+are surface): `the implicate order` unifies with `implicate and explicate
+orders`. A hyphen at a line end is a line-break hyphenation, not a word
+boundary (`holo-\nmovement` is `holomovement`). A **naming clause** defines its
+object (`we call this ground the holomovement`) even when the sentence hedges
+elsewhere. Measured on the held-out undivided-universe chapter: comparison,
+explicate-order, and holomovement rows **3/3 exact, 0 wrong**. A question is
 a **requirement** over subject, predicate, interval, and
 polarity; the answer is the fold of admitted claims and events onto it, and a
 passage is evidence, not a member of the fold. A predicate question

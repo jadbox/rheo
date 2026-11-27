@@ -1518,16 +1518,16 @@ fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Resul
     let mut rows = Vec::new();
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
-            // Match on the raw sentence: `phrase_in` normalizes both sides, so
-            // `Go’s` and `Go's` are the same term. An apostrophe-stripped fold
-            // would turn one into `gos` and the other into `go s`.
-            if phrase_in(&sentence, &left) && phrase_in(&sentence, &right) {
+            // A term matches when all its content words occur: this unifies
+            // `the implicate order` with `implicate and explicate orders`
+            // (plural/lemma and coordination), not only the exact phrase.
+            if term_in(&sentence, &left) && term_in(&sentence, &right) {
                 rows.push(Row {
-                    label: left.clone(),
+                    label: term_label(&left),
                     page: page.number,
-                    sentence: clause_quote(&line_quote(&sentence, &left), &left, &right)
-                        .or_else(|| clause_quote(&sentence, &left, &right))
-                        .unwrap_or_else(|| line_quote(&sentence, &left)),
+                    sentence: clause_terms(&sentence, &left, &right).unwrap_or_else(|| {
+                        sentence.trim_start_matches(['>', ' ']).trim().to_string()
+                    }),
                     proof: None,
                 });
             }
@@ -1539,10 +1539,16 @@ fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Resul
             format!("no attested sentence compares `{left}` and `{right}`"),
         ));
     }
-    let mut reply = Reply::new(question, Verdict::Passages { term: left, rows });
-    reply
-        .notes
-        .push("a contrast from the text, not a definition".to_string());
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: term_label(&left),
+            rows,
+        },
+    );
+    reply.notes.push(format!(
+        "a contrast between `{left}` and `{right}`; not a definition"
+    ));
     Ok(reply)
 }
 
@@ -1580,43 +1586,52 @@ fn comparison_terms(lower: &str) -> Option<(String, String)> {
     None
 }
 
-/// The line that carries the first term, without a leading blockquote marker.
-fn line_quote(sentence: &str, term: &str) -> String {
-    let mut offset = 0usize;
-    for line in sentence.split_inclusive('\n') {
-        if line.to_lowercase().contains(term) {
-            break;
-        }
-        offset += line.len();
-    }
-    sentence[offset..]
-        .trim_start_matches(['>', ' '])
-        .trim()
-        .to_string()
+/// The content words of a term or sentence: lowercase, singular, no articles.
+fn content_words(text: &str) -> Vec<String> {
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| singular(&word.to_lowercase()))
+        .filter(|word| !matches!(word.as_str(), "the" | "a" | "an"))
+        .collect()
 }
 
-/// The clauses from the first term to the second, joined by `;`: the sentence
-/// around a contrast, not the whole sentence and its preamble.
-fn clause_quote(text: &str, left: &str, right: &str) -> Option<String> {
+fn singular(word: &str) -> String {
+    if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") {
+        word[..word.len() - 1].to_string()
+    } else {
+        word.to_string()
+    }
+}
+
+/// All the term's content words occur in the sentence.
+fn term_in(sentence: &str, term: &str) -> bool {
+    let words = content_words(sentence);
+    let parts = content_words(term);
+    !parts.is_empty() && parts.iter().all(|part| words.contains(part))
+}
+
+/// The label a citation can name: the term's first content word.
+fn term_label(term: &str) -> String {
+    content_words(term)
+        .first()
+        .cloned()
+        .unwrap_or_else(|| term.to_string())
+}
+
+/// The clauses from the first term to the second, joined by `;`.
+fn clause_terms(text: &str, left: &str, right: &str) -> Option<String> {
     let parts: Vec<&str> = text.split(';').collect();
-    let folded = |part: &str| {
-        part.chars()
-            .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
-            .collect::<String>()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    };
-    let left_at = parts
-        .iter()
-        .position(|part| format!(" {} ", folded(part)).contains(&format!(" {left} ")))?;
-    let right_at = parts
-        .iter()
-        .position(|part| format!(" {} ", folded(part)).contains(&format!(" {right} ")))?;
+    let left_at = parts.iter().position(|part| term_in(part, left))?;
+    let right_at = parts.iter().position(|part| term_in(part, right))?;
     let start = left_at.min(right_at);
     let end = left_at.max(right_at);
-    Some(parts[start..=end].join(";").trim().to_string())
+    Some(
+        parts[start..=end]
+            .join(";")
+            .trim_start_matches(['>', ' '])
+            .trim()
+            .to_string(),
+    )
 }
 
 fn clean_term(text: &str) -> String {
@@ -1624,21 +1639,6 @@ fn clean_term(text: &str) -> String {
         .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
         .trim()
         .to_string()
-}
-
-fn phrase_in(haystack: &str, needle: &str) -> bool {
-    let flat = |text: &str| {
-        text.chars()
-            .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
-            .collect::<String>()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    };
-    let haystack = flat(haystack);
-    let needle = flat(needle);
-    !needle.is_empty() && format!(" {haystack} ").contains(&format!(" {needle} "))
 }
 
 fn about(question: &str, index: &IndexReport, document: Option<&str>) -> Result<Reply, String> {
@@ -2583,6 +2583,13 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
         .any(|row| definitional_sentence(&row.sentence, &cited))
     {
         rows.retain(|row| definitional_sentence(&row.sentence, &cited));
+    } else if let Some((page, sentence)) = naming_definition(document, &cited) {
+        rows = vec![Row {
+            label: cited.clone(),
+            page,
+            sentence,
+            proof: None,
+        }];
     }
     // A single-word term is cited where it is the subject (`Rheo performs …`),
     // not in the longest block that happens to contain it. A multi-word phrase
@@ -2716,17 +2723,48 @@ fn quote_from_term_line(sentence: &str, term: &str) -> Option<String> {
     None
 }
 
+/// A definitional sentence that names the term as the object of a naming
+/// clause. It is scanned separately because the page ranking keeps only the
+/// longest sentence, and a definition is often shorter than its elaboration.
+fn naming_definition(document: &str, term: &str) -> Option<(usize, String)> {
+    let needle = fold_separators(&fold_apostrophes(term)).to_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            let folded = fold_separators(&fold_apostrophes(&sentence)).to_lowercase();
+            if folded.contains(&needle) && definitional_sentence(&sentence, term) {
+                return Some((page.number, sentence));
+            }
+        }
+    }
+    None
+}
+
 fn definitional_sentence(sentence: &str, term: &str) -> bool {
-    let lower = sentence.to_lowercase();
+    let lower = fold_separators(&fold_apostrophes(sentence)).to_lowercase();
     let term = term.to_lowercase();
     let starts = lower.starts_with(&term)
         || lower.starts_with(&format!("the {term}"))
         || lower.starts_with(&format!("a {term}"))
         || lower.starts_with(&format!("an {term}"));
-    starts
-        && [" is ", " means ", " refers to ", ": "]
-            .iter()
-            .any(|cue| lower.contains(cue))
+    // A naming clause defines by its object: `we propose to call this ground
+    // the holomovement`. The line-break hyphen is folded above.
+    let naming = [
+        "call this ground ",
+        "call it ",
+        "call them ",
+        "known as ",
+        "is called ",
+    ]
+    .iter()
+    .any(|cue| lower.contains(&format!("{cue}{term}")));
+    naming
+        || (starts
+            && [" is ", " means ", " refers to ", ": "]
+                .iter()
+                .any(|cue| lower.contains(cue)))
 }
 
 /// The search terms for a definition: the full term first, then the head of a

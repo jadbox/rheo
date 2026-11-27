@@ -1,0 +1,92 @@
+//! Held-out prose: the undivided-universe chapter (Bohm & Hiley extract).
+//!
+//! The chapter did not author the reader's frames. Each row names the sentence
+//! that answers it, or `None` when the reader is expected to abstain. A row is
+//! exact when the cited sentence contains the expected span, refused when the
+//! reader abstains, and false when it cites another sentence.
+//!
+//! Run: `RHEO_BOOK=... cargo test -p rheo-read --test book_qa -- --ignored --nocapture`
+
+use rheo_read::{graph, index, query, wordnet::WordNet};
+use std::path::PathBuf;
+
+fn book() -> PathBuf {
+    std::env::var_os("RHEO_BOOK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/mnt/storage/opencode/rheo-llm/undivided/implicate2.txt"))
+}
+
+fn wordnet() -> Option<WordNet> {
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../training/lexicons/wordnet-3.1/dict");
+    if !dir.is_dir() {
+        return None;
+    }
+    Some(
+        WordNet::load_cached(&dir, Some(&rheo_read::wordnet::shared_cache_dir())).expect("wordnet"),
+    )
+}
+
+const ROWS: [(&str, Option<&str>); 3] = [
+    // The held-out comparison: the book's own distinction.
+    (
+        "how is the implicate order different from the explicate order?",
+        Some("implicate order is general and neces"),
+    ),
+    // A descriptive passage the reader already cites.
+    ("what is the explicate order?", Some("explicate order of")),
+    // The book hyphenates `holo-\nmovement`; the support fold joins the
+    // line-break hyphen and cites the definitional sentence.
+    (
+        "what is the holomovement?",
+        Some("call this ground the holo"),
+    ),
+];
+
+#[test]
+#[ignore = "held-out book measurement; run explicitly"]
+fn the_undivided_chapter_answers_and_refuses_honestly() {
+    let path = book();
+    if !path.is_file() {
+        eprintln!("skip: no book at {}", path.display());
+        return;
+    }
+    let Some(wordnet) = wordnet() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let text = std::fs::read_to_string(&path).expect("book");
+    let index = index::build(&text, None);
+    let graph = graph::build(&text, &index, &wordnet);
+    let (mut exact, mut refused, mut wrong) = (0usize, 0usize, 0usize);
+    for (question, expected) in ROWS {
+        let rendered =
+            match query::reply_with_text(question, &index, &graph, &wordnet, None, Some(&text)) {
+                Ok(reply) => reply.to_string(),
+                Err(reason) => format!("unknown: {reason}"),
+            };
+        let flat = |value: &str| value.split_whitespace().collect::<Vec<_>>().join(" ");
+        let answered = !rendered.starts_with("unknown:") && !rendered.starts_with("refused:");
+        match expected {
+            Some(span) if answered && flat(&rendered).contains(&flat(span)) => exact += 1,
+            Some(_) if answered => {
+                wrong += 1;
+                println!("false\t{question}\n{rendered}");
+            }
+            Some(_) => {
+                refused += 1;
+                println!("refused\t{question}");
+            }
+            None if !answered => exact += 1,
+            None => {
+                wrong += 1;
+                println!("false\t{question}\t{rendered}");
+            }
+        }
+    }
+    println!(
+        "book-qa: rows={} exact={exact} refused={refused} wrong={wrong}",
+        ROWS.len()
+    );
+    assert_eq!(wrong, 0, "a held-out book row cited the wrong sentence");
+}

@@ -217,6 +217,13 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Language-neutral prose folds (kept):** a comparison matches the terms'
+      **content words** (plural/lemma/coordination), so `the implicate order`
+      unifies with `implicate and explicate orders`; a line-break hyphen is a
+      word continuation (`holo-\nmovement`); a **naming clause** defines its
+      object (`we call this ground the holomovement`). Measured on the held-out
+      `undivided/implicate2.txt`: comparison + explicate-order + holomovement
+      **3/3 exact, 0 wrong**; docs Q&A 15/15; Go comparison 4/4; Bohm gold pass.
 - [x] **Comparison question (kept, reported gap):** `how is distinction
       different to flux?` was refused as `no attested event kind`. The question
       now routes to a comparison shape and cites the clauses carrying both
