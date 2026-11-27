@@ -2646,3 +2646,24 @@ The corpus is saturated for a single free call with literal arguments and a
 literal expected value. The next exact class requires arrays/iterators and
 `if let` in the evaluator, not a result-access shape. Plateau recorded: 14/104
 exact, 0 mismatch.
+
+### Scoped evaluator decision: the bar cannot clear
+
+The proposed scope (`if let`, integer-array iteration, `.position`/`.any`
+closures) is necessary but not sufficient for the falsifiers:
+
+- `number_word` also needs `rsplit_once` (an Option of a tuple), `as` casts,
+  `?`, range `.contains`, and `then_some`.
+- `extract_year` also needs `BTreeSet`, a `tokenize` inline, `into_iter` /
+  `filter_map`, `collect`, and `parse`.
+
+Both stop at a construct outside the scope, so the target (>=17/104) cannot be
+reached by the scoped change. The features were not added; they would have no
+consumer. Plateau: **14/104 exact, 0 mismatches**.
+
+**Next capital: a natural-positive contract corpus.** A crude probe of 200
+registry files found 39 `# Safety`-on-safe-`fn` candidates (some are doctest
+examples; the gate's exact-heading parser would filter those). The gate today
+scans the repository and toolchain only, where it reports 0 natural violations,
+so the mutant set is the only falsifier. A crates corpus with an audited
+positive subset is the next measured step.

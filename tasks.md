@@ -97,6 +97,18 @@ and the 313 toolchain pairs, with no generality claim. See
       tried: `number_word`/`extract_year` then stopped at `if let` and iterator
       closures, adding **0** exact pairs. Reverted. Plateau: **14/104 exact, 0
       mismatches**.
+- [x] **Scoped evaluator decision (`if let`, arrays, `.position`):** the scope
+      cannot reach the falsifiers. `number_word` additionally needs
+      `rsplit_once` (tuple), `as` casts, `?`, range `contains`, and
+      `then_some`; `extract_year` needs `BTreeSet`, a `tokenize` inline,
+      `into_iter`/`filter_map`, `collect`, and `parse`. Both stop later in the
+      body, so the scope cannot clear the >=17 bar. The features were not added
+      (no consumer). Plateau: **14/104 exact, 0 mismatches**.
+- [x] **Natural-positive contract corpus probe:** 39 `# Safety`-on-safe-`fn`
+      candidates in 200 registry files (crude next-`fn` match; several are
+      doctest examples). The gate scans the repository and toolchain only, so
+      it reports 0 natural violations; a crates corpus is the next capital for
+      the contract gate.
 - [ ] **1b Projection.** The contract is a query; the closure derives or
       refuses. No rule → a named refusal.
 - [ ] **1c Contract source.** Test asserts first
