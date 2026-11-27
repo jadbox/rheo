@@ -2937,3 +2937,23 @@ later, so it cannot reach 17 and would add dead code. Recorded, not shipped.
 state; the falsifier is that row synthesizing, compiling, testing, and
 round-tripping exactly. If the transform frame cannot be made exact, the
 plateau is the answer.
+
+### Spec transform effect: `turns X into Y` (dogfood 2 -> 3 exact)
+
+A transform is a mapping, not a state. The IR gains `kind: transform` with the
+input in `subject` and the output in `object`; the agent is not part of the
+mapping. `The strict gate turns absence into a failure` now translates,
+synthesizes `absence_to_failure(bool) -> bool`, compiles, passes its test, and
+projects back to the same transform.
+
+| measure | before | after |
+| --- | --- | --- |
+| spec dogfood exact | 2 | **3** |
+| spec dogfood refused | 3 | 2 |
+| spec dogfood wrong | 0 | 0 |
+| spec gold | 8/8 | 8/8 |
+| contracts | 6 compiled/tested/proved | 6 |
+
+The remaining two dogfood refusals are lexical (`skip`/`absent`, passive
+`stripped`), not transform failures. The transform row is the falsifier named
+last turn; it is now exact.

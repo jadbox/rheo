@@ -167,6 +167,12 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Spec transform effect (kept):** the IR gains `transform` (a mapping,
+      not a state). `X turns A into B` projects to `{kind: transform, subject:
+      A, object: B}`; `synth` emits `A_to_B(bool) -> bool { A }` with its test;
+      `project_code_source` parses it back; `compare` round-trips. Measured:
+      dogfood **3 exact, 2 refused, 0 wrong** (the strict-gate row is exact:
+      `absence_to_failure`); spec gold 8/8; 6 contracts compile/test/prove.
 - [x] **Definition projection through the fold (kept):** `fold_claims` carries
       a **pattern** dimension; `what_is` uses it for the forward and reverse
       definition claims (the head/reverse filters stay in the projection).

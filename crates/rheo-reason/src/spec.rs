@@ -107,6 +107,17 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
 
+    // A transform: `X turns A into B` maps state A to state B.
+    if let Some((from, to)) = transform_clause(&lowered) {
+        effects.push(Effect {
+            kind: "transform",
+            subject: from,
+            relation: "turn".to_string(),
+            object: to,
+            span: span.clone(),
+        });
+    }
+
     // A period.
     if let Some(period) = period(&lowered) {
         effects.push(Effect {
@@ -170,6 +181,16 @@ pub fn compare(contract: &Spec, body: &Spec) -> Verdict {
         }
     }
     Verdict::Refuses("the mechanisms do not share a subject".to_string())
+}
+
+/// `X turns A into B` -> (A, B). The agent `X` is not part of the mapping.
+fn transform_clause(text: &str) -> Option<(String, String)> {
+    let at = text.find(" turns ").or_else(|| text.find(" turn "))?;
+    let after = &text[at + " turns ".len().min(text.len() - at)..];
+    let (from, to) = after.split_once(" into ")?;
+    let from = noun_before(from).unwrap_or_else(|| from.trim().to_string());
+    let to = noun_after(to).unwrap_or_else(|| to.trim().to_string());
+    (!from.is_empty() && !to.is_empty()).then_some((from, to))
 }
 
 fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
@@ -395,6 +416,28 @@ pub struct Generated {
 /// Only a declared guard relation and action vocabulary are accepted; anything
 /// else refuses.
 pub fn synth(spec: &Spec) -> Result<Generated, String> {
+    // A transform maps one state to another: `A turns into B` is `B = A`.
+    if let Some(transform) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "transform")
+    {
+        let from = ident(&transform.subject);
+        let to = ident(&transform.object);
+        let name = format!("{from}_to_{to}");
+        let mut source = format!("pub fn {name}({from}: bool) -> bool {{\n    {from}\n}}\n");
+        source.push_str(&format!(
+            "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}(true) );\n        assert!( !{name}(false) );\n    }}\n}}\n"
+        ));
+        return Ok(Generated {
+            source,
+            name,
+            body: from.clone(),
+            params: vec![from],
+            sample: vec![1],
+            expected: true,
+        });
+    }
     let action = spec
         .effects
         .iter()
@@ -506,6 +549,21 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         .map(|at| open + at)
         .ok_or("unclosed body")?;
     let body = rest[open + 1..close].trim();
+    // A transform: `from_to_to(from: bool) -> bool { from }`.
+    if let Some((from, to)) = name.split_once("_to_")
+        && body == from
+    {
+        return Ok(Spec {
+            claim: format!("fn {name}"),
+            effects: vec![Effect {
+                kind: "transform",
+                subject: from.to_string(),
+                relation: "turn".to_string(),
+                object: to.to_string(),
+                span,
+            }],
+        });
+    }
     let (target, state) = name.rsplit_once('_').ok_or("name is not target_state")?;
     let (relation, polarity) = match state {
         "on" => ("on", true),
