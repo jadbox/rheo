@@ -294,6 +294,26 @@ fn int_exact_body(body: &str) -> bool {
         .any(|op| body.contains(op))
 }
 
+/// What the body needs beyond a plain method chain.
+fn body_features(body: &str) -> &'static str {
+    if body.contains('|') {
+        "closure"
+    } else if body.contains("format!") {
+        "format"
+    } else if body.contains("collect")
+        || body.contains(".map(")
+        || body.contains(".filter(")
+        || body.contains("for ")
+        || body.contains("while ")
+    {
+        "iterator-or-loop"
+    } else if body.contains('.') {
+        "plain-chain"
+    } else {
+        "other"
+    }
+}
+
 /// The shape of the body, by the largest coverable class.
 fn body_shape(body: &str) -> &'static str {
     let lower = body.to_lowercase();
@@ -480,6 +500,7 @@ fn value_contract_corpus_is_counted() {
     let mut int_exact: Vec<String> = Vec::new();
     let mut int_exact_fns = std::collections::BTreeSet::new();
     let mut string_exact: Vec<String> = Vec::new();
+    let mut features: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     let mut string_exact_fns = std::collections::BTreeSet::new();
     for path in &files {
         let Ok(text) = std::fs::read_to_string(path) else {
@@ -542,6 +563,7 @@ fn value_contract_corpus_is_counted() {
                         if shape == "string-transform" && v0_string_body(body) {
                             coverable.push(entry.clone());
                             coverable_fns.insert(callee.to_string());
+                            *features.entry(body_features(body)).or_default() += 1;
                         }
                         if int_exact_body(body) {
                             int_exact.push(entry.clone());
@@ -584,7 +606,7 @@ fn value_contract_corpus_is_counted() {
     println!("domains: {domains:?}");
     println!("shapes: {shapes:?}");
     println!(
-        "v0-string: pairs={} functions={}",
+        "v0-string: pairs={} functions={} features={features:?}",
         coverable.len(),
         coverable_fns.len()
     );

@@ -143,3 +143,17 @@ on a mutant; a body is reported satisfied without a cited step; the book moves.
   `docs.rs/crate/oxiz-proof`); AY (`github.com/alabsystems/ay`); Kani
   (arXiv 2607.01504); Rust std verification (arXiv 2606.17374); Creusot/Prusti/
   Verus/Flux; cozo-ng, egglog, datafrog, Nemo (archived 2026-07-13).
+
+## Addendum (2026-11-27): the consumer rule is relaxed
+
+The maintainer has relaxed "no abstraction without a consumer" for work that
+serves the Data-like goal. The guard is now: **a falsifier, a bounded claim,
+and a named refusal boundary**. Capability may precede a corpus.
+
+The first build under the relaxed rule is the 1a closure/iterator evaluator for
+the 14 measured pairs (`sanitize_name`, `compact_quote`, and the other
+`chars().map(...)`/`collect()`/`format!` bodies). The claim is bounded: these
+pairs and a mutation set, not general Rust. The refusal boundary: anything
+outside the declared expression and method set, any opaque call, any macro
+other than a single-interpolation `format!`, any loop the IR cannot unroll,
+and any float.

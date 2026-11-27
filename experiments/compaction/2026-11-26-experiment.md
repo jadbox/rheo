@@ -2214,3 +2214,25 @@ Mutants grew to 27 (io::Result ok, unknown path, unknown `*Result` alias), all
 exact, 0 false accepts/rejects. The added coverage is real; precision remains
 vacuous on a clean corpus, so the mutant harness is still the detector
 evidence. No new dependency; the table is a row, not a guess.
+
+### 1a feasibility: the 16 "coverable" pairs are 2
+
+The v0-string filter (allowed method names, no parse/fs/match) was too loose.
+Classifying the 16 pairs by what the body needs:
+
+| need | pairs |
+| --- | --- |
+| closure (`|c| …`) | 14 |
+| plain method chain | 2 |
+
+The 14 include `sanitize_name` (`chars().map(closure).collect()`),
+`compact_quote` (`split_whitespace().collect().join()`, then `format!`), and
+`classify`/`detect` (methods and fields on the return). The 2 plain chains are
+`pages_of` (`text.split(MARKER).count().max(1)`).
+
+So 1a as specified cannot be built with a small effect IR; it needs a Rust
+interpreter for closures, iterators, and `format!`. That is a research program,
+not a step, and two pairs are not a consumer. The value prover is blocked on
+language semantics, not on the prover or the oracle. Recorded; the scope
+decision is A (MIR interpreter), B (external verifier certificates), or C
+(pivot to prose mechanisms).

@@ -66,9 +66,19 @@ and the 313 toolchain pairs, with no generality claim. See
 `check` verifies it. The missing layer is the **translator** and the
 **semantic rules**, not a second engine.
 
-- [ ] **1a Translator.** Straight-line and `match` arms over `i32`/`bool`/
-      string literals produce `assign`, `guard`, `return`, `call` facts with
-      spans. A body that cannot be delimited refuses.
+- [ ] **1a Translator — blocked on Rust semantics (measured 2026-11-27).**
+      Of the 16 `v0-string` pairs, **14 need closures or iterators**
+      (`chars().map(|c| …)`, `collect()`, `for`), and only **2 are plain
+      method chains** (`pages_of`: `text.split(MARKER).count().max(1)`). A small
+      effect IR cannot cover the 16; the ceiling is 2 pairs plus a `format!`
+      case. The blocker is Rust semantics (closures, iterators, `format!`), not
+      the Datalog prover or the OxiZ oracle. **Decision (relaxed consumer
+      rule): build the closure/iterator evaluator.** Scope: `Str`, `Char`,
+      `List`, `Int`, `Bool`; `split`/`split_whitespace`/`chars`/`collect`/
+      `map`/`filter`/`join`/`count`/`max`/`take`/`trim`/`to_lowercase` and a
+      single-interpolation `format!`; `let`, `if/else`, tail/return. Anything
+      else refuses by name. Claim bounded to the 14 pairs plus mutants; no
+      general Rust.
 - [ ] **1b Projection.** The contract is a query; the closure derives or
       refuses. No rule → a named refusal.
 - [ ] **1c Contract source.** Test asserts first
