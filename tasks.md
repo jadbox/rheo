@@ -104,11 +104,18 @@ and the 313 toolchain pairs, with no generality claim. See
       `into_iter`/`filter_map`, `collect`, and `parse`. Both stop later in the
       body, so the scope cannot clear the >=17 bar. The features were not added
       (no consumer). Plateau: **14/104 exact, 0 mismatches**.
-- [x] **Natural-positive contract corpus probe:** 39 `# Safety`-on-safe-`fn`
-      candidates in 200 registry files (crude next-`fn` match; several are
-      doctest examples). The gate scans the repository and toolchain only, so
-      it reports 0 natural violations; a crates corpus is the next capital for
-      the contract gate.
+- [x] **Natural-positive contract corpus (crates registry):** the gate now
+      accepts an opt-in corpus list (`RHEO_CONTRACT_EXTRA`). On 200 registry
+      files: **774 pairs, 641 satisfied, 13 violated, 120 refused** (precision
+      0.9801, recall 0.8282). Audited: **8 true `# Safety` positives** (bytes
+      `as_mut_ptr`; clifford `new_unchecked` x7 — safe fns with caller
+      contracts), **1 true `# Errors` positive** (wgpu `create_pipeline_cache`
+      documents returned errors but returns `PipelineCache`). The 4 `# Panics`
+      rows (bitvec `windows`/`chunks`/`chunks_mut`/`rchunks`) are a gate
+      **false positive**: the body calls `Windows::new`/`Chunks::new`, whose
+      `assert!` does panic, but name-only callee resolution follows a quiet
+      `new`. The next fix is path-qualified call resolution; the 4 rows are
+      the falsifier.
 - [ ] **1b Projection.** The contract is a query; the closure derives or
       refuses. No rule → a named refusal.
 - [ ] **1c Contract source.** Test asserts first

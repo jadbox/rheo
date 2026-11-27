@@ -2667,3 +2667,32 @@ examples; the gate's exact-heading parser would filter those). The gate today
 scans the repository and toolchain only, where it reports 0 natural violations,
 so the mutant set is the only falsifier. A crates corpus with an audited
 positive subset is the next measured step.
+
+### Natural-positive contract corpus: 9 true positives
+
+`RHEO_CONTRACT_EXTRA` points the gate at a file of paths. On 200 crate-registry
+files:
+
+| measure | value |
+| --- | --- |
+| pairs | 774 |
+| satisfied | 641 |
+| violated | 13 |
+| refused | 120 |
+| precision | 0.9801 |
+| recall | 0.8282 |
+
+Audit of the 13:
+
+- **8 true `# Safety` positives** — `bytes::as_mut_ptr` and seven
+  `clifford::new_unchecked`s are safe functions with a `# Safety` contract.
+- **1 true `# Errors` positive** — wgpu `create_pipeline_cache` says it
+  "returns an error value" but returns `PipelineCache`, not a `Result`.
+- **4 false positives** — bitvec `windows`/`chunks`/`chunks_mut`/`rchunks`
+  claim `# Panics`; the gate reports no panic in body or callees, but each body
+  calls `Windows::new`/`Chunks::new`, whose `assert_ne!` does panic. Callee
+  resolution is by bare name and follows a quiet `new`.
+
+The `# Safety` law now has a natural-positive corpus (8/8 audited true) instead
+of only mutants. The 4 bitvec rows are the falsifier for path-qualified call
+resolution, the next contract-gate fix.

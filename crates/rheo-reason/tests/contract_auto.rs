@@ -26,6 +26,19 @@ fn files() -> Vec<PathBuf> {
     }
     out.sort();
     out.extend(std_files());
+    // An opt-in crates corpus: a file of paths, one per line.
+    if let Some(list) = std::env::var_os("RHEO_CONTRACT_EXTRA")
+        && let Ok(text) = std::fs::read_to_string(list)
+    {
+        for line in text.lines() {
+            let path = PathBuf::from(line.trim());
+            if path.is_file() {
+                out.push(path);
+            }
+        }
+        out.sort();
+        out.dedup();
+    }
     out
 }
 
