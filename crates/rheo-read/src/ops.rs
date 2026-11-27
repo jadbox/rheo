@@ -1006,10 +1006,10 @@ pub fn check_structural(
     if let Ok(entries) = fs::read_dir(root.join("crates")) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.join("Cargo.toml").is_file() {
-                if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-                    crates.push(format!("crates/{name}"));
-                }
+            if path.join("Cargo.toml").is_file()
+                && let Some(name) = path.file_name().and_then(|name| name.to_str())
+            {
+                crates.push(format!("crates/{name}"));
             }
         }
     }
