@@ -259,6 +259,9 @@ For an embedded evaluator, `Ascent`/`datafrog`/`Nemo`/`Cozo`/Soufflé` are
 candidate substrates, but each would require rebuilding the proof, interval,
 tier, and canonical-root semantics that are the point of this engine. Prolog
 remains a differential oracle on small function-free programs, not a runtime.
+An SMT solver is the same kind of oracle for contract verification: the binary
+runs from an ignored differential test, no crate or dependency is added, and it
+is never the answer path.
 
 ## 6. The reasoner
 
@@ -742,6 +745,25 @@ audit shows the residue is mostly parse failure (fronted adverb or participle,
 a month read as a verb) and non-measurement predicates, not missing frames;
 typo aliases (`Ramus`/`Rasmus`) are excluded by design, because the engine has
 no string similarity.
+
+### The shared effect/contract IR
+
+The contract work is one representation, not a code checker bolted onto the
+reader. A `Spec` is an observed claim plus an ordered effect sequence; a code
+body and a prose mechanism project into the same shape. The directions are
+projections of that one IR, not separate engines:
+
+```text
+prose specification ──translate──▶ IR ──synthesize──▶ code
+code body ──────────translate──▶ IR ──check───────▶ prose contract
+mechanism prose ─────translate──▶ IR ──check──────▶ code/mechanism
+```
+
+Generation is deterministic from the IR; a model may propose outside the answer
+path and is never the authority. Every clause and every effect carries a span,
+and a generated artifact is accepted only when it compiles, its tests pass, and
+the contract prover proves it or refuses by name. The implementation below is a
+measured seed, not general synthesis.
 
 **Contract/body projection (structural gate; value projection absent).** The
 engine checks three documented contracts against the body: `# Safety` requires
