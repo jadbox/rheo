@@ -1678,3 +1678,24 @@ WordNet-synonym + declared-alternation slice. On fresh wording it reaches
 perform general paraphrase, essential-function abstraction, or Data-like
 prose/code reasoning. Further progress needs a labelled external paired corpus
 or a semantic research program, not another wording pass.
+
+A shallow NP/coordination chunk was attempted on the third corpus dev half:
+subject head extraction (last content noun, quantifier preserved, relational
+"the X of Y" kept intact) and general "and/or" distribution. It moved dev
+11/51 -> 12/51 (0.235) with the 40-pair gold and 21-case scope set still exact,
+no false positives. It was reverted because the step's keep-rule requires a
+fresh externally paired held-out recall above 0.18, and that set cannot be
+assembled honestly.
+
+The Wikipedia claim-title extraction produced 38 title/correction candidates,
+but nearly all titles state the correction ("Birds really can eat rice safely",
+"Urine is not sterile", "Stores can't write off donations") or are article
+titles. Only about three titles state a genuine misconception ("Stepping on a
+Rusty Nail Can Cause Tetanus", the dandruff poor-hygiene belief, the natural
+selection "gives organisms what they need" clause). Three pairs are not a
+corpus, and they are not a held-out measurement.
+
+The block is data: an externally paired contradiction corpus, with the myth and
+the correction both verbatim and labelled, is not present in the local sources
+and cannot be authored without becoming the same self-authored set. The engine
+remains at the measured lexical plateau; the product claim stays narrowed.
