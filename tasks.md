@@ -167,6 +167,13 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Canonical identifiers + fragment/NP rules (kept, fourth retry):** a
+      sentence beginning with a code fragment refuses; a transform takes the
+      NP head (`all goroutines …` -> `goroutines`); the IR stores canonical
+      identifiers (spaces -> underscores) for subjects/objects. Measured: Go
+      transfer **8/41 audited exact, 0 false, 0 wrong** (the 2 original rows
+      kept); HTML5 1/3 (the passive subordinate row now refuses, a recall
+      trade); dogfood 4/5; gold 8/8; contracts 6; gate 1064/0.
 - [x] **Role guard, second slice (kept):** `is on`/`is off` followed by a
       determiner is a copula + PP, not the state predicate; coordination is
       rejected two tokens back (`and finally closes`); an `-ly` adverb or a

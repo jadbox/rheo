@@ -75,6 +75,15 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     let lowered = text
         .to_lowercase()
         .replace(['.', ',', ';', ':', '(', ')'], " ");
+    // A code fragment is not a prose mechanism sentence, whatever cues it
+    // contains (`func …` with a `// reports …` comment).
+    let trimmed = lowered.trim_start();
+    if ["//", "func ", "type ", "var ", "package ", "const ", "```"]
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+    {
+        return Err("code fragment, not prose".to_string());
+    }
     let span = Span {
         source: label.to_string(),
         line: 1,
@@ -87,9 +96,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         if let Some((subject, relation, object)) = guard {
             effects.push(Effect {
                 kind: "guard",
-                subject,
+                subject: ident(&subject),
                 relation,
-                object,
+                object: ident(&object),
                 span: span.clone(),
             });
         }
@@ -100,7 +109,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some((target, action, polarity)) = action(action_region(&lowered)) {
         effects.push(Effect {
             kind: "action",
-            subject: target.clone(),
+            subject: ident(&target),
             relation: action,
             object: if polarity { "true" } else { "false" }.to_string(),
             span: span.clone(),
@@ -111,9 +120,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     if let Some((from, to)) = transform_clause(&lowered) {
         effects.push(Effect {
             kind: "transform",
-            subject: from,
+            subject: ident(&from),
             relation: "turn".to_string(),
-            object: to,
+            object: ident(&to),
             span: span.clone(),
         });
     }
@@ -127,9 +136,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     {
         effects.push(Effect {
             kind: "transform",
-            subject,
+            subject: ident(&subject),
             relation: "turn".to_string(),
-            object: state,
+            object: ident(&state),
             span: span.clone(),
         });
     }
@@ -369,17 +378,43 @@ fn passive_transform(text: &str) -> Option<(String, String)> {
     None
 }
 
+/// The head noun of an NP: the first content word, skipping determiners and
+/// quantifiers (`all goroutines created after cancellation` -> `goroutines`).
+fn np_head(text: &str) -> Option<String> {
+    text.split_whitespace()
+        .find(|word| {
+            word.chars().all(|ch| ch.is_alphanumeric() || ch == '-')
+                && !matches!(
+                    *word,
+                    "the"
+                        | "a"
+                        | "an"
+                        | "all"
+                        | "every"
+                        | "each"
+                        | "any"
+                        | "some"
+                        | "its"
+                        | "this"
+                        | "that"
+                )
+        })
+        .map(str::to_string)
+}
+
 /// `X turns A into B` -> (A, B). The agent `X` is not part of the mapping.
 fn transform_clause(text: &str) -> Option<(String, String)> {
     let at = find_phrase(text, "turns").or_else(|| find_phrase(text, "turn"))?;
     let after = &text[(at + 6).min(text.len())..];
     let (from, to) = after.split_once(" into ")?;
     // The head of the input NP (`all goroutines created after cancellation`
-    // -> `goroutines`), not its last noun.
-    let from = noun_after(from)
+    // -> `goroutines`), not its last noun or the whole phrase.
+    let from = np_head(from)
         .or_else(|| noun_before(from))
         .unwrap_or_else(|| from.trim().to_string());
-    let to = noun_after(to).unwrap_or_else(|| to.trim().to_string());
+    let to = np_head(to)
+        .or_else(|| noun_after(to))
+        .unwrap_or_else(|| to.trim().to_string());
     (!from.is_empty() && !to.is_empty()).then_some((from, to))
 }
 

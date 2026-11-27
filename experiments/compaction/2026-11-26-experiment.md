@@ -3124,3 +3124,29 @@ contracts 6; full gate 1064/0.
 
 The pattern is now explicit: every guard slice reduces the false set, and the
 canonicalization becomes safe only when the fragment and long-NP rules land.
+
+### Canonical identifiers kept after the fourth retry
+
+The two named blockers landed:
+
+- a sentence beginning with a code fragment (`//`, `func `, `type `, …) is not
+  a prose mechanism sentence; the whole projection refuses;
+- a transform takes the head of its input NP (`all goroutines created after
+  cancellation` -> `goroutines`; `no-ops` for the output).
+
+With those, canonical identifiers finally pass the audit:
+
+| corpus | before | after |
+| --- | --- | --- |
+| Go (41 sampled) | 2 exact | **8 exact, 0 false, 0 wrong** (all 8 audited) |
+| HTML5 (3) | 1 exact | 1 exact, 2 refused (a recall trade) |
+| dogfood | 4/5 | 4/5 |
+| gold | 8/8 | 8/8 |
+| contracts | 6 | 6 |
+| full gate | 1064/0 | 1064/0 |
+
+The audited Go rows are genuine: `stream_to_closed`, `range_loop_running`,
+`create_open`, `normal_execution_stopped`, `goroutines_to_no_ops`,
+`list_tool_report`, `go_test_report`, `so_fmt_open`. The two original audited
+rows are kept. The HTML5 passive row (`… are inserted …`) now refuses because
+its mechanism sits in a `when` clause; that is conservative, not a false answer.
