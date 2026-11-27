@@ -593,13 +593,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       mismatch, 4 property), **19 no topic**, **3 refused**; 22 multi-sentence.
       Typo aliases are excluded by the no-string-similarity rule; the residue
       is parse failure and unread predicates.
-- [x] **Contract/body projection (measured, absent):** a held-out set of 14
-      contract/body pairs (6 code, 8 prose mechanisms) gives **3/14 exact
-      (0.214), 5 wrong, 6 refused (0.429)**. The exact cases are trivial
-      (identical sentences or no claim); every semantic violation is missed.
-      No projection gate exists, so it cannot beat the lexical baseline. The
-      plateau is recorded; code semantics and mechanism verbs are outside the
-      fragment.
+- [x] **Contract/body projection, measured:** the structural gate exists
+      (`# Safety` → `unsafe fn`, `# Panics` → panic site/reachability):
+      335 pairs, 262 satisfied, **0 violated**, 73 refused. Zero positives
+      makes precision vacuous, so the missing falsifier is a mutation set, not
+      a wider corpus. Body kind: 10/10 classifiable; signature: 266 matches, 3
+      mismatches (one true). A value postcondition is not checked; the 14-pair
+      prose-gate run (3/14, 6 refused) was the wrong path. The build map and
+      the mutation-first decision are in
+      `docs/brainstorming/2026-11-27-contract-body-projection.md`.
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts

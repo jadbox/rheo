@@ -743,18 +743,22 @@ a month read as a verb) and non-measurement predicates, not missing frames;
 typo aliases (`Ramus`/`Rasmus`) are excluded by design, because the engine has
 no string similarity.
 
-**Contract/body projection (measured, absent).** A held-out set of 14
-contract/body pairs (6 code functions, 8 prose mechanisms) asks the consistency
-gate whether the body does what the contract guarantees. It is exact on
-**3/14 (0.214)**, wrong on 5, and refuses 6 (**0.429**). The exact cases are
-trivial: identical sentences, or a body with no formalizable claim to
-contradict. Every semantic violation is missed — `difference` against `a + b`,
-`never returns zero` against `0`, `opens` against `closes`, LRU against random
-eviction. The engine has no function-contract/body projection; the lexical
-baseline is the engine itself, so no projection gate exists to beat it. This is
-the measured plateau: code semantics and mechanism verbs lie outside the
-fragment. The set is authored here; a negative on an easy set is a lower
-bound, not a benchmark.
+**Contract/body projection (structural gate; value projection absent).** The
+engine does check two documented contracts against the body: `# Safety` requires
+`unsafe fn`, and `# Panics` requires a panic site or a callee that reaches one,
+with call reachability and alias-aware resolution. On the repository and
+toolchain corpus that gate is 262 satisfied, **0 violated**, 73 refused
+(precision 1.0 is vacuous with no positives; recall 0.782). The body-kind scan
+classifies 10 of 327 stated kinds, all agreeing (held-out 4/4); the signature
+comparison is 266 matches and 3 mismatches, one a true doc/code contradiction.
+
+A value postcondition (`returns a + b`, `never returns zero`) is **not** checked.
+A 14-pair held-out set asked the *prose* consistency gate instead of the
+contract gate: 3/14 exact, 5 wrong, 6 refused. That is a wrong-path
+measurement, recorded as a lesson, not the contract gate. The value projection
+is the open capability; [`brainstorming/2026-11-27-contract-body-projection.md`](./brainstorming/2026-11-27-contract-body-projection.md)
+maps the build and puts a mutation corpus and a contract source ahead of the
+prover.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general

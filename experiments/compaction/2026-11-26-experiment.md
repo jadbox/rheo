@@ -2100,3 +2100,13 @@ Caveat: the 14 pairs are authored in this repository, so they are not external
 evidence of a capability. A negative on an easy, self-authored set is a lower
 bound: the engine cannot do the task even when the examples are chosen to be
 small and clear.
+
+### Correction: the contract gate was measured on the wrong path
+
+The 14-pair contract/body set was run through the prose consistency gate
+(3/14 exact, 6 refused). That is not the contract gate. The structural gate in
+`src/contract.rs` checks `# Safety`/`# Panics` against the body and measures
+335 pairs: 262 satisfied, 0 violated, 73 refused. Zero violations in a real
+corpus makes precision vacuous; the gate is tested only on crafted unit cases.
+The value projection remains absent. The record is corrected in the whitepaper
+and mapped in the 2026-11-27 brainstorm.
