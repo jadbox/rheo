@@ -993,6 +993,13 @@ fn parse_heading_level(rest: &str) -> (u8, &str) {
 fn parse_rust_server(body: &str) -> Result<Goal, String> {
     let body = body.trim_start_matches([' ', ',']);
     let lower = body.to_ascii_lowercase();
+    // The declared template serves one static page. State, a form, or a route
+    // is a different artifact and refuses by name.
+    if let Some(cue) = dynamic_cue(&lower) {
+        return Err(format!(
+            "`{cue}` needs state or a route; the declared template is one static page"
+        ));
+    }
     let rest = ["that returns ", "returning ", "that serves "]
         .iter()
         .find_map(|cue| lower.strip_prefix(cue).map(|_| &body[cue.len()..]))
@@ -1032,6 +1039,28 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     Ok(Goal::RustServer {
         page: page.to_string(),
     })
+}
+
+/// A word that needs state, a route, or a submit handler.
+fn dynamic_cue(lower: &str) -> Option<&'static str> {
+    const CUES: [&str; 11] = [
+        "dynamic",
+        "counter",
+        "increment",
+        "form",
+        "button",
+        "submit",
+        "post",
+        "route",
+        "endpoint",
+        "handler",
+        "session",
+    ];
+    let words: Vec<&str> = lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    CUES.iter().copied().find(|cue| words.contains(cue))
 }
 
 /// A determiner, preposition, or conjunction cannot head a noun phrase.
@@ -1457,6 +1486,13 @@ mod tests {
         assert!(rendered.contains("fn list_html() -> String"));
         assert!(rendered.contains("<ul>"));
         assert!(rendered.contains("<li>cat</li>"));
+    }
+
+    #[test]
+    fn a_dynamic_page_refuses_the_static_template() {
+        let prompt = "Code a rust web server that returns a dynamic page with has a counter and a form with a button to increment counter on submit.";
+        let error = crate::parse_request(prompt).expect_err("the dynamic page refuses");
+        assert!(error.contains("static page"), "{error}");
     }
 
     #[test]

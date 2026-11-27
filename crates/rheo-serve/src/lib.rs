@@ -3446,6 +3446,47 @@ mod tests {
     }
 
     #[test]
+    fn a_dynamic_page_is_refused_not_staticized() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-dynamic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let body = json!({
+            "model": "rheo",
+            "messages": [{
+                "role": "user",
+                "content": "Code a rust web server that returns a dynamic page with has a counter and a form with a button to increment counter on submit."
+            }]
+        });
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&body).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let text = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(text.contains("static page"), "{text}");
+        assert!(!text.contains("```rust"), "{text}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_code_artifact_fences_by_its_language() {
         let go = rheo_build::Artifact::Code {
             language: "go".to_string(),

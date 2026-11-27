@@ -241,6 +241,13 @@ and the 313 toolchain pairs, with no generality claim. See
       expressions call functions the spec cannot type or synthesize
       (`file_name(file)`, `merge(...)`). The next capability is **callee
       contracts**, not more sentence shapes; the gate asserts `wrong=0`.
+- [x] **Dynamic page refuses (kept, soundness):** `returns a dynamic page with a
+      counter and a form with a button to increment counter on submit` rendered
+      a **static** page whose `<h1>` was the request text — a wrong artifact.
+      `parse_rust_server` now refuses a dynamic/state/route cue by name:
+      `construction: `dynamic` needs state or a route; the declared template is
+      one static page`. Live endpoint verified: dynamic → refusal; static →
+      fenced rust with `Hello Cats On The Page`.
 - [x] **Service artifact blocks (kept):** the OpenAI service returned raw
       `rheo-build` artifacts, so a client showed code as prose, and the running
       service predated the page-marker fix. Construction artifacts are now

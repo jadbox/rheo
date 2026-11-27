@@ -901,7 +901,9 @@ a static HTML response, and two generated tests — one on `response()`, one tha
 binds `127.0.0.1:0`, sends a real `GET /`, and checks the page. Measured: the
 generated project's `cargo test` passes 2/2 and a live `curl` returns
 `<h1>Hello, world!</h1>`. A route, state, or a non-page target is outside the
-template and refuses by name. A trailing `page` is the type marker only when
+template and refuses by name. A dynamic cue (`dynamic`, `counter`, `increment`,
+`form`, `button`, `submit`, `post`, `route`, `endpoint`, `handler`, `session`)
+is a named refusal, not a static page whose title repeats the request. A trailing `page` is the type marker only when
 the phrase before it can head one: `hello cats on the` ends in a determiner, so
 `page` closes the content (`hello cats on the page`), not the target. The
 service answers a recognized construction with the rendered artifact, not a

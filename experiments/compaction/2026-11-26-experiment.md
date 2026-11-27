@@ -4199,3 +4199,19 @@ carries `language` (`Artifact::Code { language, source }`), and `render` returns
 its source. The service fences by that id, so `go`, `python`, and `typescript`
 need no new arm. Unit test: a `go` artifact fences as ` ```go `, a `typescript`
 one as ` ```typescript `.
+
+### A dynamic page is refused, not staticized
+
+`returns a dynamic page with a counter and a form with a button to increment
+counter on submit` produced the static template with the request as its `<h1>`.
+The template cannot satisfy it, so `parse_rust_server` now refuses a dynamic
+cue by name:
+
+```
+construction: `dynamic` needs state or a route; the declared template is one
+              static page
+```
+
+Live verification: dynamic → refusal; static → ` ```rust ` with
+`<h1>Hello Cats On The Page</h1>`. The service test asserts the refusal contains
+`static page` and no code fence.
