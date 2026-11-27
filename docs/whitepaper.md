@@ -961,10 +961,11 @@ now also a spec: a guard plus two `return` effects. `synth` emits
 direction, and `render_prose` inverts it. The branch values decide the return
 type (`i64` or `bool`); a string value refuses until a raw-text parser keeps its
 case, and a mixed pair refuses. A **binding and tail** (``binds `x` to `E` and
-returns `F` ``) is a spec with the expressions kept verbatim; it needs the
-function's **declared signature** and refuses without one. A synthesized body
-that **copies** the original is a **restatement**, counted separately and never
-as exact: it cannot be wrong, and it proves nothing about understanding. A
+returns `F` ``) is a **restatement**: it copies the expressions and proves
+nothing. The compiler gate showed it can even be wrong — a lost `mut` makes the
+body fail to compile — so it refuses rather than synthesizes. Only a
+**derivation** (guard, return, fold, reduction, filter, map) synthesizes. A body
+the synthesizer copies is never exact. A
 **fold** (``binds s to 0; for each x in xs, adds x to s; returns s``) is
 recomposed as `xs.iter().copied().sum()` for an integer slice, so it is derived,
 not copied. An **update request** (`update function total in src/lib.rs to return the

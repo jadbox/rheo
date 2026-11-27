@@ -163,6 +163,34 @@ fn file_functions(text: &str) -> BTreeMap<String, FnDef> {
     out
 }
 
+/// The synthesized source under the compiler: a type/name verdict. It is not a
+/// behavior verdict; `exact` still requires the evaluator or the original test.
+fn compiles(name: &str, source: &str, index: usize) -> bool {
+    let dir = std::env::temp_dir().join(format!("rheo-round-trip-{}-{index}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(dir.join("src"));
+    let _ = std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    let _ = std::fs::write(dir.join("src/lib.rs"), source);
+    let output = std::process::Command::new(env!("CARGO"))
+        .arg("check")
+        .arg("--quiet")
+        .current_dir(&dir)
+        .env_remove("CARGO_TARGET_DIR")
+        .output();
+    let ok = output.as_ref().is_ok_and(|output| output.status.success());
+    if !ok && let Ok(output) = output {
+        eprintln!(
+            "compiler: {name} failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    ok
+}
+
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -180,10 +208,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut refused_explain,
         mut refused_spec,
         mut refused_synth,
-        mut unchecked,
+        mut compiled,
         mut restated,
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut pending: Vec<(String, String)> = Vec::new();
     let mut examples = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -246,7 +275,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 continue;
             };
             let Some(body) = body_of(slice) else {
-                unchecked += 1;
+                pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
             // A body the synthesizer copies is a restatement, not a
@@ -256,11 +285,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 continue;
             }
             let Some((param, ty)) = one_param(slice) else {
-                unchecked += 1;
+                pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
             let Some(samples) = samples_for(&ty) else {
-                unchecked += 1;
+                pending.push((made.name.clone(), made.source.clone()));
                 continue;
             };
             let consts = BTreeMap::new();
@@ -289,7 +318,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 }
             }
             if !checked {
-                unchecked += 1;
+                pending.push((made.name.clone(), made.source.clone()));
             } else if same {
                 exact += 1;
                 if examples.len() < 5 {
@@ -300,6 +329,13 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             }
         }
     }
+    for (index, (name, source)) in pending.iter().enumerate() {
+        if compiles(name, source, index) {
+            compiled += 1;
+        } else {
+            wrong += 1;
+        }
+    }
     for example in &examples {
         println!("example: {example}");
     }
@@ -307,7 +343,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         println!("spec-refusal: {refusal}");
     }
     println!(
-        "round-trip: exact={exact} restated={restated} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} unchecked={unchecked} wrong={wrong}"
+        "round-trip: exact={exact} restated={restated} compiled={compiled} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} wrong={wrong}"
     );
     assert_eq!(wrong, 0, "the round trip produced a different function");
 }

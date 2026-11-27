@@ -1784,52 +1784,15 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
         });
     }
 
-    // A binding and a tail: `let x = E; F` with the declared signature.
-    if let Some(bind) = spec.effects.iter().find(|effect| effect.kind == "bind") {
-        let signature =
-            signature.ok_or("a binding needs the declared signature of the function")?;
-        let returned = spec
-            .effects
-            .iter()
-            .find(|effect| effect.kind == "return")
-            .ok_or("a binding needs a returned tail")?;
-        let var = ident(&bind.subject);
-        let expr = bind.relation.trim();
-        let value = returned.relation.trim();
-        let name = signature
-            .split("fn ")
-            .nth(1)
-            .and_then(|rest| rest.split('(').next())
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .ok_or("the signature has no function name")?
-            .to_string();
-        let params_text = signature
-            .split_once('(')
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(params, _)| params)
-            .ok_or("the signature has no parameter list")?;
-        let params = params_text
-            .split(',')
-            .filter_map(|param| {
-                param
-                    .split_once(':')
-                    .map(|(name, _)| name.trim().to_string())
-            })
-            .filter(|name| !name.is_empty())
-            .collect::<Vec<_>>();
-        let body = format!("let {var} = {expr};\n    {value}");
-        let source = format!("{signature} {{\n    {body}\n}}\n");
-        return Ok(Generated {
-            source,
-            name,
-            body,
-            params,
-            sample: Vec::new(),
-            expected: false,
-        });
+    // A binding and tail is a restatement: it copies the expressions and
+    // proves nothing. The compiler gate showed it can even be wrong (a lost
+    // `mut`), so it is refused rather than counted as a derivation.
+    if spec.effects.iter().any(|effect| effect.kind == "bind") {
+        return Err(
+            "a binding and tail is a restatement, not a derivation; name a reduction, filter, or map"
+                .to_string(),
+        );
     }
-
     // A value return: `returns A when <guard> otherwise B`.
     let returns: Vec<&Effect> = spec
         .effects
@@ -2659,19 +2622,12 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_and_return_synthesizes_with_the_declared_signature() {
+    fn a_binding_and_return_is_a_restatement_and_refuses() {
         let prose = "`file_stem` binds `name` to `file_name(file)` and returns `name.to_string()`.";
         let spec = project_prose("roundtrip", prose).expect("spec");
-        let error = synth(&spec).expect_err("a binding needs the signature");
-        assert!(error.contains("declared signature"), "{error}");
-        let made =
-            synth_with(&spec, Some("pub fn file_stem(file: &str) -> String")).expect("synth");
-        assert!(
-            made.source.contains("let name = file_name(file);"),
-            "{}",
-            made.source
-        );
-        assert!(made.source.contains("name.to_string()"), "{}", made.source);
+        let error = synth_with(&spec, Some("pub fn file_stem(file: &str) -> String"))
+            .expect_err("a restatement refuses");
+        assert!(error.contains("restatement"), "{error}");
     }
 
     #[test]

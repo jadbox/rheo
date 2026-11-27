@@ -26,7 +26,7 @@ that cannot fail is not a gate.
 | Code → prose | 805 exact, 0 wrong, 4,119 refused | syntactic faithfulness |
 | Held-out book (`undivided`) | 11/11 exact, 0 wrong | authored rows |
 | Struct/`Option` fixtures | 5/5 exact, 0 wrong | declared fixture corpus |
-| Round trip (production) | exact 0, restated 48, wrong 0 | recomposition is the metric |
+| Round trip (production) | exact 0, restated 0, compiled 11, wrong 0 | recomposition is the metric |
 | Static server | `<h1>Hello Cats On The Page</h1>` | declared template |
 | Counter server | generated `cargo test` 2/2 | declared stateful template |
 
@@ -126,8 +126,8 @@ The contract/body ladder is unchanged and detailed in the archive:
 ## Recently closed, one example each
 
 - [x] Typed return conditional — `sign` → `if x > 0 { 1 } else { -1 }`.
-- [x] Binding and tail with a declared signature — `file_stem` →
-      `let name = file_name(file); …`.
+- [x] Binding and tail — a **restatement**, now refused; the compiler caught a
+      lost `mut` in the copied body.
 - [x] Fold → sum — `total` → `xs.iter().copied().sum()`.
 - [x] Reductions — `product` → `xs.iter().copied().product()`; `tally` →
       `xs.iter().count()` (`usize`).

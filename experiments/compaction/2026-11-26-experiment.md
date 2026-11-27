@@ -4360,3 +4360,37 @@ supplied signature for return/filter/map, so an update would splice
 `pub fn filtered(...)` or `pub fn mapped(...)` instead of the declared function.
 It now uses the declared name, parameter, and return type in every code shape;
 the update test (`an_update_honors_the_declared_signature`) pins it.
+
+### The compiler decides the unchecked rows — and caught a wrong synthesis
+
+The round-trip funnel now sends every synthesized row the evaluator cannot run
+to `cargo check` in a temp crate:
+
+```
+exact=0  restated=0  compiled=11  refused_spec=174  refused_synth=283  wrong=0
+```
+
+Two findings:
+
+- the binding-and-tail synthesis copied the original and **lost `mut`**
+  (`let chars = …` where the body mutates), so the compiler rejected it. A copy
+  can be wrong; the binding shape now **refuses** as a restatement.
+- `restated` drops to 0 because copies no longer synthesize; `refused_synth`
+  rises to 283. `compiled=11` is type-correct, labelled, and never `exact`.
+
+### The compiler decides the unchecked rows — and caught a wrong synthesis
+
+The round-trip funnel now sends every synthesized row the evaluator cannot run
+to `cargo check` in a temp crate:
+
+```
+exact=0  restated=0  compiled=11  refused_spec=174  refused_synth=283  wrong=0
+```
+
+Two findings:
+
+- the binding-and-tail synthesis copied the original and **lost `mut`**
+  (`let chars = …` where the body mutates), so the compiler rejected it. A copy
+  can be wrong; the binding shape now **refuses** as a restatement.
+- `restated` drops to 0 because copies no longer synthesize; `refused_synth`
+  rises to 283. `compiled=11` is type-correct, labelled, and never `exact`.
