@@ -1372,3 +1372,19 @@ mapping: field `self.inner` → `Inner::reserve`, parameter `value` →
 `Inner::reserve`, `value.missing` → no candidate despite `Decoy::missing`, and
 a free `helper` → one free node. The decoy assertion is the regression that
 both earlier bugs would have failed.
+
+The scanners were line-based substring searches over raw text: a doc example
+`/// fn main() {}` became a phantom definition, and `panic!` inside prose or a
+string became a panic site. `mask_noncode` now copies the source and blanks
+only comment and literal spans (nested block comments, raw strings, char
+literals versus lifetimes), preserving byte length and newlines so every
+offset and slice stays valid. Functions, impls, structs, calls, locals, and
+panic sites read the masked text; the original bytes are still sliced for
+names and types.
+
+Two implementation defects were caught by the new invariants: the first mask
+started from a blank buffer and never copied code (every function vanished),
+and the name slice used the trimmed offset on the untrimmed line. With both
+fixed, contract counts are unchanged (259/0/76) and the corpus run is slightly
+faster (2.27 s -> 2.06 s). The change removes false evidence rather than moving
+the measure, which is the point of the cleanup.

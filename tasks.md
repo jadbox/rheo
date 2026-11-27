@@ -686,6 +686,12 @@ Gate: **963 tests / 157 binaries**.
       path, a `#[cfg]`-selected duplicate, or a callback value. The next lever
       is cfg-aware module identity, not trait bounds (the census found zero
       generic-parameter receivers).
+- [x] **Lexical mask:** `mask_noncode` blanks comments and literal contents
+      (nested block comments, raw strings, char vs lifetime) while preserving
+      byte length and newlines. Item discovery, `panic_site`, calls, and locals
+      read the masked text, so a doc example `fn ghost()` is not a definition
+      and `panic!` in prose or a string is not a site. Counts are unchanged
+      (259/0/76); two tests fix the invariant.
 - [x] **One engine, classifier table test:** `check_in_file` builds a one-file
       `WorkspaceFacts`; `FileFacts::panics`/`Reach` and three unused refusal
       variants are gone (−132 lines, 1,996 → 1,912). Counts are unchanged

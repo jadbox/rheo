@@ -91,15 +91,16 @@ pub fn body_of(source: &str, at: usize) -> Option<&str> {
 }
 
 pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
+    let masked = mask_noncode(source);
     let needle = format!("fn {name}");
-    let at = source.find(&needle)?;
-    let line = source[..at].matches('\n').count() + 1;
-    let open = source[at..].find('{')? + at;
-    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let header = &source[line_start..open];
+    let at = masked.find(&needle)?;
+    let line = masked[..at].matches('\n').count() + 1;
+    let open = masked[at..].find('{')? + at;
+    let line_start = masked[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let header = &masked[line_start..open];
     let unsafe_fn = header.contains("unsafe fn");
-    let close = matching_brace(source, open)?;
-    let body = &source[open + 1..close];
+    let close = matching_brace(&masked, open)?;
+    let body = &masked[open + 1..close];
     let panic_site = panic_site(body);
     let calls = call_count(body);
     Some((
@@ -142,6 +143,126 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
 }
 
 /// Byte offset just past the matching `}` for the `{` at `open`.
+/// The source with comment and literal contents replaced by spaces. The length
+/// and every newline are preserved, so offsets, line numbers, and slices stay
+/// valid; extraction reads the same bytes from the original.
+fn mask_noncode(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = bytes.to_vec();
+    let blank = |out: &mut Vec<u8>, start: usize, end: usize| {
+        for byte in &mut out[start..end] {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+    };
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'/') {
+            let start = index;
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
+        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            let start = index;
+            let mut depth = 1usize;
+            index += 2;
+            while index < bytes.len() && depth > 0 {
+                if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                    depth += 1;
+                    index += 2;
+                } else if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
+        if bytes[index] == b'"' {
+            let start = index;
+            let mut hashes = 0usize;
+            let mut prefix = index;
+            while prefix > 0 && bytes[prefix - 1] == b'#' {
+                hashes += 1;
+                prefix -= 1;
+            }
+            let raw = prefix > 0 && bytes[prefix - 1] == b'r';
+            index += 1;
+            if raw {
+                while index < bytes.len() {
+                    if bytes[index] == b'"' {
+                        let mut close = 0usize;
+                        let mut cursor = index + 1;
+                        while cursor < bytes.len() && bytes[cursor] == b'#' && close < hashes {
+                            close += 1;
+                            cursor += 1;
+                        }
+                        if close == hashes {
+                            index = cursor;
+                            break;
+                        }
+                    }
+                    index += 1;
+                }
+            } else {
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index += 2;
+                        continue;
+                    }
+                    if bytes[index] == b'"' {
+                        index += 1;
+                        break;
+                    }
+                    index += 1;
+                }
+            }
+            blank(&mut out, start, index);
+            continue;
+        }
+        if bytes[index] == b'\'' {
+            let start = index;
+            index += 1;
+            if bytes.get(index) == Some(&b'\\') {
+                index += 1;
+                while index < bytes.len() && bytes[index] != b'\'' && bytes[index] != b'\n' {
+                    index += 1;
+                }
+                if bytes.get(index) == Some(&b'\'') {
+                    index += 1;
+                    blank(&mut out, start, index);
+                    continue;
+                }
+                index = start + 1;
+                continue;
+            }
+            if bytes.get(index + 1) == Some(&b'\'') {
+                index += 2;
+                blank(&mut out, start, index);
+                continue;
+            }
+            if let Some(ch) = source[index..].chars().next() {
+                let width = ch.len_utf8();
+                if bytes.get(index + width) == Some(&b'\'') {
+                    index += width + 1;
+                    blank(&mut out, start, index);
+                    continue;
+                }
+            }
+            index = start + 1;
+            continue;
+        }
+        index += 1;
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
 fn matching_brace(source: &str, open: usize) -> Option<usize> {
     let bytes = source.as_bytes();
     let mut depth = 0i32;
@@ -594,7 +715,9 @@ fn base_type(ty: &str) -> Option<String> {
 impl FileFacts {
     pub fn parse(source: &str) -> Self {
         let mut facts = FileFacts::default();
+        let masked = mask_noncode(source);
         let lines: Vec<&str> = source.lines().collect();
+        let masked_lines: Vec<&str> = masked.lines().collect();
         let mut offsets = vec![0usize];
         for (index, ch) in source.char_indices() {
             if ch == '\n' {
@@ -602,11 +725,12 @@ impl FileFacts {
             }
         }
         for (index, line) in lines.iter().enumerate() {
-            let trimmed = line.trim_start();
+            let trimmed = masked_lines[index].trim_start();
             let Some(at) = trimmed.find("fn ") else {
                 continue;
             };
-            let after = &trimmed[at + 3..];
+            let indent = line.len() - line.trim_start().len();
+            let after = &line[indent + at + 3..];
             let name: String = after
                 .chars()
                 .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
@@ -615,20 +739,20 @@ impl FileFacts {
                 continue;
             }
             let line_start = offsets[index];
-            let Some(signature_end) = source[line_start..]
+            let Some(signature_end) = masked[line_start..]
                 .find('{')
                 .map(|offset| line_start + offset)
             else {
                 continue;
             };
-            if source[line_start..signature_end].contains(';') {
+            if masked[line_start..signature_end].contains(';') {
                 continue;
             }
-            let header = &source[line_start..signature_end];
-            let Some(close) = matching_brace(source, signature_end) else {
+            let header = &masked[line_start..signature_end];
+            let Some(close) = matching_brace(&masked, signature_end) else {
                 continue;
             };
-            let body = &source[signature_end + 1..close];
+            let body = &masked[signature_end + 1..close];
             let locals = local_names(header, body);
             let mut calls = call_names(body);
             for call in &mut calls {
@@ -657,12 +781,12 @@ impl FileFacts {
             };
             facts.functions.entry(name).or_default().push(entry);
         }
-        facts.parse_types(source, &lines, &offsets);
+        facts.parse_types(&masked, &masked_lines, &offsets);
         for (index, line) in lines.iter().enumerate() {
             if !line.trim_start().starts_with("#[should_panic") {
                 continue;
             }
-            let Some(fn_line) = lines
+            let Some(fn_line) = masked_lines
                 .iter()
                 .skip(index + 1)
                 .take(4)
@@ -672,16 +796,16 @@ impl FileFacts {
                 continue;
             };
             let line_start = offsets[fn_line];
-            let Some(open) = source[line_start..]
+            let Some(open) = masked[line_start..]
                 .find('{')
                 .map(|offset| line_start + offset)
             else {
                 continue;
             };
-            let Some(close) = matching_brace(source, open) else {
+            let Some(close) = matching_brace(&masked, open) else {
                 continue;
             };
-            facts.witnesses.push(test_calls(&source[open + 1..close]));
+            facts.witnesses.push(test_calls(&masked[open + 1..close]));
         }
         facts
     }
@@ -1903,6 +2027,23 @@ mod tests {
         assert!(owners(call("missing", &value)).is_empty());
         assert_eq!(owners(call("helper", &Receiver::Free)), vec![None]);
         assert_eq!(owners(call("reserve", &value)).len(), 1);
+    }
+
+    #[test]
+    fn a_doc_example_is_not_a_function() {
+        let facts = FileFacts::parse("/// fn ghost() {}\n/// panic!(\"x\");\npub fn real() {}\n");
+        assert!(facts.functions.contains_key("real"));
+        assert!(!facts.functions.contains_key("ghost"));
+        assert!(!facts.functions["real"][0].panic_site);
+    }
+
+    #[test]
+    fn a_literal_is_not_a_panic_site_and_the_mask_keeps_offsets() {
+        let body = "let s = \"panic!()\";\nlet c = '\\n';\n";
+        let masked = mask_noncode(body);
+        assert_eq!(masked.len(), body.len());
+        assert!(!panic_site(&masked));
+        assert!(panic_site(&mask_noncode("panic!()")));
     }
 
     #[test]
