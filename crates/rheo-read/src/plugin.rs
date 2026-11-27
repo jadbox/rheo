@@ -11,6 +11,7 @@ pub use plugin_api::{
 };
 
 use crate::query::{Reply, calculation_reply, optimize_reply};
+use plugin_formalities::{FormalitiesPlugin, formality_only, formality_reply};
 
 /// A courtesy is not a claim. A leading one is stripped before routing; a
 /// bare one is answered as a remark, with no span and no ledger row.
@@ -22,21 +23,12 @@ impl Plugin for FormalityPlugin {
     }
 }
 
-impl NormalizePlugin for FormalityPlugin {
-    fn normalize(&self, question: &str) -> Option<String> {
-        plugin_api::strip_formality(question)
-    }
-}
-
 impl PrePlugin for FormalityPlugin {
     type Answer = Reply;
 
     fn resolve_pre(&self, ctx: &PreContext<'_>) -> Option<Reply> {
-        let formality = plugin_api::formality_only(ctx.question)?;
-        Some(Reply::remark(
-            ctx.question,
-            plugin_api::formality_reply(formality),
-        ))
+        let formality = formality_only(ctx.question)?;
+        Some(Reply::remark(ctx.question, formality_reply(formality)))
     }
 }
 
@@ -57,7 +49,7 @@ impl Registry {
     /// Default reader registry with the built-in formality and `MathLpPlugin`.
     pub fn with_defaults() -> Self {
         let mut reg = Self::new();
-        reg.register_normalize(Box::new(FormalityPlugin));
+        reg.register_normalize(Box::new(FormalitiesPlugin));
         reg.register_pre(Box::new(FormalityPlugin));
         reg.register_pre(Box::new(MathLpPlugin));
         reg

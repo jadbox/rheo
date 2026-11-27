@@ -576,6 +576,14 @@ pub fn is_yes_no_question(question: &str) -> bool {
 
 /// Whether the question asks for a term, description, or procedure rather than
 /// a truth value. These answers lead with the term and its first passage.
+/// `what is X` / `who is X` asks for a definition, not for a mention.
+pub fn asks_definition(question: &str) -> bool {
+    let lower = question.trim().to_ascii_lowercase();
+    ["what is ", "what are ", "who is ", "who are ", "define "]
+        .iter()
+        .any(|cue| lower.starts_with(cue))
+}
+
 pub fn is_term_question(question: &str) -> bool {
     let lower = question.trim().to_lowercase();
     matches!(

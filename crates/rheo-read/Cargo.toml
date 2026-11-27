@@ -7,6 +7,7 @@ license.workspace = true
 description = "Offline candidate reader for rheo-llm: WordNet/VerbNet claims with an exact gate."
 
 [dependencies]
+plugin-formalities = { path = "../plugin-formalities" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-math = { path = "../rheo-math" }
 plugin-api = { path = "../plugin-api" }

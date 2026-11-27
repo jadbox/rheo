@@ -94,10 +94,7 @@ fn wrapper_honors_rheo_llm_bin() {
         .output()
         .expect("wrapper");
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "rheo 0.1.0"
-    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "rheo 0.1.0");
 }
 
 #[test]

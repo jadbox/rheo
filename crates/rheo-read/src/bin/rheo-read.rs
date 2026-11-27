@@ -2201,8 +2201,8 @@ fn run_scope(
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
     };
-    if let Some(formality) = plugin_api::formality_only(question) {
-        let text = plugin_api::formality_reply(formality);
+    if let Some(formality) = plugin_formalities::formality_only(question) {
+        let text = plugin_formalities::formality_reply(formality);
         if json_mode {
             println!(
                 "{}",
@@ -2213,7 +2213,8 @@ fn run_scope(
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let question = plugin_api::strip_formality(question).unwrap_or_else(|| question.to_string());
+    let question =
+        plugin_formalities::strip_formality(question).unwrap_or_else(|| question.to_string());
     let question = question.as_str();
     let mut paths: Vec<PathBuf> = scope_texts.iter().map(PathBuf::from).collect();
     let label = if let Some(scope) = scope {

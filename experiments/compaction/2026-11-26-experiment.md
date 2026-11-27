@@ -2529,3 +2529,29 @@ The Night Before a score of less than 58/100` rows need the indirect object
 (`The Night Before`) bound from `gave`, not the unit; their counts are
 existential and correctly refused. Reverted under the keep rule. The remaining
 no-measurement class is subject and role binding, not unit syntax.
+
+### Possessive attribute and audience frame: 87 -> 88
+
+`King Abdullah Sports City 's biggest attendance was over 70,000 people`
+now projects property `attendance` (the modifier `biggest` is skipped) and the
+evidence `The biggest attendance was 62,241fans` projects the same property
+(the attribute before the copula, not the unit noun).
+
+Three adjacent defects had to be fixed for the pair to bind:
+
+- a verb candidate after a copula and a number (`was 62,241 fans`) is a noun
+  in the predicate, so the copula ends the clause subject;
+- a description is normalized before it binds to the topic;
+- a possessive owner continues a capitalized name
+  (`King Abdullah | Sports City 's`), so the topic is the full name.
+
+| measure | before | after |
+| --- | --- | --- |
+| found | 87 | **88** |
+| false positives | 0 | **0** |
+
+Both attendance pairs are found. One previously found pair was lost: the
+`Chuchu TV` subscriber contradiction matched only because both sides resolved
+to the wrong entity `youtube`; the evidence now resolves to `chuchu tv`. The
+claim's subject is still `youtube` because `channel` is a noun that is also a
+verb lemma inside the name. Net +1. Gold exact, dev2 exact, book 0 conflicts.

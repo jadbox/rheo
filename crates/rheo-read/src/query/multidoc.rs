@@ -34,6 +34,9 @@ pub const MAX_SCOPE_MEMBERS: usize = 10_000;
 pub const MAX_SCOPE_BYTES: u64 = 512 * 1024 * 1024;
 /// Display cap; the certificate and JSON keep every witness.
 const MAX_DISPLAY_WITNESSES: usize = 5;
+/// A term answer is a quote, not a dump: two compact passages are enough to
+/// show the evidence, and the count names the rest.
+const MAX_TERM_WITNESSES: usize = 2;
 
 pub fn check_scope_bounds(members: usize, bytes: u64) -> Result<(), String> {
     if members > MAX_SCOPE_MEMBERS {
@@ -544,21 +547,24 @@ impl fmt::Display for ScopeReply {
                         witnesses.len()
                     )?,
                 }
-                for witness in witnesses.iter().take(MAX_DISPLAY_WITNESSES) {
+                if kind == "passages" && super::asks_definition(&self.question) {
+                    writeln!(formatter, "  note: passages, not a definition")?;
+                }
+                for witness in witnesses.iter().take(MAX_TERM_WITNESSES) {
                     writeln!(
                         formatter,
                         "  - {} — {} p{} [{}]",
-                        witness.sentence,
+                        plugin_api::compact_quote(&witness.sentence),
                         witness.document,
                         witness.page,
                         witness.tier.label()
                     )?;
                 }
-                if witnesses.len() > MAX_DISPLAY_WITNESSES {
+                if witnesses.len() > MAX_TERM_WITNESSES {
                     writeln!(
                         formatter,
                         "  ... {} more cited",
-                        witnesses.len() - MAX_DISPLAY_WITNESSES
+                        witnesses.len() - MAX_TERM_WITNESSES
                     )?;
                 }
                 Ok(())

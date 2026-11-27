@@ -8,6 +8,7 @@ use crate::plugin_host::{
 };
 use crate::repair::CargoVerifier;
 use personality_plugin::PersonalityPlugin;
+use plugin_formalities::FormalitiesPlugin;
 use world_plugin::WorldPlugin;
 
 pub(crate) fn register(registry: &mut CliRegistry) {
@@ -15,7 +16,7 @@ pub(crate) fn register(registry: &mut CliRegistry) {
     // registration: calc, math-lp, lsp, agent. Action precedence is lsp then
     // agent; the fallback and help capabilities are the agent's.
     // A profile or clock question is answered before any document ledger.
-    registry.register_normalize(Box::new(PersonalityPlugin));
+    registry.register_normalize(Box::new(FormalitiesPlugin));
     registry.register_pre(Box::new(PersonalityPlugin));
     registry.register_pre(Box::new(WorldPlugin));
     registry.register_pre(Box::new(CalcPlugin));

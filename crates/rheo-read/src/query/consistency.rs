@@ -772,6 +772,7 @@ fn clause_subject(
         (None, Some(main)) => main,
         (None, None) => return None,
     };
+    let index = finite_index(words, index);
     let (start, mut end) = subject_bounds(sentence, words, index);
     // A pronoun is the subject before any stopword stripping; it binds to the
     // document's topic when there is one.
@@ -929,6 +930,7 @@ fn read_bound_measurements(
         let currency = currency.contains(&index);
         let average = average_rating_property(&words, index);
         let role = review_count_role(&words, index);
+        let audience = audience_attribute(&words, index);
         let (entity, property) = if let Some((entity, property)) = role {
             // A review count binds to the work, not to the count phrase.
             (entity.or_else(|| clause_subject.clone()), Some(property))
@@ -958,6 +960,7 @@ fn read_bound_measurements(
                     frame.entity.clone().or_else(|| clause_subject.clone()),
                     Some(frame.property.clone()),
                 ),
+                _ if audience.is_some() => (clause_subject.clone(), audience.clone()),
                 _ if currency => (
                     clause_subject.clone(),
                     Some(currency_property(sentence, &words, index)),
@@ -1009,6 +1012,24 @@ struct Frame {
     entity: Option<String>,
 }
 
+/// A modifier between a possessive and its attribute noun (`biggest
+/// attendance`). The noun after it is the property.
+fn attribute_modifier(word: &str) -> bool {
+    matches!(
+        word,
+        "biggest"
+            | "largest"
+            | "highest"
+            | "lowest"
+            | "smallest"
+            | "greatest"
+            | "best"
+            | "worst"
+            | "total"
+            | "record"
+    )
+}
+
 fn frame_target(sentence: &str, words: &[String], binding: Binding<'_>) -> Option<Frame> {
     let pronoun = |token: &str| {
         matches!(
@@ -1058,9 +1079,13 @@ fn frame_target(sentence: &str, words: &[String], binding: Binding<'_>) -> Optio
         let Some(target) = first_number(index + 2) else {
             continue;
         };
+        // `X 's biggest attendance`: the attribute is the noun, not its
+        // modifier.
+        let property = (index + 1..target)
+            .find(|at| content(&words[*at]) && !attribute_modifier(&words[*at]))?;
         return Some(Frame {
             target,
-            property: normalize(&words[index + 1]),
+            property: normalize(&words[property]),
             entity: Some(entity),
         });
     }
@@ -1278,6 +1303,45 @@ fn review_count_role(words: &[String], index: usize) -> Option<(Option<String>, 
         return Some((None, "review".to_string()));
     }
     None
+}
+
+/// `The biggest attendance was 62,241 fans`: the attribute before the copula
+/// is the property; the unit noun is not. A closed audience-unit list keeps
+/// the law to counts of people at an event.
+fn audience_attribute(words: &[String], index: usize) -> Option<String> {
+    const UNITS: [&str; 6] = [
+        "people",
+        "fans",
+        "spectators",
+        "attendees",
+        "visitors",
+        "viewers",
+    ];
+    let glued: String = words[index]
+        .chars()
+        .skip_while(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ',')
+        .collect();
+    let next = words.get(index + 1).map(String::as_str);
+    let has_unit = next.is_some_and(|unit| UNITS.contains(&unit))
+        || (!glued.is_empty() && UNITS.contains(&glued.as_str()));
+    if !has_unit {
+        return None;
+    }
+    let copula = words[..index]
+        .iter()
+        .rposition(|word| matches!(word.as_str(), "was" | "were" | "is" | "are"))?;
+    let subject = &words[..copula];
+    if !subject
+        .first()
+        .is_some_and(|word| matches!(word.as_str(), "the" | "a" | "an"))
+    {
+        return None;
+    }
+    subject
+        .iter()
+        .rev()
+        .find(|word| word.chars().all(|ch| ch.is_alphabetic()) && !crate::reader::stopword(word))
+        .cloned()
 }
 
 fn scale(word: &str) -> Option<i64> {
@@ -2799,8 +2863,29 @@ fn structural_span(
                 .iter()
                 .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
         })?;
+    let index = finite_index(tokens, index);
     let (start, end) = subject_bounds(sentence, tokens, index);
     (start < end).then_some((start, end))
+}
+
+/// The finite verb precedes its complement. A verb candidate after a copula
+/// and a number (`The attendance was 62,241 fans`) is a noun in the
+/// predicate, so the copula is the clause boundary.
+fn finite_index(tokens: &[String], index: usize) -> usize {
+    match tokens
+        .iter()
+        .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+    {
+        Some(copula)
+            if index > copula
+                && tokens[copula..index]
+                    .iter()
+                    .any(|token| token.starts_with(|ch: char| ch.is_ascii_digit())) =>
+        {
+            copula
+        }
+        _ => index,
+    }
 }
 
 fn document_topic(
@@ -2818,7 +2903,7 @@ fn document_topic(
         for sentence in crate::reader::sentences(&page.text) {
             let tokens = crate::reader::tokenize(&sentence);
             let raw = crate::reader::split_words(&sentence);
-            let Some((start, end)) = subject_span(&tokens, verbs, wordnet) else {
+            let Some((start, mut end)) = subject_span(&tokens, verbs, wordnet) else {
                 continue;
             };
             if end > raw.len() {
@@ -2827,6 +2912,16 @@ fn document_topic(
             let named = raw[start..end].iter().enumerate().any(|(offset, word)| {
                 start + offset > 0 && word.chars().next().is_some_and(char::is_uppercase)
             });
+            // A possessive owner continues a capitalized name:
+            // `King Abdullah | Sports City 's`.
+            if let Some(possessive) = tokens.iter().position(|token| token == "s")
+                && possessive > end
+                && raw[end..possessive].iter().all(|word| {
+                    !word.is_empty() && word.chars().next().is_some_and(char::is_uppercase)
+                })
+            {
+                end = possessive;
+            }
             let slice = &tokens[start..end];
             let possessive = slice
                 .iter()
@@ -2863,7 +2958,9 @@ struct Binding<'a> {
 impl Binding<'_> {
     fn bind(self, subject: String) -> String {
         match (self.description, self.topic) {
-            (Some(description), Some(topic)) if subject == description => topic.to_string(),
+            (Some(description), Some(topic)) if subject == normalize(description) => {
+                topic.to_string()
+            }
             _ => subject,
         }
     }

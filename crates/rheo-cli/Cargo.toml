@@ -11,6 +11,7 @@ name = "rheo"
 path = "src/main.rs"
 
 [dependencies]
+plugin-formalities = { path = "../plugin-formalities" }
 rheo-reason = { path = "../rheo-reason" }
 rheo-library = { path = "../rheo-library" }
 rheo-host = { path = "../rheo-host" }

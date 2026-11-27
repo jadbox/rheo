@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **87/200** external REFUTES (0.435), 0 false positives;
+- Prose consistency: **88/200** external REFUTES (0.44), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,11 +180,21 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **87/200 REFUTES (0.435), 0
-      false positives** after the review-count role. The 113 misses: **26
-      non-numeric**, **65 no-shared-key** (28 no-measurement, 35 entity
-      mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**, 16
+- [x] **VitaminC re-run on the current tree:** **88/200 REFUTES (0.44), 0
+      false positives** after the attendance frame. The 112 misses: **26
+      non-numeric**, **63 no-shared-key** (26 no-measurement, 35 entity
+      mismatch, 2 property), **20 no-topic**, **3 shared-key-refused**, 14
       multi-sentence.
+- [x] **Possessive attribute and audience frame:** `X 's biggest attendance`
+      skips the modifier (`attendance`); `The <attr> was N fans` takes the
+      attribute, not the unit; a verb candidate after a copula and a number is
+      a predicate noun, so the copula ends the subject; a description is
+      normalized before binding to the topic. Measured: 87 -> **88** with 0
+      false positives. Both audited attendance pairs are found (70,000 vs
+      62,241 and vs 84,115). One previously found pair was lost (`Chuchu TV`
+      43rd/25M vs 42nd/26M): it matched only because both sides resolved to
+      the wrong entity `youtube`; the evidence now resolves to `chuchu tv`.
+      Net +1.
 - [x] **Score-unit attempt (`N/100`, `N out of 100`):** the denominator in
       the property key (`score/100`), as `average rating/10` already is.
       Measured **87/200, 0 false positives** — no gain. Every `/100` REFUTES
@@ -230,7 +240,7 @@ tests pass, and the contract prover proves it or refuses by name.
   passive bodies, attendance, ordinals, release dates, schedules, `about`
   hedges, and entity/lexical gaps. No single sound rule covers it; the 35
   entity mismatches are typos and aliases, and string similarity is forbidden.
-  The plateau at 0.435 is recorded, not papered over.
+  The plateau at 0.44 is recorded, not papered over.
 
 ## Standing gates
 

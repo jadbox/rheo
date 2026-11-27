@@ -1,0 +1,10 @@
+[package]
+name = "plugin-formalities"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Courtesies for rheo: strip a greeting, answer a bare one as a remark."
+
+[dependencies]
+plugin-api = { path = "../plugin-api" }

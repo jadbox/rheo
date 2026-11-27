@@ -417,6 +417,7 @@ name = "personality-plugin"
 version = "0.1.0"
 dependencies = [
  "plugin-api",
+ "plugin-formalities",
 ]
 
 [[package]]
@@ -441,6 +442,13 @@ name = "plugin-calc"
 version = "0.1.0"
 dependencies = [
  "rheo-math",
+]
+
+[[package]]
+name = "plugin-formalities"
+version = "0.1.0"
+dependencies = [
+ "plugin-api",
 ]
 
 [[package]]
@@ -548,6 +556,7 @@ dependencies = [
  "plugin-api",
  "plugin-bash",
  "plugin-calc",
+ "plugin-formalities",
  "plugin-lp",
  "plugin-lsp",
  "rheo-build",
@@ -597,6 +606,7 @@ version = "0.1.0"
 dependencies = [
  "plugin-api",
  "plugin-calc",
+ "plugin-formalities",
  "plugin-lp",
  "plugin-lsp",
  "rheo-math",

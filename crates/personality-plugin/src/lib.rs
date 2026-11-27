@@ -5,7 +5,8 @@
 //! before any document ledger; anything else falls through to the other
 //! pre-ledger plugins.
 
-use plugin_api::{Formality, Json, NormalizePlugin, Plugin, PluginAnswer, PreContext, PrePlugin};
+use plugin_api::{Json, Plugin, PluginAnswer, PreContext, PrePlugin};
+use plugin_formalities::{Formality, formality_only, formality_reply};
 
 /// The name the engine answers to.
 pub const NAME: &str = "Rheo";
@@ -69,12 +70,6 @@ impl Plugin for PersonalityPlugin {
     }
 }
 
-impl NormalizePlugin for PersonalityPlugin {
-    fn normalize(&self, question: &str) -> Option<String> {
-        plugin_api::strip_formality(question)
-    }
-}
-
 impl PrePlugin for PersonalityPlugin {
     type Answer = PluginAnswer;
 
@@ -118,14 +113,14 @@ pub fn answer(intent: Intent) -> &'static str {
             "I have no feelings to report, though I find the question worth answering."
         }
         Intent::Purpose => PURPOSE,
-        Intent::Courtesy(formality) => plugin_api::formality_reply(formality),
+        Intent::Courtesy(formality) => formality_reply(formality),
     }
 }
 
 /// Classify a profile question. Matching is on normalized phrases; an
 /// unrelated prompt returns `None`.
 pub fn intent_of(question: &str) -> Option<Intent> {
-    if let Some(formality) = plugin_api::formality_only(question) {
+    if let Some(formality) = formality_only(question) {
         return Some(Intent::Courtesy(formality));
     }
     let q = normalize(question);
@@ -290,13 +285,6 @@ mod tests {
         assert!(respond("hello").is_some());
         // A greeting before a real question is stripped, not answered.
         assert_eq!(intent_of("hello what is germany"), None);
-        assert_eq!(
-            PersonalityPlugin
-                .normalize("Hello, what is Germany?")
-                .as_deref(),
-            Some("what is Germany?")
-        );
-        assert_eq!(PersonalityPlugin.normalize("what is Germany?"), None);
     }
 
     #[test]

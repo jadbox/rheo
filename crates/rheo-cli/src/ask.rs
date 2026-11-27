@@ -1379,9 +1379,7 @@ fn ask_join(options: &Options) -> Result<u8, String> {
         );
     }
     if options.document.to_lowercase().ends_with(".pdf") {
-        return Err(
-            "join needs extracted text; run `rheo pdf` first or pass the .txt".to_string(),
-        );
+        return Err("join needs extracted text; run `rheo pdf` first or pass the .txt".to_string());
     }
     let (report, _text, _source) = rheo_simplify::join::join_files(
         std::path::Path::new(&options.document),

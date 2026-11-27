@@ -7,4 +7,5 @@ license.workspace = true
 description = "Rheo's deterministic persona: name, identity, traits, and preferences."
 
 [dependencies]
+plugin-formalities = { path = "../plugin-formalities" }
 plugin-api = { path = "../plugin-api" }
