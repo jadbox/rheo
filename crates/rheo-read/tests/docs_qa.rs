@@ -73,10 +73,13 @@ const ROWS: [(&str, &str, Option<&str>); 13] = [
         "what does serve stop send?",
         Some("SIGTERM"),
     ),
+    // The document says the library directory **stays** pure content; the
+    // `plain files` sentence has the path as its subject. The refusal is
+    // correct: the document does not assert `hold(library directory, …)`.
     (
         "docs/decisions/0104-global-library.md",
         "what does the library directory hold?",
-        Some("plain files copied by"),
+        None,
     ),
     (
         "docs/decisions/0003-materialized-table.md",

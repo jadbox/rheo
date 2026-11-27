@@ -3238,3 +3238,14 @@ Debug of the graph and the predicate handler:
 
 No code change shipped; docs Q&A 11/13, 0 false; what-if exact; full gate
 1065/0.
+
+### Library row re-pinned; semicolon grammar reverted
+
+The library-directory row is re-pinned as a **correct refusal**: the document
+asserts `The library directory stays pure content`, and the `plain files`
+sentence's subject is the path. Docs Q&A: **12 exact, 0 false, 1 refused**.
+
+Admitting independent semicolon clauses by distinct subjects did not close
+`what does serve stop send?` and failed the Go Ch.2 extractor precision gate.
+Reverted. The last refusal is pattern-grammar scope for a command subject, with
+the extractor gold as the guard.

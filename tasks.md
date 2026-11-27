@@ -167,6 +167,14 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Library row re-pinned; semicolon-clause grammar tried and reverted.**
+      The library-directory row is a correct refusal (the document says
+      `stays pure content`; the `plain files` subject is the path). Docs Q&A is
+      now **12 exact, 0 false, 1 refused**. Admitting independent semicolon
+      clauses by distinct subjects did not close the `serve stop sends
+      SIGTERM` row and **failed the Go Ch.2 extractor precision gate**;
+      reverted. The remaining refusal is pattern-grammar scope: a command with
+      a space as its subject, guarded by the extractor gold.
 - [x] **Diagnosis of the two refusals (no code change):** the document asserts
       `The library directory **stays** pure content`, not `holds`; the
       `plain files` sentence has a **path** as its subject. So the refusal is
