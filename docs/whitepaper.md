@@ -659,7 +659,22 @@ This is the plateau: exact wording, WordNet synonyms, and a few alternations
 reach ~0.18 on fresh wording; verb frames and a real clause parser are not
 implemented, and general paraphrase remains outside the engine.
 
-The reader is not a second engine.The reader is not a second engine.The reader is not a second engine. It projects document evidence into facts and
+**Product boundary (measured, not aspirational).** The contradiction engine is
+a **lexical consistency checker** with a semantic veneer, not a general
+reasoner. It pairs claims whose subject, predicate, and object survive as the
+same strings, WordNet synonyms, or a few declared alternations. Measured:
+shared-wording corpus 79/103 (0.767); fresh wording 7/51 held-out (0.137) with
+one audited false positive; verb-frame, passive, and coordination attempts
+measure null on the dev half. The audited misses are lexical or conceptual
+(`put`/`stick`, `fire`/`shoot`, `take`/`mistake`, `a fifth`/`20%`, subject
+modifiers), not voice or coordination. A genuine clause parser with WordNet
+verb frames, voice inversion, and coordination scoping is a separate semantic
+research program; it is not claimed here. The external paired corpus needed to
+validate it (both sides independently verbatim) is not available in the local
+sources. The sound part is the provenance, the refusals, and the audited
+precision; the coverage is the open problem.
+
+The reader is not a second engine.The reader is not a second engine.The reader is not a second engine.The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
 unattested guess.
