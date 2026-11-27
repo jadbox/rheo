@@ -10,6 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::functions;
 use crate::index::Roster;
 use crate::query::reply::{
@@ -469,6 +471,32 @@ fn quantity_conflicts(measurements: &[BoundMeasurement]) -> Vec<NumericConflict>
     out
 }
 
+/// The subject a measurement belongs to. A finite auxiliary (`has sold`,
+/// `has been certified`) is the clause's verb; a later participle
+/// (`combined sales`) is not. Without an auxiliary, the main verb decides.
+fn clause_subject(
+    sentence: &str,
+    words: &[String],
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+    binding: Binding<'_>,
+) -> Option<String> {
+    let auxiliary = words
+        .iter()
+        .position(|word| matches!(word.as_str(), "has" | "have" | "had"));
+    let main = main_verb(words, verbs, wordnet).map(|(index, _)| index);
+    let index = match (auxiliary, main) {
+        (Some(auxiliary), Some(main)) => auxiliary.min(main),
+        (Some(auxiliary), None) => auxiliary,
+        (None, Some(main)) => main,
+        (None, None) => return None,
+    };
+    let subject = binding.bind(core_subject(&normalize(&subject_phrase(
+        sentence, words, index,
+    ))));
+    (!subject.is_empty() && !is_unresolved_pronoun(&subject)).then_some(subject)
+}
+
 fn bound_text(measurement: &BoundMeasurement) -> String {
     let value = rheo_math::exact::format_exact(&measurement.value);
     match measurement.bound {
@@ -486,11 +514,9 @@ fn read_bound_measurements(
     binding: Binding<'_>,
 ) -> Vec<BoundMeasurement> {
     let words = crate::reader::tokenize(&normalize_numbers(sentence).replace('%', " percent "));
-    let clause_subject = main_verb(&words, verbs, wordnet)
-        .map(|(index, _)| binding.bind(core_subject(&normalize(&subject_phrase(&words[..index])))))
-        .filter(|subject| !subject.is_empty() && !is_unresolved_pronoun(subject));
+    let clause_subject = clause_subject(sentence, &words, verbs, wordnet, binding);
     let date = sentence_date(sentence);
-    let frame = frame_target(&words, binding);
+    let frame = frame_target(sentence, &words, binding);
     let mut out = Vec::new();
     for (index, word) in words.iter().enumerate() {
         if !word.starts_with(|ch: char| ch.is_ascii_digit()) || word.contains('-') {
@@ -578,7 +604,7 @@ struct Frame {
     entity: Option<String>,
 }
 
-fn frame_target(words: &[String], binding: Binding<'_>) -> Option<Frame> {
+fn frame_target(sentence: &str, words: &[String], binding: Binding<'_>) -> Option<Frame> {
     let pronoun = |token: &str| {
         matches!(
             token,
@@ -618,7 +644,9 @@ fn frame_target(words: &[String], binding: Binding<'_>) -> Option<Frame> {
         {
             continue;
         }
-        let entity = binding.bind(core_subject(&normalize(&subject_phrase(&words[..index]))));
+        let entity = binding.bind(core_subject(&normalize(&subject_phrase(
+            sentence, words, index,
+        ))));
         if entity.is_empty() || is_unresolved_pronoun(&entity) {
             continue;
         }
@@ -660,6 +688,12 @@ fn frame_target(words: &[String], binding: Binding<'_>) -> Option<Frame> {
     None
 }
 
+/// Adjectives between a scale and its counted noun (`24 million combined
+/// sales`) do not name the property.
+fn measure_modifier(word: &str) -> bool {
+    word == "combined"
+}
+
 fn content_word(word: &str) -> bool {
     word.chars().all(|ch| ch.is_alphabetic()) && !crate::reader::stopword(word)
 }
@@ -699,7 +733,7 @@ fn property_after(words: &[String], cursor: usize) -> Option<String> {
         )
     };
     for (offset, candidate) in words[cursor..].iter().take(3).enumerate() {
-        if !content_word(candidate) {
+        if !content_word(candidate) || measure_modifier(candidate) {
             continue;
         }
         let head = candidate.trim_end_matches('s');
@@ -1030,7 +1064,9 @@ fn read_sentence(
     if std::env::var("RHEO_DEBUG_CONSISTENCY").is_ok() {
         eprintln!("SENT {sentence:?}\nTOKENS {tokens:?}\nVERB index={index} {verb:?}");
     }
-    let subject = binding.bind(core_subject(&normalize(&subject_phrase(&tokens[..index]))));
+    let subject = binding.bind(core_subject(&normalize(&subject_phrase(
+        clause, &tokens, index,
+    ))));
     if subject.is_empty() || is_unresolved_pronoun(&subject) {
         return;
     }
@@ -1229,7 +1265,7 @@ fn main_verb<'a>(
         }
         // The subject precedes the verb; a verb-form token with no subject is a
         // proper noun that is also a verb lemma (`Bob`).
-        if subject_phrase(&tokens[..index]).is_empty() {
+        if base_subject_phrase(&tokens[..index]).is_empty() {
             continue;
         }
         // A participle after a copula is a state (`was married`), read by the
@@ -1994,7 +2030,8 @@ fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
     let next = tokens.get(copula + 1)?;
     let negative = matches!(next.as_str(), "not" | "never");
     let object_start = if negative { copula + 2 } else { copula + 1 };
-    let subject = canonical_subject(&tokens[..copula]).join(" ");
+    let (start, end) = subject_bounds(sentence, &tokens, copula);
+    let subject = tokens[start..end].join(" ");
     let object = tokens.get(object_start..)?.join(" ");
     if subject.trim().is_empty() || object.trim().is_empty() {
         return None;
@@ -2003,11 +2040,17 @@ fn copula_claim(sentence: &str) -> Option<(String, String, bool)> {
 }
 
 fn extract_year(text: &str) -> Option<u32> {
-    crate::reader::tokenize(text).into_iter().find_map(|token| {
-        let digits: String = token.chars().filter(char::is_ascii_digit).collect();
-        let year: u32 = digits.parse().ok()?;
-        (1900..=2099).contains(&year).then_some(year)
-    })
+    let years: BTreeSet<u32> = crate::reader::tokenize(text)
+        .into_iter()
+        .filter_map(|token| {
+            let digits: String = token.chars().filter(char::is_ascii_digit).collect();
+            let year: u32 = digits.parse().ok()?;
+            (1900..=2099).contains(&year).then_some(year)
+        })
+        .collect();
+    // A sentence that states two years states a range (`1998-99 and 2014-15`);
+    // its year is not one event's date.
+    (years.len() == 1).then(|| *years.first().unwrap())
 }
 
 fn final_clause(sentence: &str) -> Option<&str> {
@@ -2132,6 +2175,7 @@ fn adjunct_preposition(token: &str) -> bool {
 }
 
 fn subject_span(
+    sentence: &str,
     tokens: &[String],
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
@@ -2143,11 +2187,7 @@ fn subject_span(
                 .iter()
                 .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
         })?;
-    let (start, mut end) = canonical_subject_span(&tokens[..index]);
-    // `the album has sold`: `has` is an auxiliary, not part of the subject.
-    while end > start && crate::closure::is_auxiliary(&tokens[end - 1]) {
-        end -= 1;
-    }
+    let (start, end) = subject_bounds(sentence, tokens, index);
     (start < end).then_some((start, end))
 }
 
@@ -2160,7 +2200,7 @@ fn descriptive_subject(
 ) -> Option<String> {
     let tokens = crate::reader::tokenize(sentence);
     let raw = crate::reader::split_words(sentence);
-    let (start, end) = subject_span(&tokens, verbs, wordnet)?;
+    let (start, end) = subject_span(sentence, &tokens, verbs, wordnet)?;
     if end > raw.len() {
         return None;
     }
@@ -2202,7 +2242,7 @@ fn document_topic(
         for sentence in crate::reader::sentences(&page.text) {
             let tokens = crate::reader::tokenize(&sentence);
             let raw = crate::reader::split_words(&sentence);
-            let Some((start, end)) = subject_span(&tokens, verbs, wordnet) else {
+            let Some((start, end)) = subject_span(&sentence, &tokens, verbs, wordnet) else {
                 continue;
             };
             if end > raw.len() {
@@ -2239,11 +2279,20 @@ impl Binding<'_> {
     }
 }
 
-fn subject_phrase(tokens: &[String]) -> String {
+fn base_subject_phrase(tokens: &[String]) -> String {
     let tokens = canonical_subject(tokens);
-    let mut start = 0;
+    let start = 0;
     let mut end = tokens.len();
-    while start < end
+    strip_subject(&tokens, start, &mut end)
+}
+
+fn subject_phrase(sentence: &str, tokens: &[String], verb_index: usize) -> String {
+    let (start, mut end) = subject_bounds(sentence, tokens, verb_index);
+    strip_subject(tokens, start, &mut end)
+}
+
+fn strip_subject(tokens: &[String], mut start: usize, end: &mut usize) -> String {
+    while start < *end
         && !is_quantifier(&tokens[start])
         && (crate::reader::stopword(&tokens[start])
             || crate::closure::is_determiner(&tokens[start])
@@ -2251,12 +2300,62 @@ fn subject_phrase(tokens: &[String]) -> String {
     {
         start += 1;
     }
-    while end > start
-        && (crate::closure::is_auxiliary(&tokens[end - 1]) || is_negator(&tokens[end - 1]))
+    while *end > start
+        && (crate::closure::is_auxiliary(&tokens[*end - 1]) || is_negator(&tokens[*end - 1]))
     {
+        *end -= 1;
+    }
+    tokens[start..*end].join(" ")
+}
+
+/// The subject runs from the last comma before the verb when the clause opens
+/// with an adjunct (`According to X, Y has …`); otherwise the base span holds.
+fn subject_bounds(sentence: &str, tokens: &[String], verb_index: usize) -> (usize, usize) {
+    let (mut start, mut end) = canonical_subject_span(&tokens[..verb_index]);
+    if let Some(comma) = comma_start(sentence, tokens, verb_index) {
+        start = comma;
+        end = verb_index;
+    }
+    while end > start && crate::closure::is_auxiliary(&tokens[end - 1]) {
         end -= 1;
     }
-    tokens[start..end].join(" ")
+    (start, end)
+}
+
+fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<usize> {
+    // Only an attribution frame is stripped: `According to X, Y has …`. A
+    // general comma rule mis-splits lists and moved pairs without reducing the
+    // no-topic class, so it is not kept.
+    if !(tokens.first().is_some_and(|token| token == "according")
+        && tokens.get(1).is_some_and(|token| token == "to"))
+    {
+        return None;
+    }
+    let mut words = 0usize;
+    let mut positions = Vec::new();
+    for segment in sentence.split_word_bounds() {
+        if segment.contains(',') {
+            positions.push(words);
+        } else if segment.chars().any(|ch| ch.is_alphanumeric()) {
+            words += 1;
+        }
+    }
+    // The first comma that is not a numeric separator ends the fronted
+    // adjunct. `March 23, 2014, the album` has an internal date comma; a list
+    // of numbers has many, but the adjunct ends at the first real break.
+    for position in positions {
+        if position == 0 || position >= verb_index {
+            continue;
+        }
+        let before = tokens.get(position - 1);
+        let after = tokens.get(position);
+        let numeric = before.is_some_and(|token| token.chars().all(|ch| ch.is_ascii_digit()))
+            && after.is_some_and(|token| token.chars().all(|ch| ch.is_ascii_digit()));
+        if !numeric {
+            return Some(position);
+        }
+    }
+    None
 }
 
 fn object_head(tokens: &[String]) -> String {
@@ -2344,6 +2443,21 @@ mod tests {
         let mut together = earlier;
         together.extend(same);
         assert_eq!(quantity_conflicts(&together).len(), 1);
+    }
+
+    #[test]
+    fn an_attribution_frame_is_not_the_subject() {
+        let sentence =
+            "According to the British Phonographic Industry , Westlife has been certified .";
+        let tokens = crate::reader::tokenize(sentence);
+        let has = tokens.iter().position(|token| token == "has").unwrap();
+        assert_eq!(subject_phrase(sentence, &tokens, has), "westlife");
+    }
+
+    #[test]
+    fn a_year_range_is_not_an_event_date() {
+        assert_eq!(extract_year("in 2014 the film was released"), Some(2014));
+        assert_eq!(extract_year("between 1998 and 2014 the band toured"), None);
     }
 
     #[test]

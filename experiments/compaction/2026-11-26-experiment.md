@@ -1884,3 +1884,28 @@ takes the last determiner and keeps `british phonographic industry bpi
 westlife` as the subject, so two names appear and no topic binds. The next
 capability is a comma-terminated fronted adjunct, measured on the same four
 sets; frame coverage (`ranked`, `employees`) comes after.
+
+### Fronted adjunct: general rule rejected, attribution frame kept
+
+A general comma rule (subject starts after the last pre-verb comma) was tried:
+VitC 57, but the no-topic class stayed at 73 and every gain was a shuffle; it
+also gave 3 false conflicts on the HTML5 book (table text `total … attributes`
+became a property) and 2 temporal false positives on an `Arsenal` range. The
+rule was reduced to the attribution frame `According to X, Y has …` only.
+
+The measurement also needed the finite auxiliary as the clause verb
+(`has sold`, not the later participle `combined`), one modifier word
+(`combined`), and a two-year sentence refused as an event date. With only the
+narrow frame:
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **57/200 (0.285)**, 0 false positives |
+| HTML5 book | 0 conflicts |
+| 40-pair gold | exact |
+| 21-case scope | exact |
+
+Miss classes: 26 non-numeric, 72 no-topic, 43 no-shared-key, 2 date-refused
+(24 multi-sentence, overlapping). The no-topic class dropped 73 -> 72 exactly
+where the attribution frame applies (`Westlife`), and nowhere else. The general
+rule is recorded as a measured negative.

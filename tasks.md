@@ -577,14 +577,14 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       0 false positives** on VitaminC: the claim names the entity while the
       evidence says `the film`. Reverted under the keep bar; the missing piece
       is discourse entity resolution, not arithmetic.
-- [x] **VitaminC miss classification (144):** of the 200 REFUTES, 56 are
-      found and the 144 misses split as **26 non-numeric**, **73 numeric with
-      no unique topic** (fronted `According to … ,` clauses leave two names),
-      **43 numeric with a topic but no shared entity+property** (`ranked 13`,
-      `14,000 employees`), and **2 correctly refused because their dates do
-      not overlap**. 24 of the 144 have more than one sentence on one side.
-      Entity coverage, not arithmetic, is the largest gap; a comma-terminated
-      fronted adjunct is the first concrete target.
+- [x] **Attribution frame and misclassification (144 → 143):** the general
+      comma rule was rejected (neutral on the no-topic class, mis-splits
+      lists, 3 book false conflicts via `total`). Only `According to X, Y has`
+      is stripped, with the auxiliary subject (`has sold`) and the `combined`
+      modifier. VitaminC **57/200 (0.285), 0 false positives**; book 0. Misses:
+      **26 non-numeric**, **72 no unique topic**, **43 no shared key**, **2
+      date-refused**; 24 multi-sentence. A two-year sentence is now a range,
+      not an event date (fixes a temporal false positive).
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts
