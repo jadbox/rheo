@@ -2156,3 +2156,18 @@ four gimli case-folding functions (`lower`, `upper`, `fold`,
 `case_folding_djb_hash`) whose bodies loop over tables. Four functions are not
 a breadth corpus, so the external data does not unblock a straight-line IR. It
 is retained as the external check for any future prover.
+
+### OxiZ oracle probe: works, but no consumer yet
+
+Installed `oxiz-cli` 0.3.4 (pure Rust, 56 s build). Two hand VCs:
+
+- valid: `x + 1 > x` negated → **unsat**;
+- violated: `x > x` negated → **sat** with `(define-fun x () Int 0)`.
+
+The tool is real and gives models, which is exactly what a symbolic contract
+probe needs. But the engine has no translator that emits VCs, and the concrete
+test asserts are already checked by the tests themselves. Adding a crate now
+would be an extra with no consumer. Decision: keep the installed binary and
+the recipe, add no dependency; 1d runs it from an ignored test once 1a emits
+obligations. The one-logic rule is intact: OxiZ is a measurement, not an answer
+path.

@@ -62,9 +62,13 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1c Contract source.** Test asserts first
       (`assert_eq!(f(literals), literal)`); `# Safety`/`# Panics` already;
       Rust contract attributes when present. No authored notation.
-- [ ] **1d Oracle.** An OxiZ harness on the same obligations reports agreement,
-      disagreement, and oracle refusals. It is a measurement, never a
-      dependency of the engine or the answer path.
+- [ ] **1d Oracle.** Probe done (2026-11-27): `cargo install oxiz-cli`
+      (0.3.4, pure Rust, 56 s) gives an `oxiz` binary; a valid linear VC returns
+      `unsat`, a violated one returns `sat` with a model. **No crate or
+      dependency is added**: the oracle has no consumer until 1a emits VCs.
+      When it does, run the binary from an ignored test (skip if absent) on the
+      same obligations and report agreement, disagreement, and oracle refusals.
+      Never the answer path.
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
