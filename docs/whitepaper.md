@@ -93,6 +93,14 @@ complex, a query is answered over that complex, and a missing premise yields
 A model may propose; the gate admits; the proof decides. The engine itself is
 CPU-only and executes no process.
 
+**One law, many surfaces.** The engine's object is a requirement folded over
+attested spans — a claim, an effect, a contract, a constraint — not a language.
+Rust is the first code adapter; prose is the first document surface. A rule that
+branches on a language's syntax is an adapter rule and carries its own lexicon,
+corpus, and falsifier. The judgment is the same in every surface: unify the
+requirement across spans and folds; a contradiction is a counter-fold that
+names the two supports; a missing support refuses.
+
 **North star.** The long-term aim is generalized intelligence over Rust, code
 in general, and prose: writing code from a prose specification and analyzing
 prose with code-like reasoning. Prose and code share one effect/contract

@@ -9,6 +9,12 @@
 //!
 //! The body scan is lexical: comments, strings, raw strings, and char literals
 //! are skipped; a body that cannot be delimited refuses.
+//! The **Rust adapter** of the contract law: a documented obligation
+//! (`# Safety`, `# Panics`, `# Errors`) must hold of the body. The law — a
+//! requirement folded over a source span — is language-neutral; this module
+//! reads Rust doc conventions. A second language reuses `Verdict`/`check`
+//! and supplies its own syntax and corpus.
+//!
 
 use std::collections::{BTreeMap, BTreeSet};
 

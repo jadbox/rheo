@@ -54,6 +54,13 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
       (require `return` + `error` in the section). 27 mutants, 0 false
       accepts/rejects.
 
+> **Direction (2026-11-27): language and prose neutrality.** The laws are the
+> same in every surface; Rust is the first code adapter, not the subject. No
+> new Rust-only rule without a second surface or an explicit bounded claim. A
+> failure is reported as a counter-fold: the missing or contradicting support,
+> named, never folded into an aggregate. The next capital is a second surface
+> (a prose held-out set or another code adapter), not more Rust syntax rules.
+
 ## Stage 1 — translator into the existing prover (active)
 
 **Rule amendment (recorded).** An abstraction needs a consumer **or** a

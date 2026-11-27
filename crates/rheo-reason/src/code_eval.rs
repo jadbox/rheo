@@ -5,6 +5,11 @@
 //! over a closed set; closures in `map`/`filter`; `matches!` over chars; and a
 //! `format!` with named or positional placeholders. Anything else refuses with
 //! a named reason. The trace of bindings is the proof the contract cites.
+//! The **Rust adapter** of the effect law: a body compiles to an effect
+//! trace of values and bindings. The value model (string, char, list, int,
+//! bool, option) and the trace are language-neutral; the syntax parsed here is
+//! Rust. A second language supplies its own adapter over the same trace.
+//!
 
 use std::collections::BTreeMap;
 

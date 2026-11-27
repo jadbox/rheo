@@ -135,6 +135,15 @@ This section is the standing review rule for every reasoner change.
    all lost on selective p95 or recall. BM25/BFS remain lab-only controls; the
    lazy path was deleted. Do not put a retrieval control in the default engine
    without a measured Pareto win and a proof story.
+13. **Language and prose neutrality.** The laws are language-neutral: a claim,
+   an effect, a contract, a span, and a fold are the same object in Rust,
+   another language, or prose. Rust is the first code adapter, not the
+   subject. A rule that only makes sense for Rust belongs in a named adapter
+   with its own lexicon, corpus, and falsifier — never in the engine's law.
+   Prefer the fold that unifies a requirement at its proper level; when it
+   fails, name the counter-fold (the missing or contradicting support) and
+   refuse. No new Rust-only rule without a second surface or an explicit
+   bounded claim.
 
 ## Working method
 
