@@ -20,6 +20,25 @@ not wrong for what it owns (events, roles, scopes), but it is a second answer
 engine for shapes the reader already owns, so every new prose law must be
 written twice or silently diverge.
 
+## Correction (2026-11-27, after a Neon audit)
+
+The `plan-undo.md` example above was **stale binary skew**, not two matchers.
+The CLI spawns the discovery reader as a subprocess; an older `rheo-read` binary
+lacked the new folds. After `cargo build --workspace`, the same `.md` answers
+from the reader. `corpora/profiles` holds only `dune`, so the profile plan never
+ran on `plan-undo.md`.
+
+The split is therefore **latent** (profiled documents and `--profile`), and the
+first migration step is to call the reader **in-process**, which removes the
+skew entirely. The seam decision stands for profiled documents, with two
+Neon findings folded in:
+
+- a naive "reader first" would shadow curated profile rows (`who died?` on the
+  `dune` graph); the reader-owned folds must yield on `Unknown` and never run
+  under `--as-of`, `--through-page`, `--through-scope`, or a golden `--test`;
+- a denial cites its own negation, so the support gate must not re-read it as a
+  hedge (fixed: a polar verdict is self-supported).
+
 ## Decision
 
 1. **The reader is the answer path.** The profile plan is a projection over the

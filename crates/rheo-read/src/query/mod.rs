@@ -1654,6 +1654,7 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
                     } else {
                         format!("yes: the document asserts `{subject} is {predicate}`")
                     });
+                    reply.polar = true;
                     return Some(reply);
                 }
                 if contrast.is_none() && term_in(&sentence, predicate) {
@@ -1781,6 +1782,7 @@ fn does_counter_fold(question: &str, lower: &str, document: Option<&str>) -> Opt
                 } else {
                     format!("yes: the document asserts `{clause}`")
                 });
+                reply.polar = true;
                 return Some(reply);
             }
         }
@@ -4840,10 +4842,32 @@ mod tests {
     #[test]
     fn an_unsupported_passage_drops_its_claim_note() {
         use rheo_reason::support::SupportProfile;
-        let document = "The engine is not exact.";
-        let mut reply = copula_contrast(
-            "is the engine exact?",
-            "is the engine exact?",
+        let mut reply = Reply::new(
+            "what is observation",
+            Verdict::Passages {
+                term: "observation".to_string(),
+                rows: vec![Row {
+                    label: "observation".to_string(),
+                    page: 1,
+                    sentence: "Observation never upgrades.".to_string(),
+                    proof: None,
+                }],
+            },
+        );
+        reply.notes.push("a claim note".to_string());
+        reply.support_profile = Some(SupportProfile::english());
+        reply.retry_support();
+        assert!(matches!(reply.verdict, Verdict::Unknown(_)));
+        assert!(reply.notes.is_empty(), "{:?}", reply.notes);
+    }
+
+    #[test]
+    fn a_standalone_denial_survives_the_support_gate() {
+        use rheo_reason::support::SupportProfile;
+        let document = "A borrowed binding cannot move.";
+        let mut reply = does_counter_fold(
+            "can a borrowed binding move?",
+            "can a borrowed binding move?",
             Some(document),
         )
         .expect("a reply");
@@ -4851,8 +4875,7 @@ mod tests {
         reply.support_profile = Some(SupportProfile::english());
         reply.retry_support();
         let rendered = reply.to_string();
-        assert!(rendered.contains("no supported passage"), "{rendered}");
-        assert!(!rendered.contains("no: the document denies"), "{rendered}");
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
     }
 
     #[test]

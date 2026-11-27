@@ -4126,3 +4126,15 @@ AGENTS:     none — 234 attested claims
 philosophy: none — 491 attested claims
 plan-undo:  none — 120 attested claims
 ```
+
+### Neon audit: binary skew, not two matchers; a denial was unsupported
+
+Neon reviewed the two-answer-path decision and found the example was **stale
+binary skew**: the CLI spawns the discovery reader, and an old subprocess lacked
+the new folds. `corpora/profiles` holds only `dune`; after a workspace build the
+`.md` answers from the reader. The split is latent for profiled documents.
+
+It also found a real soundness bug: the support gate read a denial's own
+negation as a hedge, so `A borrowed binding cannot move.` was wiped. A polar
+verdict is now self-supported; non-polar passages still drop. Reproduced with
+the CLI before the fix and covered by a unit test.

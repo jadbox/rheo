@@ -22,6 +22,10 @@ pub struct Reply {
     /// The support markers used to refine row support. `None` keeps the
     /// role/mention tier.
     pub support_profile: Option<SupportProfile>,
+    /// The verdict is a claim's polarity matched by the fold. The sentence's
+    /// own negation (or modal auxiliary) is the claim, not a disqualifying
+    /// support marker, so the support gate does not filter its row.
+    pub polar: bool,
     /// Candidate replacements and dropped unsupported rows.
     pub retries: Vec<String>,
 }
@@ -120,6 +124,7 @@ impl Reply {
             hint: None,
             scope: None,
             support_profile: None,
+            polar: false,
             retries: Vec::new(),
         }
     }
@@ -165,6 +170,7 @@ impl Reply {
     /// A label with no supported row keeps its rows, so the gate still sees it.
     pub fn retry_support(&mut self) {
         let profile = self.support_profile.clone();
+        let polar = self.polar;
         let mut empty_passage = None;
         match &mut self.verdict {
             Verdict::Entities { rows, .. } => {
@@ -253,7 +259,7 @@ impl Reply {
                 }
             }
             Verdict::Passages { term, rows } => {
-                if let Some(profile) = &profile {
+                if !polar && let Some(profile) = &profile {
                     rows.retain(|row| {
                         Support::check_mention(&row.sentence, term, profile).status
                             == SupportStatus::Supported

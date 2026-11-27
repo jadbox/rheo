@@ -279,12 +279,22 @@ and the 313 toolchain pairs, with no generality claim. See
       `… but undo must not require a clean repository`, and
       `can a borrowed binding move?` → **no** from
       `a borrowed binding cannot move`. Unit tests cover both.
-- [ ] **Two answer paths in the CLI (boundary, dogfooded):** `rheo ask` on a
-      profiled `.md` uses the CLI profile plan, which does not share the
-      comparison/copula/polar folds; the same question on the same text as
-      `.txt` (discovery) answers from the library. Decision paper
-      `docs/decisions/0140-one-answer-path.md` (Proposed) makes the reader the
-      answer path and the profile plan a refinement; migration is not started.
+- [ ] **Two answer paths in the CLI (latent, corrected):** the earlier
+      `plan-undo.md` split was **stale subprocess binary skew**, not the profile
+      plan: `corpora/profiles` holds only `dune`, and after a workspace build the
+      `.md` answers from the reader. The profile/reader divergence is latent for
+      profiled documents and `--profile`. Neon's audit: call the reader
+      in-process (removes skew), let reader-owned folds yield on `Unknown` so
+      curated `dune` rows are not shadowed, and never run them under `--as-of` /
+      `--through-page` / `--through-scope`. Decision paper
+      `docs/decisions/0140-one-answer-path.md` (Proposed) is amended; migration
+      not started.
+- [x] **A denial is self-supported (kept, soundness):** the support gate read a
+      denial's own `not`/`cannot` as a hedge and wiped a standalone denial
+      (`A borrowed binding cannot move.` → `no supported passage`). A polar
+      verdict now carries `polar`, and the gate keeps its row; a non-polar
+      passage still drops on an unsupported marker. Found by the Neon audit,
+      reproduced with the CLI before the fix.
 - [x] **Evaluator coverage extension (kept, bounded):** the harness now applies
       a method chain to a free call's result and evaluates a closed argument
       expression; `repeat` and `unwrap` are value-model methods. Workspace scan
