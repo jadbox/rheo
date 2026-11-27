@@ -4018,3 +4018,21 @@ The gain is +1, and the histogram now names the real blocker: 62 arguments are
 locals or temporaries built by the test (`&solution`, `&root`, `step`, `&cargo`).
 Raising the count needs interpreting the test setup, which is a different
 capability and is not fitted here.
+
+### Dogfooding the whitepaper
+
+`is the engine CPU-only?` on `docs/whitepaper.md` exposed two defects:
+
+```
+unknown: no supported passage for `engine`
+note: yes: the document asserts `the engine is cpu only`
+```
+
+- the verdict was unknown while the claim note still said yes: `retry_support`
+  cleared the verdict but not `notes`; it now clears both;
+- the support gate read `The engine is CPU-only and executes no process` as a
+  negation because it scanned the whole clause: `main_clause` now takes the
+  leading clause of a coordination when both sides have at least three words.
+
+After the fix the same question cites the sentence with `yes`. Guards:
+docs 15/15, book 11/11, Go comparison 4/4, Bohm gold pass, clippy 0.

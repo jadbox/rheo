@@ -1474,9 +1474,12 @@ definitions. A term answer is a
 `passages, not a definition`, quotes at most two compact passages, and names the
 rest as a count. A passage is its **prose part**: a term that occurs only in a
 table row or a fenced block is a mention of the table, not of the text. Support
-is evaluated on the **main clause** before a `: ` or `; ` boundary, so a hedge
-in a subordinate clause does not disqualify a citation while a main-clause
-negation still does. A single-word term is matched case-insensitively and cited
+is evaluated on the **main clause** before a `: `, `; `, or coordinated-clause
+boundary (`, and ` / ` and ` / `, but ` / ` but `, when both sides have at least
+three words), so a hedge in a subordinate or coordinated clause does not
+disqualify a citation while a leading-clause negation still does. An empty
+passage after support also drops the claim note, so a refusal cannot print
+`yes` beside `unknown`. A single-word term is matched case-insensitively and cited
 where it is the subject. A defining sentence carries **one continuation** when
 the next sentence resolves its count or definite description (`three kinds of
 artifact` -> `The artifact is logic, code, or prose`); the answer is the

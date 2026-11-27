@@ -4640,6 +4640,24 @@ mod tests {
     }
 
     #[test]
+    fn an_unsupported_passage_drops_its_claim_note() {
+        use rheo_reason::support::SupportProfile;
+        let document = "The engine is not exact.";
+        let mut reply = copula_contrast(
+            "is the engine exact?",
+            "is the engine exact?",
+            Some(document),
+        )
+        .expect("a reply");
+        assert!(reply.to_string().contains("no: the document denies"));
+        reply.support_profile = Some(SupportProfile::english());
+        reply.retry_support();
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no supported passage"), "{rendered}");
+        assert!(!rendered.contains("no: the document denies"), "{rendered}");
+    }
+
+    #[test]
     fn a_copula_denial_answers_no() {
         let document = "The implicate order is not mechanical.";
         let reply = copula_contrast(

@@ -235,6 +235,21 @@ fn main_clause(sentence: &str) -> &str {
             end = end.min(at);
         }
     }
+    // A coordinated clause carries its own polarity: `X is A and executes no
+    // B` asserts A. Take the leading clause when both sides can stand alone.
+    let mut split: Option<usize> = None;
+    for cue in [", and ", " and ", ", but ", " but "] {
+        if let Some(at) = sentence[..end].find(cue) {
+            let left = sentence[..at].trim();
+            let right = sentence[at + cue.len()..].trim();
+            if left.split_whitespace().count() >= 3 && right.split_whitespace().count() >= 3 {
+                split = Some(split.map_or(at, |current| current.min(at)));
+            }
+        }
+    }
+    if let Some(at) = split {
+        end = at;
+    }
     &sentence[..end]
 }
 
@@ -377,6 +392,30 @@ mod tests {
         let rows = roles(&[("patient", "Namri")]);
         assert_eq!(
             Support::roles_voice("Paul died.", &rows, "active").status,
+            SupportStatus::Unknown
+        );
+    }
+
+    #[test]
+    fn a_second_coordinated_clause_does_not_negate_the_first() {
+        let profile = SupportProfile::english();
+        assert_eq!(
+            Support::check_mention(
+                "The engine is CPU-only and executes no process.",
+                "engine",
+                &profile
+            )
+            .status,
+            SupportStatus::Supported
+        );
+        // A negation in the leading clause still disqualifies.
+        assert_eq!(
+            Support::check_mention(
+                "The engine is not exact and runs quickly.",
+                "engine",
+                &profile
+            )
+            .status,
             SupportStatus::Unknown
         );
     }

@@ -217,6 +217,14 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Dogfood fixes (kept):** asking the repo's own whitepaper,
+      `is the engine CPU-only?` exposed two defects: the refusal printed
+      `note: yes: …` (notes were not cleared when `retry_support` emptied a
+      passage), and a coordinated `and executes no process` negated the whole
+      sentence. Support now reads the leading clause of a coordination (both
+      sides at least three words) and a refused passage clears its claim note.
+      Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
+      Go comparison 4/4, Bohm gold pass.
 - [x] **Evaluator coverage extension (kept, bounded):** the harness now applies
       a method chain to a free call's result and evaluates a closed argument
       expression; `repeat` and `unwrap` are value-model methods. Workspace scan

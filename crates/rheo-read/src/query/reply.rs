@@ -266,7 +266,9 @@ impl Reply {
             _ => {}
         }
         if let Some(term) = empty_passage {
+            // The rows are gone, so a claim note would contradict the verdict.
             self.verdict = Verdict::Unknown(format!("no supported passage for `{term}`"));
+            self.notes.clear();
         }
     }
 
