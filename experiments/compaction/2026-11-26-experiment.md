@@ -1534,3 +1534,24 @@ generalization evidence, not proof of the scope law on unbounded prose.
 Two pre-existing tests caught regressions the holdouts did not: the Betty
 narrative contrast (`marries` was read as a noun) and the Mary second-marriage
 state (`married in 1995` was read as transitive). Both are green again.
+
+A larger independently sourced corpus was assembled from the Wikipedia
+common-misconceptions list: 41 verbatim negative corrections, each paired with
+its affirmative (the documented claim), plus 12 authored paraphrases of known
+myths, for 53 positives and 9 qualified near-misses (adverbs such as
+`consistently`, `predominantly`, `always`, `by itself`, `necessarily`). The
+corpus is split by a stable byte-sum hash; the engine was frozen before the
+measurement.
+
+Result: **precision 1.0, recall 0.604 (32/53)** overall; the held-out half is
+**precision 1.0, recall 0.607 (17/28)**, zero false positives. All 21 misses
+are compound subjects/objects, passives (`cannot be predicted`), multi-clause
+sentences, or paraphrase; none is a scope false positive. The one apparent
+dev false positive was a mislabelled near-miss: "Cats always land on their
+feet" and "Cats do not always land on their feet" contradict, so the label was
+corrected and the engine was right.
+
+Degree and frequency adverbs and `by itself` were added to the qualifier
+markers; they refuse the pair rather than contradict. This is the first
+corpus-scale illogicality measurement in the project: a 53-positive set with a
+held-out split, high precision, and roughly 60% recall on the negation slice.

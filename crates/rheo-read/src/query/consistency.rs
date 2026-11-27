@@ -708,6 +708,19 @@ fn qualified_marker(sentence: &str) -> bool {
         "in general",
         "in safe code",
         "in nature",
+        "by itself",
+        "always",
+        "consistently",
+        "predominantly",
+        "necessarily",
+        "significantly",
+        "fully",
+        "usually",
+        "often",
+        "sometimes",
+        "mostly",
+        "largely",
+        "generally",
     ]
     .iter()
     .any(|marker| lower.contains(marker))

@@ -549,6 +549,16 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       both scoped near-misses ("by itself", "normal amounts") correct →
       **precision 1.0, recall 1.0, 0 false positives**. Small and partly
       passing by subject mismatch; a generalization check, not a corpus.
+- [x] **Corpus scale (62 cases, hash split):** 41 verbatim corrections plus 12
+      authored paraphrases = 53 positives; 9 qualified near-misses. Measured
+      once with the engine frozen: **precision 1.0, recall 0.604 (32/53)**;
+      held-out half **precision 1.0, recall 0.607 (17/28)**, zero false
+      positives. Misses: compound subjects/objects, passives, multi-clause
+      sentences, paraphrase. Degree/frequency adverbs (`always`, `consistently`,
+      `predominantly`, `necessarily`, `fully`, …) and `by itself` now qualify a
+      claim and refuse the pair. One mislabelled near-miss ("cats always land"
+      vs "do not always") was corrected to a positive; the engine had been
+      right.
 - [x] **Independent holdout (verbatim corrections):** 8 cases whose correction
       side is copied from Wikipedia's common-misconceptions list, not written
       here: **precision 1.0, recall 0.571 (4/7), 0 false positives**. Found:

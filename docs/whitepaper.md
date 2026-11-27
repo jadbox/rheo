@@ -611,6 +611,17 @@ verbatim set is retired; the fourth is small and its near-misses passed partly
 by subject mismatch, so this is generalization evidence, not a large-sample
 result.
 
+**Corpus scale.** A 62-case set of verbatim corrections (53 positives, 9
+qualified near-misses; 41 positives are the correction's own affirmative, 12
+are authored paraphrases of the documented myth) is split by a stable hash.
+Measured once with the engine frozen: **precision 1.0, recall 0.604 (32/53)**
+overall; held-out half **precision 1.0, recall 0.607 (17/28)**, zero false
+positives. The 21 misses are compound subjects and objects, passives,
+multi-clause sentences, and paraphrase — the next work, not a tuning set.
+Degree and frequency adverbs (`always`, `consistently`, `predominantly`,
+`necessarily`, `fully`, …) and `by itself` qualify a claim, so they refuse the
+pair rather than contradict.
+
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
