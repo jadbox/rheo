@@ -1374,7 +1374,15 @@ leads with its definition claims; other mentions are counted, not quoted as
 definitions. A term answer is a
 **quote, not a dump**: when a definition question has no attested definition, the answer says
 `passages, not a definition`, quotes at most two compact passages, and names the
-rest as a count. The reader and scope expose one
+rest as a count. A passage is its **prose part**: a term that occurs only in a
+table row or a fenced block is a mention of the table, not of the text. Support
+is evaluated on the **main clause** before a `: ` or `; ` boundary, so a hedge
+in a subordinate clause does not disqualify a citation while a main-clause
+negation still does. A single-word term is matched case-insensitively and cited
+where it is the subject. A defining sentence carries **one continuation** when
+the next sentence resolves its count or definite description (`three kinds of
+artifact` -> `The artifact is logic, code, or prose`); the answer is the
+definition, not half of it. The reader and scope expose one
 outcome (`answered`, `unknown`, `refused`) with a stable reason code; the CLI
 exits 0 for an answer and 1 for unknown or refused. `--why` names the winning
 kind, first witness, and coverage without changing the answer or certificate.

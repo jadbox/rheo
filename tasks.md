@@ -167,6 +167,21 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Definition quality (kept):** `what is rheo` now cites `Rheo performs
+      one act …`, not the package table. Three laws: (1) a passage is its
+      **prose part** — a term that occurs only in a table row or fenced block is
+      a mention of the table, not of the text; (2) **support evaluates the main
+      clause** (before `: ` or `; `), so a hedge in a subordinate clause does
+      not disqualify a citation while a main-clause negation still does; (3) a
+      single-word term is matched case-insensitively and cited where it is the
+      subject. A defining sentence carries **one continuation** when the next
+      sentence resolves its count or definite description (`three kinds of
+      artifact` -> `The artifact is logic, code, or prose`). Measured: `what is
+      rheo` -> `Rheo performs one act … The artifact is logic, code, or prose`;
+      `what is the strict gate?` still cites `turns absence into a failure`; docs Q&A
+      14/14; Bohm gold pass; `a_passage_without_supported_evidence_abstains`
+      pass. No `Rheo`-specific row, no lowered support tier, no string
+      similarity.
 - [x] **Conversation attachment memory (kept, reported bug):** a later turn
       that omits the previously uploaded whitepaper fell back to the 18-book
       library. The service now keeps the last explicit attachments in memory

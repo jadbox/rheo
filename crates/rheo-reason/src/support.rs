@@ -165,7 +165,7 @@ impl Support {
         if base.status != SupportStatus::Supported {
             return base;
         }
-        if let Some((kind, marker)) = marker(sentence, profile) {
+        if let Some((kind, marker)) = marker(main_clause(sentence), profile) {
             if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return base;
             }
@@ -182,7 +182,7 @@ impl Support {
         if base.status != SupportStatus::Supported {
             return base;
         }
-        if let Some((kind, marker)) = marker(sentence, profile) {
+        if let Some((kind, marker)) = marker(main_clause(sentence), profile) {
             if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return base;
             }
@@ -195,7 +195,7 @@ impl Support {
     }
 
     pub fn check_text(sentence: &str, profile: &SupportProfile) -> Self {
-        if let Some((kind, marker)) = marker(sentence, profile) {
+        if let Some((kind, marker)) = marker(main_clause(sentence), profile) {
             if strong_definitional(sentence) || (kind == "negation" && definitional(sentence)) {
                 return Self::provenance();
             }
@@ -223,6 +223,19 @@ fn definitional(sentence: &str) -> bool {
         .iter()
         .any(|cue| lower.contains(cue))
         || (lower.contains(" is ") && (lower.contains(", not ") || lower.contains(": ")))
+}
+
+/// The main clause: the text before a clause boundary (`: ` or `; `). A hedge
+/// in a subordinate clause does not change the main claim; a hedge or negation
+/// before the boundary still disqualifies.
+fn main_clause(sentence: &str) -> &str {
+    let mut end = sentence.len();
+    for cue in [": ", "; "] {
+        if let Some(at) = sentence.find(cue) {
+            end = end.min(at);
+        }
+    }
+    &sentence[..end]
 }
 
 fn marker(sentence: &str, profile: &SupportProfile) -> Option<(&'static str, String)> {

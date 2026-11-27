@@ -1593,12 +1593,26 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
     if needle.is_empty() {
         return Vec::new();
     }
+    // A one-word term is a lexical atom: case is orthography, not meaning.
+    // A multi-word phrase keeps its case so a title or a name is not widened.
+    let single = !needle.contains(' ');
+    let needle = if single {
+        needle.to_lowercase()
+    } else {
+        needle
+    };
     // A contents page or an index line contains the term but is not a passage.
     // Prefer prose: at least six words, few numeric tokens, no `Contents`.
     let mut found: Vec<(usize, String, usize)> = Vec::new();
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
-            let lower = fold_separators(&fold_apostrophes(&sentence));
+            let prose = prose_part(&sentence);
+            let folded = fold_separators(&fold_apostrophes(&prose));
+            let lower = if single {
+                folded.to_lowercase()
+            } else {
+                folded
+            };
             if !lower.contains(&needle) || !is_prose_passage(&sentence, &lower) {
                 continue;
             }
@@ -1607,6 +1621,26 @@ fn passages(document: &str, term: &str) -> Vec<Row> {
         }
     }
     rank_passages(term, found)
+}
+
+/// The prose of a passage: table rows and fenced code are not prose, so a
+/// term that occurs only there is a mention of the table, not of the text.
+fn prose_part(sentence: &str) -> String {
+    let mut out = String::new();
+    let mut fenced = false;
+    for line in sentence.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || trimmed.starts_with('|') {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.trim().to_string()
 }
 
 fn is_prose_passage(sentence: &str, folded_lower: &str) -> bool {
@@ -2406,6 +2440,24 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
     {
         rows.retain(|row| definitional_sentence(&row.sentence, &cited));
     }
+    // A single-word term is cited where it is the subject (`Rheo performs …`),
+    // not in the longest block that happens to contain it. A multi-word phrase
+    // keeps the page ranking.
+    if !cited.contains(' ')
+        && let Some((page, sentence)) = term_subject_sentence(document, &cited)
+    {
+        // A defining sentence can introduce a count or a definite description
+        // that the next sentence resolves (`three kinds of artifact` -> `The
+        // artifact is logic, code, or prose`). Carry that one continuation;
+        // the answer is the definition, not half of it.
+        let sentence = continuation(document, &sentence).unwrap_or(sentence);
+        rows = vec![Row {
+            label: cited.clone(),
+            page,
+            sentence: drop_leading_headings(&sentence),
+            proof: None,
+        }];
+    }
     // A block can merge a preamble with the sentence that names the term. A
     // quote leads at the term: start it at the term's own line. The result is
     // still an exact substring of the source.
@@ -2433,6 +2485,72 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
             .push("matched within a 12-token window, not a contiguous phrase".to_string());
     }
     Some(reply)
+}
+
+/// The next sentence when it resolves a definite description of the first:
+/// it begins with `The <word>` and `<word>` occurs in the first sentence.
+/// At most one continuation, and only a short one.
+fn continuation(document: &str, sentence: &str) -> Option<String> {
+    let all: Vec<String> = crate::reader::pages(document)
+        .into_iter()
+        .flat_map(|page| crate::reader::sentences(&page.text))
+        .collect();
+    let at = all.iter().position(|candidate| candidate == sentence)?;
+    let next = all.get(at + 1)?.trim();
+    let head = next
+        .strip_prefix("The ")?
+        .split_whitespace()
+        .next()?
+        .trim_matches(|ch: char| !ch.is_alphanumeric())
+        .to_lowercase();
+    if head.len() < 3 {
+        return None;
+    }
+    let words: Vec<String> = sentence
+        .split(|ch: char| !ch.is_alphanumeric())
+        .map(str::to_lowercase)
+        .collect();
+    if !words.iter().any(|word| word == &head) || next.split_whitespace().count() > 40 {
+        return None;
+    }
+    Some(format!("{} {}", sentence, next))
+}
+
+/// Drop leading Markdown headings and blank lines: a quote leads at its prose.
+fn drop_leading_headings(sentence: &str) -> String {
+    let mut offset = 0usize;
+    for line in sentence.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            break;
+        }
+        offset += line.len();
+    }
+    sentence[offset..].trim().to_string()
+}
+
+/// The first prose sentence whose first non-heading line begins with a
+/// single-word term: the term is its subject.
+fn term_subject_sentence(document: &str, term: &str) -> Option<(usize, String)> {
+    let needle = fold_separators(&fold_apostrophes(term)).to_lowercase();
+    if needle.is_empty() || needle.contains(' ') {
+        return None;
+    }
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = fold_separators(&fold_apostrophes(&sentence)).to_lowercase();
+            let leads = sentence.lines().find_map(|line| {
+                let line = line.trim();
+                (!line.is_empty() && !line.starts_with('#')).then_some(line)
+            });
+            if leads.is_some_and(|line| line.to_lowercase().starts_with(&needle))
+                && is_prose_passage(&sentence, &lower)
+            {
+                return Some((page.number, sentence));
+            }
+        }
+    }
+    None
 }
 
 /// A colon lead-in that names the term announces the block that follows

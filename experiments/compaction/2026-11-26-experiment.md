@@ -3411,3 +3411,44 @@ when a request carries none; a new attachment replaces the set. Verified:
 | --- | --- | --- |
 | 1 | whitepaper + `What is Rheo?` | whitepaper passage |
 | 2 | `What is Rheo?` only | whitepaper passage (not the 18 books) |
+
+### Definition quality: prose part, main clause, subject
+
+`what is rheo` cited the package table. Three sound laws fixed it without a
+`Rheo`-specific row:
+
+1. **A passage is its prose part.** Table rows and fenced blocks are removed
+   before the term is matched; a term only in a table is a mention of the
+   table, not of the text. This rejects both the package table and the data-flow
+   diagram.
+2. **Support evaluates the main clause** (before `: ` or `; `). `Rheo performs
+   one act …: … it may lose` is admissible (the hedge is subordinate);
+   `Observation never upgrades.` still abstains (main-clause negation).
+3. **A single-word term is case-insensitive and cited at its subject.** `Rheo`
+   matches `Rheo`, and the answer leads with `Rheo performs one act …`.
+
+A first attempt rejected any sentence containing a code fence, which also
+rejected `Tests skip … The strict gate turns absence into a failure:` because a
+code block preceded it. The prose-part rule replaced that over-broad filter.
+
+| measure | before | after |
+| --- | --- | --- |
+| `what is rheo` | package table | `Rheo performs one act …` |
+| `what is the strict gate?` | passage | `turns absence into a failure` |
+| docs Q&A | 14/14 | 14/14 |
+| Bohm gold / support guard | pass / pass | pass / pass |
+
+### A definition is more than its first sentence
+
+`what is rheo` cited `Rheo performs one act …`, which introduces *three kinds of
+artifact* without naming them. The next sentence resolves it: `The artifact is
+logic, code, or prose; the act is the same.`
+
+The subject answer now carries **one continuation** when the next sentence
+starts with `The <head>` and `<head>` occurs in the defining sentence (at most
+40 words). The quote leads at the prose line (the Markdown heading is dropped).
+
+| measure | before | after |
+| --- | --- | --- |
+| `what is rheo` | purpose sentence only | purpose + `The artifact is logic, code, or prose` |
+| docs Q&A / Bohm / support guard | 14 / pass / pass | 14 / pass / pass |
