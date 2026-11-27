@@ -167,6 +167,16 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Role inventory attempt: canonical IR identifiers (measured, reverted).**
+      The `compare` refusals were an identifier mismatch (prose subject
+      `initialization statement` vs code `initialization_statement`), not
+      nearest-noun binding. Canonicalizing the prose effects to `ident` turned
+      many refusals into exact rows — but the transfer then contained **false
+      mechanisms** (noun compounds such as `bug reports, milestones`) and one
+      **wrong** round trip (`reports` loses its object in synthesis). The
+      0-false rule fails; reverted. Residual: (a) identifier canonicalization
+      is right but needs the noun-compound guard completed; (b) the
+      `reports`/`evicts` relation must carry its object through synthesis.
 - [x] **Clause-level frame inventory (kept):** `cue_is_finite` — a cue is a
       finite verb, not a code fragment, not a particle predicate (`starts
       with`), not a noun in a compound (`the bug reports start`), not an

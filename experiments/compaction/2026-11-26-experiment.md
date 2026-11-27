@@ -3043,3 +3043,25 @@ it starts` binds to `repair`); a comma breaks the subordination.
 The two exact rows are genuine (`Create opens a file`; `The Body stream is
 closed`). The guard is a clause rule, not a lexicon row, and the gold is
 untouched.
+
+### Role inventory attempt: canonical identifiers (reverted)
+
+The 38 Go refusals are dominated by `the mechanisms do not share a subject`,
+which is an **identifier mismatch**: the prose subject keeps spaces
+(`initialization statement`) while the synthesized name is
+`initialization_statement`. Canonicalizing the prose effects with `ident`
+turned many refusals into exact rows.
+
+But the transfer then failed the audit rule: noun compounds (`bug reports,
+milestones`) became false mechanisms, and the `reports` relation lost its
+object through synthesis (`report whether i is non-zero` vs `report`), which
+the comparison correctly flagged as **wrong**.
+
+| measure | committed | canonicalized |
+| --- | --- | --- |
+| Go exact | 2 | many |
+| Go false mechanisms | 0 | >0 |
+| Go wrong | 0 | 1 |
+
+Reverted under the keep rule. Residual: finish the noun-compound guard, and
+carry the `reports`/`evicts` object through synthesis, before canonicalizing.
