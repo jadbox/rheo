@@ -230,6 +230,15 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [x] **Return-conditional round trip (kept, seed):** `explain_function`
+      emits `` `sign` returns `-1` when `x < 0`; otherwise `1` ``; the spec law
+      did not parse it (`no declared mechanism cue`). Added a `return` effect:
+      `project_prose` parses the form, `synth` emits the conditional with a
+      test, and `render_prose` inverts it. Measured: the `sign` body round-trips
+      (explain → spec → synth) and the prose request
+      `add a function named sign that returns 1 when x > 0, otherwise -1`
+      synthesizes with correct test inputs. A guard chain refuses; the
+      generated test was caught asserting the wrong branch before the fix.
 - [ ] **Geometric constraints (boundary, decision 0141):** a Neon audit, with
       the algebra checked locally, rejects a "Clifford geometry of logics" at
       four steps (no canonical metric; group actions are invertible while

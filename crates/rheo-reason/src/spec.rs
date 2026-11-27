@@ -112,6 +112,38 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A value return, the form code→prose emits:
+    // `` `sign` returns `-1` when `x < 0` otherwise `1`. ``
+    if let Some((name, then, condition_text, otherwise)) = return_conditional(&lowered)
+        && let Some((subject, relation, object)) = condition(&condition_text)
+    {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "guard",
+                    subject: ident(&subject),
+                    relation,
+                    object: literal_or_ident(&object),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "return",
+                    subject: ident(&name),
+                    relation: then,
+                    object: "then".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "return",
+                    subject: ident(&name),
+                    relation: otherwise,
+                    object: "otherwise".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     let mut effects = Vec::new();
 
     // A condition clause: `when|if <subject> <relation> <object>`.
@@ -308,6 +340,33 @@ fn imperative_mechanism(clause: &str) -> String {
     clause.to_string()
 }
 
+/// `` `name` returns `A` when `<condition>` otherwise `B` ``.
+fn return_conditional(lowered: &str) -> Option<(String, String, String, String)> {
+    // An imperative request has no leading name: `return 1 when x > 0, …`.
+    let (name, rest) = if let Some(rest) = lowered.trim_start().strip_prefix("returns ") {
+        (String::new(), rest.trim())
+    } else {
+        let at = lowered.find(" returns ")?;
+        let name = lowered[..at]
+            .trim()
+            .trim_matches(['`', '"', '\''])
+            .trim()
+            .to_string();
+        (name, lowered[at + " returns ".len()..].trim())
+    };
+    let (then, after) = rest.split_once(" when ")?;
+    let (condition, otherwise) = after.split_once(" otherwise ")?;
+    // A request ends with the target file: `otherwise -1 to src/lib.rs`.
+    let otherwise = otherwise.split(" to ").next().unwrap_or(otherwise);
+    let clean = |text: &str| {
+        text.trim()
+            .trim_matches(['`', '"', '\''])
+            .trim()
+            .to_string()
+    };
+    Some((name, clean(then), clean(condition), clean(otherwise)))
+}
+
 /// A request -> checked function and its prose explanation. The requested name
 /// wins; the synthesized name is the fallback.
 pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
@@ -378,6 +437,31 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             compound(&transform.subject),
             compound(&transform.object)
         ));
+    }
+    // A value return: `returns `A` when `x < 0`; otherwise `B`.`
+    if let Some(then_effect) = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "return" && effect.object == "then")
+    {
+        let otherwise = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "return" && effect.object == "otherwise")
+            .ok_or("a return needs an otherwise")?;
+        if let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") {
+            let operator = match guard.relation.as_str() {
+                "lt" => "<",
+                "gt" => ">",
+                "eq" => "==",
+                other => return Err(format!("no prose cue for guard `{other}`")),
+            };
+            return Ok(format!(
+                "returns `{}` when `{} {} {}`; otherwise `{}`.",
+                then_effect.relation, guard.subject, operator, guard.object, otherwise.relation
+            ));
+        }
+        return Ok(format!("returns `{}`.", then_effect.relation));
     }
     let action = spec
         .effects
@@ -761,6 +845,18 @@ fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
 }
 
 fn condition(clause: &str) -> Option<(String, String, String)> {
+    // The symbolic form is what code→prose emits: `x < 0`. A compound
+    // comparison has no declared relation and refuses.
+    if clause.contains("<=") || clause.contains(">=") {
+        return None;
+    }
+    for (operator, relation) in [("<", "lt"), (">", "gt"), ("==", "eq")] {
+        if let Some(at) = clause.find(operator) {
+            let subject = noun_before(&clause[..at])?;
+            let object = noun_after(&clause[at + operator.len()..])?;
+            return Some((subject, relation.to_string(), object));
+        }
+    }
     let relations = [
         ("falls below", "lt"),
         ("is below", "lt"),
@@ -1065,6 +1161,68 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
     }
+    // A value return: `returns A when <guard> otherwise B`.
+    let returns: Vec<&Effect> = spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "return")
+        .collect();
+    if !returns.is_empty() {
+        if returns.len() != 2 {
+            return Err("a return needs a then and an otherwise".to_string());
+        }
+        let guard = spec
+            .effects
+            .iter()
+            .find(|effect| effect.kind == "guard")
+            .ok_or("a return needs a condition")?;
+        let operator = match guard.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            "eq" => "==",
+            other => return Err(format!("unsupported guard relation `{other}`")),
+        };
+        let subject = ident(&guard.subject);
+        let threshold = guard
+            .object
+            .parse::<i64>()
+            .map_err(|_| "a return threshold must be a literal".to_string())?;
+        let (then, otherwise) = if returns[0].object == "then" {
+            (returns[0].relation.clone(), returns[1].relation.clone())
+        } else {
+            (returns[1].relation.clone(), returns[0].relation.clone())
+        };
+        let then: i64 = then
+            .parse()
+            .map_err(|_| "a returned value must be an integer".to_string())?;
+        let otherwise: i64 = otherwise
+            .parse()
+            .map_err(|_| "a returned value must be an integer".to_string())?;
+        let name = if returns[0].subject.trim().is_empty() {
+            "value".to_string()
+        } else {
+            ident(&returns[0].subject)
+        };
+        let body =
+            format!("if {subject} {operator} {threshold} {{ {then} }} else {{ {otherwise} }}");
+        let (then_input, otherwise_input) = match operator {
+            "<" => (threshold - 1, threshold + 1),
+            ">" => (threshold + 1, threshold - 1),
+            _ => (threshold, threshold + 1),
+        };
+        let source = format!(
+            "pub fn {name}({subject}: i64) -> i64 {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}({then_input}) == {then} );\n        assert!( {name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
+        );
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![subject],
+            sample: vec![then_input],
+            expected: then != 0,
+        });
+    }
+
     // A transform maps one state to another: `A turns into B` is `B = A`.
     if let Some(transform) = spec
         .effects
@@ -1590,17 +1748,43 @@ mod tests {
     }
 
     #[test]
-    fn tmp_request_source() {
-        for request in [
-            "Add a function named count_start that starts the count when the pressure is below 10.",
-            "Add a function named pump_stop that stops the pump when the pressure exceeds the limit.",
-        ] {
-            let (generated, spec, explanation) = request_loop(request).expect("request");
-            println!(
-                "TMP {request}\nSPEC {spec:?}\nSRC {}\nEXP {explanation}",
-                generated.source
-            );
-        }
+    fn a_return_conditional_round_trips_from_code_prose() {
+        let prose = crate::code_prose::explain_function(
+            "fn sign(x: i64) -> i64 { if x < 0 { return -1; } 1 }",
+        )
+        .expect("explain");
+        let spec = project_prose("roundtrip", &prose).expect("spec");
+        let made = synth(&spec).expect("synth");
+        assert!(
+            made.source.contains("if x < 0 { -1 } else { 1 }"),
+            "{}",
+            made.source
+        );
+        assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
+        assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_return_request_synthesizes_and_renders() {
+        let prompt =
+            "add a function named sign that returns 1 when x > 0, otherwise -1 to src/lib.rs";
+        let (generated, _, explanation) = request_loop(prompt).expect("request");
+        assert!(
+            generated.source.contains("if x > 0 { 1 } else { -1 }"),
+            "{}",
+            generated.source
+        );
+        assert!(
+            generated.source.contains("sign(1) == 1"),
+            "{}",
+            generated.source
+        );
+        assert!(
+            generated.source.contains("sign(-1) == -1"),
+            "{}",
+            generated.source
+        );
+        assert_eq!(explanation, "returns `1` when `x > 0`; otherwise `-1`.");
     }
 
     #[test]

@@ -946,6 +946,16 @@ other bodies refused by shape. The corpus is the workspace itself, so the count
 moves as the workspace grows; it is a scan, not a fixed set. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
 
+**Return-conditional round trip (measured seed).** The value form that
+`code_prose` emits — `` `sign` returns `-1` when `x < 0`; otherwise `1` `` — is
+now also a spec: a guard plus two `return` effects. `synth` emits
+`if x < 0 { -1 } else { 1 }` with a test whose inputs respect the operator
+direction, and `render_prose` inverts it. The loop
+`body → explanation → spec → body` is measured on the early-return shape; a
+multi-guard chain refuses (`a return threshold must be a literal`). The
+symbolic comparison (`x < 0`) is part of the condition lexicon; `<=`/`>=` have
+no declared relation and refuse.
+
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the
 declared effects: a state guard renders `the tests skip when the resources are
 absent`, a numeric guard `the pump stops when the pressure is above the limit`,

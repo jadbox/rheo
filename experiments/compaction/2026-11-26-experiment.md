@@ -4138,3 +4138,23 @@ It also found a real soundness bug: the support gate read a denial's own
 negation as a hedge, so `A borrowed binding cannot move.` was wiped. A polar
 verdict is now self-supported; non-polar passages still drop. Reproduced with
 the CLI before the fix and covered by a unit test.
+
+### The round trip closes on the return conditional
+
+Measured baseline: `explain_function` emitted
+`` `sign` returns `-1` when `x < 0`; otherwise `1` ``, and `project_prose`
+refused it with `no declared mechanism cue`. The code→prose prose was not the
+spec→code grammar.
+
+Added a `return` effect and the symbolic condition (`x < 0`) to the condition
+lexicon. Now:
+
+```
+body -> explanation -> spec -> body
+fn sign(x: i64) -> i64 { if x < 0 { -1 } else { 1 } }
+```
+
+and the prose request `add a function named sign that returns 1 when x > 0,
+otherwise -1` synthesizes with test inputs that respect `>` (the first version
+asserted the wrong branch; caught and fixed). A two-guard chain refuses
+`a return threshold must be a literal`.
