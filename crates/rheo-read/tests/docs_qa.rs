@@ -44,10 +44,12 @@ const ROWS: [(&str, &str, Option<&str>); 7] = [
         "what is the query path?",
         Some("The table is the query path"),
     ),
+    // The heading copula defines the term; `An abstraction needs a consumer
+    // or a falsifier` elaborates it and is support, not the definition.
     (
         "AGENTS.md",
         "what is the consumer rule?",
-        Some("consumer or a falsifier"),
+        Some("The consumer rule is relaxed for this goal"),
     ),
     ("README.md", "what is the capital of France?", None),
 ];

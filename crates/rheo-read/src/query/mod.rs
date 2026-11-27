@@ -3156,10 +3156,12 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
             subject_name(&claim.subject) == *name && claim.object.to_lowercase().contains(category)
         })
     };
-    let mut claims = graph
-        .claims
-        .iter()
-        .filter(|claim| claim.pattern == "definition")
+    let definition = requirement::Requirement {
+        pattern: Some("definition".to_string()),
+        ..Default::default()
+    };
+    let mut claims = requirement::fold_claims(graph, &definition)
+        .into_iter()
         .filter(|claim| {
             // The definiendum is the head of the subject phrase, not any
             // phrase that happens to contain the term.
@@ -3192,10 +3194,8 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
     // `table`. Only an equative reading is admitted (a definite object, `the
     // X`); `The film is a comedy` is an example, not a definition of comedy.
     if claims.is_empty() {
-        claims = graph
-            .claims
-            .iter()
-            .filter(|claim| claim.pattern == "definition")
+        claims = requirement::fold_claims(graph, &definition)
+            .into_iter()
             .filter(|claim| {
                 let object = claim.object.trim().to_lowercase();
                 object

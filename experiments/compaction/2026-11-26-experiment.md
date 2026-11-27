@@ -2875,3 +2875,25 @@ projection, not a passage-instead-of-row bug.
 The definition and reverse-definition paths still use their own stricter claim
 projection; rerouting them through the fold is the next step, with the 20/20
 definition gold as the guard.
+
+### Definition projection through the fold; docs Q&A 0 false
+
+`fold_claims` now carries a **pattern** dimension, and `what_is` (forward and
+reverse) projects the admitted `definition` claims through it. The head and
+reverse filters stay in the definition projection; the fold owns the pattern,
+interval, and admission.
+
+The consumer-rule pin was settled honestly: the heading copula defines the
+term; the following sentence elaborates it and is support, not the definition.
+That is the definition contract, not a tune.
+
+| measure | before | after |
+| --- | --- | --- |
+| docs Q&A exact | 5 | **6** |
+| docs Q&A false | 1 | **0** |
+| docs Q&A refused | 1 | 1 (entity admission: `Hydrogen`) |
+| definition gold | 20/20 | 20/20 |
+| book | 0 contradictions | 0 |
+
+The remaining refusal is a class, not a false answer: the document names
+Hydrogen, but the reader does not admit it as an entity.

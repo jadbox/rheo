@@ -16,6 +16,8 @@ pub struct Requirement {
     pub interval: Option<(u32, u32)>,
     /// `Some(true)` for an asserted fact, `Some(false)` for a denial.
     pub polarity: Option<bool>,
+    /// The claim pattern the projection admits (`definition`, …).
+    pub pattern: Option<String>,
 }
 
 impl Requirement {
@@ -25,6 +27,7 @@ impl Requirement {
             predicate: predicate.into(),
             interval: None,
             polarity: None,
+            pattern: None,
         }
     }
 }
@@ -69,6 +72,32 @@ fn predicate_matches(verb: &str, predicate: &str) -> bool {
             .any(|word| predicate_forms(&predicate).iter().any(|form| *form == word))
 }
 
+fn pattern_matches(claim: &crate::graph::ClaimRow, requirement: &Requirement) -> bool {
+    requirement
+        .pattern
+        .as_ref()
+        .is_none_or(|pattern| claim.pattern == *pattern)
+}
+
+/// The admitted claims for a requirement's pattern and interval, before the
+/// subject projection. A definition projection applies its stricter head and
+/// reverse filters to these.
+pub fn fold_claims<'a>(
+    graph: &'a GraphReport,
+    requirement: &Requirement,
+) -> Vec<&'a crate::graph::ClaimRow> {
+    let in_scope = |page: usize| {
+        requirement
+            .interval
+            .is_none_or(|(start, end)| page >= start as usize && page <= end as usize)
+    };
+    graph
+        .claims
+        .iter()
+        .filter(|claim| in_scope(claim.page) && pattern_matches(claim, requirement))
+        .collect()
+}
+
 /// Fold the ledger onto a requirement. Claims and events are the admitted
 /// rows; the order is page order, so the first row is the earliest support.
 pub fn fold(graph: &GraphReport, requirement: &Requirement) -> Vec<Row> {
@@ -80,6 +109,7 @@ pub fn fold(graph: &GraphReport, requirement: &Requirement) -> Vec<Row> {
     let mut rows = Vec::new();
     for claim in &graph.claims {
         if !in_scope(claim.page)
+            || !pattern_matches(claim, requirement)
             || !subject_matches(&claim.subject, &requirement.subject)
             || !predicate_matches(&claim.verb, &requirement.predicate)
         {

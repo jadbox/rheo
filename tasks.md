@@ -157,6 +157,14 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Definition projection through the fold (kept):** `fold_claims` carries
+      a **pattern** dimension; `what_is` uses it for the forward and reverse
+      definition claims (the head/reverse filters stay in the projection).
+      Definition gold **20/20**, 0 false answers; HTML5 book 0 contradictions.
+- [x] **Consumer-rule row settled:** the heading copula defines
+      (`The consumer rule is relaxed for this goal`); the following sentence
+      elaborates and is support, not the definition. Docs Q&A **6 exact, 0
+      false, 1 refusal** — the refusal is entity admission (`Hydrogen`).
 - [x] **Answer fold, first step (kept):** `query/requirement.rs` defines
       `Requirement { subject, predicate, interval, polarity }` and `fold`, which
       returns only admitted claims/events. The predicate path now goes through
