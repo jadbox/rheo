@@ -1644,3 +1644,13 @@ current plateau of the lexical+synonym layer on fresh wording (~0.18). Further
 self-authored paraphrase sets would measure the same ceiling. The next real
 step is a semantics with verb frames and voice/coordination beyond the current
 declared table, or an externally sourced corpus, not another wording pass.
+
+Verb-frame and voice work was attempted again on the third corpus's dev half:
+passive inversion (`be + participle + from/by`) and a double-object causative
+frame (`give X Y` -> `cause Y`). Dev recall stayed at 11/51 (0.216); no pair
+was added, because the mismatched paraphrases differ in their nouns, not only
+in voice. The frames were reverted. The engine's plateau is lexical: fresh
+wording yields ~0.18 held-out, shared wording ~0.77. A real clause parser with
+verb frames is a larger semantic program, and an externally labelled paired
+corpus (both sides independently sourced, not authored here) is needed to
+validate it. Neither exists in this repository.
