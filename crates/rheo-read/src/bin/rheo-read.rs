@@ -2201,6 +2201,20 @@ fn run_scope(
         Some(path) => Some(index::Roster::load(Path::new(path))?),
         None => None,
     };
+    if let Some(formality) = plugin_api::formality_only(question) {
+        let text = plugin_api::formality_reply(formality);
+        if json_mode {
+            println!(
+                "{}",
+                serde_json::json!({"question": question, "status": "answer", "text": text})
+            );
+        } else {
+            println!("{text}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let question = plugin_api::strip_formality(question).unwrap_or_else(|| question.to_string());
+    let question = question.as_str();
     let mut paths: Vec<PathBuf> = scope_texts.iter().map(PathBuf::from).collect();
     let label = if let Some(scope) = scope {
         paths.extend(resolve_scope_paths(scope)?);
