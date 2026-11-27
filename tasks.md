@@ -230,15 +230,17 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
-- [x] **Round-trip gate (measured, authored-only):** a workspace scan runs
-      every body through `explain_function` → `project_prose` → `synth` and, when
-      the evaluator can run both, compares the original and synthesized bodies on
-      `x ∈ {-10, -1, 0, 1, 10}`. Result: **exact=2, refused_explain=4158,
-      refused_spec=474, refused_synth=305, unchecked=33, wrong=0**. The two exact
-      rows are the authored `sign` literal, so the loop is **authored-only**.
-      The largest tractable next target is the 474 explanations the spec law
-      cannot read, then the 305 specs `synth` cannot emit. The gate asserts
-      `wrong=0`; it is a real measure, not a score.
+- [x] **Round-trip gate (measured, production corpus):** the scan excludes
+      `#[test]` functions, `#[cfg(test)]` helpers, trait signatures, and
+      duplicates, then runs every body through `explain_function` →
+      `project_prose` → `synth`, comparing original and synthesized bodies with
+      the evaluator on `x ∈ {-10, -1, 0, 1, 10}`. Result: **exact=0,
+      refused_explain=3202, refused_spec=260, refused_synth=185, unchecked=21,
+      wrong=0**. Production code does not close the loop: the 260 spec refusals
+      are dominated by `binds X to E and returns F` and sequences whose
+      expressions call functions the spec cannot type or synthesize
+      (`file_name(file)`, `merge(...)`). The next capability is **callee
+      contracts**, not more sentence shapes; the gate asserts `wrong=0`.
 - [x] **Return-conditional round trip (kept, seed):** `explain_function`
       emits `` `sign` returns `-1` when `x < 0`; otherwise `1` ``; the spec law
       did not parse it (`no declared mechanism cue`). Added a `return` effect:

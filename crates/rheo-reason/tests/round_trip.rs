@@ -91,6 +91,8 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut wrong,
     ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut examples = Vec::new();
+    let mut spec_refusals: Vec<String> = Vec::new();
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let samples = [-10i64, -1, 0, 1, 10];
     for file in files() {
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -107,13 +109,41 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let Some(close) = matching(&text, open) else {
                 continue;
             };
+            // A test body is a sequence of asserts, not a function to
+            // re-synthesize; the corpus is production code.
+            let mut start = at.saturating_sub(160);
+            while start > 0 && !text.is_char_boundary(start) {
+                start -= 1;
+            }
+            let preamble = &text[start..at];
+            if preamble.contains("#[test]") || preamble.contains("#[tokio::test]") {
+                continue;
+            }
+            let name_end = text[at + 3..].find('(').map(|offset| at + 3 + offset);
+            let name = name_end
+                .map(|end| text[at + 3..end].trim().to_string())
+                .unwrap_or_default();
+            // A trait signature has no body: `;` before the next `{`.
+            if text[at..open].contains(';') {
+                continue;
+            }
             let slice = &text[at..=close];
+            // A helper inside a `#[cfg(test)]` module is test scaffolding.
+            if slice.contains("use super::*") {
+                continue;
+            }
             let Ok(explanation) = explain_function(slice) else {
                 refused_explain += 1;
                 continue;
             };
+            if !seen.insert(format!("{name}\n{explanation}")) {
+                continue;
+            }
             let Ok(spec) = project_prose("roundtrip", &explanation) else {
                 refused_spec += 1;
+                if spec_refusals.len() < 10 {
+                    spec_refusals.push(explanation.clone());
+                }
                 continue;
             };
             let Ok(made) = synth(&spec) else {
@@ -166,6 +196,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     }
     for example in &examples {
         println!("example: {example}");
+    }
+    for refusal in &spec_refusals {
+        println!("spec-refusal: {refusal}");
     }
     println!(
         "round-trip: exact={exact} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} unchecked={unchecked} wrong={wrong}"

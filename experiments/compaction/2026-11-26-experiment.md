@@ -4164,12 +4164,13 @@ asserted the wrong branch; caught and fixed). A two-guard chain refuses
 ```
 explain_function -> project_prose -> synth -> evaluator comparison (x in -10..10)
 
-round-trip: exact=2 refused_explain=4158 refused_spec=474 refused_synth=305
-            unchecked=33 wrong=0
+round-trip: exact=0 refused_explain=3202 refused_spec=260 refused_synth=185
+            unchecked=21 wrong=0
 ```
 
-The two exact rows are the authored `sign` literal (once in `spec.rs`, once
-scanned from the test), so the workspace loop is authored-only. The funnel is
-the measurement: 4,158 bodies are outside the code→prose shape, 474
-explanations are outside the spec grammar, 305 specs are outside `synth`, 33
-cannot be run, 0 wrong. Each stage is now a named target rather than a guess.
+After excluding `#[test]` functions, `#[cfg(test)]` helpers, trait signatures,
+and duplicates, the production corpus closes **zero** loops. The 260 spec
+refusals are bindings and sequences whose expressions call functions the spec
+cannot type or synthesize (`file_name(file)`, `merge(...)`); the
+return-conditional shape is the self-contained exception. The next capability
+is **callee contracts**, not more sentence shapes.
