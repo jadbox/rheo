@@ -171,9 +171,15 @@ This section is the standing review rule for every reasoner change.
 `docs/whitepaper.md` is the single authoritative statement of the design. Any
 high-level change — a new fragment rule, a proof/retraction law, a provenance
 tier, a geometric bridge, or a measured constraint — must land in the
-whitepaper in the same work. `tasks.md` carries status and measured evidence.
-If code and the whitepaper disagree, fix the whitepaper first (or label the code
-an unconfirmed experiment). Never let the whitepaper lag the code.
+whitepaper in the same work. If code and the whitepaper disagree, fix the
+whitepaper first (or label the code an unconfirmed experiment). Never let the
+whitepaper lag the code.
+
+**The whitepaper states laws; `tasks.md` records progress.** Do not put current
+progress numbers in the whitepaper — no live recall/precision, pair counts, or
+miss-class breakdowns. Those belong in `tasks.md`, which is the measurement log.
+The whitepaper may state a design boundary in words (what the law covers, what
+it refuses) and cite the log for the current figure.
 
 ## Storage
 

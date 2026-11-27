@@ -684,11 +684,12 @@ This is the plateau: exact wording, WordNet synonyms, and a few alternations
 reach ~0.18 on fresh wording; verb frames and a real clause parser are not
 implemented, and general paraphrase remains outside the engine.
 
-**External fact-check validation (negative).** VitaminC test pairs (200
-REFUTES, 200 SUPPORTS), with verbatim claims, evidence, and verdicts, give
-**0/200 REFUTES detected, 0/200 false positives, 0 refusals**. The
-contradictions are numeric ("under 23.5 million sales" vs "more than 24
-million"), not explicit negations; the measurement law does not cover them.
+**External fact-check validation (negative, before the measurement frame).**
+The first run over the VitaminC test pairs (verbatim claims, evidence, and
+verdicts) used the negation law alone: 0/200 REFUTES, 0 false positives, 0
+refusals. The contradictions are numeric ("under 23.5 million sales" vs "more
+than 24 million"), which a lexical negation law cannot see. That negative
+result motivated the subject-bound measurement frame below.
 
 A quantity-range law was built and measured, then reverted. It read exact
 scaled values, strict and non-strict bounds, percentages, and unit adjectives,
@@ -738,22 +739,16 @@ Bruner, better known as Thundercat`) canonicalizes the alias to the full name;
 an ordinal day (`18th`) and a date bound (`after`, `before`) are read so the
 comparison stays sound.
 
-Measured: **77/200 REFUTES (0.385) with 0/200 false positives** on VitaminC;
-the HTML5 book stays at **0 conflicts**; the 40-pair gold and the 21-case scope
-set stay exact. The alias rule adds the two `Thundercat`/`Stephen Bruner` pairs
-and no false positives.
+A measurement also carries an **`average rating of X/10`** property (the
+denominator stays in the key), and a possessive topic takes its possessor
+(`The Night Before 's average rating` → `night before`).
 
-The 123 REFUTES it does not find are classified from the measurement view:
-**26 non-numeric** (an alias or world fact, `Sky Sports Mexico` vs `Sky
-Mexico`), **17 numeric with no topic**, **77 numeric with a topic but no
-shared entity and property** (`ranked 13`, `14,000 employees`, `born after`),
-and **3 with a shared key that is correctly refused** (dates or same-sentence
-ambiguity). Of the 123, 22 have more than one sentence on one side. The 77
-split into **38 with no measurement**, **35 with different entities**, and
-**4 with a different property**. The 35 entity mismatches carry no appositive
-cue; they are typos and aliases, and string similarity is excluded by design.
-The rest is parse failure and non-measurement predicates, not missing
-frames.
+The frame is sound where it applies and narrow by construction: it compares
+only equal entity and property with overlapping dates, and refuses otherwise.
+Numeric non-measurement predicates, a different property frame, and an alias
+the document does not assert stay outside it; string similarity is excluded by
+design. Current recall, precision, the HTML5 book count, and the miss classes
+are recorded in `tasks.md`.
 
 ### The shared effect/contract IR
 
@@ -783,41 +778,42 @@ std result paths (`io::Result`, `fmt::Result`, `thread::Result`), and only when
 the section states a return obligation (a section about a later call or an
 iterator's items is not this function's contract). An unknown return path
 refuses rather than being called a violation. On the repository and toolchain
-corpus the gate is **360 satisfied, 0 violated, 77 refused** over 437 pairs
-(precision 1.0 is vacuous with no positives; recall 0.824). Path resolution
-converted 50 refusals into checked returns. The body-kind scan
-classifies 10 of 327 stated kinds, all agreeing (held-out 4/4); the signature
-comparison is 266 matches and 3 mismatches, one a true doc/code contradiction.
+corpus the gate satisfies or refuses every documented contract and reports no
+violation; with no natural positive its precision is vacuous, so the mutant set
+is the real falsifier. Alias-aware path resolution turns a refusal into a
+checked return. The body-kind scan classifies only a declared subset of stated
+kinds and agrees on that subset; the signature comparison yields matches,
+refusals, and mismatches, one of them a true doc/code contradiction. Current
+counts are in `tasks.md`.
 
-A value postcondition (`returns a + b`, `never returns zero`) is **not** checked.
-A 14-pair held-out set asked the *prose* consistency gate instead of the
-contract gate: 3/14 exact, 5 wrong, 6 refused. That is a wrong-path
-measurement, recorded as a lesson, not the contract gate.
+A value postcondition (`returns a + b`, `never returns zero`) is **not**
+checked. Asking the *prose* consistency gate instead of the contract gate is the
+wrong path; that run is a recorded lesson, not a contract result.
 
 **Shared specification IR (seed).** A `Spec` is an observed claim plus an
 ordered effect sequence, each effect carrying a span (`assign`, `guard`,
 `action`, `period`). Code projects its evaluated trace as assignments; a prose
 mechanism projects its guards and actions through a declared lexicon. Comparing
 two `Spec`s decides satisfies, violates with the differing field, or refuses
-when the mechanism is outside the lexicon. Measured: **8/8 prose mechanism
-pairs** (thermostat, pump, valve, cache, sensor, open/closed states) decide as
-expected, and the 14 code pairs project through the same shape. The corpus
-drives the measurement: the prose rows of
-`crates/rheo-reason/tests/gold/contract-body-holdout.tsv` are projected and compared with 0 wrong
-and 0 refused. A five-case dev set covers the added cues (`on low/high`,
-`turns off`, `every N seconds`, `starts/stops`); an out-of-lexicon sentence
-refuses rather than guessing. The lexicon is closed; a new verb is a row, not a
-guess.
+when the mechanism is outside the lexicon. Every declared prose mechanism pair
+(thermostat, pump, valve, cache, sensor, open/closed states) decides as
+expected, and the code pairs project through the same shape. The corpus drives
+the measurement: the prose rows of
+`crates/rheo-reason/tests/gold/contract-body-holdout.tsv` are projected and
+compared with no wrong and no refusal. A small dev set covers the added cues
+(`on low/high`, `turns off`, `every N seconds`, `starts/stops`); an
+out-of-lexicon sentence refuses rather than guessing. The lexicon is closed; a
+new verb is a row, not a guess. Counts are in `tasks.md`.
 
 **Spec → code (measured seed).** `synth` turns a mechanism `Spec` into a Rust
 function and a generated test. A guard relation (`lt`/`gt`/`eq`) becomes an
 `i64` comparison; an action becomes the function and state name (`on`/`off`,
 `open`/`closed`, `running`/`stopped`); a period becomes a seconds function; a
 no-guard action becomes a constant or data function. Anything outside the
-vocabulary refuses. The six unique contracts from the eight mechanism pairs
-**compile with `rustc --test`, pass their generated tests, and project to the
-expected code claim**; the eight pairs, synthesized from both sides, compare
-**8/8** (identical source satisfies, different source violates). This is a
+vocabulary refuses. Each unique contract from the declared mechanism pairs
+**compiles with `rustc --test`, passes its generated test, and projects to the
+expected code claim**; synthesized from both sides, the pairs compare exactly
+(identical source satisfies, different source violates). This is a
 deterministic seed, not general synthesis: the function is the mechanism's
 guard, and the type/representation is a declared choice.
 
@@ -825,18 +821,18 @@ guard, and the type/representation is a declared choice.
 function back into a `Spec`: the name yields target and state, the body
 comparison yields the guard, a string body yields the data action, and a
 `_period` function yields the period. Comparing that code `Spec` with the prose
-body through the same `compare` is the round trip: **8/8 exact, 0 wrong, 0
-refused** on the mechanism pairs. The judgment therefore runs prose → spec →
-code and code → spec → prose in one representation. The round trip caught a
-real defect (a dropped period effect) that the forward direction could not.
+body through the same `compare` is the round trip: exact on the declared pairs,
+no wrong, no refusal. The judgment therefore runs prose → spec → code and
+code → spec → prose in one representation. The round trip caught a real defect
+(a dropped period effect) that the forward direction could not.
 
-A ten-sentence held-out set over the declared cues scored **9/10 exact, 0
-wrong, 1 refused** on its first run. The refusal (`the lamp is off when the
-switch is closed`) exposed a parser ambiguity: `is closed` inside the condition
-was read as the action. The action search now excludes the `when|if` clause
-(after the condition's object when fronted, before it when trailing); the
-post-fix run is **10/10, 0 wrong, 0 refused**. The set is now dev-tuned and no
-longer a clean held-out; a fresh set is required for an unbiased estimate.
+A held-out set over the declared cues refused one sentence on its first run.
+The refusal (`the lamp is off when the switch is closed`) exposed a parser
+ambiguity: `is closed` inside the condition was read as the action. The action
+search now excludes the `when|if` clause (after the condition's object when
+fronted, before it when trailing), and the post-fix run is exact. The set is now
+dev-tuned and no longer a clean held-out; a fresh set is required for an
+unbiased estimate. Counts are in `tasks.md`.
 
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,
@@ -844,12 +840,13 @@ lists, integers, and booleans; the supported forms are `let`, `if/else`,
 `match`, `while`, indexing, mutation (`+=`, `push`), a tail expression, method
 chains over a closed set, closures in `map`/`filter`, `matches!`, and
 `format!`. The trace is the proof the answer cites. The corpus harness
-evaluates every local test assert with literal arguments: **90 pairs, 14
-exact, 0 mismatches, 76 named refusals**; the 14 are the coverable subset
-(`kind_name`, `pages_of`, `compact_quote`, `sanitize_name`, `split_words`,
-`tokenize`, `normalize_numbers`). Refusals name their cause: a field or method
-on the return, a tuple expectation, a non-literal argument, `if let`, or a
-construct outside the subset. No LLM is involved.
+evaluates every local test assert with literal arguments: a small coverable
+subset is exact with no mismatch, and every other pair is a named refusal. The
+covered functions are `kind_name`, `pages_of`, `compact_quote`, `sanitize_name`,
+`split_words`, `tokenize`, and `normalize_numbers`. Refusals name their cause: a
+field or method on the return, a tuple expectation, a non-literal argument,
+`if let`, or a construct outside the subset. No LLM is involved. Counts are in
+`tasks.md`.
 
 The value corpus was then scanned: 160 Rust files, 411 `assert_eq!`
 candidates, 90 with a local free-function callee. Shapes: string-transform 38
