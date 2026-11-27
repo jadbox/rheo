@@ -174,6 +174,14 @@ and the 313 toolchain pairs, with no generality claim. See
       lists, a Rust function, or text; a web server is a multi-file artifact.
       No template was added: that would fit this one prompt, not a law. The
       service verifies the refusal end to end.
+- [x] **Causal-report frame (kept):** `if X finds no Y, it reports E` /
+      `if X wasn't found, it reports E` projects a negative-existence guard, a
+      report action, and a pronominal agent (`it` → X). Synth emits a
+      conditional string (`if !y { "E" } else { "" }`); the body projection
+      scans balanced braces and parses the conditional back to the same
+      guard/action. Measured on the two held-out Go rows: **2/2 exact, 0
+      wrong** through the request→insert→`cargo test` path, generated tests
+      passing and the claim printed.
 - [x] **Feature request → LSP insert (kept):** `add a function <name> that
       <mechanism> to <file>` is rewritten to the quoted-source clause the
       guarded LSP `add a function` mutation accepts; the agent prints the

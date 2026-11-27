@@ -899,7 +899,12 @@ law as the prose engine). The rest refuse by name at the closed lexicon
 mechanism is the same closed law. `request_loop` yields a named function, its
 generated test, and the `render_prose` explanation; the requested name wins over
 the synthesized one. A numeric threshold is a literal (`pressure < 10`), not a
-parameter; a named threshold (`the limit`) is a parameter. `lsp_request`
+parameter; a named threshold (`the limit`) is a parameter. A **causal report**
+(`if X finds no Y, it reports E`) is a negative-existence guard plus a report
+action whose pronominal agent binds to the condition's subject; it synthesizes
+a conditional string (`if !y { "E" } else { "" }`) and projects back to the
+same guard/action. The body projection scans balanced braces, so a conditional
+body is read whole. `lsp_request`
 rewrites the request into the quoted-source clause the guarded `add a function`
 mutation already accepts; the function and its generated test are inserted, the
 plan verifies with `cargo check`, and `cargo test` runs the generated test.

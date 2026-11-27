@@ -88,27 +88,70 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         source: label.to_string(),
         line: 1,
     };
+    // A causal report: `if X finds no Y, it reports E` / `if X wasn't found,
+    // it reports E`. The raw comma separates the condition from the main
+    // clause; this frame is parsed before the generic condition/action split.
+    if let Some((agent, thing, error)) = causal_report(&text.to_lowercase()) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "guard",
+                    subject: ident(&thing),
+                    relation: "absent".to_string(),
+                    object: "true".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "action",
+                    subject: ident(&agent),
+                    relation: format!("report {error}"),
+                    object: "true".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     let mut effects = Vec::new();
 
     // A condition clause: `when|if <subject> <relation> <object>`.
+    let mut absence_agent: Option<String> = None;
     if let Some(clause) = clause_after(&lowered, &["when", "if", "on"]) {
-        let guard = state_condition(clause)
-            .or_else(|| condition(clause))
-            .or_else(|| low_high(clause));
-        if let Some((subject, relation, object)) = guard {
+        if let Some((agent, thing)) = absence_condition(clause) {
+            // `if X finds no Y` / `if X wasn't found`: Y is absent, and X is
+            // the agent a pronoun in the main clause binds to.
+            absence_agent = Some(agent);
             effects.push(Effect {
                 kind: "guard",
-                subject: ident(&subject),
-                relation,
-                object: literal_or_ident(&object),
+                subject: ident(&thing),
+                relation: "absent".to_string(),
+                object: "true".to_string(),
                 span: span.clone(),
             });
+        } else {
+            let guard = state_condition(clause)
+                .or_else(|| condition(clause))
+                .or_else(|| low_high(clause));
+            if let Some((subject, relation, object)) = guard {
+                effects.push(Effect {
+                    kind: "guard",
+                    subject: ident(&subject),
+                    relation,
+                    object: literal_or_ident(&object),
+                    span: span.clone(),
+                });
+            }
         }
     }
 
     // An action clause. A state cue inside the condition (`when the switch is
     // closed`) is not the action; search the main clause only.
     if let Some((target, action, polarity)) = action(action_region(&lowered)) {
+        let target = if is_pronoun(&target) {
+            absence_agent.clone().unwrap_or(target)
+        } else {
+            target
+        };
         effects.push(Effect {
             kind: "action",
             subject: ident(&target),
@@ -752,6 +795,43 @@ fn state_condition(clause: &str) -> Option<(String, String, String)> {
     None
 }
 
+fn causal_report(text: &str) -> Option<(String, String, String)> {
+    let rest = text.trim().strip_prefix("if ")?;
+    let (condition, main) = rest.split_once(',')?;
+    let (agent, thing) = absence_condition(condition.trim())?;
+    let main = main.trim();
+    let reported = main
+        .strip_prefix("it reports ")
+        .or_else(|| main.strip_prefix("it reports an "))?;
+    // The reported thing is the content head after the article: `an
+    // ‘undeclared name’ error` -> `undeclared`.
+    let error = reported
+        .split_whitespace()
+        .map(|word| word.trim_matches(|ch: char| !ch.is_alphanumeric()))
+        .find(|word| !word.is_empty() && !matches!(*word, "a" | "an" | "the"))?
+        .to_string();
+    Some((agent, thing, error))
+}
+
+/// A negative-existence condition: `X finds no Y` -> agent X, absent Y;
+/// `X wasn't found` -> agent X, absent X.
+fn absence_condition(clause: &str) -> Option<(String, String)> {
+    for cue in ["finds no", "found no"] {
+        if let Some(at) = find_phrase(clause, cue) {
+            let agent = noun_before(&clause[..at])?;
+            let thing = noun_after(&clause[at + cue.len()..])?;
+            return Some((agent, thing));
+        }
+    }
+    for cue in ["wasn’t found", "wasn't found", "was not found"] {
+        if let Some(at) = clause.find(cue) {
+            let agent = noun_before(&clause[..at])?;
+            return Some((agent.clone(), agent));
+        }
+    }
+    None
+}
+
 /// `on low pressure` -> (pressure, lt); `on high pressure` -> (pressure, gt).
 fn low_high(clause: &str) -> Option<(String, String, String)> {
     let clause = clause.trim();
@@ -1144,16 +1224,48 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
         .find('{')
         .map(|at| params_end + at)
         .ok_or("no body")?;
-    let close = rest[open..]
-        .find('}')
-        .map(|at| open + at)
-        .ok_or("unclosed body")?;
+    // A body may contain blocks (`if … { … } else { … }`); scan balanced
+    // braces instead of stopping at the first inner `}`.
+    let mut depth = 0usize;
+    let mut close = None;
+    for (offset, ch) in rest[open + 1..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' if depth == 0 => {
+                close = Some(open + 1 + offset);
+                break;
+            }
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    let close = close.ok_or("unclosed body")?;
     let body = rest[open + 1..close].trim();
     // A spaced relation carried in the name: `target__report_temperature`.
     if let Some((target, relation)) = name.split_once("__")
         && body.contains(' ')
     {
         let mut effects = Vec::new();
+        if let Some((subject, error)) = conditional_report(body) {
+            effects.push(Effect {
+                kind: "guard",
+                subject,
+                relation: "absent".to_string(),
+                object: "true".to_string(),
+                span: span.clone(),
+            });
+            effects.push(Effect {
+                kind: "action",
+                subject: target.to_string(),
+                relation: format!("report {error}"),
+                object: "true".to_string(),
+                span: span.clone(),
+            });
+            return Ok(Spec {
+                claim: format!("fn {name}"),
+                effects,
+            });
+        }
         if let Some((subject, object, guard_relation)) = comparison(body) {
             effects.push(Effect {
                 kind: "guard",
@@ -1262,6 +1374,21 @@ pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
     })
 }
 
+/// `if !subject { "error" } else { "" }` -> (subject, error).
+fn conditional_report(body: &str) -> Option<(String, String)> {
+    let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let rest = flat.strip_prefix("if ")?;
+    let (condition, rest) = rest.split_once(" { ")?;
+    let negated = condition.trim().strip_prefix('!');
+    let subject = negated.unwrap_or(condition).trim().to_string();
+    if negated.is_none() || subject.is_empty() {
+        return None;
+    }
+    let (then, _) = rest.split_once(" } else ")?;
+    let error = then.trim().strip_prefix('"')?.strip_suffix('"')?;
+    Some((subject, error.to_string()))
+}
+
 fn comparison(body: &str) -> Option<(String, String, String)> {
     for (operator, relation) in [(" < ", "lt"), (" > ", "gt"), (" == ", "eq")] {
         if let Some((left, right)) = body.split_once(operator) {
@@ -1321,6 +1448,39 @@ fn bridge_relation(relation: &str) -> bool {
 fn state_guard(target: &str, action: &str, guard: &Effect) -> Result<Generated, String> {
     let subject = ident(&guard.subject);
     let positive = guard.relation == "present";
+    if let Some(error) = action.strip_prefix("report ") {
+        let error = error.replace('"', "").trim().to_string();
+        let name = format!("{target}__{}", ident(action));
+        let condition = if positive {
+            subject.clone()
+        } else {
+            format!("!{subject}")
+        };
+        let mut source = format!(
+            "pub fn {name}({subject}: bool) -> &'static str {{\n    if {condition} {{ \"{error}\" }} else {{ \"\" }}\n}}\n"
+        );
+        let (input, other) = if positive {
+            (true, false)
+        } else {
+            (false, true)
+        };
+        let mut tests = String::new();
+        tests.push_str(&format!(
+            "        assert!( {name}({input}) == \"{error}\" );\n"
+        ));
+        tests.push_str(&format!("        assert!( {name}({other}) == \"\" );\n"));
+        source.push_str(&format!(
+            "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n{tests}    }}\n}}\n"
+        ));
+        return Ok(Generated {
+            source,
+            name,
+            body: condition,
+            params: vec![subject],
+            sample: vec![0],
+            expected: true,
+        });
+    }
     let name = format!("{target}_{}", ident(action));
     let body = if positive {
         subject.clone()
@@ -1510,6 +1670,20 @@ mod tests {
             assert!(run.status.success(), "generated test failed for {name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_causal_report_round_trips() {
+        for sentence in [
+            "If the compiler finds no declaration, it reports an ‘undeclared name’ error.",
+            "If the item wasn’t found, it reports an error.",
+        ] {
+            let spec = project_prose("x", sentence).expect("prose");
+            let generated = synth(&spec).expect("synth");
+            let code = project_code_source("g", &generated.source).expect("project");
+            assert_eq!(compare(&spec, &code), Verdict::Satisfies, "{sentence}");
+            assert!(generated.source.contains("-> &'static str"));
+        }
     }
 
     #[test]

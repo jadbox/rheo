@@ -3685,3 +3685,27 @@ escapes `\` and `"`.
 
 Both data rows (`go list reports information`, `go test reports the mean time`)
 insert and pass their generated tests in fresh crates. 0 wrong.
+
+### Causal report: a negative-existence guard and a conditional string
+
+The Go rows `If the compiler finds no declaration, it reports an ‘undeclared
+name’ error` and `If the item wasn’t found, it reports an error` are mechanisms,
+not claims:
+
+- guard: the absent thing (`declaration`, `item`);
+- action: `report <error>`, with the pronoun `it` bound to the condition's
+  subject (`compiler`, `item`);
+- synth: `pub fn compiler__report_undeclared(declaration: bool) -> &'static str
+  { if !declaration { "undeclared" } else { "" } }`;
+- projection: balanced-brace body scan + conditional parse back to the same
+  guard/action.
+
+| measure | result |
+| --- | --- |
+| unit round trip | `Satisfies` on both rows |
+| request → LSP insert → cargo test | **2/2 exact, 0 wrong** |
+| dogfood / spec gold | 5/5 / 8/8 |
+
+The first projection failed because `project_code_source` stopped at the first
+inner `}`; the balanced scan fixed it. The first error parse took the article
+`an`; articles are skipped to the content head.
