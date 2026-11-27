@@ -1518,8 +1518,10 @@ fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Resul
     let mut rows = Vec::new();
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
-            let folded = fold_separators(&fold_apostrophes(&sentence)).to_lowercase();
-            if phrase_in(&folded, &left) && phrase_in(&folded, &right) {
+            // Match on the raw sentence: `phrase_in` normalizes both sides, so
+            // `Go’s` and `Go's` are the same term. An apostrophe-stripped fold
+            // would turn one into `gos` and the other into `go s`.
+            if phrase_in(&sentence, &left) && phrase_in(&sentence, &right) {
                 rows.push(Row {
                     label: left.clone(),
                     page: page.number,
