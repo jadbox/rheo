@@ -1322,11 +1322,12 @@ unindexed member makes the fold `Unknown`. A term question (`what is`, `what
 are`, `tell me about`) leads with its subject and first cited passage; only a
 yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
 `properties of`) needs a definition; passages and mentions are evidence and
-make the outcome `unknown`, never a definition. A **reverse definition** (`The table is the query path`) puts the term in the
-copular object; the reader does not yet unfold it and may cite another passage.
-A question whose subject is unbound (`what does rheo read?`) may answer about
-an entity rather than the predicate. Both are open classes; a refusal is
-preferred to an invented definition. A compound `Name category`
+make the outcome `unknown`, never a definition. A **reverse definition** (`The table is the query path`) answers `what is the
+query path?` with the definite subject `table`; the object must be definite
+(`the X`), so `The film is a comedy` remains an example, not a definition of
+comedy. A question whose subject is unbound (`what does rheo read?`) may still
+answer about an entity rather than the predicate; that class refuses or cites a
+passage rather than invent a definition. A compound `Name category`
 question (`Rust language`) searches the name and requires the category word in
 the defining sentence; prose defines `Rust is a … language`, not the full
 phrase, and the object is the predicate without the copula. A purpose clause

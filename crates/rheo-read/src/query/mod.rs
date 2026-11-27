@@ -3177,6 +3177,30 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
             (!good, !noun_phrase, claim.page)
         });
     }
+    // A **reverse definition** identifies the term with a definite subject:
+    // `The table is the query path` answers `what is the query path?` with
+    // `table`. Only an equative reading is admitted (a definite object, `the
+    // X`); `The film is a comedy` is an example, not a definition of comedy.
+    if claims.is_empty() {
+        claims = graph
+            .claims
+            .iter()
+            .filter(|claim| claim.pattern == "definition")
+            .filter(|claim| {
+                let object = claim.object.trim().to_lowercase();
+                object
+                    .strip_prefix("the ")
+                    .is_some_and(|rest| rest.trim().trim_end_matches('.') == term)
+                    && claim.subject.trim().to_lowercase().starts_with("the ")
+            })
+            .map(|claim| Definition {
+                page: claim.page,
+                sentence: clean(&claim.sentence),
+                subject: term.to_string(),
+                object: subject_name(&claim.subject),
+            })
+            .collect();
+    }
     if claims.is_empty() {
         // No definition claim: the document may still know the term as an
         // entity. The alias must cover the **head** of the term; `canvas` in

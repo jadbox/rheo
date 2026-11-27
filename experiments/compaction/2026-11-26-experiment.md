@@ -2810,3 +2810,24 @@ next exact frames; both are law-level, not token-level.
 The dogfood's `turns … into` row was not added to the lexicon: the synth has no
 transform frame and would emit a constant `gate_turn() -> true`, a wrong
 synthesis. The refusal is correct until a transform effect exists.
+
+### Reverse-definition frame: docs Q&A 3 -> 4 exact, false 3 -> 2
+
+`what is the query path?` cited a passage containing the term. The document
+asserts `The table is the query path` — an **equative** copula: a definite
+subject and a definite object. The reader now answers with the definite
+subject (`table`) and cites the sentence, but only when the object is `the X`;
+`The film is a comedy` has an indefinite object and remains an example, not a
+definition.
+
+| measure | before | after |
+| --- | --- | --- |
+| docs Q&A exact | 3 | **4** |
+| docs Q&A false | 3 | **2** |
+| prose gold | exact | exact |
+| HTML5 book | 0 contradictions | 0 |
+| definition holdout | 20/20 | 20/20 |
+
+The two remaining false rows are the unbound subject (`what does rheo read?`)
+and line-wrap truncation (`what is the consumer rule?`), recorded as the next
+classes.

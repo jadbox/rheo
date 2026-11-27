@@ -157,6 +157,13 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Reverse-definition frame (kept):** for `what is X?` where the
+      document asserts `Y is the X`, the answer is the definite subject `Y`
+      with its cited span. An indefinite object (`The film is a comedy`) stays
+      an example, not a definition. Measured: docs Q&A **4 exact, 2 false, 1
+      refusal** (the `query path` row is exact; false answers 3 -> 2). Prose
+      gold exact, HTML5 book 0 contradictions, definition holdout 20/20 with 0
+      false answers.
 - [x] **Second prose surface: docs Q&A (measured, not kept):** a pinned
       seven-row set over this repository's technical prose (`docs_qa`, ignored).
       **exact=3, false=3, refused=1**. The zero-false rule fails, so it is a
