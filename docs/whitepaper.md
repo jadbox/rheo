@@ -712,23 +712,24 @@ named subject, or the unique descriptive subject when no name exists
 (`the film`). A `Based on … ,` clause is a fronted adjunct like an attribution,
 and a closed class of sentence adverbs and participles (`Furthermore,`,
 `Averaged over … ,`) ends at the same comma; the description used for binding
-is the same structural span. A sentence with two years states a range, not an
-event date.
+is the same structural span. A month beside a number is a date, not the verb
+`march` (`By 23 March 2014, the album sold …`). A sentence with two years
+states a range, not an event date.
 
-Measured: **65/200 REFUTES (0.325) with 0/200 false positives** on
+Measured: **67/200 REFUTES (0.335) with 0/200 false positives** on
 VitaminC; the HTML5 book stays at **0 conflicts**; the 40-pair
 gold and the 21-case scope set stay exact. All 56 positives are audited exact;
 the previously audited `as of` pair is now refused because its dates do not
 overlap. The conflict names the bound entity, so the binding is visible in the
 proof.
 
-The 135 REFUTES it does not find are classified from the measurement view:
+The 133 REFUTES it does not find are classified from the measurement view:
 **26 non-numeric** (an alias or world fact, `Sky Sports Mexico` vs `Sky
-Mexico`), **23 numeric with no topic**, **83 numeric with a topic but no
+Mexico`), **23 numeric with no topic**, **81 numeric with a topic but no
 shared entity and property** (`ranked 13`, `14,000 employees`, `born after`),
 and **3 with a shared key that is correctly refused** (dates or same-sentence
-ambiguity). Of the 135, 22 have more than one sentence on one side. The 83
-split into **52 with no measurement** and **31 with different entities**. The
+ambiguity). Of the 133, 22 have more than one sentence on one side. The 81
+split into **52 with no measurement** and **29 with different entities**. The
 audit shows the residue is mostly parse failure (fronted adverb or participle,
 a month read as a verb) and non-measurement predicates, not missing frames;
 typo aliases (`Ramus`/`Rasmus`) are excluded by design, because the engine has

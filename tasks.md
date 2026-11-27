@@ -582,9 +582,10 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       pronoun binds to the document topic; the topic is the unique named
       subject, or the unique descriptive subject when no name exists; a
       `Based on … ,` clause and a closed class of sentence adverbs/participles
-      (`Furthermore,`, `Averaged over … ,`) are fronted adjuncts. VitaminC is
-      **65/200 (0.325), 0 false positives**; book 0; gold and scope exact.
-      Misses: **26 non-numeric**, **83 no shared key** (52 no measurement, 31
+      (`Furthermore,`, `Averaged over … ,`) are fronted adjuncts; a month
+      beside a number is a date, not the verb (`By 23 March 2014`). VitaminC
+      is **67/200 (0.335), 0 false positives**; book 0; gold and scope exact.
+      Misses: **26 non-numeric**, **81 no shared key** (52 no measurement, 29
       entity mismatch), **23 no topic**, **3 refused**; 22 multi-sentence.
       Typo aliases are excluded by the no-string-similarity rule; the residue
       is parse failure and unread predicates.

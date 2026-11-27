@@ -1987,3 +1987,24 @@ The new positive is `Thrift Shop … less than 670 million views` vs `more than
 needs a clause parser (`march` as a verb, date-fronted subjects) or predicates
 the frame does not read (`employs`, `attendance`, `seasons`). Recorded, not
 papered over.
+
+### Month beside a number is not a verb
+
+`By 23 March 2014 , the album sold …` read `march` as the verb because WordNet
+lists it, then took `23` as the subject. A month name adjacent to a number is
+a date, so it is skipped as a verb candidate. The comma rule then takes
+`the album` as the subject and the date law sees `2014-03-23` on both sides.
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **67/200 (0.335)**, 0 false positives |
+| no-shared-key | 83 -> 81 |
+| HTML5 book | 0 conflicts |
+| gold / scope | exact |
+
+Two new positives, both audited true: `sold less than 1.5 million` vs
+`1,739,000`, and `sold more than 1.5 million` vs `1,378,000`. The remaining 81
+no-shared-key are still 52 no-measurement and 29 entity mismatches; the next
+parse pattern is the date-fronted clause without a comma
+(`As of March 23 , 2014 , it has sold …` handled; `The 2010 Packers season …`
+not).

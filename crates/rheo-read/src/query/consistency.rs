@@ -1314,6 +1314,17 @@ fn main_verb<'a>(
         if !known || auxiliary(token) {
             continue;
         }
+        // `By 23 March 2014, the album sold`: a month beside a number is a
+        // date, not the verb `march`.
+        let adjacent_number = |candidate: Option<&String>| {
+            candidate.is_some_and(|next| next.chars().all(|ch| ch.is_ascii_digit()))
+        };
+        if month_name(token)
+            && (adjacent_number(tokens.get(index + 1))
+                || (index > 0 && adjacent_number(tokens.get(index - 1))))
+        {
+            continue;
+        }
         // The subject precedes the verb; a verb-form token with no subject is a
         // proper noun that is also a verb lemma (`Bob`).
         if base_subject_phrase(&tokens[..index]).is_empty() {
@@ -1364,6 +1375,24 @@ fn main_verb<'a>(
         return Some((index, token));
     }
     None
+}
+
+fn month_name(token: &str) -> bool {
+    matches!(
+        token,
+        "january"
+            | "february"
+            | "march"
+            | "april"
+            | "may"
+            | "june"
+            | "july"
+            | "august"
+            | "september"
+            | "october"
+            | "november"
+            | "december"
+    )
 }
 
 fn auxiliary(token: &str) -> bool {
@@ -2552,6 +2581,22 @@ mod tests {
         let tokens = crate::reader::tokenize(sentence);
         let has = tokens.iter().position(|token| token == "has").unwrap();
         assert_eq!(subject_phrase(sentence, &tokens, has), "westlife");
+    }
+
+    #[test]
+    fn a_month_beside_a_number_is_not_a_verb() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let verbs = verb_set(&wordnet);
+        let tokens =
+            crate::reader::tokenize("By 23 March 2014 , the album sold 1.5 million copies .");
+        let verb = main_verb(&tokens, &verbs, &wordnet).map(|(_, verb)| verb.clone());
+        assert_eq!(verb.as_deref(), Some("sold"));
     }
 
     #[test]
