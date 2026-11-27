@@ -2444,3 +2444,19 @@ The two new positives are the Thundercat/Bruner born pairs, audited true. The
 35 entity mismatches contain no appositive cue, so the rule does not touch
 them; typo aliases (`Ramus`/`Rasmus`) remain refused because string similarity
 is forbidden. The external recall is now **0.385** with precision 1.0.
+
+### The 35 entity mismatches: no sound rule in this pass
+
+The appositive alias touched none of the 35: those documents assert no alias.
+The class is dominated by property-frame and binding failures, e.g. `The Night
+Before 's average rating is 6.4/10` vs `with an average rating of 6.3/10`
+(property `average` vs `rating`), and `Based on 23 reviews , The Night Before
+has a rating` where the noun `reviews` was read as the clause verb and the
+subject became `based`.
+
+A narrow fix was tried: a `<number> <plural noun>` token is a count, not the
+main verb. Measured **72/200**: entity mismatch 35 -> 31 but no-measurement 38
+-> 46, a net loss of five. Reverted. A broader noun filter had already lost
+ten. The external plateau with the alias rule is **77/200, 0 false positives**;
+the remaining 35 need entity linking or property frames, and string similarity
+is forbidden.

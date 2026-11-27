@@ -184,6 +184,12 @@ tests pass, and the contract prover proves it or refuses by name.
       false positives** after the appositive-alias rule. The 123 misses: **26
       non-numeric**, **77 no-shared-key** (38 no-measurement, 35 entity
       mismatch, 4 property), **17 no-topic**, **3 shared-key-refused**.
+- [x] **Entity-mismatch attempt (number + plural verb filter):** a
+      `<number> <plural noun>` (`23 reviews`) is a count, not the clause verb.
+      Measured: **72/200** — entity mismatch fell 35 -> 31, but no-measurement
+      rose 38 -> 46 and five net pairs were lost. Reverted. The 35 are mostly
+      property-frame and binding, not identity; the appositive rule touched
+      **0 of the 35** (it found the Thundercat date pairs instead).
 - [x] **Appositive alias, ordinal day, date bound:** `Stephen Bruner, better
       known as Thundercat` maps the alias to the full name; `18th` is read as
       day 18; `after`/`before` are date bounds. The two alias pairs are found
