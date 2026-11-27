@@ -3150,3 +3150,23 @@ The audited Go rows are genuine: `stream_to_closed`, `range_loop_running`,
 `list_tool_report`, `go_test_report`, `so_fmt_open`. The two original audited
 rows are kept. The HTML5 passive row (`… are inserted …`) now refuses because
 its mechanism sits in a `when` clause; that is conservative, not a false answer.
+
+### Descriptive predicate: a claim, not a program
+
+`X is/are Y` and `X has Y` now project to a `predicate` effect (canonical
+identifiers). The passive transform takes precedence (`is closed` is a state
+change, not a copula), and `synth` refuses a predicate-only spec by name:
+`a predicate is a claim, not a program`. A unit test pins it.
+
+| measure | before | after |
+| --- | --- | --- |
+| Go transfer | 8 exact, 0 false, 0 wrong | **8 exact, 0 false, 0 wrong** |
+| Go refusals | 32 | 32 (now named at synth) |
+| dogfood | 4/5 | 4/5 |
+| gold | 8/8 | 8/8 |
+| contracts | 6 | 6 |
+| full gate | 1064/0 | 1065/0 |
+
+The descriptive rows are now recognized as claims; they do not become programs.
+That is the category boundary the Go transfer exposed, and it is measured
+rather than papered over.

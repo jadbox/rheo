@@ -143,6 +143,20 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
 
+    // A descriptive predicate: `X is Y` / `X has Y`. It is a **claim**, not a
+    // mechanism; the synthesizer refuses it by name.
+    if effects.is_empty()
+        && let Some((subject, relation, object)) = predicate_frame(&lowered)
+    {
+        effects.push(Effect {
+            kind: "predicate",
+            subject: ident(&subject),
+            relation,
+            object: ident(&object),
+            span: span.clone(),
+        });
+    }
+
     // A period.
     if let Some(period) = period(&lowered) {
         effects.push(Effect {
@@ -374,6 +388,34 @@ fn passive_transform(text: &str) -> Option<(String, String)> {
             })
             .map(|word| word.to_string())?;
         return Some((subject, state.to_string()));
+    }
+    None
+}
+
+/// `X is/are/has Y` -> a descriptive predicate (a claim, not a mechanism).
+fn predicate_frame(text: &str) -> Option<(String, String, String)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (index, word) in words.iter().enumerate() {
+        let relation = match *word {
+            "is" | "are" => "is",
+            "has" | "have" => "has",
+            _ => continue,
+        };
+        if index == 0 {
+            continue;
+        }
+        let subject = words[..index]
+            .iter()
+            .rev()
+            .find(|word| {
+                word.chars().all(|ch| ch.is_alphanumeric()) && !matches!(**word, "a" | "an" | "the")
+            })?
+            .to_string();
+        let object = words[index + 1..].join(" ");
+        if object.is_empty() || matches!(object.as_str(), "a" | "an" | "the" | "not") {
+            continue;
+        }
+        return Some((subject, relation.to_string(), object));
     }
     None
 }
@@ -694,6 +736,10 @@ pub struct Generated {
 /// Only a declared guard relation and action vocabulary are accepted; anything
 /// else refuses.
 pub fn synth(spec: &Spec) -> Result<Generated, String> {
+    // A descriptive predicate is a claim, not a program.
+    if spec.effects.iter().all(|effect| effect.kind == "predicate") {
+        return Err("a predicate is a claim, not a program".to_string());
+    }
     // A transform maps one state to another: `A turns into B` is `B = A`.
     if let Some(transform) = spec
         .effects
@@ -992,6 +1038,19 @@ mod tests {
         let mut consts = BTreeMap::new();
         consts.insert("PAGE_MARKER".to_string(), Value::Char('\u{c}'));
         consts
+    }
+
+    #[test]
+    fn a_descriptive_predicate_is_a_claim_not_a_program() {
+        let spec = project_prose("x", "the emphasis is on the concrete types").expect("predicate");
+        assert_eq!(
+            spec.effects.first().map(|effect| effect.kind),
+            Some("predicate")
+        );
+        assert_eq!(
+            synth(&spec).expect_err("no program"),
+            "a predicate is a claim, not a program"
+        );
     }
 
     #[test]

@@ -848,7 +848,10 @@ ordered effect sequence, each effect carrying a span (`assign`, `guard`,
 IR stores **canonical identifiers** for subjects and objects (spaces to
 underscores), so the prose and code projections compare by identity; every
 clause still carries its surface span. A sentence that begins with a code
-fragment is not a prose mechanism sentence. A
+fragment is not a prose mechanism sentence. A **descriptive predicate**
+(`X is Y`, `X has Y`) is a claim, not a mechanism: it projects into the IR but
+the synthesizer refuses it by name — the reader may judge it, no program is
+emitted for it. A
 passive `X is <participle>` (`a courtesy is stripped`) is the same transform
 with the agent suppressed: the patient is the input and the participle is the
 resulting state. Code projects its evaluated trace as assignments; a prose

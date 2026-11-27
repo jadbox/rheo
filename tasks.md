@@ -167,6 +167,12 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Descriptive predicate frame (claim, not program):** `X is/are Y` and
+      `X has Y` project to `kind: predicate`; the passive transform takes
+      precedence, and `synth` refuses a predicate-only spec by name
+      (`a predicate is a claim, not a program`). Measured: Go transfer keeps
+      **8 audited exact, 0 false, 0 wrong** (the descriptive rows now refuse by
+      name); dogfood 4/5; gold 8/8; contracts 6; gate 1065/0.
 - [x] **Canonical identifiers + fragment/NP rules (kept, fourth retry):** a
       sentence beginning with a code fragment refuses; a transform takes the
       NP head (`all goroutines …` -> `goroutines`); the IR stores canonical
