@@ -174,6 +174,13 @@ pub enum Artifact {
     Html(Html),
     Markdown(Markdown),
     Rust(Rust),
+    /// Any LSP language. The language id travels with the source so the
+    /// service can fence it (`go`, `python`, `typescript`, …); the artifact is
+    /// not a separate variant per language.
+    Code {
+        language: String,
+        source: String,
+    },
     Text(String),
 }
 
@@ -662,6 +669,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
                 Artifact::Html(html) => render_html(html)?,
                 Artifact::Markdown(markdown) => render_markdown(markdown)?,
                 Artifact::Rust(rust) => render_rust(rust)?,
+                Artifact::Code { source, .. } => source.clone(),
                 Artifact::Text(text) => text.clone(),
             };
             Ok(Artifact::Rust(Rust::Function {
@@ -677,6 +685,7 @@ pub fn render(artifact: &Artifact) -> Result<String, String> {
         Artifact::Html(html) => render_html(html),
         Artifact::Markdown(markdown) => render_markdown(markdown),
         Artifact::Rust(rust) => render_rust(rust),
+        Artifact::Code { source, .. } => Ok(source.clone()),
         Artifact::Text(text) => Ok(text.clone()),
     }
 }

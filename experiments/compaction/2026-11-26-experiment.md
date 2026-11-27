@@ -4174,3 +4174,28 @@ refusals are bindings and sequences whose expressions call functions the spec
 cannot type or synthesize (`file_name(file)`, `merge(...)`); the
 return-conditional shape is the self-contained exception. The next capability
 is **callee contracts**, not more sentence shapes.
+
+### The OpenAI service fences artifacts, and the live service was stale
+
+A user report showed `<h1>Hello Cats On The</h1>` and unwrapped code. The source
+was fixed earlier (page marker closes the phrase), but the running `rheo serve`
+process predated the fix. Two changes:
+
+- the construction branch fences the rendered artifact by kind
+  (` ```rust `, ` ```html `, ` ```markdown `);
+- the live service was rebuilt and restarted with the same flags.
+
+Verified against `127.0.0.1:8787`:
+
+```
+content starts with ```rust
+PAGE = <h1>Hello Cats On The Page</h1>
+```
+
+### The fence follows the artifact's language
+
+The first fence matched `Artifact::Rust(_) => "rust"`. A code artifact now
+carries `language` (`Artifact::Code { language, source }`), and `render` returns
+its source. The service fences by that id, so `go`, `python`, and `typescript`
+need no new arm. Unit test: a `go` artifact fences as ` ```go `, a `typescript`
+one as ` ```typescript `.

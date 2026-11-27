@@ -905,7 +905,9 @@ template and refuses by name. A trailing `page` is the type marker only when
 the phrase before it can head one: `hello cats on the` ends in a determiner, so
 `page` closes the content (`hello cats on the page`), not the target. The
 service answers a recognized construction with the rendered artifact, not a
-prose reading.
+prose reading, and fences it by artifact kind. A code artifact carries its
+**LSP language id** (`rust`, `go`, `python`, `typescript`, …) rather than a
+variant per language, so the fence needs no new arm when a language is added.
 
 **Feature request → code (measured seed).** `project_request` reads
 `add a function [named X] that <mechanism>`; the wrapper is syntax, and the

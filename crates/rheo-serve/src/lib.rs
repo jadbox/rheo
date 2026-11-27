@@ -1136,7 +1136,9 @@ impl Server {
                 Ok(Some(request)) => {
                     match rheo_build::solve_request(request, &rheo_build::SourceData::default()) {
                         Ok(build) => match rheo_build::render(&build.artifact) {
-                            Ok(rendered) => return Ok(Intent::Observed(rendered)),
+                            Ok(rendered) => {
+                                return Ok(Intent::Observed(fence(&build.artifact, rendered)));
+                            }
                             Err(reason) => {
                                 return Ok(Intent::Refuse(format!("construction: {reason}")));
                             }
@@ -2632,6 +2634,19 @@ fn is_inline_document(text: &str) -> bool {
 
 /// The prompt of a text part: an attached document is removed, and an inlined
 /// document leaves only its question line.
+/// A construction artifact is code or markup: the OpenAI response fences it so
+/// a client renders it as a block, not as prose.
+fn fence(artifact: &rheo_build::Artifact, rendered: String) -> String {
+    let language = match artifact {
+        rheo_build::Artifact::Rust(_) => "rust",
+        rheo_build::Artifact::Code { language, .. } => language.as_str(),
+        rheo_build::Artifact::Html(_) => "html",
+        rheo_build::Artifact::Markdown(_) => "markdown",
+        rheo_build::Artifact::Text(_) => "",
+    };
+    format!("```{language}\n{rendered}\n```")
+}
+
 fn prompt_text(text: &str) -> String {
     let (head, _) = split_attached_documents(text);
     split_inline_document(&head).0
@@ -3428,6 +3443,62 @@ mod tests {
         assert_eq!(parsed["report"]["agree"][0]["term"], "retry budget");
         assert_eq!(parsed["report"]["contradict"][0]["term"], "request timeout");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_code_artifact_fences_by_its_language() {
+        let go = rheo_build::Artifact::Code {
+            language: "go".to_string(),
+            source: "package main".to_string(),
+        };
+        assert!(fence(&go, "package main".to_string()).starts_with("```go"));
+        let ts = rheo_build::Artifact::Code {
+            language: "typescript".to_string(),
+            source: "export const x = 1;".to_string(),
+        };
+        assert!(fence(&ts, "export const x = 1;".to_string()).starts_with("```typescript"));
+    }
+
+    #[test]
+    fn a_web_server_artifact_is_fenced_and_names_the_page() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-construct-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let body = json!({
+            "model": "rheo",
+            "messages": [{
+                "role": "user",
+                "content": "Code a rust web server that returns a static hello cats on the page"
+            }]
+        });
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&body).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let text = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(text.starts_with("```rust"), "{text}");
+        assert!(text.contains("<h1>Hello Cats On The Page</h1>"), "{text}");
+        assert!(!text.contains("<h1>Hello Cats On The</h1>"), "{text}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

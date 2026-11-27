@@ -241,6 +241,17 @@ and the 313 toolchain pairs, with no generality claim. See
       expressions call functions the spec cannot type or synthesize
       (`file_name(file)`, `merge(...)`). The next capability is **callee
       contracts**, not more sentence shapes; the gate asserts `wrong=0`.
+- [x] **Service artifact blocks (kept):** the OpenAI service returned raw
+      `rheo-build` artifacts, so a client showed code as prose, and the running
+      service predated the page-marker fix. Construction artifacts are now
+      fenced by kind (`rust`/`html`/`markdown`) and the live endpoint was
+      restarted. Verified end to end:
+      `Code a rust web server that returns a static hello cats on the page` →
+      a ` ```rust ` block whose `PAGE` is
+      `<h1>Hello Cats On The Page</h1>`; service unit test added. The fence uses
+      the artifact's language id, not a Rust-only match:
+      `Artifact::Code { language, source }` is the LSP-neutral code variant, so
+      Go/Python/TypeScript fence correctly when those artifacts exist.
 - [x] **Return-conditional round trip (kept, seed):** `explain_function`
       emits `` `sign` returns `-1` when `x < 0`; otherwise `1` ``; the spec law
       did not parse it (`no declared mechanism cue`). Added a `return` effect:
