@@ -263,8 +263,9 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **Two answer paths in the CLI (boundary, dogfooded):** `rheo ask` on a
       profiled `.md` uses the CLI profile plan, which does not share the
       comparison/copula/polar folds; the same question on the same text as
-      `.txt` (discovery) answers from the library. The profile plan must become
-      a projection of the one reader, not a second engine.
+      `.txt` (discovery) answers from the library. Decision paper
+      `docs/decisions/0140-one-answer-path.md` (Proposed) makes the reader the
+      answer path and the profile plan a refinement; migration is not started.
 - [x] **Evaluator coverage extension (kept, bounded):** the harness now applies
       a method chain to a free call's result and evaluates a closed argument
       expression; `repeat` and `unwrap` are value-model methods. Workspace scan
