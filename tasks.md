@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **88/200** external REFUTES (0.44), 0 false positives;
+- Prose consistency: **91/200** external REFUTES (0.455), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,11 +180,24 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **88/200 REFUTES (0.44), 0
-      false positives** after the attendance frame. The 112 misses: **26
-      non-numeric**, **63 no-shared-key** (26 no-measurement, 35 entity
-      mismatch, 2 property), **20 no-topic**, **3 shared-key-refused**, 14
-      multi-sentence.
+- [x] **VitaminC re-run on the current tree:** **91/200 REFUTES (0.455), 0
+      false positives** after the capitalization-aware verb selector. The 109
+      misses: **26 non-numeric**, **61 no-shared-key** (26 no-measurement, 33
+      entity mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**,
+      14 multi-sentence.
+- [x] **Compound definition (`Rust language`):** a two-word name + category
+      question searches the name and requires the category word in the
+      defining sentence; the object drops the copula. `what is Rust language?`
+      on `Rust is a general-purpose programming language …` returns the
+      definition, not a passage. Test `definition_compound`.
+- [x] **Capitalization-aware verb selector:** a noun between two capitalized
+      name tokens (or a name and its possessive) is not the clause verb when a
+      finite verb follows. Measured: 88 -> **91** with 0 false positives and no
+      losses. The three new pairs are `Chuchu TV` 43rd/25M vs 42nd/26M (both
+      sides now resolve to `chuchu tv`) and two `The Night Before` review
+      bounds (28 reviews vs 30 and vs 26), all audited true. The HTML5 book
+      still has 0 contradictions; its claim count rose 1906 -> 1921 because
+      more subjects parse.
 - [x] **Possessive attribute and audience frame:** `X 's biggest attendance`
       skips the modifier (`attendance`); `The <attr> was N fans` takes the
       attribute, not the unit; a verb candidate after a copula and a number is
@@ -238,9 +251,9 @@ tests pass, and the contract prover proves it or refuses by name.
       gained none. Reverted under the keep rule (recall must rise).
 - The no-measurement class is heterogeneous: number words and `/100` scores,
   passive bodies, attendance, ordinals, release dates, schedules, `about`
-  hedges, and entity/lexical gaps. No single sound rule covers it; the 35
+  hedges, and entity/lexical gaps. No single sound rule covers it; the 33
   entity mismatches are typos and aliases, and string similarity is forbidden.
-  The plateau at 0.44 is recorded, not papered over.
+  The plateau at 0.455 is recorded, not papered over.
 
 ## Standing gates
 

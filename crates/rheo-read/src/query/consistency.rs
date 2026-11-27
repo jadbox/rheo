@@ -765,7 +765,7 @@ fn clause_subject(
     let auxiliary = words
         .iter()
         .position(|word| matches!(word.as_str(), "has" | "have" | "had"));
-    let main = main_verb(words, verbs, wordnet).map(|(index, _)| index);
+    let main = main_verb(sentence, words, verbs, wordnet).map(|(index, _)| index);
     let index = match (auxiliary, main) {
         (Some(auxiliary), Some(main)) => auxiliary.min(main),
         (Some(auxiliary), None) => auxiliary,
@@ -1621,7 +1621,7 @@ fn read_sentence(
 
     // The main verb. A relation whose verb has no declared state is still an
     // attested claim, just not one the algebra can contradict.
-    let Some((index, verb)) = main_verb(&tokens, verbs, wordnet) else {
+    let Some((index, verb)) = main_verb(sentence, &tokens, verbs, wordnet) else {
         return;
     };
     if std::env::var("RHEO_DEBUG_CONSISTENCY").is_ok() {
@@ -1814,11 +1814,13 @@ fn read_sentence(
 /// the first keeps nouns that are also verb lemmas (`coal`, `mine`) out of the
 /// claim set.
 fn main_verb<'a>(
+    sentence: &str,
     tokens: &'a [String],
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
 ) -> Option<(usize, &'a String)> {
     let passive = tokens.iter().any(|token| token == "by");
+    let raw = crate::reader::split_words(sentence);
     for (index, token) in tokens.iter().enumerate() {
         let lemma = wordnet.inflected_lemma(token);
         let known =
@@ -1866,7 +1868,21 @@ fn main_verb<'a>(
             }) && tokens[index + 2..]
                 .iter()
                 .any(|later| verbs.contains(later));
-            if finite || preposition {
+            // A noun inside a proper name (`YouTube channel Chuchu TV`,
+            // `Sports City 's`) is not the clause verb when a finite verb
+            // follows: the name's interior is not the predicate.
+            let in_name = raw
+                .get(index + 1)
+                .is_some_and(|word| word.chars().next().is_some_and(char::is_uppercase))
+                && raw.get(index + 2).is_some_and(|word| {
+                    word.chars().next().is_some_and(char::is_uppercase)
+                        || word == "s"
+                        || word == "'s"
+                });
+            let later_finite = tokens[index + 1..]
+                .iter()
+                .any(|later| is_copula(later) || (verbs.contains(later) && !auxiliary(later)));
+            if finite || preposition || (in_name && later_finite) {
                 continue;
             }
         }
@@ -2798,11 +2814,12 @@ fn adjunct_preposition(token: &str) -> bool {
 }
 
 fn subject_span(
+    sentence: &str,
     tokens: &[String],
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
 ) -> Option<(usize, usize)> {
-    let index = main_verb(tokens, verbs, wordnet)
+    let index = main_verb(sentence, tokens, verbs, wordnet)
         .map(|(index, _)| index)
         .or_else(|| {
             tokens
@@ -2856,7 +2873,7 @@ fn structural_span(
     verbs: &BTreeSet<String>,
     wordnet: &WordNet,
 ) -> Option<(usize, usize)> {
-    let index = main_verb(tokens, verbs, wordnet)
+    let index = main_verb(sentence, tokens, verbs, wordnet)
         .map(|(index, _)| index)
         .or_else(|| {
             tokens
@@ -2903,7 +2920,7 @@ fn document_topic(
         for sentence in crate::reader::sentences(&page.text) {
             let tokens = crate::reader::tokenize(&sentence);
             let raw = crate::reader::split_words(&sentence);
-            let Some((start, mut end)) = subject_span(&tokens, verbs, wordnet) else {
+            let Some((start, mut end)) = subject_span(&sentence, &tokens, verbs, wordnet) else {
                 continue;
             };
             if end > raw.len() {
@@ -3263,7 +3280,13 @@ mod tests {
         let verbs = verb_set(&wordnet);
         let tokens =
             crate::reader::tokenize("By 23 March 2014 , the album sold 1.5 million copies .");
-        let verb = main_verb(&tokens, &verbs, &wordnet).map(|(_, verb)| verb.clone());
+        let verb = main_verb(
+            "By 23 March 2014 , the album sold 1.5 million copies .",
+            &tokens,
+            &verbs,
+            &wordnet,
+        )
+        .map(|(_, verb)| verb.clone());
         assert_eq!(verb.as_deref(), Some("sold"));
     }
 

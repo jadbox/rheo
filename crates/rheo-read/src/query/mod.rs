@@ -2355,6 +2355,15 @@ fn definition_search_terms(term: &str) -> Vec<String> {
             push(head);
         }
     }
+    // `Rust language`: prose defines `Rust is a … language` without the full
+    // phrase. Search the name; the category word becomes a requirement.
+    if let [name, category] = term.split_whitespace().collect::<Vec<_>>()[..]
+        && name.len() > 1
+        && category.len() > 3
+        && !stopword(category)
+    {
+        push(name);
+    }
     out
 }
 
@@ -2363,6 +2372,14 @@ fn definition_search_terms(term: &str) -> Vec<String> {
 fn definition_requirements(term: &str) -> Vec<String> {
     let lower = fold_separators(&fold_apostrophes(term));
     let mut out = Vec::new();
+    // A two-word compound (`Rust language`) must be defined under its
+    // category: the sentence has to name the category, not just the name.
+    if let [_, category] = lower.split_whitespace().collect::<Vec<_>>()[..]
+        && category.len() > 3
+        && !stopword(category)
+    {
+        out.push(category.to_string());
+    }
     if let Some((possessor, _)) = lower.split_once("'s ")
         && let Some(head) = possessor.split_whitespace().last()
         && head.len() > 2
@@ -2842,9 +2859,23 @@ fn predicate_after(sentence: &str, term: &str) -> String {
     let Some(position) = lower.find(&term.to_lowercase()) else {
         return sentence.to_string();
     };
-    let after = sentence[position + term.len()..].trim_start_matches(|ch: char| {
+    let mut after = sentence[position + term.len()..].trim_start_matches(|ch: char| {
         ch.is_whitespace() || matches!(ch, ':' | '—' | '–' | '-' | ',')
     });
+    // The object is the predicate, not the copula: `Rust is a language` ->
+    // `language`.
+    for copula in ["is ", "are ", "was ", "were "] {
+        if let Some(rest) = after.strip_prefix(copula) {
+            after = rest.trim_start();
+            break;
+        }
+    }
+    for article in ["a ", "an ", "the "] {
+        if let Some(rest) = after.strip_prefix(article) {
+            after = rest;
+            break;
+        }
+    }
     if after.is_empty() {
         sentence.to_string()
     } else {

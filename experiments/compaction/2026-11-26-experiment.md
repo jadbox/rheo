@@ -2555,3 +2555,25 @@ Both attendance pairs are found. One previously found pair was lost: the
 to the wrong entity `youtube`; the evidence now resolves to `chuchu tv`. The
 claim's subject is still `youtube` because `channel` is a noun that is also a
 verb lemma inside the name. Net +1. Gold exact, dev2 exact, book 0 conflicts.
+
+### Capitalization-aware verb selector: 88 -> 91
+
+`main_verb` now receives the sentence, so it can see the raw word forms. A noun
+between two capitalized name tokens (or a name and its possessive
+`s`) is the name's interior, not the clause verb, when a finite verb follows:
+
+- `YouTube channel Chuchu TV is placed` -> `channel` is skipped; `placed` is
+  the verb, and the subject is the whole name, so both sides resolve to
+  `chuchu tv`.
+- `Sports City 's biggest attendance was` -> `sports` is skipped; the copula
+  is the clause boundary.
+
+| measure | before | after |
+| --- | --- | --- |
+| found | 88 | **91** |
+| false positives | 0 | **0** |
+| book claims | 1906 | 1921 (0 contradictions) |
+
+The three new pairs: `Chuchu TV` 43rd/25M vs 42nd/26M (previously lost) and
+two `The Night Before` review bounds (28 vs 30 and vs 26). All audited true; no
+pair was lost. Gold exact, dev2 exact, book 0 conflicts. Recall is **0.455**.

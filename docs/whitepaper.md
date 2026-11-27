@@ -755,7 +755,9 @@ attendance was N fans`) takes its property from the attribute before the
 copula; a possessive attribute skips its modifier (`X 's biggest attendance` →
 `attendance`). A verb candidate after a copula and a number is a noun in the
 predicate, so the copula ends the subject; a description is normalized before
-it binds to the topic.
+it binds to the topic. A noun inside a proper name (`YouTube channel Chuchu
+TV`) is not the clause verb when a finite verb follows: the name's interior is
+not the predicate.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor
@@ -1294,8 +1296,11 @@ unindexed member makes the fold `Unknown`. A term question (`what is`, `what
 are`, `tell me about`) leads with its subject and first cited passage; only a
 yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
 `properties of`) needs a definition; passages and mentions are evidence and
-make the outcome `unknown`, never a definition. A term answer is a **quote, not
-a dump**: when a definition question has no attested definition, the answer says
+make the outcome `unknown`, never a definition. A compound `Name category`
+question (`Rust language`) searches the name and requires the category word in
+the defining sentence; prose defines `Rust is a … language`, not the full
+phrase, and the object is the predicate without the copula. A term answer is a
+**quote, not a dump**: when a definition question has no attested definition, the answer says
 `passages, not a definition`, quotes at most two compact passages, and names the
 rest as a count. The reader and scope expose one
 outcome (`answered`, `unknown`, `refused`) with a stable reason code; the CLI
