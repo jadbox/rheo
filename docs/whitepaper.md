@@ -708,6 +708,15 @@ the previously audited `as of` pair is now refused because its dates do not
 overlap. The conflict names the bound entity, so the binding is visible in the
 proof.
 
+The 144 REFUTES it does not find are now classified from the measurement view:
+**26 non-numeric** (an alias or world fact, `Sky Sports Mexico` vs `Sky
+Mexico`), **73 numeric with no unique topic** (the fronted `According to … ,`
+clause leaves two names, so nothing binds), **43 numeric with a topic but no
+shared entity and property** (`ranked 13`, `14,000 employees`), and **2 with a
+shared key that is correctly refused because the dates do not overlap**. Of the
+144, 24 have more than one sentence on one side. The largest gap is entity
+coverage, not arithmetic.
+
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general
 reasoner. It pairs claims whose subject, predicate, and object survive as the

@@ -211,6 +211,60 @@ pub fn check(
     Ok(reply.at(scope.clone()))
 }
 
+/// Where the measurement frame stands on a text: the topic it found, how many
+/// sentences it read, and the (entity, property) keys it produced. A
+/// measurement aid, not part of the answer path.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct MeasurementView {
+    pub topic: Option<String>,
+    pub sentences: usize,
+    pub keys: Vec<MeasurementKey>,
+}
+
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct MeasurementKey {
+    pub entity: String,
+    pub property: String,
+    pub sentence: String,
+}
+
+#[doc(hidden)]
+pub fn measurement_view(document: &str, wordnet: &WordNet) -> MeasurementView {
+    let scope = Scope {
+        start: 1,
+        end: usize::MAX,
+        label: "document".to_string(),
+    };
+    let verbs = verb_set(wordnet);
+    let topic = document_topic(document, &scope, &verbs, wordnet);
+    let mut sentences = 0;
+    let mut keys = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            sentences += 1;
+            let description = descriptive_subject(&sentence, &verbs, wordnet);
+            let binding = Binding {
+                description: description.as_deref(),
+                topic: topic.as_deref(),
+            };
+            for measurement in read_bound_measurements(&sentence, &verbs, wordnet, binding) {
+                keys.push(MeasurementKey {
+                    entity: measurement.entity,
+                    property: measurement.property,
+                    sentence: measurement.sentence,
+                });
+            }
+        }
+    }
+    MeasurementView {
+        topic,
+        sentences,
+        keys,
+    }
+}
+
 fn numeric_conflicts(
     document: &str,
     scope: &Scope,

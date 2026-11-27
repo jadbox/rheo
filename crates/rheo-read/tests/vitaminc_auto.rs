@@ -5,6 +5,7 @@
 //! Run explicitly:
 //! `RHEO_VITAMINC=... cargo test -p rheo-read --test vitaminc_auto -- --ignored --nocapture`
 
+use rheo_read::query::consistency::measurement_view;
 use rheo_read::{graph, index, query, wordnet::WordNet};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -65,6 +66,9 @@ fn vitaminc_claims_are_measured() {
         .map(|line| serde_json::from_str(line).expect("row"))
         .collect();
     let (mut refutes, mut found, mut supports, mut false_positives, mut refused) = (0, 0, 0, 0, 0);
+    let mut classes: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut examples: std::collections::BTreeMap<&str, Vec<&str>> =
+        std::collections::BTreeMap::new();
     for row in &rows {
         let label = row["label"].as_str().expect("label");
         let claim = row["claim"].as_str().expect("claim");
@@ -91,8 +95,44 @@ fn vitaminc_claims_are_measured() {
                     "FOUND claim={claim:?} evidence={evidence:?} reply={}",
                     reply.lines().next().unwrap_or("")
                 );
-            } else if observed == Observed::Unknown {
-                refused += 1;
+            } else {
+                if observed == Observed::Unknown {
+                    refused += 1;
+                }
+                let claim_view = measurement_view(claim, &wordnet);
+                let evidence_view = measurement_view(evidence, &wordnet);
+                let document_view = measurement_view(&document, &wordnet);
+                let mut claim_keys = std::collections::BTreeSet::new();
+                let mut evidence_keys = std::collections::BTreeSet::new();
+                for key in &document_view.keys {
+                    let pair = (key.entity.as_str(), key.property.as_str());
+                    if claim.contains(&key.sentence) {
+                        claim_keys.insert(pair);
+                    }
+                    if evidence.contains(&key.sentence) {
+                        evidence_keys.insert(pair);
+                    }
+                }
+                let shared = !claim_keys.is_disjoint(&evidence_keys);
+                let numeric = claim.chars().any(|ch| ch.is_ascii_digit())
+                    && evidence.chars().any(|ch| ch.is_ascii_digit());
+                let class = if !numeric {
+                    "non-numeric"
+                } else if document_view.topic.is_none() && !shared {
+                    "numeric-no-topic"
+                } else if !shared {
+                    "numeric-no-shared-key"
+                } else {
+                    "numeric-shared-key"
+                };
+                *classes.entry(class).or_default() += 1;
+                let bucket = examples.entry(class).or_default();
+                if bucket.len() < 2 {
+                    bucket.push(claim);
+                }
+                if claim_view.sentences > 1 || evidence_view.sentences > 1 {
+                    *classes.entry("multi-sentence-flag").or_default() += 1;
+                }
             }
         } else if label == "SUPPORTS" {
             supports += 1;
@@ -116,4 +156,12 @@ fn vitaminc_claims_are_measured() {
     println!(
         "vitaminc: refutes={refutes} found={found} supports={supports} false_positives={false_positives} refused={refused} precision={precision:.4} recall={recall:.4} refusal_rate={refusal:.4}"
     );
+    for (class, count) in &classes {
+        println!("miss-class: {class} count={count}");
+        if let Some(items) = examples.get(class) {
+            for example in items {
+                println!("  example: {example:?}");
+            }
+        }
+    }
 }

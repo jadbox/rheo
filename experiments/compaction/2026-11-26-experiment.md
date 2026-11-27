@@ -1861,3 +1861,26 @@ Final: **56/200 (0.28) REFUTES, 0/200 false positives, 0 refusals**; book 0
 conflicts; gold and scope exact. All 56 audited exact. The falsifier for the
 date law is explicit: a same-date pair must still conflict (`date-same` does,
 `date-apart` does not), and the unit tests pin both.
+
+### VitaminC miss classification
+
+The 56 found leave 144 REFUTES unnoticed. Each miss is classified from the
+measurement view: the document topic, the (entity, property) keys per side,
+and the sentence count per side.
+
+| class | count | example |
+| --- | --- | --- |
+| non-numeric | 26 | `Sky Sports Mexico has the rights` vs `Sky Mexico has the rights` |
+| numeric, no unique topic | 73 | `Westlife made under 23.5 million sales` (fronted `According to … ,` leaves two names) |
+| numeric, topic, no shared key | 43 | `Thrift Shop … 670 million views` / `ranked 13` |
+| numeric, shared key, refused | 2 | `The Heist … as of March 2014` vs `as of June 2015` |
+| multi-sentence (flag, overlaps) | 24 | `Blended …` consensus quote |
+
+The four classes sum to 144; the multi-sentence flag overlaps them. Diagnosis:
+99 of 144 are entity/topic coverage (26 + 73), 43 are frame/property coverage,
+and 2 are correct refusals. The largest single cause is the fronted-adjunct
+parse: `According to the British Phonographic Industry ( BPI ) , Westlife has`
+takes the last determiner and keeps `british phonographic industry bpi
+westlife` as the subject, so two names appear and no topic binds. The next
+capability is a comma-terminated fronted adjunct, measured on the same four
+sets; frame coverage (`ranked`, `employees`) comes after.
