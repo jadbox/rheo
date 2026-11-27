@@ -536,6 +536,19 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       quantifier (it had stripped `some`). The 40-pair gold stays exact; the
       retired holdout goes from recall 0.25 to **0.667** (8/12), precision 1.0,
       false positives 0.
+- [x] **Verb selector (participial and apostrophe subjects):** noun forms
+      followed by a finite verb (auxiliary or inflected) or by a preposition
+      with a later verb are subject material; a gerund/participle plus a
+      content head and a verb is a compound modifier; `in 1995` is an adjunct,
+      not an object. Noun lemmas are parsed from WordNet (ask cache v3, full
+      cache v2). Dev 21/21; the retired 20-case holdout reaches **recall
+      0.833** (10/12), the first verbatim holdout **0.857** (6/7), precision
+      1.0 and 0 false positives on both. The Mary/Betty CLI timeline and
+      contrast tests stay green.
+- [x] **Fresh independent holdout (verbatim, 6 cases):** 4/4 positives and
+      both scoped near-misses ("by itself", "normal amounts") correct →
+      **precision 1.0, recall 1.0, 0 false positives**. Small and partly
+      passing by subject mismatch; a generalization check, not a corpus.
 - [x] **Independent holdout (verbatim corrections):** 8 cases whose correction
       side is copied from Wikipedia's common-misconceptions list, not written
       here: **precision 1.0, recall 0.571 (4/7), 0 false positives**. Found:

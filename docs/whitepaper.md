@@ -572,7 +572,15 @@ projection belongs to the object, the claim is a relational fact keyed by
 `verb + object head`: `X causes Y` and `X does not cause Y` contradict. The
 same scope and quality laws apply. A quantified subject keeps its quantifier
 (the verb path had stripped `some`); an active transitive with a `by` is left
-alone.
+alone, and a prepositional adjunct (`married in 1995`) is not an object.
+
+The verb selector is syntactic. A noun form followed by a **finite** verb
+(auxiliary or inflected, detected with the lexicon's lemma) or by a preposition
+with a later verb belongs to the subject (`cracking one's knuckles causes`,
+`eating amounts of soy does not cause`). A gerund or participle followed by a
+content head and then a verb is a compound modifier (`swallowed chewing gum
+takes`). Noun lemmas come from WordNet's noun index and exceptions, cached with
+the verb sets; the cache format is versioned.
 
 **Scope and quality are laws, not word filters.** A claim is compared only
 with the same proposition: a quantified subject (`some`, `most`, …), a
@@ -595,10 +603,13 @@ refusal 1.0; it is small and author-written, so it shows the laws generalize to
 new direct positives, superlative classes, doses, quantifiers, and subjective
 claims — not that the engine handles arbitrary prose. A **third** holdout uses
 verbatim correction sentences from Wikipedia's common-misconceptions list (not
-author-written): precision 1.0, recall 0.571 (4/7), zero false positives. The
-misses are a verb selected from a participial subject (`swallowed chewing
-gum`), an apostrophe subject, and a paraphrase; they are the next dev work,
-not tuned on this set.
+author-written): after the verb selector, precision 1.0, recall 0.857 (6/7);
+the remaining miss is a paraphrase. A **fourth, fresh** holdout (six cases,
+unused corrections, run once after the selector froze): 4/4 verbatim positives
+and both scoped near-misses correct, precision and recall 1.0. The first
+verbatim set is retired; the fourth is small and its near-misses passed partly
+by subject mismatch, so this is generalization evidence, not a large-sample
+result.
 
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.

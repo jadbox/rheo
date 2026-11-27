@@ -100,7 +100,12 @@ fn temporal_conflicts_and_contrasts_are_labelled() {
     let conflict = ask(&mary, "is this document logical?");
     let stdout = String::from_utf8_lossy(&conflict.stdout);
     assert_eq!(conflict.status.code(), Some(0), "{stdout}");
-    assert!(stdout.contains("no: 1 inconsistency"), "{stdout}");
+    assert!(
+        stdout.contains("no: 1 inconsistency"),
+        "{stdout}\nDOC={mary:?} LEN={} STDERR={}",
+        std::fs::read_to_string(&mary).map(|t| t.len()).unwrap_or(0),
+        String::from_utf8_lossy(&conflict.stderr)
+    );
     assert!(
         stdout.contains("inferred: declared state profile"),
         "{stdout}"

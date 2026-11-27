@@ -20,6 +20,9 @@ pub struct WordNet {
     exceptions: BTreeMap<String, String>,
     verb_lemmas: BTreeSet<String>,
     verb_forms: BTreeSet<String>,
+    /// Noun lemmas; used to tell a subject noun from a finite verb form
+    /// (`knuckles causes`, `prevents fractures`).
+    noun_lemmas: BTreeSet<String>,
     /// `lemma -> antonym lemmas`, symmetric, from adjective `!` pointers.
     antonyms: BTreeMap<String, BTreeSet<String>>,
     pub noun_synsets: usize,
@@ -182,6 +185,7 @@ impl WordNet {
         let mut synsets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut verb_lemmas = BTreeSet::new();
         let mut verb_forms = BTreeSet::new();
+        let mut noun_lemmas = BTreeSet::new();
         let mut noun_synsets = 0;
         let mut verb_synsets = 0;
         for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
@@ -234,6 +238,9 @@ impl WordNet {
                         verb_lemmas.insert(word.clone());
                         verb_forms.insert(word.clone());
                     }
+                    if file == "data.noun" {
+                        noun_lemmas.insert(word.clone());
+                    }
                 }
             }
         }
@@ -251,6 +258,9 @@ impl WordNet {
                     let inflected = inflected.to_lowercase();
                     let lemma = lemma.to_lowercase();
                     exceptions.insert(inflected.clone(), lemma.clone());
+                    if file == "noun.exc" {
+                        noun_lemmas.insert(lemma.clone());
+                    }
                     if file == "verb.exc" {
                         verb_lemmas.insert(lemma.clone());
                         verb_forms.insert(inflected);
@@ -269,6 +279,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            noun_lemmas,
             antonyms,
             noun_synsets,
             verb_synsets,
@@ -331,6 +342,7 @@ impl WordNet {
         let mut lemmas: BTreeSet<String> = BTreeSet::new();
         let mut verb_lemmas = BTreeSet::new();
         let mut verb_forms = BTreeSet::new();
+        let mut noun_lemmas = BTreeSet::new();
         let mut noun_synsets = 0;
         let mut verb_synsets = 0;
         for file in ["data.noun", "data.verb", "data.adj", "data.adv"] {
@@ -365,6 +377,9 @@ impl WordNet {
                         continue;
                     }
                     lemmas.insert(word.clone());
+                    if file == "data.noun" {
+                        noun_lemmas.insert(word.clone());
+                    }
                     if file == "data.verb" {
                         verb_lemmas.insert(word.clone());
                         verb_forms.insert(word);
@@ -386,6 +401,9 @@ impl WordNet {
                     let inflected = inflected.to_lowercase();
                     let lemma = lemma.to_lowercase();
                     exceptions.insert(inflected.clone(), lemma.clone());
+                    if file == "noun.exc" {
+                        noun_lemmas.insert(lemma.clone());
+                    }
                     if file == "verb.exc" {
                         verb_lemmas.insert(lemma.clone());
                         verb_forms.insert(inflected);
@@ -404,6 +422,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            noun_lemmas,
             antonyms,
             noun_synsets,
             verb_synsets,
@@ -484,6 +503,25 @@ impl WordNet {
         &self.verb_lemmas
     }
 
+    /// Whether the word is a noun lemma or a plural/irregular form of one.
+    pub fn is_noun(&self, word: &str) -> bool {
+        let word = word.to_ascii_lowercase();
+        if self.noun_lemmas.contains(&word) {
+            return true;
+        }
+        if let Some(lemma) = self.exceptions.get(&word) {
+            return self.noun_lemmas.contains(lemma);
+        }
+        for suffix in ["es", "s"] {
+            if let Some(stem) = word.strip_suffix(suffix)
+                && self.noun_lemmas.contains(stem)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn verb_forms(&self) -> &BTreeSet<String> {
         &self.verb_forms
     }
@@ -494,7 +532,7 @@ impl WordNet {
 
     fn write_ask(&self) -> String {
         let mut out = format!(
-            "wn-ask 2\n{}\t{}\t{}\nL\n",
+            "wn-ask 3\n{}\t{}\t{}\nL\n",
             self.noun_synsets, self.verb_synsets, self.lemma_count
         );
         for lemma in &self.lemmas {
@@ -510,6 +548,11 @@ impl WordNet {
         }
         out.push_str("V\n");
         for lemma in &self.verb_lemmas {
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("N\n");
+        for lemma in &self.noun_lemmas {
             out.push_str(lemma);
             out.push('\n');
         }
@@ -534,7 +577,7 @@ impl WordNet {
     /// Versioned separately so an old `wn-ask` file is never misread.
     fn write_full(&self) -> String {
         let mut out = format!(
-            "wn-full 1\n{}\t{}\t{}\nL\n",
+            "wn-full 2\n{}\t{}\t{}\nL\n",
             self.noun_synsets, self.verb_synsets, self.lemma_count
         );
         for lemma in &self.lemmas {
@@ -550,6 +593,11 @@ impl WordNet {
         }
         out.push_str("V\n");
         for lemma in &self.verb_lemmas {
+            out.push_str(lemma);
+            out.push('\n');
+        }
+        out.push_str("N\n");
+        for lemma in &self.noun_lemmas {
             out.push_str(lemma);
             out.push('\n');
         }
@@ -602,7 +650,7 @@ impl WordNet {
         }
         let input = fs::read_to_string(path).ok()?;
         let mut lines = input.lines();
-        if lines.next()? != "wn-ask 2" {
+        if lines.next()? != "wn-ask 3" {
             return None;
         }
         let counts: Vec<&str> = lines.next()?.split('\t').collect();
@@ -632,10 +680,17 @@ impl WordNet {
         }
         let mut verb_lemmas = BTreeSet::new();
         for line in lines.by_ref() {
-            if line == "F" {
+            if line == "N" {
                 break;
             }
             verb_lemmas.insert(line.to_string());
+        }
+        let mut noun_lemmas = BTreeSet::new();
+        for line in lines.by_ref() {
+            if line == "F" {
+                break;
+            }
+            noun_lemmas.insert(line.to_string());
         }
         let mut verb_forms = BTreeSet::new();
         for line in lines.by_ref() {
@@ -663,6 +718,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            noun_lemmas,
             antonyms,
             noun_synsets,
             verb_synsets,
@@ -677,7 +733,7 @@ impl WordNet {
         }
         let input = fs::read_to_string(path).ok()?;
         let mut lines = input.lines();
-        if lines.next()? != "wn-full 1" {
+        if lines.next()? != "wn-full 2" {
             return None;
         }
         let counts: Vec<&str> = lines.next()?.split('\t').collect();
@@ -707,10 +763,17 @@ impl WordNet {
         }
         let mut verb_lemmas = BTreeSet::new();
         for line in lines.by_ref() {
-            if line == "F" {
+            if line == "N" {
                 break;
             }
             verb_lemmas.insert(line.to_string());
+        }
+        let mut noun_lemmas = BTreeSet::new();
+        for line in lines.by_ref() {
+            if line == "F" {
+                break;
+            }
+            noun_lemmas.insert(line.to_string());
         }
         let mut verb_forms = BTreeSet::new();
         for line in lines.by_ref() {
@@ -760,6 +823,7 @@ impl WordNet {
             exceptions,
             verb_lemmas,
             verb_forms,
+            noun_lemmas,
             antonyms,
             noun_synsets,
             verb_synsets,

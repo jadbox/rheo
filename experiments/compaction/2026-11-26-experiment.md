@@ -1513,3 +1513,24 @@ Found: sugar, shaving, mice, rabbits. Missed: knuckles (the verb selector
 picks `cracking` from the subject), chewing gum (`swallowed` is read as the
 verb), goldfish (a paraphrase with a different subject). The set is frozen; the
 miss classes are the next dev work and were not patched here.
+
+The verb selector was made syntactic with WordNet noun lemmas. A noun form
+followed by a finite verb (auxiliary or inflected via the lemma) or by a
+preposition with a later verb is subject material (`cracking one's knuckles
+causes`, `eating amounts of soy does not cause`). A gerund or participle plus a
+content head and a verb is a compound modifier (`swallowed chewing gum takes`).
+A prepositional adjunct is not an object: `married in 1995` stays intransitive,
+restoring the state fact. Noun lemmas are parsed from the noun index and
+exceptions, and the ask/full cache formats were versioned (wn-ask 3, wn-full 2).
+
+Results after the fix: dev2 21/21; the 40-pair gold 1.0; the retired holdout
+recall 0.25 -> 0.833 (10/12), precision 1.0; the first verbatim holdout 0.857
+(6/7, only the goldfish paraphrase misses); the fresh verbatim holdout 6/6
+(4 positives, 2 scoped near-misses), precision and recall 1.0. The fresh set's
+near-misses passed partly because the subject strings differ (`eating normal
+amounts` vs `eating soy`) and one verb was mis-selected, so the result is
+generalization evidence, not proof of the scope law on unbounded prose.
+
+Two pre-existing tests caught regressions the holdouts did not: the Betty
+narrative contrast (`marries` was read as a noun) and the Mary second-marriage
+state (`married in 1995` was read as transitive). Both are green again.

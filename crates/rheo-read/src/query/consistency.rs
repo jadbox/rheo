@@ -423,9 +423,12 @@ fn read_sentence(
 
     // The main verb. A relation whose verb has no declared state is still an
     // attested claim, just not one the algebra can contradict.
-    let Some((index, verb)) = main_verb(&tokens, verbs) else {
+    let Some((index, verb)) = main_verb(&tokens, verbs, wordnet) else {
         return;
     };
+    if std::env::var("RHEO_DEBUG_CONSISTENCY").is_ok() {
+        eprintln!("SENT {sentence:?}\nTOKENS {tokens:?}\nVERB index={index} {verb:?}");
+    }
     let subject = normalize(&subject_phrase(&tokens[..index]));
     if subject.is_empty() || is_unresolved_pronoun(&subject) {
         return;
@@ -447,7 +450,16 @@ fn read_sentence(
     // A subject-verb-object claim: `X causes Y` and `X does not cause Y`
     // contradict when the verb has no state projection and the object head is
     // the same. The relational fact is keyed by `verb object`.
+    // A prepositional adjunct (`married in 1995`, `worked at the mine`) is not
+    // an object: the verb is intransitive there.
+    let adjunct = tokens.get(index + 1).is_some_and(|next| {
+        matches!(
+            next.as_str(),
+            "in" | "at" | "on" | "by" | "from" | "with" | "for" | "of"
+        )
+    });
     let transitive_object = !object.is_empty()
+        && !adjunct
         && !tokens.iter().any(|token| token == "by")
         && projection
             .as_ref()
@@ -541,10 +553,17 @@ fn read_sentence(
 /// auxiliary (modals and `do`-support), and not a copular participle. Taking
 /// the first keeps nouns that are also verb lemmas (`coal`, `mine`) out of the
 /// claim set.
-fn main_verb<'a>(tokens: &'a [String], verbs: &BTreeSet<String>) -> Option<(usize, &'a String)> {
+fn main_verb<'a>(
+    tokens: &'a [String],
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<(usize, &'a String)> {
     let passive = tokens.iter().any(|token| token == "by");
     for (index, token) in tokens.iter().enumerate() {
-        if !verbs.contains(token) || auxiliary(token) {
+        let lemma = wordnet.inflected_lemma(token);
+        let known =
+            verbs.contains(token) || (lemma != *token && wordnet.verb_lemmas().contains(&lemma));
+        if !known || auxiliary(token) {
             continue;
         }
         // The subject precedes the verb; a verb-form token with no subject is a
@@ -555,6 +574,43 @@ fn main_verb<'a>(tokens: &'a [String], verbs: &BTreeSet<String>) -> Option<(usiz
         // A participle after a copula is a state (`was married`), read by the
         // copula path, unless a `by` makes it a passive (`was killed by`).
         if is_copula(&tokens[index - 1]) && !passive {
+            continue;
+        }
+        // `cracking one's knuckles causes …`: `knuckles` is a noun in the
+        // subject followed by the finite verb. `prevents fractures` keeps
+        // `prevents` because it is not a noun.
+        if wordnet.is_noun(token) {
+            let next = tokens.get(index + 1);
+            let finite = next.is_some_and(|next| {
+                verbs.contains(next)
+                    && (auxiliary(next)
+                        || wordnet.inflected_lemma(next) != *next
+                        || (next.ends_with('s') && !next.ends_with("ss")))
+            });
+            let preposition = next.is_some_and(|next| {
+                matches!(
+                    next.as_str(),
+                    "of" | "from" | "in" | "for" | "with" | "on" | "at" | "to" | "by" | "as"
+                )
+            }) && tokens[index + 2..]
+                .iter()
+                .any(|later| verbs.contains(later));
+            if finite || preposition {
+                continue;
+            }
+        }
+        // `swallowed chewing gum takes …`: a gerund/participle followed by a
+        // content head and then a verb modifies the subject; the verb is the
+        // later one.
+        let participle = token.ends_with("ing") || token.ends_with("ed");
+        if participle
+            && let Some(head) = tokens.get(index + 1)
+            && !crate::reader::stopword(head)
+            && !crate::closure::is_determiner(head)
+            && tokens
+                .get(index + 2)
+                .is_some_and(|next| verbs.contains(next))
+        {
             continue;
         }
         return Some((index, token));
