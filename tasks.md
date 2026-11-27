@@ -217,6 +217,13 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Copula boundary by attestation (kept, semantic):** the old split took
+      "the last word is the predicate", so `is the implicate order general and
+      necessary?` read the subject as `the implicate order general and`. The
+      boundary is now resolved by the document: try every split, longest
+      subject first, admit only a subject placed before a copula, and require
+      the predicate's content words to be a prefix of the post-copula clause.
+      Held-out book: **10/10 exact, 0 wrong** (compound-predicate row added).
 - [x] **Copula polarity (kept, semantic):** `is X Y?` now answers **yes** or
       **no** when the predicate's content words occupy the copula's own slot
       (`X is [not] [a|an|the] Y`), with the negation marker read from the

@@ -28,7 +28,7 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, Option<&str>, Option<&str>); 9] = [
+const ROWS: [(&str, Option<&str>, Option<&str>); 10] = [
     // The held-out comparison: the book's own distinction.
     (
         "how is the implicate order different from the explicate order?",
@@ -71,6 +71,12 @@ const ROWS: [(&str, Option<&str>, Option<&str>); 9] = [
     // The predicate in the copula's slot answers yes.
     (
         "is the implicate order general?",
+        Some("implicate order is general and neces"),
+        Some("yes: the document asserts"),
+    ),
+    // A compound predicate is one slot; the split is resolved by the book.
+    (
+        "is the implicate order general and necessary?",
         Some("implicate order is general and neces"),
         Some("yes: the document asserts"),
     ),

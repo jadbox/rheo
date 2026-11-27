@@ -1555,70 +1555,90 @@ fn term_comparison(question: &str, lower: &str, document: Option<&str>) -> Resul
     Ok(reply)
 }
 
-/// `is X Y?` / `are X Y?`: a copula question, not an event kind.
-fn copula_terms(lower: &str) -> Option<(String, String)> {
+/// `is X Y?` / `are X Y?`: the words after the copula, with the
+/// subject/predicate boundary undecided. The document resolves it.
+fn copula_terms(lower: &str) -> Option<Vec<String>> {
     let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
     let rest = question
         .strip_prefix("is ")
         .or_else(|| question.strip_prefix("are "))?;
-    let words: Vec<&str> = rest.split_whitespace().collect();
+    let words: Vec<String> = rest.split_whitespace().map(str::to_string).collect();
     if words.len() < 2 {
         return None;
     }
     // An expletive/pronoun subject is a different question (`is it true that …`).
     if matches!(
-        words[0],
+        words[0].as_str(),
         "it" | "there" | "this" | "that" | "he" | "she" | "they"
     ) {
         return None;
     }
-    let predicate = words[words.len() - 1];
-    if !predicate.chars().all(|ch| ch.is_alphanumeric()) {
+    if !words[words.len() - 1]
+        .chars()
+        .all(|ch| ch.is_alphanumeric())
+    {
         return None;
     }
-    Some((words[..words.len() - 1].join(" "), predicate.to_string()))
+    Some(words)
 }
 
-/// A copula counter-question consults the contrast claims: the document may not
-/// assert `X is Y`, but it may place X and Y in opposing categories.
+/// A copula question consults the claims: the document may assert `X is Y`,
+/// deny it, or only contrast X and Y. The subject/predicate boundary is
+/// resolved by attestation, longest subject first, so a compound predicate
+/// (`general and necessary`) is one slot.
 fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
-    let (subject, predicate) = copula_terms(lower)?;
+    let words = copula_terms(lower)?;
     let document = document?;
-    let term = term_label(&subject);
-    let mut contrast: Option<(usize, String)> = None;
+    let splits: Vec<(String, String)> = (1..words.len())
+        .rev()
+        .map(|at| (words[..at].join(" "), words[at..].join(" ")))
+        .collect();
+    let mut contrast: Option<(usize, String, String, String)> = None;
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
-            if !(term_adjacent(&sentence, &subject) && copula_after(&sentence, &subject)) {
-                continue;
-            }
-            // The predicate in the copula's own slot answers the question; a
-            // mention elsewhere is only a contrast.
-            if let Some(negated) = copula_predicate(&sentence, &subject, &predicate) {
-                let mut reply = Reply::new(
-                    question,
-                    Verdict::Passages {
-                        term: term.clone(),
-                        rows: vec![Row {
-                            label: term.clone(),
-                            page: page.number,
-                            sentence: sentence.trim_start_matches(['>', ' ']).trim().to_string(),
-                            proof: None,
-                        }],
-                    },
-                );
-                reply.notes.push(if negated {
-                    format!("no: the document denies `{subject} is {predicate}`")
-                } else {
-                    format!("yes: the document asserts `{subject} is {predicate}`")
-                });
-                return Some(reply);
-            }
-            if contrast.is_none() && term_in(&sentence, &predicate) {
-                contrast = Some((page.number, sentence));
+            for (subject, predicate) in &splits {
+                if !(term_adjacent(&sentence, subject) && copula_after(&sentence, subject)) {
+                    continue;
+                }
+                // The predicate in the copula's own slot answers the question;
+                // a mention elsewhere is only a contrast.
+                if let Some(negated) = copula_predicate(&sentence, subject, predicate) {
+                    let term = term_label(subject);
+                    let mut reply = Reply::new(
+                        question,
+                        Verdict::Passages {
+                            term: term.clone(),
+                            rows: vec![Row {
+                                label: term,
+                                page: page.number,
+                                sentence: sentence
+                                    .trim_start_matches(['>', ' '])
+                                    .trim()
+                                    .to_string(),
+                                proof: None,
+                            }],
+                        },
+                    );
+                    reply.notes.push(if negated {
+                        format!("no: the document denies `{subject} is {predicate}`")
+                    } else {
+                        format!("yes: the document asserts `{subject} is {predicate}`")
+                    });
+                    return Some(reply);
+                }
+                if contrast.is_none() && term_in(&sentence, predicate) {
+                    contrast = Some((
+                        page.number,
+                        sentence.clone(),
+                        subject.clone(),
+                        predicate.clone(),
+                    ));
+                }
             }
         }
     }
-    if let Some((page, sentence)) = contrast {
+    if let Some((page, sentence, subject, predicate)) = contrast {
+        let term = term_label(&subject);
         let mut reply = Reply::new(
             question,
             Verdict::Passages {
@@ -1636,6 +1656,10 @@ fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Optio
         ));
         return Some(reply);
     }
+    let (subject, predicate) = splits
+        .first()
+        .cloned()
+        .unwrap_or_else(|| (String::new(), String::new()));
     Some(Reply::unknown(
         question,
         format!("no attested claim that `{subject} is {predicate}`"),
@@ -4409,6 +4433,22 @@ mod tests {
             "{rendered}"
         );
         assert!(rendered.contains("contrast"), "{rendered}");
+    }
+
+    #[test]
+    fn a_compound_predicate_answers_from_the_slot() {
+        // The boundary between subject and predicate is resolved by the
+        // document, not by "the last word is the predicate".
+        let document = "The implicate order is general and necessary.";
+        let reply = copula_contrast(
+            "is the implicate order general and necessary?",
+            "is the implicate order general and necessary?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("yes: the document asserts"), "{rendered}");
+        assert!(rendered.contains("general and necessary"), "{rendered}");
     }
 
     #[test]

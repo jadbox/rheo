@@ -1432,7 +1432,10 @@ matches by its **content words** (case, apostrophe, plural, and coordination
 are surface): `the implicate order` unifies with `implicate and explicate
 orders`. A **copula question** (`is X Y?`) is not an event kind. It requires a copula
 after the adjacent subject, so a page header or a section heading is not a
-claim. When the predicate's content words occupy the copula's own slot (`X is
+claim. The subject/predicate boundary is resolved by attestation: every boundary is
+tried, longest subject first, and only a subject the document actually places
+before a copula is admitted. A compound predicate (`general and necessary`) is
+one slot. When the predicate's content words occupy the copula's own slot (`X is
 [not] [a] Y`, one negation marker from the support lexicon, one article), the
 answer is **yes** or **no** from the claim's polarity. A predicate that appears
 only elsewhere (`X is not understood as Y`) is a **mention**, not a denial; the

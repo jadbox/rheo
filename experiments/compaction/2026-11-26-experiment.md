@@ -3933,3 +3933,18 @@ Held-out book: **9/9 exact, 0 wrong** (docs 15/15, Go comparison 4/4, Bohm
 gold pass). The trap is the book's own line: `the particle movement is not
 understood fully as self-determined` must not deny
 `the particle movement is self-determined`.
+
+### The copula boundary is resolved by attestation
+
+The copula law split the question as "all but the last word is the subject",
+so `is the implicate order general and necessary?` produced the subject
+`the implicate order general and` and missed the book's assertion.
+
+The split is now a fold over the document: try every subject/predicate
+boundary, longest subject first; admit a split only when the subject is adjacent
+to a copula in a sentence; require the predicate's content words to be a prefix
+of the post-copula clause (after one negation and one article). A compound
+predicate is one slot.
+
+Held-out book: **10/10 exact, 0 wrong** (the compound-predicate row answers
+yes from `… the implicate order is general and necessary …`).
