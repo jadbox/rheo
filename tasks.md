@@ -230,6 +230,14 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [ ] **Semantic round trip (boundary, measured):** the gate now samples `i64`,
+      `&str`/`String`, `bool`, and slices, and inlines calls to functions in the
+      same file. The funnel is unchanged (**exact=0, unchecked=84**): the
+      remaining bodies use methods outside the evaluator (`unwrap_or`, `?`,
+      `Path`), so the semantic oracle is now the limit. The next oracle is the
+      **compiler** (LSP / `cargo check` on the synthesized source), not more
+      samples; extending the evaluator method set is the alternative, and each
+      method must be exact.
 - [x] **Binding and tail with a declared signature (kept, seed):**
       `binds `x` to `E` and returns `F`` is a spec (expressions verbatim) and
       `synth_with` emits `let x = E; F` under the function's declared header;

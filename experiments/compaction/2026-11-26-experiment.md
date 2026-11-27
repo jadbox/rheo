@@ -4242,3 +4242,18 @@ wrong           0 -> 0
 
 The syntactic loop is open for bindings; the semantic loop still needs string
 and slice samples plus callee inlining.
+
+### Semantic round trip: the evaluator is the oracle limit
+
+The gate now samples `i64`, `&str`/`String`, `bool`, and slices, and inlines
+calls to functions in the same file (`evaluate_with`). The funnel is unchanged:
+
+```
+exact=0  refused_spec=172  refused_synth=210  unchecked=84  wrong=0
+```
+
+The remaining bodies use methods outside the evaluator (`unwrap_or`, `?`,
+`Path`), so the limit is the **semantic oracle**, not the parser. Options:
+extend the evaluator method set (each exact, slow) or check the synthesized
+source with the compiler through the LSP/CLI boundary. The engine does not run a
+process; a gate may.

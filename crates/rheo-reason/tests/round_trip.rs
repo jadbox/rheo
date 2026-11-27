@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rheo_reason::code_eval::{Value, evaluate};
+use rheo_reason::code_eval::{FnDef, Value, evaluate_with};
 use rheo_reason::code_prose::explain_function;
 use rheo_reason::spec::{declared_signature, project_prose, synth_with};
 
@@ -54,24 +54,105 @@ fn matching(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// One `i64` parameter name, or `None` when the shape is outside the check.
-fn one_int_param(slice: &str) -> Option<String> {
+/// One parameter `(name, type)`, or `None` for zero/multiple parameters.
+fn one_param(slice: &str) -> Option<(String, String)> {
     let open = slice.find('(')?;
     let close = slice[open..].find(')')? + open;
     let params = &slice[open + 1..close];
-    let mut names = Vec::new();
+    let mut found = Vec::new();
     for param in params.split(',') {
         let param = param.trim();
         if param.is_empty() {
             continue;
         }
         let (name, ty) = param.split_once(':')?;
-        if ty.trim() != "i64" {
-            return None;
-        }
-        names.push(name.trim().trim_start_matches("mut ").to_string());
+        found.push((
+            name.trim().trim_start_matches("mut ").to_string(),
+            ty.trim().to_string(),
+        ));
     }
-    (names.len() == 1).then(|| names.remove(0))
+    (found.len() == 1).then(|| found.remove(0))
+}
+
+/// Sample values for the declared parameter type. `None` means the type is
+/// outside the evaluator, so the row is unchecked rather than guessed.
+fn samples_for(ty: &str) -> Option<Vec<Value>> {
+    if ty == "i64" {
+        return Some(vec![
+            Value::Int(-10),
+            Value::Int(-1),
+            Value::Int(0),
+            Value::Int(1),
+            Value::Int(10),
+        ]);
+    }
+    if ty == "&str" || ty == "String" {
+        return Some(vec![
+            Value::Str(String::new()),
+            Value::Str("a".to_string()),
+            Value::Str("abc".to_string()),
+            Value::Str("  x ".to_string()),
+            Value::Str("hello world".to_string()),
+        ]);
+    }
+    if ty == "bool" {
+        return Some(vec![Value::Bool(true), Value::Bool(false)]);
+    }
+    if ty.starts_with("&[") || ty.starts_with("Vec<") {
+        return Some(vec![
+            Value::List(Vec::new()),
+            Value::List(vec![Value::Str("a".to_string())]),
+            Value::List(vec![
+                Value::Str("a".to_string()),
+                Value::Str("b".to_string()),
+            ]),
+        ]);
+    }
+    None
+}
+
+/// Every function in the file, for inlining a called body during evaluation.
+fn file_functions(text: &str) -> BTreeMap<String, FnDef> {
+    let mut out = BTreeMap::new();
+    let mut from = 0usize;
+    while let Some(at) = text[from..].find("fn ") {
+        let at = from + at;
+        from = at + 3;
+        let Some(brace) = text[at..].find('{') else {
+            continue;
+        };
+        let open = at + brace;
+        let Some(close) = matching(text, open) else {
+            continue;
+        };
+        if text[at..open].contains(';') {
+            continue;
+        }
+        let Some(name_end) = text[at + 3..].find('(').map(|offset| at + 3 + offset) else {
+            continue;
+        };
+        let name = text[at + 3..name_end].trim().to_string();
+        let Some(params_end) = text[name_end..].find(')').map(|offset| name_end + offset) else {
+            continue;
+        };
+        let params = text[name_end + 1..params_end]
+            .split(',')
+            .filter_map(|param| {
+                param
+                    .split_once(':')
+                    .map(|(name, _)| name.trim().trim_start_matches("mut ").to_string())
+            })
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+        out.insert(
+            name,
+            FnDef {
+                params,
+                body: text[open + 1..close].to_string(),
+            },
+        );
+    }
+    out
 }
 
 fn body_of(slice: &str) -> Option<&str> {
@@ -93,11 +174,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
     let mut examples = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let samples = [-10i64, -1, 0, 1, 10];
     for file in files() {
         let Ok(text) = std::fs::read_to_string(&file) else {
             continue;
         };
+        let functions = file_functions(&text);
         let mut from = 0usize;
         while let Some(at) = text[from..].find("fn ") {
             let at = from + at;
@@ -151,7 +232,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 refused_synth += 1;
                 continue;
             };
-            let Some(param) = one_int_param(slice) else {
+            let Some((param, ty)) = one_param(slice) else {
+                unchecked += 1;
+                continue;
+            };
+            let Some(samples) = samples_for(&ty) else {
                 unchecked += 1;
                 continue;
             };
@@ -162,11 +247,11 @@ fn workspace_bodies_round_trip_without_a_wrong() {
             let consts = BTreeMap::new();
             let mut checked = true;
             let mut same = true;
-            for sample in samples {
-                let args = [(param.as_str(), Value::Int(sample))];
+            for sample in &samples {
+                let args = [(param.as_str(), sample.clone())];
                 let (Ok(original), Ok(synthesized)) = (
-                    evaluate(body, &args, &consts),
-                    evaluate(&made.body, &args, &consts),
+                    evaluate_with(body, &args, &consts, &functions),
+                    evaluate_with(&made.body, &args, &consts, &functions),
                 ) else {
                     checked = false;
                     break;
@@ -174,9 +259,10 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 if original.value != synthesized.value {
                     same = false;
                     println!(
-                        "wrong\t{}\t{} x={sample}: original {} vs {}",
+                        "wrong\t{}\t{} x={}: original {} vs {}",
                         file.display(),
                         made.name,
+                        sample.display(),
                         original.value.display(),
                         synthesized.value.display()
                     );
