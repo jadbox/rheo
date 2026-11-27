@@ -4300,3 +4300,19 @@ The exact prompt with `[[total page views]]` and a submit button now parses as
 This is a template, not synthesis. One counter, one form, one page; sessions,
 databases, and multiple routes refuse. The dynamic-cue refusal still covers
 every other stateful request.
+
+### Reduction mechanisms from prose requests
+
+Declared and typed:
+
+```
+add a function named product that returns the product of xs
+  -> pub fn product(xs: &[i64]) -> i64 { xs.iter().copied().product() }
+
+add a function named tally that returns the count of xs
+  -> pub fn tally(xs: &[i64]) -> usize { xs.iter().count() }
+```
+
+`largest`/`smallest` map to `max`/`min` with `unwrap_or(0)` for an empty slice,
+and `sum` maps to `.sum()`. The evaluator gained `product` and `unwrap_or`;
+tests cover all five reductions through `request_loop`.

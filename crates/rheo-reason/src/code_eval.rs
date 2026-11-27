@@ -1433,6 +1433,24 @@ fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> 
             _ => Err("chars needs a string".to_string()),
         },
         "collect" | "into_iter" | "iter" | "copied" | "cloned" => Ok(receiver),
+        "product" => match receiver {
+            Value::List(items) => {
+                let mut total = 1i64;
+                for item in items {
+                    total *= item.as_int()?;
+                }
+                Ok(Value::Int(total))
+            }
+            _ => Err("product needs a list of integers".to_string()),
+        },
+        "unwrap_or" => {
+            let fallback = args.first().cloned().ok_or("unwrap_or needs a fallback")?;
+            match receiver {
+                Value::Some(value) => Ok(*value),
+                Value::None => Ok(fallback),
+                _ => Err("unwrap_or needs an Option".to_string()),
+            }
+        }
         "sum" => match receiver {
             Value::List(items) => {
                 let mut total = 0i64;

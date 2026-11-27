@@ -112,6 +112,19 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // A reduction: `returns the product of xs`.
+    if let Some((_name, op, iter)) = reduction(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![Effect {
+                kind: "reduce",
+                subject: ident(&iter),
+                relation: op,
+                object: "value".to_string(),
+                span,
+            }],
+        });
+    }
     // An accumulating fold, the form code→prose emits for a loop:
     // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
     // returns `sum`. ``
@@ -421,6 +434,48 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
     Some((name, clean(then), clean(condition), clean(otherwise)))
 }
 
+/// `returns the product of xs` / `sum` / `largest` / `smallest` / `count`.
+fn reduction(text: &str) -> Option<(String, String, String)> {
+    let lower = text.to_lowercase();
+    let cue = "returns the ";
+    let at = lower.find(cue)?;
+    if !text.is_char_boundary(at) {
+        return None;
+    }
+    let clean = |text: &str| {
+        text.trim()
+            .trim_end_matches('.')
+            .trim()
+            .trim_matches(['`', '"', '\''])
+            .trim()
+            .to_string()
+    };
+    let name = clean(&text[..at]);
+    let rest = &text[at + cue.len()..];
+    let rest_lower = &lower[at + cue.len()..];
+    let of_at = rest_lower.find(" of ")?;
+    if !rest.is_char_boundary(of_at) {
+        return None;
+    }
+    let op = match rest[..of_at].trim() {
+        "product" => "product",
+        "sum" => "sum",
+        "largest" => "max",
+        "smallest" => "min",
+        "count" | "number" => "count",
+        _ => return None,
+    };
+    let iter = clean(&rest[of_at + " of ".len()..]);
+    // A request ends with the target file.
+    let iter = iter
+        .split(" to ")
+        .next()
+        .unwrap_or(&iter)
+        .trim()
+        .to_string();
+    Some((name, op.to_string(), iter))
+}
+
 /// The accumulating-loop form: `binds sum to 0; for each x in xs, adds x to
 /// sum; returns sum`. Only the plain sum is admitted.
 fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
@@ -595,6 +650,18 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
             compound(&transform.subject),
             compound(&transform.object)
         ));
+    }
+    // A reduction: `returns the product of xs`.
+    if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {
+        let op = match reduce.relation.as_str() {
+            "sum" => "sum",
+            "product" => "product",
+            "max" => "largest",
+            "min" => "smallest",
+            "count" => "count",
+            other => return Err(format!("no prose cue for reduction `{other}`")),
+        };
+        return Ok(format!("returns the {op} of {}.", reduce.subject));
     }
     // A value return: `returns `A` when `x < 0`; otherwise `B`.`
     if let Some(then_effect) = spec
@@ -1325,6 +1392,56 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
     }
+    // A reduction over an integer slice.
+    if let Some(reduce) = spec.effects.iter().find(|effect| effect.kind == "reduce") {
+        let iter = ident(&reduce.subject);
+        let op = reduce.relation.trim();
+        let (signature_text, _ret) = match signature {
+            Some(signature) => {
+                let ret = signature
+                    .rsplit_once("->")
+                    .map(|(_, ret)| ret.trim())
+                    .ok_or("a reduction needs a declared return type")?;
+                (signature.to_string(), ret.to_string())
+            }
+            None => match op {
+                "count" => (
+                    format!("pub fn reduce({iter}: &[i64]) -> usize"),
+                    "usize".to_string(),
+                ),
+                _ => (
+                    format!("pub fn reduce({iter}: &[i64]) -> i64"),
+                    "i64".to_string(),
+                ),
+            },
+        };
+        let body = match op {
+            "sum" => format!("{iter}.iter().copied().sum()"),
+            "product" => format!("{iter}.iter().copied().product()"),
+            "max" => format!("{iter}.iter().copied().max().unwrap_or(0)"),
+            "min" => format!("{iter}.iter().copied().min().unwrap_or(0)"),
+            "count" => format!("{iter}.iter().count()"),
+            other => return Err(format!("no reduction for `{other}`")),
+        };
+        let name = signature_text
+            .split("fn ")
+            .nth(1)
+            .and_then(|rest| rest.split('(').next())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .ok_or("the signature has no function name")?
+            .to_string();
+        let source = format!("{signature_text} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+
     // A fold: an integer slice summed.
     if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
         let signature = signature.ok_or("a fold needs the declared signature of the function")?;
@@ -2026,6 +2143,35 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_reduction_request_synthesizes() {
+        for (prompt, needle) in [
+            (
+                "add a function named product that returns the product of xs to src/lib.rs",
+                ".product()",
+            ),
+            (
+                "add a function named total that returns the sum of xs to src/lib.rs",
+                ".sum()",
+            ),
+            (
+                "add a function named biggest that returns the largest of xs to src/lib.rs",
+                ".max().unwrap_or(0)",
+            ),
+            (
+                "add a function named smallest that returns the smallest of xs to src/lib.rs",
+                ".min().unwrap_or(0)",
+            ),
+            (
+                "add a function named tally that returns the count of xs to src/lib.rs",
+                ".iter().count()",
+            ),
+        ] {
+            let (made, _, _) = request_loop(prompt).expect(prompt);
+            assert!(made.source.contains(needle), "{prompt}: {}", made.source);
+        }
     }
 
     #[test]
