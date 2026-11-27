@@ -903,9 +903,12 @@ parameter; a named threshold (`the limit`) is a parameter. `lsp_request`
 rewrites the request into the quoted-source clause the guarded `add a function`
 mutation already accepts; the function and its generated test are inserted, the
 plan verifies with `cargo check`, and `cargo test` runs the generated test.
-Measured on three requests in fresh crates: **3/3 exact, 0 wrong**, each with
-the `render_prose` claim printed. A request outside the mechanism law refuses;
-a duplicate top-level name refuses.
+Measured on three authored requests in fresh crates: **3/3 exact, 0 wrong**, and
+on the eight held-out Go mechanism sentences: **8/8 exact, 0 wrong**, each with
+the generated test passing and the `render_prose` claim printed. The
+quoted-source mutation honors backslash escapes, so a data function's string
+literal travels as part of the quoted source. A request outside the mechanism
+law refuses; a duplicate top-level name refuses.
 
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the
 declared effects: a state guard renders `the tests skip when the resources are

@@ -1289,10 +1289,23 @@ fn quoted_span_with_index(text: &str) -> Option<(String, usize, usize)> {
     let mut quote = None;
     let mut start = 0usize;
     let mut open = 0usize;
+    let mut escaped = false;
     for (index, ch) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && quote.is_some() {
+            escaped = true;
+            continue;
+        }
         match quote {
             Some(open_quote) if ch == open_quote => {
-                return Some((text[start..index].to_string(), open, index + ch.len_utf8()));
+                return Some((
+                    unescape_quoted(&text[start..index]),
+                    open,
+                    index + ch.len_utf8(),
+                ));
             }
             Some(_) => {}
             None if ch == '"' || ch == '\'' => {
@@ -1304,6 +1317,24 @@ fn quoted_span_with_index(text: &str) -> Option<(String, usize, usize)> {
         }
     }
     None
+}
+
+/// A quoted source may carry `\"`; the captured text is the real source, not
+/// the prompt escape.
+fn unescape_quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped {
+            out.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 fn file_from_after(text: &str) -> Option<PathBuf> {
@@ -1772,6 +1803,15 @@ mod tests {
             parse_write_call("make save_report save the report to report.txt in src/lib.rs")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_quoted_source_carries_escaped_quotes() {
+        let create = parse_create(
+            "add a function \"pub fn f() -> &'static str { \\\"x\\\" }\" to src/lib.rs",
+        )
+        .expect("escaped source");
+        assert!(create.source.contains("\"x\""), "{}", create.source);
     }
 
     #[test]

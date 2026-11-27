@@ -183,9 +183,10 @@ and the 313 toolchain pairs, with no generality claim. See
       test. A numeric threshold is a literal (`pressure < 10`), not a
       parameter; a named threshold stays a parameter. A duplicate top-level
       name refuses. **Held-out Go transfer:** the eight Go mechanism sentences
-      wrapped as requests measure **6 exact, 2 named refusals, 0 wrong**; the
-      two refusals are data-report functions whose source contains a string
-      literal, which the quoted-source mutation cannot carry (no escape).
+      wrapped as requests measure **8/8 exact, 0 wrong** after the quoted-source
+      parser learned backslash escapes and `lsp_request` escaped `\`/`"`; the
+      two data-report functions (string literals) now insert and their
+      generated tests pass.
 - [x] **Feature request → code loop (kept):** `add a function [named X] that
       <prose mechanism>` projects the wrapper to the same mechanism law;
       `request_loop` returns a named function, its generated test, and the

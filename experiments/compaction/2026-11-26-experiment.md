@@ -3669,3 +3669,19 @@ refused: a data function contains a string literal; the quoted-source insert can
 
 0 wrong. The next capability is either an escaped/encoded quoted source (to
 convert the two refusals) or the evaluator value model.
+
+### Escaped quoted source: the held-out transfer is 8/8
+
+The quoted-source parser ended a source at the first `"`, so a data function
+with a string literal could not be inserted. `quoted_span_with_index` now
+honors backslash escapes and unescapes the captured source; `lsp_request`
+escapes `\` and `"`.
+
+| measure | before | after |
+| --- | --- | --- |
+| Go held-out requests | 6 exact, 2 named refusals | **8/8 exact, 0 wrong** |
+| data-report insert | refused | inserted, generated test passes |
+| parser unit test | none | `a_quoted_source_carries_escaped_quotes` |
+
+Both data rows (`go list reports information`, `go test reports the mean time`)
+insert and pass their generated tests in fresh crates. 0 wrong.

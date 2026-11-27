@@ -310,15 +310,10 @@ pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    // The quoted-source mutation has no escape for a literal quote; a data
-    // report function therefore refuses by name instead of being truncated.
-    if function.contains('"') {
-        return Err(
-            "a data function contains a string literal; the quoted-source insert cannot carry it"
-                .to_string(),
-        );
-    }
-    Ok(Some(format!("add a function \"{function}\" to {file}")))
+    // The quoted-source mutation understands backslash escapes; a data
+    // function carries its string literal through `\"`.
+    let escaped = function.replace('\\', "\\\\").replace('"', "\\\"");
+    Ok(Some(format!("add a function \"{escaped}\" to {file}")))
 }
 
 /// Render a mechanism `Spec` back to one declarative sentence: the inverse of
