@@ -3621,3 +3621,28 @@ add a function [named X] that <mechanism>
 3/3, 0 wrong. The requested name replaces the synthesized one. A request outside
 the mechanism law refuses. The file insert through the LSP mutation path is not
 yet joined; that is the next capability, and a wrong insert must be a failure.
+
+### Feature request → guarded LSP insert: 3/3, 0 wrong
+
+The request loop is joined to the existing LSP mutation:
+
+```
+add a function <name> that <mechanism> to <file>
+  -> request_loop (function + generated test + claim)
+  -> lsp_request (the quoted-source clause `add a function "…" to file`)
+  -> plan_create (duplicate top-level name refuses)
+  -> cargo check, then cargo test
+```
+
+Measured on fresh crates, one per request:
+
+| request | result |
+| --- | --- |
+| start the count when pressure is below 10 | inserted, generated test passed |
+| stop the pump when pressure exceeds the limit | inserted, generated test passed |
+| skip the tests when resources are absent | inserted, generated test passed |
+
+3/3 exact, 0 wrong; each printed `claim: the …`. The numeric threshold is a
+literal (`pressure < 10`); a named threshold is a parameter. The first version
+parameterized `10` as `v_10` and explained it as “v 10”; that was wrong and is
+fixed.

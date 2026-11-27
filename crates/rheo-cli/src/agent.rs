@@ -58,6 +58,17 @@ pub(crate) fn maybe_run_with_root(
     if let Some(root) = root {
         request.root = Some(root.to_path_buf());
     }
+    // A feature request with a mechanism is rewritten to the quoted-source
+    // clause the LSP mutation accepts before the code-plan classifier runs.
+    let explanation = rheo_reason::spec::request_loop(&request.prompt)
+        .ok()
+        .map(|(_, _, explanation)| explanation);
+    if let Ok(Some(rewritten)) = rheo_reason::spec::lsp_request(&request.prompt) {
+        request.prompt = rewritten;
+        if let Some(explanation) = explanation {
+            println!("claim: {explanation}");
+        }
+    }
     let registry = CliRegistry::load();
     match route::classify(&request.prompt).intent() {
         Intent::Question | Intent::Repair => return Ok(None),

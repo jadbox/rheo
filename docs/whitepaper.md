@@ -898,10 +898,14 @@ law as the prose engine). The rest refuse by name at the closed lexicon
 `add a function [named X] that <mechanism>`; the wrapper is syntax, and the
 mechanism is the same closed law. `request_loop` yields a named function, its
 generated test, and the `render_prose` explanation; the requested name wins over
-the synthesized one. Three requests (skip on an absent state, count on a numeric
-guard, stop on a numeric guard) compile, pass their generated tests, and explain
-back to the same spec; a request outside the mechanism law refuses. The file
-insert is not yet joined to this loop.
+the synthesized one. A numeric threshold is a literal (`pressure < 10`), not a
+parameter; a named threshold (`the limit`) is a parameter. `lsp_request`
+rewrites the request into the quoted-source clause the guarded `add a function`
+mutation already accepts; the function and its generated test are inserted, the
+plan verifies with `cargo check`, and `cargo test` runs the generated test.
+Measured on three requests in fresh crates: **3/3 exact, 0 wrong**, each with
+the `render_prose` claim printed. A request outside the mechanism law refuses;
+a duplicate top-level name refuses.
 
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the
 declared effects: a state guard renders `the tests skip when the resources are

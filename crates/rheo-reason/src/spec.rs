@@ -100,7 +100,7 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
                 kind: "guard",
                 subject: ident(&subject),
                 relation,
-                object: ident(&object),
+                object: literal_or_ident(&object),
                 span: span.clone(),
             });
         }
@@ -283,6 +283,36 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     Ok((generated, spec, explanation))
 }
 
+/// Turn `add a function [named X] that <mechanism> to <file>` into the quoted
+/// source clause the LSP mutation already accepts. The test module is not
+/// inserted; the function body is the same checked synthesis.
+pub fn lsp_request(text: &str) -> Result<Option<String>, String> {
+    let lowered = text.trim().to_lowercase();
+    let Some((head, _)) = lowered.rsplit_once(" to ") else {
+        return Ok(None);
+    };
+    if !head.contains(" that ") {
+        return Ok(None);
+    }
+    let file = text
+        .trim()
+        .rsplit_once(" to ")
+        .map(|(_, file)| file.trim())
+        .unwrap_or("");
+    if file.is_empty() || !file.ends_with(".rs") {
+        return Ok(None);
+    }
+    let (generated, _, _) = request_loop(head)?;
+    // The function and its generated test travel together, one line so the
+    // quoted-source mutation accepts them.
+    let function = generated
+        .source
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Ok(Some(format!("add a function \"{function}\" to {file}")))
+}
+
 /// Render a mechanism `Spec` back to one declarative sentence: the inverse of
 /// `project_prose` for the declared effects. A relation without a prose cue
 /// refuses rather than guessing.
@@ -314,9 +344,14 @@ pub fn render_prose(spec: &Spec) -> Result<String, String> {
         if let Some(guard) = spec.effects.iter().find(|effect| effect.kind == "guard") {
             let subject = words(&guard.subject);
             let object = words(&guard.object);
+            let article = if object.parse::<i64>().is_ok() {
+                ""
+            } else {
+                "the "
+            };
             let clause = match guard.relation.as_str() {
-                "lt" => format!("{subject} is below {object}"),
-                "gt" => format!("{subject} is above {object}"),
+                "lt" => format!("{subject} is below {article}{object}"),
+                "gt" => format!("{subject} is above {article}{object}"),
                 "eq" => format!("{subject} is {object}"),
                 "absent" => format!("{subject} {} absent", copula(&subject)),
                 "present" => format!("{subject} {} present", copula(&subject)),
@@ -996,26 +1031,47 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
             other => return Err(format!("unsupported guard relation `{other}`")),
         };
         let subject = ident(&guard.subject);
-        let object = ident(&guard.object);
-        let body = format!("{subject} {operator} {object}");
-        // A spaced relation (`report temperature`) is carried in the name: the
-        // body is the guard, so the relation has nowhere else to live.
-        if bridge_relation(&action.relation) {
-            name = format!("{target}__{}", ident(&action.relation));
+        if let Ok(threshold) = guard.object.parse::<i64>() {
+            // A numeric threshold is a literal, not a parameter: the request
+            // says `below 10`, not `below some value`.
+            let body = format!("{subject} {operator} {threshold}");
+            if bridge_relation(&action.relation) {
+                name = format!("{target}__{}", ident(&action.relation));
+            }
+            source.push_str(&format!(
+                "pub fn {name}({subject}: i64) -> bool {{\n    {body}\n}}\n"
+            ));
+            let (input, other) = match operator {
+                "<" => (threshold - 1, threshold + 1),
+                ">" => (threshold + 1, threshold - 1),
+                _ => (threshold, threshold + 1),
+            };
+            tests.push_str(&format!(
+                "        assert!( {name}({input}) == true );\n        assert!( {name}({other}) == false );\n"
+            ));
+            (body, vec![subject], vec![input], true)
+        } else {
+            let object = ident(&guard.object);
+            let body = format!("{subject} {operator} {object}");
+            // A spaced relation (`report temperature`) is carried in the name: the
+            // body is the guard, so the relation has nowhere else to live.
+            if bridge_relation(&action.relation) {
+                name = format!("{target}__{}", ident(&action.relation));
+            }
+            source.push_str(&format!(
+                "pub fn {name}({subject}: i64, {object}: i64) -> bool {{\n    {body}\n}}\n"
+            ));
+            let (first, second, expected) = match operator {
+                "<" => (9, 10, true),
+                ">" => (9, 10, false),
+                _ => (10, 10, true),
+            };
+            tests.push_str(&format!(
+                "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}(11, 10) == {} );\n",
+                !expected
+            ));
+            (body, vec![subject, object], vec![first, second], expected)
         }
-        source.push_str(&format!(
-            "pub fn {name}({subject}: i64, {object}: i64) -> bool {{\n    {body}\n}}\n"
-        ));
-        let (first, second, expected) = match operator {
-            "<" => (9, 10, true),
-            ">" => (9, 10, false),
-            _ => (10, 10, true),
-        };
-        tests.push_str(&format!(
-            "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}(11, 10) == {} );\n",
-            !expected
-        ));
-        (body, vec![subject, object], vec![first, second], expected)
     } else {
         // A constant action: a state holds, or a policy/quantity is reported.
         match action.relation.as_str() {
@@ -1227,6 +1283,15 @@ fn period_source(source: &str, name: &str) -> Option<u32> {
     number.parse().ok()
 }
 
+/// A guard object that is an integer is a literal (`10`), not a parameter
+/// name; a named threshold stays an identifier (`limit`).
+fn literal_or_ident(text: &str) -> String {
+    text.trim()
+        .parse::<i64>()
+        .map(|value| value.to_string())
+        .unwrap_or_else(|_| ident(text))
+}
+
 fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
@@ -1359,6 +1424,33 @@ mod tests {
         );
         let code = project_code_source("g", &generated.source).expect("project");
         assert_eq!(compare(&spec, &code), Verdict::Satisfies);
+    }
+
+    #[test]
+    fn tmp_request_source() {
+        for request in [
+            "Add a function named count_start that starts the count when the pressure is below 10.",
+            "Add a function named pump_stop that stops the pump when the pressure exceeds the limit.",
+        ] {
+            let (generated, spec, explanation) = request_loop(request).expect("request");
+            println!(
+                "TMP {request}\nSPEC {spec:?}\nSRC {}\nEXP {explanation}",
+                generated.source
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_becomes_the_lsp_quoted_clause() {
+        let clause = lsp_request(
+            "add a function named count_start that starts the count when the pressure is below 10 to src/lib.rs",
+        )
+        .expect("request")
+        .expect("lsp clause");
+        assert!(clause.starts_with(
+            "add a function \"pub fn count_start(pressure: i64) -> bool { pressure < 10 } #[cfg(test)]"
+        ));
+        assert!(clause.ends_with("\" to src/lib.rs"));
     }
 
     #[test]
