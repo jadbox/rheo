@@ -8,16 +8,154 @@
 /// Explain a function whose body is a single `if`/`else`.
 pub fn explain_function(source: &str) -> Result<String, String> {
     let (name, body) = function_body(source)?;
-    if body.trim_start().starts_with("match ") {
-        return match_body(&name, body);
+    let (bindings, rest) = leading_bindings(body)?;
+    if !bindings.is_empty() {
+        return explain_bound(&name, &bindings, rest);
     }
-    if let Some(chain) = guard_chain(&name, body) {
+    explain_after_bindings(&name, body)
+}
+
+fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
+    if body.trim_start().starts_with("match ") {
+        return match_body(name, body);
+    }
+    if let Some(chain) = guard_chain(name, body) {
         return chain;
     }
     let (condition, then, otherwise) = if_else(body)?;
     Ok(format!(
         "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
     ))
+}
+
+fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Result<String, String> {
+    let prefix = bindings
+        .iter()
+        .map(|(binding, value)| format!("binds `{binding}` to `{value}`"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let rest = rest.trim_start();
+    if rest.starts_with("for ") {
+        return loop_then_tail(name, &prefix, rest);
+    }
+    if rest.starts_with("match ") || rest.starts_with("if ") {
+        let text = explain_after_bindings(name, rest)?;
+        let head = format!("`{name}` ");
+        return Ok(text.replacen(&head, &format!("`{name}` {prefix}; "), 1));
+    }
+    let tail = rest.trim();
+    if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
+        return Err("trailing steps after the bindings".to_string());
+    }
+    Ok(format!(
+        "`{name}` {prefix} and returns `{}`.",
+        tail.split_whitespace().collect::<Vec<_>>().join(" ")
+    ))
+}
+
+type Bindings<'a> = (Vec<(String, String)>, &'a str);
+
+/// `for <pattern> in <iter> { <acc> <op> <expr>; } <tail>`: one accumulating
+/// statement in the loop body.
+fn loop_then_tail(name: &str, prefix: &str, rest: &str) -> Result<String, String> {
+    let after_for = rest.strip_prefix("for ").ok_or("not a for loop")?;
+    let in_at = after_for.find(" in ").ok_or("a for loop needs ` in `")?;
+    let pattern = after_for[..in_at].trim();
+    let iter_and = &after_for[in_at + " in ".len()..];
+    let open = iter_and.find('{').ok_or("no loop body")?;
+    let iter = iter_and[..open].trim();
+    let close = matching(iter_and, open)?;
+    let body = iter_and[open + 1..close].trim();
+    let statement = body.trim_end_matches(';').trim();
+    if statement.contains(';') || statement.contains(['{', '}']) {
+        return Err("a multi-statement loop body is not the shape".to_string());
+    }
+    let (verb, target, value) = loop_statement(statement)?;
+    let tail = iter_and[close + 1..].trim();
+    if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
+        return Err("trailing steps after the loop".to_string());
+    }
+    Ok(format!(
+        "`{name}` {prefix}; for each `{pattern}` in `{iter}`, {verb} `{value}` to `{target}`; returns `{tail}`."
+    ))
+}
+
+fn loop_statement(statement: &str) -> Result<(&'static str, String, String), String> {
+    if let Some((target, value)) = statement.split_once(" += ") {
+        return Ok(("adds", target.trim().to_string(), value.trim().to_string()));
+    }
+    if let Some((target, value)) = statement
+        .strip_suffix(')')
+        .and_then(|body| body.split_once(".push("))
+    {
+        return Ok((
+            "appends",
+            target.trim().to_string(),
+            value.trim().to_string(),
+        ));
+    }
+    if let Some((target, value)) = statement
+        .strip_suffix(')')
+        .and_then(|body| body.split_once(".extend("))
+    {
+        return Ok((
+            "extends",
+            target.trim().to_string(),
+            value.trim().to_string(),
+        ));
+    }
+    if let Some((target, value)) = statement.split_once(" = ") {
+        return Ok(("sets", target.trim().to_string(), value.trim().to_string()));
+    }
+    Err("a loop statement is not an accumulator update".to_string())
+}
+
+/// Leading `let <name>[: <type>] = <expr>;` bindings; a destructuring or
+/// multi-statement binding refuses.
+fn leading_bindings(mut rest: &str) -> Result<Bindings<'_>, String> {
+    let mut bindings = Vec::new();
+    loop {
+        let trimmed = rest.trim_start();
+        let Some(after_let) = trimmed.strip_prefix("let ") else {
+            break;
+        };
+        let after_let = after_let.strip_prefix("mut ").unwrap_or(after_let);
+        let eq = after_let.find(" = ").ok_or("a binding has no `=`")?;
+        let head = after_let[..eq].trim();
+        let name = head.split(':').next().unwrap_or(head).trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err("a destructuring binding is not the shape".to_string());
+        }
+        let tail = &after_let[eq + 3..];
+        let mut depth = 0usize;
+        let mut semi = None;
+        for (index, ch) in tail.char_indices() {
+            match ch {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                ';' if depth == 0 => {
+                    semi = Some(index);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let semi = semi.ok_or("a binding has no `;`")?;
+        let value = tail[..semi].trim();
+        if value.contains(';') || value.contains(['{', '}']) {
+            return Err("a binding body is not one expression".to_string());
+        }
+        bindings.push((
+            name.to_string(),
+            value.split_whitespace().collect::<Vec<_>>().join(" "),
+        ));
+        rest = &tail[semi + 1..];
+    }
+    Ok((bindings, rest.trim_start()))
 }
 
 /// Two or more early-return guards followed by a tail:
@@ -252,6 +390,28 @@ mod tests {
             text.contains("returns `-1` when `x < 0`; otherwise `1`"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn an_accumulating_loop_explains() {
+        let text = explain_function(
+            "fn total(xs: &[i64]) -> i64 { let mut sum = 0; for x in xs { sum += x; } sum }",
+        )
+        .expect("loop");
+        assert!(
+            text.contains("for each `x` in `xs`, adds `x` to `sum`"),
+            "{text}"
+        );
+        assert!(text.contains("returns `sum`"), "{text}");
+    }
+
+    #[test]
+    fn a_binding_then_branch_explains() {
+        let text =
+            explain_function("fn rank(x: i64) -> i64 { let y = x + 1; if y > 10 { return 3; } 1 }")
+                .expect("binding");
+        assert!(text.contains("binds `y` to `x + 1`"), "{text}");
+        assert!(text.contains("returns `3` when `y > 10`"), "{text}");
     }
 
     #[test]

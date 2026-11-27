@@ -3749,3 +3749,22 @@ Two or more early-return guards followed by a tail now explain as a chain:
 `if x > 10 { return 3; } if x > 5 { return 2; } 1` -> "returns `3` when `x > 10`;
 returns `2` when `x > 5`; otherwise `1`". The condition keeps the `if` prefix
 out (a test caught it). Held-out workspace corpus: **127 exact, 0 wrong**.
+
+### Code → prose: let bindings
+
+Simple leading `let <name>[: type] = <expr>;` bindings now prefix the
+explanation: "binds `y` to `x + 1`; returns `3` when `y > 10`; otherwise `1`".
+A destructuring or multi-statement binding refuses. The faithfulness check now
+requires **every** backticked part to be a substring of the function, not only
+the first four.
+
+Held-out workspace corpus: 127 -> **306 exact, 0 wrong**, 4,575 refused.
+
+### Code → prose: an accumulating loop
+
+`for <p> in <xs> { <acc> += <e>; } <acc>` now explains: "for each `p` in `xs`,
+adds `e` to `acc`; returns `acc`". `push`/`extend`/`=` updates are named;
+a multi-statement body or a guarded loop refuses.
+
+Held-out workspace corpus: 306 -> **315 exact, 0 wrong**, 4,569 refused. The
+gain is small because most real loops carry branches or several statements.

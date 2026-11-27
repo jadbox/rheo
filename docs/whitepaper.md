@@ -918,12 +918,14 @@ law refuses; a duplicate top-level name refuses.
 **Code → prose (seed).** `code_prose::explain_function` reads a body that is a
 single `if <cond> { <then> } else { <else> }`, an **early return**
 (`if <cond> { return <A>; } <B>`), a **guard chain** (two or more early returns
-followed by a tail), or a **match** over literal patterns with one-expression
-arms, and states it in words:
+followed by a tail), a **match** over literal patterns with one-expression
+arms, simple **`let` bindings** followed by any of those or a tail expression,
+or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; } <acc>`),
+and states it in words:
 ``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
 pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
 block arm, a nested block, or trailing steps refuses. On the workspace's own
-functions (which did not author the projection): **127 exact, 0 wrong**, 4,749
+functions (which did not author the projection): **315 exact, 0 wrong**, 4,569
 other bodies refused by shape. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
 

@@ -73,10 +73,12 @@ fn workspace_functions_explain_without_a_wrong() {
             match explain_function(slice) {
                 Ok(explanation) => {
                     let parts: Vec<&str> = explanation.split('`').collect();
-                    let faithful = parts.len() >= 8
-                        && [1usize, 3, 5, 7]
+                    let faithful = parts.len() >= 4
+                        && parts
                             .iter()
-                            .all(|&index| flat(slice).contains(&flat(parts[index])));
+                            .skip(1)
+                            .step_by(2)
+                            .all(|part| flat(slice).contains(&flat(part)));
                     if faithful {
                         exact += 1;
                         if examples.len() < 4 {
