@@ -535,22 +535,35 @@ impl fmt::Display for ScopeReply {
                     "mention" => "mentions",
                     other => other,
                 };
+                // A definition leads with its definition claims; mentions are
+                // counted, not dumped as if they were definitions.
+                let shown: Vec<&ScopeWitness> = if kind == "definition" {
+                    witnesses
+                        .iter()
+                        .filter(|witness| witness.kind == "definition")
+                        .collect()
+                } else {
+                    witnesses.iter().collect()
+                };
+                let cited = if kind == "definition" {
+                    shown.len()
+                } else {
+                    witnesses.len()
+                };
                 match term {
                     Some(term) => writeln!(
                         formatter,
-                        "{term} — {kind} ({} cited, coverage {indexed}/{total}):",
-                        witnesses.len()
+                        "{term} — {kind} ({cited} cited, coverage {indexed}/{total}):"
                     )?,
                     None => writeln!(
                         formatter,
-                        "{kind} ({} cited, coverage {indexed}/{total}):",
-                        witnesses.len()
+                        "{kind} ({cited} cited, coverage {indexed}/{total}):"
                     )?,
                 }
                 if kind == "passages" && super::asks_definition(&self.question) {
                     writeln!(formatter, "  note: passages, not a definition")?;
                 }
-                for witness in witnesses.iter().take(MAX_TERM_WITNESSES) {
+                for witness in shown.iter().take(MAX_TERM_WITNESSES) {
                     writeln!(
                         formatter,
                         "  - {} — {} p{} [{}]",
@@ -560,12 +573,18 @@ impl fmt::Display for ScopeReply {
                         witness.tier.label()
                     )?;
                 }
-                if witnesses.len() > MAX_TERM_WITNESSES {
+                if shown.len() > MAX_TERM_WITNESSES {
                     writeln!(
                         formatter,
                         "  ... {} more cited",
-                        witnesses.len() - MAX_TERM_WITNESSES
+                        shown.len() - MAX_TERM_WITNESSES
                     )?;
+                }
+                if kind == "definition" {
+                    let mentions = witnesses.len() - shown.len();
+                    if mentions > 0 {
+                        writeln!(formatter, "  note: {mentions} passages also mention it")?;
+                    }
                 }
                 Ok(())
             }

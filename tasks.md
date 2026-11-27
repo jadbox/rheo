@@ -187,9 +187,12 @@ tests pass, and the contract prover proves it or refuses by name.
       14 multi-sentence.
 - [x] **Compound definition (`Rust language`):** a two-word name + category
       question searches the name and requires the category word in the
-      defining sentence; the object drops the copula. `what is Rust language?`
-      on `Rust is a general-purpose programming language …` returns the
-      definition, not a passage. Test `definition_compound`.
+      defining sentence; the object drops the copula, a purpose clause is not a
+      definition, and the displayed answer leads with definition claims while
+      counting other mentions. `what is Rust language?` on the real Rust book
+      now leads with `Rust is an ahead-of-time compiled language …` (p15) and
+      says `5 passages also mention it`, instead of two indefinite mentions.
+      Unit test `definition_compound`.
 - [x] **Capitalization-aware verb selector:** a noun between two capitalized
       name tokens (or a name and its possessive) is not the clause verb when a
       finite verb follows. Measured: 88 -> **91** with 0 false positives and no

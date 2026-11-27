@@ -1299,7 +1299,10 @@ yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
 make the outcome `unknown`, never a definition. A compound `Name category`
 question (`Rust language`) searches the name and requires the category word in
 the defining sentence; prose defines `Rust is a … language`, not the full
-phrase, and the object is the predicate without the copula. A term answer is a
+phrase, and the object is the predicate without the copula. A purpose clause
+(`is for people`, `hopes to support`) is not a definition. A definition answer
+leads with its definition claims; other mentions are counted, not quoted as
+definitions. A term answer is a
 **quote, not a dump**: when a definition question has no attested definition, the answer says
 `passages, not a definition`, quotes at most two compact passages, and names the
 rest as a count. The reader and scope expose one

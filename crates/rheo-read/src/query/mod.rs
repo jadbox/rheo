@@ -2254,6 +2254,40 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
 
 /// The definiendum is the subject's head: `ownership`, `the implicate order`,
 /// `closures` for `closure`. `unlike closures fn` is not `closure`.
+/// A purpose or intent clause (`is for people`, `hopes to support`) is not a
+/// category definition.
+fn purpose_predicate(object: &str) -> bool {
+    let lower = object.trim_start().to_lowercase();
+    [
+        "for ",
+        "to ",
+        "hopes ",
+        "hopes to ",
+        "wants ",
+        "wants to ",
+        "aims ",
+        "aims to ",
+        "used ",
+        "used to ",
+        "designed ",
+        "designed to ",
+        "intended ",
+        "intended to ",
+    ]
+    .iter()
+    .any(|cue| lower.starts_with(cue))
+}
+
+/// A subject without its article, lowercased.
+fn subject_name(subject: &str) -> String {
+    let lower = subject.trim().to_lowercase();
+    ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| lower.strip_prefix(article))
+        .unwrap_or(&lower)
+        .to_string()
+}
+
 fn definiendum(subject: &str, term: &str) -> bool {
     let subject = subject.trim().to_lowercase();
     let subject = ["the ", "a ", "an "]
@@ -2968,6 +3002,28 @@ fn definition_candidate(
                         _ => true,
                     }
                 });
+                let object = predicate_after(&sentence, search);
+                // A compound `Name category` is defined by a noun phrase that
+                // names the category (`Rust is an ahead-of-time compiled
+                // language`), not by a purpose clause (`Rust is for people …`).
+                let category = term
+                    .split_once(' ')
+                    .map(|(_, category)| category.to_lowercase());
+                let category_bonus = category
+                    .as_ref()
+                    .is_some_and(|category| object.to_lowercase().contains(category));
+                let purpose = [
+                    "for ",
+                    "to ",
+                    "used ",
+                    "designed ",
+                    "intended ",
+                    "hopes ",
+                    "wants ",
+                    "aims ",
+                ]
+                .iter()
+                .any(|cue| object.trim_start().to_lowercase().starts_with(cue));
                 let score = shape
                     + heading
                     + scope
@@ -2977,12 +3033,14 @@ fn definition_candidate(
                     } else {
                         0
                     }
-                    - if conditional { 4 } else { 0 };
+                    + if category_bonus { 5 } else { 0 }
+                    - if conditional { 4 } else { 0 }
+                    - if purpose { 5 } else { 0 };
                 let candidate = Definition {
                     page: page.number,
                     sentence: clean(&sentence),
                     subject: term.to_string(),
-                    object: predicate_after(&sentence, search),
+                    object,
                 };
                 if best.as_ref().is_none_or(|(best_score, best_page, _)| {
                     score > *best_score || (score == *best_score && page.number < *best_page)
@@ -3077,14 +3135,25 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
     if term.is_empty() {
         return Verdict::Unknown("empty term".to_string());
     }
-    let claims = graph
+    // `Rust language` is a name plus a category: prose defines `Rust is a …
+    // language`. The name's claim is admitted only when its object names the
+    // category, and it ranks first.
+    let compound = term
+        .split_once(' ')
+        .map(|(name, category)| (name, category.to_lowercase()));
+    let exact = |claim: &crate::graph::ClaimRow| {
+        compound.as_ref().is_some_and(|(name, category)| {
+            subject_name(&claim.subject) == *name && claim.object.to_lowercase().contains(category)
+        })
+    };
+    let mut claims = graph
         .claims
         .iter()
         .filter(|claim| claim.pattern == "definition")
         .filter(|claim| {
             // The definiendum is the head of the subject phrase, not any
             // phrase that happens to contain the term.
-            definiendum(&claim.subject, term)
+            (definiendum(&claim.subject, term) || exact(claim)) && !purpose_predicate(&claim.object)
         })
         .map(|claim| Definition {
             page: claim.page,
@@ -3093,6 +3162,21 @@ fn what_is(question: &str, index: &IndexReport, graph: &GraphReport) -> Verdict 
             object: claim.object.clone(),
         })
         .collect::<Vec<_>>();
+    if compound.is_some() {
+        // A definition is a noun-phrase predicate (`Rust is an ahead-of-time
+        // compiled language`), not a purpose clause (`Rust is for people who
+        // want to build the Rust programming language`).
+        claims.sort_by_key(|claim| {
+            let good = compound.as_ref().is_some_and(|(name, category)| {
+                subject_name(&claim.subject) == *name
+                    && claim.object.to_lowercase().contains(category)
+            });
+            let noun_phrase = ["a ", "an ", "the "]
+                .iter()
+                .any(|article| claim.object.trim().to_lowercase().starts_with(article));
+            (!good, !noun_phrase, claim.page)
+        });
+    }
     if claims.is_empty() {
         // No definition claim: the document may still know the term as an
         // entity. The alias must cover the **head** of the term; `canvas` in
