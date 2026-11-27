@@ -3912,3 +3912,24 @@ Two language-neutral surface laws, both measured:
 code-prose: exact=805 refused=4117 wrong=0   (was 784 exact)
 web server: <h1>Hello Cats On The Page</h1>   (exact prompt test)
 ```
+
+### Copula polarity: yes/no from the predicate slot
+
+`is X Y?` now answers from the claim, not only its co-occurrence:
+
+- the subject's content words must be adjacent and followed by a copula;
+- the predicate's content words must occupy the copula's own slot, allowing one
+  negation marker (from the support lexicon) and one article;
+- a predicate mentioned elsewhere is a **mention**, not a denial.
+
+```
+is the implicate order general?   -> yes: asserts `the implicate order is general`
+is the implicate order explicate? -> contrast; does not assert
+the droplet is not understood as classical + is the droplet classical?
+                                  -> contrast, not `no`
+```
+
+Held-out book: **9/9 exact, 0 wrong** (docs 15/15, Go comparison 4/4, Bohm
+gold pass). The trap is the book's own line: `the particle movement is not
+understood fully as self-determined` must not deny
+`the particle movement is self-determined`.

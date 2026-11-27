@@ -217,6 +217,16 @@ and the 313 toolchain pairs, with no generality claim. See
       each explanation reparses to the same spec. A request outside the
       mechanism law refuses. The LSP file insert is the next join, not yet
       measured.
+- [x] **Copula polarity (kept, semantic):** `is X Y?` now answers **yes** or
+      **no** when the predicate's content words occupy the copula's own slot
+      (`X is [not] [a|an|the] Y`), with the negation marker read from the
+      support lexicon. A predicate mentioned elsewhere is not a denial: the
+      book's `the particle movement is not understood fully as self-determined`
+      does not deny `the particle movement is self-determined`. Held-out book:
+      `is the implicate order general?` cites `… the implicate order is general
+      and necessary …` and answers yes; `is the implicate order explicate?`
+      stays a contrast. Book set **9/9 exact, 0 wrong**; unit tests cover the
+      denial and the mention-elsewhere trap.
 - [x] **Block-then-tail code→prose (kept):** a guarded or iterated block
       followed by a tail now explains (`if <c> { <steps> } [else { <steps> }]
       <tail>`, `for <p> in <xs> { <steps> } <tail>`) with every step quoted

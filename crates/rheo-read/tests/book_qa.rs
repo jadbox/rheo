@@ -28,36 +28,51 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, Option<&str>); 8] = [
+const ROWS: [(&str, Option<&str>, Option<&str>); 9] = [
     // The held-out comparison: the book's own distinction.
     (
         "how is the implicate order different from the explicate order?",
         Some("implicate order is general and neces"),
+        None,
     ),
     // A descriptive passage the reader already cites.
-    ("what is the explicate order?", Some("explicate order of")),
+    (
+        "what is the explicate order?",
+        Some("explicate order of"),
+        None,
+    ),
     // The book hyphenates `holo-\nmovement`; the support fold joins the
     // line-break hyphen and cites the definitional sentence.
     (
         "what is the holomovement?",
         Some("call this ground the holo"),
+        None,
     ),
     (
         "what is the quantum potential?",
         Some("quantum potential becomes negligible"),
+        None,
     ),
     // Recorded gap: the only `beables` sentence is refused by the support tier.
-    ("what are the beables?", None),
+    ("what are the beables?", None, None),
     (
         "what is the wave function?",
         Some("wave function that is constant"),
+        None,
     ),
     // An absent fact refuses.
-    ("what is the capital of France?", None),
+    ("what is the capital of France?", None, None),
     // A copula counter-question cites the contrast, not an event kind.
     (
         "is the implicate order explicate?",
         Some("implicate order is general and neces"),
+        Some("does not assert"),
+    ),
+    // The predicate in the copula's slot answers yes.
+    (
+        "is the implicate order general?",
+        Some("implicate order is general and neces"),
+        Some("yes: the document asserts"),
     ),
 ];
 
@@ -77,7 +92,7 @@ fn the_undivided_chapter_answers_and_refuses_honestly() {
     let index = index::build(&text, None);
     let graph = graph::build(&text, &index, &wordnet);
     let (mut exact, mut refused, mut wrong) = (0usize, 0usize, 0usize);
-    for (question, expected) in ROWS {
+    for (question, expected, note) in ROWS {
         let rendered =
             match query::reply_with_text(question, &index, &graph, &wordnet, None, Some(&text)) {
                 Ok(mut reply) => {
@@ -89,8 +104,9 @@ fn the_undivided_chapter_answers_and_refuses_honestly() {
             };
         let flat = |value: &str| value.split_whitespace().collect::<Vec<_>>().join(" ");
         let answered = !rendered.starts_with("unknown:") && !rendered.starts_with("refused:");
+        let noted = note.is_none_or(|note| flat(&rendered).contains(&flat(note)));
         match expected {
-            Some(span) if answered && flat(&rendered).contains(&flat(span)) => exact += 1,
+            Some(span) if answered && flat(&rendered).contains(&flat(span)) && noted => exact += 1,
             Some(_) if answered => {
                 wrong += 1;
                 println!("false\t{question}\n{rendered}");

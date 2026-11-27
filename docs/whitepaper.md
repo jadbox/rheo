@@ -1430,10 +1430,13 @@ between X and Y?`) cites the clauses that carry both terms; a document with no
 such sentence refuses rather than juxtaposing unrelated mentions. A term
 matches by its **content words** (case, apostrophe, plural, and coordination
 are surface): `the implicate order` unifies with `implicate and explicate
-orders`. A **copula question** (`is X Y?`) is not an event kind: it consults
-the contrast claims and requires a copula after the adjacent subject, so a page
-header or a section heading is not a claim; the answer cites the contrast and
-says the document does not assert `X is Y`. A hyphen at a line end is a line-break hyphenation, not a word
+orders`. A **copula question** (`is X Y?`) is not an event kind. It requires a copula
+after the adjacent subject, so a page header or a section heading is not a
+claim. When the predicate's content words occupy the copula's own slot (`X is
+[not] [a] Y`, one negation marker from the support lexicon, one article), the
+answer is **yes** or **no** from the claim's polarity. A predicate that appears
+only elsewhere (`X is not understood as Y`) is a **mention**, not a denial; the
+answer cites the contrast and says the document does not assert `X is Y`. A hyphen at a line end is a line-break hyphenation, not a word
 boundary (`holo-\nmovement` is `holomovement`). A **naming clause** defines its
 object (`we call this ground the holomovement`) even when the sentence hedges
 elsewhere. Measured on the held-out undivided-universe chapter: comparison,

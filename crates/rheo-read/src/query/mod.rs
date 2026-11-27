@@ -1584,31 +1584,57 @@ fn copula_terms(lower: &str) -> Option<(String, String)> {
 fn copula_contrast(question: &str, lower: &str, document: Option<&str>) -> Option<Reply> {
     let (subject, predicate) = copula_terms(lower)?;
     let document = document?;
+    let term = term_label(&subject);
+    let mut contrast: Option<(usize, String)> = None;
     for page in crate::reader::pages(document) {
         for sentence in crate::reader::sentences(&page.text) {
-            if term_adjacent(&sentence, &subject)
-                && copula_after(&sentence, &subject)
-                && term_in(&sentence, &predicate)
-            {
-                let term = term_label(&subject);
+            if !(term_adjacent(&sentence, &subject) && copula_after(&sentence, &subject)) {
+                continue;
+            }
+            // The predicate in the copula's own slot answers the question; a
+            // mention elsewhere is only a contrast.
+            if let Some(negated) = copula_predicate(&sentence, &subject, &predicate) {
                 let mut reply = Reply::new(
                     question,
                     Verdict::Passages {
                         term: term.clone(),
                         rows: vec![Row {
-                            label: term,
+                            label: term.clone(),
                             page: page.number,
                             sentence: sentence.trim_start_matches(['>', ' ']).trim().to_string(),
                             proof: None,
                         }],
                     },
                 );
-                reply.notes.push(format!(
-                    "the document contrasts `{subject}` and `{predicate}`; it does not assert `{subject} is {predicate}`"
-                ));
+                reply.notes.push(if negated {
+                    format!("no: the document denies `{subject} is {predicate}`")
+                } else {
+                    format!("yes: the document asserts `{subject} is {predicate}`")
+                });
                 return Some(reply);
             }
+            if contrast.is_none() && term_in(&sentence, &predicate) {
+                contrast = Some((page.number, sentence));
+            }
         }
+    }
+    if let Some((page, sentence)) = contrast {
+        let mut reply = Reply::new(
+            question,
+            Verdict::Passages {
+                term: term.clone(),
+                rows: vec![Row {
+                    label: term,
+                    page,
+                    sentence: sentence.trim_start_matches(['>', ' ']).trim().to_string(),
+                    proof: None,
+                }],
+            },
+        );
+        reply.notes.push(format!(
+            "the document contrasts `{subject}` and `{predicate}`; it does not assert `{subject} is {predicate}`"
+        ));
+        return Some(reply);
     }
     Some(Reply::unknown(
         question,
@@ -1667,24 +1693,89 @@ fn singular(word: &str) -> String {
     }
 }
 
+/// The predicate position after a copula: `X is [not] [a|an|the] <Y>`.
+/// `Some(negated)` only when the predicate's content words occupy that slot;
+/// a mention elsewhere (`is not understood as Y`) is not a claim about Y.
+fn copula_predicate(sentence: &str, subject: &str, predicate: &str) -> Option<bool> {
+    let words = sentence_words(sentence);
+    let parts = content_words(subject);
+    let want = content_words(predicate);
+    if parts.is_empty() || want.is_empty() {
+        return None;
+    }
+    for at in 0..=words.len().saturating_sub(parts.len()) {
+        if !same_words(&words[at..at + parts.len()], &parts) {
+            continue;
+        }
+        let Some(copula) = words.get(at + parts.len()) else {
+            continue;
+        };
+        if !matches!(
+            copula.as_str(),
+            "is" | "are" | "was" | "were" | "means" | "refer" | "refers"
+        ) {
+            continue;
+        }
+        let mut at = at + parts.len() + 1;
+        let mut negated = false;
+        if words.get(at).is_some_and(|word| negation_marker(word)) {
+            negated = true;
+            at += 1;
+        }
+        if words
+            .get(at)
+            .is_some_and(|word| matches!(word.as_str(), "a" | "an" | "the"))
+        {
+            at += 1;
+        }
+        if words.len() >= at + want.len() && same_words(&words[at..at + want.len()], &want) {
+            return Some(negated);
+        }
+    }
+    None
+}
+
+/// A negation marker comes from the support lexicon, not this module.
+fn negation_marker(word: &str) -> bool {
+    use std::sync::OnceLock;
+    static NEGATION: OnceLock<BTreeSet<String>> = OnceLock::new();
+    NEGATION
+        .get_or_init(|| rheo_reason::support::SupportProfile::english().negation)
+        .contains(word)
+}
+
+/// The sentence's words, lowercased, with line-break hyphens folded.
+fn sentence_words(text: &str) -> Vec<String> {
+    fold_separators(&fold_apostrophes(text))
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A window matches the term's content words, allowing a plural surface.
+fn same_words(window: &[String], parts: &[String]) -> bool {
+    window.len() == parts.len()
+        && window
+            .iter()
+            .zip(parts)
+            .all(|(word, part)| singular(word) == *part)
+}
+
 /// A copula follows the adjacent subject: `the implicate order is …`, not a
 /// page header that merely contains the words.
 fn copula_after(sentence: &str, term: &str) -> bool {
-    let words: Vec<String> = sentence
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(|word| singular(&word.to_lowercase()))
-        .collect();
+    let words = sentence_words(sentence);
     let parts = content_words(term);
     if parts.is_empty() {
         return false;
     }
     for at in 0..=words.len().saturating_sub(parts.len()) {
-        if words[at..at + parts.len()] == parts
+        if same_words(&words[at..at + parts.len()], &parts)
             && let Some(next) = words.get(at + parts.len())
             && matches!(
                 next.as_str(),
-                "is" | "are" | "was" | "were" | "means" | "refer"
+                "is" | "are" | "was" | "were" | "means" | "refer" | "refers"
             )
         {
             return true;
@@ -1696,16 +1787,12 @@ fn copula_after(sentence: &str, term: &str) -> bool {
 /// The term's content words occur consecutively: a claim's subject
 /// (`the implicate order`), not a list that happens to contain the words.
 fn term_adjacent(sentence: &str, term: &str) -> bool {
-    let words: Vec<String> = sentence
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(|word| singular(&word.to_lowercase()))
-        .collect();
+    let words = sentence_words(sentence);
     let parts = content_words(term);
     !parts.is_empty()
         && words
             .windows(parts.len())
-            .any(|window| window == parts.as_slice())
+            .any(|window| same_words(window, &parts))
 }
 
 /// All the term's content words occur in the sentence.
@@ -4322,6 +4409,35 @@ mod tests {
             "{rendered}"
         );
         assert!(rendered.contains("contrast"), "{rendered}");
+    }
+
+    #[test]
+    fn a_copula_denial_answers_no() {
+        let document = "The implicate order is not mechanical.";
+        let reply = copula_contrast(
+            "is the implicate order mechanical?",
+            "is the implicate order mechanical?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
+    }
+
+    #[test]
+    fn a_predicate_after_another_word_is_not_a_denial() {
+        // `is not understood as classical` does not deny `the droplet is
+        // classical`: the predicate is not in the copula's slot.
+        let document = "The droplet is not understood as classical.";
+        let reply = copula_contrast(
+            "is the droplet classical?",
+            "is the droplet classical?",
+            Some(document),
+        );
+        if let Some(reply) = reply {
+            let rendered = reply.to_string();
+            assert!(!rendered.contains("no: the document denies"), "{rendered}");
+        }
     }
 
     #[test]
