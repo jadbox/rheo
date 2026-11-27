@@ -1610,3 +1610,22 @@ object survive as the same surface strings. The first corpus's 0.738/0.657
 measures shared wording, not reasoning. A semantic layer (verb/noun
 alternations, synonym canonicalization) or a different representation is
 required; further lexical patches cannot close this.
+
+A semantic normalization layer was added: the copular head is the noun or the
+pre-PP adjective, the comparison class includes post-modifiers, intransitive
+verbs form facts, declared alternations map `belong to`/`count as` to a class,
+`take to the air` to `fly`, `come from` to an inverted `cause`, `circle`/`orbit`
+to `revolve`, states agree up to a WordNet synonym, and a demonstrative subject
+is page-scoped.
+
+Results: shared-wording corpus dev 55/68 (0.809), heldout 24/35 (0.686), all
+79/103 (0.767); independently worded corpus dev 6/52 (0.115), heldout 6/51
+(0.118), from 2/51, precision 1.0. The 40-pair gold, the 21-case scope set, and
+the whole HTML5 book (0 false contradictions) stay exact. All 12 independent
+positives were audited: Columbus found/discover, Marie told/say, Pluto ninth
+planet/not a planet, sun circle/revolve, moon larger/bigger, sun smaller, Dead
+Sea place/point, and peanuts/tomatoes/spiders/bats/whales taxonomy. Each is a
+true contradiction.
+
+The claim narrows: exact wording, WordNet synonyms, and a handful of declared
+alternations are handled; general paraphrase remains ~0.12 held-out.

@@ -633,7 +633,22 @@ measured no gain (the tokenizer has already dropped the comma). This is the
 current corpus-scale boundary for the negation slice: high precision, ~74%
 recall overall, ~66% on unseen paraphrases.
 
-The reader is not a second engine. It projects document evidence into facts and
+**Semantic normalization.** The copular head is the noun (`a slow-moving
+liquid` → `liquid`) or the adjective before a preposition (`bad for you` →
+`bad`), and the comparison class includes post-modifiers (`longest river in
+Africa`). Intransitive verbs are their own state (`penguins cannot fly`).
+Declared alternations map `belong to` / `count as` to a class, `take to the
+air` to `fly`, `come from` to an inverted `cause`, and `circle`/`orbit` to
+`revolve`. States agree up to a WordNet synonym on the verb or object
+(`larger`/`bigger`, `found`/`discover`), and a demonstrative subject (`this
+attribute`) is bound to its page. Results: shared-wording corpus 79/103
+(0.767), held-out 0.686; independently worded corpus **6/52 dev (0.115), 6/51
+held-out (0.118)**, up from 0.039; precision 1.0. The 40-pair gold, the 21-case
+scope set, and the HTML5 book stay exact. All 12 independent positives were
+audited true. The claim narrows: exact wording, WordNet synonyms, and a few
+declared alternations are handled; general paraphrase is not.
+
+The reader is not a second engine.The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
 unattested guess.

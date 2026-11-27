@@ -549,6 +549,14 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       both scoped near-misses ("by itself", "normal amounts") correct →
       **precision 1.0, recall 1.0, 0 false positives**. Small and partly
       passing by subject mismatch; a generalization check, not a corpus.
+- [x] **Semantic normalization:** copular head = noun or pre-PP adjective;
+      class includes post-modifiers; intransitive facts; `belong to`/`count
+      as`→class, `take to the air`→fly, `come from`→inverted cause,
+      `circle`/`orbit`→revolve; state agreement up to a WordNet synonym;
+      deictic subjects page-scoped. Shared corpus 79/103 (0.767), held-out
+      0.686; independently worded **6/52 dev (0.115), 6/51 held-out (0.118)**
+      — from 0.039 — precision 1.0; gold, scope dev, HTML5 book exact. All 12
+      independent positives audited true. General paraphrase still not handled.
 - [x] **Independently worded corpus (112 cases, fresh split):** the same 103
       corrections with a **second** myth wording (different nouns/verbs:
       `Tetanus comes from rust`, `Car batteries drain on concrete`). Dev
