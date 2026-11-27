@@ -2349,11 +2349,51 @@ fn definition_term(question: &str) -> String {
 /// Occurrence is not a definition and is labelled as such.
 fn definition_passages(question: &str, document: &str) -> Option<Reply> {
     let term = definition_term(question);
-    let mut rows = passages(document, &term);
+    let requirements = definition_requirements(&term);
+    // A compound is defined under its head (`process philosophy` -> `philosophy`)
+    // or under its name with the category present (`Rust language` ->
+    // `Rust is a … language`). Try the full phrase, then the name constrained
+    // by the category, then the bare head of a simple two-word compound. A
+    // degraded citation is labelled. A possessive or relative has its own
+    // search term; a longer phrase's last word is too weak a key.
+    let mut candidates = definition_search_terms(&term);
+    if let (Some(_), Some(head), None) = (
+        term.split_whitespace().next(),
+        term.split_whitespace().nth(1),
+        term.split_whitespace().nth(2),
+    ) && head.len() > 3
+        && !stopword(head)
+        && !candidates.iter().any(|seen| seen == head)
+    {
+        candidates.push(head.to_string());
+    }
+    let mut cited = term.clone();
+    let mut rows = Vec::new();
     let mut windowed = false;
-    if rows.is_empty() {
-        rows = passages_window(document, &term);
-        windowed = !rows.is_empty();
+    for candidate in candidates {
+        let mut found = passages(document, &candidate);
+        let mut within_window = false;
+        if found.is_empty() {
+            found = passages_window(document, &candidate);
+            within_window = !found.is_empty();
+        }
+        // Searching the name of a compound is only evidence when the sentence
+        // also names the category (`Rust is a language`, not `Rust is fast`).
+        if candidate != term && !requirements.is_empty() {
+            found.retain(|row| {
+                let lower = fold_separators(&fold_apostrophes(&row.sentence));
+                requirements
+                    .iter()
+                    .all(|requirement| lower.contains(requirement))
+            });
+        }
+        if found.is_empty() {
+            continue;
+        }
+        cited = candidate;
+        rows = found;
+        windowed = within_window;
+        break;
     }
     if rows.is_empty() {
         return None;
@@ -2362,18 +2402,56 @@ fn definition_passages(question: &str, document: &str) -> Option<Reply> {
     // arbitrary mention of the term.
     if rows
         .iter()
-        .any(|row| definitional_sentence(&row.sentence, &term))
+        .any(|row| definitional_sentence(&row.sentence, &cited))
     {
-        rows.retain(|row| definitional_sentence(&row.sentence, &term));
+        rows.retain(|row| definitional_sentence(&row.sentence, &cited));
     }
-    let mut reply = Reply::new(question, Verdict::Passages { term, rows });
+    // A block can merge a preamble with the sentence that names the term. A
+    // quote leads at the term: start it at the term's own line. The result is
+    // still an exact substring of the source.
+    for row in &mut rows {
+        if let Some(quote) = quote_from_term_line(&row.sentence, &cited) {
+            row.sentence = quote;
+        }
+    }
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: cited.clone(),
+            rows,
+        },
+    );
     reply.notes.push("passages, not a definition".to_string());
+    if cited != term {
+        reply
+            .notes
+            .push(format!("cited under `{cited}`, a part of `{term}`"));
+    }
     if windowed {
         reply
             .notes
             .push("matched within a 12-token window, not a contiguous phrase".to_string());
     }
     Some(reply)
+}
+
+/// A colon lead-in that names the term announces the block that follows
+/// (`The partitions are the whole philosophy:`). Start the quote there when a
+/// merged block put preamble before it. Any other sentence is quoted whole.
+fn quote_from_term_line(sentence: &str, term: &str) -> Option<String> {
+    let needle = fold_separators(&fold_apostrophes(term));
+    if needle.is_empty() {
+        return None;
+    }
+    let mut offset = 0usize;
+    for line in sentence.split_inclusive('\n') {
+        if fold_separators(&fold_apostrophes(line)).contains(&needle) {
+            let lead_in = line.trim_end().ends_with(':');
+            return (offset > 0 && lead_in).then(|| sentence[offset..].trim().to_string());
+        }
+        offset += line.len();
+    }
+    None
 }
 
 fn definitional_sentence(sentence: &str, term: &str) -> bool {
@@ -3823,5 +3901,26 @@ mod tests {
         let asked = ask("what is alice", &index, &graph, &wordnet).expect("ask");
         assert_eq!(asked, answered.to_string());
         assert!(reply("who opened the door", &index, &graph, &wordnet).is_err());
+    }
+
+    #[test]
+    fn a_compound_definition_falls_back_to_its_head() {
+        // The full phrase is not attested; its head is. Cite the head and say
+        // so, rather than claim the document has no passage.
+        let document = "=== page 1 ===\n\
+            The partitions are the whole philosophy:\n\n\
+            - Compaction is not summarization.\n\
+            - Unparsed is not dead.\n";
+        let reply = definition_passages("what is rheo philosophy?", document)
+            .expect("the head is attested");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("passages: philosophy"), "{rendered}");
+        assert!(rendered.contains("the whole philosophy"), "{rendered}");
+        assert!(
+            rendered.contains("cited under `philosophy`, a part of `rheo philosophy`"),
+            "{rendered}"
+        );
+        // A term with no attested part still refuses.
+        assert!(definition_passages("what is the capital of France?", document).is_none());
     }
 }

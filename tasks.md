@@ -167,6 +167,32 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Service inline attachment (kept, reported bug):** an OpenAI-service
+      prompt with the whitepaper inlined (no `Attached document(s):` marker)
+      fell back to the configured 18-book library and answered `no cited
+      passage`. The adapter now recognizes an inlined document (headed block,
+      >=400 chars) with a leading or trailing question line, so the attachment
+      wins; soft facts are extracted from the prompt only. Measured end to end:
+      the same request answers `question: what is rheo` with a whitepaper
+      passage. Unit tests pin the split and the soft-fact pass.
+- [x] **Fronted-participle adjunct (measured, reverted):** a sentence-initial
+      `-ed`/`-ing` participle followed by a preposition and a comma is an
+      adjunct, not the subject (`Headquartered in Melville, …`). The first
+      version rejected pronoun subjects, lost 2 true pairs and the
+      topic-binding gold; after admitting pronouns it measured **VitaminC
+      95/200, 0 false positives** — exactly the plateau. Reverted. The 105
+      misses need entity resolution and approximate-bound comparison, not
+      subject binding.
+- [x] **Compound-head definition fallback (kept, reported bug):** `what is
+      rheo philosophy?` over the whitepaper refused with `no cited passage`
+      although the document defines the philosophy under its head. The passage
+      fallback now tries the full phrase, the name constrained by the
+      category, then the bare head, and labels a degraded citation. Docs Q&A
+      is **14 exact, 0 false, 0 refused** (the new row is `what is rheo
+      philosophy?` -> `The partitions are the whole philosophy`); a scope over
+      `docs/*.md` answers `philosophy — passages (3 cited, coverage 9/9)`.
+      The reported old reply was `unknown: no cited passage in any of 18
+      documents`.
 - [x] **Backticked command subject (kept):** a clause whose subject is
       backticked in the source and determinerless may be admitted alongside
       other active clauses in one sentence. Docs Q&A is now **13 exact, 0 false,

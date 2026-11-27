@@ -1364,7 +1364,11 @@ binding is evidence-bound, not a co-occurrence guess: only admitted rows are
 quoted. A compound `Name category`
 question (`Rust language`) searches the name and requires the category word in
 the defining sentence; prose defines `Rust is a … language`, not the full
-phrase, and the object is the predicate without the copula. A purpose clause
+phrase, and the object is the predicate without the copula. The law is mutual:
+when the full phrase and the name are unattested, the **head** (`process
+philosophy` -> `philosophy`) is searched, because a compound is defined under
+its head; a citation under a part is labelled as such, never presented as a
+definition of the whole. A purpose clause
 (`is for people`, `hopes to support`) is not a definition. A definition answer
 leads with its definition claims; other mentions are counted, not quoted as
 definitions. A term answer is a
@@ -1569,7 +1573,10 @@ and `resources/read`. Tools are `rheo_query`, `rheo_check`,
 workspace `rheo:///` URIs plus the global library `rheo-library:///` (enabled by
 default, `--no-library` disables). File and path attachments are read through
 the shared document loader and exposed as `uploads/` resources; an attached
-`.rhl` can supply the program. An unknown explicitly requested query may call a
+`.rhl` can supply the program. An **inlined document** — a headed block without
+the client's attachment marker — is recognized by its size and its short
+question line, and wins over the configured reader; soft facts are read from
+the prompt only, never from the document. An unknown explicitly requested query may call a
 declared Perplexity tool, marked external and not admitted; a plain question
 with no local program or document also routes to that declared tool.
 `rheo_plan` returns commands only; the service never executes them or applies

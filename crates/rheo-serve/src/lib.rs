@@ -1382,7 +1382,24 @@ impl Server {
 
     fn collect_text(&self, text: &str, out: &mut Vec<Document>) -> Result<(), String> {
         let (prompt_head, attached) = split_attached_documents(text);
+        let marked = !attached.is_empty();
         out.extend(attached);
+        // A client may inline the file without the LibreChat marker. When the
+        // text is a document, it wins over the configured library reader.
+        let prompt_head = if marked {
+            prompt_head
+        } else {
+            let (prompt, body) = split_inline_document(&prompt_head);
+            if let Some(body) = body {
+                out.push(Document {
+                    uri: "upload://attached.md".to_string(),
+                    name: "attached.md".to_string(),
+                    text: body,
+                    mime: "text/markdown",
+                });
+            }
+            prompt
+        };
         let mut candidates = Vec::new();
         for token in prompt_head.split_whitespace() {
             let token = token.trim_matches(|ch: char| {
@@ -2290,7 +2307,8 @@ fn apply_soft_facts(messages: &[Value]) -> (Vec<Value>, Vec<SoftFact>, Vec<SoftA
         let Some(content) = message.get("content").and_then(Value::as_str) else {
             continue;
         };
-        let (prompt_head, _) = split_attached_documents(content);
+        // Soft facts belong to the prompt, never to an attached document.
+        let prompt_head = prompt_text(content);
         let (remaining, found, asserted) = extract_soft_all(&prompt_head);
         facts.extend(found);
         assertions.extend(asserted);
@@ -2425,13 +2443,61 @@ fn split_attached_documents(text: &str) -> (String, Vec<Document>) {
     (remaining, docs)
 }
 
+/// A document small enough to be a prompt is still a prompt: only a block of at
+/// least this many characters and eight lines, or one with a Markdown heading,
+/// counts as an inlined document.
+const INLINE_DOCUMENT_MIN_CHARS: usize = 400;
+/// A prompt line beside an inlined document is short and interrogative.
+const INLINE_QUESTION_MAX_CHARS: usize = 160;
+
+/// A client may inline a file without the `Attached document(s):` marker. Split
+/// the prompt line (leading or trailing) from the document body so the
+/// attachment wins over the configured library reader (decision 0134).
+fn split_inline_document(text: &str) -> (String, Option<String>) {
+    let trimmed = text.trim();
+    if let Some((first, rest)) = trimmed.split_once('\n') {
+        let first = first.trim();
+        if is_inline_question(first) && is_inline_document(rest) {
+            return (first.to_string(), Some(rest.trim_start().to_string()));
+        }
+    }
+    if let Some((body, last)) = trimmed.rsplit_once('\n') {
+        let last = last.trim();
+        if is_inline_question(last) && is_inline_document(body) {
+            return (last.to_string(), Some(body.trim_end().to_string()));
+        }
+    }
+    // No prompt line: only a headed block stands alone as a document.
+    let headed = trimmed.starts_with("# ") || trimmed.contains("\n# ");
+    if headed && is_inline_document(trimmed) {
+        return (String::new(), Some(trimmed.to_string()));
+    }
+    (text.to_string(), None)
+}
+
+fn is_inline_question(line: &str) -> bool {
+    line.ends_with('?') && line.chars().count() <= INLINE_QUESTION_MAX_CHARS
+}
+
+fn is_inline_document(text: &str) -> bool {
+    text.chars().count() >= INLINE_DOCUMENT_MIN_CHARS
+        && (text.lines().count() >= 8 || text.starts_with("# ") || text.contains("\n# "))
+}
+
+/// The prompt of a text part: an attached document is removed, and an inlined
+/// document leaves only its question line.
+fn prompt_text(text: &str) -> String {
+    let (head, _) = split_attached_documents(text);
+    split_inline_document(&head).0
+}
+
 fn content_text(message: &Value) -> Option<String> {
     let content = message.get("content")?;
     if let Some(text) = content.as_str() {
-        return Some(split_attached_documents(text).0);
+        return Some(prompt_text(text));
     }
     content.as_array().map(|parts| {
-        let joined = parts
+        parts
             .iter()
             .filter_map(|part| {
                 part.get("text").and_then(|v| {
@@ -2439,9 +2505,10 @@ fn content_text(message: &Value) -> Option<String> {
                         .or_else(|| v.get("value").and_then(Value::as_str))
                 })
             })
+            .map(prompt_text)
+            .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
-            .join("\n");
-        split_attached_documents(&joined).0
+            .join("\n")
     })
 }
 
@@ -3336,6 +3403,44 @@ mod tests {
         assert_eq!(docs2[0].name, "book.md");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_inlined_document_is_split_from_its_question() {
+        let body = format!(
+            "--- page 1 ---\n# Rheo\n\n{}",
+            "Rheo is a marble statue. The statue is blue. ".repeat(20)
+        );
+        let trailing = format!("{body}\nWhat is Rheo?");
+        let (prompt, document) = split_inline_document(&trailing);
+        assert_eq!(prompt, "What is Rheo?");
+        assert!(document.expect("document").contains("marble statue"));
+
+        let leading = format!("What is Rheo?\n{body}");
+        let (prompt, document) = split_inline_document(&leading);
+        assert_eq!(prompt, "What is Rheo?");
+        assert!(document.expect("document").contains("marble statue"));
+
+        // A short prompt stays a prompt.
+        let (prompt, document) = split_inline_document("What is Rheo?");
+        assert_eq!(prompt, "What is Rheo?");
+        assert!(document.is_none());
+    }
+
+    #[test]
+    fn soft_facts_do_not_consume_an_inlined_document() {
+        let body = format!(
+            "--- page 1 ---\n# Rheo\n\n{}",
+            "Rheo is a marble statue. The statue is blue. ".repeat(20)
+        );
+        let text = format!("{body}\nWhat is Rheo?");
+        let messages = vec![json!({"role": "user", "content": text})];
+        let (out, _, _, _) = apply_soft_facts(&messages);
+        assert_eq!(
+            content_text(&out[0]).as_deref(),
+            Some("What is Rheo?"),
+            "the question survives the soft-fact pass"
+        );
     }
 
     #[test]

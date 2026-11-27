@@ -22,7 +22,7 @@ fn wordnet() -> Option<WordNet> {
     )
 }
 
-const ROWS: [(&str, &str, Option<&str>); 13] = [
+const ROWS: [(&str, &str, Option<&str>); 14] = [
     (
         "README.md",
         "what does rheo read?",
@@ -43,6 +43,12 @@ const ROWS: [(&str, &str, Option<&str>); 13] = [
         "docs/whitepaper.md",
         "what is the query path?",
         Some("The table is the query path"),
+    ),
+    // A compound term whose full phrase is absent: cite its head, labelled.
+    (
+        "docs/whitepaper.md",
+        "what is rheo philosophy?",
+        Some("The partitions are the whole philosophy"),
     ),
     // The heading copula defines the term; `An abstraction needs a consumer
     // or a falsifier` elaborates it and is support, not the definition.

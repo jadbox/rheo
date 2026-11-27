@@ -3268,3 +3268,66 @@ so they are not admitted.
 
 The rule is a source-span condition, not a lexicon row: the backtick is the
 document's own declaration that the token is code-like.
+
+### Compound definition: search the head, label the degradation
+
+Reported: `What is Rheo philosophy?` over the whitepaper answered
+`unknown: no cited passage in any of 18 documents (coverage 18/18)`.
+
+Cause: the question term is the compound `rheo philosophy`. The whitepaper
+never uses that phrase; it states `The partitions are the whole philosophy`.
+The definition-claim path searches the name with the category required, but the
+passage fallback searched only the literal phrase, so it found nothing and the
+scope reported no witness.
+
+Fix: the fallback now tries the full phrase, the name constrained by the
+category (`Rust is a … language`), then the bare head (`philosophy`). A
+citation under a part is labelled `cited under …`, never presented as a
+definition of the whole.
+
+| measure | before | after |
+| --- | --- | --- |
+| `what is rheo philosophy?` (whitepaper) | reported: `unknown: no cited passage` | cites the philosophy passage |
+| scope `docs/*.md` | not measured before | `philosophy — passages (3 cited, 9/9)` |
+| docs Q&A | 13 exact, 0 false, 1 refused | **14 exact, 0 false, 0 refused** |
+
+### Fronted-participle adjunct: sound, but no recall gain
+
+A sentence-initial `-ed`/`-ing` participle followed by a preposition and a comma
+(`Headquartered in Melville, …`, `Averaged over 100 critics, …`) was treated as
+the subject. The adjunct law fixed the measurement entity.
+
+Two measured steps:
+
+| version | VitaminC | guard |
+| --- | --- | --- |
+| reject a non-content word after the comma | 93 found | lost 2 pairs and the pronoun-topic gold |
+| admit pronouns (`it`, `she`) | **95 found, 0 false positives** | golds green |
+
+The law is correct but net-neutral on the corpus: the remaining misses are
+entity mismatch (29), numeric comparison without a shared key (57), and
+non-numeric refutations (26), none of which subject binding touches. Reverted
+per the bar (recall must exceed 95). The diagnosis stands for a later step:
+compare approximate bounds and resolve entities, or refuse.
+
+### Service attachment: an inlined document wins
+
+Reported: `What is Rheo?` with `docs/whitepaper.md` attached answered
+`unknown: no cited passage in any of 18 documents (coverage 18/18)`.
+
+Cause: the OpenAI service saw no `Attached document(s):` marker and no `file`
+part, so `documents` was empty and the configured `books` library (18 documents)
+answered. The inlined whitepaper also passed through the soft-fact extractor,
+which consumed the prompt and left the reader an empty question.
+
+Fix: an inlined document is a headed block of at least 400 characters with a
+short leading or trailing question line. It is registered as `attached.md`, wins
+over the library reader, and soft facts are extracted from the prompt only.
+
+| path | before | after |
+| --- | --- | --- |
+| inlined whitepaper, `what is rheo` | `no cited passage in 18 documents` | `passages: rheo` from the whitepaper |
+| soft-fact pass | `reader: empty question` | question preserved |
+
+The `file`-part path already worked end to end; the regression covered the
+inline form only.
