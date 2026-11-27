@@ -272,6 +272,13 @@ and the 313 toolchain pairs, with no generality claim. See
       expressions call functions the spec cannot type or synthesize
       (`file_name(file)`, `merge(...)`). The next capability is **callee
       contracts**, not more sentence shapes; the gate asserts `wrong=0`.
+- [x] **Counter page template (kept, declared):** the exact prompt
+      `a page with "hello cats! You are visitor [[total page views]]" with a
+      form submit button … increments` now produces a **stateful** server:
+      `AtomicUsize` state, GET renders the count, POST increments and 303s, and
+      a form is added. Generated project `cargo test`: **2/2**, including a real
+      GET→POST→GET that sees `0` then `1`. This is a declared template, not
+      synthesis; one counter/one form/one page, and anything else refuses.
 - [x] **Dynamic page refuses (kept, soundness):** `returns a dynamic page with a
       counter and a form with a button to increment counter on submit` rendered
       a **static** page whose `<h1>` was the request text — a wrong artifact.

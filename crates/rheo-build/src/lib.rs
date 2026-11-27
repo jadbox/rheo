@@ -41,6 +41,11 @@ pub enum Goal {
     RustServer {
         page: String,
     },
+    /// A stateful counter page: GET renders the count, POST increments it.
+    RustCounterServer {
+        page: String,
+        label: String,
+    },
     Text,
 }
 
@@ -211,6 +216,7 @@ pub enum Rust {
     Function { name: String, body: Box<Rust> },
     StringLiteral(String),
     Server { page: String },
+    CounterServer { page: String, label: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -660,6 +666,9 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
         }
         Goal::Text => Ok(Artifact::Text(String::new())),
         Goal::RustServer { page } => Ok(Artifact::Rust(Rust::Server { page })),
+        Goal::RustCounterServer { page, label } => {
+            Ok(Artifact::Rust(Rust::CounterServer { page, label }))
+        }
         Goal::RustFunction { name, body } => {
             if !valid_ident(&name) {
                 return Err(format!("`{name}` is not a valid Rust function name"));
@@ -773,6 +782,103 @@ fn render_server(page: &str) -> String {
         .replace("__TITLE__", &profile::escape(&title))
 }
 
+fn render_counter_server(page: &str, label: &str) -> String {
+    let form = if page.contains("<form") {
+        String::new()
+    } else {
+        "<form method=\"post\"><button type=\"submit\">+1</button></form>".to_string()
+    };
+    let body = format!(
+        "<html>\n<body>\n<p>{}</p>\n{form}\n</body>\n</html>",
+        profile::escape(page)
+    );
+    COUNTER_TEMPLATE
+        .replace("__PAGE__", &escape_rust(&body))
+        .replace("__LABEL__", &escape_rust(label))
+}
+
+const COUNTER_TEMPLATE: &str = r#"use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const PAGE: &str = "__PAGE__";
+static VIEWS: AtomicUsize = AtomicUsize::new(0);
+
+fn page() -> String {
+    PAGE.replace("[[__LABEL__]]", &VIEWS.load(Ordering::SeqCst).to_string())
+}
+
+fn response(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
+    let mut request = [0u8; 2048];
+    let read = stream.read(&mut request)?;
+    let request = String::from_utf8_lossy(&request[..read]);
+    if request.starts_with("POST ") {
+        VIEWS.fetch_add(1, Ordering::SeqCst);
+        stream.write_all(
+            b"HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+    } else {
+        stream.write_all(response(&page()).as_bytes())
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:8080")?;
+    for stream in listener.incoming() {
+        if let Ok(mut stream) = stream {
+            serve(&mut stream)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::thread;
+
+    #[test]
+    fn the_page_replaces_the_counter() {
+        assert!(!page().contains("[["));
+    }
+
+    #[test]
+    fn a_post_increments_the_counter() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address: SocketAddr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    serve(&mut stream).expect("serve");
+                }
+            }
+        });
+        let exchange = |request: &[u8]| {
+            let mut client = std::net::TcpStream::connect(address).expect("connect");
+            client.write_all(request).expect("request");
+            let mut reply = String::new();
+            client.read_to_string(&mut reply).expect("reply");
+            reply
+        };
+        let before = exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(before.contains(&PAGE.replace("[[__LABEL__]]", "0")), "{before}");
+        let _ = exchange(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n");
+        let after = exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(after.contains(&PAGE.replace("[[__LABEL__]]", "1")), "{after}");
+        server.join().expect("join");
+    }
+}
+"#;
+
 fn page_title(page: &str) -> String {
     if page.eq_ignore_ascii_case("hello world") {
         return "Hello, world!".to_string();
@@ -856,6 +962,7 @@ fn render_rust(rust: &Rust) -> Result<String, String> {
     match rust {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
         Rust::Server { page } => Ok(render_server(page)),
+        Rust::CounterServer { page, label } => Ok(render_counter_server(page, label)),
         Rust::Function { name, body } => {
             let body = render_rust(body)?;
             Ok(format!(
@@ -993,6 +1100,10 @@ fn parse_heading_level(rest: &str) -> (u8, &str) {
 fn parse_rust_server(body: &str) -> Result<Goal, String> {
     let body = body.trim_start_matches([' ', ',']);
     let lower = body.to_ascii_lowercase();
+    // A counter page is the one declared stateful template.
+    if let Some(goal) = parse_counter_server(body) {
+        return Ok(goal);
+    }
     // The declared template serves one static page. State, a form, or a route
     // is a different artifact and refuses by name.
     if let Some(cue) = dynamic_cue(&lower) {
@@ -1039,6 +1150,29 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     Ok(Goal::RustServer {
         page: page.to_string(),
     })
+}
+
+/// A page with a placeholder and a submit button that increments it. The page
+/// text is kept; the count is the process's atomic state.
+fn parse_counter_server(body: &str) -> Option<Goal> {
+    let lower = body.to_ascii_lowercase();
+    if !(lower.contains("increment") && (lower.contains("form") || lower.contains("button"))) {
+        return None;
+    }
+    let text = body.split_once("page with ")?.1;
+    let page = text
+        .split_once(" with a form")
+        .map(|(page, _)| page)
+        .unwrap_or(text);
+    let page = page.trim().trim_matches('"').trim().to_string();
+    let label = page
+        .split_once("[[")?
+        .1
+        .split_once("]]")?
+        .0
+        .trim()
+        .to_string();
+    Some(Goal::RustCounterServer { page, label })
 }
 
 /// A word that needs state, a route, or a submit handler.
@@ -1486,6 +1620,33 @@ mod tests {
         assert!(rendered.contains("fn list_html() -> String"));
         assert!(rendered.contains("<ul>"));
         assert!(rendered.contains("<li>cat</li>"));
+    }
+
+    #[test]
+    fn a_counter_page_renders_atomic_state() {
+        let prompt = "Code a rust web server that returns a page with \"hello cats! You are visitor [[total page views]]\" with a form submit button that when pressed increments the view counter.";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustCounterServer { page, label } => {
+                assert!(
+                    page.contains("You are visitor [[total page views]]"),
+                    "{page}"
+                );
+                assert_eq!(label, "total page views");
+            }
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("AtomicUsize"), "{source}");
+        assert!(source.contains("fetch_add"), "{source}");
+        assert!(source.contains("<form method="), "{source}");
+        assert!(
+            source.contains("You are visitor [[total page views]]"),
+            "{source}"
+        );
     }
 
     #[test]

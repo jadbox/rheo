@@ -4285,3 +4285,18 @@ The production funnel does not move (`exact=0`, `restated=48`,
 `refused_spec=172`): the corpus has no exact sum-loop function. The shape is
 measured on authored cases until one appears; that is a coverage fact, not a
 regression.
+
+### The counter page is a declared stateful template
+
+The exact prompt with `[[total page views]]` and a submit button now parses as
+`RustCounterServer` and renders a real stateful server:
+
+- `AtomicUsize` state; GET renders `PAGE.replace("[[label]]", count)`;
+- POST increments and returns `303 See Other`;
+- a `method="post"` form is added when the page has none;
+- generated project `cargo test`: **2/2**, including a live GET→POST→GET that
+  sees `0` then `1`.
+
+This is a template, not synthesis. One counter, one form, one page; sessions,
+databases, and multiple routes refuse. The dynamic-cue refusal still covers
+every other stateful request.
