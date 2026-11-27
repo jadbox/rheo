@@ -24,6 +24,7 @@ mod route;
 
 mod sarif;
 mod undo;
+mod update_cmd;
 
 mod plugins;
 
@@ -87,6 +88,7 @@ fn run() -> Result<ExitCode, String> {
                  rheo ask <source> \"<question>\""
             ));
         }
+        Some("update") => return update_cmd::update_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         _ => {}

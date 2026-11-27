@@ -54,7 +54,16 @@ that cannot fail is not a gate.
        **superseded** (preserved, not deleted). Example: `total` (sum, old test
        `[2,3,4] == 9`) → product; `total_tests` passes (`[2,3,4] == 24`) and
        `old_tests` fails, which is the reported change. Compiler oracle
-       **3/3**. Service/LSP wiring remains (brainstorm
+       **3/3**. The service now returns the proposal (function + derived test +
+       byte range) for a named file under its root and **does not write**; the
+       service test asserts the file is unchanged. The guarded write/test/revert
+       is the client step and is built: `rheo update <file> "<prompt>"
+       [--change <test>]` backs up the file, splices, runs `cargo test`, and
+       restores on failure. Example:
+       `rheo update src/lib.rs "update function total … to return the sum of xs"`
+       rewrites `total` to `values.iter().copied().sum()` and keeps
+       `src/lib.rheo-backup`; a failed refactor restores the original
+       (brainstorm
        [`2026-11-27-update-oracle-and-templates`](./brainstorming/2026-11-27-update-oracle-and-templates.md)).
 3. [x] **Compiler oracle.** `crates/rheo-reason/tests/compiler_oracle.rs`
        writes seven derived functions (return conditional, product, sum, count,

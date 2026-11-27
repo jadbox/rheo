@@ -962,6 +962,48 @@ impl Server {
             return Ok(Intent::Observed(content));
         }
         let user = last_user_content(messages).unwrap_or_default();
+        // An update request is a proposal: read the named file under the root,
+        // synthesize the replacement, and return the function with its derived
+        // test. The service does not write; the client applies the splice.
+        if let Some(rest) = user.trim_start().strip_prefix("update function ") {
+            let (name, rest) = rest
+                .split_once(" in ")
+                .ok_or("update: an update needs `in <file>`")?;
+            let (file, _) = rest
+                .split_once(" to ")
+                .ok_or("update: an update needs `to <mechanism>`")?;
+            let root = self.host.root();
+            let path = root.join(file.trim());
+            if !path.starts_with(root) {
+                return Ok(Intent::Refuse(
+                    "update: the file is outside the workspace".to_string(),
+                ));
+            }
+            let source = std::fs::read_to_string(&path)
+                .map_err(|error| format!("update: {}: {error}", path.display()))?;
+            match rheo_reason::spec::update_request(&user, &source) {
+                Ok(update) => {
+                    let (start, end) = update.range;
+                    let mut answer = format!(
+                        "update `{}` in `{}` (bytes {start}..{end})\n\n```rust\n{}\n```\n",
+                        name.trim(),
+                        file.trim(),
+                        update.source
+                    );
+                    if !update.test.is_empty() {
+                        answer.push_str(&format!(
+                            "\nThe derived test (splice with the function; the old test is superseded):\n\n```rust\n{}\n```\n",
+                            update.test
+                        ));
+                    }
+                    answer.push_str(
+                        "\nThe file is unchanged; apply the splice with the client/LSP.\n",
+                    );
+                    return Ok(Intent::Observed(answer));
+                }
+                Err(reason) => return Ok(Intent::Refuse(format!("update: {reason}"))),
+            }
+        }
         let system_program = system_program(messages);
         let allow_tools = !matches!(tool_choice.as_str(), Some("none"));
         if allow_tools
@@ -3443,6 +3485,56 @@ mod tests {
         assert_eq!(parsed["report"]["agree"][0]["term"], "retry budget");
         assert_eq!(parsed["report"]["contradict"][0]["term"], "request timeout");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_update_request_returns_a_proposal_without_writing() {
+        let dir = std::env::temp_dir().join(format!("rheo-serve-update-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        let original = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
+        fs::write(dir.join("src/lib.rs"), original).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            counter: AtomicU64::new(1),
+        };
+        let body = json!({
+            "model": "rheo",
+            "messages": [{
+                "role": "user",
+                "content": "update function total in src/lib.rs to return the product of xs"
+            }]
+        });
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&body).unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let text = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .expect("content");
+        assert!(
+            text.contains("pub fn total(values: &[i64]) -> i64"),
+            "{text}"
+        );
+        assert!(text.contains("values.iter().copied().product()"), "{text}");
+        assert!(text.contains("total_tests"), "{text}");
+        assert!(text.contains("unchanged"), "{text}");
+        let after = fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert_eq!(after, original, "the service must not write");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

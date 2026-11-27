@@ -1,0 +1,81 @@
+//! The guarded update: splice, run the test, revert on failure.
+
+use rheo_host::update::{Mode, apply_update};
+use std::fs;
+use std::path::PathBuf;
+
+fn case(tag: &str, lib: &str) -> (PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("rheo-apply-{}-{tag}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"case\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let file = root.join("src/lib.rs");
+    fs::write(&file, lib).unwrap();
+    (root, file)
+}
+
+fn total_sum() -> &'static str {
+    "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n"
+}
+
+const OLD_TEST: &str = "\n#[cfg(test)]\nmod old_tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(total(&[2, 3, 4]), 9);\n    }\n}\n";
+
+#[test]
+fn a_refactor_splices_and_the_old_test_passes() {
+    let (root, file) = case("refactor", total_sum());
+    let applied = apply_update(
+        &root,
+        "src/lib.rs",
+        "update function total in src/lib.rs to return the sum of xs",
+        Mode::Refactor,
+    )
+    .expect("apply");
+    assert_eq!(applied.name, "total");
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(after.contains("values.iter().copied().sum()"), "{after}");
+    assert!(applied.backup.exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_change_moves_the_test_and_reports_the_old_one() {
+    let (root, file) = case("change", &format!("{}{OLD_TEST}", total_sum()));
+    let applied = apply_update(
+        &root,
+        "src/lib.rs",
+        "update function total in src/lib.rs to return the product of xs",
+        Mode::Change {
+            superseded: "old_tests".to_string(),
+        },
+    )
+    .expect("apply");
+    assert_eq!(applied.superseded, vec!["old_tests".to_string()]);
+    let after = fs::read_to_string(&file).unwrap();
+    assert!(
+        after.contains("values.iter().copied().product()"),
+        "{after}"
+    );
+    assert!(after.contains("total_tests"), "{after}");
+    assert!(after.contains("old_tests"), "the old test is preserved");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_failed_refactor_restores_the_backup() {
+    let (root, file) = case("revert", &format!("{}{OLD_TEST}", total_sum()));
+    let original = fs::read_to_string(&file).unwrap();
+    let error = apply_update(
+        &root,
+        "src/lib.rs",
+        "update function total in src/lib.rs to return the product of xs",
+        Mode::Refactor,
+    )
+    .expect_err("the old test fails");
+    assert!(error.contains("cargo test failed"), "{error}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let _ = fs::remove_dir_all(&root);
+}

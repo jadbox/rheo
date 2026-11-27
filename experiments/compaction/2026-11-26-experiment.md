@@ -4414,3 +4414,65 @@ compiler_oracle: 3/3
 ```
 
 A new-test failure or a compile failure is a wrong, never a silent rewrite.
+
+### The service proposes an update; the client applies it
+
+`rheo serve` now answers `update function total in src/lib.rs to return the
+product of xs` with:
+
+- the replacement function and its derived test, fenced;
+- the byte range of the old function;
+- an explicit “the file is unchanged; apply the splice with the client/LSP”.
+
+The service test asserts the proposal content and that the file on disk is
+byte-identical afterwards. Writing, running the crate test, and reverting is a
+separate guarded step (the client/LSP boundary), not the answer path.
+
+### The service proposes an update; the client applies it
+
+`rheo serve` now answers `update function total in src/lib.rs to return the
+product of xs` with the replacement function, its derived test, the byte range
+of the old function, and an explicit "the file is unchanged; apply the splice
+with the client/LSP".
+
+The service test asserts the proposal content and that the file on disk is
+byte-identical afterwards. Writing, running the crate test, and reverting is a
+separate guarded step (the client/LSP boundary), not the answer path.
+
+### The guarded apply, end to end
+
+`rheo_host::update::apply_update` and `rheo update <file> "<prompt>"`:
+
+- back up the file to `<file>.rheo-backup`;
+- splice the function (refactor) or function + derived test (change);
+- run `cargo test` (the crate's tests, or the new/old filters);
+- restore the backup on failure; a change requires the new test to pass and the
+  named old test to fail (reported superseded).
+
+Measured:
+
+```
+a_refactor_splices_and_the_old_test_passes ... ok
+a_change_moves_the_test_and_reports_the_old_one ... ok
+a_failed_refactor_restores_the_backup ... ok
+the_cli_applies_a_sum_update ... ok  (file rewritten, backup kept)
+```
+
+### The guarded apply, end to end
+
+`rheo_host::update::apply_update` and `rheo update <file> "<prompt>"`:
+
+- back up the file to `<file>.rheo-backup`;
+- splice the function (refactor) or function + derived test (change);
+- run `cargo test` (the crate's tests, or the new/old filters);
+- restore the backup on failure; a change requires the new test to pass and the
+  named old test to fail (reported superseded).
+
+Measured:
+
+```
+a_refactor_splices_and_the_old_test_passes ... ok
+a_change_moves_the_test_and_reports_the_old_one ... ok
+a_failed_refactor_restores_the_backup ... ok
+the_cli_applies_a_sum_update ... ok  (file rewritten, backup kept)
+```

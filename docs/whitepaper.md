@@ -982,7 +982,11 @@ runs the original test; **change** splices the function and the new test, runs
 **superseded** rather than deleting it. A new-test or compile failure is a
 wrong. A **compiler oracle** gate assembles the derived
 bodies and an update splice into a real crate and runs `cargo test`; a compile
-or test failure is a wrong.
+or test failure is a wrong. The service answers an update request with the
+**proposal** (function, derived test, byte range) for a file under its root and
+does not write. The client step is built: `rheo update <file> "<prompt>"` backs
+up the file, splices, runs `cargo test`, and restores the backup on failure; a
+change requires the derived test to pass and the named old test to fail.
 
 A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**

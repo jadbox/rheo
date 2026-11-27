@@ -16,6 +16,7 @@ mod query;
 pub mod reflect;
 mod resources;
 pub mod soft;
+pub mod update;
 
 pub use documents::{default_cache_dir, load_document, load_layout_document};
 pub use help::HelpReport;
