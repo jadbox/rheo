@@ -230,14 +230,16 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
-- [ ] **Semantic round trip (boundary, measured):** the gate now samples `i64`,
-      `&str`/`String`, `bool`, and slices, and inlines calls to functions in the
-      same file. The funnel is unchanged (**exact=0, unchecked=84**): the
-      remaining bodies use methods outside the evaluator (`unwrap_or`, `?`,
-      `Path`), so the semantic oracle is now the limit. The next oracle is the
-      **compiler** (LSP / `cargo check` on the synthesized source), not more
-      samples; extending the evaluator method set is the alternative, and each
-      method must be exact.
+- [ ] **Semantic round trip (boundary, measured):** the gate samples `i64`,
+      `&str`/`String`, `bool`, and slices, inlines calls from the same file, and
+      now separates **restated** bodies (the synthesizer copies the original)
+      from **exact** (derived and agreed on samples). Funnel:
+      **exact=0, restated=48, refused_spec=172, refused_synth=210,
+      unchecked=36, wrong=0**. The 48 restatements are the binding shape: real
+      syntax, no understanding. The remaining bodies use methods outside the
+      evaluator (`unwrap_or`, `?`, `Path`), so the semantic oracle is the limit;
+      the next oracle is the compiler (LSP / `cargo check`), and any recomposed
+      shape must reach exact with `wrong=0`.
 - [x] **Binding and tail with a declared signature (kept, seed):**
       `binds `x` to `E` and returns `F`` is a spec (expressions verbatim) and
       `synth_with` emits `let x = E; F` under the function's declared header;

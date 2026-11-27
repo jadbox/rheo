@@ -155,6 +155,10 @@ fn file_functions(text: &str) -> BTreeMap<String, FnDef> {
     out
 }
 
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn body_of(slice: &str) -> Option<&str> {
     let open = slice.find('{')?;
     let close = matching(slice, open)?;
@@ -169,8 +173,9 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         mut refused_spec,
         mut refused_synth,
         mut unchecked,
+        mut restated,
         mut wrong,
-    ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    ) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut examples = Vec::new();
     let mut spec_refusals: Vec<String> = Vec::new();
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -232,15 +237,21 @@ fn workspace_bodies_round_trip_without_a_wrong() {
                 refused_synth += 1;
                 continue;
             };
+            let Some(body) = body_of(slice) else {
+                unchecked += 1;
+                continue;
+            };
+            // A body the synthesizer copies is a restatement, not a
+            // recomposition: it cannot be wrong, and it proves nothing.
+            if flat(&made.body) == flat(body) {
+                restated += 1;
+                continue;
+            }
             let Some((param, ty)) = one_param(slice) else {
                 unchecked += 1;
                 continue;
             };
             let Some(samples) = samples_for(&ty) else {
-                unchecked += 1;
-                continue;
-            };
-            let Some(body) = body_of(slice) else {
                 unchecked += 1;
                 continue;
             };
@@ -288,7 +299,7 @@ fn workspace_bodies_round_trip_without_a_wrong() {
         println!("spec-refusal: {refusal}");
     }
     println!(
-        "round-trip: exact={exact} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} unchecked={unchecked} wrong={wrong}"
+        "round-trip: exact={exact} restated={restated} refused_explain={refused_explain} refused_spec={refused_spec} refused_synth={refused_synth} unchecked={unchecked} wrong={wrong}"
     );
     assert_eq!(wrong, 0, "the round trip produced a different function");
 }

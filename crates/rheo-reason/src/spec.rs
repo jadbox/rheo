@@ -400,9 +400,9 @@ fn bind_return(text: &str) -> Option<(String, String, String, String)> {
     }
     let clean = |text: &str| {
         text.trim()
-            .trim_matches(['`', '"', '\''])
-            .trim()
             .trim_end_matches('.')
+            .trim()
+            .trim_matches(['`', '"', '\''])
             .trim()
             .to_string()
     };

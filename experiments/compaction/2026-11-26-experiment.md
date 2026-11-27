@@ -4257,3 +4257,19 @@ The remaining bodies use methods outside the evaluator (`unwrap_or`, `?`,
 extend the evaluator method set (each exact, slow) or check the synthesized
 source with the compiler through the LSP/CLI boundary. The engine does not run a
 process; a gate may.
+
+### Restatement is not recomposition
+
+The binding shape keeps `E`/`F` verbatim, so its synthesized body is the original
+modulo formatting. Counting that as `exact` would be a lie. The gate now splits:
+
+```
+exact=0  restated=48  refused_spec=172  refused_synth=210
+unchecked=36  wrong=0
+```
+
+48 binding rows are restatements: they cannot be wrong, and they prove nothing.
+The only recomposed shape (the return conditional) has **zero** rows the
+evaluator can check on the production corpus. Also fixed: the trailing backtick
+before a sentence period was left in the return expression, which had made every
+binding body differ from the original.

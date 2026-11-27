@@ -958,7 +958,9 @@ direction, and `render_prose` inverts it. The branch values decide the return
 type (`i64` or `bool`); a string value refuses until a raw-text parser keeps its
 case, and a mixed pair refuses. A **binding and tail** (``binds `x` to `E` and
 returns `F` ``) is a spec with the expressions kept verbatim; it needs the
-function's **declared signature** and refuses without one. The loop
+function's **declared signature** and refuses without one. A synthesized body
+that **copies** the original is a **restatement**, counted separately and never
+as exact: it cannot be wrong, and it proves nothing about understanding. The loop
 `body → explanation → spec → body` is measured on the early-return shape; a
 multi-guard chain refuses (`a return threshold must be a literal`). The
 symbolic comparison (`x < 0`) is part of the condition lexicon; `<=`/`>=` have
