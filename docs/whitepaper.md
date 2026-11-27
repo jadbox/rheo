@@ -486,11 +486,17 @@ arity, and return kind. `signature::compare` derives both and reports a match,
 a field mismatch with two citations, or a refusal when a type is outside the
 declared kind table (`string`, `number`, `bool`, `unit`). A method receiver (`&self`) is not an
 argument, and `returns nothing` / `()` is the unit kind. A tuple or pair
-(`(relpath, score)`, `(rewritten, count)`) is its own structural kind. The
+(`(relpath, score)`, `(rewritten, count)`) is its own structural kind when a
+cue word (`tuple`, `pair`, `triple`, `quadruple`) or a **matched** parenthesis
+group with a top-level comma states it; a call (`f(a, b)`) and two separate
+groups (`e^(self), (…)`) are not tuples. The
 prose kind is read from a capitalized `Returns`/`Return` clause only, cut at the
 sentence break; kind cues are tokens, not substrings. An `Option<T>` or
 `Result<T, E>` source agrees with a prose summary that names the payload `T`
-(the doc names the success value, not the wrapper). The same bridge runs over
+(the doc names the success value, not the wrapper). A payload-kind check was
+measured and deferred: it exposes one false agreement in 326, and that case is
+a tuple-cue artifact, so the term-level payload is a structural unification
+rather than a numeric gain. The same bridge runs over
 the repository's and the toolchain's doc comments: the name comes from the
 adjacent declaration, the prose supplies only the fields it states, and a
 stable hash splits the pairs. This is the smallest

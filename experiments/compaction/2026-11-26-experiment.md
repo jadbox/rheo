@@ -1388,3 +1388,20 @@ and the name slice used the trimmed offset on the untrimmed line. With both
 fixed, contract counts are unchanged (259/0/76) and the corpus run is slightly
 faster (2.27 s -> 2.06 s). The change removes false evidence rather than moving
 the measure, which is the point of the cleanup.
+
+The type-term question was tested before building. A wrapper payload projection
+(`Signature.payload`: the kind of `T` in `Option<T>` / `Result<T, E>`) was wired
+into `compare_partial` and measured: it turned exactly **one** match into a
+mismatch, `confstr`, whose doc phrase `confstr(key, ...)` was read as a tuple.
+That is a doc-cue artifact, not a payload disagreement. So the measured prose
+gain is zero: the term layer is a structural unification (one object, three
+projections), not a numeric improvement, and it was reverted.
+
+The test did expose the real defect. The tuple cue used the first `(` and the
+last `)` across the whole clause, so it matched example calls by accident, and
+it had no word cue for a stated triple. The cue is now a word (`tuple`, `pair`,
+`triple`, `quadruple`) or a matched group with a top-level comma, and a call is
+excluded. Precision 0.9624 → 0.9740, recall 0.7853 → 0.8012, mismatches 10 → 7;
+held-out 160 stated, 131 match, 3 mismatch, 26 refuse. The remaining seven are
+doc imprecision (`try_update` says `None` for a `Result`, `decode` names a sign
+and a value, `advance_while` says “returns true” for a count).

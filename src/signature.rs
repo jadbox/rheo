@@ -358,10 +358,10 @@ fn kind_of(phrase: &str) -> ReturnKind {
     if has("nothing") || has("unit") || lower.contains("no value") {
         return ReturnKind::Unit;
     }
-    if let (Some(open), Some(close)) = (lower.find('('), lower.rfind(')'))
-        && open < close
-        && lower[open..close].contains(',')
-    {
+    if has("tuple") || has("pair") || has("triple") || has("quadruple") {
+        return ReturnKind::Tuple;
+    }
+    if paren_tuple(&lower) {
         return ReturnKind::Tuple;
     }
     if has("number")
@@ -571,6 +571,35 @@ fn top_level_comma(text: &str) -> bool {
     false
 }
 
+/// A matched parenthesis group with a top-level comma: a tuple phrase, not a
+/// call and not two separate groups.
+fn paren_tuple(text: &str) -> bool {
+    let Some(open) = text.find('(') else {
+        return false;
+    };
+    if text[..open]
+        .chars()
+        .last()
+        .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+    {
+        return false;
+    }
+    let mut depth = 0i32;
+    for (index, ch) in text[open..].char_indices() {
+        match ch {
+            '(' | '[' | '<' => depth += 1,
+            ')' | ']' | '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text[open + 1..open + index].contains(',');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn kind_of_type(type_text: &str) -> ReturnKind {
     let lower = type_text.to_lowercase();
     if lower.starts_with("vec")
@@ -658,6 +687,23 @@ mod tests {
         assert_eq!(kind_from_body("if c { 1 } else { 2 }"), ReturnKind::Unknown);
         assert_eq!(
             kind_from_body("return true;\nreturn 3;"),
+            ReturnKind::Unknown
+        );
+    }
+
+    #[test]
+    fn a_call_in_a_code_span_is_not_a_tuple() {
+        assert_eq!(
+            kind_of("the value for `confstr(key, ...)`"),
+            ReturnKind::Unknown
+        );
+        assert_eq!(kind_of("a pair (left, right)"), ReturnKind::Tuple);
+        assert_eq!(
+            kind_of("Returns a triple partitioning the slice"),
+            ReturnKind::Tuple
+        );
+        assert_eq!(
+            kind_of("Returns `e^(self)`, (the exponential function)."),
             ReturnKind::Unknown
         );
     }

@@ -602,10 +602,10 @@ Gate: **963 tests / 157 binaries**.
 - [x] **Automatic corpus extraction:** `signature_auto` walks the repository's
       `pub fn` declarations plus the toolchain's Rust source (`core`, `alloc`,
       `std`) and their adjacent `///` blocks (no hand-written doc sentence).
-      **2,642 pairs: 326 state a comparable return kind, 256 match, 10 mismatch,
-      60 refuse, 2,316 state nothing** → precision 0.9624, recall
-      (matched/stated) 0.7853, refusal rate 0.8993. Held-out (hash split):
-      **164 stated, 131 match, 5 mismatch, 28 refuse**.
+      **2,648 pairs: 327 state a comparable return kind, 262 match, 7 mismatch,
+      58 refuse, 2,321 state nothing** → precision 0.9740, recall
+      (matched/stated) 0.8012, refusal rate 0.8984. Held-out (hash split):
+      **160 stated, 131 match, 3 mismatch, 26 refuse**.
 - [x] **Structural gaps fixed:** a lowercase “returns” inside a behaviour
       clause or example is not the return kind (only a capitalized
       `Returns`/`Return` starts one, cut at the sentence break); kind cues are
@@ -613,6 +613,19 @@ Gate: **963 tests / 157 binaries**.
       with a prose summary that names the payload; a tuple is a structural
       kind, not a member; a source declaration with no closing `)` refuses
       instead of panicking. Precision moved 0.245 → 0.962.
+- [x] **Tuple cue corrected:** a tuple is a cue word (`tuple`, `pair`,
+      `triple`, `quadruple`) or a **matched** parenthesis group with a
+      top-level comma. A call (`f(a, b)`) and two separate groups
+      (`e^(self), (…)`) are not tuples. The old first-`(` / last-`)` test had
+      matched example calls by accident and missed “Returns a triple”.
+      Precision 0.9624 → 0.9740, recall 0.7853 → 0.8012; held-out 3
+      mismatches.
+- [x] **Wrapper payload projection tested, deferred:** a `Signature.payload`
+      check compared the doc kind with the `Option`/`Result` payload kind. It
+      found **one** false agreement in 326 (`confstr`, whose doc parses
+      `confstr(key, …)` as a tuple). With the tuple cue fixed the case is
+      unstated, so the measured prose gain is **zero**; the payload term is a
+      structural unification, not a numeric one, and is not wired.
 - [x] **Body projection (low yield):** `signature::kind_from_body` reads the
       constructed value (literal, `Some`, `Ok`/`Err`, tuple, `()`); a field,
       a call, or control flow refuses. Of 2,648 pairs, 326 state a kind and

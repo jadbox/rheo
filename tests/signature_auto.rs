@@ -219,6 +219,9 @@ fn automatic_doc_comment_signatures_are_measured() {
         pairs.len(),
         stated,
     );
+    for failure in failures.iter().take(40) {
+        println!("mismatch: {failure}");
+    }
     // A real corpus contains doc imprecision (a tuple described by its
     // members, "formatted result" read as a Result). The gate is a precision
     // floor, not zero mismatches; the counts make the residue visible.
