@@ -2916,3 +2916,24 @@ The mention is evidence-bound and is never upgraded.
 
 The same identity law as the contract gate: a name is admitted by an asserted
 span, not by a type or a dictionary.
+
+### Scoped evaluator features: plateau confirmed by construction
+
+`code-eval: pairs=104 exact=14 mismatch=0 refused=90` before and after the
+analysis. The proposed scope (`if let`, integer-array iteration,
+`.position`/`.any`) is necessary but not sufficient:
+
+- `number_word`: `if let`, `iter().position`, `?`, `rsplit_once` (an `Option` of
+  a tuple), `then_some`, `as i64`, ranges.
+- `extract_year`: `?`, `then_some`, ranges, `BTreeSet`, a `tokenize` inline,
+  `filter_map`, `collect`, `parse`.
+
+Implementing only the scope would leave both functions refusing one construct
+later, so it cannot reach 17 and would add dead code. Recorded, not shipped.
+
+**Shift.** The external entity class is blocked by the no-string-similarity rule
+(typos/aliases). The next honest capital is the spec-loop **transform effect**:
+`The strict gate turns absence into a failure` is a mapping, not a boolean
+state; the falsifier is that row synthesizing, compiling, testing, and
+round-tripping exactly. If the transform frame cannot be made exact, the
+plateau is the answer.
