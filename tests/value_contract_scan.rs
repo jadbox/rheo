@@ -5,7 +5,7 @@
 //! a call's value (`assert_eq!(f(2, 3), 5)`). The count decides whether the
 //! straight-line prover has a consumer.
 
-use rheo_reason::code_eval::Value;
+use rheo_reason::code_eval::{FnDef, Value};
 use std::path::{Path, PathBuf};
 
 fn files() -> Vec<PathBuf> {
@@ -543,6 +543,19 @@ fn literal(text: &str) -> Option<Value> {
         text = rest.trim();
     }
     if let Some(inner) = text
+        .strip_prefix("vec![")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        let mut out = Vec::new();
+        for part in split_top(inner) {
+            if part.trim().is_empty() {
+                continue;
+            }
+            out.push(literal(part)?);
+        }
+        return Some(Value::List(out));
+    }
+    if let Some(inner) = text
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
     {
@@ -692,6 +705,26 @@ fn module_consts(text: &str) -> std::collections::BTreeMap<String, Value> {
     out
 }
 
+/// Callee definitions in one file: the first body per name plus its parameters.
+fn function_defs(
+    text: &str,
+    fn_bodies: &std::collections::BTreeMap<String, String>,
+) -> std::collections::BTreeMap<String, FnDef> {
+    let mut out = std::collections::BTreeMap::new();
+    for (name, body) in fn_bodies {
+        if let Some(params) = signature_params(text, name) {
+            out.insert(
+                name.clone(),
+                FnDef {
+                    params,
+                    body: body.clone(),
+                },
+            );
+        }
+    }
+    out
+}
+
 /// Evaluate the callee body on literal arguments and compare with the expected
 /// literal. The error string is the refusal reason.
 fn eval_assert(
@@ -701,6 +734,7 @@ fn eval_assert(
     left: &str,
     right: &str,
     consts: &std::collections::BTreeMap<String, Value>,
+    functions: &std::collections::BTreeMap<String, FnDef>,
 ) -> Result<(Value, Value), String> {
     let (_, inner) = free_call(left).ok_or("not a free call")?;
     let body = fn_bodies.get(callee).ok_or("no body")?;
@@ -717,7 +751,7 @@ fn eval_assert(
     }
     let expected = literal(strip_tail(right)).ok_or("non-literal expected value")?;
     let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
-    let outcome = rheo_reason::code_eval::evaluate(body, &args, consts)
+    let outcome = rheo_reason::code_eval::evaluate_with(body, &args, consts, functions)
         .map_err(|reason| format!("evaluator: {reason}"))?;
     Ok((outcome.value, expected))
 }
@@ -782,6 +816,7 @@ fn value_contract_corpus_is_counted() {
             .collect();
         let fn_bodies = bodies(&text);
         let consts = module_consts(&text);
+        let functions = function_defs(&text, &fn_bodies);
         let mut block = String::new();
         let mut block_line = 0usize;
         for (index, line) in text.lines().enumerate() {
@@ -811,7 +846,7 @@ fn value_contract_corpus_is_counted() {
                     && declared.contains(callee)
                 {
                     local_asserts.push(entry.clone());
-                    match eval_assert(&text, &fn_bodies, callee, left, right, &consts) {
+                    match eval_assert(&text, &fn_bodies, callee, left, right, &consts, &functions) {
                         Ok((got, want)) if got == want => eval_exact += 1,
                         Ok((got, want)) => {
                             eval_mismatch += 1;

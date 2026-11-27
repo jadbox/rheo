@@ -73,13 +73,19 @@ and the 313 toolchain pairs, with no generality claim. See
       `take`/`trim`/`trim_matches`/`to_lowercase`/`is_empty`/`len`/`starts_with`);
       closures in `map`/`filter`; `matches!`; `format!`. The corpus harness
       evaluates every local test assert with literal arguments:
-      **90 pairs, 9 exact, 0 mismatches, 81 named refusals.** The 9 are
-      `kind_name` (match), `pages_of`, `compact_quote`, `sanitize_name`.
-      Remaining refusals: fields/methods on the return, `vec!`/tuple
-      expectations, non-literal arguments, loops (`normalize_numbers`), local
-      calls. **40-mutant gate not yet met** (8 curated body mutants; 9 real
-      corpus pairs at 0 mismatch). Ledger-fact emission and OxiZ differential
-      checks still to wire.
+      **90 pairs, 14 exact, 0 mismatches, 76 named refusals.** Local-call
+      inlining, `vec!`, `while`, indexing, mutation (`+=`, `push`), and
+      `Option`/`is_none_or` added `split_words`, `tokenize`, and
+      `normalize_numbers` to the set (`kind_name`, `pages_of`,
+      `compact_quote`, `sanitize_name`). Remaining refusals: fields/methods on
+      the return, tuple expectations, non-literal arguments, `if let`
+      (`strip_in_book_cue`). **40-mutant gate not met** (11 curated body
+      mutants; 14 real corpus pairs at 0 mismatch). Ledger-fact emission and
+      OxiZ differential checks still to wire.
+
+> **Fast loop.** `scripts/dev-test.sh` runs only `code_eval`,
+> `value_contract_scan`, and `contract_mutants` (sub-second after a build).
+> Use the full workspace gate for commits, not for every edit.
 - [ ] **1b Projection.** The contract is a query; the closure derives or
       refuses. No rule → a named refusal.
 - [ ] **1c Contract source.** Test asserts first

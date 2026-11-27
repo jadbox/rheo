@@ -2263,3 +2263,21 @@ function). The 40-mutant gate is not yet met: 8 curated body mutants plus the 9
 real pairs at 0 mismatch. The scalar subset is exact; the remaining 81 refusals
 are a language-surface problem (structs, vecs, enums, loops, calls), not an
 evaluator bug.
+
+### Loop surface: `while`, indexing, mutation, Option
+
+`normalize_numbers` needed a real imperative subset, not a chain: `let mut`,
+`while`, `chars[i]`, `index += 1`, `out.push(ch)`, `chars.get(i)` with
+`is_none_or(|next| …)`, `String::with_capacity`, and `continue`. All were added
+with Rust semantics: short-circuit `&&`/`||`, a loop budget, an assignment
+statement, a `push` mutation on a string binding, and `Option`/`Some`/`None`.
+
+| outcome | pairs |
+| --- | --- |
+| exact | 9 -> **14** |
+| refused | 81 -> **76** |
+
+The three `normalize_numbers` pairs (decimal comma, grouped thousands,
+`1,000,000`) are now exact. Two loop mutants (grouping count, replacement
+character) do not reproduce the contract value. The 40-mutant gate remains
+open; the 14 real pairs at 0 mismatch are the stronger false-accept evidence.

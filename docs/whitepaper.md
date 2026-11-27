@@ -766,14 +766,15 @@ measurement, recorded as a lesson, not the contract gate.
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,
 lists, integers, and booleans; the supported forms are `let`, `if/else`,
-`match`, `return`, a tail expression, method chains over a closed set,
-closures in `map`/`filter`, `matches!`, and `format!`. The trace is the proof
-the answer cites. The corpus harness evaluates every local test assert with
-literal arguments: **90 pairs, 9 exact, 0 mismatches, 81 named refusals**; the
-9 are the coverable scalar subset (`kind_name`, `pages_of`, `compact_quote`,
-`sanitize_name`). Refusals name their cause: a field or method on the return, a
-`vec!` or tuple expectation, a non-literal argument, a loop, or a local call.
-No LLM is involved.
+`match`, `while`, indexing, mutation (`+=`, `push`), a tail expression, method
+chains over a closed set, closures in `map`/`filter`, `matches!`, and
+`format!`. The trace is the proof the answer cites. The corpus harness
+evaluates every local test assert with literal arguments: **90 pairs, 14
+exact, 0 mismatches, 76 named refusals**; the 14 are the coverable subset
+(`kind_name`, `pages_of`, `compact_quote`, `sanitize_name`, `split_words`,
+`tokenize`, `normalize_numbers`). Refusals name their cause: a field or method
+on the return, a tuple expectation, a non-literal argument, `if let`, or a
+construct outside the subset. No LLM is involved.
 
 The value corpus was then scanned: 160 Rust files, 411 `assert_eq!`
 candidates, 90 with a local free-function callee. Shapes: string-transform 38

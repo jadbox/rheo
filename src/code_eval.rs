@@ -8,6 +8,8 @@
 
 use std::collections::BTreeMap;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Str(String),
@@ -15,6 +17,8 @@ pub enum Value {
     List(Vec<Value>),
     Int(i64),
     Bool(bool),
+    Some(Box<Value>),
+    None,
 }
 
 impl Value {
@@ -25,6 +29,8 @@ impl Value {
             Value::Int(value) => value.to_string(),
             Value::Bool(value) => value.to_string(),
             Value::List(items) => items.iter().map(Value::display).collect(),
+            Value::Some(value) => value.display(),
+            Value::None => String::new(),
         }
     }
 
@@ -48,6 +54,13 @@ impl Value {
             _ => Err("expected an integer".to_string()),
         }
     }
+}
+
+/// A callee the evaluator may inline: parameter names and body text.
+#[derive(Clone, Debug)]
+pub struct FnDef {
+    pub params: Vec<String>,
+    pub body: String,
 }
 
 /// One binding in the trace: the line in the body, the name, the value.
@@ -85,6 +98,15 @@ enum Expr {
     Match {
         value: Box<Expr>,
         arms: Vec<(Pattern, Expr)>,
+    },
+    Call {
+        name: String,
+        args: Vec<Expr>,
+    },
+    Vec(Vec<Expr>),
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
     },
     Var(String),
     Method {
@@ -127,6 +149,17 @@ enum Stmt {
         name: String,
         value: Expr,
     },
+    Assign {
+        name: String,
+        op: String,
+        value: Expr,
+    },
+    While {
+        cond: Expr,
+        body: Vec<Stmt>,
+    },
+    Continue,
+    Break,
     Return(Expr),
     Expr(Expr),
     Tail(Expr),
@@ -185,7 +218,7 @@ impl Parser {
 
     fn parse_body(&mut self) -> Result<Vec<Stmt>, String> {
         let mut out = Vec::new();
-        while self.peek().is_some() {
+        while self.peek().is_some() && !matches!(self.peek(), Some((_, Token::Punct("}")))) {
             if self.eat_punct(";") {
                 continue;
             }
@@ -202,6 +235,7 @@ impl Parser {
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
         let line = self.line();
         if self.eat_ident("let") {
+            self.eat_ident("mut");
             let name = self.ident()?;
             if self.eat_punct(":") {
                 // Skip a type annotation up to `=`.
@@ -220,11 +254,47 @@ impl Parser {
             self.expect_punct(";")?;
             return Ok(Stmt::Return(value));
         }
+        if self.eat_ident("while") {
+            let cond = self.parse_expr()?;
+            let body = self.parse_block()?;
+            return Ok(Stmt::While { cond, body });
+        }
+        if self.eat_ident("continue") {
+            self.expect_punct(";")?;
+            return Ok(Stmt::Continue);
+        }
+        if self.eat_ident("break") {
+            self.expect_punct(";")?;
+            return Ok(Stmt::Break);
+        }
         let expr = self.parse_expr()?;
+        if let Expr::Var(name) = &expr {
+            let op = match self.peek() {
+                Some((_, Token::Punct(found))) if matches!(*found, "=" | "+=" | "-=") => {
+                    Some((*found).to_string())
+                }
+                _ => None,
+            };
+            if let Some(op) = op {
+                self.pos += 1;
+                let value = self.parse_expr()?;
+                self.expect_punct(";")?;
+                return Ok(Stmt::Assign {
+                    name: name.clone(),
+                    op,
+                    value,
+                });
+            }
+        }
         if self.eat_punct(";") {
             return Ok(Stmt::Expr(expr));
         }
-        Ok(Stmt::Tail(expr))
+        // `if … { … }` need not end with `;`; it is the tail only when the
+        // block closes next.
+        if self.peek().is_none() || matches!(self.peek(), Some((_, Token::Punct("}")))) {
+            return Ok(Stmt::Tail(expr));
+        }
+        Ok(Stmt::Expr(expr))
     }
 
     fn parse_expr(&mut self) -> Result<Expr, String> {
@@ -280,23 +350,36 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> Result<Expr, String> {
         let mut expr = self.parse_primary()?;
-        while self.eat_punct(".") {
-            let name = self.ident()?;
-            let mut args = Vec::new();
-            if self.eat_punct("(") {
-                while !self.eat_punct(")") {
-                    args.push(self.parse_expr()?);
-                    if !self.eat_punct(",") {
-                        self.expect_punct(")")?;
-                        break;
+        loop {
+            if self.eat_punct(".") {
+                let name = self.ident()?;
+                let mut args = Vec::new();
+                if self.eat_punct("(") {
+                    while !self.eat_punct(")") {
+                        args.push(self.parse_expr()?);
+                        if !self.eat_punct(",") {
+                            self.expect_punct(")")?;
+                            break;
+                        }
                     }
                 }
+                expr = Expr::Method {
+                    receiver: Box::new(expr),
+                    name,
+                    args,
+                };
+                continue;
             }
-            expr = Expr::Method {
-                receiver: Box::new(expr),
-                name,
-                args,
-            };
+            if self.eat_punct("[") {
+                let index = self.parse_expr()?;
+                self.expect_punct("]")?;
+                expr = Expr::Index {
+                    base: Box::new(expr),
+                    index: Box::new(index),
+                };
+                continue;
+            }
+            break;
         }
         Ok(expr)
     }
@@ -324,8 +407,38 @@ impl Parser {
                     "match" => self.parse_match(),
                     "format" => self.parse_format(),
                     "matches" => self.parse_matches(),
-                    "|" => Err("a closure is only valid as a call argument".to_string()),
-                    _ => Ok(Expr::Var(name)),
+                    "vec" => self.parse_vec(),
+                    _ => {
+                        if self.eat_punct("::") {
+                            let method = self.ident()?;
+                            self.expect_punct("(")?;
+                            let mut args = Vec::new();
+                            while !self.eat_punct(")") {
+                                args.push(self.parse_expr()?);
+                                if !self.eat_punct(",") {
+                                    self.expect_punct(")")?;
+                                    break;
+                                }
+                            }
+                            return Ok(Expr::Call {
+                                name: format!("{name}::{method}"),
+                                args,
+                            });
+                        }
+                        if self.eat_punct("(") {
+                            let mut args = Vec::new();
+                            while !self.eat_punct(")") {
+                                args.push(self.parse_expr()?);
+                                if !self.eat_punct(",") {
+                                    self.expect_punct(")")?;
+                                    break;
+                                }
+                            }
+                            Ok(Expr::Call { name, args })
+                        } else {
+                            Ok(Expr::Var(name))
+                        }
+                    }
                 }
             }
             Some((_, Token::Punct("("))) => {
@@ -438,6 +551,20 @@ impl Parser {
         })
     }
 
+    fn parse_vec(&mut self) -> Result<Expr, String> {
+        self.expect_punct("!")?;
+        self.expect_punct("[")?;
+        let mut items = Vec::new();
+        while !self.eat_punct("]") {
+            items.push(self.parse_expr()?);
+            if !self.eat_punct(",") {
+                self.expect_punct("]")?;
+                break;
+            }
+        }
+        Ok(Expr::Vec(items))
+    }
+
     fn parse_format(&mut self) -> Result<Expr, String> {
         self.expect_punct("!")?;
         self.expect_punct("(")?;
@@ -548,6 +675,8 @@ fn lex(body: &str) -> Result<Vec<(usize, Token)>, String> {
             "<=" => Some("<="),
             ">=" => Some(">="),
             "&&" => Some("&&"),
+            "+=" => Some("+="),
+            "-=" => Some("-="),
             "||" => Some("||"),
             "->" => Some("->"),
             "=>" => Some("=>"),
@@ -704,14 +833,24 @@ fn lex_char(chars: &[char], start: usize) -> Result<(char, usize), String> {
     Ok((value, index + 2))
 }
 
+#[derive(Clone, Debug)]
+enum Flow {
+    Return(Value),
+    Continue,
+    Break,
+}
+
 struct Evaluator<'a> {
     env: BTreeMap<String, Value>,
     steps: Vec<Step>,
     consts: &'a BTreeMap<String, Value>,
+    functions: &'a BTreeMap<String, FnDef>,
+    depth: usize,
+    flow: Option<Flow>,
 }
 
 impl Evaluator<'_> {
-    fn eval_stmts(&mut self, stmts: &[Stmt]) -> Result<(Value, bool), String> {
+    fn eval_stmts(&mut self, stmts: &[Stmt]) -> Result<Value, String> {
         let mut last = Value::List(Vec::new());
         for stmt in stmts {
             match stmt {
@@ -724,17 +863,96 @@ impl Evaluator<'_> {
                     });
                     self.env.insert(name.clone(), value);
                 }
-                Stmt::Return(expr) => return Ok((self.eval(expr)?, true)),
+                Stmt::Assign { name, op, value } => {
+                    let value = self.eval(value)?;
+                    let Some(slot) = self.env.get_mut(name) else {
+                        return Err(format!("assignment to unbound `{name}`"));
+                    };
+                    match op.as_str() {
+                        "=" => *slot = value,
+                        "+=" => *slot = Value::Int(slot.as_int()? + value.as_int()?),
+                        "-=" => *slot = Value::Int(slot.as_int()? - value.as_int()?),
+                        _ => return Err(format!("unsupported assignment `{op}`")),
+                    }
+                }
+                Stmt::While { cond, body } => {
+                    let mut budget = 0usize;
+                    loop {
+                        budget += 1;
+                        if budget > 100_000 {
+                            return Err("loop budget exceeded".to_string());
+                        }
+                        match self.eval(cond)? {
+                            Value::Bool(true) => {}
+                            Value::Bool(false) => break,
+                            _ => return Err("while condition is not boolean".to_string()),
+                        }
+                        self.eval_stmts(body)?;
+                        match self.flow.take() {
+                            Some(Flow::Continue) => continue,
+                            Some(Flow::Break) => break,
+                            Some(flow @ Flow::Return(_)) => {
+                                self.flow = Some(flow);
+                                return Ok(last);
+                            }
+                            None => {}
+                        }
+                    }
+                }
+                Stmt::Continue => {
+                    self.flow = Some(Flow::Continue);
+                    return Ok(last);
+                }
+                Stmt::Break => {
+                    self.flow = Some(Flow::Break);
+                    return Ok(last);
+                }
+                Stmt::Return(expr) => {
+                    let value = self.eval(expr)?;
+                    self.flow = Some(Flow::Return(value));
+                    return Ok(last);
+                }
                 Stmt::Expr(expr) => {
+                    if self.push_statement(expr)? {
+                        continue;
+                    }
                     last = self.eval(expr)?;
                 }
                 Stmt::Tail(expr) => {
                     last = self.eval(expr)?;
-                    return Ok((last, false));
+                    return Ok(last);
                 }
             }
+            if self.flow.is_some() {
+                return Ok(last);
+            }
         }
-        Ok((last, false))
+        Ok(last)
+    }
+
+    /// `out.push(x)` mutates a string binding; a value-returning call cannot
+    /// express that, so the statement is handled directly.
+    fn push_statement(&mut self, expr: &Expr) -> Result<bool, String> {
+        let Expr::Method {
+            receiver,
+            name,
+            args,
+        } = expr
+        else {
+            return Ok(false);
+        };
+        if name != "push" {
+            return Ok(false);
+        }
+        let Expr::Var(var) = receiver.as_ref() else {
+            return Ok(false);
+        };
+        let value = self.eval(args.first().ok_or("push needs an argument")?)?;
+        let Some(Value::Str(text)) = self.env.get_mut(var) else {
+            return Err(format!("push needs a string variable `{var}`"));
+        };
+        text.push_str(&value.display());
+        Ok(true)
     }
 
     fn eval(&mut self, expr: &Expr) -> Result<Value, String> {
@@ -755,6 +973,77 @@ impl Evaluator<'_> {
                 self.eval_method(receiver, name, args)
             }
             Expr::Closure { .. } => Err("a closure is only valid in map/filter".to_string()),
+            Expr::Vec(items) => {
+                let mut out = Vec::new();
+                for item in items {
+                    out.push(self.eval(item)?);
+                }
+                Ok(Value::List(out))
+            }
+            Expr::Index { base, index } => {
+                let base = self.eval(base)?;
+                let index = self.eval(index)?.as_int()?;
+                if index < 0 {
+                    return Err("negative index".to_string());
+                }
+                let index = index as usize;
+                match base {
+                    Value::List(items) => items
+                        .get(index)
+                        .cloned()
+                        .ok_or_else(|| "index out of bounds".to_string()),
+                    Value::Str(text) => text
+                        .chars()
+                        .nth(index)
+                        .map(Value::Char)
+                        .ok_or_else(|| "index out of bounds".to_string()),
+                    _ => Err("index needs a list or string".to_string()),
+                }
+            }
+            Expr::Call { name, args } if name == "String::with_capacity" => {
+                Ok(Value::Str(String::new()))
+            }
+            Expr::Call { name, args } => {
+                let Some(def) = self.functions.get(name).cloned() else {
+                    return Err(format!("unknown call `{name}`"));
+                };
+                if self.depth >= 8 {
+                    return Err("call depth exceeded".to_string());
+                }
+                let mut values = Vec::new();
+                for arg in args {
+                    values.push(self.eval(arg)?);
+                }
+                if def.params.len() != values.len() {
+                    return Err(format!("call `{name}` arity mismatch"));
+                }
+                let mut env = self.env.clone();
+                for (param, value) in def.params.iter().zip(values) {
+                    env.insert(param.clone(), value);
+                }
+                let tokens = lex(&def.body)?;
+                let mut parser = Parser { tokens, pos: 0 };
+                let stmts = parser.parse_body()?;
+                if parser.pos < parser.tokens.len() {
+                    return Err(format!("trailing tokens in `{name}`"));
+                }
+                let mut sub = Evaluator {
+                    env,
+                    steps: Vec::new(),
+                    consts: self.consts,
+                    functions: self.functions,
+                    depth: self.depth + 1,
+                    flow: None,
+                };
+                let value = sub.eval_stmts(&stmts)?;
+                let value = match sub.flow.take() {
+                    Some(Flow::Return(value)) => value,
+                    Some(_) => return Err("loop control escaped a call".to_string()),
+                    None => value,
+                };
+                self.steps.extend(sub.steps);
+                Ok(value)
+            }
             Expr::Match { value, arms } => {
                 let value = self.eval(value)?;
                 for (pattern, body) in arms {
@@ -782,6 +1071,22 @@ impl Evaluator<'_> {
                     _ => Err("matches! only supports chars".to_string()),
                 }
             }
+            Expr::Binary { op, left, right } if op == "&&" => match self.eval(left)? {
+                Value::Bool(false) => Ok(Value::Bool(false)),
+                Value::Bool(true) => match self.eval(right)? {
+                    Value::Bool(flag) => Ok(Value::Bool(flag)),
+                    _ => Err("&& needs booleans".to_string()),
+                },
+                _ => Err("&& needs booleans".to_string()),
+            },
+            Expr::Binary { op, left, right } if op == "||" => match self.eval(left)? {
+                Value::Bool(true) => Ok(Value::Bool(true)),
+                Value::Bool(false) => match self.eval(right)? {
+                    Value::Bool(flag) => Ok(Value::Bool(flag)),
+                    _ => Err("|| needs booleans".to_string()),
+                },
+                _ => Err("|| needs booleans".to_string()),
+            },
             Expr::Binary { op, left, right } => {
                 let left = self.eval(left)?;
                 let right = self.eval(right)?;
@@ -802,8 +1107,8 @@ impl Evaluator<'_> {
             } => {
                 let cond = self.eval(cond)?;
                 match cond {
-                    Value::Bool(true) => Ok(self.eval_stmts(then)?.0),
-                    Value::Bool(false) => Ok(self.eval_stmts(otherwise)?.0),
+                    Value::Bool(true) => self.eval_stmts(then),
+                    Value::Bool(false) => self.eval_stmts(otherwise),
                     _ => Err("if condition is not boolean".to_string()),
                 }
             }
@@ -837,6 +1142,25 @@ impl Evaluator<'_> {
                 self.env.remove(param);
                 Ok(Value::List(out))
             }
+            "is_none_or" => match receiver {
+                Value::None => Ok(Value::Bool(true)),
+                Value::Some(value) => {
+                    let Some(Expr::Closure { params, body }) = args.first() else {
+                        return Err("is_none_or needs a closure".to_string());
+                    };
+                    let Some(param) = params.first() else {
+                        return Err("empty closure".to_string());
+                    };
+                    self.env.insert(param.clone(), *value);
+                    let out = self.eval(body)?;
+                    self.env.remove(param);
+                    match out {
+                        Value::Bool(flag) => Ok(Value::Bool(flag)),
+                        _ => Err("is_none_or closure is not boolean".to_string()),
+                    }
+                }
+                _ => Err("is_none_or needs an option".to_string()),
+            },
             _ => {
                 let mut values = Vec::new();
                 for arg in args {
@@ -907,6 +1231,10 @@ fn text_of(value: &Value) -> Option<String> {
     }
 }
 
+fn receiver_text(value: &Value, method: &str) -> Result<String, String> {
+    text_of(value).ok_or_else(|| format!("{method} needs a string"))
+}
+
 fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "split" => {
@@ -933,7 +1261,42 @@ fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> 
             Value::Str(text) => Ok(Value::List(text.chars().map(Value::Char).collect())),
             _ => Err("chars needs a string".to_string()),
         },
-        "collect" => Ok(receiver),
+        "collect" | "into_iter" => Ok(receiver),
+        "get" => {
+            let index = args.first().ok_or("get needs an index")?.as_int()?;
+            if index < 0 {
+                return Ok(Value::None);
+            }
+            let index = index as usize;
+            match receiver {
+                Value::List(items) => Ok(items
+                    .get(index)
+                    .cloned()
+                    .map(|item| Value::Some(Box::new(item)))
+                    .unwrap_or(Value::None)),
+                Value::Str(text) => Ok(text
+                    .chars()
+                    .nth(index)
+                    .map(|ch| Value::Some(Box::new(Value::Char(ch))))
+                    .unwrap_or(Value::None)),
+                _ => Err("get needs a list or string".to_string()),
+            }
+        }
+        "unicode_words" => {
+            let text = text_of(&receiver).ok_or("unicode_words needs a string")?;
+            Ok(Value::List(
+                text.unicode_words()
+                    .map(|word| Value::Str(word.to_string()))
+                    .collect(),
+            ))
+        }
+        "replace" => {
+            let from = args.first().ok_or("replace needs a pattern")?.display();
+            let to = args.get(1).ok_or("replace needs a replacement")?.display();
+            Ok(Value::Str(
+                receiver_text(&receiver, "replace")?.replace(&from, &to),
+            ))
+        }
         "join" => {
             let separator = args.first().map(Value::display).unwrap_or_default();
             let items = receiver.as_list()?;
@@ -989,6 +1352,10 @@ fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> 
         "is_ascii_alphanumeric" => match receiver {
             Value::Char(ch) => Ok(Value::Bool(ch.is_ascii_alphanumeric())),
             _ => Err("is_ascii_alphanumeric needs a char".to_string()),
+        },
+        "is_ascii_digit" => match receiver {
+            Value::Char(ch) => Ok(Value::Bool(ch.is_ascii_digit())),
+            _ => Err("is_ascii_digit needs a char".to_string()),
         },
         "len" => match receiver {
             Value::Str(text) => Ok(Value::Int(text.chars().count() as i64)),
@@ -1064,6 +1431,16 @@ pub fn evaluate(
     args: &[(&str, Value)],
     consts: &BTreeMap<String, Value>,
 ) -> Result<Outcome, String> {
+    evaluate_with(body, args, consts, &BTreeMap::new())
+}
+
+/// Evaluate a body, inlining calls to the given callees.
+pub fn evaluate_with(
+    body: &str,
+    args: &[(&str, Value)],
+    consts: &BTreeMap<String, Value>,
+    functions: &BTreeMap<String, FnDef>,
+) -> Result<Outcome, String> {
     let tokens = lex(body)?;
     let mut parser = Parser { tokens, pos: 0 };
     let stmts = parser.parse_body()?;
@@ -1078,8 +1455,14 @@ pub fn evaluate(
         env,
         steps: Vec::new(),
         consts,
+        functions,
+        depth: 0,
+        flow: None,
     };
-    let (mut value, _) = evaluator.eval_stmts(&stmts)?;
+    let mut value = evaluator.eval_stmts(&stmts)?;
+    if let Some(Flow::Return(returned)) = evaluator.flow.take() {
+        value = returned;
+    }
     if let Value::List(items) = &value
         && items.iter().all(|item| matches!(item, Value::Char(_)))
     {
@@ -1256,6 +1639,140 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 8);
+
+        // Loop-body mutants: the grouping rule and the replacement character.
+        let normalize_body = r#"
+            let chars: Vec<char> = text.chars().collect();
+            let mut out = String::with_capacity(text.len());
+            let mut index = 0;
+            while index < chars.len() {
+                let ch = chars[index];
+                if ch == ',' && index > 0 && chars[index - 1].is_ascii_digit() {
+                    let mut run = 0;
+                    while index + 1 + run < chars.len()
+                        && chars[index + 1 + run].is_ascii_digit()
+                    {
+                        run += 1;
+                    }
+                    let next = chars.get(index + 1 + run);
+                    if run == 3 && next.is_none_or(|next| !next.is_ascii_digit()) {
+                    } else {
+                        out.push('.');
+                    }
+                    index += 1;
+                    continue;
+                }
+                out.push(ch);
+                index += 1;
+            }
+            out
+        "#;
+        let decimal = [("text", Value::Str("1,5 million".to_string()))];
+        let grouped = [("text", Value::Str("1,735 copies".to_string()))];
+        for (mutant, args, expected) in [
+            (
+                normalize_body.replace("out.push('.')", "out.push(',')"),
+                &decimal,
+                Value::Str("1.5 million".to_string()),
+            ),
+            (
+                normalize_body.replace("run == 3", "run == 2"),
+                &grouped,
+                Value::Str("1735 copies".to_string()),
+            ),
+        ] {
+            let outcome = evaluate(&mutant, args, &consts()).expect("evaluate loop mutant");
+            assert_ne!(outcome.value, expected, "loop mutant reproduced the value");
+        }
+    }
+
+    #[test]
+    fn a_local_call_is_inlined_and_a_vector_literal_compares() {
+        let mut functions = BTreeMap::new();
+        functions.insert(
+            "split_words".to_string(),
+            FnDef {
+                params: vec!["text".to_string()],
+                body: "text.unicode_words().map(|word| word.replace('’', \"'\")).collect()"
+                    .to_string(),
+            },
+        );
+        let tokenize = "split_words(text).into_iter().map(|word| word.to_lowercase()).collect()";
+        let expected = Value::List(vec![
+            Value::Str("don't".to_string()),
+            Value::Str("stop".to_string()),
+        ]);
+        let outcome = evaluate_with(
+            tokenize,
+            &[("text", Value::Str("Don't STOP".to_string()))],
+            &consts(),
+            &functions,
+        )
+        .expect("evaluate");
+        assert_eq!(outcome.value, expected);
+
+        let vector = evaluate("vec![\"a\", \"b\"]", &[], &consts()).expect("evaluate");
+        assert_eq!(
+            vector.value,
+            Value::List(vec![
+                Value::Str("a".to_string()),
+                Value::Str("b".to_string())
+            ])
+        );
+
+        let mutant = "split_words(text).into_iter().map(|word| word.to_string()).collect()";
+        let outcome = evaluate_with(
+            mutant,
+            &[("text", Value::Str("Don't STOP".to_string()))],
+            &consts(),
+            &functions,
+        )
+        .expect("evaluate");
+        assert_ne!(outcome.value, expected);
+    }
+
+    #[test]
+    fn a_while_loop_with_indexing_and_push_normalizes_numbers() {
+        let body = r#"
+            let chars: Vec<char> = text.chars().collect();
+            let mut out = String::with_capacity(text.len());
+            let mut index = 0;
+            while index < chars.len() {
+                let ch = chars[index];
+                if ch == ',' && index > 0 && chars[index - 1].is_ascii_digit() {
+                    let mut run = 0;
+                    while index + 1 + run < chars.len()
+                        && chars[index + 1 + run].is_ascii_digit()
+                    {
+                        run += 1;
+                    }
+                    let next = chars.get(index + 1 + run);
+                    if run == 3 && next.is_none_or(|next| !next.is_ascii_digit()) {
+                    } else {
+                        out.push('.');
+                    }
+                    index += 1;
+                    continue;
+                }
+                out.push(ch);
+                index += 1;
+            }
+            out
+        "#;
+        let normalize = |text: &str| {
+            evaluate(body, &[("text", Value::Str(text.to_string()))], &consts())
+                .expect("evaluate")
+                .value
+        };
+        assert_eq!(
+            normalize("1,735,880 copies"),
+            Value::Str("1735880 copies".to_string())
+        );
+        assert_eq!(
+            normalize("1,5 million"),
+            Value::Str("1.5 million".to_string())
+        );
+        assert_eq!(normalize("1,000,000"), Value::Str("1000000".to_string()));
     }
 
     #[test]
