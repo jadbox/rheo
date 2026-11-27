@@ -549,6 +549,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       both scoped near-misses ("by itself", "normal amounts") correct →
       **precision 1.0, recall 1.0, 0 false positives**. Small and partly
       passing by subject mismatch; a generalization check, not a corpus.
+- [x] **Paraphrased corpus (112 cases, fresh split):** the 41 mechanical
+      affirmations are replaced by authored paraphrases; 50 more documented
+      corrections are added → **103 positives**, 9 qualified near-misses,
+      fresh ids and split. Measured once: dev 53/68 (0.779), held-out **23/35
+      (0.657)**, precision 1.0, zero false positives. The 27 misses are
+      paraphrase, compound subjects/objects, and passives. An
+      appositive-subject normalizer (`core_subject`) produced no measured
+      gain because tokenization has already dropped the comma; it is kept as
+      a no-op-equivalent law? No — it is retained but unproven.
 - [x] **Corpus scale (62 cases, hash split):** 41 verbatim corrections plus 12
       authored paraphrases = 53 positives; 9 qualified near-misses. Measured
       once with the engine frozen: **precision 1.0, recall 0.604 (32/53)**;

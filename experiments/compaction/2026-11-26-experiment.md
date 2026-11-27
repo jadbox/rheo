@@ -1555,3 +1555,19 @@ Degree and frequency adverbs and `by itself` were added to the qualifier
 markers; they refuse the pair rather than contradict. This is the first
 corpus-scale illogicality measurement in the project: a 53-positive set with a
 held-out split, high precision, and roughly 60% recall on the negation slice.
+
+The 53-positive corpus was rebuilt so that no positive is a mechanical
+affirmation: 41 paraphrased myths, 11 existing authored paraphrases, and 50
+further documented corrections (penny drop, five-second rule, colds, toads,
+carrots, antibiotics, moon landing, history myths, taxonomy, astronomy) give
+103 positives and 9 qualified near-misses. Fresh ids and a fresh hash split
+replace the old split.
+
+Measured once with the engine frozen: dev 53/68 (0.779), held-out 23/35
+(0.657), precision 1.0 and zero false positives on both; whole corpus 76/103
+(0.738). The misses are paraphrase (the myth and correction use different
+subject or predicate), compound subjects/objects, and passives. An
+appositive-subject normalizer was added (`pacus, …` -> `pacus`; `fossil fuels
+such as …`), but the tokenizer has already removed the comma before the
+normalizer sees the subject, so it produced no measured gain. The paraphrase
+gap is the next work; it is not closed by the current lexical slice.

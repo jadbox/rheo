@@ -338,6 +338,7 @@ fn read_sentence(
                 .unwrap_or_else(|| normalize(&subject)),
             None => normalize(&subject),
         };
+        let subject = core_subject(&subject);
         let object = strip_determiner(&object);
         // A subjective copula is not truth-apt; the sentence ends here.
         if object
@@ -429,7 +430,7 @@ fn read_sentence(
     if std::env::var("RHEO_DEBUG_CONSISTENCY").is_ok() {
         eprintln!("SENT {sentence:?}\nTOKENS {tokens:?}\nVERB index={index} {verb:?}");
     }
-    let subject = normalize(&subject_phrase(&tokens[..index]));
+    let subject = core_subject(&normalize(&subject_phrase(&tokens[..index])));
     if subject.is_empty() || is_unresolved_pronoun(&subject) {
         return;
     }
@@ -669,6 +670,22 @@ fn analyze(
 /// `video elements` and `audio elements` when the right conjunct carries a
 /// head noun. A single-word right side (`cats and dogs`) is left whole, and a
 /// multi-word left side is not guessed.
+/// An appositive or exemplar clause is not part of the subject head:
+/// `pacus, South American fish …` -> `pacus`; `fossil fuels such as …` ->
+/// `fossil fuels`.
+fn core_subject(subject: &str) -> String {
+    let lower = subject.to_ascii_lowercase();
+    for marker in [" such as ", " including ", " related to "] {
+        if let Some(at) = lower.find(marker) {
+            return subject[..at].trim().to_string();
+        }
+    }
+    if let Some(at) = subject.find(',') {
+        return subject[..at].trim().to_string();
+    }
+    subject.to_string()
+}
+
 fn distribute_subject(subject: &str) -> Vec<String> {
     let split = subject
         .split_once(" or ")

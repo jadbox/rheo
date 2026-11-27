@@ -622,6 +622,17 @@ Degree and frequency adverbs (`always`, `consistently`, `predominantly`,
 `necessarily`, `fully`, …) and `by itself` qualify a claim, so they refuse the
 pair rather than contradict.
 
+**Paraphrased corpus.** The 41 mechanical affirmations were replaced by
+authored paraphrases of the same documented myths, and 50 further documented
+corrections were added: **103 positives** plus 9 qualified near-misses, fresh
+ids and a fresh hash split. Measured once with the engine frozen: dev 53/68
+(0.779), held-out **23/35 (0.657)**, precision 1.0 and zero false positives on
+both. The 27 misses are paraphrase (different subject or predicate), compound
+subjects/objects, and passives; an appositive-subject normalizer was tried but
+measured no gain (the tokenizer has already dropped the comma). This is the
+current corpus-scale boundary for the negation slice: high precision, ~74%
+recall overall, ~66% on unseen paraphrases.
+
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an
