@@ -452,8 +452,13 @@ struct FnFacts {
     calls: Vec<Call>,
     /// The type whose `impl` contains this function, when there is one.
     impl_type: Option<String>,
-    /// The enclosing impl is `impl Trait for Type`.
+    /// The enclosing impl is `impl Trait for Type`, or this is an enclosing
+    /// trait's default method.
     trait_impl: bool,
+    /// The trait of a trait impl, or the enclosing trait's name.
+    trait_name: Option<String>,
+    /// Generic parameter names of the enclosing impl or trait.
+    params: Vec<String>,
     /// Parameters and `let` bindings, with a declared base type when known.
     locals: BTreeMap<String, Option<LocalKind>>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
@@ -712,47 +717,318 @@ fn base_type(ty: &str) -> Option<String> {
     identifier(head)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ItemKind {
+    Fn,
+    Impl,
+    Struct,
+    Trait,
+}
+
+/// One item found by the single token-aware pass. Ranges are byte offsets into
+/// the masked source; a function body and an impl/trait body are inner ranges.
+#[derive(Debug, Clone)]
+struct Item {
+    kind: ItemKind,
+    name: String,
+    trait_name: Option<String>,
+    params: Vec<String>,
+    start: usize,
+    header_end: usize,
+    body: Option<(usize, usize)>,
+    tuple: bool,
+}
+
+fn is_ident_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_'
+}
+
+fn is_ident_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn skip_ws(source: &str, mut cursor: usize) -> usize {
+    let bytes = source.as_bytes();
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    cursor
+}
+
+fn ident_at(source: &str, cursor: usize) -> Option<&str> {
+    let bytes = source.as_bytes();
+    if cursor >= bytes.len() || !is_ident_start(bytes[cursor]) {
+        return None;
+    }
+    let mut end = cursor;
+    while end < bytes.len() && is_ident_continue(bytes[end]) {
+        end += 1;
+    }
+    Some(&source[cursor..end])
+}
+
+fn matching_delim(source: &str, open: usize, opener: u8, closer: u8) -> Option<usize> {
+    let bytes = source.as_bytes();
+    if bytes.get(open) != Some(&opener) {
+        return None;
+    }
+    let mut depth = 0i32;
+    for (index, byte) in bytes.iter().enumerate().skip(open) {
+        if *byte == opener {
+            depth += 1;
+        } else if *byte == closer {
+            depth -= 1;
+            if depth == 0 {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
+/// The first `{` or `;` after `cursor`: a function body opener or a
+/// declaration terminator.
+fn body_opener(source: &str, cursor: usize) -> Option<(usize, u8)> {
+    let bytes = source.as_bytes();
+    let mut index = cursor;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'{' | b';' => return Some((index, bytes[index])),
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+fn generic_params(generics: &str) -> Vec<String> {
+    let mut params = Vec::new();
+    for part in split_top_level(generics) {
+        let part = part.trim();
+        if part.starts_with('\'') {
+            continue;
+        }
+        let part = part.strip_prefix("const ").unwrap_or(part).trim();
+        if let Some(name) = ident_at(part, 0) {
+            params.push(name.to_string());
+        }
+    }
+    params
+}
+
+fn scan_items(source: &str) -> Vec<Item> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if !is_ident_start(bytes[index]) {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < bytes.len() && is_ident_continue(bytes[index]) {
+            index += 1;
+        }
+        let word = &source[start..index];
+        let item = match word {
+            "fn" => scan_fn(source, start, index),
+            // `-> impl Trait`, `: impl Trait`, `&impl Trait` are type
+            // positions; an item impl starts a statement.
+            "impl" if item_context(bytes, start) => scan_impl(source, start, index),
+            "struct" => scan_struct(source, start, index),
+            "trait" => scan_trait(source, start, index),
+            _ => None,
+        };
+        if let Some(item) = item {
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// Whether a keyword starts a statement rather than appearing in a type
+/// position.
+fn item_context(bytes: &[u8], start: usize) -> bool {
+    let mut cursor = start;
+    while cursor > 0 && bytes[cursor - 1].is_ascii_whitespace() {
+        cursor -= 1;
+    }
+    if cursor == 0 {
+        return true;
+    }
+    !matches!(
+        bytes[cursor - 1],
+        b':' | b'=' | b',' | b'(' | b'<' | b'>' | b'&' | b'+' | b'-'
+    )
+}
+
+fn scan_fn(source: &str, start: usize, after: usize) -> Option<Item> {
+    let cursor = skip_ws(source, after);
+    let name = ident_at(source, cursor)?.to_string();
+    let open = source[cursor + name.len()..].find('(')? + cursor + name.len();
+    let close = matching_delim(source, open, b'(', b')')?;
+    let (header_end, opener) = body_opener(source, close + 1)?;
+    let body = if opener == b'{' {
+        let end = matching_brace(source, header_end)?;
+        Some((header_end + 1, end))
+    } else {
+        None
+    };
+    Some(Item {
+        kind: ItemKind::Fn,
+        name,
+        trait_name: None,
+        params: Vec::new(),
+        start,
+        header_end,
+        body,
+        tuple: false,
+    })
+}
+
+fn scan_impl(source: &str, start: usize, after: usize) -> Option<Item> {
+    let mut cursor = skip_ws(source, after);
+    let mut params = Vec::new();
+    if source.as_bytes().get(cursor) == Some(&b'<') {
+        let close = matching_delim(source, cursor, b'<', b'>')?;
+        params = generic_params(&source[cursor + 1..close]);
+        cursor = skip_ws(source, close + 1);
+    }
+    let open = source[cursor..].find('{')? + cursor;
+    let header = &source[cursor..open];
+    let (trait_part, owner_part) = match find_top(header, " for ") {
+        Some(at) => (Some(&header[..at]), &header[at + " for ".len()..]),
+        None => (None, header),
+    };
+    let owner = base_name(owner_part)?;
+    let trait_name = trait_part.and_then(base_name);
+    let close = matching_brace(source, open)?;
+    Some(Item {
+        kind: ItemKind::Impl,
+        name: owner,
+        trait_name,
+        params,
+        start,
+        header_end: open,
+        body: Some((open + 1, close)),
+        tuple: false,
+    })
+}
+
+fn scan_struct(source: &str, start: usize, after: usize) -> Option<Item> {
+    let cursor = skip_ws(source, after);
+    let name = ident_at(source, cursor)?.to_string();
+    let mut cursor = cursor + name.len();
+    if source.as_bytes().get(cursor) == Some(&b'<') {
+        let close = matching_delim(source, cursor, b'<', b'>')?;
+        cursor = close + 1;
+    }
+    let cursor = skip_ws(source, cursor);
+    match source.as_bytes().get(cursor) {
+        Some(b'{') => {
+            let close = matching_brace(source, cursor)?;
+            Some(Item {
+                kind: ItemKind::Struct,
+                name,
+                trait_name: None,
+                params: Vec::new(),
+                start,
+                header_end: cursor,
+                body: Some((cursor + 1, close)),
+                tuple: false,
+            })
+        }
+        Some(b'(') => {
+            let close = matching_delim(source, cursor, b'(', b')')?;
+            Some(Item {
+                kind: ItemKind::Struct,
+                name,
+                trait_name: None,
+                params: Vec::new(),
+                start,
+                header_end: cursor,
+                body: Some((cursor + 1, close)),
+                tuple: true,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn scan_trait(source: &str, start: usize, after: usize) -> Option<Item> {
+    let cursor = skip_ws(source, after);
+    let name = ident_at(source, cursor)?.to_string();
+    let mut cursor = cursor + name.len();
+    if source.as_bytes().get(cursor) == Some(&b'<') {
+        let close = matching_delim(source, cursor, b'<', b'>')?;
+        cursor = close + 1;
+    }
+    let open = source[cursor..].find('{')? + cursor;
+    let close = matching_brace(source, open)?;
+    Some(Item {
+        kind: ItemKind::Trait,
+        name,
+        trait_name: None,
+        params: Vec::new(),
+        start,
+        header_end: open,
+        body: Some((open + 1, close)),
+        tuple: false,
+    })
+}
+
+/// Find `needle` at delimiter depth zero.
+fn find_top(text: &str, needle: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut index = 0usize;
+    while index + needle.len() <= bytes.len() {
+        match bytes[index] {
+            b'<' | b'(' | b'[' => depth += 1,
+            b'>' | b')' | b']' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && text[index..].starts_with(needle) {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The base type name of an impl owner or trait: `&mut Foo<T>` -> `Foo`,
+/// `[T]` -> `slice`, `a::B` -> `B`.
+fn base_name(text: &str) -> Option<String> {
+    let text = text
+        .trim()
+        .trim_start_matches('&')
+        .trim_start_matches("mut ")
+        .trim();
+    let head = text.split('<').next().unwrap_or(text).trim();
+    if head.starts_with('[') {
+        return Some("slice".to_string());
+    }
+    let last = head.rsplit("::").next().unwrap_or(head).trim();
+    identifier(last)
+}
+
 impl FileFacts {
     pub fn parse(source: &str) -> Self {
         let mut facts = FileFacts::default();
         let masked = mask_noncode(source);
-        let lines: Vec<&str> = source.lines().collect();
-        let masked_lines: Vec<&str> = masked.lines().collect();
-        let mut offsets = vec![0usize];
-        for (index, ch) in source.char_indices() {
-            if ch == '\n' {
-                offsets.push(index + 1);
-            }
-        }
-        for (index, line) in lines.iter().enumerate() {
-            let trimmed = masked_lines[index].trim_start();
-            let Some(at) = trimmed.find("fn ") else {
-                continue;
-            };
-            let indent = line.len() - line.trim_start().len();
-            let after = &line[indent + at + 3..];
-            let name: String = after
-                .chars()
-                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
-                .collect();
-            if name.is_empty() || after.starts_with('(') {
+        let items = scan_items(&masked);
+        for item in &items {
+            if item.kind != ItemKind::Fn {
                 continue;
             }
-            let line_start = offsets[index];
-            let Some(signature_end) = masked[line_start..]
-                .find('{')
-                .map(|offset| line_start + offset)
-            else {
+            let Some((body_start, body_end)) = item.body else {
                 continue;
             };
-            if masked[line_start..signature_end].contains(';') {
-                continue;
-            }
-            let header = &masked[line_start..signature_end];
-            let Some(close) = matching_brace(&masked, signature_end) else {
-                continue;
-            };
-            let body = &masked[signature_end + 1..close];
+            let body = &masked[body_start..body_end];
+            let line_start = masked[..item.start]
+                .rfind('\n')
+                .map(|index| index + 1)
+                .unwrap_or(0);
+            let header = &masked[line_start..item.header_end];
             let locals = local_names(header, body);
             let mut calls = call_names(body);
             for call in &mut calls {
@@ -769,19 +1045,92 @@ impl FileFacts {
                     call.receiver = Receiver::Local(name);
                 }
             }
-            let entry = FnFacts {
-                unsafe_fn: header.contains("unsafe fn"),
-                panic_site: panic_site(body),
-                calls,
-                impl_type: None,
-                trait_impl: false,
-                locals,
-                indirect: indirect_ref(body),
-                line: index + 1,
-            };
-            facts.functions.entry(name).or_default().push(entry);
+            let (mut owner, mut trait_impl, mut trait_name, mut params) =
+                (None, false, None, Vec::new());
+            let mut best = usize::MAX;
+            for parent in &items {
+                if !matches!(parent.kind, ItemKind::Impl | ItemKind::Trait) {
+                    continue;
+                }
+                let Some((start, end)) = parent.body else {
+                    continue;
+                };
+                if item.start < start || item.start >= end {
+                    continue;
+                }
+                let size = end - start;
+                if size >= best {
+                    continue;
+                }
+                best = size;
+                match parent.kind {
+                    ItemKind::Impl => {
+                        owner = Some(parent.name.clone());
+                        trait_impl = parent.trait_name.is_some();
+                        trait_name = parent.trait_name.clone();
+                    }
+                    ItemKind::Trait => {
+                        owner = None;
+                        trait_impl = false;
+                        trait_name = Some(parent.name.clone());
+                    }
+                    _ => {}
+                }
+                params = parent.params.clone();
+            }
+            facts
+                .functions
+                .entry(item.name.clone())
+                .or_default()
+                .push(FnFacts {
+                    unsafe_fn: header.contains("unsafe "),
+                    panic_site: panic_site(body),
+                    calls,
+                    impl_type: owner,
+                    trait_impl,
+                    trait_name,
+                    params,
+                    locals,
+                    indirect: indirect_ref(body),
+                    line: source[..item.start].matches('\n').count() + 1,
+                });
         }
-        facts.parse_types(&masked, &masked_lines, &offsets);
+        for item in &items {
+            if item.kind != ItemKind::Struct {
+                continue;
+            }
+            let Some((start, end)) = item.body else {
+                continue;
+            };
+            let body = &masked[start..end];
+            let mut fields = BTreeMap::new();
+            if item.tuple {
+                for (slot, part) in split_top_level(body).into_iter().enumerate() {
+                    if let Some(base) = base_type(part.trim()) {
+                        fields.insert(slot.to_string(), base);
+                    }
+                }
+            } else {
+                for part in body.split(['\n', ',']) {
+                    let part = part.trim();
+                    let Some((field, ty)) = part.split_once(':') else {
+                        continue;
+                    };
+                    let field = field.trim().trim_start_matches("pub ").trim();
+                    if !field.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+                        continue;
+                    }
+                    if let Some(base) = base_type(ty) {
+                        fields.insert(field.to_string(), base);
+                    }
+                }
+            }
+            if !fields.is_empty() {
+                facts.fields.insert(item.name.clone(), fields);
+            }
+        }
+        let masked_lines: Vec<&str> = masked.lines().collect();
+        let lines: Vec<&str> = source.lines().collect();
         for (index, line) in lines.iter().enumerate() {
             if !line.trim_start().starts_with("#[should_panic") {
                 continue;
@@ -795,7 +1144,11 @@ impl FileFacts {
             else {
                 continue;
             };
-            let line_start = offsets[fn_line];
+            let line_start = source[..]
+                .lines()
+                .take(fn_line)
+                .map(|line| line.len() + 1)
+                .sum::<usize>();
             let Some(open) = masked[line_start..]
                 .find('{')
                 .map(|offset| line_start + offset)
@@ -808,133 +1161,6 @@ impl FileFacts {
             facts.witnesses.push(test_calls(&masked[open + 1..close]));
         }
         facts
-    }
-
-    fn parse_types(&mut self, source: &str, lines: &[&str], offsets: &[usize]) {
-        let mut impls: Vec<(String, bool, usize, usize)> = Vec::new();
-        for (index, line) in lines.iter().enumerate() {
-            let trimmed = line.trim_start();
-            if !(trimmed.starts_with("impl") || trimmed.contains(" impl ")) {
-                continue;
-            }
-            let Some(at) = trimmed.find("impl") else {
-                continue;
-            };
-            let rest = &trimmed[at + 4..];
-            let is_trait = rest.contains(" for ");
-            let raw = if let Some((_, after)) = rest.split_once(" for ") {
-                after
-            } else {
-                let rest = rest.trim_start();
-                rest.strip_prefix('<').map(strip_generics).unwrap_or(rest)
-            };
-            let raw = raw
-                .trim()
-                .trim_start_matches('&')
-                .trim_start_matches("mut ")
-                .trim();
-            let head = raw.split('<').next().unwrap_or(raw).trim();
-            let last = head.rsplit("::").next().unwrap_or(head).trim();
-            let type_name = if head.starts_with('[') {
-                Some("slice".to_string())
-            } else {
-                identifier(last)
-            };
-            let Some(type_name) = type_name else {
-                continue;
-            };
-            let line_start = offsets[index];
-            let Some(open) = source[line_start..]
-                .find('{')
-                .map(|offset| line_start + offset)
-            else {
-                continue;
-            };
-            let Some(close) = matching_brace(source, open) else {
-                continue;
-            };
-            let end_line = source[..close].matches('\n').count();
-            impls.push((type_name, is_trait, index + 1, end_line + 1));
-        }
-        for (owner, is_trait, start, end) in &impls {
-            for entries in self.functions.values_mut() {
-                for entry in entries {
-                    if entry.line >= *start && entry.line <= *end {
-                        entry.impl_type.get_or_insert_with(|| owner.clone());
-                        entry.trait_impl = *is_trait;
-                    }
-                }
-            }
-        }
-        // Struct fields: a named body, a tuple body, or a unit declaration.
-        for (index, line) in lines.iter().enumerate() {
-            let trimmed = line.trim_start();
-            let Some(at) = trimmed.find("struct ") else {
-                continue;
-            };
-            let after = &trimmed[at + "struct ".len()..];
-            let Some(name) = identifier(after) else {
-                continue;
-            };
-            let indent = line.len() - trimmed.len();
-            let mut cursor = offsets[index] + indent + at + "struct ".len();
-            cursor += source[cursor..].len() - source[cursor..].trim_start().len();
-            cursor += name.len();
-            // Skip the generic list, which may contain `Fn(..)` bounds.
-            let rest = &source[cursor..];
-            let rest = rest.trim_start();
-            cursor = source.len() - rest.len();
-            if let Some(inner) = rest.strip_prefix('<') {
-                let after = strip_generics(inner);
-                if after.len() < inner.len() {
-                    cursor += rest.len() - after.len();
-                }
-            }
-            let tail = source[cursor..].trim_start();
-            cursor = source.len() - tail.len();
-            if tail.starts_with('(') {
-                let Some(close) = source[cursor..].find(')').map(|offset| cursor + offset) else {
-                    continue;
-                };
-                let mut fields = BTreeMap::new();
-                for (slot, part) in split_top_level(&source[cursor + 1..close])
-                    .into_iter()
-                    .enumerate()
-                {
-                    if let Some(base) = base_type(part.trim()) {
-                        fields.insert(slot.to_string(), base);
-                    }
-                }
-                if !fields.is_empty() {
-                    self.fields.insert(name, fields);
-                }
-                continue;
-            }
-            if !tail.starts_with('{') {
-                continue;
-            }
-            let open = cursor;
-            let Some(close) = matching_brace(source, open) else {
-                continue;
-            };
-            let mut fields = BTreeMap::new();
-            for part in source[open + 1..close].split(['\n', ',']) {
-                let part = part.trim();
-                let Some((field, ty)) = part.split_once(':') else {
-                    continue;
-                };
-                let field = field.trim().trim_start_matches("pub ").trim();
-                if !field.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
-                    continue;
-                }
-                if let Some(base) = base_type(ty) {
-                    fields.insert(field.to_string(), base);
-                }
-            }
-            if !fields.is_empty() {
-                self.fields.insert(name, fields);
-            }
-        }
     }
 }
 
@@ -2027,6 +2253,49 @@ mod tests {
         assert!(owners(call("missing", &value)).is_empty());
         assert_eq!(owners(call("helper", &Receiver::Free)), vec![None]);
         assert_eq!(owners(call("reserve", &value)).len(), 1);
+    }
+
+    #[test]
+    fn one_scanner_separates_items_from_type_positions() {
+        let source = "pub fn f() -> impl Iterator<Item = u8> { todo!() }\npub struct S {\n    x: u8,\n}\nimpl S {\n    pub fn g(&self) -> u8 {\n        1\n    }\n}\ntrait T {\n    fn h(&self);\n}\nimpl T for S {\n    fn h(&self) {}\n}\n";
+        let items = scan_items(source);
+        let impls: Vec<&Item> = items
+            .iter()
+            .filter(|item| item.kind == ItemKind::Impl)
+            .collect();
+        assert_eq!(impls.len(), 2, "{items:#?}");
+        assert!(
+            impls
+                .iter()
+                .any(|item| item.name == "S" && item.trait_name.is_none())
+        );
+        assert!(
+            impls
+                .iter()
+                .any(|item| item.name == "S" && item.trait_name.as_deref() == Some("T"))
+        );
+        assert!(!impls.iter().any(|item| item.name == "Iterator"));
+        assert_eq!(
+            items
+                .iter()
+                .filter(|item| item.kind == ItemKind::Fn)
+                .count(),
+            4
+        );
+        assert_eq!(
+            items
+                .iter()
+                .filter(|item| item.kind == ItemKind::Struct)
+                .count(),
+            1
+        );
+        assert_eq!(
+            items
+                .iter()
+                .filter(|item| item.kind == ItemKind::Trait)
+                .count(),
+            1
+        );
     }
 
     #[test]
