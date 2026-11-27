@@ -838,6 +838,26 @@ fn currency_property(sentence: &str, words: &[String], index: usize) -> String {
     "dollar".to_string()
 }
 
+/// `average rating of 6.3/10` -> `average rating/10` for the first number
+/// after the phrase. A bare number elsewhere is not this property.
+fn average_rating_property(words: &[String], index: usize) -> Option<String> {
+    let at = words
+        .windows(2)
+        .position(|pair| pair[0] == "average" && pair[1] == "rating")?;
+    let first = (at + 2..words.len())
+        .find(|candidate| words[*candidate].starts_with(|ch: char| ch.is_ascii_digit()))?;
+    if first != index {
+        return None;
+    }
+    let denominator = words
+        .get(index + 1)
+        .filter(|word| !word.is_empty() && word.chars().all(|ch| ch.is_ascii_digit()));
+    Some(match denominator {
+        Some(denominator) => format!("average rating/{denominator}"),
+        None => "average rating".to_string(),
+    })
+}
+
 fn read_bound_measurements(
     sentence: &str,
     verbs: &BTreeSet<String>,
@@ -887,7 +907,18 @@ fn read_bound_measurements(
             cursor += 1;
         }
         let currency = currency.contains(&index);
-        let (entity, property) = if percentage {
+        let average = average_rating_property(&words, index);
+        let (entity, property) = if let Some(property) = average {
+            // `average rating of 6.3/10`: the score is the measured property,
+            // not the noun after a possessive.
+            let entity = match &frame {
+                Some(frame) if frame.target == index => {
+                    frame.entity.clone().or_else(|| clause_subject.clone())
+                }
+                _ => clause_subject.clone(),
+            };
+            (entity, Some(property))
+        } else if percentage {
             // A percentage is the unit; `rating`, `score`, and `%` are one
             // measure of the same entity.
             let entity = match &frame {
@@ -2523,7 +2554,11 @@ fn canonical_subject_span(tokens: &[String]) -> (usize, usize) {
     for (index, token) in tokens.iter().enumerate().skip(start + 1) {
         // A trailing preposition needs a complement to be an adjunct; in
         // `the night before has` it is the last word of the name.
-        if index + 1 < tokens.len() && adjunct_preposition(token) && token != "of" {
+        if index + 1 < tokens.len()
+            && adjunct_preposition(token)
+            && token != "of"
+            && tokens.get(index + 1).is_some_and(|next| next != "s")
+        {
             end = index;
             break;
         }
@@ -2674,7 +2709,15 @@ fn document_topic(
             let named = raw[start..end].iter().enumerate().any(|(offset, word)| {
                 start + offset > 0 && word.chars().next().is_some_and(char::is_uppercase)
             });
-            let subject = normalize(&tokens[start..end].join(" "));
+            let slice = &tokens[start..end];
+            let possessive = slice
+                .iter()
+                .enumerate()
+                .position(|(offset, token)| token == "s" && offset > 0 && offset + 1 < slice.len());
+            let subject = match possessive {
+                Some(at) => normalize(&slice[..at].join(" ")),
+                None => normalize(&slice.join(" ")),
+            };
             if subject.is_empty() || is_unresolved_pronoun(&subject) {
                 continue;
             }

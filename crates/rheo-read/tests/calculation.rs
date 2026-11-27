@@ -6,7 +6,8 @@ use std::path::Path;
 
 #[test]
 fn calculation_gold_is_exact() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/calculation.tsv");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/calculation.tsv");
     let input = fs::read_to_string(&path).expect("calculation gold");
     let mut checked = 0usize;
     for (line, raw) in input.lines().enumerate() {

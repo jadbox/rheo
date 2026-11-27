@@ -61,9 +61,10 @@ fn the_scope_and_quality_dev_set_is_exact() {
         eprintln!("skip: {message}");
         return;
     };
-    let gold =
-        std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-claims-dev2.jsonl"))
-            .expect("dev2");
+    let gold = std::fs::read_to_string(
+        manifest().join("../rheo-reason/tests/gold/consistency-claims-dev2.jsonl"),
+    )
+    .expect("dev2");
     let cases: Vec<Value> = gold
         .lines()
         .filter(|line| !line.trim().is_empty())

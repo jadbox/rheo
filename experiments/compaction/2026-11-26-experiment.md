@@ -2460,3 +2460,22 @@ main verb. Measured **72/200**: entity mismatch 35 -> 31 but no-measurement 38
 ten. The external plateau with the alias rule is **77/200, 0 false positives**;
 the remaining 35 need entity linking or property frames, and string similarity
 is forbidden.
+
+### Average-rating frame and possessive topic: 77 -> 79
+
+`with an average rating of 6.3/10` and `The Night Before 's average rating is
+of 6.4/10` now project the same property: the first number after `average
+rating`, keyed as `average rating/<denominator>`. The claim's entity came from
+the possessive, but the topic pass truncated `The Night Before` at `before`
+(a preposition) and did not take the possessor; both were fixed: a name is not
+cut before a possessive `s`, and a possessive topic uses the possessor.
+
+| measure | before | after |
+| --- | --- | --- |
+| found | 77 | **79** |
+| false positives | 0 | **0** |
+| entity mismatch | 35 | 33 |
+
+Both new pairs are `The Night Before` average ratings (6.4 vs 6.3 and the
+reverse), audited true. Gold exact, dev2 exact, book 0. The external recall is
+now **0.395** with precision 1.0.

@@ -70,9 +70,10 @@ fn the_large_verbatim_corpus_is_measured() {
         eprintln!("skip: missing WordNet");
         return;
     };
-    let gold =
-        std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-claims-large.jsonl"))
-            .expect("large corpus");
+    let gold = std::fs::read_to_string(
+        manifest().join("../rheo-reason/tests/gold/consistency-claims-large.jsonl"),
+    )
+    .expect("large corpus");
     let cases: Vec<Value> = gold
         .lines()
         .filter(|line| !line.trim().is_empty())

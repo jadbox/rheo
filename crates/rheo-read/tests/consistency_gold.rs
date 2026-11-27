@@ -72,8 +72,10 @@ fn the_heldout_illogicality_gold_is_exact() {
         eprintln!("skip: {message}");
         return;
     };
-    let gold = std::fs::read_to_string(manifest().join("../rheo-reason/tests/gold/consistency-gold.jsonl"))
-        .expect("gold");
+    let gold = std::fs::read_to_string(
+        manifest().join("../rheo-reason/tests/gold/consistency-gold.jsonl"),
+    )
+    .expect("gold");
     let cases: Vec<Value> = gold
         .lines()
         .filter(|line| !line.trim().is_empty())

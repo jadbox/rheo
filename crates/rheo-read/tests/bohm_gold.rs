@@ -119,7 +119,8 @@ fn bohm_questions_are_exact_and_sound() {
     let roster = Roster::load(&roster_dir.join("roster.tsv")).expect("roster load");
     let index = index::build(&text, Some(&roster));
     let graph = graph::build(&text, &index, &wordnet);
-    let rows = load_gold(&root().join("crates/rheo-reason/tests/gold/bohm-questions.tsv")).expect("gold");
+    let rows =
+        load_gold(&root().join("crates/rheo-reason/tests/gold/bohm-questions.tsv")).expect("gold");
 
     let mut exact = 0usize;
     let mut unknown = 0usize;

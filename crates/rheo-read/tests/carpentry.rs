@@ -14,8 +14,8 @@ fn carpentry_measurements_are_span_attested() {
         eprintln!("skip: {} not found", path.display());
         return;
     };
-    let gold =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/carpentry-questions.tsv");
+    let gold = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rheo-reason/tests/gold/carpentry-questions.tsv");
     let input = fs::read_to_string(&gold).expect("carpentry gold");
     let mut checked = 0usize;
     for (line, raw) in input.lines().enumerate() {

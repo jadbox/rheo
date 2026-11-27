@@ -28,8 +28,8 @@ fn dune_prompt_gold_answers_or_refuses() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let gold_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/dune-role-prompts.tsv");
+    let gold_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rheo-reason/tests/gold/dune-role-prompts.tsv");
     let gold = load_gold(&gold_path).expect("prompt gold");
     let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
     let report = index::build_filtered(&text, None, Some(&wordnet));

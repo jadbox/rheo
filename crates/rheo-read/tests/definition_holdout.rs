@@ -27,8 +27,8 @@ fn definition_holdout_measures_baseline() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let gold_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/definition-holdout.tsv");
+    let gold_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rheo-reason/tests/gold/definition-holdout.tsv");
     let gold = load_gold(&gold_path).expect("definition gold");
     let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
 

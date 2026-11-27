@@ -13,7 +13,8 @@ struct Row {
 
 #[test]
 fn pattern_gold_is_exact() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/pattern-gold.tsv");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/pattern-gold.tsv");
     let rows = load_gold(&path).expect("pattern gold");
     let verbs: BTreeSet<String> = [
         "possess",

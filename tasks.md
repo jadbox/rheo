@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **77/200** external REFUTES (0.385), 0 false positives;
+- Prose consistency: **79/200** external REFUTES (0.395), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,16 +180,22 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **77/200 REFUTES (0.385), 0
-      false positives** after the appositive-alias rule. The 123 misses: **26
-      non-numeric**, **77 no-shared-key** (38 no-measurement, 35 entity
-      mismatch, 4 property), **17 no-topic**, **3 shared-key-refused**.
+- [x] **VitaminC re-run on the current tree:** **79/200 REFUTES (0.395), 0
+      false positives** after the appositive-alias and average-rating rules.
+      The 121 misses: **26 non-numeric**, **73 no-shared-key** (38
+      no-measurement, 33 entity mismatch, 2 property), **19 no-topic**, **3
+      shared-key-refused**.
 - [x] **Entity-mismatch attempt (number + plural verb filter):** a
       `<number> <plural noun>` (`23 reviews`) is a count, not the clause verb.
       Measured: **72/200** — entity mismatch fell 35 -> 31, but no-measurement
       rose 38 -> 46 and five net pairs were lost. Reverted. The 35 are mostly
       property-frame and binding, not identity; the appositive rule touched
       **0 of the 35** (it found the Thundercat date pairs instead).
+- [x] **Average-rating frame and possessive topic:** `average rating of
+      6.3/10` is a property keyed with its denominator; `The Night Before 's
+      average rating` takes the possessor `night before`. Measured: 77 -> **79**
+      with 0 false positives; the two `The Night Before` average pairs are
+      audited true.
 - [x] **Appositive alias, ordinal day, date bound:** `Stephen Bruner, better
       known as Thundercat` maps the alias to the full name; `18th` is read as
       day 18; `after`/`before` are date bounds. The two alias pairs are found
@@ -201,9 +207,9 @@ tests pass, and the contract prover proves it or refuses by name.
       gained none. Reverted under the keep rule (recall must rise).
 - The no-measurement class is heterogeneous: number words and `/100` scores,
   passive bodies, attendance, ordinals, release dates, schedules, `about`
-  hedges, and entity/lexical gaps. No single sound rule covers it; the 35
+  hedges, and entity/lexical gaps. No single sound rule covers it; the 33
   entity mismatches are typos and aliases, and string similarity is forbidden.
-  The plateau at 0.375 is recorded, not papered over.
+  The plateau at 0.395 is recorded, not papered over.
 
 ## Standing gates
 

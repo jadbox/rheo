@@ -28,7 +28,8 @@ fn counterfactual_gold_changes_with_a_certificate() {
         eprintln!("skip: WordNet not found");
         return;
     };
-    let gold_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/what-if.tsv");
+    let gold_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rheo-reason/tests/gold/what-if.tsv");
     let gold = load_gold(&gold_path).expect("what-if gold");
     let wordnet = WordNet::load_ask(&wordnet_dir, None).expect("wordnet");
 

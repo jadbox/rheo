@@ -21,9 +21,18 @@ fn the_reader_gate_has_its_inputs() {
             "WordNet 3.1",
             root().join("training/lexicons/wordnet-3.1/dict/data.noun"),
         ),
-        ("identity gold", root().join("crates/rheo-reason/tests/gold/dune-mentions.tsv")),
-        ("event gold", root().join("crates/rheo-reason/tests/gold/event-gold.tsv")),
-        ("pattern gold", root().join("crates/rheo-reason/tests/gold/pattern-gold.tsv")),
+        (
+            "identity gold",
+            root().join("crates/rheo-reason/tests/gold/dune-mentions.tsv"),
+        ),
+        (
+            "event gold",
+            root().join("crates/rheo-reason/tests/gold/event-gold.tsv"),
+        ),
+        (
+            "pattern gold",
+            root().join("crates/rheo-reason/tests/gold/pattern-gold.tsv"),
+        ),
     ] {
         assert!(
             path.exists(),
