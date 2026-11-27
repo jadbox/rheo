@@ -225,6 +225,11 @@ and the 313 toolchain pairs, with no generality claim. See
       sides at least three words) and a refused passage clears its claim note.
       Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
       Go comparison 4/4, Bohm gold pass.
+- [x] **Coordinated pronoun (kept, bounded):** `X …, but it must not <verb>`
+      binds `it` to X. Dogfood: `does the reasoner branch on entity names?` on
+      `AGENTS.md` now answers **no** from `The reasoner may carry ids …, but it
+      must not branch on entity names`. The note inflects the third person
+      (`branch` → `branches`). Cross-sentence anaphora stays unresolved.
 - [x] **Contrast, line break, and split boundary (kept):** dogfooding
       `AGENTS.md` found three more reader defects. `Unification is syntactic. …
       constraints,\n not for rule matching` was refused because the newline

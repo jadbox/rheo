@@ -1446,7 +1446,9 @@ same fold over the prose: the subject must be adjacent to its verb or an auxilia
 (`does|do|did` or a modal), an optional negation comes from the support lexicon
 (`cannot` carries its own), and the verb matches by its closed inflection set.
 A coordinated verb phrase shares the subject (`X is A and executes no B`), and
-`<verb> no <object>` is a lexical denial. The
+`<verb> no <object>` is a lexical denial. A pronoun subject in a coordinated
+clause inherits the leading subject (`X …, but it must not <verb>`); a pronoun
+in another sentence is not resolved. The
 answer is **yes** or **no** with the sentence as its support; an object in the
 question must also occur in the sentence. A conditional (`if … does not …`) is
 not an assertion and is skipped. The claimed ledger itself carries no sign, so

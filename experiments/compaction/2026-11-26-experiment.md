@@ -4089,3 +4089,24 @@ is the table the query path? -> note: `the table the is query path` (bad split)
   boundary, so the note is `the table is the query path`.
 
 After: unification `yes`, table `yes`, provenance `contrast`.
+
+### A coordinated pronoun inherits the subject
+
+`does the reasoner branch on entity names?` on `AGENTS.md` said unknown because
+the second clause's subject is `it`:
+
+```
+The reasoner may carry ids for indexing and debug, but it must not branch on
+entity names, game genres, or document types.
+```
+
+A pronoun subject in a coordinated clause now inherits the leading subject.
+
+```
+does the reasoner branch on entity names?
+  -> no: the document denies `the reasoner branches on entity names`
+```
+
+The note's third person inflects the closed set (`-ch/-sh/-x/-z/-o` take `-es`,
+consonant + `y` takes `-ies`). Cross-sentence anaphora is unchanged and remains
+a boundary.

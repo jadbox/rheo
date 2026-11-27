@@ -1810,6 +1810,23 @@ fn does_predicate(sentence: &str, subject: &str, verb: &str) -> Option<bool> {
         {
             return Some(negated);
         }
+        // A pronoun subject in a coordinated clause inherits the leading
+        // subject: `X …, but it must not <verb>`.
+        for (offset, word) in words[at + parts.len()..].iter().enumerate() {
+            if !matches!(word.as_str(), "but" | "and") {
+                continue;
+            }
+            let pronoun = at + parts.len() + offset + 1;
+            if !words
+                .get(pronoun)
+                .is_some_and(|word| matches!(word.as_str(), "it" | "they" | "he" | "she"))
+            {
+                continue;
+            }
+            if let Some(negated) = verb_after_subject(&words, pronoun + 1, &forms) {
+                return Some(negated);
+            }
+        }
     }
     None
 }
@@ -1859,12 +1876,27 @@ fn verb_after_subject(words: &[String], at: usize, forms: &[String]) -> Option<b
 /// The claim's third person form for the note: `involve` -> `involves`.
 fn third_person(verb: &str) -> String {
     if verb == "be" {
-        "is".to_string()
-    } else if verb.ends_with('s') {
-        verb.to_string()
-    } else {
-        format!("{verb}s")
+        return "is".to_string();
     }
+    if verb.ends_with('s') {
+        return verb.to_string();
+    }
+    // Sibilants and `-o` take `-es`; a consonant + `y` takes `-ies`.
+    if ["ch", "sh", "x", "z", "o"]
+        .iter()
+        .any(|ending| verb.ends_with(ending))
+    {
+        return format!("{verb}es");
+    }
+    if verb.ends_with('y')
+        && verb
+            .as_bytes()
+            .get(verb.len().saturating_sub(2))
+            .is_some_and(|ch| !matches!(ch, b'a' | b'e' | b'i' | b'o' | b'u'))
+    {
+        return format!("{}ies", &verb[..verb.len() - 1]);
+    }
+    format!("{verb}s")
 }
 
 /// A comparison answer over a document, exposed for held-out measurement.
@@ -4681,6 +4713,20 @@ mod tests {
             rendered.contains("the table is the query path"),
             "{rendered}"
         );
+    }
+
+    #[test]
+    fn a_coordinated_pronoun_inherits_the_subject() {
+        let document = "The reasoner may carry ids for indexing and debug, but it must not branch on entity names.";
+        let reply = does_counter_fold(
+            "does the reasoner branch on entity names?",
+            "does the reasoner branch on entity names?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
+        assert!(rendered.contains("branches on entity names"), "{rendered}");
     }
 
     #[test]
