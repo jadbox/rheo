@@ -157,6 +157,12 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Prose entity admission (kept):** a named term the document
+      capitalizes is admitted as a **mention** with its cited span and the
+      label `named mention, not a definition`; an absent name is the explicit
+      refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
+      `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
+      HTML5 book 0 contradictions.
 - [x] **Definition projection through the fold (kept):** `fold_claims` carries
       a **pattern** dimension; `what_is` uses it for the forward and reverse
       definition claims (the head/reverse filters stay in the projection).

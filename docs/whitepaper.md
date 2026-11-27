@@ -1322,8 +1322,11 @@ unindexed member makes the fold `Unknown`. A term question (`what is`, `what
 are`, `tell me about`) leads with its subject and first cited passage; only a
 yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
 `properties of`) needs a definition; passages and mentions are evidence and
-make the outcome `unknown`, never a definition. A heading copula defines the term (`The consumer rule is relaxed for this
-goal`); a following sentence that elaborates it is support, not the definition.
+make the outcome `unknown`, never a definition. A **named term** the document capitalizes is admitted as a mention with its
+cited span, labelled as a mention and never upgraded to a definition; a name
+the document does not assert refuses. A heading copula defines the term (`The
+consumer rule is relaxed for this goal`); a following sentence that elaborates
+it is support, not the definition.
 A **reverse definition** (`The table is the query path`) answers `what is the
 query path?` with the definite subject `table`; the object must be definite
 (`the X`), so `The film is a comedy` remains an example, not a definition of

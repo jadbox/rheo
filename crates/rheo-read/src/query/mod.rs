@@ -226,6 +226,14 @@ pub fn reply_with_plugins(
             )
             .at(answer_scope));
         }
+        // A named term the document asserts is admitted as a **mention** with
+        // its cited span; an absent name is an explicit refusal. The mention is
+        // not a biography or a definition, and it says so.
+        if let Some(document) = document
+            && let Some(reply) = named_mention(question, &entity, document)
+        {
+            return Ok(reply.at(answer_scope));
+        }
         return Err(format!(
             "`{entity}` is not an entity in this document{hint}; one document per question (cross-document is not supported)"
         ));
@@ -3430,6 +3438,52 @@ fn coordinated(
         out.push(selection);
     }
     Ok(Some(out))
+}
+
+/// A capitalized occurrence is the document asserting a name. The mention is
+/// cited, labelled, and never upgraded to a definition.
+fn named_mention(question: &str, term: &str, document: &str) -> Option<Reply> {
+    let needle: Vec<String> = term
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    if needle.is_empty() {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            let words: Vec<String> = crate::reader::split_words(&sentence);
+            let lower: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
+            let hit = lower.windows(needle.len()).enumerate().any(|(at, window)| {
+                window == needle.as_slice()
+                    && words[at].chars().next().is_some_and(|ch| ch.is_uppercase())
+            });
+            if hit {
+                rows.push(Row {
+                    label: term.to_string(),
+                    page: page.number,
+                    sentence: sentence.clone(),
+                    proof: None,
+                });
+            }
+        }
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: term.to_string(),
+            rows,
+        },
+    );
+    reply
+        .notes
+        .push("named mention, not a definition".to_string());
+    Some(reply)
 }
 
 /// `what does <subject> <verb>?` — the subject and verb when the question is a

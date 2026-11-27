@@ -2897,3 +2897,22 @@ That is the definition contract, not a tune.
 
 The remaining refusal is a class, not a false answer: the document names
 Hydrogen, but the reader does not admit it as an entity.
+
+### Prose entity admission: docs Q&A 6 -> 7 exact
+
+`who is Hydrogen?` on skills.md refused with an error, although the document
+asserts the name: `ask the Hydrogen AI model`. A named term the document
+capitalizes is now admitted as a **mention** with its cited span, labelled
+`named mention, not a definition`; an absent name stays an explicit refusal.
+The mention is evidence-bound and is never upgraded.
+
+| measure | before | after |
+| --- | --- | --- |
+| docs Q&A exact | 6 | **7** |
+| docs Q&A false | 0 | 0 |
+| docs Q&A refused | 1 | **0** |
+| prose gold | exact | exact |
+| book | 0 contradictions | 0 |
+
+The same identity law as the contract gate: a name is admitted by an asserted
+span, not by a type or a dictionary.
