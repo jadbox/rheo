@@ -167,6 +167,16 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Diagnosis of the two refusals (no code change):** the document asserts
+      `The library directory **stays** pure content`, not `holds`; the
+      `plain files` sentence has a **path** as its subject. So the refusal is
+      correct: the document does not assert the asked predicate of that subject,
+      and the expected answer is an inference across two sentences (a
+      coreference step). For `serve stop sends SIGTERM`, the pattern grammar
+      produces no parse for the backticked command subject, and the predicate
+      handler is not reached for the question shape. Both blockers are at the
+      pattern-grammar/admission layer with a **precision gate**, not a reader
+      fallback.
 - [x] **Graph predicate admission (blanket, measured, reverted):** admitting a
       `predicate` claim for every sentence with a finite verb and a short
       subject did **not** close the two docs rows (the predicate path still did

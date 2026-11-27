@@ -3220,3 +3220,21 @@ Reverted; gold/book and the full gate are green. Admission must be scoped to
 the pattern grammar or gated on an admitted entity; a blanket clause fallback
 trades precision for nothing. The two refusals remain, with the cause now at
 the pattern-grammar/admitted-subject boundary, not the reader.
+
+### Diagnosis: the two docs refusals are correct or grammar-level
+
+Debug of the graph and the predicate handler:
+
+- `docs/decisions/0104`: the sentence is `The library directory **stays** pure
+  content`, not `holds`. The `plain files` sentence's subject is the **path**.
+  The reader's refusal is therefore correct: the document does not assert
+  `hold(library directory, plain files)`; the expected answer is an inference
+  across two sentences (the path is the library directory) — a coreference
+  step, not an admission gap.
+- `docs/decisions/0121`: the backticked command subject produces no parse, and
+  the predicate handler is not reached for the question shape. Extending the
+  pattern grammar is the scoped fix; a blanket clause fallback regressed the Go
+  extractor gold (precision), so the rule must be pattern-scoped.
+
+No code change shipped; docs Q&A 11/13, 0 false; what-if exact; full gate
+1065/0.
