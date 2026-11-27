@@ -795,7 +795,10 @@ mechanism prose ─────translate──▶ IR ──check─────�
 ```
 
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
-and `turns` does not match `returns`. A cue inside a prepositional phrase
+and `turns` does not match `returns`. A **command subject** is a code-like
+token — backticked in the source and determinerless (`serve stop`, not
+`the bug reports`). Only such a clause may be admitted alongside other active
+clauses in one sentence; a determinerless compound is not evidence. A cue inside a prepositional phrase
 (`the list of bug reports`) or across a coordination (`the value, and reports`)
 is not the clause verb. A relation that carries an object
 (`report temperature`) is encoded in the synthesized name when the body is a

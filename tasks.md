@@ -167,6 +167,12 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Backticked command subject (kept):** a clause whose subject is
+      backticked in the source and determinerless may be admitted alongside
+      other active clauses in one sentence. Docs Q&A is now **13 exact, 0 false,
+      0 refused** (the `serve stop sends SIGTERM` row is exact); the Go Ch.2
+      extractor precision gold and the what-if retraction gold both pass; gold
+      and book unchanged; gate 1065/0.
 - [x] **Library row re-pinned; semicolon-clause grammar tried and reverted.**
       The library-directory row is a correct refusal (the document says
       `stays pure content`; the `plain files` subject is the path). Docs Q&A is

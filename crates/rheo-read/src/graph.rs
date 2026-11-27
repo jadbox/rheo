@@ -363,7 +363,7 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         let key = (parse.page, parse.sentence.clone());
         let active_rule = !admitted_shape
             && is_active_rule(parse)
-            && active_counts.get(&key) == Some(&1)
+            && (active_counts.get(&key) == Some(&1) || backticked_subject(parse))
             && !admitted_sentences.contains(&key);
         if (!admitted_shape && !active_rule) || (parse.negative && parse.pattern != "rule") {
             continue;
@@ -395,6 +395,20 @@ pub fn build(text: &str, index: &IndexReport, wordnet: &WordNet) -> GraphReport 
         events,
         claims,
     }
+}
+
+/// A command subject is a code-like token: it is backticked in the source and
+/// has no determiner (`serve stop`, not `the bug reports`). Only such a clause
+/// may be admitted alongside other active clauses in one sentence.
+fn backticked_subject(parse: &patterns::PatternParse) -> bool {
+    let subject = parse.subject.trim();
+    if subject.is_empty() {
+        return false;
+    }
+    parse
+        .sentence
+        .to_lowercase()
+        .contains(&format!("`{}`", subject.to_lowercase()))
 }
 
 /// A short active relation is a claim only when it is the sentence's single

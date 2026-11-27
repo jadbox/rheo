@@ -3249,3 +3249,22 @@ Admitting independent semicolon clauses by distinct subjects did not close
 `what does serve stop send?` and failed the Go Ch.2 extractor precision gate.
 Reverted. The last refusal is pattern-grammar scope for a command subject, with
 the extractor gold as the guard.
+
+### Backticked command subject: 13/13, 0 false
+
+The last docs refusal was a command subject with a space (`serve stop`) in a
+sentence with several active clauses. The admission rule is scoped to the
+source: a clause is admitted alongside others only when its subject appears
+backticked and has no determiner. The Go book's compounds are not backticked,
+so they are not admitted.
+
+| measure | before | after |
+| --- | --- | --- |
+| docs Q&A | 12 exact, 1 refused | **13 exact, 0 false, 0 refused** |
+| Go Ch.2 extractor gold | pass | pass |
+| what-if retraction gold | pass | pass |
+| gold / book | exact / 0 | exact / 0 |
+| full gate | 1065/0 | 1065/0 |
+
+The rule is a source-span condition, not a lexicon row: the backtick is the
+document's own declaration that the token is code-like.
