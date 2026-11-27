@@ -567,6 +567,15 @@ to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` a
 informational, not contracts. The law is lexical and sound: it witnesses that a
 documented failure shape exists, not that its condition is the one that fires.
 
+**Held-out contradiction result.** A frozen set of 20 new cited two-source
+pairs (12 positives, 5 scoped or quantified near-misses, 3 unprovable) gives
+precision 0.60, recall 0.25, refusal 0.33. The engine finds direct copular
+negations and misses verb-phrase contradictions; it also pairs a qualified
+claim with its unqualified negation (“largest **hot** desert”, “in large
+doses”) and treats subjective or vague claims as factual. That is the measured
+boundary: scope and quality are the missing laws, not more surface coverage.
+The set is frozen; tuning on it retires it.
+
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
 Unsupported questions refuse; a fluent paragraph is never produced from an

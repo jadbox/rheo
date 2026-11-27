@@ -520,6 +520,15 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       type.`, `the <noun> of <entity> is unique`) derives the functional set.
       `the <noun> of <entity>` then has one value: `Sydney`/`Canberra` conflict
       while `the friend of Alice` stays consistent.
+- [x] **Held-out two-source set (measured once, frozen):** 20 new cited pairs
+      the engine was not developed against: 12 positives, 5 scoped/quantified
+      near-misses, 3 unprovable. Measured **precision 0.60, recall 0.25,
+      refusal 0.33** (3/12 positives found; 2 near-miss false positives
+      “largest **hot** desert”, “bad for you **in large doses**”; 2
+      subjective/vague claims called contradictions). The file is
+      `tests/gold/consistency-claims-holdout.jsonl`; the harness is `#[ignore]`
+      and must not be tuned on. The gap is scope and quality, not name
+      resolution.
 - [x] **Code-prose pair:** “Each function has one return type.” +
       “The return type of strlen is size_t.” (cppreference) vs “is int.”
       (Weber State C textbook). The functional law flags it and cites both

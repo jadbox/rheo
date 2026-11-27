@@ -1452,3 +1452,22 @@ summary sentence; `decode` states it by conjunction ("a sign ... and
 **one** true contradiction in 327 stated docs, and the tool's mismatch signal
 was mostly its own parser until this audit. The gate now pins the audited set
 and zero held-out mismatches.
+
+The local corpora cannot supply a contradiction holdout, so one was built from
+real, cited corrections the engine had never seen: 12 positives (ostrich
+heads, glass, knuckles, shaving, sugar, Einstein, Coriolis, dog years,
+goldfish, Sahara, senses, lightning), 5 scoped/quantified near-misses, and 3
+unprovable. The engine was frozen; the file was run once.
+
+Result: **precision 0.60, recall 0.25, refusal 0.33** (3/12 positives found:
+ostrich, glass, Sahara). Direct copular negations work; verb-phrase
+contradictions (“causes arthritis”, “makes children hyperactive”) are missed.
+Two near-misses were called contradictions (“largest **hot** desert”, “bad for
+you **in large doses**”) and two subjective/vague claims were treated as
+factual (“Blue is the best color”, “The weather is nice today”). Scope and
+quality are the missing laws. The set is `#[ignore]` and frozen; tuning on it
+retires it.
+
+This is the honest corpus-scale answer the prior turns lacked: on unseen real
+prose the contradiction engine is not Data-like. The next work is a scope and
+quality guard, developed on a fresh dev set and validated on a new holdout.
