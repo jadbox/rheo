@@ -130,13 +130,24 @@ fn vitaminc_claims_are_measured() {
                 if bucket.len() < 2 {
                     bucket.push(claim);
                 }
-                if class == "numeric-no-topic" {
-                    let subjects: Vec<String> = document_view
-                        .keys
-                        .iter()
-                        .map(|key| format!("{}:{}", key.entity, key.property))
-                        .collect();
-                    println!("NO-TOPIC claim={claim:?} evidence={evidence:?} keys={subjects:?}");
+                if class == "numeric-no-shared-key" {
+                    let claim_entities: std::collections::BTreeSet<&str> =
+                        claim_keys.iter().map(|(entity, _)| *entity).collect();
+                    let evidence_entities: std::collections::BTreeSet<&str> =
+                        evidence_keys.iter().map(|(entity, _)| *entity).collect();
+                    let sub = if claim_keys.is_empty() || evidence_keys.is_empty() {
+                        "no-measurement"
+                    } else if claim_entities.is_disjoint(&evidence_entities) {
+                        "entity-mismatch"
+                    } else {
+                        "property-mismatch"
+                    };
+                    *classes.entry(sub).or_default() += 1;
+                    if let Some(bucket) = examples.get_mut(sub)
+                        && bucket.len() < 2
+                    {
+                        bucket.push(claim);
+                    }
                 }
                 if claim_view.sentences > 1 || evidence_view.sentences > 1 {
                     *classes.entry("multi-sentence-flag").or_default() += 1;

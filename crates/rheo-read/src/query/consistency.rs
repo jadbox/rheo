@@ -2203,6 +2203,33 @@ fn canonical_subject_span(tokens: &[String]) -> (usize, usize) {
     (start, end)
 }
 
+/// Adverbs and participles that open a comma-terminated adjunct
+/// (`Furthermore, the video …`, `Averaged over 100 critics, the film …`).
+fn fronted_marker(token: &str) -> bool {
+    matches!(
+        token,
+        "furthermore"
+            | "moreover"
+            | "however"
+            | "additionally"
+            | "meanwhile"
+            | "subsequently"
+            | "later"
+            | "then"
+            | "thus"
+            | "therefore"
+            | "consequently"
+            | "finally"
+            | "next"
+            | "averaged"
+            | "compared"
+            | "following"
+            | "given"
+            | "regarding"
+            | "considering"
+    )
+}
+
 fn adjunct_preposition(token: &str) -> bool {
     matches!(
         token,
@@ -2250,7 +2277,7 @@ fn descriptive_subject(
 ) -> Option<String> {
     let tokens = crate::reader::tokenize(sentence);
     let raw = crate::reader::split_words(sentence);
-    let (start, end) = subject_span(&tokens, verbs, wordnet)?;
+    let (start, end) = structural_span(sentence, &tokens, verbs, wordnet)?;
     if end > raw.len() {
         return None;
     }
@@ -2278,6 +2305,23 @@ fn descriptive_subject(
 
 /// The document's topic: its unique proper-named subject. A description binds
 /// to it only when no rival name exists.
+fn structural_span(
+    sentence: &str,
+    tokens: &[String],
+    verbs: &BTreeSet<String>,
+    wordnet: &WordNet,
+) -> Option<(usize, usize)> {
+    let index = main_verb(tokens, verbs, wordnet)
+        .map(|(index, _)| index)
+        .or_else(|| {
+            tokens
+                .iter()
+                .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
+        })?;
+    let (start, end) = subject_bounds(sentence, tokens, index);
+    (start < end).then_some((start, end))
+}
+
 fn document_topic(
     document: &str,
     scope: &Scope,
@@ -2392,12 +2436,10 @@ fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<u
         && tokens.get(1).is_some_and(|token| token == "to");
     let basis = tokens.first().is_some_and(|token| token == "based")
         && tokens.get(1).is_some_and(|token| token == "on");
-    if !attribution
-        && !basis
-        && !tokens
-            .first()
-            .is_some_and(|token| adjunct_preposition(token))
-    {
+    let fronted = tokens
+        .first()
+        .is_some_and(|token| adjunct_preposition(token) || fronted_marker(token));
+    if !attribution && !basis && !fronted {
         return None;
     }
     // The fronted PP ends at the last comma before the verb: earlier commas

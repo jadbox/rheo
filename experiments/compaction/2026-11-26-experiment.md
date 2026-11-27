@@ -1960,3 +1960,30 @@ Six new positives were audited true (`Based on 12 critics … score 60` vs
 subscriber pair). The class shift is honest: topic detection now supplies a
 topic for most documents, so the remaining 84 are entity/key mismatches, not
 topic misses. The book stayed at 0, which is the guard against over-binding.
+
+### No-shared-key audit and the fronted-adverb rule
+
+The 84 no-shared-key misses split into 50 with no measurement and 34 with
+different entities. The examples show parse failure, not a missing frame:
+`Furthermore, the video …` kept the adverb in the subject; `Averaged over 100
+critics, the film Paranoia …` kept the participle; `By 23 March 2014, the
+album …` read `march` as the verb. Typo aliases (`Ramus`/`Rasmus`) are
+excluded by the project's no-string-similarity rule and were not attempted.
+
+One rule was kept: a closed class of sentence adverbs and participles
+(`furthermore`, `moreover`, `however`, `averaged`, …) ends at the comma like a
+fronted PP, and the description used for binding now uses the same structural
+span as the subject.
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **65/200 (0.325)**, 0 false positives |
+| no-shared-key | 84 -> 83 |
+| HTML5 book | 0 conflicts |
+| gold / scope | exact |
+
+The new positive is `Thrift Shop … less than 670 million views` vs `more than
+670 million views`, audited true. Recall rises by one; the rest of the class
+needs a clause parser (`march` as a verb, date-fronted subjects) or predicates
+the frame does not read (`employs`, `attendance`, `seasons`). Recorded, not
+papered over.
