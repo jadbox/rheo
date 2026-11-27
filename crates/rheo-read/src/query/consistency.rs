@@ -652,20 +652,33 @@ fn read_bound_measurements(
             scaled = true;
             cursor += 1;
         }
-        if words.get(cursor).is_some_and(|next| next == "percent") {
+        let percentage = words.get(cursor).is_some_and(|next| next == "percent");
+        if percentage {
             cursor += 1;
         }
         let currency = currency.contains(&index);
-        let (entity, property) = match &frame {
-            Some(frame) if frame.target == index => (
-                frame.entity.clone().or_else(|| clause_subject.clone()),
-                Some(frame.property.clone()),
-            ),
-            _ if currency => (
-                clause_subject.clone(),
-                Some(currency_property(sentence, &words, index)),
-            ),
-            _ => (clause_subject.clone(), property_after(&words, cursor)),
+        let (entity, property) = if percentage {
+            // A percentage is the unit; `rating`, `score`, and `%` are one
+            // measure of the same entity.
+            let entity = match &frame {
+                Some(frame) if frame.target == index => {
+                    frame.entity.clone().or_else(|| clause_subject.clone())
+                }
+                _ => clause_subject.clone(),
+            };
+            (entity, Some("percent".to_string()))
+        } else {
+            match &frame {
+                Some(frame) if frame.target == index => (
+                    frame.entity.clone().or_else(|| clause_subject.clone()),
+                    Some(frame.property.clone()),
+                ),
+                _ if currency => (
+                    clause_subject.clone(),
+                    Some(currency_property(sentence, &words, index)),
+                ),
+                _ => (clause_subject.clone(), property_after(&words, cursor)),
+            }
         };
         let (Some(entity), Some(property)) = (entity, property) else {
             continue;
@@ -2641,6 +2654,32 @@ mod tests {
         let tokens = crate::reader::tokenize(sentence);
         let has = tokens.iter().position(|token| token == "has").unwrap();
         assert_eq!(subject_phrase(sentence, &tokens, has), "westlife");
+    }
+
+    #[test]
+    fn a_percentage_is_one_property_across_rating_and_score() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let verbs = verb_set(&wordnet);
+        let properties = |sentence: &str| {
+            read_bound_measurements(sentence, &verbs, &wordnet, Binding::default())
+                .into_iter()
+                .map(|measurement| measurement.property)
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            properties("The film scored less than 76 % on Rotten Tomatoes .")
+                .contains(&"percent".to_string())
+        );
+        assert!(
+            properties("On Rotten Tomatoes the film has a rating of 76 % .")
+                .contains(&"percent".to_string())
+        );
     }
 
     #[test]

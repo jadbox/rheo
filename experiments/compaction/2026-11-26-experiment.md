@@ -2032,3 +2032,22 @@ vs `$ 33.3 million`, `under $ 36 million` vs `$ 38.2 million`, and the
 global/worldwide counterparts. The people/employee bucket is mostly `about
 15,000`, which the approximate-bound rule refuses by design; it is not the
 next target.
+
+### Percent property
+
+The percent/rating bucket does not share a noun: the claim says `scored 76 %`,
+the evidence `a rating of 76 %`. It does share the unit. A percentage now
+carries the property `percent` whatever frame noun (`rating`, `score`) names
+it, while the frame still supplies the entity.
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **73/200 (0.365)**, 0 false positives |
+| no-measurement | 42 -> 40 |
+| HTML5 book | 0 conflicts |
+| gold / scope | exact |
+
+Two new positives, audited true: `scored less than 76 %` vs `rating of 76 %`,
+and `more than 75 %` vs `75 %`. The Blended pairs remain: the claim
+`Blended was rated 14 %` loses its subject to the passive/copula parse, which
+is a clause-parser gap, not a property gap.
