@@ -4273,3 +4273,15 @@ The only recomposed shape (the return conditional) has **zero** rows the
 evaluator can check on the production corpus. Also fixed: the trailing backtick
 before a sentence period was left in the return expression, which had made every
 binding body differ from the original.
+
+### A fold recomposes as a sum
+
+The accumulating loop parses as `fold` and synthesizes `xs.iter().copied().sum()`
+for `&[i64]`/`Vec<i64>` with an `i64` return; the evaluator gained
+`iter`/`copied`/`sum` and integer-list samples. This is a **recomposition**, not
+a restatement: the body is derived from the loop structure.
+
+The production funnel does not move (`exact=0`, `restated=48`,
+`refused_spec=172`): the corpus has no exact sum-loop function. The shape is
+measured on authored cases until one appears; that is a coverage fact, not a
+regression.

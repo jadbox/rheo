@@ -112,6 +112,37 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
             ],
         });
     }
+    // An accumulating fold, the form code→prose emits for a loop:
+    // `` `total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`;
+    // returns `sum`. ``
+    if let Some((name, acc, iter, var)) = fold_spec(text) {
+        return Ok(Spec {
+            claim: lowered.trim().to_string(),
+            effects: vec![
+                Effect {
+                    kind: "bind",
+                    subject: ident(&acc),
+                    relation: "0".to_string(),
+                    object: "let".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "fold",
+                    subject: ident(&var),
+                    relation: ident(&iter),
+                    object: "sum".to_string(),
+                    span: span.clone(),
+                },
+                Effect {
+                    kind: "return",
+                    subject: ident(&name),
+                    relation: ident(&acc),
+                    object: "then".to_string(),
+                    span,
+                },
+            ],
+        });
+    }
     // A binding and a return, the form code→prose emits for a let tail:
     // `` `file_stem` binds `name` to `file_name(file)` and returns …. ``
     if let Some((name, var, expr, value)) = bind_return(text) {
@@ -388,6 +419,66 @@ fn return_conditional(lowered: &str) -> Option<(String, String, String, String)>
             .to_string()
     };
     Some((name, clean(then), clean(condition), clean(otherwise)))
+}
+
+/// The accumulating-loop form: `binds sum to 0; for each x in xs, adds x to
+/// sum; returns sum`. Only the plain sum is admitted.
+fn fold_spec(text: &str) -> Option<(String, String, String, String)> {
+    let clean = |text: &str| {
+        text.trim()
+            .trim_end_matches('.')
+            .trim()
+            .trim_matches(['`', '"', '\''])
+            .trim()
+            .to_string()
+    };
+    let parts: Vec<&str> = text.split("; ").collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let first = parts[0];
+    let at = first.to_lowercase().find(" binds ")?;
+    if !first.is_char_boundary(at) {
+        return None;
+    }
+    let name = clean(&first[..at]);
+    let rest = &first[at + " binds ".len()..];
+    let to = rest.to_lowercase().find(" to ")?;
+    if !rest.is_char_boundary(to) {
+        return None;
+    }
+    let acc = clean(&rest[..to]);
+    let init = clean(&rest[to + " to ".len()..]);
+    let loop_part = parts[1];
+    let loop_lower = loop_part.to_lowercase();
+    let prefix = "for each ";
+    if !loop_lower.starts_with(prefix) {
+        return None;
+    }
+    let after = &loop_part[prefix.len()..];
+    let in_at = after.to_lowercase().find(" in ")?;
+    if !after.is_char_boundary(in_at) {
+        return None;
+    }
+    let var = clean(&after[..in_at]);
+    let after_in = &after[in_at + " in ".len()..];
+    let comma = after_in.find(", adds ")?;
+    if !after_in.is_char_boundary(comma) {
+        return None;
+    }
+    let iter = clean(&after_in[..comma]);
+    let after_adds = &after_in[comma + ", adds ".len()..];
+    let to2 = after_adds.to_lowercase().find(" to ")?;
+    if !after_adds.is_char_boundary(to2) {
+        return None;
+    }
+    let value = clean(&after_adds[..to2]);
+    let target = clean(&after_adds[to2 + " to ".len()..]);
+    let tail = clean(parts[2].strip_prefix("returns ")?);
+    if init != "0" || value != var || target != acc || tail != acc {
+        return None;
+    }
+    Some((name, acc, iter, var))
 }
 
 /// `` `name` binds `x` to `<expr>` and returns `<expr>` ``. The expressions are
@@ -1234,6 +1325,48 @@ pub fn synth_with(spec: &Spec, signature: Option<&str>) -> Result<Generated, Str
     if spec.effects.iter().all(|effect| effect.kind == "predicate") {
         return Err("a predicate is a claim, not a program".to_string());
     }
+    // A fold: an integer slice summed.
+    if let Some(fold) = spec.effects.iter().find(|effect| effect.kind == "fold") {
+        let signature = signature.ok_or("a fold needs the declared signature of the function")?;
+        let params_text = signature
+            .split_once('(')
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(params, _)| params)
+            .ok_or("the signature has no parameter list")?;
+        let returns = signature
+            .rsplit_once("->")
+            .map(|(_, ret)| ret.trim())
+            .ok_or("a fold needs a declared return type")?;
+        let iter = ident(&fold.relation);
+        let element = params_text
+            .split_once(':')
+            .map(|(_, ty)| ty.trim())
+            .ok_or("a fold needs one parameter")?;
+        let integer_slice =
+            matches!(element, "&[i64]" | "Vec<i64>" | "&Vec<i64>") && returns == "i64";
+        if !integer_slice {
+            return Err("a fold needs an integer slice and an i64 return".to_string());
+        }
+        let name = signature
+            .split("fn ")
+            .nth(1)
+            .and_then(|rest| rest.split('(').next())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .ok_or("the signature has no function name")?
+            .to_string();
+        let body = format!("{iter}.iter().copied().sum()");
+        let source = format!("{signature} {{\n    {body}\n}}\n");
+        return Ok(Generated {
+            source,
+            name,
+            body,
+            params: vec![iter],
+            sample: Vec::new(),
+            expected: false,
+        });
+    }
+
     // A binding and a tail: `let x = E; F` with the declared signature.
     if let Some(bind) = spec.effects.iter().find(|effect| effect.kind == "bind") {
         let signature =
@@ -1893,6 +2026,15 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_fold_recomposes_as_a_sum() {
+        let prose =
+            "`total` binds `sum` to `0`; for each `x` in `xs`, adds `x` to `sum`; returns `sum`.";
+        let spec = project_prose("x", prose).expect("spec");
+        let made = synth_with(&spec, Some("fn total(xs: &[i64]) -> i64")).expect("synth");
+        assert!(made.body.contains(".copied().sum()"), "{}", made.body);
     }
 
     #[test]

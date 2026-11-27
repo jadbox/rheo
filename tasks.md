@@ -230,6 +230,13 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [x] **Fold recomposition (kept, authored):** the accumulating loop
+      (`binds sum to 0; for each x in xs, adds x to sum; returns sum`) parses as
+      a `fold` effect and `synth` emits `xs.iter().copied().sum()` for an
+      integer slice — a derived body, not a copy. The evaluator gained
+      `iter`/`copied`/`sum` and integer-list samples. The production funnel is
+      unchanged (`exact=0, restated=48, refused_spec=172, refused_synth=210`)
+      because the corpus has no exact sum-loop shape, so the fold is authored.
 - [ ] **Semantic round trip (boundary, measured):** the gate samples `i64`,
       `&str`/`String`, `bool`, and slices, inlines calls from the same file, and
       now separates **restated** bodies (the synthesizer copies the original)

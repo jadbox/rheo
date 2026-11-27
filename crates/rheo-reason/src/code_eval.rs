@@ -1432,7 +1432,17 @@ fn method(receiver: Value, name: &str, args: &[Value]) -> Result<Value, String> 
             Value::Str(text) => Ok(Value::List(text.chars().map(Value::Char).collect())),
             _ => Err("chars needs a string".to_string()),
         },
-        "collect" | "into_iter" => Ok(receiver),
+        "collect" | "into_iter" | "iter" | "copied" | "cloned" => Ok(receiver),
+        "sum" => match receiver {
+            Value::List(items) => {
+                let mut total = 0i64;
+                for item in items {
+                    total += item.as_int()?;
+                }
+                Ok(Value::Int(total))
+            }
+            _ => Err("sum needs a list of integers".to_string()),
+        },
         "get" => {
             let index = args.first().ok_or("get needs an index")?.as_int()?;
             if index < 0 {

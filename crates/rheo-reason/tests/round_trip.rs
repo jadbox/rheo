@@ -98,6 +98,14 @@ fn samples_for(ty: &str) -> Option<Vec<Value>> {
     if ty == "bool" {
         return Some(vec![Value::Bool(true), Value::Bool(false)]);
     }
+    if matches!(ty, "&[i64]" | "Vec<i64>" | "&Vec<i64>") {
+        return Some(vec![
+            Value::List(Vec::new()),
+            Value::List(vec![Value::Int(1)]),
+            Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)]),
+            Value::List(vec![Value::Int(-2), Value::Int(5)]),
+        ]);
+    }
     if ty.starts_with("&[") || ty.starts_with("Vec<") {
         return Some(vec![
             Value::List(Vec::new()),

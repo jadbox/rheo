@@ -960,7 +960,11 @@ case, and a mixed pair refuses. A **binding and tail** (``binds `x` to `E` and
 returns `F` ``) is a spec with the expressions kept verbatim; it needs the
 function's **declared signature** and refuses without one. A synthesized body
 that **copies** the original is a **restatement**, counted separately and never
-as exact: it cannot be wrong, and it proves nothing about understanding. The loop
+as exact: it cannot be wrong, and it proves nothing about understanding. A
+**fold** (``binds s to 0; for each x in xs, adds x to s; returns s``) is
+recomposed as `xs.iter().copied().sum()` for an integer slice, so it is derived,
+not copied; the production corpus does not yet contain that shape, so the fold
+is measured on authored cases. The loop
 `body → explanation → spec → body` is measured on the early-return shape; a
 multi-guard chain refuses (`a return threshold must be a literal`). The
 symbolic comparison (`x < 0`) is part of the condition lexicon; `<=`/`>=` have
