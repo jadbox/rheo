@@ -2787,3 +2787,26 @@ row was closed by `temporal_head`: a temporal clause's pronoun binds to the
 main-clause noun, the same coreference law the prose engine uses. The gold stays
 8/8; the seed still refuses the three lexical rows. The test pins that a
 dogfood row may never synthesize a wrong contract.
+
+### Second prose surface: docs Q&A (3 exact, 3 false, 1 refusal)
+
+A pinned seven-row set over this repository's own docs (`docs_qa`, ignored):
+
+| row | outcome |
+| --- | --- |
+| `what is the strict gate?` | exact |
+| `what does the strict gate do?` | exact (refused: `gate` is not an event kind) |
+| `what is the capital of France?` | exact (refused: absent fact) |
+| `what does rheo read?` | false (cites the PDF section, not `reads a PDF or text`) |
+| `what is the query path?` | false (cites `The lazy/SLG slice`, not `The table is the query path`) |
+| `what is the consumer rule?` | false (the quote stops at the physical line) |
+| `who is Hydrogen?` | refused (entity not admitted) |
+
+`docs-qa: rows=7 exact=3 false=3 refused=1`. The zero-false rule fails, so no
+gate is added. Residual classes: reverse definition (term as copular object),
+unbound subject, line-wrap truncation, entity admission. The first two are the
+next exact frames; both are law-level, not token-level.
+
+The dogfood's `turns … into` row was not added to the lexicon: the synth has no
+transform frame and would emit a constant `gate_turn() -> true`, a wrong
+synthesis. The refusal is correct until a transform effect exists.

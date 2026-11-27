@@ -157,6 +157,19 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Second prose surface: docs Q&A (measured, not kept):** a pinned
+      seven-row set over this repository's technical prose (`docs_qa`, ignored).
+      **exact=3, false=3, refused=1**. The zero-false rule fails, so it is a
+      measurement, not a gate. Residual classes: **reverse definition** (`The
+      table is the query path`: the term is the copular object, and the reader
+      cites another passage), **unbound subject** (`what does rheo read?`
+      answers about the PDF entity), **line-wrap truncation** (the consumer-rule
+      quote stops at the physical line), and **entity admission** (`Hydrogen`
+      refuses). The absent-fact row refuses exactly.
+- [x] **`turns … into` lexicon row: not added.** The spec loop has no
+      transform frame; `state_name` would fall back to `turn` and synthesize a
+      constant (`gate_turn() -> true`), a wrong synthesis. The row stays
+      refused at the translator, which is the honest boundary.
 - [x] **Dogfood: the spec loop on the repository's own prose** (`spec_dogfood`):
       five rows — four real obligations plus one declared control.
       **exact=2, refused=3, wrong=0**. The disk-floor obligation now
