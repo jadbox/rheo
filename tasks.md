@@ -104,6 +104,17 @@ and the 313 toolchain pairs, with no generality claim. See
       `into_iter`/`filter_map`, `collect`, and `parse`. Both stop later in the
       body, so the scope cannot clear the >=17 bar. The features were not added
       (no consumer). Plateau: **14/104 exact, 0 mismatches**.
+- [x] **Crate-scoped call identity (attempted, reverted):** keying a method by
+      the crate root flips the 4 bitvec `# Panics` false positives to refusals,
+      but introduces **4 new std `# Panics` false positives** (`HashMap::reserve`,
+      `HashSet::reserve`, `RwLock::write`, `Once::wait`): their documented panic
+      comes from allocation/overflow machinery outside the fragment, so the
+      closed-world chain resolves to a quiet path. Precision regresses, so the
+      change was reverted under the keep rule. Baseline restored: **0 violated**
+      on the default corpus; the extra corpus stays at 13 (9 true, 4 bitvec
+      false). Next: a closed-world boundary for `# Panics` (refuse when the
+      chain touches allocation/ffi), or restrict the natural corpus to
+      `# Safety`/`# Errors`, whose 9 positives are audit-clean.
 - [x] **Natural-positive contract corpus (crates registry):** the gate now
       accepts an opt-in corpus list (`RHEO_CONTRACT_EXTRA`). On 200 registry
       files: **774 pairs, 641 satisfied, 13 violated, 120 refused** (precision

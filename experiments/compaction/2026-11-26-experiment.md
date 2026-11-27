@@ -2696,3 +2696,28 @@ Audit of the 13:
 The `# Safety` law now has a natural-positive corpus (8/8 audited true) instead
 of only mutants. The 4 bitvec rows are the falsifier for path-qualified call
 resolution, the next contract-gate fix.
+
+### Crate-scoped call identity: reverted
+
+The bitvec `# Panics` rows followed `Windows::new` into **core's** `Windows`
+because type identity was a bare name. Two scopes were tried:
+
+1. **Crate root.** `Type::method` resolves only within the caller's crate.
+   The 4 bitvec rows refused, but 4 std rows became false positives:
+   `HashMap::reserve`, `HashSet::reserve`, `RwLock::write`, `Once::wait`. Their
+   documented panic is in allocation/overflow machinery outside the fragment,
+   so the chain resolves to a quiet path.
+2. **Crate root + module.** Prefer the caller's file, else a type defined in a
+   single file. The same std false positives remain for the same reason.
+
+| corpus | baseline | crate-root |
+| --- | --- | --- |
+| default | 360 satisfied, 0 violated, 77 refused | 356 satisfied, 3-4 violated, 78-84 refused |
+| extra | 641 satisfied, 13 violated, 120 refused | 626-629 satisfied, 9-21 violated, 124-139 refused |
+
+The law is right, but the `# Panics` fragment is not closed: a documented panic
+may live in allocation or an ffi callee that the body scan cannot see. The
+identity change therefore fails the keep rule (precision must not regress) and
+was reverted. Next capital: a closed-world boundary for `# Panics` (refuse when
+the chain touches allocation/ffi), or restrict the natural-positive corpus to
+`# Safety`/`# Errors`, where all 9 audited positives hold.
