@@ -2191,3 +2191,26 @@ Final: 437 pairs, 310 satisfied, 0 violated, 127 refused, precision 1.0,
 recall 0.709; 25 mutants, 0 false accepts. The corpus is clean, so the
 detector's evidence is the mutants; the law is exact and the refusals are
 named. Zero user labor: the section already exists in std docs.
+
+### Path return types: 50 refusals become checked
+
+The `# Errors` law refused 50 pairs with `"return type is not parsed"`: the
+return was a path (`io::Result`), and `parse_term` refuses paths to avoid
+resolving an external type by name. The fix is a closed table of std result
+paths (`io::Result`, `std::io::Result`, `fmt::Result`, `std::fmt::Result`,
+`core::fmt::Result`, `thread::Result`, `std::thread::Result`). A path outside
+the table refuses; a path ending in `Result` but not in the table refuses as an
+unresolved alias; a non-Result path refuses rather than being called a
+violation.
+
+| set | before | after |
+| --- | --- | --- |
+| satisfied | 310 | **360** |
+| refused | 127 | **77** |
+| recall | 0.709 | **0.824** |
+| violated | 0 | 0 |
+
+Mutants grew to 27 (io::Result ok, unknown path, unknown `*Result` alias), all
+exact, 0 false accepts/rejects. The added coverage is real; precision remains
+vacuous on a clean corpus, so the mutant harness is still the detector
+evidence. No new dependency; the table is a row, not a guess.

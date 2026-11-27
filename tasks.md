@@ -44,12 +44,14 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 - [x] **0e Error contract (`# Errors` → `Result`).** A zero-labor std convention:
       a `# Errors` section that states a return obligation requires a bare
-      `Result` return, directly or through a `type` alias. Measured on the
-      repository and toolchain: **437 pairs, 310 satisfied, 0 violated, 127
-      refused**; 48 new `# Errors` pairs, 50 path/alias returns refused. Two
-      false-positive rounds were removed: `LockResult` aliases (resolved) and
-      sections that describe a later `open()` call or an iterator's items
-      (require `return` + `error` in the section). 25 mutants, 0 false
+      `Result` return, directly, through a `type` alias, or through a closed
+      table of std result paths (`io::Result`, `fmt::Result`,
+      `thread::Result`). Measured on the repository and toolchain: **437 pairs,
+      360 satisfied, 0 violated, 77 refused** (recall 0.824). Path resolution
+      converted 50 refusals into checked returns; an unknown path refuses.
+      Two false-positive rounds were removed: `LockResult` aliases (resolved)
+      and sections that describe a later `open()` call or an iterator's items
+      (require `return` + `error` in the section). 27 mutants, 0 false
       accepts/rejects.
 
 ## Stage 1 — translator into the existing prover (active)

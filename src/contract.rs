@@ -27,6 +27,9 @@ pub struct BodyFacts {
     pub calls: usize,
     /// The declared return type's bare name, when parsed.
     pub return_name: Option<String>,
+    /// The declared return type's full path head (`io::Result`), when the
+    /// return is a path rather than a bare name.
+    pub return_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +60,31 @@ pub fn contract_from_doc(text: &str) -> Contract {
         safety: safety_contract(&lines),
         errors: errors_contract(&lines),
     }
+}
+
+/// The full path head of a return type (`io::Result<()>` -> `io::Result`).
+fn return_path_head(text: &str) -> Option<String> {
+    let head = text.split('<').next()?.trim();
+    if head.contains("::") {
+        Some(head.to_string())
+    } else {
+        None
+    }
+}
+
+/// Std `Result` aliases. A new alias is a row, not a guess; a path outside the
+/// table refuses rather than being called a violation.
+fn known_result_path(path: &str) -> bool {
+    matches!(
+        path,
+        "io::Result"
+            | "std::io::Result"
+            | "fmt::Result"
+            | "std::fmt::Result"
+            | "core::fmt::Result"
+            | "thread::Result"
+            | "std::thread::Result"
+    )
 }
 
 /// `# Errors` is this function's contract only when its section states a
@@ -129,12 +157,14 @@ pub fn body_facts(source: &str, name: &str) -> Option<(BodyFacts, usize)> {
     let return_name = return_text(header)
         .and_then(parse_term)
         .map(|term| term.name);
+    let return_path = return_text(header).and_then(return_path_head);
     Some((
         BodyFacts {
             unsafe_fn,
             panic_site,
             calls,
             return_name,
+            return_path,
         },
         line,
     ))
@@ -167,23 +197,29 @@ pub fn check(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
         };
     }
     if contract.errors {
-        match facts.return_name.as_deref() {
-            Some("Result") => {}
-            Some(name) if name.ends_with("Result") => {
-                return Verdict::Refused(format!(
-                    "the return type `{name}` names an unresolved Result alias"
-                ));
-            }
-            Some(name) => {
-                return Verdict::Violated {
-                    law: "errors",
-                    doc_span: doc_span.to_string(),
-                    source_span: format!("line {line}: fn {name} does not return Result"),
-                };
-            }
-            None => {
-                return Verdict::Refused("the return type is not a bare Result".to_string());
-            }
+        let name = facts.return_name.as_deref();
+        let path = facts.return_path.as_deref();
+        if name == Some("Result") || path.is_some_and(known_result_path) {
+            // A bare Result or a declared std alias.
+        } else if name.is_some_and(|name| name.ends_with("Result"))
+            || path.is_some_and(|path| path.ends_with("Result"))
+        {
+            return Verdict::Refused(format!(
+                "the return type names an unresolved Result alias: {}",
+                name.or(path).unwrap_or("")
+            ));
+        } else if let Some(name) = name {
+            return Verdict::Violated {
+                law: "errors",
+                doc_span: doc_span.to_string(),
+                source_span: format!("line {line}: fn {name} does not return Result"),
+            };
+        } else if let Some(path) = path {
+            return Verdict::Refused(format!(
+                "the return path `{path}` is not a known Result alias"
+            ));
+        } else {
+            return Verdict::Refused("the return type is not parsed".to_string());
         }
     }
     Verdict::Satisfied
@@ -508,6 +544,8 @@ struct FnFacts {
     params: Vec<String>,
     /// The declared return term, when the syntax states one.
     ret: Option<TypeTerm>,
+    /// The raw return text after `->`, before term parsing.
+    ret_text: Option<String>,
     /// Parameters and `let` bindings, with a declared base type when known.
     locals: BTreeMap<String, Option<LocalKind>>,
     /// The body passes a function value (`T::lt`) to a callee; that callback
@@ -1380,6 +1418,7 @@ impl FileFacts {
                     trait_impl,
                     params,
                     ret,
+                    ret_text: return_text(header).map(str::to_string),
                     locals,
                     indirect: indirect_ref(body),
                     line: source[..item.start].matches('\n').count() + 1,
@@ -1892,23 +1931,54 @@ impl WorkspaceFacts {
             };
         }
         if contract.errors {
-            let Some(term) = entry.ret.as_ref() else {
-                return Verdict::Refused(format!("line {}: return type is not parsed", entry.line));
-            };
-            let resolved = self.canonical(&term.name);
-            if resolved == "Result" {
-                // The declared return is a Result, directly or by alias.
-            } else if term.name.ends_with("Result") {
-                return Verdict::Refused(format!(
-                    "line {}: return type `{}` names an unresolved Result alias",
-                    entry.line, term.name
-                ));
-            } else {
-                return Verdict::Violated {
-                    law: "errors",
-                    doc_span: doc_span.to_string(),
-                    source_span: format!("line {}: fn {name} returns {}", entry.line, term.name),
-                };
+            match entry.ret.as_ref() {
+                Some(term) => {
+                    let resolved = self.canonical(&term.name);
+                    if resolved == "Result" {
+                        // The declared return is a Result, directly or by alias.
+                    } else if term.name.ends_with("Result") {
+                        return Verdict::Refused(format!(
+                            "line {}: return type `{}` names an unresolved Result alias",
+                            entry.line, term.name
+                        ));
+                    } else {
+                        return Verdict::Violated {
+                            law: "errors",
+                            doc_span: doc_span.to_string(),
+                            source_span: format!(
+                                "line {}: fn {name} returns {}",
+                                entry.line, term.name
+                            ),
+                        };
+                    }
+                }
+                None => {
+                    let Some(text) = entry.ret_text.as_deref() else {
+                        return Verdict::Refused(format!(
+                            "line {}: return type is not parsed",
+                            entry.line
+                        ));
+                    };
+                    let Some(path) = return_path_head(text) else {
+                        return Verdict::Refused(format!(
+                            "line {}: return type is not parsed",
+                            entry.line
+                        ));
+                    };
+                    if known_result_path(&path) {
+                        // A declared std alias such as `io::Result`.
+                    } else if path.ends_with("Result") {
+                        return Verdict::Refused(format!(
+                            "line {}: return type `{path}` names an unresolved Result alias",
+                            entry.line
+                        ));
+                    } else {
+                        return Verdict::Refused(format!(
+                            "line {}: return path `{path}` is not a known Result alias",
+                            entry.line
+                        ));
+                    }
+                }
             }
         }
         if !contract.panics {

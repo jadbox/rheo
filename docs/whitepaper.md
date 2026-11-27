@@ -746,13 +746,15 @@ no string similarity.
 **Contract/body projection (structural gate; value projection absent).** The
 engine checks three documented contracts against the body: `# Safety` requires
 `unsafe fn`; `# Panics` requires a panic site or a callee that reaches one,
-with call reachability and alias-aware resolution; `# Errors` requires a bare
-`Result` return, directly or through a `type` alias, and only when the section
-states a return obligation (a section about a later call or an iterator's items
-is not this function's contract). On the repository and toolchain corpus the
-gate is **310 satisfied, 0 violated, 127 refused** over 437 pairs (precision
-1.0 is vacuous with no positives; recall 0.709). The `# Errors` law added 48
-satisfied pairs and refuses 50 path or alias returns. The body-kind scan
+with call reachability and alias-aware resolution; `# Errors` requires a
+`Result` return, directly, through a `type` alias, or through a closed table of
+std result paths (`io::Result`, `fmt::Result`, `thread::Result`), and only when
+the section states a return obligation (a section about a later call or an
+iterator's items is not this function's contract). An unknown return path
+refuses rather than being called a violation. On the repository and toolchain
+corpus the gate is **360 satisfied, 0 violated, 77 refused** over 437 pairs
+(precision 1.0 is vacuous with no positives; recall 0.824). Path resolution
+converted 50 refusals into checked returns. The body-kind scan
 classifies 10 of 327 stated kinds, all agreeing (held-out 4/4); the signature
 comparison is 266 matches and 3 mismatches, one a true doc/code contradiction.
 
