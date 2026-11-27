@@ -558,6 +558,56 @@ fn bound_text(measurement: &BoundMeasurement) -> String {
     }
 }
 
+/// Word indices that a `$` immediately precedes. The splitter drops the
+/// symbol, so count words around it instead.
+fn currency_indices(sentence: &str) -> BTreeSet<usize> {
+    let mut words = 0usize;
+    let mut out = BTreeSet::new();
+    for segment in sentence.split_word_bounds() {
+        if segment.contains('$') {
+            out.insert(words);
+        } else if segment.chars().any(|ch| ch.is_alphanumeric()) {
+            words += 1;
+        }
+    }
+    out
+}
+
+/// The measure a currency amount belongs to: the PP after it (`in North
+/// America` -> `america`, `on its first day` -> `day`) when a preposition
+/// follows, otherwise the fronted PP (`In its opening weekend, …` ->
+/// `weekend`), otherwise `dollar`.
+fn currency_property(sentence: &str, words: &[String], index: usize) -> String {
+    let content = |word: &String| content_word(word) && !scale(word).is_some();
+    let after = words.get(index + 1);
+    let preposition = after.is_some_and(|next| adjunct_preposition(next));
+    if preposition {
+        let window: Vec<&String> = words[index + 1..]
+            .iter()
+            .take(4)
+            .filter(|word| content(word))
+            .collect();
+        if let Some(last) = window.last() {
+            return normalize(last);
+        }
+    }
+    let fronted = comma_positions(sentence)
+        .into_iter()
+        .find(|position| *position > 0 && *position < index)
+        .unwrap_or(0);
+    if let Some(last) = words[..fronted].iter().rev().find(|word| content(word)) {
+        return normalize(last);
+    }
+    if let Some(last) = words[index + 1..]
+        .iter()
+        .take(4)
+        .rfind(|word| content(word))
+    {
+        return normalize(last);
+    }
+    "dollar".to_string()
+}
+
 fn read_bound_measurements(
     sentence: &str,
     verbs: &BTreeSet<String>,
@@ -567,6 +617,7 @@ fn read_bound_measurements(
     let words = crate::reader::tokenize(&normalize_numbers(sentence).replace('%', " percent "));
     let clause_subject = clause_subject(sentence, &words, verbs, wordnet, binding);
     let date = sentence_date(sentence);
+    let currency = currency_indices(sentence);
     let frame = frame_target(sentence, &words, binding);
     let mut out = Vec::new();
     for (index, word) in words.iter().enumerate() {
@@ -604,10 +655,15 @@ fn read_bound_measurements(
         if words.get(cursor).is_some_and(|next| next == "percent") {
             cursor += 1;
         }
+        let currency = currency.contains(&index);
         let (entity, property) = match &frame {
             Some(frame) if frame.target == index => (
                 frame.entity.clone().or_else(|| clause_subject.clone()),
                 Some(frame.property.clone()),
+            ),
+            _ if currency => (
+                clause_subject.clone(),
+                Some(currency_property(sentence, &words, index)),
             ),
             _ => (clause_subject.clone(), property_after(&words, cursor)),
         };
@@ -2473,6 +2529,12 @@ fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<u
     }
     // The fronted PP ends at the last comma before the verb: earlier commas
     // belong to a date (`March 23, 2014`), a list, or an internal phrase.
+    comma_positions(sentence)
+        .into_iter()
+        .rfind(|position| *position > 0 && *position < verb_index)
+}
+
+fn comma_positions(sentence: &str) -> Vec<usize> {
     let mut words = 0usize;
     let mut positions = Vec::new();
     for segment in sentence.split_word_bounds() {
@@ -2483,8 +2545,6 @@ fn comma_start(sentence: &str, tokens: &[String], verb_index: usize) -> Option<u
         }
     }
     positions
-        .into_iter()
-        .rfind(|position| *position > 0 && *position < verb_index)
 }
 
 fn object_head(tokens: &[String]) -> String {
@@ -2581,6 +2641,36 @@ mod tests {
         let tokens = crate::reader::tokenize(sentence);
         let has = tokens.iter().position(|token| token == "has").unwrap();
         assert_eq!(subject_phrase(sentence, &tokens, has), "westlife");
+    }
+
+    #[test]
+    fn a_currency_amount_takes_its_measure_phrase() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let verbs = verb_set(&wordnet);
+        let properties = |sentence: &str| {
+            read_bound_measurements(sentence, &verbs, &wordnet, Binding::default())
+                .into_iter()
+                .map(|measurement| measurement.property)
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            properties("On opening day , the film earned over $ 3.7 million .")
+                .contains(&"day".to_string())
+        );
+        assert!(
+            properties("The film grossed $ 25.8 million in North America .")
+                .contains(&"america".to_string())
+        );
+        assert!(
+            properties("In its opening weekend , the film grossed $ 10.1 million .")
+                .contains(&"weekend".to_string())
+        );
     }
 
     #[test]

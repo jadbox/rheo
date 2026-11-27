@@ -2008,3 +2008,27 @@ no-shared-key are still 52 no-measurement and 29 entity mismatches; the next
 parse pattern is the date-fronted clause without a comma
 (`As of March 23 , 2014 , it has sold …` handled; `The 2010 Packers season …`
 not).
+
+### Currency measure frame
+
+The 52 no-measurement misses were classified by predicate: currency 12,
+percent/rating 10, people/employee 9, date-event 7, the rest sports scores,
+schedules, and ordinals. Currency is the largest and its values are exact, so
+it was chosen. A `$` amount takes its measure phrase: the PP after it (`in
+North America` -> `america`, `on its first day` -> `day`) when a preposition
+follows, else the fronted PP (`In its opening weekend, …` -> `weekend`), else
+`dollar`. The fronted span is read from the comma positions directly, because
+`opening` was being read as a verb.
+
+| set | outcome |
+| --- | --- |
+| VitaminC | **71/200 (0.355)**, 0 false positives |
+| no-measurement | 52 -> 42 |
+| HTML5 book | 0 conflicts |
+| gold / scope | exact |
+
+Four new positives, all audited true: `over $ 36 million in North America`
+vs `$ 33.3 million`, `under $ 36 million` vs `$ 38.2 million`, and the
+global/worldwide counterparts. The people/employee bucket is mostly `about
+15,000`, which the approximate-bound rule refuses by design; it is not the
+next target.

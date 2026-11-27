@@ -583,12 +583,14 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       subject, or the unique descriptive subject when no name exists; a
       `Based on … ,` clause and a closed class of sentence adverbs/participles
       (`Furthermore,`, `Averaged over … ,`) are fronted adjuncts; a month
-      beside a number is a date, not the verb (`By 23 March 2014`). VitaminC
-      is **67/200 (0.335), 0 false positives**; book 0; gold and scope exact.
-      Misses: **26 non-numeric**, **81 no shared key** (52 no measurement, 29
-      entity mismatch), **23 no topic**, **3 refused**; 22 multi-sentence.
-      Typo aliases are excluded by the no-string-similarity rule; the residue
-      is parse failure and unread predicates.
+      beside a number is a date, not the verb (`By 23 March 2014`); a currency
+      amount takes its measure phrase (`in North America` → `america`, `on its
+      first day` → `day`, fronted `opening weekend` → `weekend`). VitaminC is
+      **71/200 (0.355), 0 false positives**; book 0; gold and scope exact.
+      Misses: **26 non-numeric**, **81 no shared key** (42 no measurement, 35
+      entity mismatch, 4 property), **19 no topic**, **3 refused**; 22
+      multi-sentence. Typo aliases are excluded by the no-string-similarity
+      rule; the residue is parse failure and unread predicates.
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts
