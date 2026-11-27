@@ -3331,3 +3331,35 @@ over the library reader, and soft facts are extracted from the prompt only.
 
 The `file`-part path already worked end to end; the regression covered the
 inline form only.
+
+### External prose: 95 is the sound ceiling for this corpus
+
+The committed tree measures:
+
+```
+vitaminc: refutes=200 found=95 supports=200 false_positives=0 precision=1.0000
+```
+
+The 105 misses are not a single defect:
+
+| class | count | shape |
+| --- | --- | --- |
+| entity mismatch | 29 | `Ramus`/`Rasmus` typo, `A-Gon` alias, `Thundercat`/`Stephen Bruner` |
+| numeric, no shared key | 57 | `rating` vs `average rating/10`, aggregator vs film, fronted adjunct |
+| non-numeric | 26 | subjective (`diverse` vs `mixed`) or compatible |
+| property mismatch | 2 | measured property not identical |
+
+Two laws were candidates:
+
+- **Approximate bound**: exactly one REFUTES (`less than 14,000` vs `about
+  15,000`) and one SUPPORTS (`more than 14,000` vs `about 15,000`). Rejecting
+  the first while accepting the second needs a tolerance below ~7%; that is a
+  label fit, not a law.
+- **Fronted participle**: fixed the measurement entity, measured the same 95,
+  reverted.
+
+Some misses are genuine contradictions blocked by binding (the PS3/360 fps
+pair, the Arsenal `less than 18` vs `eighteen` pair), so the ceiling is not
+absolute: it is the ceiling for sound admissions at this fragment. Further
+recall requires entity resolution, property semantics, or a tolerance, each of
+which trades the 1.0 precision guarantee. Recorded as a boundary.

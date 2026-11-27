@@ -167,6 +167,17 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **External prose boundary (measured, stop):** `vitaminc: found=95,
+      false_positives=0` on the committed tree. The 105 misses are not one
+      missing law: entity mismatch 29 (aliases/typos; string similarity
+      forbidden), numeric-no-shared-key 57 (entity/property binding, including
+      4 rows whose bounds are compatible), non-numeric 26 (subjective or
+      compatible), property mismatch 2. The approximate-bound candidate is one
+      REFUTES and one SUPPORTS pair; keeping it needs an arbitrary tolerance to
+      reject `more than 14,000` vs `about 15,000` while accepting `less than
+      14,000`, so it is a label fit, not a law. Precision 1.0 is the guarantee;
+      recall is bounded by pairs that are document-internal contradictions.
+      No new admission rule kept.
 - [x] **Service inline attachment (kept, reported bug):** an OpenAI-service
       prompt with the whitepaper inlined (no `Attached document(s):` marker)
       fell back to the configured 18-book library and answered `no cited
