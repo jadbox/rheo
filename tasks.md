@@ -563,11 +563,12 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       adjunct, and a possessive `'s` no longer leak into the subject; an
       expletive copula reads no SVO fact. A definite description binds to the
       document's unique named subject only when no rival name exists. The
-      subject-bound quantity frame (same entity and property, strict bounds)
-      reaches **51/200 (0.255) with 0 false positives** on VitaminC; the HTML5
-      book stays at 0 conflicts; gold and scope sets stay exact. Audit: 50/51
-      exact; one `as of` date pair is label-correct but unsound (dates are not
-      read). Kept.
+      subject-bound quantity frame (same entity and property, strict bounds,
+      overlapping dates) reaches **56/200 (0.28) with 0 false positives** on
+      VitaminC; the HTML5 book stays at 0 conflicts; gold and scope sets stay
+      exact. Audit: all 56 exact; the former `as of` false positive is refused
+      because its dates do not overlap. Grouped thousands (`1,735,880`) and a
+      pre-verb auxiliary (`the album has sold`) are read correctly. Kept.
 - [x] **Subject binding, measured:** a fronted adjunct, a trailing adjunct,
       and a possessive `'s` no longer leak into the subject; an expletive
       copula reads no SVO fact. Gold and scope sets stay exact, the HTML5 book

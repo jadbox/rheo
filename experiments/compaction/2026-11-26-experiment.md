@@ -1837,3 +1837,27 @@ Keep-rule: 0.255 > 0.18 with precision intact (0/200 false positives), so the
 frame and the binding ship. The remaining 149 misses are non-numeric or have
 no unique topic; recall is bounded by entity and date resolution, not
 arithmetic.
+
+### Date qualifiers and grouped numbers
+
+The one audited unsound positive was a date pair: the claim said `as of March
+23, 2014`, the evidence `as of June 23, 2015`. A measurement now carries the
+date its sentence states (one year, one month, one day; an ambiguous sentence
+refuses) and two measurements compare only when their dates overlap. An
+undated measurement remains valid throughout, matching the interval law.
+
+Two bugs surfaced while testing the date law, both fixed:
+
+- `1,735,880` was split by the word splitter into `1`, `735`, `880`, so the
+  value read as 880. Grouped thousands are now normalized to one token before
+  tokenizing; `1,5` stays a decimal comma.
+- The frame's clause subject kept the auxiliary (`album has`), so it never
+  matched `album`. The frame now uses the same subject phrase as the facts.
+
+Sequence on the external pairs: 51 -> 50 (dates remove the unsound pair) -> 56
+(grouped numbers and the auxiliary match add six true pairs).
+
+Final: **56/200 (0.28) REFUTES, 0/200 false positives, 0 refusals**; book 0
+conflicts; gold and scope exact. All 56 audited exact. The falsifier for the
+date law is explicit: a same-date pair must still conflict (`date-same` does,
+`date-apart` does not), and the unit tests pin both.

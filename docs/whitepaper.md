@@ -696,12 +696,17 @@ definite description (`the film`) binds to the document's topic — its unique
 proper-named subject — only when no rival name exists; two names leave the
 description unbound and the comparison refuses. The frame binds each number to
 the clause subject and one property (`X 's P is N`, `X has a P of N`), and
-compares only equal entity and property with strict bounds. Measured:
-**51/200 REFUTES (0.255) with 0/200 false positives** on VitaminC; the HTML5
-book stays at **0 conflicts**; the 40-pair gold and the 21-case scope set stay
-exact. Audit: 50/51 are exact; one `as of <date>` pair is label-correct but
-unsound because dates are not read, and is recorded as a known gap. The
-conflict names the bound entity, so the binding is visible in the proof.
+compares only equal entity and property with strict bounds. A measurement
+carries the date its sentence states (`as of March 23, 2014`, or a bare year);
+two measurements compare only when those dates overlap, so an earlier and a
+later `as of` are a state change, not a contradiction. Grouped thousands are
+one number (`1,735,880`), and a pre-verb auxiliary (`the album has sold`) is
+not part of the subject. Measured: **56/200 REFUTES (0.28) with 0/200 false
+positives** on VitaminC; the HTML5 book stays at **0 conflicts**; the 40-pair
+gold and the 21-case scope set stay exact. All 56 positives are audited exact;
+the previously audited `as of` pair is now refused because its dates do not
+overlap. The conflict names the bound entity, so the binding is visible in the
+proof.
 
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general

@@ -274,7 +274,91 @@ struct BoundMeasurement {
     property: String,
     value: rheo_math::exact::Exact,
     bound: Bound,
+    /// The date the sentence states, if exactly one. Two measurements compare
+    /// only when their dates overlap.
+    date: Option<Date>,
     sentence: String,
+}
+
+/// A stated date: `March 23, 2014` or `2014`. A year alone is the whole year.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Date {
+    year: u32,
+    month: Option<u8>,
+    day: Option<u8>,
+}
+
+fn sentence_date(sentence: &str) -> Option<Date> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let words = crate::reader::tokenize(sentence);
+    let years: Vec<(usize, u32)> = words
+        .iter()
+        .enumerate()
+        .filter_map(|(index, word)| {
+            if word.len() != 4 || !word.chars().all(|ch| ch.is_ascii_digit()) {
+                return None;
+            }
+            let year: u32 = word.parse().ok()?;
+            (1900..=2099).contains(&year).then_some((index, year))
+        })
+        .collect();
+    // Two years or two months make the sentence's date ambiguous.
+    let [(year_index, year)] = years.as_slice() else {
+        return None;
+    };
+    let months: Vec<(usize, u8)> = words
+        .iter()
+        .enumerate()
+        .filter_map(|(index, word)| {
+            MONTHS
+                .iter()
+                .position(|month| month == word)
+                .map(|month| (index, month as u8 + 1))
+        })
+        .collect();
+    let [(month_index, month)] = months.as_slice() else {
+        return Some(Date {
+            year: *year,
+            month: None,
+            day: None,
+        });
+    };
+    let day = words.iter().enumerate().find_map(|(index, word)| {
+        if index == *year_index || index.abs_diff(*month_index) != 1 {
+            return None;
+        }
+        let value: u32 = word.parse().ok()?;
+        (1..=31).contains(&value).then_some(value as u8)
+    });
+    Some(Date {
+        year: *year,
+        month: Some(*month),
+        day,
+    })
+}
+
+/// Undated measurements are valid throughout; dated ones only where they
+/// overlap. `March 2014` and `March 23, 2014` overlap; `2014` and `2015` do not.
+fn dates_overlap(left: Option<Date>, right: Option<Date>) -> bool {
+    let (Some(left), Some(right)) = (left, right) else {
+        return true;
+    };
+    left.year == right.year
+        && left.month.zip(right.month).is_none_or(|(a, b)| a == b)
+        && left.day.zip(right.day).is_none_or(|(a, b)| a == b)
 }
 
 fn quantity_conflicts(measurements: &[BoundMeasurement]) -> Vec<NumericConflict> {
@@ -295,6 +379,7 @@ fn quantity_conflicts(measurements: &[BoundMeasurement]) -> Vec<NumericConflict>
             if left.sentence == right.sentence
                 || left.entity != right.entity
                 || left.property != right.property
+                || !dates_overlap(left.date, right.date)
             {
                 continue;
             }
@@ -346,14 +431,11 @@ fn read_bound_measurements(
     wordnet: &WordNet,
     binding: Binding<'_>,
 ) -> Vec<BoundMeasurement> {
-    let words = crate::reader::tokenize(&sentence.replace('%', " percent "));
+    let words = crate::reader::tokenize(&normalize_numbers(sentence).replace('%', " percent "));
     let clause_subject = main_verb(&words, verbs, wordnet)
-        .map(|(index, _)| {
-            binding.bind(core_subject(&normalize(
-                &canonical_subject(&words[..index]).join(" "),
-            )))
-        })
+        .map(|(index, _)| binding.bind(core_subject(&normalize(&subject_phrase(&words[..index])))))
         .filter(|subject| !subject.is_empty() && !is_unresolved_pronoun(subject));
+    let date = sentence_date(sentence);
     let frame = frame_target(&words, binding);
     let mut out = Vec::new();
     for (index, word) in words.iter().enumerate() {
@@ -429,6 +511,7 @@ fn read_bound_measurements(
             property,
             value,
             bound: bound_before(&words, index),
+            date,
             sentence: sentence.to_string(),
         });
     }
@@ -481,9 +564,7 @@ fn frame_target(words: &[String], binding: Binding<'_>) -> Option<Frame> {
         {
             continue;
         }
-        let entity = binding.bind(core_subject(&normalize(
-            &canonical_subject(&words[..index]).join(" "),
-        )));
+        let entity = binding.bind(core_subject(&normalize(&subject_phrase(&words[..index]))));
         if entity.is_empty() || is_unresolved_pronoun(&entity) {
             continue;
         }
@@ -582,6 +663,34 @@ fn property_after(words: &[String], cursor: usize) -> Option<String> {
         return None;
     }
     None
+}
+
+/// `1,735,880` is one grouped number; `1,5` is a decimal comma. The word
+/// splitter treats both commas as boundaries, so normalize before tokenizing.
+fn normalize_numbers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
+        if ch == ',' && index > 0 && chars[index - 1].is_ascii_digit() {
+            let mut run = 0;
+            while index + 1 + run < chars.len() && chars[index + 1 + run].is_ascii_digit() {
+                run += 1;
+            }
+            let next = chars.get(index + 1 + run);
+            if run == 3 && next.is_none_or(|next| !next.is_ascii_digit()) {
+                // A grouped thousand separator: drop it.
+            } else {
+                out.push('.');
+            }
+            index += 1;
+            continue;
+        }
+        out.push(ch);
+        index += 1;
+    }
+    out
 }
 
 fn scale(word: &str) -> Option<i64> {
@@ -1980,7 +2089,11 @@ fn subject_span(
                 .iter()
                 .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
         })?;
-    let (start, end) = canonical_subject_span(&tokens[..index]);
+    let (start, mut end) = canonical_subject_span(&tokens[..index]);
+    // `the album has sold`: `has` is an auxiliary, not part of the subject.
+    while end > start && crate::closure::is_auxiliary(&tokens[end - 1]) {
+        end -= 1;
+    }
     (start < end).then_some((start, end))
 }
 
@@ -2144,6 +2257,39 @@ mod tests {
             canonical_subject(&tokens("she 's tall")).join(" "),
             "she s tall"
         );
+    }
+
+    #[test]
+    fn grouped_and_decimal_commas_are_read_as_one_number() {
+        assert_eq!(normalize_numbers("1,735,880 copies"), "1735880 copies");
+        assert_eq!(normalize_numbers("1,5 million"), "1.5 million");
+        assert_eq!(normalize_numbers("1,000,000"), "1000000");
+    }
+
+    #[test]
+    fn measurements_compare_only_when_their_dates_overlap() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            eprintln!("skip: WordNet not found");
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let verbs = verb_set(&wordnet);
+        let measure = |sentence: &str| {
+            read_bound_measurements(sentence, &verbs, &wordnet, Binding::default())
+        };
+        let earlier = measure("The album sold under 1.4 million copies as of March 23 , 2014 .");
+        let later = measure("As of June 23 , 2015 , the album has sold 1,735,880 copies .");
+        let mut apart = earlier.clone();
+        apart.extend(later);
+        assert!(quantity_conflicts(&apart).is_empty(), "{apart:?}");
+
+        let same = measure("As of March 23 , 2014 , the album has sold 2 million copies .");
+        let mut together = earlier;
+        together.extend(same);
+        assert_eq!(quantity_conflicts(&together).len(), 1);
     }
 
     #[test]
