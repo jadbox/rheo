@@ -1493,3 +1493,23 @@ contradictions remain outside the copular slice.
 A second holdout (10 cases, written after the code froze, run once) is 10/10:
 precision 1.0, recall 1.0, refusal 1.0. It is author-written, so it is a
 generalization check on the new laws, not an independent corpus.
+
+The contradiction engine was extended from the copular slice to
+subject-verb-object negation. When a verb has no state projection (or its
+projection belongs to the object), the sentence yields a relational fact keyed
+by `verb + object head`: "Coffee causes insomnia" / "does not cause insomnia".
+The verb path also stripped a leading quantifier from the subject; the phrase
+now keeps `some`/`most`/…, so the quantifier guard applies.
+
+Development set: 15/15 (three SVO positives, a quantifier SVO near-miss, a dose
+SVO near-miss, plus the earlier scope cases). The 40-pair gold stays exact. The
+retired 20-case holdout jumps from recall 0.25 to **0.667** (8/12) with
+precision 1.0 and zero false positives.
+
+Independent holdout: eight pairs whose correction side is verbatim from
+Wikipedia's common-misconceptions list (line numbers recorded), not authored
+here. Result: **precision 1.0, recall 0.571 (4/7)**, zero false positives.
+Found: sugar, shaving, mice, rabbits. Missed: knuckles (the verb selector
+picks `cracking` from the subject), chewing gum (`swallowed` is read as the
+verb), goldfish (a paraphrase with a different subject). The set is frozen; the
+miss classes are the next dev work and were not patched here.

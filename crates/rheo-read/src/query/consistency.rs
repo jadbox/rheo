@@ -131,6 +131,14 @@ pub fn check(
         }
     }
 
+    if std::env::var("RHEO_DEBUG_CONSISTENCY").is_ok() {
+        for fact in &reading.facts {
+            eprintln!(
+                "FACT subject={:?} state={:?} polarity={} quantifier={:?} class={:?}",
+                fact.subject, fact.state, fact.polarity, fact.quantifier, fact.class_scope
+            );
+        }
+    }
     if reading.claims.is_empty() {
         return Ok(Reply::unknown(
             question,
@@ -435,6 +443,39 @@ fn read_sentence(
             .unwrap_or_else(|| normalize(&object)),
     ));
     let polarity = affirmed(&tokens, index);
+
+    // A subject-verb-object claim: `X causes Y` and `X does not cause Y`
+    // contradict when the verb has no state projection and the object head is
+    // the same. The relational fact is keyed by `verb object`.
+    let transitive_object = !object.is_empty()
+        && !tokens.iter().any(|token| token == "by")
+        && projection
+            .as_ref()
+            .is_none_or(|projection| projection.role == state::Role::Object);
+    if transitive_object {
+        let lemma = wordnet.inflected_lemma(verb);
+        let state = format!("{lemma} {}", normalize(&object));
+        let quantifier = quantifier_of(&subject);
+        for subject in distribute_subject(&subject) {
+            reading.claims.insert((
+                subject.clone(),
+                state.clone(),
+                year.map(|year| year.to_string()).unwrap_or_default(),
+            ));
+            reading.facts.push(Fact {
+                subject,
+                state: state.clone(),
+                polarity,
+                year,
+                scope: scope_of(sentence),
+                measurement: None,
+                quantifier: quantifier.clone(),
+                class_scope: None,
+                page,
+                sentence: sentence.to_string(),
+            });
+        }
+    }
 
     if polarity {
         reading.relations.push(Relation {
@@ -750,13 +791,16 @@ fn subjective_state(word: &str) -> bool {
     )
 }
 
-fn quantifier_of(subject: &str) -> Option<String> {
-    let first = subject.split_whitespace().next()?;
+fn is_quantifier(word: &str) -> bool {
     matches!(
-        first,
+        word,
         "some" | "most" | "many" | "few" | "several" | "all" | "every" | "any" | "each" | "both"
     )
-    .then(|| first.to_string())
+}
+
+fn quantifier_of(subject: &str) -> Option<String> {
+    let first = subject.split_whitespace().next()?;
+    is_quantifier(first).then(|| first.to_string())
 }
 
 /// The comparison class of a superlative: `largest hot desert` compares hot
@@ -1204,6 +1248,7 @@ fn subject_phrase(tokens: &[String]) -> String {
     let mut start = 0;
     let mut end = tokens.len();
     while start < end
+        && !is_quantifier(&tokens[start])
         && (crate::reader::stopword(&tokens[start])
             || crate::closure::is_determiner(&tokens[start])
             || is_negator(&tokens[start]))

@@ -529,6 +529,19 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       original 40-pair gold stays exact; the dev set is 10/10. The retired
       holdout goes from precision 0.60 / 2 false positives to **1.0 / 0**;
       recall 0.25 unchanged (verb-phrase contradictions still miss).
+- [x] **Subject-verb-object negation:** a verb without a state projection (or
+      whose projection belongs to the object) yields a relational fact keyed
+      by `verb + object head`; `X causes Y` / `X does not cause Y` now
+      contradict under the same scope laws. `subject_phrase` keeps a leading
+      quantifier (it had stripped `some`). The 40-pair gold stays exact; the
+      retired holdout goes from recall 0.25 to **0.667** (8/12), precision 1.0,
+      false positives 0.
+- [x] **Independent holdout (verbatim corrections):** 8 cases whose correction
+      side is copied from Wikipedia's common-misconceptions list, not written
+      here: **precision 1.0, recall 0.571 (4/7), 0 false positives**. Found:
+      sugar, shaving, mice, rabbits. Missed: knuckles (verb selection),
+      chewing gum (participial subject), goldfish (paraphrase). Frozen; no
+      tuning.
 - [x] **New holdout after freeze (10 cases):** 3 direct positives, 4 class /
       dose / quantifier near-misses, 3 subjective → **precision 1.0, recall
       1.0, refusal 1.0**. Author-written and small; it shows the laws

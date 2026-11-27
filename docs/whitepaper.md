@@ -567,6 +567,13 @@ to a callee (`T::lt`), or a declaration-only function refuses. `# Safety Note` a
 informational, not contracts. The law is lexical and sound: it witnesses that a
 documented failure shape exists, not that its condition is the one that fires.
 
+**Subject-verb-object negation.** When a verb has no state projection, or its
+projection belongs to the object, the claim is a relational fact keyed by
+`verb + object head`: `X causes Y` and `X does not cause Y` contradict. The
+same scope and quality laws apply. A quantified subject keeps its quantifier
+(the verb path had stripped `some`); an active transitive with a `by` is left
+alone.
+
 **Scope and quality are laws, not word filters.** A claim is compared only
 with the same proposition: a quantified subject (`some`, `most`, …), a
 superlative comparison class (`largest hot desert` vs `largest desert`), a
@@ -586,7 +593,12 @@ verb-phrase contradictions remain). That set is retired. A **second** holdout
 (10 cases, written after the guard froze) measures precision 1.0, recall 1.0,
 refusal 1.0; it is small and author-written, so it shows the laws generalize to
 new direct positives, superlative classes, doses, quantifiers, and subjective
-claims — not that the engine handles arbitrary prose.
+claims — not that the engine handles arbitrary prose. A **third** holdout uses
+verbatim correction sentences from Wikipedia's common-misconceptions list (not
+author-written): precision 1.0, recall 0.571 (4/7), zero false positives. The
+misses are a verb selected from a participial subject (`swallowed chewing
+gum`), an apostrophe subject, and a paraphrase; they are the next dev work,
+not tuned on this set.
 
 The reader is not a second engine. It projects document evidence into facts and
 event rows, and the engine or the reader's exact gates decide what is proven.
