@@ -7,13 +7,14 @@
 
 /// The construction verbs. Every target accepts every verb.
 pub(crate) const VERBS: &[&str] = &[
-    "make", "create", "develop", "return", "produce", "build", "generate",
+    "make", "create", "develop", "return", "produce", "build", "generate", "code",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Target {
     Html,
     RustFunction,
+    RustServer,
     Markdown,
 }
 
@@ -22,6 +23,8 @@ pub(crate) const TARGETS: &[(&str, Target)] = &[
     ("an html ", Target::Html),
     ("a html ", Target::Html),
     ("a rust function", Target::RustFunction),
+    ("a rust web server", Target::RustServer),
+    ("a rust http server", Target::RustServer),
     ("a markdown ", Target::Markdown),
 ];
 

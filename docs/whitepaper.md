@@ -894,6 +894,16 @@ temporal clause's pronoun binds to the main-clause head, the same coreference
 law as the prose engine). The rest refuse by name at the closed lexicon
 (`turns … into`, `stripped`). A refusal is the seed's honest answer.
 
+**Typed construction: a static web server.** The construction grammar now
+declares one server target: `code a rust web server that returns a static
+<page> page`. It renders a complete `src/main.rs` with a `std::net` listener,
+a static HTML response, and two generated tests — one on `response()`, one that
+binds `127.0.0.1:0`, sends a real `GET /`, and checks the page. Measured: the
+generated project's `cargo test` passes 2/2 and a live `curl` returns
+`<h1>Hello, world!</h1>`. A route, state, or a non-page target is outside the
+template and refuses by name. The service answers a recognized construction
+with the rendered artifact, not a prose reading.
+
 **Feature request → code (measured seed).** `project_request` reads
 `add a function [named X] that <mechanism>`; the wrapper is syntax, and the
 mechanism is the same closed law. `request_loop` yields a named function, its

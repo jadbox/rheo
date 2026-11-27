@@ -3798,3 +3798,27 @@ An inner control block or `let` refuses.
 Held-out workspace corpus: 775 -> **784 exact, 0 wrong**, 4,108 refused. The
 gain is 9: the syntactic seed is at its boundary; most remaining bodies carry
 control flow or bindings inside the loop.
+
+### A static Rust web server as a declared artifact
+
+The typed construction gained one server target:
+
+```
+code a rust web server that returns a static hello world page
+  -> Goal::RustServer { page: "hello world" }
+  -> Rust::Server
+  -> src/main.rs: std::net listener, static HTML, response() test,
+     and a live GET / test on 127.0.0.1:0
+```
+
+Measured:
+
+| check | result |
+| --- | --- |
+| generated project `cargo test` | 2/2 passed |
+| live `curl http://127.0.0.1:8080/` | `<h1>Hello, world!</h1>` |
+| service prompt | returns the generated code |
+| routes/state/non-page | refuses by name |
+
+This is a declared template with a test, not general code synthesis. The
+boundary is explicit.

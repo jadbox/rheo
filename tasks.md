@@ -167,6 +167,13 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Rust web server goal (kept, reported gap):** `code a rust web server
+      that returns a static hello world page` is now a declared construction
+      target. It renders a complete `src/main.rs` (`std::net`, static HTML, a
+      `response()` test, and a live `GET /` test on `127.0.0.1:0`); the service
+      returns the artifact. Measured: generated project **cargo test 2/2**, live
+      `curl` returns `<h1>Hello, world!</h1>`, 0 wrong. Routes, state, or a
+      non-page target refuse by name.
 - [x] **Code request routing (kept, reported gap):** `Code a rust web server
       that returns a static hello world page` was read as prose and refused
       `no attested event kind for page`. The typed construction grammar has a

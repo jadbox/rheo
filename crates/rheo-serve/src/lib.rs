@@ -1129,9 +1129,29 @@ impl Server {
                 "compact: no document attached or named in prompt; attach a file or name a document path to summarize/compact.".to_string(),
             ));
         }
-        // A construction request is not a document question. The typed grammar
-        // has a closed goal set; a prompt outside it refuses by name instead of
-        // being read as prose.
+        // A recognized construction request is built, not read: the typed
+        // grammar renders a deterministic artifact.
+        if rheo_build::recognizes(&user) {
+            match rheo_build::parse_request(&user) {
+                Ok(Some(request)) => {
+                    match rheo_build::solve_request(request, &rheo_build::SourceData::default()) {
+                        Ok(build) => match rheo_build::render(&build.artifact) {
+                            Ok(rendered) => return Ok(Intent::Observed(rendered)),
+                            Err(reason) => {
+                                return Ok(Intent::Refuse(format!("construction: {reason}")));
+                            }
+                        },
+                        Err(reason) => {
+                            return Ok(Intent::Refuse(format!("construction: {reason}")));
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(reason) => return Ok(Intent::Refuse(format!("construction: {reason}"))),
+            }
+        }
+        // A construction request outside the typed goal set refuses by name
+        // instead of being read as prose.
         if rheo_build::code_request(&user) && !rheo_build::recognizes(&user) {
             return Ok(Intent::Refuse(format!(
                 "construction: `{}` is outside the typed goal set ({}); a web server is a \

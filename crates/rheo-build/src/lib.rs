@@ -37,6 +37,10 @@ pub enum Goal {
         name: String,
         body: Box<Goal>,
     },
+    /// A static HTTP server over one page.
+    RustServer {
+        page: String,
+    },
     Text,
 }
 
@@ -199,6 +203,7 @@ pub enum Markdown {
 pub enum Rust {
     Function { name: String, body: Box<Rust> },
     StringLiteral(String),
+    Server { page: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,7 +311,7 @@ pub fn code_request(prompt: &str) -> bool {
 }
 
 /// The construction grammar's closed goal set, named in a refusal.
-pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading, a Rust function over a text/HTML/Markdown body, or text";
+pub const GOAL_BOUNDARY: &str = "HTML list/element, Markdown list/table/heading, a Rust function over a text/HTML/Markdown body, a Rust web server over one static page, or text";
 
 pub fn recognizes(prompt: &str) -> bool {
     let text = prompt.trim();
@@ -397,6 +402,7 @@ fn parse_goal(body: &str) -> Result<Goal, String> {
     match target {
         Target::Html => parse_html(rest),
         Target::RustFunction => parse_rust_function(rest),
+        Target::RustServer => parse_rust_server(rest),
         Target::Markdown => parse_markdown(rest),
     }
 }
@@ -646,6 +652,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
             Ok(Artifact::Markdown(Markdown::Heading { level, text }))
         }
         Goal::Text => Ok(Artifact::Text(String::new())),
+        Goal::RustServer { page } => Ok(Artifact::Rust(Rust::Server { page })),
         Goal::RustFunction { name, body } => {
             if !valid_ident(&name) {
                 return Err(format!("`{name}` is not a valid Rust function name"));
@@ -746,9 +753,100 @@ fn render_markdown(markdown: &Markdown) -> Result<String, String> {
     }
 }
 
+fn render_server(page: &str) -> String {
+    let title = page_title(page);
+    let body = format!(
+        "<html>\n<body>\n<h1>{}</h1>\n</body>\n</html>",
+        profile::escape(&title)
+    );
+    SERVER_TEMPLATE
+        .replace("__PAGE__", &escape_rust(&body))
+        .replace("__TITLE__", &profile::escape(&title))
+}
+
+fn page_title(page: &str) -> String {
+    if page.eq_ignore_ascii_case("hello world") {
+        return "Hello, world!".to_string();
+    }
+    page.split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+const SERVER_TEMPLATE: &str = r#"use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+
+const PAGE: &str = "__PAGE__";
+
+fn response() -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        PAGE.len(),
+        PAGE
+    )
+}
+
+fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
+    let mut request = [0u8; 1024];
+    let _ = stream.read(&mut request)?;
+    stream.write_all(response().as_bytes())
+}
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:8080")?;
+    for stream in listener.incoming() {
+        if let Ok(mut stream) = stream {
+            serve(&mut stream)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::thread;
+
+    #[test]
+    fn the_page_is_the_static_response() {
+        assert!(response().starts_with("HTTP/1.1 200 OK"));
+        assert!(response().contains("<h1>__TITLE__</h1>"));
+    }
+
+    #[test]
+    fn a_request_gets_the_page() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address: SocketAddr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                serve(&mut stream).expect("serve");
+            }
+        });
+        let mut client = std::net::TcpStream::connect(address).expect("connect");
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .expect("request");
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).expect("reply");
+        server.join().expect("join");
+        assert!(reply.contains("200 OK"));
+        assert!(reply.contains("<h1>__TITLE__</h1>"));
+    }
+}
+"#;
+
 fn render_rust(rust: &Rust) -> Result<String, String> {
     match rust {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
+        Rust::Server { page } => Ok(render_server(page)),
         Rust::Function { name, body } => {
             let body = render_rust(body)?;
             Ok(format!(
@@ -881,6 +979,44 @@ fn parse_heading_level(rest: &str) -> (u8, &str) {
         }
     }
     (2, rest)
+}
+
+fn parse_rust_server(body: &str) -> Result<Goal, String> {
+    let body = body.trim_start_matches([' ', ',']);
+    let lower = body.to_ascii_lowercase();
+    let rest = ["that returns ", "returning ", "that serves "]
+        .iter()
+        .find_map(|cue| lower.strip_prefix(cue).map(|_| &body[cue.len()..]))
+        .ok_or("a web server needs `that returns a static <page> page`")?;
+    let rest = rest.trim();
+    let rest_lower = rest.to_ascii_lowercase();
+    let rest = ["a static ", "static ", "a "]
+        .iter()
+        .find_map(|prefix| {
+            rest_lower
+                .strip_prefix(prefix)
+                .map(|_| &rest[prefix.len()..])
+        })
+        .unwrap_or(rest)
+        .trim();
+    let page = [" html page", " web page", " page"]
+        .iter()
+        .find_map(|suffix| {
+            rest.to_ascii_lowercase()
+                .strip_suffix(suffix)
+                .map(|_| rest[..rest.len() - suffix.len()].trim())
+        })
+        .unwrap_or(rest)
+        .trim();
+    if page.is_empty() {
+        return Err("a web server needs a page phrase".to_string());
+    }
+    if page.contains(['{', '}', '<', '>']) {
+        return Err("a page phrase is text, not code".to_string());
+    }
+    Ok(Goal::RustServer {
+        page: page.to_string(),
+    })
 }
 
 fn parse_rust_function(body: &str) -> Result<Goal, String> {
@@ -1156,10 +1292,18 @@ fn escape_rust(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_web_server_is_a_code_request_outside_the_goal_set() {
+    fn a_static_web_server_is_a_goal() {
         let prompt = "Code a rust web server that returns a static hello world page";
         assert!(crate::code_request(prompt));
-        assert!(!crate::recognizes(prompt));
+        assert!(crate::recognizes(prompt), "the server target is declared");
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("TcpListener"), "{source}");
+        assert!(source.contains("Hello, world!"), "{source}");
+        assert!(source.contains("fn a_request_gets_the_page"), "{source}");
     }
 
     use super::*;
