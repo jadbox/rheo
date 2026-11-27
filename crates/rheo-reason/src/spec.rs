@@ -1192,12 +1192,24 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
         } else {
             (returns[1].relation.clone(), returns[0].relation.clone())
         };
-        let then: i64 = then
-            .parse()
-            .map_err(|_| "a returned value must be an integer".to_string())?;
-        let otherwise: i64 = otherwise
-            .parse()
-            .map_err(|_| "a returned value must be an integer".to_string())?;
+        // The branch values decide the return type: an integer or a boolean.
+        // Strings need a raw-text parser and are not admitted yet.
+        let value_type = |text: &str| -> Option<&'static str> {
+            if text == "true" || text == "false" {
+                Some("bool")
+            } else if text.parse::<i64>().is_ok() {
+                Some("i64")
+            } else {
+                None
+            }
+        };
+        let then_type =
+            value_type(&then).ok_or("a returned value must be an integer or a boolean")?;
+        let otherwise_type =
+            value_type(&otherwise).ok_or("a returned value must be an integer or a boolean")?;
+        if then_type != otherwise_type {
+            return Err("a return needs one value type".to_string());
+        }
         let name = if returns[0].subject.trim().is_empty() {
             "value".to_string()
         } else {
@@ -1211,7 +1223,7 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
             _ => (threshold, threshold + 1),
         };
         let source = format!(
-            "pub fn {name}({subject}: i64) -> i64 {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}({then_input}) == {then} );\n        assert!( {name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
+            "pub fn {name}({subject}: i64) -> {then_type} {{\n    {body}\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n        assert!( {name}({then_input}) == {then} );\n        assert!( {name}({otherwise_input}) == {otherwise} );\n    }}\n}}\n"
         );
         return Ok(Generated {
             source,
@@ -1219,7 +1231,7 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
             body,
             params: vec![subject],
             sample: vec![then_input],
-            expected: then != 0,
+            expected: then == "true" || then.parse::<i64>().is_ok_and(|value| value != 0),
         });
     }
 
@@ -1762,6 +1774,27 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn a_boolean_return_conditional_synthesizes() {
+        let prose = crate::code_prose::explain_function(
+            "fn is_positive(x: i64) -> bool { if x > 0 { true } else { false } }",
+        )
+        .expect("explain");
+        let spec = project_prose("roundtrip", &prose).expect("spec");
+        let made = synth(&spec).expect("synth");
+        assert!(made.source.contains("-> bool"), "{}", made.source);
+        assert!(
+            made.source.contains("is_positive(1) == true"),
+            "{}",
+            made.source
+        );
+        assert!(
+            made.source.contains("is_positive(-1) == false"),
+            "{}",
+            made.source
+        );
     }
 
     #[test]

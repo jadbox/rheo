@@ -230,6 +230,12 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [x] **Typed return values (kept, seed):** the return conditional now admits
+      `i64` and `bool` branch values and emits the matching return type; a mixed
+      pair refuses. Measured: `is_positive` (bool) synthesizes with correct
+      test inputs; the production funnel moves `refused_synth` 185 → 184,
+      `exact` stays 0 because the corpus's bool functions take `&str`/slices,
+      which the evaluator cannot sample yet. Strings refuse until a raw parser.
 - [x] **Round-trip gate (measured, production corpus):** the scan excludes
       `#[test]` functions, `#[cfg(test)]` helpers, trait signatures, and
       duplicates, then runs every body through `explain_function` →

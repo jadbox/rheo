@@ -954,7 +954,9 @@ explanation would be worse than a refusal.
 `code_prose` emits — `` `sign` returns `-1` when `x < 0`; otherwise `1` `` — is
 now also a spec: a guard plus two `return` effects. `synth` emits
 `if x < 0 { -1 } else { 1 }` with a test whose inputs respect the operator
-direction, and `render_prose` inverts it. The loop
+direction, and `render_prose` inverts it. The branch values decide the return
+type (`i64` or `bool`); a string value refuses until a raw-text parser keeps its
+case, and a mixed pair refuses. The loop
 `body → explanation → spec → body` is measured on the early-return shape; a
 multi-guard chain refuses (`a return threshold must be a literal`). The
 symbolic comparison (`x < 0`) is part of the condition lexicon; `<=`/`>=` have

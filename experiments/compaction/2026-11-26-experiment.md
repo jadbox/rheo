@@ -4215,3 +4215,13 @@ construction: `dynamic` needs state or a route; the declared template is one
 Live verification: dynamic → refusal; static → ` ```rust ` with
 `<h1>Hello Cats On The Page</h1>`. The service test asserts the refusal contains
 `static page` and no code fence.
+
+### Typed return values
+
+The return conditional admitted only `i64`. It now admits `i64` and `bool`, with
+the return type taken from the branch values and a mixed pair refused. Tested on
+`is_positive(x) -> bool` (`if x > 0 { true } else { false }`).
+
+Funnel: `refused_synth` 185 → 184, `exact` still 0. The corpus's bool functions
+take `&str` or slices, so the evaluator cannot sample them yet; the next slice is
+the binding + callee shape with a declared signature, and string/list samples.
