@@ -5,6 +5,7 @@
 //! a call's value (`assert_eq!(f(2, 3), 5)`). The count decides whether the
 //! straight-line prover has a consumer.
 
+use rheo_reason::code_eval::Value;
 use std::path::{Path, PathBuf};
 
 fn files() -> Vec<PathBuf> {
@@ -192,7 +193,8 @@ fn bodies(text: &str) -> std::collections::BTreeMap<String, String> {
         let Some(close) = matching_brace(&masked, open) else {
             continue;
         };
-        out.insert(name.to_string(), text[open + 1..close].to_string());
+        out.entry(name.to_string())
+            .or_insert_with(|| text[open + 1..close].to_string());
     }
     out
 }
@@ -456,6 +458,270 @@ fn int_assert(left: &str, right: &str) -> bool {
     expected && args_ok
 }
 
+/// A free call `name(args)` with nothing after the closing paren.
+fn free_call(left: &str) -> Option<(&str, &str)> {
+    let open = left.find('(')?;
+    let head = left[..open].trim();
+    if head.is_empty() || head.contains('.') || head.contains("::") {
+        return None;
+    }
+    let bytes = left.as_bytes();
+    let mut depth = 0usize;
+    let mut close = None;
+    for (index, byte) in bytes.iter().enumerate().skip(open) {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    if !left[close + 1..].trim().is_empty() {
+        return None;
+    }
+    Some((head, &left[open + 1..close]))
+}
+
+/// Split on commas at the top level, outside strings, chars, and brackets.
+fn split_top(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0i32;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => {
+                index += 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index += 2;
+                    } else if bytes[index] == b'"' {
+                        break;
+                    } else {
+                        index += 1;
+                    }
+                }
+            }
+            b'\'' => {
+                index += 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index += 2;
+                    } else if bytes[index] == b'\'' {
+                        break;
+                    } else {
+                        index += 1;
+                    }
+                }
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                out.push(&text[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    out.push(&text[start..]);
+    out
+}
+
+/// A literal value: string, char, integer, or boolean. A reference (`&"x"`)
+/// is the same value.
+fn literal(text: &str) -> Option<Value> {
+    let mut text = text.trim();
+    while let Some(rest) = text.strip_prefix('&') {
+        text = rest.trim();
+    }
+    if let Some(inner) = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        return Some(Value::Str(unescape(inner)));
+    }
+    if let Some(inner) = text
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''))
+    {
+        let inner = unescape(inner);
+        let mut chars = inner.chars();
+        let ch = chars.next()?;
+        return (chars.next().is_none()).then_some(Value::Char(ch));
+    }
+    match text {
+        "true" => return Some(Value::Bool(true)),
+        "false" => return Some(Value::Bool(false)),
+        _ => {}
+    }
+    let digits = text.replace('_', "");
+    let digits = digits.strip_prefix('-').unwrap_or(&digits);
+    if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) {
+        return text.replace('_', "").parse().ok().map(Value::Int);
+    }
+    None
+}
+
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if chars[index] != '\\' {
+            out.push(chars[index]);
+            index += 1;
+            continue;
+        }
+        index += 1;
+        let Some(&escaped) = chars.get(index) else {
+            break;
+        };
+        match escaped {
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            '\\' => out.push('\\'),
+            '"' => out.push('"'),
+            '\'' => out.push('\''),
+            '0' => out.push('\0'),
+            'u' => {
+                let mut cursor = index + 1;
+                if chars.get(cursor) != Some(&'{') {
+                    index += 1;
+                    continue;
+                }
+                cursor += 1;
+                let start = cursor;
+                while chars.get(cursor) != Some(&'}') {
+                    cursor += 1;
+                }
+                let digits: String = chars[start..cursor].iter().collect();
+                if let Ok(value) = u32::from_str_radix(&digits, 16)
+                    && let Some(ch) = char::from_u32(value)
+                {
+                    out.push(ch);
+                }
+                index = cursor + 1;
+                continue;
+            }
+            other => out.push(other),
+        }
+        index += 1;
+    }
+    out
+}
+
+fn strip_tail(text: &str) -> &str {
+    let mut text = text.trim();
+    loop {
+        let trimmed = text.trim_end_matches([')', ';']).trim_end();
+        if trimmed.len() == text.len() {
+            return text;
+        }
+        text = trimmed;
+    }
+}
+
+/// Parameter names of `fn name(...)`, excluding receivers.
+fn signature_params(text: &str, name: &str) -> Option<Vec<String>> {
+    let needle = format!("fn {name}(");
+    let at = text.find(&needle)?;
+    let open = at + needle.len() - 1;
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut close = None;
+    for (offset, byte) in bytes[open..].iter().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let inner = &text[open + 1..close?];
+    let mut out = Vec::new();
+    for part in split_top(inner) {
+        let part = part.trim();
+        if part.is_empty() || part.contains("self") {
+            continue;
+        }
+        let before = part.split(':').next().unwrap_or(part).trim();
+        let name = before
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .trim_start_matches('&')
+            .trim();
+        if !name.is_empty() {
+            out.push(name.to_string());
+        }
+    }
+    Some(out)
+}
+
+/// Literal module constants, by name.
+fn module_consts(text: &str) -> std::collections::BTreeMap<String, Value> {
+    let mut out = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let Some(rest) = trimmed.strip_prefix("const ") else {
+            continue;
+        };
+        let Some((left, right)) = rest.split_once('=') else {
+            continue;
+        };
+        let name = left.split(':').next().unwrap_or("").trim();
+        let value = right.split(';').next().unwrap_or("");
+        if let Some(value) = literal(value) {
+            out.insert(name.to_string(), value);
+        }
+    }
+    out
+}
+
+/// Evaluate the callee body on literal arguments and compare with the expected
+/// literal. The error string is the refusal reason.
+fn eval_assert(
+    text: &str,
+    fn_bodies: &std::collections::BTreeMap<String, String>,
+    callee: &str,
+    left: &str,
+    right: &str,
+    consts: &std::collections::BTreeMap<String, Value>,
+) -> Result<(Value, Value), String> {
+    let (_, inner) = free_call(left).ok_or("not a free call")?;
+    let body = fn_bodies.get(callee).ok_or("no body")?;
+    let params = signature_params(text, callee).ok_or("no signature")?;
+    let mut values = Vec::new();
+    for arg in split_top(inner) {
+        if arg.trim().is_empty() {
+            continue;
+        }
+        values.push(literal(arg).ok_or_else(|| format!("non-literal argument `{}`", arg.trim()))?);
+    }
+    if params.len() != values.len() {
+        return Err(format!("arity {} vs {}", params.len(), values.len()));
+    }
+    let expected = literal(strip_tail(right)).ok_or("non-literal expected value")?;
+    let args: Vec<(&str, Value)> = params.iter().map(String::as_str).zip(values).collect();
+    let outcome = rheo_reason::code_eval::evaluate(body, &args, consts)
+        .map_err(|reason| format!("evaluator: {reason}"))?;
+    Ok((outcome.value, expected))
+}
+
 /// `assert_eq!(call(args), expected)` at top level: a value observation.
 fn assert_pair(line: &str) -> Option<(&str, &str)> {
     let at = line.find("assert_eq!(")?;
@@ -488,6 +754,10 @@ fn value_contract_corpus_is_counted() {
     let mut docs = Vec::new();
     let mut asserts = Vec::new();
     let mut local_asserts = Vec::new();
+    let mut eval_exact = 0usize;
+    let mut eval_mismatch = 0usize;
+    let mut eval_refused = 0usize;
+    let mut eval_notes: Vec<String> = Vec::new();
     let mut int_asserts = Vec::new();
     let mut domains: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     let mut shapes: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
@@ -511,6 +781,7 @@ fn value_contract_corpus_is_counted() {
             .filter_map(|line| fn_name(line.trim_start()))
             .collect();
         let fn_bodies = bodies(&text);
+        let consts = module_consts(&text);
         let mut block = String::new();
         let mut block_line = 0usize;
         for (index, line) in text.lines().enumerate() {
@@ -540,6 +811,25 @@ fn value_contract_corpus_is_counted() {
                     && declared.contains(callee)
                 {
                     local_asserts.push(entry.clone());
+                    match eval_assert(&text, &fn_bodies, callee, left, right, &consts) {
+                        Ok((got, want)) if got == want => eval_exact += 1,
+                        Ok((got, want)) => {
+                            eval_mismatch += 1;
+                            if eval_notes.len() < 12 {
+                                eval_notes.push(format!(
+                                    "mismatch {entry} got {} want {}",
+                                    got.display(),
+                                    want.display()
+                                ));
+                            }
+                        }
+                        Err(reason) => {
+                            eval_refused += 1;
+                            if eval_notes.len() < 12 {
+                                eval_notes.push(format!("refused {entry}: {reason}"));
+                            }
+                        }
+                    }
                     let domain = if left.contains('"') {
                         "string-arg"
                     } else if int_assert(left, right) {
@@ -594,6 +884,13 @@ fn value_contract_corpus_is_counted() {
         int_asserts.len(),
         docs.len() + asserts.len()
     );
+    println!(
+        "code-eval: pairs={} exact={eval_exact} mismatch={eval_mismatch} refused={eval_refused}",
+        local_asserts.len()
+    );
+    for note in &eval_notes {
+        println!("eval: {note}");
+    }
     for example in docs.iter().take(8) {
         println!("doc: {example}");
     }

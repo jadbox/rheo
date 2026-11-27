@@ -2236,3 +2236,30 @@ not a step, and two pairs are not a consumer. The value prover is blocked on
 language semantics, not on the prover or the oracle. Recorded; the scope
 decision is A (MIR interpreter), B (external verifier certificates), or C
 (pivot to prose mechanisms).
+
+### 1a corpus wiring: 9 exact, 0 mismatches, 81 named refusals
+
+The evaluator is now wired to the corpus harness. For every local
+`assert_eq!(callee(literals), literal)` pair it extracts the callee body from
+the same file (first definition, so a method overload does not shadow the free
+function), binds the parameter names, resolves literal module constants, and
+evaluates.
+
+| outcome | pairs |
+| --- | --- |
+| exact | 9 |
+| mismatch | 0 |
+| refused | 81 |
+
+The 9 are `kind_name` (4 match arms), `pages_of` (2), `compact_quote` (2), and
+`sanitize_name` (1). The refusals are honest: `detect(&root).name` and
+`render(...).unwrap()` are not free calls; `val(&solution, …)` has a non-literal
+argument; `split_words(...) == vec![…]` has a vector expectation;
+`normalize_numbers` is a char loop; `strip_in_book_cue` uses `if let`.
+
+Adding `match`-arm mapping was the high-value extension: 4 pairs, and it
+exposed the body-map bug (the method `kind_name(self.kind)` overwrote the free
+function). The 40-mutant gate is not yet met: 8 curated body mutants plus the 9
+real pairs at 0 mismatch. The scalar subset is exact; the remaining 81 refusals
+are a language-surface problem (structs, vecs, enums, loops, calls), not an
+evaluator bug.

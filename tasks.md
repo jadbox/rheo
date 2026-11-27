@@ -66,19 +66,20 @@ and the 313 toolchain pairs, with no generality claim. See
 `check` verifies it. The missing layer is the **translator** and the
 **semantic rules**, not a second engine.
 
-- [ ] **1a Translator — blocked on Rust semantics (measured 2026-11-27).**
-      Of the 16 `v0-string` pairs, **14 need closures or iterators**
-      (`chars().map(|c| …)`, `collect()`, `for`), and only **2 are plain
-      method chains** (`pages_of`: `text.split(MARKER).count().max(1)`). A small
-      effect IR cannot cover the 16; the ceiling is 2 pairs plus a `format!`
-      case. The blocker is Rust semantics (closures, iterators, `format!`), not
-      the Datalog prover or the OxiZ oracle. **Decision (relaxed consumer
-      rule): build the closure/iterator evaluator.** Scope: `Str`, `Char`,
-      `List`, `Int`, `Bool`; `split`/`split_whitespace`/`chars`/`collect`/
-      `map`/`filter`/`join`/`count`/`max`/`take`/`trim`/`to_lowercase` and a
-      single-interpolation `format!`; `let`, `if/else`, tail/return. Anything
-      else refuses by name. Claim bounded to the 14 pairs plus mutants; no
-      general Rust.
+- [x] **1a Translator (scalar subset, measured).** `src/code_eval.rs` compiles
+      a body to an effect trace: `Str`, `Char`, `List`, `Int`, `Bool`;
+      `let`/`if`/`return`/tail; `match` arms; chains
+      (`split`/`split_whitespace`/`chars`/`collect`/`join`/`count`/`max`/
+      `take`/`trim`/`trim_matches`/`to_lowercase`/`is_empty`/`len`/`starts_with`);
+      closures in `map`/`filter`; `matches!`; `format!`. The corpus harness
+      evaluates every local test assert with literal arguments:
+      **90 pairs, 9 exact, 0 mismatches, 81 named refusals.** The 9 are
+      `kind_name` (match), `pages_of`, `compact_quote`, `sanitize_name`.
+      Remaining refusals: fields/methods on the return, `vec!`/tuple
+      expectations, non-literal arguments, loops (`normalize_numbers`), local
+      calls. **40-mutant gate not yet met** (8 curated body mutants; 9 real
+      corpus pairs at 0 mismatch). Ledger-fact emission and OxiZ differential
+      checks still to wire.
 - [ ] **1b Projection.** The contract is a query; the closure derives or
       refuses. No rule → a named refusal.
 - [ ] **1c Contract source.** Test asserts first

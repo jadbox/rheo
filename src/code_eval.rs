@@ -73,9 +73,19 @@ enum Token {
     Punct(&'static str),
 }
 
+#[derive(Debug, Clone)]
+enum Pattern {
+    Lit(Value),
+    Wildcard,
+}
+
 #[derive(Debug)]
 enum Expr {
     Lit(Value),
+    Match {
+        value: Box<Expr>,
+        arms: Vec<(Pattern, Expr)>,
+    },
     Var(String),
     Method {
         receiver: Box<Expr>,
@@ -311,6 +321,7 @@ impl Parser {
                     "true" => Ok(Expr::Lit(Value::Bool(true))),
                     "false" => Ok(Expr::Lit(Value::Bool(false))),
                     "if" => self.parse_if(),
+                    "match" => self.parse_match(),
                     "format" => self.parse_format(),
                     "matches" => self.parse_matches(),
                     "|" => Err("a closure is only valid as a call argument".to_string()),
@@ -385,6 +396,46 @@ impl Parser {
         let body = self.parse_body()?;
         self.expect_punct("}")?;
         Ok(body)
+    }
+
+    fn parse_match(&mut self) -> Result<Expr, String> {
+        let value = self.parse_expr()?;
+        self.expect_punct("{")?;
+        let mut arms = Vec::new();
+        loop {
+            if self.eat_punct("}") {
+                break;
+            }
+            let pattern = match self.tokens.get(self.pos).cloned() {
+                Some((_, Token::Int(number))) => {
+                    self.pos += 1;
+                    Pattern::Lit(Value::Int(number))
+                }
+                Some((_, Token::Char(ch))) => {
+                    self.pos += 1;
+                    Pattern::Lit(Value::Char(ch))
+                }
+                Some((_, Token::Str(text))) => {
+                    self.pos += 1;
+                    Pattern::Lit(Value::Str(text))
+                }
+                Some((_, Token::Ident(name))) if name == "_" => {
+                    self.pos += 1;
+                    Pattern::Wildcard
+                }
+                other => return Err(format!("unsupported match pattern: {other:?}")),
+            };
+            self.expect_punct("=>")?;
+            let body = self.parse_expr()?;
+            arms.push((pattern, body));
+            if !self.eat_punct(",") && !matches!(self.peek(), Some((_, Token::Punct("}")))) {
+                return Err("expected `,` or `}` in match".to_string());
+            }
+        }
+        Ok(Expr::Match {
+            value: Box::new(value),
+            arms,
+        })
     }
 
     fn parse_format(&mut self) -> Result<Expr, String> {
@@ -704,6 +755,19 @@ impl Evaluator<'_> {
                 self.eval_method(receiver, name, args)
             }
             Expr::Closure { .. } => Err("a closure is only valid in map/filter".to_string()),
+            Expr::Match { value, arms } => {
+                let value = self.eval(value)?;
+                for (pattern, body) in arms {
+                    match pattern {
+                        Pattern::Wildcard => return self.eval(body),
+                        Pattern::Lit(literal) if *literal == value => {
+                            return self.eval(body);
+                        }
+                        Pattern::Lit(_) => {}
+                    }
+                }
+                Err("no match arm matched".to_string())
+            }
             Expr::Format { template, args } => {
                 let mut values = Vec::new();
                 for arg in args {
@@ -1192,6 +1256,27 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 8);
+    }
+
+    #[test]
+    fn a_match_maps_literal_arms() {
+        let body = r#"
+            match kind {
+                1 => "file",
+                12 => "function",
+                23 => "struct",
+                _ => "symbol",
+            }
+        "#;
+        let name = |kind: i64| {
+            evaluate(body, &[("kind", Value::Int(kind))], &consts())
+                .expect("evaluate")
+                .value
+        };
+        assert_eq!(name(1), Value::Str("file".to_string()));
+        assert_eq!(name(12), Value::Str("function".to_string()));
+        assert_eq!(name(23), Value::Str("struct".to_string()));
+        assert_eq!(name(999), Value::Str("symbol".to_string()));
     }
 
     #[test]
