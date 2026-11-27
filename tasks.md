@@ -230,6 +230,19 @@ and the 313 toolchain pairs, with no generality claim. See
       consistent?` now route to the consistency fold; the document-level test
       covers file/function and any `contradiction` wording. Verified on the
       whitepaper (1,633 claims, no explicit contradiction).
+- [ ] **Geometric constraints (boundary, decision 0141):** a Neon audit, with
+      the algebra checked locally, rejects a "Clifford geometry of logics" at
+      four steps (no canonical metric; group actions are invertible while
+      entailment is directed; conjunction is idempotent while the geometric
+      product and outer product are not; blades cannot express inequalities or
+      joins). The only sound use is an **exact rational** domain adapter for 3D
+      affine flat constraints, where conjunction is span/rank, not naive `∧`.
+      Even there PGA is a representation change over exact homogeneous linear
+      algebra, admissible only on a measured Pareto win; `Pga3` is `f32` with
+      `PLUCKER_EPS = 1e-5` and cannot carry a certificate. Measurement (40
+      fixtures, three-way exact + f32 control, tamper gate, p50/p95/p99, peak
+      RSS) is specified in `docs/decisions/0141-geometric-constraints-adapter.md`
+      and **not run**.
 - [ ] **Prose → code update verb (gap, dogfooded):** `update function
       primeOf(i) with an optimal solution …` → `not a function request`;
       `add a function named is_prime that returns whether n is prime` parses the
