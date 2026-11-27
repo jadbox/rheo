@@ -22,6 +22,9 @@ fn explain_after_bindings(name: &str, body: &str) -> Result<String, String> {
     if let Some(chain) = guard_chain(name, body) {
         return chain;
     }
+    if let Some(text) = sequence(name, "", body)? {
+        return Ok(text);
+    }
     let (condition, then, otherwise) = if_else(body)?;
     Ok(format!(
         "`{name}` returns `{then}` when `{condition}`; otherwise `{otherwise}`."
@@ -43,6 +46,9 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
         let head = format!("`{name}` ");
         return Ok(text.replacen(&head, &format!("`{name}` {prefix}; "), 1));
     }
+    if let Some(text) = sequence(name, &prefix, rest)? {
+        return Ok(text);
+    }
     let tail = rest.trim();
     if tail.is_empty() || tail.contains(';') || tail.contains(['{', '}']) {
         return Err("trailing steps after the bindings".to_string());
@@ -54,6 +60,85 @@ fn explain_bound(name: &str, bindings: &[(String, String)], rest: &str) -> Resul
 }
 
 type Bindings<'a> = (Vec<(String, String)>, &'a str);
+
+/// A statement sequence: `a(); b(); tail` (no control block). Statements are
+/// quoted verbatim; the verb is `then`, never an invented effect.
+fn sequence(name: &str, prefix: &str, body: &str) -> Result<Option<String>, String> {
+    let body = body.trim();
+    if ["if ", "for ", "while ", "match "]
+        .iter()
+        .any(|cue| body.starts_with(cue))
+    {
+        return Ok(None);
+    }
+    let segments = split_top(body, ';');
+    if segments.len() < 2 {
+        return Ok(None);
+    }
+    let (tail, statements) = segments.split_last().expect("two segments");
+    if statements
+        .iter()
+        .all(|statement| statement.trim().is_empty())
+    {
+        return Ok(None);
+    }
+    let mut clauses = Vec::new();
+    let binding = prefix.trim().trim_end_matches(';').trim();
+    if !binding.is_empty() {
+        clauses.push(binding.to_string());
+    }
+    for statement in statements {
+        let statement = statement.trim();
+        if statement.is_empty() {
+            continue;
+        }
+        if statement.contains(['{', '}'])
+            || ["if ", "for ", "while ", "match ", "let "]
+                .iter()
+                .any(|cue| statement.starts_with(cue))
+        {
+            return Err("a control or binding statement is not the sequence shape".to_string());
+        }
+        clauses.push(format!("then `{statement}`"));
+    }
+    let tail = tail.trim();
+    if !tail.is_empty() {
+        let value = tail.strip_prefix("return ").unwrap_or(tail).trim();
+        clauses.push(format!("returns `{value}`"));
+    }
+    if clauses.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!("`{name}` {}.", clauses.join("; "))))
+}
+
+/// Split at a top-level character, respecting brackets and strings.
+fn split_top(text: &str, separator: char) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut quote = None;
+    for (index, ch) in text.char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            found if found == separator && depth == 0 => {
+                out.push(&text[start..index]);
+                start = index + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
 
 /// `for <pattern> in <iter> { <acc> <op> <expr>; } <tail>`: one accumulating
 /// statement in the loop body.
@@ -413,6 +498,15 @@ mod tests {
             text.contains("returns `-1` when `x < 0`; otherwise `1`"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_statement_sequence_explains() {
+        let text = explain_function("fn run(x: i64) -> i64 { let y = f(x); g(y); h(y) }")
+            .expect("sequence");
+        assert!(text.contains("binds `y` to `f(x)`"), "{text}");
+        assert!(text.contains("then `g(y)`"), "{text}");
+        assert!(text.contains("returns `h(y)`"), "{text}");
     }
 
     #[test]

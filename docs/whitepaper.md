@@ -920,13 +920,14 @@ single `if <cond> { <then> } else { <else> }`, an **early return**
 (`if <cond> { return <A>; } <B>`), a **guard chain** (two or more early returns
 followed by a tail), a **match** over literal patterns with one-expression
 arms, simple **`let` bindings** followed by any of those or a tail expression,
-or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; } <acc>`),
-including one **guarded** accumulating statement (`if <c> { <acc> += <e>; }`),
-and states it in words:
+or a **statement sequence** (`a(); b(); tail`, each statement quoted
+verbatim), or an **accumulating `for` loop** (`for <p> in <xs> { <acc> += <e>; }
+<acc>`), including one **guarded** accumulating statement
+(`if <c> { <acc> += <e>; }`), and states it in words:
 ``<name>` returns `<then>` when `<cond>`; otherwise `<else>`.`` The condition,
 pattern, and outcomes are read verbatim by balanced-brace scans; a guard, a
 block arm, a nested block, or trailing steps refuses. On the workspace's own
-functions (which did not author the projection): **322 exact, 0 wrong**, 4,564
+functions (which did not author the projection): **775 exact, 0 wrong**, 4,115
 other bodies refused by shape. The seed is narrow by design; a wrong
 explanation would be worse than a refusal.
 

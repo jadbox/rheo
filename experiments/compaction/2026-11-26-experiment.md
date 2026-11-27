@@ -3777,3 +3777,14 @@ or a nested block refuses.
 
 Held-out workspace corpus: 315 -> **322 exact, 0 wrong**, 4,564 refused. The
 gain is small: most branched loops carry more than one statement.
+
+### Code → prose: statement sequences
+
+A body that is a leading binding plus a sequence of expression statements and a
+tail now explains verbatim: "binds `y` to `f(x)`; then `g(y)`; returns `h(y)`".
+Top-level `;` splitting respects brackets and strings; a control block or an
+interleaved `let` refuses. The prose verb is `then`; no effect is invented.
+
+Held-out workspace corpus: 322 -> **775 exact, 0 wrong**, 4,115 refused. This is
+the largest single gain in the code→prose seed and it is still a syntactic
+projection, not semantic understanding.
