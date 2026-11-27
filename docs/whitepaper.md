@@ -833,7 +833,10 @@ wrong path; that run is a recorded lesson, not a contract result.
 **Shared specification IR (seed).** A `Spec` is an observed claim plus an
 ordered effect sequence, each effect carrying a span (`assign`, `guard`,
 `action`, `period`, `transform`). A **transform** maps one state to another
-(`X turns absence into a failure`); it is a mapping, not a boolean state. Code projects its evaluated trace as assignments; a prose
+(`X turns absence into a failure`); it is a mapping, not a boolean state. A
+passive `X is <participle>` (`a courtesy is stripped`) is the same transform
+with the agent suppressed: the patient is the input and the participle is the
+resulting state. Code projects its evaluated trace as assignments; a prose
 mechanism projects its guards and actions through a declared lexicon. Comparing
 two `Spec`s decides satisfies, violates with the differing field, or refuses
 when the mechanism is outside the lexicon. Every declared prose mechanism pair

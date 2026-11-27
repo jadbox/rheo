@@ -2957,3 +2957,22 @@ projects back to the same transform.
 The remaining two dogfood refusals are lexical (`skip`/`absent`, passive
 `stripped`), not transform failures. The transform row is the falsifier named
 last turn; it is now exact.
+
+### Passive transform: dogfood 3 -> 4 exact
+
+`A leading courtesy is stripped before routing` is a passive transform: the
+patient is the subject and the participle is the resulting state; the agent is
+suppressed. The transform law is the same as the active form.
+
+| measure | before | after |
+| --- | --- | --- |
+| spec dogfood exact | 3 | **4** |
+| spec dogfood refused | 2 | 1 |
+| spec dogfood wrong | 0 | 0 |
+| spec gold | 8/8 | 8/8 |
+| contracts | 6 | 6 |
+
+The passive branch fires only when no guard, action, or transform matched, so
+the mechanism gold is untouched. The remaining refusal is lexical:
+`Tests skip when these resources are absent` — a conditional action (`skip`
+under an absence condition), outside the closed mechanism lexicon.

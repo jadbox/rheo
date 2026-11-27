@@ -167,6 +167,13 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Passive transform (kept):** `X is <past participle>` is the same
+      transform with the agent suppressed (patient = input, participle = state).
+      Measured: dogfood **4 exact, 1 refused, 0 wrong** (`A leading courtesy is
+      stripped` → `courtesy_to_stripped`); spec gold 8/8; 6 contracts. The last
+      refusal is lexical: `Tests skip when these resources are absent` (a
+      conditional action whose verb and condition are outside the closed
+      mechanism lexicon).
 - [x] **Spec transform effect (kept):** the IR gains `transform` (a mapping,
       not a state). `X turns A into B` projects to `{kind: transform, subject:
       A, object: B}`; `synth` emits `A_to_B(bool) -> bool { A }` with its test;

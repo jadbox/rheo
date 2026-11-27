@@ -118,6 +118,22 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         });
     }
 
+    // A passive transform: `X is stripped` maps the patient to its resulting
+    // state; the agent is suppressed. Only when no other mechanism matched.
+    if effects
+        .iter()
+        .all(|effect| !matches!(effect.kind, "guard" | "action" | "transform"))
+        && let Some((subject, state)) = passive_transform(&lowered)
+    {
+        effects.push(Effect {
+            kind: "transform",
+            subject,
+            relation: "turn".to_string(),
+            object: state,
+            span: span.clone(),
+        });
+    }
+
     // A period.
     if let Some(period) = period(&lowered) {
         effects.push(Effect {
@@ -181,6 +197,37 @@ pub fn compare(contract: &Spec, body: &Spec) -> Verdict {
         }
     }
     Verdict::Refuses("the mechanisms do not share a subject".to_string())
+}
+
+/// `X is <past participle>` -> (patient, state). The agent is suppressed.
+fn passive_transform(text: &str) -> Option<(String, String)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (index, word) in words.iter().enumerate() {
+        if !matches!(*word, "is" | "are" | "was" | "were") {
+            continue;
+        }
+        let Some(state) = words.get(index + 1) else {
+            continue;
+        };
+        if matches!(
+            *state,
+            "a" | "an" | "the" | "not" | "of" | "in" | "on" | "at" | "by"
+        ) {
+            continue;
+        }
+        if !state.ends_with("ed") || state.len() < 5 {
+            continue;
+        }
+        let subject = words[..index]
+            .iter()
+            .rev()
+            .find(|word| {
+                word.chars().all(|ch| ch.is_alphanumeric()) && !matches!(**word, "a" | "an" | "the")
+            })
+            .map(|word| word.to_string())?;
+        return Some((subject, state.to_string()));
+    }
+    None
 }
 
 /// `X turns A into B` -> (A, B). The agent `X` is not part of the mapping.
