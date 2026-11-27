@@ -2831,3 +2831,22 @@ definition.
 The two remaining false rows are the unbound subject (`what does rheo read?`)
 and line-wrap truncation (`what is the consumer rule?`), recorded as the next
 classes.
+
+### Predicate-subject binding: docs Q&A 4 -> 5 exact
+
+`what does rheo read?` answered with the PDF entity because the question's
+subject was never bound. A predicate question now binds the subject to the
+document's named subject and cites the sentence where the predicate holds —
+but only when that sentence is an **admitted** claim or event. A retraction
+removes the row, so the what-if gold (`Mipham summarizes`, retracted) goes back
+to `unknown`.
+
+| measure | before | after |
+| --- | --- | --- |
+| docs Q&A exact | 4 | **5** |
+| docs Q&A false | 2 | **1** |
+| what-if gold | exact | exact |
+| prose gold | exact | exact |
+
+The remaining false row is line-wrap truncation (`what is the consumer rule?`);
+the one refusal is entity admission (`Hydrogen`).

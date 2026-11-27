@@ -281,7 +281,16 @@ pub fn reply_with_plugins(
             &answer_scope,
             wordnet,
         )),
-        Shape::Intersection => intersection(&text, index, graph, wordnet),
+        Shape::Intersection => {
+            // `what does <subject> <verb>?` binds the question's subject to
+            // the document's named subject and cites the clauses where the
+            // predicate holds. A co-occurrence is a passage, not a definition.
+            if let Some(reply) = predicate_reply(&text, &lower, document, graph) {
+                Ok(reply)
+            } else {
+                intersection(&text, index, graph, wordnet)
+            }
+        }
     }?;
     let mut reply = attach_hint(reply, graph);
     // Every answer names its page boundary. A comparison carries its two
@@ -3420,6 +3429,88 @@ fn coordinated(
         out.push(selection);
     }
     Ok(Some(out))
+}
+
+/// `what does <subject> <verb>?` — the subject and verb when the question is a
+/// predicate question. `do` is a support verb, not a predicate.
+fn predicate_question(lower: &str) -> Option<(String, String)> {
+    let rest = lower
+        .strip_prefix("what does ")
+        .or_else(|| lower.strip_prefix("what do "))?;
+    let rest = rest.trim().trim_end_matches('?').trim();
+    let mut words: Vec<&str> = rest.split_whitespace().collect();
+    let verb = words.pop()?;
+    if matches!(verb, "do" | "does" | "did" | "say" | "mean") {
+        return None;
+    }
+    let subject = words.join(" ");
+    (!subject.is_empty()).then(|| (subject, verb.to_string()))
+}
+
+/// A closed inflection set: the base verb, `-s`/`-es`, `-ed`/`-d`, `-ing`.
+fn predicate_forms(verb: &str) -> Vec<String> {
+    let mut forms = vec![verb.to_string()];
+    for suffix in ["s", "es", "ed", "d", "ing"] {
+        forms.push(format!("{verb}{suffix}"));
+    }
+    forms.sort();
+    forms.dedup();
+    forms
+}
+
+/// Cite the sentences where the named subject and the predicate co-occur.
+fn predicate_reply(
+    question: &str,
+    lower: &str,
+    document: Option<&str>,
+    graph: &GraphReport,
+) -> Option<Reply> {
+    let (subject, verb) = predicate_question(lower)?;
+    let document = document?;
+    let forms = predicate_forms(&verb);
+    let mut rows = Vec::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            // Backticks and punctuation are boundaries: the README writes
+            // `` `rheo` reads ``, and the subject is still `rheo`.
+            let normalized: String = sentence
+                .to_lowercase()
+                .chars()
+                .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+                .collect();
+            let flattened = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+            let bound = format!(" {flattened} ").contains(&format!(" {subject} "));
+            let predicate = forms
+                .iter()
+                .any(|form| format!(" {flattened} ").contains(&format!(" {form} ")));
+            // A passage answers only when the sentence is an admitted row;
+            // a retraction removes it, and the question goes back to unknown.
+            let admitted = graph.claims.iter().any(|claim| claim.sentence == sentence)
+                || graph.events.iter().any(|event| event.sentence == sentence);
+            if bound && predicate && admitted {
+                rows.push(Row {
+                    label: subject.clone(),
+                    page: page.number,
+                    sentence: sentence.clone(),
+                    proof: None,
+                });
+            }
+        }
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    let mut reply = Reply::new(
+        question,
+        Verdict::Passages {
+            term: subject,
+            rows,
+        },
+    );
+    reply
+        .notes
+        .push("predicate co-occurrence, not a definition".to_string());
+    Some(reply)
 }
 
 fn intersection(
