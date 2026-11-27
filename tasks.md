@@ -167,6 +167,15 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Transfer to a new document family (measured, not a gate):** the
+      transform/guard law on the HTML5 Pocket Reference (not used to author the
+      frames), `spec_transfer`. **9 candidates, 2 exact, 7 refused, 0 false
+      mechanisms**; audited exact: `turns the borders off` and the passive
+      `are inserted`. The transfer exposed two defects: cue matching was a
+      substring (`is on` matched `is one`; `turns` would match `returns`), and
+      markup fragments were read as sentences. Cues are now word-bounded, and
+      fragments are filtered. Residual class: descriptive prose is not
+      mechanism prose; the frames are lexical, so 7/9 refuse.
 - [x] **Passive transform (kept):** `X is <past participle>` is the same
       transform with the agent suppressed (patient = input, participle = state).
       Measured: dogfood **4 exact, 1 refused, 0 wrong** (`A leading courtesy is

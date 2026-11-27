@@ -794,8 +794,10 @@ code body ──────────translate──▶ IR ──check──�
 mechanism prose ─────translate──▶ IR ──check──────▶ code/mechanism
 ```
 
-Generation is deterministic from the IR; a model may propose outside the answer
-path and is never the authority. Every clause and every effect carries a span,
+A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
+and `turns` does not match `returns`. A markup fragment is not a prose
+sentence. Generation is deterministic from the IR; a model may propose outside
+the answer path and is never the authority. Every clause and every effect carries a span,
 and a generated artifact is accepted only when it compiles, its tests pass, and
 the contract prover proves it or refuses by name. The implementation below is a
 measured seed, not general synthesis.

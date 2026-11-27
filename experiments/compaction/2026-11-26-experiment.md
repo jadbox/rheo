@@ -2976,3 +2976,23 @@ The passive branch fires only when no guard, action, or transform matched, so
 the mechanism gold is untouched. The remaining refusal is lexical:
 `Tests skip when these resources are absent` — a conditional action (`skip`
 under an absence condition), outside the closed mechanism lexicon.
+
+### Transfer to the HTML5 book: 2 exact, 7 refused, 0 false
+
+The transform/guard law on a document family that did not author the frames
+(HTML5 Pocket Reference), nine cue-bearing sentences:
+
+| row | outcome |
+| --- | --- |
+| `Setting its value to 0 … turns the borders off completely.` | exact (`borders_off`) |
+| `When set to hard, … are inserted at the end of lines` | exact (`characters_to_inserted`) |
+| `When the dialog element is open …` | refused (no action) |
+| `Checkboxes are like on/off switches …` | refused (no mechanism cue) |
+| five descriptive sentences | refused (no mechanism cue) |
+
+The transfer exposed two real defects: cue matching was a substring (`is on`
+matched `is one`; `turns` would match `returns`), and markup fragments were read
+as sentences. Cues are now word-bounded, and fragments are filtered; the false
+`it_on` row is gone. Residual class: the book's prose is descriptive, not
+mechanism prose, so 7/9 refuse — the frames are lexical, and that is the honest
+boundary.

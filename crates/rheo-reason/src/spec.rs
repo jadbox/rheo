@@ -232,12 +232,30 @@ fn passive_transform(text: &str) -> Option<(String, String)> {
 
 /// `X turns A into B` -> (A, B). The agent `X` is not part of the mapping.
 fn transform_clause(text: &str) -> Option<(String, String)> {
-    let at = text.find(" turns ").or_else(|| text.find(" turn "))?;
-    let after = &text[at + " turns ".len().min(text.len() - at)..];
+    let at = find_phrase(text, "turns").or_else(|| find_phrase(text, "turn"))?;
+    let after = &text[(at + 6).min(text.len())..];
     let (from, to) = after.split_once(" into ")?;
     let from = noun_before(from).unwrap_or_else(|| from.trim().to_string());
     let to = noun_after(to).unwrap_or_else(|| to.trim().to_string());
     (!from.is_empty() && !to.is_empty()).then_some((from, to))
+}
+
+/// A cue is a phrase between boundaries: `is on` must not match `is one`,
+/// and `turns` must not match `returns`.
+fn find_phrase(text: &str, phrase: &str) -> Option<usize> {
+    let mut from = 0usize;
+    while let Some(at) = text[from..].find(phrase) {
+        let start = from + at;
+        let end = start + phrase.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        let boundary = |ch: Option<char>| ch.is_none_or(|ch| !ch.is_alphanumeric());
+        if boundary(before) && boundary(after) {
+            return Some(start);
+        }
+        from = start + phrase.len().max(1);
+    }
+    None
 }
 
 fn clause_after<'a>(text: &'a str, cues: &[&str]) -> Option<&'a str> {
@@ -262,7 +280,7 @@ fn condition(clause: &str) -> Option<(String, String, String)> {
         ("is", "eq"),
     ];
     for (cue, relation) in relations {
-        if let Some(at) = clause.find(cue) {
+        if let Some(at) = find_phrase(clause, cue) {
             let subject = noun_before(&clause[..at])?;
             let object = noun_after(&clause[at + cue.len()..])?;
             return Some((subject, relation.to_string(), object));
@@ -284,7 +302,7 @@ fn low_high(clause: &str) -> Option<(String, String, String)> {
 
 /// `every second` -> `1s`; `every 2 seconds` -> `2s`.
 fn period(text: &str) -> Option<String> {
-    let at = text.find("every ")?;
+    let at = find_phrase(text, "every")?;
     let rest = &text[at + "every ".len()..];
     let words: Vec<&str> = rest.split_whitespace().collect();
     match words.as_slice() {
@@ -302,7 +320,7 @@ fn period(text: &str) -> Option<String> {
 /// keeps the text before it; a fronted condition keeps the text after its
 /// object.
 fn action_region(text: &str) -> &str {
-    let Some(at) = text.find("when").or_else(|| text.find("if")) else {
+    let Some(at) = find_phrase(text, "when").or_else(|| find_phrase(text, "if")) else {
         return text;
     };
     let before = text[..at].trim();
@@ -345,7 +363,7 @@ fn has_action_cue(text: &str) -> bool {
 
 fn action(text: &str) -> Option<(String, String, bool)> {
     for (cue, action) in [("turns", "on"), ("switches", "on")] {
-        if let Some(at) = text.find(cue) {
+        if let Some(at) = find_phrase(text, cue) {
             let after = &text[at + cue.len()..];
             let (end, polarity) = if let Some(end) = after.find(" off") {
                 (end, false)
@@ -360,7 +378,7 @@ fn action(text: &str) -> Option<(String, String, bool)> {
             }
         }
     }
-    if let Some(at) = text.find("is switched") {
+    if let Some(at) = find_phrase(text, "is switched") {
         let target = noun_before(&text[..at])?;
         let polarity = !text[at..].starts_with("is switched off");
         return Some((target, "on".to_string(), polarity));
@@ -378,7 +396,7 @@ fn action(text: &str) -> Option<(String, String, bool)> {
         ("is on", "on", true),
         ("is off", "on", false),
     ] {
-        if let Some(at) = text.find(cue) {
+        if let Some(at) = find_phrase(text, cue) {
             // `a repair before it starts` names the repair, not `before it`:
             // a temporal clause's pronoun binds to the main-clause head.
             let target = temporal_head(&text[..at]).or_else(|| noun_before(&text[..at]))?;
@@ -386,7 +404,7 @@ fn action(text: &str) -> Option<(String, String, bool)> {
         }
     }
     for (cue, action) in [("evicts", "evict"), ("reports", "report")] {
-        if let Some(at) = text.find(cue) {
+        if let Some(at) = find_phrase(text, cue) {
             let target = noun_before(&text[..at])?;
             let object = noun_after(&text[at + cue.len()..])?;
             return Some((target, format!("{action} {object}"), true));
