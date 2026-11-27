@@ -1786,11 +1786,29 @@ fn does_predicate(sentence: &str, subject: &str, verb: &str) -> Option<bool> {
         }) {
             continue;
         }
-        let mut next = at + parts.len();
-        let Some(aux) = words.get(next) else {
-            continue;
-        };
-        if !matches!(
+        if let Some(negated) = verb_after_subject(&words, at + parts.len(), &forms) {
+            return Some(negated);
+        }
+        // A coordinated verb phrase shares the subject:
+        // `X is A and executes no B`.
+        if let Some(offset) = words[at + parts.len()..]
+            .iter()
+            .position(|word| word == "and")
+            && let Some(negated) = verb_after_subject(&words, at + parts.len() + offset + 1, &forms)
+        {
+            return Some(negated);
+        }
+    }
+    None
+}
+
+/// The verb after the subject, `[aux] [not] <verb> [no <object>]`.
+/// `verb no object` is a lexical denial.
+fn verb_after_subject(words: &[String], at: usize, forms: &[String]) -> Option<bool> {
+    let mut next = at;
+    let mut negated = false;
+    if let Some(aux) = words.get(next)
+        && matches!(
             aux.as_str(),
             "does"
                 | "do"
@@ -1804,23 +1822,26 @@ fn does_predicate(sentence: &str, subject: &str, verb: &str) -> Option<bool> {
                 | "would"
                 | "may"
                 | "might"
-        ) {
-            continue;
-        }
-        let mut negated = aux == "cannot";
+        )
+    {
+        negated = aux == "cannot";
         next += 1;
         if !negated && words.get(next).is_some_and(|word| negation_marker(word)) {
             negated = true;
             next += 1;
         }
-        if words
-            .get(next)
-            .is_some_and(|word| forms.iter().any(|form| form == word))
-        {
-            return Some(negated);
-        }
     }
-    None
+    let word = words.get(next)?;
+    if !forms.iter().any(|form| form == word) {
+        return None;
+    }
+    if words
+        .get(next + 1)
+        .is_some_and(|word| matches!(word.as_str(), "no" | "never"))
+    {
+        return Some(true);
+    }
+    Some(negated)
 }
 
 /// The claim's third person form for the note: `involve` -> `involves`.
@@ -4632,6 +4653,32 @@ mod tests {
         let rendered = reply.to_string();
         assert!(rendered.contains("no: the document denies"), "{rendered}");
         assert!(rendered.contains("does not involve"), "{rendered}");
+    }
+
+    #[test]
+    fn a_coordinated_verb_shares_the_subject() {
+        let document = "The engine is CPU-only and executes no process.";
+        let reply = does_counter_fold(
+            "does the engine execute a process?",
+            "does the engine execute a process?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
+    }
+
+    #[test]
+    fn a_lexical_denial_answers_no() {
+        let document = "The engine executes no process.";
+        let reply = does_counter_fold(
+            "does the engine execute a process?",
+            "does the engine execute a process?",
+            Some(document),
+        )
+        .expect("a reply");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("no: the document denies"), "{rendered}");
     }
 
     #[test]

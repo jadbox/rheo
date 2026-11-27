@@ -1442,9 +1442,11 @@ only elsewhere (`X is not understood as Y`) is a **mention**, not a denial; the
 answer cites the contrast and says the document does not assert `X is Y`.
 
 A **polar verb question** (`does X <verb> …?`, `can X …?`, `must X …?`) is the
-same fold over the prose: the subject must be adjacent to an auxiliary
+same fold over the prose: the subject must be adjacent to its verb or an auxiliary
 (`does|do|did` or a modal), an optional negation comes from the support lexicon
-(`cannot` carries its own), and the verb matches by its closed inflection set. The
+(`cannot` carries its own), and the verb matches by its closed inflection set.
+A coordinated verb phrase shares the subject (`X is A and executes no B`), and
+`<verb> no <object>` is a lexical denial. The
 answer is **yes** or **no** with the sentence as its support; an object in the
 question must also occur in the sentence. A conditional (`if … does not …`) is
 not an assertion and is skipped. The claimed ledger itself carries no sign, so

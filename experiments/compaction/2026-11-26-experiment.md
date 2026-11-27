@@ -4057,3 +4057,20 @@ Dogfooding also exposed a split: the same question on `docs/plan-undo.md`
 `unknown: no attested clean event`. That plan does not share the reader's
 comparison, copula, or polar folds. Recorded as a boundary: the profile plan
 must become a projection of the one reader.
+
+### A coordinated verb shares the subject
+
+`does the engine execute a process?` was unknown against the whitepaper's own
+`The engine is CPU-only and executes no process`: the subject is not adjacent to
+the second verb, and the denial is lexical (`executes no process`).
+
+Two laws, both language-neutral in form:
+
+- a coordinated verb phrase shares the leading clause's subject;
+- `<verb> no <object>` is a denial (no auxiliary required).
+
+```
+does the engine execute a process?   -> no (whitepaper)
+does undo require a clean repository? -> no (plan-undo)
+can a borrowed binding move?          -> no (testing)
+```

@@ -225,6 +225,12 @@ and the 313 toolchain pairs, with no generality claim. See
       sides at least three words) and a refused passage clears its claim note.
       Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
       Go comparison 4/4, Bohm gold pass.
+- [x] **Coordinated verb and lexical negation (kept, semantic):** a verb in a
+      coordinated phrase shares the leading clause's subject (`The engine is
+      CPU-only and executes no process`), and `<verb> no <object>` is a denial.
+      Dogfood: `does the engine execute a process?` → **no** from the
+      whitepaper's own sentence; `does undo require …` and `can a borrowed
+      binding move?` stay **no**. Unit tests cover both.
 - [x] **Modal polar questions (kept, semantic):** the polar fold accepts the
       modals (`can|cannot|must|should|shall|will|would|may|might`) and a
       `cannot` auxiliary is its own negation. Dogfooded on the repo's prose:
