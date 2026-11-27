@@ -821,6 +821,14 @@ refused** on the mechanism pairs. The judgment therefore runs prose → spec →
 code and code → spec → prose in one representation. The round trip caught a
 real defect (a dropped period effect) that the forward direction could not.
 
+A ten-sentence held-out set over the declared cues scored **9/10 exact, 0
+wrong, 1 refused** on its first run. The refusal (`the lamp is off when the
+switch is closed`) exposed a parser ambiguity: `is closed` inside the condition
+was read as the action. The action search now excludes the `when|if` clause
+(after the condition's object when fronted, before it when trailing); the
+post-fix run is **10/10, 0 wrong, 0 refused**. The set is now dev-tuned and no
+longer a clean held-out; a fresh set is required for an unbiased estimate.
+
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,
 lists, integers, and booleans; the supported forms are `let`, `if/else`,

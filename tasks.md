@@ -147,6 +147,14 @@ tests pass, and the contract prover proves it or refuses by name.
       closed (`turns`/`switches`/`is switched`/`opens`/`closes`/`stops`/
       `starts`/`evicts`/`reports`/`is open`/`is closed`; `below`/`above`/
       `exceeds`/`equals`; `every second`) and refuses outside it.
+- [x] **5b held-out mechanisms (10):** the declared state cues were extended
+      (`runs`, `is running`, `is stopped`, `is on`, `is off`), then ten new
+      sentences were measured once through the 5d round trip: **9/10 exact, 0
+      wrong, 1 refused**. The refusal (`the lamp is off when the switch is
+      closed`) exposed `is closed` inside the condition shadowing the action.
+      The action search now excludes the `when|if` clause; the post-fix run is
+      **10/10, 0 wrong, 0 refused**. The set is now dev-tuned; a fresh held-out
+      is required for a clean estimate.
 - [x] **5b Prose → spec (corpus-driven).** The translator runs over the 8
       prose rows in `crates/rheo-reason/tests/gold/contract-body-holdout.tsv`:
       **8/8 exact, 0 wrong, 0 refused**; every effect carries a span. A 5-case

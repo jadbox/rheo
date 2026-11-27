@@ -2369,3 +2369,23 @@ The round trip caught a real bug: the code spec dropped the sensor's period
 effect because `period_source` split on the newline immediately after `{` and
 took an empty first segment. The forward direction (synthesis + test) did not
 expose it; the reverse comparison did. That is the point of 5d.
+
+### Held-out mechanisms: 9/10, one real ambiguity, fixed
+
+Ten new sentences over the declared cues were measured once through the 5d
+round trip (prose contract -> synth -> code spec -> prose body):
+
+| run | exact | wrong | refused |
+| --- | --- | --- | --- |
+| first | 9 | 0 | 1 |
+| after fix | 10 | 0 | 0 |
+
+The refusal was `the lamp is off when the switch is closed`: the action parser
+found `is closed` in the condition before `is off` in the main clause and
+synthesized `switch_closed`. The action search now excludes the `when|if`
+clause: use the text before a trailing condition, or after a fronted
+condition's object. The 8 original pairs remain 8/8.
+
+Caveat: the held-out set is now dev-tuned and cannot serve as a clean holdout;
+a fresh set is needed for an unbiased estimate. The failure mode (condition
+cues shadowing the action) is the kind of thing only a new set exposes.

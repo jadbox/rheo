@@ -95,8 +95,9 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
         }
     }
 
-    // An action clause.
-    if let Some((target, action, polarity)) = action(&lowered) {
+    // An action clause. A state cue inside the condition (`when the switch is
+    // closed`) is not the action; search the main clause only.
+    if let Some((target, action, polarity)) = action(action_region(&lowered)) {
         effects.push(Effect {
             kind: "action",
             subject: target.clone(),
@@ -229,6 +230,51 @@ fn period(text: &str) -> Option<String> {
     }
 }
 
+/// The main clause, excluding a `when|if` condition. A trailing condition
+/// keeps the text before it; a fronted condition keeps the text after its
+/// object.
+fn action_region(text: &str) -> &str {
+    let Some(at) = text.find("when").or_else(|| text.find("if")) else {
+        return text;
+    };
+    let before = text[..at].trim();
+    if !before.is_empty() && has_action_cue(before) {
+        return before;
+    }
+    if let Some((_, _, object)) = clause_after(text, &["when", "if"]).and_then(condition)
+        && let Some(position) = text.rfind(&object)
+    {
+        let after = text[position + object.len()..].trim();
+        if !after.is_empty() {
+            return after;
+        }
+    }
+    text
+}
+
+fn has_action_cue(text: &str) -> bool {
+    [
+        "turns",
+        "switches",
+        "is switched",
+        "opens",
+        "closes",
+        "starts",
+        "stops",
+        "runs",
+        "is running",
+        "is stopped",
+        "is open",
+        "is closed",
+        "is on",
+        "is off",
+        "evicts",
+        "reports",
+    ]
+    .iter()
+    .any(|cue| text.contains(cue))
+}
+
 fn action(text: &str) -> Option<(String, String, bool)> {
     for (cue, action) in [("turns", "on"), ("switches", "on")] {
         if let Some(at) = text.find(cue) {
@@ -256,8 +302,13 @@ fn action(text: &str) -> Option<(String, String, bool)> {
         ("closes", "open", false),
         ("starts", "run", true),
         ("stops", "run", false),
+        ("runs", "run", true),
+        ("is running", "run", true),
+        ("is stopped", "run", false),
         ("is open", "open", true),
         ("is closed", "open", false),
+        ("is on", "on", true),
+        ("is off", "on", false),
     ] {
         if let Some(at) = text.find(cue) {
             let target = noun_before(&text[..at])?;

@@ -1,0 +1,11 @@
+id	kind	contract	body	verdict
+ho-fan-runs	mechanism	the fan runs when the temperature exceeds the limit	the fan runs when the temperature exceeds the limit	satisfies
+ho-fan-wrong	mechanism	the fan runs when the temperature exceeds the limit	the fan runs when the temperature is below the limit	violates
+ho-heater-on	mechanism	the heater is on when the temperature is below the setpoint	the heater is on when the temperature is above the setpoint	violates
+ho-lamp-off	mechanism	the lamp is off when the switch is closed	when the switch is closed the lamp is switched off	satisfies
+ho-alarm	mechanism	the alarm stops when the pressure is above the limit	the alarm stops when the pressure is below the limit	violates
+ho-valve-high	mechanism	the valve closes on high pressure	the valve closes on low pressure	violates
+ho-sensor-10	mechanism	the sensor reports the temperature every 10 seconds	the sensor reports the temperature every 10 seconds	satisfies
+ho-cache-mru	mechanism	the cache evicts the most recently used entry	the cache evicts the least recently used entry	violates
+ho-pump-start	mechanism	the pump starts when the pressure falls below the limit	the pump starts when the pressure falls below the limit	satisfies
+ho-valve-state	mechanism	the valve is open	the valve is closed	violates
