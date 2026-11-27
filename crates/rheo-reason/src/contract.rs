@@ -558,6 +558,8 @@ struct FnFacts {
 /// in a callee is resolved here instead of refused.
 #[derive(Debug, Clone, Default)]
 pub struct FileFacts {
+    /// The crate root this file belongs to (the directory above `src`).
+    root: String,
     /// Every definition of a name. An overloaded name is resolved only when
     /// every candidate reaches a panic, so the answer is the same whichever
     /// definition the compiler chose.
@@ -1713,11 +1715,23 @@ struct Node {
     owner: Option<String>,
 }
 
+/// A file's crate root: the directory above its `src`, else its parent.
+fn crate_root(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy();
+    if let Some(at) = text.rfind("/src/") {
+        return text[..at].to_string();
+    }
+    path.parent()
+        .map(|parent| parent.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
 impl WorkspaceFacts {
     pub fn build(files: impl IntoIterator<Item = (std::path::PathBuf, String)>) -> Self {
         let mut workspace = WorkspaceFacts::default();
         for (path, source) in files {
-            let file = FileFacts::parse(&source);
+            let mut file = FileFacts::parse(&source);
+            file.root = crate_root(&path);
             let index = workspace.files.len();
             for (name, entries) in &file.functions {
                 workspace
@@ -1837,7 +1851,12 @@ impl WorkspaceFacts {
 
     /// Why a definition is not known to panic: `No` when every call is quiet,
     /// `Unknown` when a callee is unresolved or the choice of overload matters.
-    fn explain(&self, key: &NodeKey, memo: &mut BTreeMap<NodeKey, State>) -> State {
+    fn explain(
+        &self,
+        key: &NodeKey,
+        memo: &mut BTreeMap<NodeKey, State>,
+        claim_root: &str,
+    ) -> State {
         if self.panic_nodes.contains(key) {
             return State::Panics;
         }
@@ -1867,8 +1886,15 @@ impl WorkspaceFacts {
             let mut any = false;
             let mut quiet = false;
             for target in &targets {
+                // The panic fragment is closed at the claim's crate root. A
+                // callee in another crate (allocation, ffi, a stranger's
+                // `Windows::new`) is not visible, so the claim refuses.
+                if self.files[target.file].root != claim_root {
+                    unresolved.get_or_insert(UnknownReason::UnresolvedCall);
+                    continue;
+                }
                 let target_key = (target.file, target.name.clone(), target.index);
-                match self.explain(&target_key, memo) {
+                match self.explain(&target_key, memo, claim_root) {
                     State::Panics => any = true,
                     State::No => quiet = true,
                     State::Unknown(reason) => {
@@ -2004,9 +2030,10 @@ impl WorkspaceFacts {
             return Verdict::Satisfied;
         }
         let mut memo = BTreeMap::new();
+        let claim_root = self.files[file].root.clone();
         let states: Vec<State> = keys
             .iter()
-            .map(|key| self.explain(key, &mut memo))
+            .map(|key| self.explain(key, &mut memo, &claim_root))
             .collect();
         let line = entries.first().map(|entry| entry.line).unwrap_or(0);
         if states.iter().all(|state| *state == State::No) {

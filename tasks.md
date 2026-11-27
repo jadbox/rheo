@@ -104,6 +104,14 @@ and the 313 toolchain pairs, with no generality claim. See
       `into_iter`/`filter_map`, `collect`, and `parse`. Both stop later in the
       body, so the scope cannot clear the >=17 bar. The features were not added
       (no consumer). Plateau: **14/104 exact, 0 mismatches**.
+- [x] **Closed-world `# Panics` (kept):** a `# Panics` claim is proven only
+      within its crate root; a callee in another crate refuses. With the full
+      opt-in corpus (`RHEO_CONTRACT_PANICS=1`) the 4 bitvec rows now refuse and
+      the measurement is **774 pairs, 641 satisfied, 9 violated, 124 refused**
+      — all 9 audited true (8 `# Safety`, 1 `# Errors`), 0 false positives. The
+      default corpus is unchanged (**0 violated**, 360 satisfied). The default
+      opt-in mode still excludes `# Panics`-only pairs; `RHEO_CONTRACT_PANICS=1`
+      includes them and is the boundary's falsifier.
 - [x] **Crate-scoped call identity (attempted, reverted):** keying a method by
       the crate root flips the 4 bitvec `# Panics` false positives to refusals,
       but introduces **4 new std `# Panics` false positives** (`HashMap::reserve`,

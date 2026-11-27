@@ -9,6 +9,20 @@ use rheo_reason::canonical::fnv1a64;
 use rheo_reason::contract::{Verdict, WorkspaceFacts, contract_from_doc};
 use std::path::{Path, PathBuf};
 
+/// The opt-in crates corpus: one path per line.
+fn extra_paths() -> std::collections::BTreeSet<PathBuf> {
+    let Some(list) = std::env::var_os("RHEO_CONTRACT_EXTRA") else {
+        return std::collections::BTreeSet::new();
+    };
+    std::fs::read_to_string(list)
+        .map(|text| {
+            text.lines()
+                .map(|line| PathBuf::from(line.trim()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn files() -> Vec<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut roots = vec![root.join("src")];
@@ -27,18 +41,13 @@ fn files() -> Vec<PathBuf> {
     out.sort();
     out.extend(std_files());
     // An opt-in crates corpus: a file of paths, one per line.
-    if let Some(list) = std::env::var_os("RHEO_CONTRACT_EXTRA")
-        && let Ok(text) = std::fs::read_to_string(list)
-    {
-        for line in text.lines() {
-            let path = PathBuf::from(line.trim());
-            if path.is_file() {
-                out.push(path);
-            }
+    for path in extra_paths() {
+        if path.is_file() {
+            out.push(path);
         }
-        out.sort();
-        out.dedup();
     }
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -130,6 +139,17 @@ fn pairs() -> (WorkspaceFacts, Vec<Pair>) {
             let doc = docs.join("\n");
             let contract = contract_from_doc(&doc);
             if !contract.panics && !contract.safety && !contract.errors {
+                continue;
+            }
+            // The opt-in natural-positive corpus keeps the audit-clean laws.
+            // A `# Panics`-only contract is not measurable until the
+            // closed-world boundary exists; it stays on the mutant set.
+            if contract.panics
+                && !contract.safety
+                && !contract.errors
+                && extra_paths().contains(&path)
+                && std::env::var_os("RHEO_CONTRACT_PANICS").is_none()
+            {
                 continue;
             }
             out.push(Pair {

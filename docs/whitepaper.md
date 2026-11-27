@@ -800,11 +800,13 @@ with call reachability and alias-aware resolution; `# Errors` requires a
 std result paths (`io::Result`, `fmt::Result`, `thread::Result`), and only when
 the section states a return obligation (a section about a later call or an
 iterator's items is not this function's contract). An unknown return path
-refuses rather than being called a violation. On the repository and toolchain
-corpus the gate satisfies or refuses every documented contract and reports no
-violation; with no natural positive its precision is vacuous, so the mutant set
-is the real falsifier. Alias-aware path resolution turns a refusal into a
-checked return. The body-kind scan classifies only a declared subset of stated
+refuses rather than being called a violation. A `# Panics` claim is closed at
+its crate root: a callee in another crate (allocation, ffi, a stranger's
+type) is not visible, so the claim refuses instead of concluding quiet. On the
+repository and toolchain corpus the gate satisfies or refuses every documented
+contract and reports no violation; with no natural positive its precision is
+vacuous, so the mutant set is the real falsifier. Alias-aware path resolution
+turns a refusal into a checked return. The body-kind scan classifies only a declared subset of stated
 kinds and agrees on that subset; the signature comparison yields matches,
 refusals, and mismatches, one of them a true doc/code contradiction. Current
 counts are in `tasks.md`.

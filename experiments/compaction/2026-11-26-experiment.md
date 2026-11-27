@@ -2721,3 +2721,25 @@ identity change therefore fails the keep rule (precision must not regress) and
 was reverted. Next capital: a closed-world boundary for `# Panics` (refuse when
 the chain touches allocation/ffi), or restrict the natural-positive corpus to
 `# Safety`/`# Errors`, where all 9 audited positives hold.
+
+### Closed-world `# Panics`: 4 false positives -> 0
+
+A `# Panics` claim is now closed at its **crate root**: `explain` refuses a
+callee in another crate instead of following it to a quiet stranger. The
+opt-in corpus keeps `# Safety`/`# Errors` by default and includes `# Panics`
+only under `RHEO_CONTRACT_PANICS=1`.
+
+| corpus | pairs | satisfied | violated | refused | false positives |
+| --- | --- | --- | --- | --- | --- |
+| default | 437 | 360 | 0 | 77 | 0 |
+| opt-in, restricted | 597 | 505 | 9 | 83 | 0 |
+| opt-in, full | 774 | 641 | 9 | 124 | **0** |
+
+The full mode is the falsifier: the 4 bitvec `# Panics` rows (which followed
+core's `Windows::new`) now refuse, and no std row becomes a false positive.
+The 9 remaining violations are the audited set: 8 `# Safety`-on-safe-`fn`
+(bytes, clifford) and 1 `# Errors`-on-non-`Result` (wgpu).
+
+The earlier identity experiment failed because it applied crate scoping to
+*type-method resolution* without a closed-world rule for `# Panics`; the
+closure belongs to the claim, not to every resolution.
