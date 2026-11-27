@@ -749,10 +749,7 @@ impl PolicyReport {
             self.policy_line, self.policy_sentence
         );
         if self.violations.is_empty() {
-            out.push_str(&format!(
-                "ok: all {} members are default members\n",
-                self.total_members
-            ));
+            out.push_str("ok: `members` covers every crate\n");
         } else {
             for v in &self.violations {
                 let loc = v
@@ -760,12 +757,12 @@ impl PolicyReport {
                     .map(|l| format!("{manifest_name}:{l}"))
                     .unwrap_or_else(|| manifest_name.to_string());
                 out.push_str(&format!(
-                    "violation: {} is a member but not a default member ({loc})\n",
+                    "violation: {} is not covered by `members` ({loc})\n",
                     v.member
                 ));
             }
             out.push_str(&format!(
-                "{} of {} members missing from default-members\n",
+                "{} of {} crates uncovered\n",
                 self.violations.len(),
                 self.total_members
             ));
@@ -837,48 +834,53 @@ fn parse_workspace_array(manifest: &str, key: &str) -> Result<Vec<String>, Strin
     Ok(items)
 }
 
-/// Check the declared `default-members` policy in `policy_path` against
-/// `[workspace]` `members` and `default-members` in `manifest_path`.
+/// The policy sentence that states the virtual-workspace obligation.
+fn virtual_workspace_sentence(policy: &str) -> Option<(usize, &str)> {
+    policy
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("virtual workspace") && line.contains("crates/*"))
+}
+
+/// The line that sets `default-members`, if any. A virtual workspace has none.
+fn default_members_line(manifest: &str) -> Option<usize> {
+    manifest
+        .lines()
+        .position(|line| line.trim_start().starts_with("default-members"))
+}
+
+/// Check the declared virtual-workspace policy in `policy_path` against
+/// `[workspace]` `members` in `manifest_path`: the manifest must not set
+/// `default-members`, and `members` must carry a glob that covers the crates.
 pub fn check_policy(policy_path: &Path, manifest_path: &Path) -> Result<PolicyReport, String> {
     let policy =
         fs::read_to_string(policy_path).map_err(|e| format!("{}: {e}", policy_path.display()))?;
     let manifest = fs::read_to_string(manifest_path)
         .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
 
-    let Some((policy_line, policy_sentence)) =
-        policy.lines().enumerate().find_map(|(idx, line)| {
-            if line.contains("default-members") && line.contains("add") {
-                Some((
-                    idx + 1,
-                    line.trim().trim_start_matches("> ").trim().to_string(),
-                ))
-            } else {
-                None
-            }
-        })
-    else {
-        return Err("refused: no obligation about `default-members` in the policy".to_string());
+    let Some((index, line)) = virtual_workspace_sentence(&policy) else {
+        return Err("refused: no obligation about a virtual workspace in the policy".to_string());
     };
+    let policy_line = index + 1;
+    let policy_sentence = line.trim().trim_start_matches("> ").trim().to_string();
 
     let members = parse_workspace_array(&manifest, "members")?;
-    let defaults: BTreeSet<String> = parse_workspace_array(&manifest, "default-members")?
-        .into_iter()
-        .collect();
-
-    let violations: Vec<PolicyViolation> = members
-        .iter()
-        .filter(|m| !defaults.contains(m.as_str()))
-        .map(|m| {
-            let manifest_line = manifest
+    let mut violations = Vec::new();
+    if let Some(line) = default_members_line(&manifest) {
+        violations.push(PolicyViolation {
+            member: "default-members".to_string(),
+            manifest_line: Some(line + 1),
+        });
+    }
+    if !members.iter().any(|member| member.contains('*')) {
+        violations.push(PolicyViolation {
+            member: "members".to_string(),
+            manifest_line: manifest
                 .lines()
-                .enumerate()
-                .find_map(|(idx, line)| line.contains(m.as_str()).then_some(idx + 1));
-            PolicyViolation {
-                member: m.clone(),
-                manifest_line,
-            }
-        })
-        .collect();
+                .position(|line| line.trim_start().starts_with("members"))
+                .map(|line| line + 1),
+        });
+    }
 
     Ok(PolicyReport {
         policy_file: policy_path.display().to_string(),
@@ -1000,14 +1002,23 @@ pub fn check_structural(
     let root_manifest = fs::read_to_string(&root_manifest_path)
         .map_err(|e| format!("{}: {e}", root_manifest_path.display()))?;
     let members = parse_workspace_array(&root_manifest, "members")?;
-    let defaults: BTreeSet<String> = parse_workspace_array(&root_manifest, "default-members")?
-        .into_iter()
-        .collect();
+    let mut crates: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(root.join("crates")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.join("Cargo.toml").is_file() {
+                if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                    crates.push(format!("crates/{name}"));
+                }
+            }
+        }
+    }
+    crates.sort();
+
     let mut manifests = vec![("Cargo.toml".to_string(), root_manifest.clone())];
-    for member in &members {
-        let relative = format!("{member}/Cargo.toml");
-        let path = root.join(&relative);
-        if let Ok(text) = fs::read_to_string(&path) {
+    for krate in &crates {
+        let relative = format!("{krate}/Cargo.toml");
+        if let Ok(text) = fs::read_to_string(root.join(&relative)) {
             manifests.push((relative, text));
         }
     }
@@ -1054,48 +1065,65 @@ pub fn check_structural(
         ));
     }
 
-    let default_sentence = policy
-        .lines()
-        .enumerate()
-        .find(|(_, line)| line.contains("default-members") && line.contains("add"));
-    if let Some((index, line)) = default_sentence {
+    if let Some((index, line)) = virtual_workspace_sentence(&policy) {
+        let covered = |krate: &str| {
+            members.iter().any(|member| {
+                member == krate
+                    || member
+                        .strip_suffix('*')
+                        .is_some_and(|prefix| krate.starts_with(prefix))
+            })
+        };
         let mut violations = 0usize;
-        for member in &members {
-            if defaults.contains(member) {
+        for krate in &crates {
+            if covered(krate) {
                 continue;
             }
             violations += 1;
-            let code_line = root_manifest
-                .lines()
-                .enumerate()
-                .find_map(|(line_index, source)| source.contains(member).then_some(line_index + 1));
             findings.push(StructuralFinding {
-                predicate: "default_members".to_string(),
+                predicate: "workspace_members".to_string(),
                 policy_file: policy_path.display().to_string(),
                 policy_line: index + 1,
                 policy_sentence: clean_policy_line(line),
                 code_file: "Cargo.toml".to_string(),
-                code_line,
-                detail: format!("`{member}` is a member but not a default member"),
+                code_line: root_manifest
+                    .lines()
+                    .position(|source| source.trim_start().starts_with("members"))
+                    .map(|line| line + 1),
+                detail: format!("`{krate}` is a crate but no `members` pattern covers it"),
+                ok: false,
+            });
+        }
+        if let Some(default_line) = default_members_line(&root_manifest) {
+            violations += 1;
+            findings.push(StructuralFinding {
+                predicate: "workspace_members".to_string(),
+                policy_file: policy_path.display().to_string(),
+                policy_line: index + 1,
+                policy_sentence: clean_policy_line(line),
+                code_file: "Cargo.toml".to_string(),
+                code_line: Some(default_line + 1),
+                detail: "`default-members` is set; a virtual workspace defaults to every member"
+                    .to_string(),
                 ok: false,
             });
         }
         if violations == 0 {
             findings.push(StructuralFinding {
-                predicate: "default_members".to_string(),
+                predicate: "workspace_members".to_string(),
                 policy_file: policy_path.display().to_string(),
                 policy_line: index + 1,
                 policy_sentence: clean_policy_line(line),
                 code_file: "Cargo.toml".to_string(),
                 code_line: None,
-                detail: format!("all {} members are default members", members.len()),
+                detail: format!("all {} crates are covered by `members`", crates.len()),
                 ok: true,
             });
         }
     } else {
         refused.push((
-            "default_members".to_string(),
-            "no `default-members`/`add` sentence in the policy".to_string(),
+            "workspace_members".to_string(),
+            "no virtual-workspace sentence in the policy".to_string(),
         ));
     }
 
@@ -1109,7 +1137,7 @@ pub fn check_structural(
             // Backticked crate names in the obligation declare its API
             // surface; no name means the whole workspace. An unresolvable
             // name refuses instead of silently widening the scope.
-            let scope = match declared_scope(line, &members) {
+            let scope = match declared_scope(line, &crates) {
                 Ok(scope) => scope,
                 Err(reason) => {
                     refused.push(("public_tested".to_string(), reason));
@@ -1132,9 +1160,9 @@ pub fn check_structural(
                 }),
                 None => {
                     relative_text.starts_with("src/")
-                        || members.iter().any(|member| {
-                            member != "." && relative_text.starts_with(&format!("{member}/"))
-                        })
+                        || crates
+                            .iter()
+                            .any(|krate| relative_text.starts_with(&format!("{krate}/")))
                 }
             };
             let mut untested = 0usize;
@@ -2173,28 +2201,24 @@ mod tests {
         let policy = dir.join("AGENTS.md");
         fs::write(
             &policy,
-            "If you add a package, add it to `default-members` too.\n",
+            "The root is a virtual workspace; `members = [\"crates/*\"]` covers every crate.\n",
         )
         .unwrap();
         let manifest = dir.join("Cargo.toml");
-        fs::write(
-            &manifest,
-            "[workspace]\nmembers = [\".\", \"crates/a\", \"crates/b\"]\ndefault-members = [\".\", \"crates/a\", \"crates/b\"]\n",
-        )
-        .unwrap();
+        fs::write(&manifest, "[workspace]\nmembers = [\"crates/*\"]\n").unwrap();
         let ok = check_policy(&policy, &manifest).expect("ok policy");
         assert!(ok.violations.is_empty());
-        assert_eq!(ok.total_members, 3);
+        assert_eq!(ok.total_members, 1);
 
-        // Falsifier: drop `crates/b` from default-members.
+        // Falsifier: reintroduce default-members.
         fs::write(
             &manifest,
-            "[workspace]\nmembers = [\".\", \"crates/a\", \"crates/b\"]\ndefault-members = [\".\", \"crates/a\"]\n",
+            "[workspace]\nmembers = [\"crates/*\"]\ndefault-members = [\"crates/a\"]\n",
         )
         .unwrap();
         let bad = check_policy(&policy, &manifest).expect("bad policy");
         assert_eq!(bad.violations.len(), 1);
-        assert_eq!(bad.violations[0].member, "crates/b");
+        assert_eq!(bad.violations[0].member, "default-members");
 
         // Refusal: policy without obligation.
         fs::write(&policy, "Nothing about manifests here.\n").unwrap();
@@ -2242,13 +2266,13 @@ mod tests {
         fs::write(
             dir.join("AGENTS.md"),
             "The core is CPU-only: no `wgpu`, no `bevy`, no `rheo-dzog`.\n\
-             package, add it to `default-members` too: a stale reader.\n\
+             The root is a virtual workspace; `members = [\"crates/*\"]` covers every crate.\n\
              Every public function must have a test.\n",
         )
         .unwrap();
         fs::write(
             dir.join("Cargo.toml"),
-            "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\ndefault-members = [\"crates/a\"]\n",
+            "[workspace]\nmembers = [\"crates/a\"]\n",
         )
         .unwrap();
         fs::write(
@@ -2271,16 +2295,16 @@ mod tests {
         );
         assert!(
             report.findings.iter().any(|finding| {
-                finding.predicate == "default_members" && finding.detail.contains("crates/b")
+                finding.predicate == "workspace_members" && finding.detail.contains("crates/b")
             }),
             "{report:?}"
         );
 
-        // Clean: no forbidden dependency, both members defaulted.
+        // Clean: no forbidden dependency, one glob covers both crates.
         fs::write(dir.join("crates/a/Cargo.toml"), "[package]\nname = \"a\"\n").unwrap();
         fs::write(
             dir.join("Cargo.toml"),
-            "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\ndefault-members = [\"crates/a\", \"crates/b\"]\n",
+            "[workspace]\nmembers = [\"crates/*\"]\n",
         )
         .unwrap();
         let clean = check_structural(&policy, &dir, false).expect("clean");

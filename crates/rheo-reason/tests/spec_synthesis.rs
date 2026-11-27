@@ -1,0 +1,159 @@
+//! Stage 5c: deterministic spec → code synthesis, gated by compilation, a
+//! generated test, and the code-spec projection of the generated body.
+
+use rheo_reason::code_eval::Value;
+use rheo_reason::spec::{project_code, project_prose, synth};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn manifest() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn the_eight_pairs_compare_on_their_synthesized_code() {
+    let path = manifest().join("tests/gold/contract-body-holdout.tsv");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing {}", path.display());
+        }
+        eprintln!("skip: {}", path.display());
+        return;
+    };
+    let mut exact = 0usize;
+    let mut wrong = 0usize;
+    let mut rows = 0usize;
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() < 5 || fields[1] != "prose" {
+            continue;
+        }
+        rows += 1;
+        let (id, contract, body, gold) = (fields[0], fields[2], fields[3], fields[4]);
+        let left = synth(&project_prose("contract", contract).expect("contract")).expect("synth");
+        let right = synth(&project_prose("body", body).expect("body")).expect("synth");
+        let observed = if left.source == right.source {
+            "satisfies"
+        } else {
+            "violates"
+        };
+        if observed == gold {
+            exact += 1;
+        } else {
+            wrong += 1;
+            println!("note: {id} gold={gold} observed={observed}");
+        }
+        println!("{id}\tgold={gold}\tobserved={observed}\tfn={}", left.name);
+    }
+    println!("spec-synth-pairs: pairs={rows} exact={exact} wrong={wrong}");
+    assert!(rows >= 8);
+    assert_eq!(wrong, 0, "a synthesized pair contradicted the corpus");
+}
+
+#[test]
+fn the_mechanism_contracts_synthesize_compile_and_test() {
+    let path = manifest().join("tests/gold/contract-body-holdout.tsv");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing {}", path.display());
+        }
+        eprintln!("skip: {}", path.display());
+        return;
+    };
+    let mut contracts: Vec<&str> = Vec::new();
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() >= 5 && fields[1] == "prose" && !contracts.contains(&fields[2]) {
+            contracts.push(fields[2]);
+        }
+    }
+    if Command::new("rustc").arg("--version").output().is_err() {
+        eprintln!("skip: rustc not available");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("rheo-synth-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let mut compiled = 0usize;
+    let mut tested = 0usize;
+    let mut projected = 0usize;
+    let mut failures = Vec::new();
+    for (index, contract) in contracts.iter().enumerate() {
+        let spec = project_prose("contract", contract).expect("contract projects");
+        let generated = match synth(&spec) {
+            Ok(generated) => generated,
+            Err(reason) => {
+                failures.push(format!("{contract:?}: synth refused: {reason}"));
+                continue;
+            }
+        };
+        let source = dir.join(format!("m{index}.rs"));
+        let binary = dir.join(format!("m{index}"));
+        std::fs::write(&source, &generated.source).expect("write source");
+        let compile = Command::new("rustc")
+            .args(["--edition", "2024", "--test", "-o"])
+            .arg(&binary)
+            .arg(&source)
+            .output()
+            .expect("rustc");
+        if !compile.status.success() {
+            failures.push(format!(
+                "{contract:?}: compile failed: {}",
+                String::from_utf8_lossy(&compile.stderr)
+            ));
+            continue;
+        }
+        compiled += 1;
+        let run = Command::new(&binary).output().expect("run generated test");
+        if !run.status.success() {
+            failures.push(format!(
+                "{contract:?}: generated test failed: {}",
+                String::from_utf8_lossy(&run.stdout)
+            ));
+            continue;
+        }
+        tested += 1;
+        if !generated.params.is_empty() {
+            let args: Vec<(&str, Value)> = generated
+                .params
+                .iter()
+                .map(String::as_str)
+                .zip(generated.sample.iter().map(|value| Value::Int(*value)))
+                .collect();
+            let code = project_code(
+                "generated",
+                &generated.body,
+                &args,
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+            )
+            .expect("code projects");
+            let expected = format!("result = {}", generated.expected);
+            if code.claim == expected {
+                projected += 1;
+            } else {
+                failures.push(format!(
+                    "{contract:?}: code claim {:?} != {expected:?}",
+                    code.claim
+                ));
+            }
+        } else {
+            projected += 1;
+        }
+        println!(
+            "synth\t{contract:?}\tfn={}\tcompiled\ttested\tclaim_checked",
+            generated.name
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    println!(
+        "spec-synth: contracts={} compiled={compiled} tested={tested} claim_checked={projected}",
+        contracts.len()
+    );
+    for failure in &failures {
+        println!("note: {failure}");
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert_eq!(tested, contracts.len());
+}

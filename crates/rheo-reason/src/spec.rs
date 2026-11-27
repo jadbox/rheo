@@ -315,6 +315,132 @@ fn noun_after(text: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// A deterministic synthesis result: a complete Rust source, the function's
+/// body expression, its parameters, and one sample that satisfies the guard.
+#[derive(Clone, Debug)]
+pub struct Generated {
+    pub source: String,
+    pub name: String,
+    pub body: String,
+    pub params: Vec<String>,
+    pub sample: Vec<i64>,
+    pub expected: bool,
+}
+
+/// Synthesize a small Rust function and its test from a mechanism `Spec`.
+/// Only a declared guard relation and action vocabulary are accepted; anything
+/// else refuses.
+pub fn synth(spec: &Spec) -> Result<Generated, String> {
+    let action = spec
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "action")
+        .ok_or("no action to synthesize")?;
+    let positive = action.object == "true";
+    let state = state_name(&action.relation, positive);
+    let target = ident(&action.subject);
+    let name = format!("{target}_{state}");
+    let guard = spec.effects.iter().find(|effect| effect.kind == "guard");
+    let period = spec.effects.iter().find(|effect| effect.kind == "period");
+
+    let mut source = String::new();
+    let mut tests = String::new();
+    let (body, params, sample, expected) = if let Some(guard) = guard {
+        let operator = match guard.relation.as_str() {
+            "lt" => "<",
+            "gt" => ">",
+            "eq" => "==",
+            other => return Err(format!("unsupported guard relation `{other}`")),
+        };
+        let subject = ident(&guard.subject);
+        let object = ident(&guard.object);
+        let body = format!("{subject} {operator} {object}");
+        source.push_str(&format!(
+            "pub fn {name}({subject}: i64, {object}: i64) -> bool {{\n    {body}\n}}\n"
+        ));
+        let (first, second, expected) = match operator {
+            "<" => (9, 10, true),
+            ">" => (9, 10, false),
+            _ => (10, 10, true),
+        };
+        tests.push_str(&format!(
+            "        assert!( {name}({first}, {second}) == {expected} );\n        assert!( {name}(11, 10) == {} );\n",
+            !expected
+        ));
+        (body, vec![subject, object], vec![first, second], expected)
+    } else {
+        // A constant action: a state holds, or a policy/quantity is reported.
+        match action.relation.as_str() {
+            "on" | "open" | "run" => {
+                source.push_str(&format!("pub fn {name}() -> bool {{\n    true\n}}\n"));
+                tests.push_str(&format!(
+                    "        assert!( {name}() );
+"
+                ));
+                ("true".to_string(), Vec::new(), Vec::new(), true)
+            }
+            relation => {
+                let text = relation.replace('"', "");
+                source.push_str(&format!(
+                    "pub fn {name}() -> &'static str {{\n    \"{text}\"\n}}\n"
+                ));
+                tests.push_str(&format!(
+                    "        assert!( {name}() == \"{text}\" );
+"
+                ));
+                (format!("\"{text}\""), Vec::new(), Vec::new(), true)
+            }
+        }
+    };
+    if let Some(period) = period {
+        let seconds = period.object.trim_end_matches('s');
+        let seconds = seconds.parse::<u32>().map_err(|_| "bad period")?;
+        let period_name = format!("{name}_period");
+        source.push_str(&format!(
+            "pub fn {period_name}() -> u32 {{\n    {seconds}\n}}\n"
+        ));
+        tests.push_str(&format!(
+            "        assert!( {period_name}() == {seconds} );
+"
+        ));
+    }
+    source.push_str(&format!(
+        "\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn synthesized() {{\n{tests}    }}\n}}\n"
+    ));
+    Ok(Generated {
+        source,
+        name,
+        body,
+        params,
+        sample,
+        expected,
+    })
+}
+
+fn ident(text: &str) -> String {
+    let mut out: String = text
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+        .collect();
+    out = out.trim_matches('_').to_string();
+    if out.is_empty() {
+        "value".to_string()
+    } else if out.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+        format!("v_{out}")
+    } else {
+        out
+    }
+}
+
+fn state_name(relation: &str, positive: bool) -> String {
+    match relation {
+        "on" => if positive { "on" } else { "off" }.to_string(),
+        "open" => if positive { "open" } else { "closed" }.to_string(),
+        "run" => if positive { "running" } else { "stopped" }.to_string(),
+        other => ident(other.split_whitespace().next().unwrap_or(other)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2326,3 +2326,28 @@ The added cues are `on low/high` (a threshold guard), active and passive
 decision carries the effect shape and the reason (`guard temperature: lt vs
 gt`, `action valve: true vs false`, `action cache: evict least recently used
 entry vs evict random entry`). A sentence outside the lexicon refuses.
+
+### Stage 5c: deterministic spec → code, gated by compile and test
+
+`spec::synth` projects a mechanism `Spec` to a Rust function plus a generated
+test:
+
+- guard `lt`/`gt`/`eq` -> an `i64` comparison;
+- action -> the function/state name (`heater_on`, `valve_closed`,
+  `pump_stopped`);
+- period -> a `_period() -> u32` function;
+- no guard -> a constant (`valve_open() -> bool`) or data function
+  (`cache_evict() -> &'static str`).
+
+| gate | result |
+| --- | --- |
+| unique contracts compiled with `rustc --test` | **6/6** |
+| generated tests passed | **6/6** |
+| code-spec claim matched the guard sample | **6/6** |
+| 8 pairs synthesized from both sides | **8/8** |
+
+The pair comparison is the end-to-end judgment: identical synthesized source
+satisfies; a different guard, state, policy, or period violates. The
+thermostat `above`/`below`, valve `open`/`closed`, and LRU/random pairs all
+land on the violation side. The type choice (`i64`) is declared, not inferred;
+a mechanism outside the vocabulary refuses.

@@ -153,8 +153,14 @@ tests pass, and the contract prover proves it or refuses by name.
       dev set for the newly declared cues (`on low/high`, `turns off`,
       `every N seconds`, `starts/stops`) is **5/5**. A sentence outside the
       lexicon refuses.
-- [ ] **5c Spec → code.** Deterministic synthesis from the IR; gate on
-      compile, tests, and the contract prover.
+- [x] **5c Spec → code (seed).** `synth` turns a mechanism `Spec` into a Rust
+      function and its test: a guard relation (`lt`/`gt`/`eq`) becomes an `i64`
+      comparison; an action becomes the function/state name (`on`/`off`,
+      `open`/`closed`, `running`/`stopped`); a period becomes a seconds
+      function; a no-guard action becomes a constant/data function. **6 unique
+      contracts compile with `rustc --test`, pass their generated tests, and
+      project to the expected code claim; the 8 pairs compare on their
+      synthesized sources: 8/8.** Anything outside the vocabulary refuses.
 - [ ] **5d Prose analysis with code-like reasoning.** Mechanism descriptions
       (Stage 4) are the same effect sequences, so a prose mechanism can be
       checked against code and vice versa.

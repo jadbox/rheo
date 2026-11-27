@@ -332,7 +332,7 @@ impure boundaries.
 | `rheo-build` | typed Goal → Artifact solver, HTML/Rust renderers | none |
 | `rheo-serve` | local HTTP/OpenAI/MCP adapter and `rheo-serve` binary | engine, host |
 | `rheo-simplify` | `TargetKind × AskIntent` router, compaction projections, and safe save | engine, `plugin-api`, `plugin-lsp` |
-| `rheo-cli` | `rheo-llm` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
+| `rheo-cli` | `rheo` binary, `ask`, `agent`, `serve` wrapper, plugin host, repair, library | engine, host, plugins, library |
 | `rheo-read` | document reader library + `rheo-read` binary; rows carry a support tier | engine, `plugin-api`, calc/LP, math |
 | `plugin-api` | capability traits, contexts, open plan steps, verifier types | no runtime crate |
 | `plugin-bash` | shell clause compiler and sandbox executor | `plugin-api` |
@@ -361,7 +361,7 @@ Three data flows:
 text ── translator (lexicon + candidates + gate) ── .rhl
 document ── CLI extraction ── rheo-read (profiles/discovery) ── typed Reply + row support
 prompt ── CLI plugin host ── Claim/Plan ── approval ── StepHost sandbox ── verifier
-OpenAI/MCP client ── `rheo-llm serve` ── engine query or workspace resource
+OpenAI/MCP client ── `rheo serve` ── engine query or workspace resource
 artifact + prompt ── rheo-simplify (TargetKind × AskIntent) ── projection ── invariance gate ── keep / compact / prune / refuse
 ```
 
@@ -772,11 +772,23 @@ when the mechanism is outside the lexicon. Measured: **8/8 prose mechanism
 pairs** (thermostat, pump, valve, cache, sensor, open/closed states) decide as
 expected, and the 14 code pairs project through the same shape. The corpus
 drives the measurement: the prose rows of
-`tests/gold/contract-body-holdout.tsv` are projected and compared with 0 wrong
+`crates/rheo-reason/tests/gold/contract-body-holdout.tsv` are projected and compared with 0 wrong
 and 0 refused. A five-case dev set covers the added cues (`on low/high`,
 `turns off`, `every N seconds`, `starts/stops`); an out-of-lexicon sentence
 refuses rather than guessing. The lexicon is closed; a new verb is a row, not a
 guess.
+
+**Spec → code (measured seed).** `synth` turns a mechanism `Spec` into a Rust
+function and a generated test. A guard relation (`lt`/`gt`/`eq`) becomes an
+`i64` comparison; an action becomes the function and state name (`on`/`off`,
+`open`/`closed`, `running`/`stopped`); a period becomes a seconds function; a
+no-guard action becomes a constant or data function. Anything outside the
+vocabulary refuses. The six unique contracts from the eight mechanism pairs
+**compile with `rustc --test`, pass their generated tests, and project to the
+expected code claim**; the eight pairs, synthesized from both sides, compare
+**8/8** (identical source satisfies, different source violates). This is a
+deterministic seed, not general synthesis: the function is the mechanism's
+guard, and the type/representation is a declared choice.
 
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,
@@ -830,18 +842,18 @@ and present-tense passive rules, with clause-level negation so a negated
 secondary clause does not erase a positive main claim). Five operations are
 exact in Rust today:
 
-- **Rename (`rheo-llm prose-rename`, `rheo-read --rename`).** A substitution is
+- **Rename (`rheo prose-rename`, `rheo-read --rename`).** A substitution is
   *declared* (`OLD=NEW`), the text is rewritten in memory, and the reader
   re-extracts. The gate applies the same substitution to the original claim,
   event, and admitted-entity atoms and compares. Equality means the edit changed
   the text but not the claims; a difference is refused with the differing atoms
   named. A term that occurs in no claim is reported **vacuous**, because the
   gate then proves nothing.
-- **Modality bridge (`rheo-llm modality-check`, `rheo-read --modality-check`).**
+- **Modality bridge (`rheo modality-check`, `rheo-read --modality-check`).**
   Extracts `must`/`should`/`may` sentences from a specification and checks them
   against Rust tests and non-test source (stopping at `#[cfg(test)]`) through a
   declared, inspectable term map; unmapped modals are refused and counted.
-- **Policy check (`rheo-llm policy-check`, `rheo-read --policy-check`).** Joins
+- **Policy check (`rheo-read --policy-check`).** Joins
   a declared structural obligation in a document (`AGENTS.md`) with workspace
   manifest facts (`Cargo.toml` member globs cover every crate), citing both
   lines.
@@ -853,9 +865,9 @@ exact in Rust today:
 - **Minimal proof.** `ProofGraph::minimal(root)` deletes one support at a
   time until fixed point, keeping a deletion only when `verify()` passes and
   `root_signature` is unchanged, and `is_irreducible` verifies no further
-  deletion is possible. Exposed via `rheo-llm <file.rhl> -p "<q>" --minimal`.
-- **Compaction projections (`rheo-llm ask`, `rheo-read --compact`,
-  `rheo-llm simplify`).** One `TargetKind × AskIntent` router dispatches
+  deletion is possible. Exposed via `rheo <file.rhl> -p "<q>" --minimal`.
+- **Compaction projections (`rheo ask`, `rheo-read --compact`,
+  `rheo simplify`).** One `TargetKind × AskIntent` router dispatches
   compaction and logic-audit prompts without library/prose fallback on code
   targets:
   - *Prose (`crates/rheo-read/src/ops.rs::compact_prose`):* classifies sentences
@@ -869,14 +881,14 @@ exact in Rust today:
     reachability via LSP (or `unknown` when LSP is unavailable), and
     token-normalized function skeletons / dispatch branches while refusing
     `literals-only` parameterization.
-  - *Logic (`src/simplify.rs`):* `simplify_program` partitions `.rhl` rules
+  - *Logic (`crates/rheo-reason/src/simplify.rs`):* `simplify_program` partitions `.rhl` rules
     into `duplicate`, `redundant`, `unwitnessed` (refused for deletion), and
     `load-bearing` by `pointwise_hash` equality; `minimal_for_query` pairs
     `ProofGraph::minimal` with rule/fact filtering to emit an irreducible core.
 
 Measured: on *The Go Programming Language* Ch. 2 (pp. 46–49, 66 gold claims),
 `claims.tsv` reaches **P=23/29 (79%), R=35/66 (53%), F1=64%** (up from 0/66),
-and `rheo-llm prose-rename --substitute declaration=binding` makes 11
+and `rheo prose-rename --substitute declaration=binding` makes 11
 replacements across 29 claims with zero diff and zero vacuous terms.
 `primordial -> original` on a real book makes 39 replacements and five claim
 atoms touched, zero diff. `O'Reilly Media -> O'Reilly` on a reference book is
@@ -896,7 +908,7 @@ operation on the ledger.
 
 ## 10. Agent and plugin capabilities
 
-The CLI is one surface: `rheo` / `rheo-llm`. The `agent` plugin is the action
+The CLI is one surface: `rheo`. The `agent` plugin is the action
 surface; the `plan` command is an engine catalog planner, not the CLI agent.
 
 A plugin declares `Plugin` (identity) plus whichever capabilities it has:
@@ -1128,7 +1140,7 @@ contradict the same assertion. Soft facts are not persisted and never become
 `Observed`; they are a user-asserted rewrite or answer, not source evidence. The
 service session is the message history the client sends.
 
-**Reproduction-first repair.** `rheo-llm fix --repro "<cmd>"` refuses unless
+**Reproduction-first repair.** `rheo fix --repro "<cmd>"` refuses unless
 the reproduction is red. It first asks the language server for diagnostics and
 `textDocument/codeAction`, applies one action, and reruns the same reproduction.
 Go and Rust missing-import builds turn green; undo restores. Rust also falls
@@ -1143,7 +1155,7 @@ This is not prose diagnosis: the red reproduction is the oracle, and no patch is
 accepted without it. A browser oracle for click/submit is a later vertical.
 
 **Working-copy undo.** A plan with file edits records those files; a plan with
-shell steps takes a tree snapshot (excluding VCS/build caches). `rheo-llm undo
+shell steps takes a tree snapshot (excluding VCS/build caches). `rheo undo
 --session ID` restores the latest plan only when every file still matches the
 recorded post-plan hash. A newer edit is a conflict, never an overwrite. The
 plan ID is printed in text and JSON. Selective multi-plan/file/function undo is
@@ -1201,7 +1213,7 @@ value and is not summed; two upper bounds in one dimension leave the parts
 unattributable, and the audit says so rather than assigning them to both. A
 number with no known dimension is not a quantity, and the audit states how many
 quantities it read and how many it skipped. The route is numeric only and says
-so: non-numeric contradictions are out of scope. `rheo-llm numbers <document>`
+so: non-numeric contradictions are out of scope. `rheo numbers <document>`
 and a contradiction question over a document both reach it, and a contradiction
 exits 2 like every other refused answer.
 
@@ -1233,7 +1245,7 @@ A document-level consistency question answers from explicit attested claims:
 The result cites both pages and quotes; a state change is not a contradiction,
 and a document with no formalizable claims is `Unknown`, not “logical”. A `yes`
 means “no explicit contradiction in the checked claims”, never a proof of global
-consistency. The held-out set (`tests/gold/consistency-gold.jsonl`, 13
+consistency. The held-out set (`crates/rheo-reason/tests/gold/consistency-gold.jsonl`, 13
 documents) measures 5 contradictions, 8 non-contradictions, and 3 unprovable
 claims at precision = recall = refusal rate = 1.0; both sentences are cited,
 and an undeclared exclusive pair is answered “no explicit contradiction,” not
@@ -1311,7 +1323,7 @@ The branch serializes to `.rheom`; `check` verifies it without re-running the
 closure. A scoped branch folds the per-document answers and labels every
 derived witness `Hypothetical`, naming the assumption. A branch projection can
 be rendered as a constructed Markdown report (`rheo_build::project_branch`,
-`rheo-llm branch-report`): the report names the assumption, is labelled
+`rheo branch-report`): the report names the assumption, is labelled
 `constructed, not observed`, is previewed, and writes only with `--yes`.
 
 Multi-document queries are a host-level fold, not a second logic. A named
@@ -1380,16 +1392,16 @@ the host shell.
 | `simplify` | classify `.rhl` rules (`duplicate`/`redundant`/`unwitnessed`/`load-bearing`) or emit `-p` minimal query core |
 | `numbers` | numeric contradictions and dimensional type errors in a document |
 | `join` | compare document quantities to Rust constants through a declared `term<TAB>SYMBOL` map; cites both |
-| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check; `policy-check --structural` joins `core_cpu_only` and `default_members` prose obligations to `Cargo.toml:line` facts; `--public-tested` joins “every public function must have a test” to a source-level call graph and reports each untested function at `file:line` |
+| `prose-rename` / `modality-check` / `policy-check` | ledger-gated prose rename, spec modality bridge, and workspace policy check; `policy-check --structural` joins `core_cpu_only` and virtual-workspace membership obligations to `Cargo.toml` facts; `--public-tested` joins “every public function must have a test” to a source-level call graph and reports each untested function at `file:line` |
 | `serve` | local OpenAI-compatible chat/tool calling + MCP tools/resources |
 | `plugins`/`version`/`help` | discover the build and surface |
 
-`./rheo-llm` is a checkout wrapper; `rheo` is its short alias. It honors
+`./rheo` is the checkout wrapper (`./rheo-llm` remains as an alias). It honors
 `RHEO_LLM_BIN` and `RHEO_LLM_RELEASE`. A `.pdf` positional is routed to `ask`;
 `--refresh` re-extracts. Exit codes: `0` proven/valid, `1` unknown, `2`
 contradiction, `3` error.
 
-**Service.** `rheo-llm serve start|stop|status|run` exposes a local
+**Service.** `rheo serve start|stop|status|run` exposes a local
 OpenAI-compatible `POST /v1/chat/completions` with tools and SSE streaming, and
 a JSON-RPC `/mcp` endpoint with `tools/list`, `tools/call`, `resources/list`,
 and `resources/read`. Tools are `rheo_query`, `rheo_check`,
@@ -1443,7 +1455,7 @@ attribution and a checkable proof, not correct English understanding.
 
 A `.rheom` v3 certificate carries spans, aliases, seeds, canonical rules, facts,
 proof nodes, roots, tiers, intervals, the closure set, and the declared state,
-pointwise, and proof hashes. `rheo-llm check` verifies the proof DAG,
+pointwise, and proof hashes. `rheo check` verifies the proof DAG,
 substitutions, tiers, intervals, canonical roots, and hashes without re-running
 the closure. A tampered step fails even when the header is recomputed; a
 different valid proof with matching hashes is an alternate certificate. A
