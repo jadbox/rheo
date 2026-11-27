@@ -967,7 +967,14 @@ that **copies** the original is a **restatement**, counted separately and never
 as exact: it cannot be wrong, and it proves nothing about understanding. A
 **fold** (``binds s to 0; for each x in xs, adds x to s; returns s``) is
 recomposed as `xs.iter().copied().sum()` for an integer slice, so it is derived,
-not copied. A **filter** (`keeps the xs when x > 0`) is
+not copied. An **update request** (`update function total in src/lib.rs to return the
+product of xs`) binds the prose's parameter to the function's declared first
+parameter (`values`), synthesizes the body under the declared signature, and
+returns the old function's byte range so the caller can splice it. The engine
+does no file I/O; the original test is the oracle; an absent function or an
+undeclared algorithm refuses by name.
+
+A **filter** (`keeps the xs when x > 0`) is
 `iter().copied().filter(|x| *x > 0).collect()`, and a **map**
 (`maps each x in xs to x * 2`) is `iter().copied().map(|x| x * 2).collect()`;
 both are typed `Vec<i64>` and proved on list samples. A **reduction request**

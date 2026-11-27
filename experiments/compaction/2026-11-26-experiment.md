@@ -4332,3 +4332,19 @@ maps each x in xs to x * 2
 The evaluator gained a deref no-op (`*x` is `x` for an owned value), so the
 derived Rust form runs in the proof. A map expression is bounded to integer
 arithmetic; a string transform refuses until a typed transform exists.
+
+### The update verb
+
+`update_request("update function total in src/lib.rs to return the product of
+xs", source)`:
+
+```
+declared signature: pub fn total(values: &[i64]) -> i64
+bind prose xs -> signature values
+synthesize:         pub fn total(values: &[i64]) -> i64 { values.iter().copied().product() }
+range:              the old function's bytes; caller splices
+```
+
+The original test is the oracle; a missing function and an undeclared algorithm
+(`optimal prime`) refuse. The engine does no file I/O; the guarded LSP mutation
+is the caller's step.

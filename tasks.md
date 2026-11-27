@@ -39,13 +39,26 @@ that cannot fail is not a gate.
        `add a function named doubled that maps each x in xs to x * 2` →
        `xs.iter().copied().map(|x| x * 2).collect::<Vec<i64>>()`.
        Evaluated: `[-1, 2, 3]` → `[2, 3]`; `[1, 2, 3]` → `[2, 4, 6]`.
-2. [ ] **`update` verb.** Prose edits an existing body through the same law:
-       `update function sign in src/lib.rs to return 1 when x > 0, otherwise -1`
-       → new body, test, guarded LSP mutation. An undeclared algorithm refuses
-       (`optimal primes` is outside the law).
-3. [ ] **Compiler oracle.** LSP / `cargo check` on derived bodies the evaluator
-       cannot run; report exact/refused/wrong, never the answer path. This is
-       the semantic oracle for the round trip (currently 36 unchecked).
+2. [x] **`update` verb (refactor mode).** `update_request(text, source)` parses
+       `update function <name> in <file> to <mechanism>`, finds the declared
+       signature, binds the prose parameter to it (`xs` → `values`), synthesizes
+       the body, and returns the new function plus the old byte range for a
+       guarded splice; the original test is the oracle. Example:
+       `update function total in src/lib.rs to return the product of xs` →
+       `pub fn total(values: &[i64]) -> i64 { values.iter().copied().product() }`.
+       A missing function and an undeclared algorithm (`optimal prime`) refuse.
+       Service/LSP wiring is the remaining step; the engine does no file I/O.
+       **Change mode is not built:** a request that changes behavior needs a new
+       test from the new spec, and until the compiler oracle exists it refuses by
+       name. The original test is the oracle **only** for a behavior-preserving
+       refactor (brainstorm
+       [`2026-11-27-update-oracle-and-templates`](./brainstorming/2026-11-27-update-oracle-and-templates.md)).
+3. [ ] **Compiler oracle — NEXT.** LSP / `cargo check` on derived bodies the
+       evaluator cannot run; report exact/refused/wrong, never the answer path.
+       This is the semantic oracle for the round trip (36 unchecked) **and** the
+       gate for `change` updates. The template set is frozen (static / counter /
+       render counter); no new template without a live test and an explicit
+       request.
 4. [ ] **One answer path (0140).** Reader first in-process; the profile plan is
        a refinement. Removes subprocess binary skew; reader-owned folds yield on
        `Unknown`; never under `--as-of`/`--through-*`.
@@ -59,6 +72,22 @@ that cannot fail is not a gate.
        knowledge for the 105 misses; 0 false positives is the constraint.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
+
+## Request corpus (future test cases)
+
+Each case is a user prompt, the declared behavior, and the current status. A
+template is not intelligence; a wrong artifact is worse than a refusal.
+
+- [x] `Code a rust web server that returns a hello cats on the page with a
+      number that is the number of times the page is rendered.`
+      Declared render counter: GET increments and the page shows
+      `Page rendered N times`; no form. Generated project `cargo test` 2/2
+      (two GETs see 1 then 2). Was previously answered by the static template,
+      which was wrong.
+- [ ] `update function total in src/lib.rs to return the sum of xs` — the
+      update verb and the original test as oracle; service/LSP wiring pending.
+- [ ] `can this file be improved logically and how?` — one named intent or one
+      clean refusal (currently two refusals).
 
 ## Carried open tasks (from the archive)
 

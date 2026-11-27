@@ -46,6 +46,10 @@ pub enum Goal {
         page: String,
         label: String,
     },
+    /// A render counter: every GET increments and the page shows the count.
+    RustRenderCounterServer {
+        page: String,
+    },
     Text,
 }
 
@@ -217,6 +221,7 @@ pub enum Rust {
     StringLiteral(String),
     Server { page: String },
     CounterServer { page: String, label: String },
+    RenderCounter { page: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -669,6 +674,7 @@ pub fn solve(goal: Goal) -> Result<Artifact, String> {
         Goal::RustCounterServer { page, label } => {
             Ok(Artifact::Rust(Rust::CounterServer { page, label }))
         }
+        Goal::RustRenderCounterServer { page } => Ok(Artifact::Rust(Rust::RenderCounter { page })),
         Goal::RustFunction { name, body } => {
             if !valid_ident(&name) {
                 return Err(format!("`{name}` is not a valid Rust function name"));
@@ -781,6 +787,89 @@ fn render_server(page: &str) -> String {
         .replace("__PAGE__", &escape_rust(&body))
         .replace("__TITLE__", &profile::escape(&title))
 }
+
+fn render_render_counter(page: &str) -> String {
+    RENDER_COUNTER_TEMPLATE.replace("__PAGE__", &escape_rust(&profile::escape(page)))
+}
+
+const RENDER_COUNTER_TEMPLATE: &str = r#"use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const PAGE: &str = "__PAGE__";
+static VIEWS: AtomicUsize = AtomicUsize::new(0);
+
+fn page(views: usize) -> String {
+    format!(
+        "<html>\n<body>\n<p>{}</p>\n<p>Page rendered {views} times.</p>\n</body>\n</html>",
+        PAGE
+    )
+}
+
+fn response(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+fn serve(stream: &mut TcpStream) -> std::io::Result<()> {
+    let mut request = [0u8; 2048];
+    let read = stream.read(&mut request)?;
+    let _ = request[..read].len();
+    let views = VIEWS.fetch_add(1, Ordering::SeqCst) + 1;
+    stream.write_all(response(&page(views)).as_bytes())
+}
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:8080")?;
+    for stream in listener.incoming() {
+        if let Ok(mut stream) = stream {
+            serve(&mut stream)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::thread;
+
+    #[test]
+    fn the_page_shows_the_count() {
+        assert!(page(1).contains("Page rendered 1 times"));
+        assert!(page(7).contains("Page rendered 7 times"));
+    }
+
+    #[test]
+    fn two_gets_count() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address: SocketAddr = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    serve(&mut stream).expect("serve");
+                }
+            }
+        });
+        let get = || {
+            let mut client = std::net::TcpStream::connect(address).expect("connect");
+            client
+                .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .expect("request");
+            let mut reply = String::new();
+            client.read_to_string(&mut reply).expect("reply");
+            reply
+        };
+        assert!(get().contains("Page rendered 1 times"));
+        assert!(get().contains("Page rendered 2 times"));
+        server.join().expect("join");
+    }
+}
+"#;
 
 fn render_counter_server(page: &str, label: &str) -> String {
     let form = if page.contains("<form") {
@@ -963,6 +1052,7 @@ fn render_rust(rust: &Rust) -> Result<String, String> {
         Rust::StringLiteral(text) => Ok(format!("\"{}\"", escape_rust(text))),
         Rust::Server { page } => Ok(render_server(page)),
         Rust::CounterServer { page, label } => Ok(render_counter_server(page, label)),
+        Rust::RenderCounter { page } => Ok(render_render_counter(page)),
         Rust::Function { name, body } => {
             let body = render_rust(body)?;
             Ok(format!(
@@ -1104,6 +1194,10 @@ fn parse_rust_server(body: &str) -> Result<Goal, String> {
     if let Some(goal) = parse_counter_server(body) {
         return Ok(goal);
     }
+    // A render counter increments on every GET and shows the count.
+    if let Some(goal) = parse_render_counter(body) {
+        return Ok(goal);
+    }
     // The declared template serves one static page. State, a form, or a route
     // is a different artifact and refuses by name.
     if let Some(cue) = dynamic_cue(&lower) {
@@ -1173,6 +1267,36 @@ fn parse_counter_server(body: &str) -> Option<Goal> {
         .trim()
         .to_string();
     Some(Goal::RustCounterServer { page, label })
+}
+
+/// A page that shows how many times it has been rendered.
+fn parse_render_counter(body: &str) -> Option<Goal> {
+    let lower = body.to_ascii_lowercase();
+    let counts = lower.contains("number of times")
+        || lower.contains("times the page is rendered")
+        || lower.contains("number of views");
+    if !(counts && lower.contains("rendered")) {
+        return None;
+    }
+    let rest = ["that returns ", "returning ", "that serves "]
+        .iter()
+        .find_map(|cue| body.strip_prefix(cue))?
+        .trim();
+    let rest = rest.strip_prefix("a ").unwrap_or(rest);
+    let page = rest
+        .split(" on the page with ")
+        .next()
+        .or_else(|| rest.split(" with a number").next())
+        .unwrap_or(rest)
+        .trim()
+        .trim_matches('"')
+        .trim();
+    if page.is_empty() {
+        return None;
+    }
+    Some(Goal::RustRenderCounterServer {
+        page: page.to_string(),
+    })
 }
 
 /// A word that needs state, a route, or a submit handler.
@@ -1620,6 +1744,23 @@ mod tests {
         assert!(rendered.contains("fn list_html() -> String"));
         assert!(rendered.contains("<ul>"));
         assert!(rendered.contains("<li>cat</li>"));
+    }
+
+    #[test]
+    fn a_render_counter_page_renders_and_counts() {
+        let prompt = "Code a rust web server that returns a hello cats on the page with a number that is the number of times the page is rendered.";
+        let request = crate::parse_request(prompt)
+            .expect("parse")
+            .expect("request");
+        match &request.goal {
+            crate::Goal::RustRenderCounterServer { page } => assert_eq!(page, "hello cats"),
+            other => panic!("{other:?}"),
+        }
+        let build = crate::solve_request(request, &crate::SourceData::default()).expect("solve");
+        let source = crate::render(&build.artifact).expect("render");
+        assert!(source.contains("AtomicUsize"), "{source}");
+        assert!(source.contains("Page rendered"), "{source}");
+        assert!(!source.contains("<form"), "{source}");
     }
 
     #[test]

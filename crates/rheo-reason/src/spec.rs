@@ -662,6 +662,117 @@ pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
     Ok((generated, spec, explanation))
 }
 
+/// One declared update: the new function source and the byte range of the old
+/// one. The caller splices; the engine does no file I/O.
+#[derive(Debug, Clone)]
+pub struct Update {
+    pub name: String,
+    pub range: (usize, usize),
+    pub source: String,
+    pub body: String,
+}
+
+/// `update function <name> in <file> to <mechanism>`. The mechanism must be
+/// declared; the prose's parameter is bound to the signature's first parameter.
+pub fn update_request(text: &str, source: &str) -> Result<Update, String> {
+    let lower = text.trim().to_lowercase();
+    let rest = lower
+        .strip_prefix("update function ")
+        .ok_or("not an update request; `update function <name> in <file> to <mechanism>`")?;
+    let (name, rest) = rest
+        .split_once(" in ")
+        .ok_or("an update needs `in <file>`")?;
+    let (_file, mechanism) = rest
+        .split_once(" to ")
+        .ok_or("an update needs `to <mechanism>`")?;
+    let name = name.trim();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err(format!("`{name}` is not a function name"));
+    }
+    let (line_start, header) =
+        function_at(source, name).ok_or_else(|| format!("no function `{name}` in the file"))?;
+    if source[line_start..].starts_with([' ', '\t']) {
+        return Err("an update mutates a top-level function only".to_string());
+    }
+    let open = source[line_start..]
+        .find('{')
+        .map(|offset| line_start + offset)
+        .ok_or("the function has no body")?;
+    let close = matching_brace(source, open).ok_or("the function body is not closed")?;
+    let param = first_param(&header).ok_or("the function needs one parameter")?;
+    let mechanism = normalize_mechanism(mechanism);
+    let mut spec = project_prose("update", &mechanism)?;
+    bind_parameter(&mut spec, &param);
+    let made = synth_with(&spec, Some(&header))?;
+    Ok(Update {
+        name: name.to_string(),
+        range: (line_start, close + 1),
+        source: made.source,
+        body: made.body,
+    })
+}
+
+fn normalize_mechanism(text: &str) -> String {
+    let text = text.trim();
+    for (from, to) in [
+        ("return ", "returns "),
+        ("keep ", "keeps "),
+        ("map each ", "maps each "),
+    ] {
+        if let Some(rest) = text.strip_prefix(from) {
+            return format!("{to}{rest}");
+        }
+    }
+    text.to_string()
+}
+
+fn function_at(source: &str, name: &str) -> Option<(usize, String)> {
+    let needle = format!("fn {name}(");
+    let at = source.find(&needle)?;
+    let line_start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let header = declared_signature(&source[line_start..])?;
+    Some((line_start, header))
+}
+
+fn matching_brace(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, ch) in text[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn first_param(signature: &str) -> Option<String> {
+    let params = signature.split_once('(')?.1.split_once(')')?.0;
+    let first = params.split(',').next()?.trim();
+    let (name, _) = first.split_once(':')?;
+    Some(name.trim().trim_start_matches("mut ").to_string())
+}
+
+/// The prose names a parameter (`xs`); the signature names it (`values`).
+fn bind_parameter(spec: &mut Spec, param: &str) {
+    for effect in &mut spec.effects {
+        match effect.kind {
+            "reduce" | "filter" | "map" | "guard" => effect.subject = param.to_string(),
+            "fold" => effect.relation = param.to_string(),
+            _ => {}
+        }
+    }
+}
+
 /// Turn `add a function [named X] that <mechanism> to <file>` into the quoted
 /// source clause the LSP mutation already accepts. The test module is not
 /// inserted; the function body is the same checked synthesis.
@@ -2280,6 +2391,45 @@ mod tests {
         );
         assert!(made.source.contains("sign(-1) == -1"), "{}", made.source);
         assert!(made.source.contains("sign(1) == 1"), "{}", made.source);
+    }
+
+    #[test]
+    fn an_update_binds_the_prose_parameter_and_returns_a_range() {
+        let source = "pub fn total(values: &[i64]) -> i64 {\n    let mut sum = 0;\n    for value in values {\n        sum += value;\n    }\n    sum\n}\n";
+        let update = update_request(
+            "update function total in src/lib.rs to return the product of xs",
+            source,
+        )
+        .expect("update");
+        assert!(
+            update.source.contains("values.iter().copied().product()"),
+            "{}",
+            update.source
+        );
+        let (start, end) = update.range;
+        assert!(
+            source[start..end].starts_with("pub fn total"),
+            "{}",
+            &source[start..end]
+        );
+        assert!(source[start..end].ends_with('}'));
+    }
+
+    #[test]
+    fn an_update_refuses_a_missing_function_or_an_undeclared_algorithm() {
+        let source = "pub fn total(values: &[i64]) -> i64 { values.len() as i64 }\n";
+        let error = update_request(
+            "update function missing in src/lib.rs to return the product of xs",
+            source,
+        )
+        .expect_err("missing function");
+        assert!(error.contains("no function"), "{error}");
+        let error = update_request(
+            "update function total in src/lib.rs to find an optimal prime",
+            source,
+        )
+        .expect_err("undeclared algorithm");
+        assert!(error.contains("no declared mechanism cue"), "{error}");
     }
 
     #[test]
