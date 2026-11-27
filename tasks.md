@@ -593,6 +593,13 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       mismatch, 4 property), **19 no topic**, **3 refused**; 22 multi-sentence.
       Typo aliases are excluded by the no-string-similarity rule; the residue
       is parse failure and unread predicates.
+- [x] **Contract/body projection (measured, absent):** a held-out set of 14
+      contract/body pairs (6 code, 8 prose mechanisms) gives **3/14 exact
+      (0.214), 5 wrong, 6 refused (0.429)**. The exact cases are trivial
+      (identical sentences or no claim); every semantic violation is missed.
+      No projection gate exists, so it cannot beat the lexical baseline. The
+      plateau is recorded; code semantics and mechanism verbs are outside the
+      fragment.
 - [x] **Decision — narrow the product claim:** the engine is a lexical
       consistency checker (shared 0.767; fresh wording 0.137 held-out, one
       audited false positive). Voice, coordination, and verb-frame attempts

@@ -2072,3 +2072,31 @@ conflict.
 Two new positives, both audited true: `born October 18, 1984` vs `October 19,
 1984`. The release and coordinated-clause pairs remain refused, which is the
 sound outcome: the engine cannot prove they are about the same event.
+
+### Contract/body projection: measured, absent
+
+After the numeric plateau, one non-numeric capability was measured. The set
+`tests/gold/contract-body-holdout.tsv` has 14 pairs: 6 Rust function contracts
+against bodies, 8 prose mechanism contracts against descriptions, plus two
+copular controls. The query is the consistency gate (`is this document
+logical?`).
+
+| outcome | count |
+| --- | --- |
+| exact | 3 (0.214) |
+| wrong | 5 |
+| refused | 6 (0.429) |
+
+The exact cases are trivial: identical sentences (`the valve is open` twice,
+`the sensor reports ...` twice) or a body with no formalizable claim
+(`fn add`). Every semantic violation is missed: `difference` vs `a + b`,
+`never returns zero` vs `0`, `opens` vs `closes`, LRU vs random eviction,
+`open` vs `closed` (the state lexicon has no complementary pair here). The
+engine has no contract/body projection, so there is no gate to compare with
+the lexical baseline — the baseline is the engine. Recorded as the plateau,
+not as a capability.
+
+Caveat: the 14 pairs are authored in this repository, so they are not external
+evidence of a capability. A negative on an easy, self-authored set is a lower
+bound: the engine cannot do the task even when the examples are chosen to be
+small and clear.

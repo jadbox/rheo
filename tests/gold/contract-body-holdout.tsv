@@ -1,0 +1,15 @@
+id	kind	contract	body	verdict
+code-sum	code	returns the sum of a and b	fn add(a: i32, b: i32) -> i32 { a + b }	satisfies
+code-difference	code	returns the difference of a and b	fn sub(a: i32, b: i32) -> i32 { a + b }	violates
+code-nonzero	code	never returns zero	fn one() -> i32 { 0 }	violates
+code-panic	code	panics on empty input	fn first(v: &[i32]) -> i32 { if v.is_empty() { panic!() } v[0] }	satisfies
+code-max	code	returns the larger argument	fn max(a: i32, b: i32) -> i32 { a.max(b) }	satisfies
+code-min	code	returns the smaller argument	fn min(a: i32, b: i32) -> i32 { a.max(b) }	violates
+prose-thermostat	prose	a thermostat turns the heater on when the temperature falls below the setpoint	when the temperature is below the setpoint the heater is switched on	satisfies
+prose-thermostat-wrong	prose	a thermostat turns the heater on when the temperature falls below the setpoint	when the temperature is above the setpoint the heater is switched on	violates
+prose-pump	prose	the pump stops when the pressure exceeds the limit	the pump stops when the pressure exceeds the limit	satisfies
+prose-valve	prose	the valve opens on low pressure	the valve closes on low pressure	violates
+prose-cache	prose	the cache evicts the least recently used entry	the cache evicts a random entry	violates
+prose-sensor	prose	the sensor reports the temperature every second	the sensor reports the temperature every second	satisfies
+prose-state-sat	prose	the valve is open	the valve is open	satisfies
+prose-state-viol	prose	the valve is open	the valve is closed	violates

@@ -743,6 +743,19 @@ a month read as a verb) and non-measurement predicates, not missing frames;
 typo aliases (`Ramus`/`Rasmus`) are excluded by design, because the engine has
 no string similarity.
 
+**Contract/body projection (measured, absent).** A held-out set of 14
+contract/body pairs (6 code functions, 8 prose mechanisms) asks the consistency
+gate whether the body does what the contract guarantees. It is exact on
+**3/14 (0.214)**, wrong on 5, and refuses 6 (**0.429**). The exact cases are
+trivial: identical sentences, or a body with no formalizable claim to
+contradict. Every semantic violation is missed — `difference` against `a + b`,
+`never returns zero` against `0`, `opens` against `closes`, LRU against random
+eviction. The engine has no function-contract/body projection; the lexical
+baseline is the engine itself, so no projection gate exists to beat it. This is
+the measured plateau: code semantics and mechanism verbs lie outside the
+fragment. The set is authored here; a negative on an easy set is a lower
+bound, not a benchmark.
+
 **Product boundary (measured, not aspirational).** The contradiction engine is
 a **lexical consistency checker** with a semantic veneer, not a general
 reasoner. It pairs claims whose subject, predicate, and object survive as the
