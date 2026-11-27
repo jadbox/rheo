@@ -199,6 +199,80 @@ pub fn compare(contract: &Spec, body: &Spec) -> Verdict {
     Verdict::Refuses("the mechanisms do not share a subject".to_string())
 }
 
+/// A cue opens a clause only when it is not a code fragment, not a particle
+/// predicate (`starts with`), not a noun in a compound (`the bug reports
+/// start`), and not an unbound pronoun subject (unless a temporal clause
+/// supplies the antecedent).
+fn cue_is_finite(text: &str, at: usize, cue: &str) -> bool {
+    let trimmed = text.trim_start();
+    if ["//", "func ", "type ", "var ", "package ", "const "]
+        .iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+    {
+        return false;
+    }
+    let before = &text[..at];
+    let after = &text[at + cue.len()..];
+    let next = after.split_whitespace().next().unwrap_or("");
+    if matches!(
+        next,
+        // `starts with`/`refers to` change the predicate; `opens on low
+        // pressure` is a condition, so `on`/`in`/`at` stay allowed.
+        "with"
+            | "to"
+            | "from"
+            | "start"
+            | "starts"
+            | "stop"
+            | "stops"
+            | "open"
+            | "opens"
+            | "close"
+            | "closes"
+            | "run"
+            | "runs"
+    ) {
+        return false;
+    }
+    let previous = before.split_whitespace().last().unwrap_or("");
+    !is_pronoun(previous) || temporal_pronoun(before).is_some()
+}
+
+fn is_pronoun(word: &str) -> bool {
+    matches!(
+        word,
+        "it" | "they"
+            | "he"
+            | "she"
+            | "this"
+            | "that"
+            | "we"
+            | "i"
+            | "you"
+            | "them"
+            | "him"
+            | "her"
+    )
+}
+
+/// `... a repair before it` -> `repair`: the pronoun is the temporal clause's
+/// subject and binds to the main-clause head. A comma breaks the binding (a
+/// new main clause, not a subordinate clause).
+fn temporal_pronoun(before: &str) -> Option<String> {
+    let words: Vec<&str> = before.split_whitespace().collect();
+    if words.len() < 3 || !is_pronoun(words[words.len() - 1]) {
+        return None;
+    }
+    if !matches!(
+        words[words.len() - 2],
+        "before" | "after" | "until" | "while" | "when"
+    ) || before.contains(',')
+    {
+        return None;
+    }
+    noun_before(&words[..words.len() - 2].join(" "))
+}
+
 /// `X is <past participle>` -> (patient, state). The agent is suppressed.
 fn passive_transform(text: &str) -> Option<(String, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -397,14 +471,32 @@ fn action(text: &str) -> Option<(String, String, bool)> {
         ("is off", "on", false),
     ] {
         if let Some(at) = find_phrase(text, cue) {
-            // `a repair before it starts` names the repair, not `before it`:
-            // a temporal clause's pronoun binds to the main-clause head.
-            let target = temporal_head(&text[..at]).or_else(|| noun_before(&text[..at]))?;
+            if !cue_is_finite(text, at, cue) {
+                continue;
+            }
+            let before = &text[..at];
+            let previous = before.split_whitespace().last().unwrap_or("");
+            // A pronoun subject binds only from a temporal clause
+            // (`a repair before it starts`); otherwise it is unbound.
+            let target = if is_pronoun(previous) {
+                match temporal_pronoun(before) {
+                    Some(target) => target,
+                    None => continue,
+                }
+            } else {
+                match temporal_head(before).or_else(|| noun_before(before)) {
+                    Some(target) => target,
+                    None => continue,
+                }
+            };
             return Some((target, action.to_string(), polarity));
         }
     }
     for (cue, action) in [("evicts", "evict"), ("reports", "report")] {
         if let Some(at) = find_phrase(text, cue) {
+            if !cue_is_finite(text, at, cue) {
+                continue;
+            }
             let target = noun_before(&text[..at])?;
             let object = noun_after(&text[at + cue.len()..])?;
             return Some((target, format!("{action} {object}"), true));

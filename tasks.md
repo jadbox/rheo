@@ -167,6 +167,14 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Clause-level frame inventory (kept):** `cue_is_finite` — a cue is a
+      finite verb, not a code fragment, not a particle predicate (`starts
+      with`), not a noun in a compound (`the bug reports start`), not an
+      unbound pronoun subject; a temporal clause supplies the antecedent
+      (`a repair before it starts`), and a comma breaks the subordination.
+      Measured on the Go book: **2 exact (both audited), 38 refused, 0 false
+      mechanisms** (was 1 genuine + 5 false). Dogfood 4/5, spec gold 8/8, 6
+      contracts, full gate 1064/0.
 - [x] **Fresh held-out transfer: the Go book (negative, audited).** Extracted
       **92** cue-bearing sentences from *The Go Programming Language* before
       measuring; sampled 41. Pipeline: **6 exact, 34 refused, 0 wrong** — but

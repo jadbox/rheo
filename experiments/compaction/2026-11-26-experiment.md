@@ -3023,3 +3023,23 @@ comparison refuses.
 
 The frames do not transfer to a second technical book. The next capital is the
 clause-level frame inventory (verb, voice, role), not another lexicon row.
+
+### Clause-level frame inventory: the five false mechanisms become refusals
+
+`cue_is_finite` makes the cue a finite verb: a code fragment (`// It reports`),
+a particle predicate (`package starts with`), a noun in a compound (`the bug
+reports start`), or an unbound pronoun subject (`It starts the goroutines`) is
+not a clause verb. A temporal clause supplies the antecedent (`a repair before
+it starts` binds to `repair`); a comma breaks the subordination.
+
+| corpus | before | after |
+| --- | --- | --- |
+| Go book (41 sampled) | 6 exact, 5 false mechanisms, 34 refused | **2 exact (audited), 0 false, 38 refused** |
+| spec dogfood | 4/5 | 4/5 |
+| spec gold | 8/8 | 8/8 |
+| contracts | 6 | 6 |
+| full gate | 1064/0 | 1064/0 |
+
+The two exact rows are genuine (`Create opens a file`; `The Body stream is
+closed`). The guard is a clause rule, not a lexicon row, and the gold is
+untouched.

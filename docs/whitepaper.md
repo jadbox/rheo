@@ -795,7 +795,11 @@ mechanism prose ─────translate──▶ IR ──check─────�
 ```
 
 A cue is a **phrase between word boundaries**: `is on` does not match `is one`,
-and `turns` does not match `returns`. A markup fragment is not a prose
+and `turns` does not match `returns`. A cue must also be a **finite verb**: not
+a code fragment, not a particle predicate (`starts with`), not a noun in a
+compound (`the bug reports start`), and not an unbound pronoun subject. A
+temporal clause may supply the antecedent (`a repair before it starts` binds
+`it` to `repair`, unless a comma breaks the subordination). A markup fragment is not a prose
 sentence. Generation is deterministic from the IR; a model may propose outside
 the answer path and is never the authority. Every clause and every effect carries a span,
 and a generated artifact is accepted only when it compiles, its tests pass, and
