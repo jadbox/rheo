@@ -2850,3 +2850,28 @@ to `unknown`.
 
 The remaining false row is line-wrap truncation (`what is the consumer rule?`);
 the one refusal is entity admission (`Hydrogen`).
+
+### Answer fold, first step: predicate path over admitted rows
+
+`query/requirement.rs` adds `Requirement { subject, predicate, interval,
+polarity }` and `fold`, which returns only admitted claims and events. The
+predicate question path uses it; the subject binds by a role, or by the
+admitted event's own sentence when the parser recorded no agent (the README
+writes `` `rheo` reads `` and the event has only `patient: pdf`).
+
+| measure | before | after |
+| --- | --- | --- |
+| docs Q&A exact | 5 | 5 |
+| docs Q&A false | 1 | 1 |
+| what-if gold | exact | exact |
+| full gate | 1063/0 | 1064/0 |
+
+The remaining false row is the **elaboration-vs-definition** pin: the engine
+answers `The consumer rule is relaxed for this goal`, a real copular
+definition; the pin expects the next sentence, which elaborates the rule. The
+fold did not change the answer. This is a selection question for the definition
+projection, not a passage-instead-of-row bug.
+
+The definition and reverse-definition paths still use their own stricter claim
+projection; rerouting them through the fold is the next step, with the 20/20
+definition gold as the guard.

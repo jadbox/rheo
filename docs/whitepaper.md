@@ -1325,10 +1325,13 @@ yes/no question gets a `yes`/`no` prefix. A property question (`qualities of`,
 make the outcome `unknown`, never a definition. A **reverse definition** (`The table is the query path`) answers `what is the
 query path?` with the definite subject `table`; the object must be definite
 (`the X`), so `The film is a comedy` remains an example, not a definition of
-comedy. A predicate question (`what does X do?`) binds the question's subject and
-cites a **retained** row where the predicate holds; a retraction removes the
-row and the answer returns to unknown. The binding is evidence-bound, not a
-co-occurrence guess: only admitted rows are quoted. A compound `Name category`
+comedy. A question is a **requirement** over subject, predicate, interval, and
+polarity; the answer is the fold of admitted claims and events onto it, and a
+passage is evidence, not a member of the fold. A predicate question
+(`what does X do?`) binds the subject by a role or by the admitted event's own
+sentence; a retraction removes the row and the answer returns to unknown. The
+binding is evidence-bound, not a co-occurrence guess: only admitted rows are
+quoted. A compound `Name category`
 question (`Rust language`) searches the name and requires the category word in
 the defining sentence; prose defines `Rust is a … language`, not the full
 phrase, and the object is the predicate without the copula. A purpose clause

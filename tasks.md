@@ -157,6 +157,16 @@ and the 313 toolchain pairs, with no generality claim. See
 - [ ] **1e Gate.** 40 mutants, 0 false accepts; the 313 toolchain pairs as
       coverage/refusal; book 0; prose gold exact.
 
+- [x] **Answer fold, first step (kept):** `query/requirement.rs` defines
+      `Requirement { subject, predicate, interval, polarity }` and `fold`, which
+      returns only admitted claims/events. The predicate path now goes through
+      the fold: the subject binds by a role or by the admitted event's own
+      sentence (`rheo` in backticks has only `patient: pdf`). Measured: docs
+      Q&A **5 exact, 1 false, 1 refusal**; the what-if retraction still removes
+      the row (gold exact). The one false is the **elaboration-vs-definition**
+      pin (`what is the consumer rule?`): the heading's copula is a definition,
+      the pinned sentence elaborates it. Definition/reverse rerouting through
+      the fold is the next step, guarded by the 20/20 definition gold.
 - [x] **Predicate-subject binding (kept):** `what does <subject> <verb>?` binds
       the question's subject and cites only a **retained** row where the
       predicate holds; a retraction removes the row and the answer returns to
