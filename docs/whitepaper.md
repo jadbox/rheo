@@ -1576,7 +1576,9 @@ the shared document loader and exposed as `uploads/` resources; an attached
 `.rhl` can supply the program. An **inlined document** — a headed block without
 the client's attachment marker — is recognized by its size and its short
 question line, and wins over the configured reader; soft facts are read from
-the prompt only, never from the document. An unknown explicitly requested query may call a
+the prompt only, never from the document. A later turn that omits the
+attachment reuses the last explicit one (a local-service default); a new
+attachment replaces it. An unknown explicitly requested query may call a
 declared Perplexity tool, marked external and not admitted; a plain question
 with no local program or document also routes to that declared tool.
 `rheo_plan` returns commands only; the service never executes them or applies

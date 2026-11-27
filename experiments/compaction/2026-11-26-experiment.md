@@ -3363,3 +3363,51 @@ pair, the Arsenal `less than 18` vs `eighteen` pair), so the ceiling is not
 absolute: it is the ceiling for sound admissions at this fragment. Further
 recall requires entity resolution, property semantics, or a tolerance, each of
 which trades the 1.0 precision guarantee. Recorded as a boundary.
+
+### Restart kept defaults, not the live flags
+
+`rheo serve restart` with no arguments called `start(&[])`, so every flag not
+repeated on the restart line was lost. The rebuilt service came back without
+`--reader books` and refused prose prompts.
+
+`restart` now reads `/proc/<pid>/cmdline` for the live service, inherits the
+arguments after `run`, and appends the caller's flags (last occurrence wins).
+Verified on the running service: the new pid still carries `--reader books`, and
+the inlined-whitepaper `what is rheo` request answers with a whitepaper passage.
+
+### The session context was answering the question
+
+After the service restart, `What is Rheo?` cited `AGENTS.md` and the environment
+preamble. The inline-document detector ran on every message, so the system
+prompt — a long headed block — became `attached.md` and won over the real
+attachment.
+
+Inline detection is now user-message-only. Explicit `file` parts and the
+`Attached document(s):` marker still apply everywhere.
+
+The citation was also a package table. Leading with the subject sentence
+(`Rheo performs one act …`) and relaxing the quoted-passage check for
+definition questions was tried and reverted: that sentence is hedged (`may
+lose`), the support profile correctly rejects it, and the relaxed check broke
+`a_passage_without_supported_evidence_abstains`. The supported table stays; the
+law is not weakened for a prettier quote.
+
+| path | before | after |
+| --- | --- | --- |
+| system context + whitepaper | cites `AGENTS.md` / environment | cites the whitepaper |
+| `what is rheo` | package table | package table (subject sentence refused by the profile) |
+| Bohm gold / docs Q&A | pass / 14 | pass / 14 |
+
+### A later turn lost the attachment
+
+A conversation that uploaded the whitepaper, then asked `What is Rheo?` without
+resending it, fell back to the 18-book library: the service only scanned the
+current request, and the client had dropped the file part.
+
+The service now keeps the last explicit attachments in memory and reuses them
+when a request carries none; a new attachment replaces the set. Verified:
+
+| turn | request | answer |
+| --- | --- | --- |
+| 1 | whitepaper + `What is Rheo?` | whitepaper passage |
+| 2 | `What is Rheo?` only | whitepaper passage (not the 18 books) |

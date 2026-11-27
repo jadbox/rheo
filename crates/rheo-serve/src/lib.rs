@@ -449,8 +449,48 @@ fn stop(args: &[String]) -> Result<ExitCode, String> {
 /// Stop the service at the bind address (a no-op when it is not running), then
 /// start it again with the same flags. A rebuild hook calls this.
 fn restart(args: &[String], prefix: &[&str]) -> Result<ExitCode, String> {
+    let options = match parse_options(args, false) {
+        Ok(options) => options,
+        Err(error) if error == "help" => return Ok(ExitCode::SUCCESS),
+        Err(error) => return Err(error),
+    };
+    // The running service's flags are the defaults; an explicit flag appended
+    // afterwards wins, because the parser takes the last occurrence.
+    let mut inherited = running_args(&options);
+    inherited.extend(args.iter().cloned());
     let _ = stop(args)?;
-    start(args, prefix)
+    start(&inherited, prefix)
+}
+
+/// The `run` arguments of the live service, read from its command line so
+/// `restart` keeps flags such as `--reader` that the caller did not repeat.
+fn running_args(options: &Options) -> Vec<String> {
+    let pid = pid_path(options)
+        .ok()
+        .and_then(|path| read_pid(&path).ok().flatten())
+        .filter(|pid| alive(*pid))
+        .or_else(|| pid_on_port(&options.bind));
+    let Some(pid) = pid else {
+        return Vec::new();
+    };
+    let Ok(raw) = fs::read(format!("/proc/{pid}/cmdline")) else {
+        return Vec::new();
+    };
+    let parts: Vec<String> = raw
+        .split(|byte| *byte == 0)
+        .filter(|part| !part.is_empty())
+        .map(|part| String::from_utf8_lossy(part).to_string())
+        .collect();
+    run_args(&parts)
+}
+
+/// The arguments after the `run` subcommand.
+fn run_args(parts: &[String]) -> Vec<String> {
+    parts
+        .iter()
+        .position(|part| part == "run")
+        .map(|at| parts[at + 1..].to_vec())
+        .unwrap_or_default()
 }
 
 fn status(args: &[String]) -> Result<ExitCode, String> {
@@ -603,6 +643,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         reader: options.reader.clone(),
         plain: options.plain,
         reader_lock: Mutex::new(()),
+        last_documents: Mutex::new(Vec::new()),
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -624,6 +665,10 @@ struct Server {
     reader: Option<String>,
     plain: bool,
     reader_lock: Mutex<()>,
+    /// The last explicit attachments. A client that drops the file part on a
+    /// later turn still asks about the same document; a new attachment
+    /// replaces this set.
+    last_documents: Mutex<Vec<Document>>,
     counter: AtomicU64,
 }
 
@@ -734,10 +779,20 @@ impl Server {
                 eprintln!("chat msg[{i}] role={role} {shape}");
             }
         }
-        let documents = match self.documents(raw_messages) {
+        let mut documents = match self.documents(raw_messages) {
             Ok(documents) => documents,
             Err(error) => return json_error(400, &error),
         };
+        // A later turn may omit the attachment. Reuse the last explicit one so
+        // the question stays scoped to the same document; a new attachment
+        // replaces it.
+        if documents.is_empty() {
+            if let Ok(last) = self.last_documents.lock() {
+                documents = last.clone();
+            }
+        } else if let Ok(mut last) = self.last_documents.lock() {
+            *last = documents.clone();
+        }
         let (messages, soft, assertions, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
         let tools = declared_tools(body.get("tools"));
@@ -1316,8 +1371,9 @@ impl Server {
         // historical copies of one resume are still one resume.
         let mut documents = Vec::new();
         for message in messages {
+            let user = message.get("role").and_then(Value::as_str) == Some("user");
             if let Some(content) = message.get("content") {
-                self.collect_content(content, &mut documents)?;
+                self.collect_content(content, user, &mut documents)?;
             }
         }
         let mut uris = BTreeSet::new();
@@ -1330,9 +1386,14 @@ impl Server {
         Ok(documents)
     }
 
-    fn collect_content(&self, content: &Value, out: &mut Vec<Document>) -> Result<(), String> {
+    fn collect_content(
+        &self,
+        content: &Value,
+        user: bool,
+        out: &mut Vec<Document>,
+    ) -> Result<(), String> {
         match content {
-            Value::String(text) => self.collect_text(text, out),
+            Value::String(text) => self.collect_text(text, user, out),
             Value::Array(parts) => {
                 for part in parts {
                     let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
@@ -1342,7 +1403,7 @@ impl Server {
                         v.as_str()
                             .or_else(|| v.get("value").and_then(Value::as_str))
                     }) {
-                        self.collect_text(text, out)?;
+                        self.collect_text(text, user, out)?;
                     }
                 }
                 Ok(())
@@ -1380,13 +1441,14 @@ impl Server {
             .map(|document| out.push(document))
     }
 
-    fn collect_text(&self, text: &str, out: &mut Vec<Document>) -> Result<(), String> {
+    fn collect_text(&self, text: &str, user: bool, out: &mut Vec<Document>) -> Result<(), String> {
         let (prompt_head, attached) = split_attached_documents(text);
         let marked = !attached.is_empty();
         out.extend(attached);
-        // A client may inline the file without the LibreChat marker. When the
-        // text is a document, it wins over the configured library reader.
-        let prompt_head = if marked {
+        // A client may inline the file without the LibreChat marker, but only a
+        // user message can carry an attachment: the system prompt and tool
+        // output are context, not documents.
+        let prompt_head = if marked || !user {
             prompt_head
         } else {
             let (prompt, body) = split_inline_document(&prompt_head);
@@ -2493,8 +2555,17 @@ fn prompt_text(text: &str) -> String {
 
 fn content_text(message: &Value) -> Option<String> {
     let content = message.get("content")?;
+    let user = message.get("role").and_then(Value::as_str) == Some("user");
+    let prompt = |text: &str| {
+        let (head, _) = split_attached_documents(text);
+        if user {
+            split_inline_document(&head).0
+        } else {
+            head
+        }
+    };
     if let Some(text) = content.as_str() {
-        return Some(prompt_text(text));
+        return Some(prompt(text));
     }
     content.as_array().map(|parts| {
         parts
@@ -2505,7 +2576,7 @@ fn content_text(message: &Value) -> Option<String> {
                         .or_else(|| v.get("value").and_then(Value::as_str))
                 })
             })
-            .map(prompt_text)
+            .map(prompt)
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join("\n")
@@ -3254,6 +3325,7 @@ mod tests {
             reader: None,
             plain: false,
             reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
             counter: AtomicU64::new(1),
         };
         let result = service
@@ -3301,6 +3373,7 @@ mod tests {
             reader: None,
             plain: false,
             reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
             counter: AtomicU64::new(1),
         };
         let call_chat = |payload: &Value| -> Value {
@@ -3425,6 +3498,27 @@ mod tests {
         let (prompt, document) = split_inline_document("What is Rheo?");
         assert_eq!(prompt, "What is Rheo?");
         assert!(document.is_none());
+    }
+
+    #[test]
+    fn restart_inherits_the_run_flags() {
+        let parts: Vec<String> = [
+            "rheo-serve",
+            "serve",
+            "run",
+            "--bind",
+            "127.0.0.1:8787",
+            "--reader",
+            "books",
+        ]
+        .iter()
+        .map(|part| part.to_string())
+        .collect();
+        assert_eq!(
+            run_args(&parts),
+            vec!["--bind", "127.0.0.1:8787", "--reader", "books"]
+        );
+        assert!(run_args(&parts[..2]).is_empty());
     }
 
     #[test]

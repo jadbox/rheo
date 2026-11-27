@@ -167,6 +167,33 @@ and the 313 toolchain pairs, with no generality claim. See
       refusal. Measured: docs Q&A **7 exact, 0 false, 0 refused** (the
       `Hydrogen` row cites `ask the Hydrogen AI model`). Prose gold exact,
       HTML5 book 0 contradictions.
+- [x] **Conversation attachment memory (kept, reported bug):** a later turn
+      that omits the previously uploaded whitepaper fell back to the 18-book
+      library. The service now keeps the last explicit attachments in memory
+      and reuses them when a request carries none; a new attachment replaces
+      the set. Verified end to end: turn 1 with the whitepaper, turn 2
+      `What is Rheo?` with no attachment both answer from the whitepaper.
+- [x] **System context is not a document (kept, reported bug):** the inline
+      document detector ran on every message, so the session's system prompt
+      (environment preamble + `AGENTS.md`) became `attached.md` and answered
+      `What is Rheo?` with `Never modify ../dzog3d …`. Inline detection is now
+      user-message-only; explicit file parts and the `Attached document(s):`
+      marker still apply to any message. Verified with a system context plus the
+      whitepaper: the answer cites the whitepaper.
+- [x] **Definition citation by subject (measured, reverted):** leading a
+      table-only term answer with its subject sentence (`Rheo performs one act
+      …`) looked better, but the support profile rejects that sentence for its
+      hedge (`may lose`). Relaxing the quoted-passage check for definition
+      questions broke `a_passage_without_supported_evidence_abstains`. Reverted;
+      the supported passage (the package table) stays. The law is not weakened
+      for a prettier quote.
+- [x] **Service restart keeps its flags (kept, reported bug):** `rheo serve
+      restart` with no arguments started from defaults and silently dropped
+      `--reader books`, so a rebuilt service lost the prose reader. `restart`
+      now reads the live service's `run` command line, inherits its flags, and
+      lets an explicit flag override. Verified: the restarted pid still carries
+      `--reader books`; the inlined-whitepaper request answers from the
+      document.
 - [x] **External prose boundary (measured, stop):** `vitaminc: found=95,
       false_positives=0` on the committed tree. The 105 misses are not one
       missing law: entity mismatch 29 (aliases/typos; string similarity
