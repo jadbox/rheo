@@ -2351,3 +2351,21 @@ satisfies; a different guard, state, policy, or period violates. The
 thermostat `above`/`below`, valve `open`/`closed`, and LRU/random pairs all
 land on the violation side. The type choice (`i64`) is declared, not inferred;
 a mechanism outside the vocabulary refuses.
+
+### Stage 5d: the round trip, both directions in one representation
+
+`spec::project_code_source` parses a synthesized function back into a `Spec`:
+`heater_on` -> target heater, state on; `temperature < setpoint` -> guard
+temperature lt setpoint; a string body -> the data action; a `_period` function
+-> the period. Comparing it with the prose body via `compare` closes the loop.
+
+| set | result |
+| --- | --- |
+| 8 mechanism pairs, code spec vs prose body | **8/8 exact, 0 wrong, 0 refused** |
+| 6 contracts compiled/tested/claim-checked | 6/6 (5c gate) |
+| 8 pairs, synthesized sources | 8/8 (5c gate) |
+
+The round trip caught a real bug: the code spec dropped the sensor's period
+effect because `period_source` split on the newline immediately after `{` and
+took an empty first segment. The forward direction (synthesis + test) did not
+expose it; the reverse comparison did. That is the point of 5d.

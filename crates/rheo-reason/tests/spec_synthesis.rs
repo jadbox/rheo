@@ -2,13 +2,69 @@
 //! generated test, and the code-spec projection of the generated body.
 
 use rheo_reason::code_eval::Value;
-use rheo_reason::spec::{project_code, project_prose, synth};
+use rheo_reason::spec::{compare, project_code, project_code_source, project_prose, synth};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn the_generated_code_round_trips_to_the_prose_body() {
+    let path = manifest().join("tests/gold/contract-body-holdout.tsv");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        if std::env::var("RHEO_REQUIRE_INPUTS").is_ok() {
+            panic!("missing {}", path.display());
+        }
+        eprintln!("skip: {}", path.display());
+        return;
+    };
+    let mut exact = 0usize;
+    let mut wrong = 0usize;
+    let mut refused = 0usize;
+    let mut rows = 0usize;
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() < 5 || fields[1] != "prose" {
+            continue;
+        }
+        rows += 1;
+        let (id, contract, body, gold) = (fields[0], fields[2], fields[3], fields[4]);
+        let contract_spec = project_prose("contract", contract).expect("contract");
+        let generated = synth(&contract_spec).expect("synth");
+        let code = project_code_source("generated", &generated.source).expect("code spec");
+        let prose = project_prose("body", body).expect("body");
+        let verdict = compare(&code, &prose);
+        let observed = match &verdict {
+            rheo_reason::spec::Verdict::Satisfies => "satisfies",
+            rheo_reason::spec::Verdict::Violates(_) => "violates",
+            rheo_reason::spec::Verdict::Refuses(_) => "unknown",
+        };
+        let outcome = if observed == "unknown" {
+            refused += 1;
+            "refused"
+        } else if observed == gold {
+            exact += 1;
+            "exact"
+        } else {
+            wrong += 1;
+            "wrong"
+        };
+        println!(
+            "{id}\tgold={gold}\tobserved={observed}\t{outcome}\tfn={}",
+            generated.name
+        );
+        if let rheo_reason::spec::Verdict::Violates(reason) = &verdict {
+            println!("  reason: {reason}");
+        }
+    }
+    println!("spec-5d: pairs={rows} exact={exact} wrong={wrong} refused={refused}");
+    assert!(rows >= 8);
+    assert_eq!(wrong, 0, "the round-trip contradicted the corpus");
+    assert_eq!(refused, 0, "the round-trip refused a declared pair");
+    assert_eq!(exact, rows);
 }
 
 #[test]

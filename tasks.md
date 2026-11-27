@@ -161,9 +161,14 @@ tests pass, and the contract prover proves it or refuses by name.
       contracts compile with `rustc --test`, pass their generated tests, and
       project to the expected code claim; the 8 pairs compare on their
       synthesized sources: 8/8.** Anything outside the vocabulary refuses.
-- [ ] **5d Prose analysis with code-like reasoning.** Mechanism descriptions
-      (Stage 4) are the same effect sequences, so a prose mechanism can be
-      checked against code and vice versa.
+- [x] **5d Code → spec round trip.** `project_code_source` parses the
+      synthesized function back into a `Spec` (name → target/state; body
+      comparison → guard; string/period → data/period effects), then `compare`
+      judges it against the prose body. **8/8 exact, 0 wrong, 0 refused** on
+      the mechanism pairs. The judgment runs prose → spec → code and
+      code → spec → prose in one representation. The round trip caught a real
+      bug: the code spec dropped the period because the parser split on an
+      empty first segment.
 
 ## Standing gates
 

@@ -417,6 +417,106 @@ pub fn synth(spec: &Spec) -> Result<Generated, String> {
     })
 }
 
+/// Parse a synthesized function back into a `Spec`, so the judgment can run
+/// from code to prose as well as prose to code. Only the declared shape is
+/// accepted; anything else refuses.
+pub fn project_code_source(label: &str, source: &str) -> Result<Spec, String> {
+    let span = Span {
+        source: label.to_string(),
+        line: 1,
+    };
+    let start = source.find("pub fn ").ok_or("no synthesized function")?;
+    let rest = &source[start + "pub fn ".len()..];
+    let name_end = rest.find('(').ok_or("no parameter list")?;
+    let name = rest[..name_end].trim();
+    let params_end = rest[name_end..]
+        .find(')')
+        .map(|at| name_end + at)
+        .ok_or("unclosed parameters")?;
+    let open = rest[params_end..]
+        .find('{')
+        .map(|at| params_end + at)
+        .ok_or("no body")?;
+    let close = rest[open..]
+        .find('}')
+        .map(|at| open + at)
+        .ok_or("unclosed body")?;
+    let body = rest[open + 1..close].trim();
+    let (target, state) = name.rsplit_once('_').ok_or("name is not target_state")?;
+    let (relation, polarity) = match state {
+        "on" => ("on", true),
+        "off" => ("on", false),
+        "open" => ("open", true),
+        "closed" => ("open", false),
+        "running" => ("run", true),
+        "stopped" => ("run", false),
+        other => (other, true),
+    };
+    let mut effects = Vec::new();
+    let mut relation = relation.to_string();
+    if let Some(text) = body
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        // A data action: the string carries the policy/report.
+        relation = text.to_string();
+    } else if let Some((subject, object, guard_relation)) = comparison(body) {
+        effects.push(Effect {
+            kind: "guard",
+            subject,
+            relation: guard_relation,
+            object,
+            span: span.clone(),
+        });
+    } else if body != "true" {
+        return Err(format!("unsupported synthesized body `{body}`"));
+    }
+    effects.push(Effect {
+        kind: "action",
+        subject: target.to_string(),
+        relation,
+        object: if polarity { "true" } else { "false" }.to_string(),
+        span: span.clone(),
+    });
+    if let Some(number) = period_source(source, name) {
+        effects.push(Effect {
+            kind: "period",
+            subject: target.to_string(),
+            relation: "every".to_string(),
+            object: format!("{number}s"),
+            span: span.clone(),
+        });
+    }
+    Ok(Spec {
+        claim: format!("fn {name}"),
+        effects,
+    })
+}
+
+fn comparison(body: &str) -> Option<(String, String, String)> {
+    for (operator, relation) in [(" < ", "lt"), (" > ", "gt"), (" == ", "eq")] {
+        if let Some((left, right)) = body.split_once(operator) {
+            return Some((
+                left.trim().to_string(),
+                right.trim().to_string(),
+                relation.to_string(),
+            ));
+        }
+    }
+    None
+}
+
+fn period_source(source: &str, name: &str) -> Option<u32> {
+    let needle = format!("pub fn {name}_period() -> u32 {{");
+    let at = source.find(&needle)?;
+    let rest = &source[at + needle.len()..];
+    let number = rest
+        .split(['}', '\n'])
+        .map(str::trim)
+        .find(|part| !part.is_empty())?;
+    number.parse().ok()
+}
+
 fn ident(text: &str) -> String {
     let mut out: String = text
         .chars()
