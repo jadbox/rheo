@@ -85,11 +85,15 @@ that cannot fail is not a gate.
        over the spec/effect IR; a real contradiction found, 0 false positives.
 8. [ ] **External prose plateau.** **97/200 (0.485), 0 false positives**
        (was 95). A token-subsequence alias (same head, ≥2 tokens:
-       `Sky Mexico` / `Sky Sports Mexico`) unified two rows. Residual classes:
-       numeric-no-shared-key 55, entity-mismatch 27, no-measurement 26,
-       non-numeric 26, numeric-no-topic 18 — these need property semantics or
-       world knowledge, not another alias rule. The next broad attempt must keep
-       0 false positives.
+       `Sky Mexico` / `Sky Sports Mexico`) unified two rows. **Property-head
+       binding was tested and reverted:** same head noun + token subsequence
+       (`employees` / `number of employees`) left recall at **97/200, 0 false**
+       — the 55 numeric-no-shared-key rows are not property naming; the claim
+       and evidence do not share a **syntax key** (the quantity's subject is
+       expressed differently or absent). Residual: numeric-no-shared-key 55,
+       entity-mismatch 27, no-measurement 26, non-numeric 26, numeric-no-topic
+       18. The next broad capability is **quantity-to-subject binding** in the
+       measurement view, not another naming rule.
 9. [ ] **Geometric constraints (0141, parked).** Domain adapter only; trigger
        is a real 3D/kinematic corpus or a measured symbolic failure.
 

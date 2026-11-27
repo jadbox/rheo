@@ -4512,3 +4512,20 @@ containment, not similarity.
 Residual miss classes: numeric-no-shared-key 55, entity-mismatch 27,
 no-measurement 26, non-numeric 26, numeric-no-topic 18. These need property
 semantics or world knowledge; another alias rule would be corpus-fitting.
+
+### Property-head binding: measured, no gain, reverted
+
+The 55 numeric-no-shared-key rows looked like property naming (`employees` /
+`number of employees`). A same-head token-subsequence law was added at the
+measurement comparison and measured on the same set:
+
+```
+before: found=97  false_positives=0
+after:  found=97  false_positives=0
+```
+
+No gain, no harm; reverted to keep the engine smaller. The class is not
+property naming: the claim and evidence do not share a syntax key at all — the
+quantity's subject is expressed differently or absent. The next broad
+capability is quantity-to-subject binding in the measurement view, not another
+alias rule.
