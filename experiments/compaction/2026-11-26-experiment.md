@@ -3600,3 +3600,24 @@ a web server is a multi-file artifact. Name a supported artifact or ask for a pl
 
 No web-server template was added. The refusal is the honest boundary; a
 template would fit one prompt, not a law.
+
+### Feature request → checked function → explanation
+
+The forward half of the north star, measured:
+
+```
+add a function [named X] that <mechanism>
+  -> project_request  (imperative wrapper + mechanism law)
+  -> synth            (function + generated test)
+  -> render_prose     (the explanation)
+```
+
+| request | name | result |
+| --- | --- | --- |
+| skip the tests when resources are absent | `tests_skip` | compiles, test passes, explanation round-trips |
+| start the count when pressure is below 10 | `count_start` | compiles, test passes, round-trips |
+| stop the pump when pressure exceeds the limit | `pump_stop` | compiles, test passes, round-trips |
+
+3/3, 0 wrong. The requested name replaces the synthesized one. A request outside
+the mechanism law refuses. The file insert through the LSP mutation path is not
+yet joined; that is the next capability, and a wrong insert must be a failure.

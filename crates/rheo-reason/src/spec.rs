@@ -183,6 +183,106 @@ pub fn project_prose(label: &str, text: &str) -> Result<Spec, String> {
     })
 }
 
+/// Project an imperative feature request (`add a function [named X] that
+/// <mechanism>`) onto a named mechanism spec. The wrapper is syntax; the
+/// mechanism is the same closed law.
+pub fn project_request(label: &str, text: &str) -> Result<(String, Spec), String> {
+    let lowered = text.trim().to_lowercase();
+    let (name, clause) = request_parts(&lowered)?;
+    let mechanism = imperative_mechanism(clause);
+    let spec = project_prose(label, &mechanism)?;
+    Ok((name, spec))
+}
+
+fn request_parts(lowered: &str) -> Result<(String, &str), String> {
+    let rest = [
+        "add a function ",
+        "create a function ",
+        "write a function ",
+        "implement a function ",
+        "make a function ",
+    ]
+    .iter()
+    .find_map(|prefix| lowered.strip_prefix(prefix))
+    .ok_or("not a function request")?;
+    if let Some(rest) = rest.strip_prefix("named ") {
+        let (name, clause) = rest
+            .split_once(" that ")
+            .ok_or("a named request needs `that`")?;
+        let name = clean_name(name)?;
+        return Ok((name, clause));
+    }
+    if let Some(clause) = rest.strip_prefix("that ") {
+        return Ok((String::new(), clause));
+    }
+    let (name, clause) = rest
+        .split_once(" that ")
+        .ok_or("a function request needs `that`")?;
+    let name = clean_name(name)?;
+    Ok((name, clause))
+}
+
+fn clean_name(text: &str) -> Result<String, String> {
+    let name = text.trim().trim_matches(['`', '"', '\'']).trim();
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        && !name.chars().next().is_some_and(|ch| ch.is_ascii_digit());
+    valid
+        .then(|| name.to_string())
+        .ok_or_else(|| format!("`{name}` is not a function name"))
+}
+
+/// `<verb> the <object> when <condition>` -> `the <object> <cue> when <condition>`
+/// so the imperative wrapper feeds the declarative mechanism law.
+fn imperative_mechanism(clause: &str) -> String {
+    let clause = clause.trim().trim_end_matches('.').trim();
+    for (verb, cue) in [
+        ("skips", "skip"),
+        ("skip", "skip"),
+        ("opens", "opens"),
+        ("open", "opens"),
+        ("closes", "closes"),
+        ("close", "closes"),
+        ("starts", "starts"),
+        ("start", "starts"),
+        ("stops", "stops"),
+        ("stop", "stops"),
+        ("runs", "runs"),
+        ("run", "runs"),
+        ("evicts", "evicts"),
+        ("evict", "evicts"),
+        ("reports", "reports"),
+        ("report", "reports"),
+    ] {
+        if let Some(rest) = clause.strip_prefix(&format!("{verb} "))
+            && let Some((object, condition)) = rest.split_once(" when ")
+        {
+            return format!("{object} {cue} when {condition}");
+        }
+    }
+    clause.to_string()
+}
+
+/// A request -> checked function and its prose explanation. The requested name
+/// wins; the synthesized name is the fallback.
+pub fn request_loop(text: &str) -> Result<(Generated, Spec, String), String> {
+    let (requested, spec) = project_request("request", text)?;
+    let mut generated = synth(&spec)?;
+    let name = if requested.is_empty() {
+        generated.name.clone()
+    } else {
+        requested
+    };
+    if name != generated.name {
+        generated.source = generated.source.replace(&generated.name, &name);
+        generated.name = name;
+    }
+    let explanation = render_prose(&spec)?;
+    Ok((generated, spec, explanation))
+}
+
 /// Render a mechanism `Spec` back to one declarative sentence: the inverse of
 /// `project_prose` for the declared effects. A relation without a prose cue
 /// refuses rather than guessing.
@@ -1259,6 +1359,62 @@ mod tests {
         );
         let code = project_code_source("g", &generated.source).expect("project");
         assert_eq!(compare(&spec, &code), Verdict::Satisfies);
+    }
+
+    #[test]
+    fn a_feature_request_becomes_a_named_checked_function() {
+        let requests = [
+            (
+                "Add a function that skips the tests when these resources are absent.",
+                "tests_skip",
+            ),
+            (
+                "Add a function named count_start that starts the count when the pressure is below 10.",
+                "count_start",
+            ),
+            (
+                "Add a function named pump_stop that stops the pump when the pressure exceeds the limit.",
+                "pump_stop",
+            ),
+        ];
+        let dir = std::env::temp_dir().join(format!("rheo-request-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        for (index, (request, name)) in requests.into_iter().enumerate() {
+            let (generated, spec, explanation) = request_loop(request).expect("request");
+            assert_eq!(generated.name, name);
+            assert!(
+                generated.source.contains(&format!("pub fn {name}(")),
+                "{}",
+                generated.source
+            );
+            let back = project_prose("explanation", &explanation).expect("reparse");
+            assert_eq!(
+                compare(&spec, &back),
+                Verdict::Satisfies,
+                "{request} -> {explanation}"
+            );
+            assert!(explanation.starts_with("the "), "{explanation}");
+            let file = dir.join(format!("row{index}.rs"));
+            let binary = dir.join(format!("row{index}"));
+            std::fs::write(&file, &generated.source).expect("write");
+            let Ok(compiled) = std::process::Command::new("rustc")
+                .args(["--edition", "2024", "--test", "-o"])
+                .arg(&binary)
+                .arg(&file)
+                .output()
+            else {
+                continue;
+            };
+            assert!(
+                compiled.status.success(),
+                "{}",
+                String::from_utf8_lossy(&compiled.stderr)
+            );
+            let run = std::process::Command::new(&binary).output().expect("run");
+            assert!(run.status.success(), "generated test failed for {name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

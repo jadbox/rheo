@@ -894,6 +894,15 @@ temporal clause's pronoun binds to the main-clause head, the same coreference
 law as the prose engine). The rest refuse by name at the closed lexicon
 (`turns … into`, `stripped`). A refusal is the seed's honest answer.
 
+**Feature request → code (measured seed).** `project_request` reads
+`add a function [named X] that <mechanism>`; the wrapper is syntax, and the
+mechanism is the same closed law. `request_loop` yields a named function, its
+generated test, and the `render_prose` explanation; the requested name wins over
+the synthesized one. Three requests (skip on an absent state, count on a numeric
+guard, stop on a numeric guard) compile, pass their generated tests, and explain
+back to the same spec; a request outside the mechanism law refuses. The file
+insert is not yet joined to this loop.
+
 **Spec → prose (measured).** `render_prose` inverts `project_prose` for the
 declared effects: a state guard renders `the tests skip when the resources are
 absent`, a numeric guard `the pump stops when the pressure is above the limit`,

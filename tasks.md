@@ -174,6 +174,14 @@ and the 313 toolchain pairs, with no generality claim. See
       lists, a Rust function, or text; a web server is a multi-file artifact.
       No template was added: that would fit this one prompt, not a law. The
       service verifies the refusal end to end.
+- [x] **Feature request → code loop (kept):** `add a function [named X] that
+      <prose mechanism>` projects the wrapper to the same mechanism law;
+      `request_loop` returns a named function, its generated test, and the
+      `render_prose` explanation. Measured on three requests (state guard
+      skip, numeric-guard count/stop): **3/3 compile and pass, 0 wrong**, and
+      each explanation reparses to the same spec. A request outside the
+      mechanism law refuses. The LSP file insert is the next join, not yet
+      measured.
 - [x] **Comparison question (kept, reported gap):** `how is distinction
       different to flux?` was refused as `no attested event kind`. The question
       now routes to a comparison shape and cites the clauses carrying both
