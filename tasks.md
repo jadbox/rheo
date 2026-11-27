@@ -556,8 +556,8 @@ A step that cannot state its falsifier does not land in `tasks.md`.
       (0.657)**, precision 1.0, zero false positives. The 27 misses are
       paraphrase, compound subjects/objects, and passives. An
       appositive-subject normalizer (`core_subject`) produced no measured
-      gain because tokenization has already dropped the comma; it is kept as
-      a no-op-equivalent law? No — it is retained but unproven.
+      gain because tokenization drops the comma before normalization; it is
+      retained but unproven.
 - [x] **Corpus scale (62 cases, hash split):** 41 verbatim corrections plus 12
       authored paraphrases = 53 positives; 9 qualified near-misses. Measured
       once with the engine frozen: **precision 1.0, recall 0.604 (32/53)**;
