@@ -757,7 +757,10 @@ copula; a possessive attribute skips its modifier (`X 's biggest attendance` →
 predicate, so the copula ends the subject; a description is normalized before
 it binds to the topic. A noun inside a proper name (`YouTube channel Chuchu
 TV`) is not the clause verb when a finite verb follows: the name's interior is
-not the predicate.
+not the predicate. A fronted adjunct ends at its comma, so the topic is the
+main-clause subject, and a unique sentence-initial capitalized subject
+(`Blended was rated …`) is the discourse title a later pronoun binds to;
+function words and numbers are not titles.
 
 A measurement also carries an **`average rating of X/10`** property (the
 denominator stays in the key), and a possessive topic takes its possessor

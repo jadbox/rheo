@@ -2594,3 +2594,31 @@ for two independent reasons:
 Making the topic pass comma-aware (`subject_span` via `subject_bounds`) put the
 topic at `the` and added no pair; reverted. Measured **91/200, 0 false
 positives** before and after. Recorded, not chased.
+
+### Measurement coreference: 91 -> 95
+
+Two bounded referents, no similarity:
+
+- **Fronted adjunct.** The topic pass now uses the comma-aware subject, so
+  `On Rotten Tomatoes, it holds a 14 % rating` has the subject `it`, not the
+  source. The claim `Blended was rated 14 %` is the only title, so `it` binds
+  to `blended`.
+- **Discourse title.** A unique sentence-initial capitalized subject
+  (`Blended`) is the title a later pronoun binds to. Function words, number
+  words, quantifiers, and fronted markers are not titles.
+
+| measure | before | after |
+| --- | --- | --- |
+| found | 91 | **95** |
+| false positives | 0 | **0** |
+| entity-mismatch | 33 | 29 |
+
+The four new pairs: `Blended` 14 %/127 vs 128 and 126 critics, and
+`The Night Before` 73 % vs 71 %/74 % with 23/24 reviews. All audited true.
+
+A first version also accepted `Based`, `Less`, and number words as titles and
+reached 102/200 — but the extra matches bound both sides to the nonsense topic
+`based`. Excluding function words and numbers removed them; the honest result
+is 95. The Paranoia `3.75/10` row remains unmeasured: the claim's slash score
+has no property head, and the evidence's 3.8 binds to the source. Gold exact,
+dev2 exact, book 1921 claims, 0 contradictions.

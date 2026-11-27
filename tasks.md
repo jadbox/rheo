@@ -8,7 +8,7 @@ effect sequence; a proof is the shadow. Refuse when the shadow has no edge.
 
 ## Carried baseline (measured, do not regress)
 
-- Prose consistency: **91/200** external REFUTES (0.455), 0 false positives;
+- Prose consistency: **95/200** external REFUTES (0.475), 0 false positives;
   HTML5 book 0 conflicts; 40-pair gold exact.
 - Contract gate (`# Safety`/`# Panics`): 335 pairs, 262 satisfied, **0
   violated**, 73 refused. Zero positives makes precision vacuous; the mutation
@@ -180,11 +180,23 @@ tests pass, and the contract prover proves it or refuses by name.
 
 ## Stage 6 — external prose (measured plateau)
 
-- [x] **VitaminC re-run on the current tree:** **91/200 REFUTES (0.455), 0
-      false positives** after the capitalization-aware verb selector. The 109
-      misses: **26 non-numeric**, **61 no-shared-key** (26 no-measurement, 33
-      entity mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**,
-      14 multi-sentence.
+- [x] **VitaminC re-run on the current tree:** **95/200 REFUTES (0.475), 0
+      false positives** after measurement coreference. The 105 misses: **26
+      non-numeric**, **57 no-shared-key** (26 no-measurement, 29 entity
+      mismatch, 2 property), **18 no-topic**, **4 shared-key-refused**, 12
+      multi-sentence.
+- [x] **Measurement coreference (bounded):** a fronted adjunct ends at its
+      comma, so the topic is the main-clause subject; a unique sentence-initial
+      capitalized subject (`Blended was rated …`) is the discourse title a
+      later pronoun binds to. Function words and numbers are not titles.
+      Measured: 91 -> **95** with 0 false positives. The four new pairs:
+      `Blended` 14 %/127 vs 128 and 126 critics, and `The Night Before` 73 %
+      vs 71 %/74 % with 23/24 reviews. The first version also accepted `Based`,
+      `Less`, and number words as titles and reached **102/200** through a
+      nonsense topic (`based`); excluding function words and numbers removed
+      those spurious matches, leaving the four sound pairs. The Paranoia
+      `3.75/10` row still does not measure: the claim's slash score has no
+      property head.
 - [x] **Compound definition (`Rust language`):** a two-word name + category
       question searches the name and requires the category word in the
       defining sentence; the object drops the copula, a purpose clause is not a
@@ -262,9 +274,9 @@ tests pass, and the contract prover proves it or refuses by name.
       gained none. Reverted under the keep rule (recall must rise).
 - The no-measurement class is heterogeneous: number words and `/100` scores,
   passive bodies, attendance, ordinals, release dates, schedules, `about`
-  hedges, and entity/lexical gaps. No single sound rule covers it; the 33
+  hedges, and entity/lexical gaps. No single sound rule covers it; the 29
   entity mismatches are typos and aliases, and string similarity is forbidden.
-  The plateau at 0.455 is recorded, not papered over.
+  The plateau at 0.475 is recorded, not papered over.
 
 ## Standing gates
 

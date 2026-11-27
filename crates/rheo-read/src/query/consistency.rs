@@ -2826,7 +2826,9 @@ fn subject_span(
                 .iter()
                 .position(|token| matches!(token.as_str(), "is" | "are" | "was" | "were"))
         })?;
-    let (start, end) = base_subject_bounds(tokens, index);
+    // A fronted adjunct ends at its comma, so the topic is the main clause
+    // subject (`On Rotten Tomatoes, it holds …` -> `it` -> the topic).
+    let (start, end) = subject_bounds(sentence, tokens, index);
     (start < end).then_some((start, end))
 }
 
@@ -2913,6 +2915,7 @@ fn document_topic(
 ) -> Option<String> {
     let mut names = BTreeSet::new();
     let mut descriptions = BTreeSet::new();
+    let mut titles = BTreeSet::new();
     for page in crate::reader::pages(document) {
         if page.number < scope.start || page.number > scope.end {
             continue;
@@ -2951,6 +2954,34 @@ fn document_topic(
             if subject.is_empty() || is_unresolved_pronoun(&subject) {
                 continue;
             }
+            // A sentence-initial capitalized subject with no determiner
+            // (`Blended was rated …`) is the discourse title a later pronoun
+            // can bind to.
+            if let Some(word) = raw.get(start) {
+                let lower = word.to_lowercase();
+                if word.chars().all(|ch| ch.is_alphabetic())
+                    && word.chars().next().is_some_and(char::is_uppercase)
+                    && !crate::closure::is_determiner(&lower)
+                    && !crate::reader::stopword(&lower)
+                    && !is_quantifier(&lower)
+                    && !adjunct_preposition(&lower)
+                    && !fronted_marker(&lower)
+                    && number_word(&lower).is_none()
+                    && !matches!(
+                        lower.as_str(),
+                        "less"
+                            | "more"
+                            | "fewer"
+                            | "based"
+                            | "about"
+                            | "around"
+                            | "nearly"
+                            | "almost"
+                    )
+                {
+                    titles.insert(normalize(word));
+                }
+            }
             if named {
                 names.insert(subject);
             } else if descriptive_subject(&sentence, verbs, wordnet).is_some() {
@@ -2960,6 +2991,7 @@ fn document_topic(
     }
     match (names.len(), descriptions.len()) {
         (1, _) => names.into_iter().next(),
+        (0, _) if titles.len() == 1 => titles.into_iter().next(),
         (0, 1) => descriptions.into_iter().next(),
         _ => None,
     }
