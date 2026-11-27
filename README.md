@@ -489,10 +489,9 @@ with its reason. Assert the gate, or pin an answer for a regression gate:
 ./rheo ask "*.txt" "what is a shell?"
 ./rheo ask books "does any of the books mention gold?"
 
-# Debugging: a branch projection and its certificates
+# Debugging: a branch projection and its certificate
 ./rheo ask doc.txt --retract "event_role(e1, patient, agarves)" --query-atom "event_role(e1, patient, agarves)" --cert branch.rheom
-./rheo check-scope scope.json --scope books/
-./rheo branch-report doc.txt --retract "event_role(e1, patient, agarves)" --query-atom "event_role(e1, patient, agarves)" --out report.md --yes
+./rheo-read --check-scope scope.json --scope books/
 ```
 
 The service exposes OpenAI chat/tool calling and MCP `tools/list`,

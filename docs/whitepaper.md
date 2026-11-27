@@ -790,6 +790,15 @@ expected code claim**; the eight pairs, synthesized from both sides, compare
 deterministic seed, not general synthesis: the function is the mechanism's
 guard, and the type/representation is a declared choice.
 
+**Code → spec (measured).** `project_code_source` parses a synthesized
+function back into a `Spec`: the name yields target and state, the body
+comparison yields the guard, a string body yields the data action, and a
+`_period` function yields the period. Comparing that code `Spec` with the prose
+body through the same `compare` is the round trip: **8/8 exact, 0 wrong, 0
+refused** on the mechanism pairs. The judgment therefore runs prose → spec →
+code and code → spec → prose in one representation. The round trip caught a
+real defect (a dropped period effect) that the forward direction could not.
+
 **Effect evaluator (measured).** A function body compiles to an effect trace:
 each binding and the tail value with a source line; values are strings, chars,
 lists, integers, and booleans; the supported forms are `let`, `if/else`,
@@ -842,14 +851,14 @@ and present-tense passive rules, with clause-level negation so a negated
 secondary clause does not erase a positive main claim). Five operations are
 exact in Rust today:
 
-- **Rename (`rheo prose-rename`, `rheo-read --rename`).** A substitution is
+- **Rename (`rheo-read --rename --substitute OLD=NEW`).** A substitution is
   *declared* (`OLD=NEW`), the text is rewritten in memory, and the reader
   re-extracts. The gate applies the same substitution to the original claim,
   event, and admitted-entity atoms and compares. Equality means the edit changed
   the text but not the claims; a difference is refused with the differing atoms
   named. A term that occurs in no claim is reported **vacuous**, because the
   gate then proves nothing.
-- **Modality bridge (`rheo modality-check`, `rheo-read --modality-check`).**
+- **Modality bridge (`rheo-read --modality-check`).**
   Extracts `must`/`should`/`may` sentences from a specification and checks them
   against Rust tests and non-test source (stopping at `#[cfg(test)]`) through a
   declared, inspectable term map; unmapped modals are refused and counted.
@@ -866,8 +875,7 @@ exact in Rust today:
   time until fixed point, keeping a deletion only when `verify()` passes and
   `root_signature` is unchanged, and `is_irreducible` verifies no further
   deletion is possible. Exposed via `rheo <file.rhl> -p "<q>" --minimal`.
-- **Compaction projections (`rheo ask`, `rheo-read --compact`,
-  `rheo simplify`).** One `TargetKind × AskIntent` router dispatches
+- **Compaction projections (`rheo ask`, `rheo-read --compact`).** One `TargetKind × AskIntent` router dispatches
   compaction and logic-audit prompts without library/prose fallback on code
   targets:
   - *Prose (`crates/rheo-read/src/ops.rs::compact_prose`):* classifies sentences
@@ -888,7 +896,7 @@ exact in Rust today:
 
 Measured: on *The Go Programming Language* Ch. 2 (pp. 46–49, 66 gold claims),
 `claims.tsv` reaches **P=23/29 (79%), R=35/66 (53%), F1=64%** (up from 0/66),
-and `rheo prose-rename --substitute declaration=binding` makes 11
+and `rheo-read --rename --substitute declaration=binding` makes 11
 replacements across 29 claims with zero diff and zero vacuous terms.
 `primordial -> original` on a real book makes 39 replacements and five claim
 atoms touched, zero diff. `O'Reilly Media -> O'Reilly` on a reference book is
@@ -1140,7 +1148,7 @@ contradict the same assertion. Soft facts are not persisted and never become
 `Observed`; they are a user-asserted rewrite or answer, not source evidence. The
 service session is the message history the client sends.
 
-**Reproduction-first repair.** `rheo fix --repro "<cmd>"` refuses unless
+**Reproduction-first repair.** `rheo ask --root <dir> "Fix the failing request" --repro "<cmd>"` refuses unless
 the reproduction is red. It first asks the language server for diagnostics and
 `textDocument/codeAction`, applies one action, and reruns the same reproduction.
 Go and Rust missing-import builds turn green; undo restores. Rust also falls
@@ -1213,9 +1221,9 @@ value and is not summed; two upper bounds in one dimension leave the parts
 unattributable, and the audit says so rather than assigning them to both. A
 number with no known dimension is not a quantity, and the audit states how many
 quantities it read and how many it skipped. The route is numeric only and says
-so: non-numeric contradictions are out of scope. `rheo numbers <document>`
-and a contradiction question over a document both reach it, and a contradiction
-exits 2 like every other refused answer.
+so: non-numeric contradictions are out of scope. `rheo ask <document> "<contradiction
+question>"` reaches it, and a contradiction exits 2 like every other refused
+answer.
 
 A fourth unseen-document gold (Bohm/Hiley, pages 350–354) measures **21/21
 exact, 0 wrong, and 0 false citations** over 21 prompts. The four former
@@ -1322,8 +1330,7 @@ atom in a `BranchDelta`, and answers a ground query on the base and the branch.
 The branch serializes to `.rheom`; `check` verifies it without re-running the
 closure. A scoped branch folds the per-document answers and labels every
 derived witness `Hypothetical`, naming the assumption. A branch projection can
-be rendered as a constructed Markdown report (`rheo_build::project_branch`,
-`rheo branch-report`): the report names the assumption, is labelled
+be rendered as a constructed Markdown report (`rheo_build::project_branch`): the report names the assumption, is labelled
 `constructed, not observed`, is previewed, and writes only with `--yes`.
 
 Multi-document queries are a host-level fold, not a second logic. A named
@@ -1455,7 +1462,7 @@ attribution and a checkable proof, not correct English understanding.
 
 A `.rheom` v3 certificate carries spans, aliases, seeds, canonical rules, facts,
 proof nodes, roots, tiers, intervals, the closure set, and the declared state,
-pointwise, and proof hashes. `rheo check` verifies the proof DAG,
+pointwise, and proof hashes. `rheom::verify_certificate` verifies the proof DAG,
 substitutions, tiers, intervals, canonical roots, and hashes without re-running
 the closure. A tampered step fails even when the header is recomputed; a
 different valid proof with matching hashes is an alternate certificate. A
@@ -1497,7 +1504,8 @@ The project is revised or rejected if any of these fails:
 15. A branch mutates the base or labels a branch fact `Observed`.
 16. A retrieval candidate is treated as truth without table confirmation.
 17. A plugin context names another plugin crate; a plugin splits the prompt; a
-    new step kind edits the driver; a verifier appears in `rheo plugins`.
+    new step kind edits the driver; a verifier is registered outside the plugin
+    host.
 18. A missing sandbox runs commands without `--allow-unsandboxed`.
 19. A profile row is `supported` while a role is absent, the cue is negated, or
     the event is reported or conditional; a discovery row claims `supported`
