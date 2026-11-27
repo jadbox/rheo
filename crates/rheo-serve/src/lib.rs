@@ -638,12 +638,13 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         pdf_script: options.pdf_script.clone(),
         library: options.library,
     });
+    let last_documents = load_last_documents(&host);
     let server = Arc::new(Server {
         host,
         reader: options.reader.clone(),
         plain: options.plain,
         reader_lock: Mutex::new(()),
-        last_documents: Mutex::new(Vec::new()),
+        last_documents: Mutex::new(last_documents),
         counter: AtomicU64::new(1),
     });
     for stream in listener.incoming() {
@@ -658,6 +659,57 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The last explicit attachments survive a service restart: a client that
+/// drops the file part on a later turn still asks about the same document.
+const LAST_DOCUMENTS: &str = "last-documents.json";
+
+fn load_last_documents(host: &Host) -> Vec<Document> {
+    let path = host.cache_dir().join(LAST_DOCUMENTS);
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = item.get("name")?.as_str()?.to_string();
+            let text = item.get("text")?.as_str()?.to_string();
+            let mime = match item.get("mime").and_then(Value::as_str) {
+                Some("text/markdown") => "text/markdown",
+                _ => "text/plain",
+            };
+            Some(Document {
+                uri: format!("upload://{name}"),
+                name,
+                text,
+                mime,
+            })
+        })
+        .collect()
+}
+
+fn save_last_documents(host: &Host, documents: &[Document]) {
+    let path = host.cache_dir().join(LAST_DOCUMENTS);
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let value = Value::Array(
+        documents
+            .iter()
+            .map(|document| {
+                json!({
+                    "name": document.name,
+                    "text": document.text,
+                    "mime": document.mime,
+                })
+            })
+            .collect(),
+    );
+    let _ = fs::write(path, value.to_string());
 }
 
 struct Server {
@@ -792,6 +844,7 @@ impl Server {
             }
         } else if let Ok(mut last) = self.last_documents.lock() {
             *last = documents.clone();
+            save_last_documents(&self.host, &documents);
         }
         let (messages, soft, assertions, fact_only) = apply_soft_facts(raw_messages);
         let messages = messages.as_slice();
@@ -3498,6 +3551,32 @@ mod tests {
         let (prompt, document) = split_inline_document("What is Rheo?");
         assert_eq!(prompt, "What is Rheo?");
         assert!(document.is_none());
+    }
+
+    #[test]
+    fn last_documents_survive_a_reload() {
+        let dir = std::env::temp_dir().join(format!("rheo-last-docs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let host = Host::new(HostOptions {
+            root: dir.clone(),
+            cache_dir: dir.join("cache"),
+            pdf_script: dir.join("pdf.sh"),
+            library: false,
+        });
+        let documents = vec![Document {
+            uri: "upload://whitepaper.md".to_string(),
+            name: "whitepaper.md".to_string(),
+            text: "Rheo performs one act.".to_string(),
+            mime: "text/markdown",
+        }];
+        save_last_documents(&host, &documents);
+        let loaded = load_last_documents(&host);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].name, "whitepaper.md");
+        assert_eq!(loaded[0].text, "Rheo performs one act.");
+        assert_eq!(loaded[0].mime, "text/markdown");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -3452,3 +3452,22 @@ starts with `The <head>` and `<head>` occurs in the defining sentence (at most
 | --- | --- | --- |
 | `what is rheo` | purpose sentence only | purpose + `The artifact is logic, code, or prose` |
 | docs Q&A / Bohm / support guard | 14 / pass / pass | 14 / pass / pass |
+
+### Attachment memory did not survive a restart
+
+`What is Rheo?` with no attachment fell back to the 18 books again after the
+service restarted: the last-documents memory was in RAM only, and the client
+does not resend the file part.
+
+The last explicit attachments are now written to
+`<state>/cache/last-documents.json` and loaded on startup. Verified with a real
+restart:
+
+| step | result |
+| --- | --- |
+| upload whitepaper + `What is Rheo?` | answer; `last-documents.json` written |
+| restart the service | memory loaded from disk |
+| `What is Rheo?`, no attachment | whitepaper passage, not the 18 books |
+
+`uploads/` is user data written under the workspace root; it is now gitignored
+and no longer removed by housekeeping.

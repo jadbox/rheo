@@ -186,8 +186,10 @@ and the 313 toolchain pairs, with no generality claim. See
       that omits the previously uploaded whitepaper fell back to the 18-book
       library. The service now keeps the last explicit attachments in memory
       and reuses them when a request carries none; a new attachment replaces
-      the set. Verified end to end: turn 1 with the whitepaper, turn 2
-      `What is Rheo?` with no attachment both answer from the whitepaper.
+      the set. The set is persisted in the state cache, so it survives a
+      service restart. Verified end to end: turn 1 with the whitepaper, a
+      restart, then turn 2 `What is Rheo?` with no attachment both answer from
+      the whitepaper. A round-trip unit test pins the store.
 - [x] **System context is not a document (kept, reported bug):** the inline
       document detector ran on every message, so the session's system prompt
       (environment preamble + `AGENTS.md`) became `attached.md` and answered

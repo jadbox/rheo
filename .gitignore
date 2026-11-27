@@ -88,3 +88,6 @@ colmap/
 /experiments/self-improve/review-open.json
 /.self-simplify.rhl
 /.self-unify*.rhl
+
+# Service uploads (user data)
+/uploads/
