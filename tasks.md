@@ -686,6 +686,12 @@ Gate: **963 tests / 157 binaries**.
       path, a `#[cfg]`-selected duplicate, or a callback value. The next lever
       is cfg-aware module identity, not trait bounds (the census found zero
       generic-parameter receivers).
+- [x] **One engine, classifier table test:** `check_in_file` builds a one-file
+      `WorkspaceFacts`; `FileFacts::panics`/`Reach` and three unused refusal
+      variants are gone (−132 lines, 1,996 → 1,912). Counts are unchanged
+      (259/0/76). A table test asserts receiver → candidate set for field,
+      local, free, and a decoy type; it would have caught both local-scope
+      bugs.
 - [x] **Structural gaps fixed:** `unsafety:` matched a `safety:` cue; `# Safety
       Note` and “this method by itself is safe” were treated as caller
       contracts; an index (`bytes[i]`) was not a panic site; strings, comments,

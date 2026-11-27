@@ -358,9 +358,6 @@ pub struct FileFacts {
 pub enum UnknownReason {
     NoBody,
     AmbiguousName,
-    NoOwner,
-    MissingFieldType,
-    GenericParam,
     Callback,
     UnresolvedCall,
 }
@@ -370,21 +367,10 @@ impl UnknownReason {
         match self {
             Self::NoBody => "no parsed body",
             Self::AmbiguousName => "ambiguous name",
-            Self::NoOwner => "no impl owner",
-            Self::MissingFieldType => "field type not declared",
-            Self::GenericParam => "method on a generic parameter",
             Self::Callback => "panic in a callback",
             Self::UnresolvedCall => "unresolved callee",
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reach {
-    Direct(usize),
-    Via(Vec<String>),
-    No(usize),
-    Unknown(UnknownReason, usize),
 }
 
 fn identifier(text: &str) -> Option<String> {
@@ -826,131 +812,13 @@ impl FileFacts {
             }
         }
     }
-
-    pub fn panics(&self, name: &str) -> Reach {
-        let Some(roots) = self.functions.get(name) else {
-            return Reach::Unknown(UnknownReason::NoBody, 0);
-        };
-        if roots.len() == 1 {
-            return self.visit(name, &roots[0], &mut BTreeSet::new());
-        }
-        let mut outcomes = Vec::new();
-        for root in roots {
-            outcomes.push(self.visit(name, root, &mut BTreeSet::new()));
-        }
-        if outcomes
-            .iter()
-            .all(|outcome| matches!(outcome, Reach::Direct(_) | Reach::Via(_)))
-        {
-            return Reach::Direct(roots[0].line);
-        }
-        Reach::Unknown(UnknownReason::AmbiguousName, roots[0].line)
-    }
-
-    fn visit(
-        &self,
-        name: &str,
-        entry: &FnFacts,
-        visiting: &mut BTreeSet<(usize, String)>,
-    ) -> Reach {
-        if entry.panic_site {
-            return Reach::Direct(entry.line);
-        }
-        let key = (entry.line, name.to_string());
-        if !visiting.insert(key.clone()) {
-            return Reach::No(entry.line);
-        }
-        let mut via = Vec::new();
-        let mut reason: Option<UnknownReason> = None;
-        for call in &entry.calls {
-            if call.receiver != Receiver::Free && call.receiver != Receiver::SelfType {
-                reason.get_or_insert(UnknownReason::UnresolvedCall);
-                continue;
-            }
-            let Some(candidates) = self.functions.get(&call.name) else {
-                reason.get_or_insert(UnknownReason::UnresolvedCall);
-                continue;
-            };
-            let mut all = true;
-            for candidate in candidates {
-                match self.visit(&call.name, candidate, &mut visiting.clone()) {
-                    Reach::Direct(_) | Reach::Via(_) => {}
-                    Reach::No(_) => all = false,
-                    Reach::Unknown(found, _) => {
-                        all = false;
-                        reason.get_or_insert(found);
-                    }
-                }
-            }
-            if all {
-                via.push(call.name.clone());
-                break;
-            }
-        }
-        visiting.remove(&key);
-        if !via.is_empty() {
-            Reach::Via(via)
-        } else if entry.indirect {
-            Reach::Unknown(UnknownReason::Callback, entry.line)
-        } else if let Some(reason) = reason {
-            Reach::Unknown(reason, entry.line)
-        } else {
-            Reach::No(entry.line)
-        }
-    }
-
-    pub fn contains(&self, name: &str) -> bool {
-        self.functions.contains_key(name)
-    }
-
-    pub fn unsafe_fn(&self, name: &str) -> bool {
-        self.functions
-            .get(name)
-            .and_then(|entries| entries.first())
-            .is_some_and(|facts| facts.unsafe_fn)
-    }
-
-    pub fn line(&self, name: &str) -> usize {
-        self.functions
-            .get(name)
-            .and_then(|entries| entries.first())
-            .map(|facts| facts.line)
-            .unwrap_or(0)
-    }
 }
 
 /// Check a documented contract against the same-file call graph.
 pub fn check_in_file(doc: &str, source: &str, name: &str, doc_span: &str) -> Verdict {
-    let contract = contract_from_doc(doc);
-    if !contract.panics && !contract.safety {
-        return Verdict::Refused("no # Panics or # Safety section".to_string());
-    }
-    let facts = FileFacts::parse(source);
-    if !facts.contains(name) {
-        return Verdict::Refused("no parsed function body (declaration only)".to_string());
-    }
-    if contract.safety && !facts.unsafe_fn(name) {
-        return Verdict::Violated {
-            law: "safety",
-            doc_span: doc_span.to_string(),
-            source_span: format!("line {}: fn {name} is safe", facts.line(name)),
-        };
-    }
-    if contract.panics {
-        return match facts.panics(name) {
-            Reach::Direct(_) => Verdict::Satisfied,
-            Reach::Via(_) => Verdict::Satisfied,
-            Reach::No(line) => Verdict::Violated {
-                law: "panics",
-                doc_span: doc_span.to_string(),
-                source_span: format!("line {line}: no panic site in the body or same-file callees"),
-            },
-            Reach::Unknown(reason, line) => {
-                Verdict::Refused(format!("line {line}: {}", reason.label()))
-            }
-        };
-    }
-    Verdict::Satisfied
+    let path = std::path::PathBuf::from("<memory>");
+    let workspace = WorkspaceFacts::build([(path.clone(), source.to_string())]);
+    workspace.check(&path, doc, name, doc_span)
 }
 
 fn panic_site(body: &str) -> bool {
@@ -1984,6 +1852,57 @@ mod tests {
             ),
             Verdict::Violated { law: "panics", .. }
         ));
+    }
+
+    #[test]
+    fn the_classifier_maps_each_receiver_to_its_own_candidates() {
+        let files = vec![
+            (
+                std::path::PathBuf::from("a.rs"),
+                "pub struct S {\n    inner: Inner,\n}\nimpl S {\n    pub fn run(&self, value: Inner) {\n        self.inner.reserve();\n        value.reserve();\n        value.missing();\n        helper();\n    }\n}\nfn helper() {}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("b.rs"),
+                "pub struct Inner;\nimpl Inner {\n    pub fn reserve(&self) {}\n}\n".to_string(),
+            ),
+            (
+                std::path::PathBuf::from("c.rs"),
+                "pub struct Decoy;\nimpl Decoy {\n    pub fn reserve(&self) {\n        panic!(\"decoy\");\n    }\n    pub fn missing(&self) {}\n}\n".to_string(),
+            ),
+        ];
+        let workspace = WorkspaceFacts::build(files);
+        let entry = &workspace.files[0].functions["run"][0];
+        assert_eq!(
+            entry.locals["value"],
+            Some(LocalKind::Type("Inner".to_string()))
+        );
+        let call = |name: &str, receiver: &Receiver| {
+            entry
+                .calls
+                .iter()
+                .find(|call| call.name == name && call.receiver == *receiver)
+                .unwrap_or_else(|| panic!("no {name} on {receiver:?}"))
+        };
+        let owners = |call: &Call| {
+            workspace
+                .resolve_all(0, entry.impl_type.as_deref(), &entry.locals, call)
+                .into_iter()
+                .map(|node| node.owner)
+                .collect::<Vec<_>>()
+        };
+        let inner = Receiver::Field("inner".to_string());
+        let value = Receiver::Local("value".to_string());
+        assert_eq!(
+            owners(call("reserve", &inner)),
+            vec![Some("Inner".to_string())]
+        );
+        assert_eq!(
+            owners(call("reserve", &value)),
+            vec![Some("Inner".to_string())]
+        );
+        assert!(owners(call("missing", &value)).is_empty());
+        assert_eq!(owners(call("helper", &Receiver::Free)), vec![None]);
+        assert_eq!(owners(call("reserve", &value)).len(), 1);
     }
 
     #[test]

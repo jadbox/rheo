@@ -1361,3 +1361,14 @@ impls), or `poison::Guard` (no `clone`). A module map without vendored sources
 and cfg evaluation changes nothing, and the platform impls do not uniformly
 panic, so the every-candidate law would still refuse. Return-type inference
 through calls is the lever that remains.
+
+Cleanup slice: the same-file recursive engine (`FileFacts::panics`, `Reach`)
+duplicated the workspace fixpoint. `check_in_file` now builds a one-file
+`WorkspaceFacts`, and the dead engine and three unused refusal variants are
+deleted (1,996 → 1,912 lines). The corpus counts are identical (259/0/76), so
+the two engines had not diverged on this corpus — but they had diverged in the
+classifier, which is where the last two bugs lived. A table test now fixes the
+mapping: field `self.inner` → `Inner::reserve`, parameter `value` →
+`Inner::reserve`, `value.missing` → no candidate despite `Decoy::missing`, and
+a free `helper` → one free node. The decoy assertion is the regression that
+both earlier bugs would have failed.
