@@ -225,6 +225,14 @@ and the 313 toolchain pairs, with no generality claim. See
       sides at least three words) and a refused passage clears its claim note.
       Re-ask: the engine sentence is cited with `yes`; docs 15/15, book 11/11,
       Go comparison 4/4, Bohm gold pass.
+- [x] **Consistency phrasing (kept):** dogfooding found
+      `does the document contradict itself?` unrecognized while
+      `does this document contain a contradiction?` worked. Added the
+      `contradict itself` shapes; the whitepaper reports 1,633 attested claims
+      with no explicit contradiction. Dogfooding also caught the question
+      autocorrect rewriting `contradict` to `contradicts` after `does`; a polar
+      question is now left as asked (`does the document contradict itself?` is
+      grammatical), while typo correction stays for other shapes.
 - [x] **Coordinated pronoun (kept, bounded):** `X …, but it must not <verb>`
       binds `it` to X. Dogfood: `does the reasoner branch on entity names?` on
       `AGENTS.md` now answers **no** from `The reasoner may carry ids …, but it

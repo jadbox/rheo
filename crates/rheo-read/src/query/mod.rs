@@ -1229,6 +1229,9 @@ fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
         || text.contains("contradictions in this")
         || text.contains("what is inconsistent")
         || text.contains("does this document contain a contradiction")
+        || text.contains("does this document contradict itself")
+        || text.contains("does the document contradict itself")
+        || text.contains("does this text contradict itself")
         || text.contains("are there any contradictions")
         || text.contains("are there contradictions")
     {

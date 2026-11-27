@@ -4110,3 +4110,19 @@ does the reasoner branch on entity names?
 The note's third person inflects the closed set (`-ch/-sh/-x/-z/-o` take `-es`,
 consonant + `y` takes `-ies`). Cross-sentence anaphora is unchanged and remains
 a boundary.
+
+### Consistency phrasing and autocorrect
+
+`does the document contradict itself?` was unrecognized (only `does this
+document contain a contradiction?` was), and on one document the question
+autocorrect rewrote `contradict` to `contradicts` after `does`, breaking the
+shape. Both fixed: the `contradict itself` shapes are admitted, and a question
+that starts with an auxiliary is not autocorrected (a silent rewrite can invert
+a polar question).
+
+```
+whitepaper: none — no explicit contradiction in 1,633 attested claims
+AGENTS:     none — 234 attested claims
+philosophy: none — 491 attested claims
+plan-undo:  none — 120 attested claims
+```

@@ -3562,6 +3562,32 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
     // `explain`). Correcting it turns a request into a third-person statement;
     // a typo there is better left for the user to see than silently rewritten.
     let mut first_word = true;
+    // A polar question's words are grammar-sensitive: `does the document
+    // contradict itself?` must not become `contradicts`. A silent rewrite
+    // there can invert the question, so the question is left as asked.
+    let leading_auxiliary = question
+        .split(|ch: char| !ch.is_alphabetic())
+        .next()
+        .is_some_and(|word| {
+            matches!(
+                word.to_lowercase().as_str(),
+                "does"
+                    | "do"
+                    | "did"
+                    | "can"
+                    | "could"
+                    | "will"
+                    | "would"
+                    | "should"
+                    | "must"
+                    | "may"
+                    | "might"
+                    | "is"
+                    | "are"
+                    | "was"
+                    | "were"
+            )
+        });
     while index < chars.len() {
         let (start, ch) = chars[index];
         if !ch.is_alphabetic() {
@@ -3578,6 +3604,7 @@ fn autocorrect(question: &str, vocabulary: &BTreeSet<String>) -> (String, Vec<(S
         let lower = word.to_lowercase();
         let length = lower.chars().count();
         if !first_word
+            && !leading_auxiliary
             && *word == lower
             && length >= 5
             && !rheo_simplify::is_protected_intent_word(&lower)
